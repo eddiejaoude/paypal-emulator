@@ -19,7 +19,12 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { getApiBase, isOffline, getApprovalReturnUrls } from "@/lib/env";
+import {
+  getApiBase,
+  getSandboxApiBase,
+  isOffline,
+  getApprovalReturnUrls,
+} from "@/lib/env";
 import {
   NO_SANDBOX_CREDENTIALS_MESSAGE,
   resolveCredentials,
@@ -43,6 +48,11 @@ import type {
 } from "@/types";
 import type { LivePlan, LiveProduct } from "@/lib/catalog/diff";
 import { nowIso } from "@/lib/now";
+
+export interface SandboxRequestOptions {
+  /** Pin the call to PayPal sandbox independently of the active target. */
+  sandbox?: boolean;
+}
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
@@ -153,7 +163,12 @@ export async function getPayPalTokenForProfile(
       `No credential profile named "${profileId}" to authenticate as.`,
     );
   }
-  return exchangeToken(profile.clientId, profile.secret, profile.label);
+  return exchangeToken(
+    profile.clientId,
+    profile.secret,
+    profile.label,
+    getSandboxApiBase(),
+  );
 }
 
 /** The exchange itself, for one credential pair. `label` names it in a 401. */
@@ -161,8 +176,9 @@ async function exchangeToken(
   clientId: string,
   secret: string,
   label: string | null,
+  baseUrl?: string,
 ): Promise<string> {
-  const apiBase = await getApiBase();
+  const apiBase = baseUrl ?? (await getApiBase());
   // The secret is part of the identity of a token but must never be written
   // anywhere, not even into a process-local key — hash it.
   const secretHash = createHash("sha256").update(secret).digest("hex");
@@ -180,6 +196,7 @@ async function exchangeToken(
       method: "POST",
       basicAuth: Buffer.from(`${clientId}:${secret}`).toString("base64"),
       formBody: "grant_type=client_credentials",
+      ...(baseUrl && { baseUrl }),
       validate: (d) =>
         typeof (d as { access_token?: unknown })?.access_token === "string"
           ? null
@@ -308,6 +325,7 @@ export async function fetchPayPalTransactions(
   token: string,
   days: number,
   filters: TransactionSearchFilters = {},
+  options: SandboxRequestOptions = {},
 ): Promise<PaymentTransaction[]> {
   const clampedDays = Math.min(
     Math.max(1, Math.floor(days) || 1),
@@ -351,7 +369,10 @@ export async function fetchPayPalTransactions(
     try {
       const res = await paypalRequest<typeof data>(
         `/v1/reporting/transactions?${params.toString()}`,
-        { token },
+        {
+          token,
+          ...(options.sandbox && { baseUrl: getSandboxApiBase() }),
+        },
       );
       data = res.data;
     } catch (err) {
@@ -483,7 +504,7 @@ export interface AccountBalances {
  */
 export async function fetchPayPalBalances(
   token: string,
-  opts: { currency?: string; timeoutMs?: number } = {},
+  opts: { currency?: string; timeoutMs?: number; sandbox?: boolean } = {},
 ): Promise<AccountBalances> {
   const params = new URLSearchParams();
   if (opts.currency) params.set("currency_code", opts.currency);
@@ -497,7 +518,11 @@ export async function fetchPayPalBalances(
   try {
     const res = await paypalRequest<typeof data>(
       `/v1/reporting/balances${query ? `?${query}` : ""}`,
-      { token, timeoutMs: opts.timeoutMs },
+      {
+        token,
+        timeoutMs: opts.timeoutMs,
+        ...(opts.sandbox && { baseUrl: getSandboxApiBase() }),
+      },
     );
     data = res.data;
   } catch (err) {
@@ -588,7 +613,10 @@ interface PayPalPlan {
  * page loop. fetchAllPages caps it at 10 pages (200 plans) and warns rather
  * than truncating silently.
  */
-function fetchRawPlans(token: string): Promise<PayPalPlan[]> {
+function fetchRawPlans(
+  token: string,
+  options: SandboxRequestOptions,
+): Promise<PayPalPlan[]> {
   return fetchAllPages("plans", async (page) => {
     const { data } = await paypalRequest<{
       plans?: PayPalPlan[];
@@ -598,6 +626,7 @@ function fetchRawPlans(token: string): Promise<PayPalPlan[]> {
       // Without this the list returns minimal plan objects with no
       // billing_cycles — every plan would sync with a $0 price.
       headers: { Prefer: "return=representation" },
+      ...(options.sandbox && { baseUrl: getSandboxApiBase() }),
     });
     return { items: data.plans ?? [], totalPages: data.total_pages ?? 1 };
   });
@@ -609,8 +638,11 @@ function fetchRawPlans(token: string): Promise<PayPalPlan[]> {
  * PayPal reports as CREATED or INACTIVE is not one the dashboard's "active
  * plans" list should carry.
  */
-export async function fetchPayPalPlans(token: string): Promise<BillingPlan[]> {
-  const collected = await fetchRawPlans(token);
+export async function fetchPayPalPlans(
+  token: string,
+  options: SandboxRequestOptions = {},
+): Promise<BillingPlan[]> {
+  const collected = await fetchRawPlans(token, options);
 
   return collected
     .filter((p) => p.status === "ACTIVE")
@@ -934,7 +966,7 @@ function toLivePlan(p: PayPalPlan): LivePlan {
  * not a plan to re-create.
  */
 export async function fetchCatalogPlans(token: string): Promise<LivePlan[]> {
-  const collected = await fetchRawPlans(token);
+  const collected = await fetchRawPlans(token, {});
   return collected.map(toLivePlan);
 }
 
@@ -972,10 +1004,14 @@ interface PayPalWebhook {
 /** Fetch all registered webhook endpoints from /v1/notifications/webhooks. */
 export async function fetchPayPalWebhookEndpoints(
   token: string,
+  options: SandboxRequestOptions = {},
 ): Promise<WebhookEndpoint[]> {
   const { data } = await paypalRequest<{ webhooks?: PayPalWebhook[] }>(
     "/v1/notifications/webhooks",
-    { token },
+    {
+      token,
+      ...(options.sandbox && { baseUrl: getSandboxApiBase() }),
+    },
   );
 
   return (data.webhooks ?? []).map((w): WebhookEndpoint => ({
@@ -1770,10 +1806,14 @@ export async function fetchPayPalWebhookEventsRaw(
  */
 export async function fetchPayPalWebhookEvents(
   token: string,
+  options: SandboxRequestOptions = {},
 ): Promise<WebhookEvent[]> {
   const { data } = await paypalRequest<{ events?: PayPalWebhookEvent[] }>(
     "/v1/notifications/webhooks-events?page_size=50",
-    { token },
+    {
+      token,
+      ...(options.sandbox && { baseUrl: getSandboxApiBase() }),
+    },
   );
 
   return (data.events ?? []).map((e): WebhookEvent => {

@@ -94,6 +94,8 @@ import { createServer } from "node:http";
 
 const PORT = Number(process.env.FAKE_PAYPAL_PORT ?? 3993);
 let mode = process.env.FAKE_PAYPAL_MODE ?? "SUCCESS";
+/** Optional client id refused at OAuth while every other synthetic app succeeds. */
+let refusedClientId = null;
 /** What GET /v1/notifications/webhooks-events returns (poll mode). */
 let pollEvents = [];
 /** When set, that endpoint fails instead: {status, retryAfter}. */
@@ -507,8 +509,10 @@ createServer((req, res) => {
     if (req.method === "POST" && url === "/_mode") {
       const next = JSON.parse(raw || "{}");
       mode = String(next.mode ?? "SUCCESS");
+      refusedClientId =
+        typeof next.refuseClientId === "string" ? next.refuseClientId : null;
       if (next.reset) verifications.length = 0;
-      return json(res, 200, { mode });
+      return json(res, 200, { mode, refusedClientId });
     }
 
     // Start a fresh Transaction Search recording, so a spec reads only its
@@ -586,12 +590,19 @@ createServer((req, res) => {
       // Counted before the mode is consulted: a refused exchange is still a
       // request that left Studio, which is the thing being measured.
       tokenRequests += 1;
+      const authorization = String(req.headers.authorization ?? "");
+      const encoded = authorization.startsWith("Basic ")
+        ? authorization.slice("Basic ".length)
+        : "";
+      const clientId = Buffer.from(encoded, "base64")
+        .toString("utf8")
+        .split(":", 1)[0];
+      const refusedClient =
+        refusedClientId !== null && clientId === refusedClientId;
       if (mode === "TOKEN_ERROR") {
         return json(res, 500, { error: "server_error" });
       }
-      // PayPal's own answer to a wrong client id/secret — including the
-      // commonest version of "wrong", a production app's pair sent here.
-      if (mode === "BAD_CREDENTIALS") {
+      if (mode === "BAD_CREDENTIALS" || refusedClient) {
         return json(res, 401, {
           error: "invalid_client",
           error_description: "Client Authentication failed",

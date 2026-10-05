@@ -19,9 +19,17 @@ const TRANSACTION_STATUS_MAP: Record<string, TransactionStatus> = {
   V: "REFUNDED",
 };
 
-export function mapTransactionStatus(code: string): TransactionStatus {
+/** The status a documented code maps to, or undefined for any other code. */
+export function documentedTransactionStatus(
+  code: string,
+): TransactionStatus | undefined {
   // Own keys only: the map is an object literal, so `toString` would find
-  // Object's member and return a function instead of the fallback.
-  if (!Object.hasOwn(TRANSACTION_STATUS_MAP, code)) return "PENDING";
-  return TRANSACTION_STATUS_MAP[code] ?? "PENDING";
+  // Object's member and return a function instead of undefined.
+  return Object.hasOwn(TRANSACTION_STATUS_MAP, code)
+    ? TRANSACTION_STATUS_MAP[code]
+    : undefined;
+}
+
+export function mapTransactionStatus(code: string): TransactionStatus {
+  return documentedTransactionStatus(code) ?? "PENDING";
 }

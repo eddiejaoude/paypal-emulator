@@ -315,7 +315,7 @@ const dedicatedProjects = [
     // that is ON the sandbox, and "no PayPal call" is only countable at this
     // server's fake (#292).
     testMatch:
-      /(sandbox-mode|sandbox-snapshot|approval-real-return|catalog-lockfile-isolation|credential-profiles)\.spec\.ts/,
+      /(sandbox-mode|sandbox-snapshot|approval-real-return|catalog-lockfile-isolation|credential-profiles|sandboxes)\.spec\.ts/,
   },
   {
     name: "destructive",

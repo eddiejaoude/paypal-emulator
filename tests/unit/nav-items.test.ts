@@ -38,6 +38,18 @@ describe("the shared nav list", () => {
     }
   });
 
+  it("does not confuse sibling routes with shared text prefixes", () => {
+    expect(isNavItemActive("/dashboard/sandbox", "/dashboard/sandboxes")).toBe(
+      false,
+    );
+    expect(
+      isNavItemActive("/dashboard/sandboxes", "/dashboard/sandboxes"),
+    ).toBe(true);
+    expect(
+      isNavItemActive("/dashboard/payments", "/dashboard/payments/PAY-1"),
+    ).toBe(true);
+  });
+
   it("groups every destination in the #445 navigation order", () => {
     const labels = (group: string) =>
       navItems.filter((item) => item.group === group).map((item) => item.label);
@@ -64,6 +76,7 @@ describe("the shared nav list", () => {
       "Webhooks",
       "API Requests",
       "Health",
+      "Sandboxes",
       "Sync History",
     ]);
   });
@@ -129,6 +142,7 @@ describe("the shared nav list", () => {
       requests: true,
       health: true,
       logs: true,
+      sandboxes: true,
       accounts: true,
     };
 

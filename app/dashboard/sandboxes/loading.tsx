@@ -1,0 +1,19 @@
+export default function SandboxesLoading() {
+  return (
+    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8" aria-busy="true">
+      <div>
+        <div className="h-6 w-40 skeleton rounded bg-zinc-800" />
+        <div className="mt-2 h-4 w-96 max-w-full skeleton rounded bg-zinc-800/60" />
+      </div>
+      <div className="grid gap-5 xl:grid-cols-2">
+        {[0, 1].map((item) => (
+          <div
+            key={item}
+            className="h-80 skeleton rounded-lg border border-zinc-800 bg-zinc-900"
+          />
+        ))}
+      </div>
+      <p className="text-xs text-zinc-400">Loading local sandbox snapshots.</p>
+    </div>
+  );
+}

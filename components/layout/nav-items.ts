@@ -38,7 +38,8 @@ export type NavKey =
   | "requests"
   | "health"
   | "logs"
-  | "accounts";
+  | "accounts"
+  | "sandboxes";
 
 export interface NavItem {
   key: NavKey;
@@ -218,6 +219,13 @@ export const navItems: readonly NavItem[] = [
     shortcut: "h",
   },
   {
+    key: "sandboxes",
+    label: "Sandboxes",
+    href: "/dashboard/sandboxes",
+    group: "Observe",
+    shortcut: "x",
+  },
+  {
     key: "logs",
     label: "Sync History",
     href: "/dashboard/logs",
@@ -226,16 +234,10 @@ export const navItems: readonly NavItem[] = [
   },
 ];
 
-/**
- * Whether `href` is the page `pathname` is on. Overview matches exactly —
- * every other route starts with `/dashboard`, so a prefix test would light it
- * up on all of them — and the rest match by prefix so detail pages
- * (`/dashboard/payments/[id]`) keep their section highlighted.
- */
+/** Match a page itself or a detail route below it, on a segment boundary. */
 export function isNavItemActive(href: string, pathname: string): boolean {
-  return href === "/dashboard"
-    ? pathname === "/dashboard"
-    : pathname.startsWith(href);
+  if (href === "/dashboard") return pathname === href;
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 /**

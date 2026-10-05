@@ -55,6 +55,7 @@ const env = vi.hoisted(() => ({
 
 vi.mock("@/lib/env", () => ({
   getApiBase: async () => env.API_BASE,
+  getSandboxApiBase: () => env.API_BASE,
   isOffline: async () => env.offline,
 }));
 

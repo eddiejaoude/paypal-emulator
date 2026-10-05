@@ -1,0 +1,191 @@
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { test, expect } from "./support/coverage-fixture";
+import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
+
+/**
+ * @action checkSandboxProfile
+ * @action checkAllSandboxProfiles
+ * @action syncSandboxProfile
+ * @action syncAllSandboxProfiles
+ */
+
+const STATE_FILE = ".studio-sandbox/state.json";
+const SECOND_DB = ".studio-sandbox/sandbox.second-e2e.db";
+const SECOND_DB_WAL = `${SECOND_DB}-wal`;
+const SECOND_DB_SHM = `${SECOND_DB}-shm`;
+let originalState = "";
+
+interface StoredState {
+  config: Record<string, string>;
+  [key: string]: unknown;
+}
+
+interface StoredProfile {
+  id: string;
+  label: string;
+  clientId: string;
+  secret: string;
+  createdAt: string;
+  appId: string | null;
+  lastTestedAt: string | null;
+  lastTestOk: boolean;
+  notes: string | null;
+  accountEmail: string | null;
+}
+
+function state(): StoredState {
+  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StoredState;
+}
+
+function seedSecondProfile(): void {
+  const current = state();
+  const profiles = JSON.parse(
+    current.config.credential_profiles ?? "[]",
+  ) as StoredProfile[];
+  const withoutSecond = profiles.filter(
+    (profile) => profile.id !== "second-e2e",
+  );
+  withoutSecond.push({
+    id: "second-e2e",
+    label: "Second E2E sandbox",
+    clientId: "test-client-id-two",
+    secret: "test-secret-two",
+    createdAt: "2026-10-05T09:00:00.000Z",
+    appId: "APP-SECOND",
+    lastTestedAt: "2026-10-05T09:00:00.000Z",
+    lastTestOk: true,
+    notes: "Synthetic comparison profile",
+    accountEmail: "merchant-two@example.test",
+  });
+  writeFileSync(
+    STATE_FILE,
+    `${JSON.stringify(
+      {
+        ...current,
+        config: {
+          ...current.config,
+          credential_profiles: JSON.stringify(withoutSecond),
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.describe("Sandboxes comparison", () => {
+  test.beforeAll(() => {
+    originalState = readFileSync(STATE_FILE, "utf8");
+    seedSecondProfile();
+  });
+
+  test.beforeEach(() => {
+    seedSecondProfile();
+    const current = readFileSync(STATE_FILE, "utf8");
+    writeFileSync(STATE_FILE, `${current}\n`);
+  });
+
+  test.afterAll(async ({ request }) => {
+    writeFileSync(STATE_FILE, originalState);
+    rmSync(SECOND_DB, { force: true });
+    rmSync(SECOND_DB_WAL, { force: true });
+    rmSync(SECOND_DB_SHM, { force: true });
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+      data: { mode: "SUCCESS" },
+    });
+  });
+
+  test("checks one profile and exposes a checked timestamp", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandboxes");
+    const card = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "E2E sandbox", exact: true }),
+    });
+    await card.getByRole("button", { name: "Check PayPal" }).click();
+    await expect(card.getByText(/^Checked /)).toBeVisible();
+    await expect(card.getByText("Balances: remote-only")).toBeVisible();
+  });
+
+  test("checks all profiles and keeps one success beside one failure", async ({
+    page,
+    request,
+  }) => {
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+      data: { mode: "SUCCESS", refuseClientId: "test-client-id-two" },
+    });
+    await page.goto("/dashboard/sandboxes");
+    const active = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "E2E sandbox", exact: true }),
+    });
+    const second = page.getByRole("article").filter({
+      has: page.getByRole("heading", {
+        name: "Second E2E sandbox",
+        exact: true,
+      }),
+    });
+    await page.getByRole("button", { name: "Check all sandboxes" }).click();
+    await expect(
+      page.getByText("1 sandbox check completed and 1 failed.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(/^Checked /)).toHaveCount(1);
+    await expect(page.getByText(/^Check failed:/)).toHaveCount(1);
+    await expect(active.getByText(/^Checked /)).toBeVisible();
+    await expect(second.getByText(/^Check failed:/)).toBeVisible();
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+      data: { mode: "SUCCESS" },
+    });
+  });
+
+  test("syncs a non-active profile without changing the active profile", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandboxes");
+    const active = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "E2E sandbox", exact: true }),
+    });
+    const second = page.getByRole("article").filter({
+      has: page.getByRole("heading", {
+        name: "Second E2E sandbox",
+        exact: true,
+      }),
+    });
+    await expect(active).toContainText("Active sandbox");
+    await expect(second).toContainText("Stored sandbox");
+    await second
+      .getByRole("button", { name: "Sync Subscription plans" })
+      .click();
+    await expect(second.getByText(/^Sync completed at /)).toBeVisible();
+    await expect(active).toContainText("Active sandbox");
+    await expect(second).toContainText("Stored sandbox");
+  });
+
+  test("syncs all profiles without changing the active profile", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandboxes");
+    const active = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "E2E sandbox", exact: true }),
+    });
+    const second = page.getByRole("article").filter({
+      has: page.getByRole("heading", {
+        name: "Second E2E sandbox",
+        exact: true,
+      }),
+    });
+    await expect(active).toContainText("Active sandbox");
+    await expect(second).toContainText("Stored sandbox");
+    await page.getByRole("button", { name: "Sync all sandboxes" }).click();
+    await expect(
+      page.getByText("All sandbox syncs completed.", { exact: true }),
+    ).toBeVisible();
+    await expect(active.getByText(/^Sync completed at /)).toBeVisible();
+    await expect(second.getByText(/^Sync completed at /)).toBeVisible();
+    await expect(active).toContainText("Active sandbox");
+    await expect(second).toContainText("Stored sandbox");
+  });
+});

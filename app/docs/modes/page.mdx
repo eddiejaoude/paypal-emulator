@@ -194,6 +194,29 @@ Billing plans and webhook endpoints also refresh on their own, when a tab comes 
 
 Before the first sync of a sandbox app, that app's database is empty and the dashboard says so rather than filling itself in: a blue strip names the state, and Payments, Customers and Activity render empty with a hint naming the fix. Sample rows are the **local emulator's** dataset and appear on that target only. Studio used to fall back to them here too, which made a brand-new sandbox app look like it already had a payment history.
 
+### Comparing all stored sandboxes
+
+Open **Sandboxes** to inspect every stored PayPal sandbox app side by side.
+The first render is local-only: Studio reads safe profile summaries and existing
+`sandbox.<profileId>.db` files. A profile whose file does not exist reads
+**Never synced**, and viewing the page does not create the file.
+
+**Check PayPal** reads the named app's remote transactions, plans, webhook
+endpoints and balances without changing its local database, the active app, API
+target, tunnel or poll relay. Each result shows when it was checked, so a prior
+answer is never presented as current. Transactions use the same sync window and
+PayPal-side filters as Sync. Balances are remote-only and carry PayPal's refresh
+timestamp because they can lag by up to three hours. Subscribers, received
+webhook deliveries and API request history remain **Not comparable**: they are
+local evidence with no equivalent PayPal list endpoint.
+
+**Sync this sandbox** and the per-data-type controls fetch PayPal again before
+writing, then use the same replacement, metadata and Sync History path as the
+active dashboard sync. **Check all sandboxes** and **Sync all sandboxes** run a
+bounded number of profiles at once, continue after a failure, and report each
+profile separately. Neither action activates a profile. **Open sandbox** is the
+one action on this page that performs the existing whole-dashboard switch.
+
 ### Why a purchase your app just made is not on these pages
 
 Most of what your app sends through the [recording proxy](/docs/api-proxy) is recorded on **API Requests** and nowhere else: the proxy writes no subscriber rows. Orders are the exception, and an observed order reaches further than the Payments page. There is no separate customers table: the Customers page is derived from the `customer` column of the payments rows, so an observed order carrying a payer email lists that payer on Customers straight away, and the payment and the payer carry the same observed mark. An order that exists at PayPal reaches these pages four ways:
