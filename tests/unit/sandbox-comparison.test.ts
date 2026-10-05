@@ -103,4 +103,18 @@ describe("transaction comparison scope", () => {
     );
     expect(rows.map((row) => row.id)).toEqual(["match"]);
   });
+
+  it.each(["X", "toString"])(
+    "keeps no local rows for the undocumented status code %s",
+    (status) => {
+      const rows = transactionsInComparisonScope(
+        [
+          transaction("completed"),
+          transaction("pending", { status: "PENDING" }),
+        ],
+        { days: 7, filters: { status }, checkedAt: CHECKED_AT },
+      );
+      expect(rows).toEqual([]);
+    },
+  );
 });

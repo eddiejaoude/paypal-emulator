@@ -2,6 +2,7 @@
 export const ALL_SANDBOX_CONCURRENCY = 2;
 
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
+import { documentedTransactionStatus } from "@/lib/transaction-status";
 import type { BillingPlan, PaymentTransaction, WebhookEndpoint } from "@/types";
 
 export const COMPARISON_STATES = [
@@ -142,14 +143,13 @@ export function comparableWebhookEndpoint(
     events: [...endpoint.events].sort(),
   };
 }
-const FILTER_STATUS: Record<string, PaymentTransaction["status"]> = {
-  S: "COMPLETED",
-  P: "PENDING",
-  D: "DECLINED",
-  V: "REFUNDED",
-};
 
-/** Keep local transaction rows inside the exact window and filters sent remotely. */
+/**
+ * Keep local transaction rows inside the exact window and filters sent remotely.
+ * The status filter maps through the same table the sync wrote `status` with;
+ * a code that table does not document keeps no rows rather than falling back
+ * to the sync's PENDING default.
+ */
 export function transactionsInComparisonScope(
   transactions: readonly PaymentTransaction[],
   scope: {
@@ -165,7 +165,7 @@ export function transactionsInComparisonScope(
     if (!Number.isFinite(created) || created < start) return false;
     if (
       scope.filters.status &&
-      transaction.status !== FILTER_STATUS[scope.filters.status]
+      transaction.status !== documentedTransactionStatus(scope.filters.status)
     ) {
       return false;
     }
