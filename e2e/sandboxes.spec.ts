@@ -75,7 +75,9 @@ test.describe("Sandboxes comparison", () => {
     page,
   }) => {
     await page.goto("/dashboard/sandboxes");
-    const card = page.getByRole("article").filter({ hasText: "E2E sandbox" });
+    const card = page.getByRole("article").filter({
+      has: page.getByRole("heading", { name: "E2E sandbox", exact: true }),
+    });
     await card.getByRole("button", { name: "Check PayPal" }).click();
     await expect(card.getByText(/^Checked /)).toBeVisible();
     await expect(card.getByText("Balances: remote-only")).toBeVisible();
