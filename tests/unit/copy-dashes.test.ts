@@ -98,42 +98,6 @@ function githubYamlFiles(): string[] {
     .map((entry) => join(ROOT, ".github", entry));
 }
 
-/**
- * Literals another open pull request already rewrites, so this one does not
- * take the same lines out from under it. Each entry must still match a
- * literal: the test below fails once the owning change lands, which is the
- * prompt to delete the entry rather than let the table outlive its reason.
- *
- * `text` narrows an entry to literals with exactly that value; without it the
- * whole file is covered.
- */
-const OWNED_ELSEWHERE: ReadonlyArray<{
-  file: string;
-  text?: string;
-  reason: string;
-}> = [
-  "app/dashboard/customers/page.tsx",
-  "app/dashboard/logs/page.tsx",
-  "app/dashboard/page.tsx",
-  "app/dashboard/payouts/[id]/page.tsx",
-  "app/dashboard/settings/page.tsx",
-  "components/dashboard/handler-coverage.tsx",
-  "components/dashboard/settings-credentials.tsx",
-  "lib/format.ts",
-].map((file) => ({
-  file,
-  text: "\u2014",
-  reason: "#578 (PR #597) gives this empty value a word",
-}));
-
-function ownedElsewhere(literal: Literal): boolean {
-  return OWNED_ELSEWHERE.some(
-    (entry) =>
-      entry.file === literal.file &&
-      (entry.text === undefined || entry.text === literal.text),
-  );
-}
-
 describe("dashes in copy (#485)", () => {
   it("finds a dash written as the character, as either escape, and in every literal kind", () => {
     // Built from escapes so this file carries no dash of its own.
@@ -218,29 +182,13 @@ describe("dashes in copy (#485)", () => {
   ];
 
   it("has no dash in copy: app, lib, components, scripts, root configs, hooks, .github YAML, package.json", () => {
-    const offenders = literals
-      .filter((literal) => !ownedElsewhere(literal))
-      .map(({ file, line, text }) => `  ${file}:${line}  ${text}`);
+    const offenders = literals.map(
+      ({ file, line, text }) => `  ${file}:${line}  ${text}`,
+    );
     expect(
       offenders,
       `Rewrite each with a colon, a full stop, or a word (and a word, not a ` +
         `dash, for an empty value):\n${offenders.join("\n")}`,
-    ).toEqual([]);
-  });
-
-  it("keeps no exception the owning change has already landed", () => {
-    const stale = OWNED_ELSEWHERE.filter(
-      (entry) =>
-        !literals.some(
-          (literal) =>
-            literal.file === entry.file &&
-            (entry.text === undefined || entry.text === literal.text),
-        ),
-    ).map(({ file, reason }) => `  ${file} (${reason})`);
-    expect(
-      stale,
-      `These files no longer carry the dash the entry was for; delete the ` +
-        `entry from OWNED_ELSEWHERE:\n${stale.join("\n")}`,
     ).toEqual([]);
   });
 });

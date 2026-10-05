@@ -264,8 +264,8 @@ test.describe("Accessibility", () => {
     // No seeded subscriber carries a reason: PayPal records one only on
     // suspend or cancel, so this spec makes one through the emulator. It
     // goes to the customer first seen longest ago, so the Customers list
-    // keeps its order: the customer-detail audit below follows the first
-    // row, and a new customer there would surface #674 instead.
+    // keeps its order for the customer-detail audit below, which follows the
+    // first row.
     const reason = "Paused for a billing review";
     const id = await approvedSubscription(request, {
       email: SAMPLE_EMAILS.chen,
@@ -566,6 +566,35 @@ test.describe("Accessibility", () => {
     await page.waitForURL(/\/dashboard\/customers\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
     await expectNoSeriousA11yViolations(page, page.url());
+  });
+
+  test("every customer timeline kind pill meets text contrast", async ({
+    page,
+  }) => {
+    // The audit above follows the first customer row, whose timeline has no
+    // webhook entry, so the webhook pill that measured 4.23:1 was never on
+    // screen while axe looked (#674). The seeded Sarah Chen has all three
+    // kinds: her captured order, her subscription, and the capture,
+    // activation and renewal deliveries that name them
+    // (lib/sample-events.ts). Each kind is asserted first, so a seed that
+    // loses one fails here rather than auditing fewer pills.
+    await page.goto(
+      `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}`,
+    );
+    const timeline = page.locator("section", {
+      has: page.getByRole("heading", { name: "Timeline" }),
+    });
+    for (const kind of ["payment", "subscription", "webhook"]) {
+      await expect(
+        timeline.getByText(kind, { exact: true }).first(),
+        `a ${kind} pill on the timeline`,
+      ).toBeVisible();
+    }
+    await expectNoViolationsOfRule(
+      page,
+      "a customer timeline with every kind pill",
+      "color-contrast",
+    );
   });
 
   test("the buyer approval interstitial has no serious violations, one main and one h1", async ({

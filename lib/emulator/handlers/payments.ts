@@ -29,6 +29,7 @@ import {
   authorizationStatusFor,
   captureFor,
   captureStatusFor,
+  payeeFor,
 } from "@/lib/emulator/handlers/payment-objects";
 import {
   asObject,
@@ -135,7 +136,10 @@ export async function handleCaptureAuthorization(
       customer: order.customer,
       captureId,
     });
-    return { status: 201, body: await captureFor(order, "DECLINED") };
+    return {
+      status: 201,
+      body: await captureFor(order, "DECLINED", "authorization"),
+    };
   }
 
   await setPaymentStatus(order.id, "COMPLETED");
@@ -156,7 +160,10 @@ export async function handleCaptureAuthorization(
     ).catch(() => undefined);
   }
 
-  return { status: 201, body: await captureFor(order, "COMPLETED") };
+  return {
+    status: 201,
+    body: await captureFor(order, "COMPLETED", "authorization"),
+  };
 }
 
 /**
@@ -223,6 +230,11 @@ export async function handleVoidAuthorization(
  *   • amount > remaining    → 422 REFUND_AMOUNT_EXCEEDED
  *   • already fully refunded → 422 CAPTURE_FULLY_REFUNDED
  *   • capture still settling (eCheck) → 422 CAPTURE_STATUS_NOT_COMPLETED
+ *
+ * Every 422 here links its `information_link` with neither `method` nor
+ * `encType`, which is how sandbox answers this route (LinkDecoration in
+ * lib/emulator/wire.ts; the first two refusals are measured, the other two
+ * follow the route).
  */
 export async function handleRefundCapture(
   captureId: string,
@@ -355,7 +367,7 @@ export async function handleGetCapture(
   if (!order || !status) {
     return notFound(`Capture ${captureId} not found`, "none");
   }
-  return { status: 200, body: await captureFor(order, status) };
+  return { status: 200, body: await captureFor(order, status, "payments") };
 }
 
 /**
@@ -406,6 +418,8 @@ export async function handleGetRefund(
       currency: order.currency,
       totalRefunded: refund.totalRefunded,
       createTime: order.createdAt,
+      // The merchant account the refund is paid from (RefundInput).
+      payer: payeeFor(order),
     }),
   };
 }
@@ -441,8 +455,17 @@ export async function handleGetRefund(
 // unknown constraint type or payment source beside a three-letter country,
 // a lower-case currency or `C2` answers the other refusal.
 //
-// Not reproduced: `include_account_details: true` puts sandbox on another
-// path, whose refusals and answer differ from these (#706).
+// `include_account_details: true` puts sandbox on another path (#706,
+// measured 2026-10-01). Its structure layer, its currency refusal and its
+// constraint-value refusal are the ones above, in the same order, but its
+// field rules answer in the INVALID_REQUEST envelope under full dotted
+// paths (`purchase_units[0].amount.value`), with `location` and, for every
+// issue but a missing member, a description. It caps `payment_sources` at
+// 100, measured (the path above keeps the document's 75, which sandbox
+// does not enforce either: #758). It does not refuse `C2`. Its answer adds
+// `eligible_in_paypal_network` and `recommended` to PayPal's entry and
+// leaves `supplementary_data` out. A `false` flag answers as an absent one
+// does, measured.
 
 /** The payment sources `preferences.payment_source_constraint` may name. */
 const PAYMENT_SOURCES: Record<string, true> = {
@@ -467,6 +490,22 @@ const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
 
 const PURCHASE_UNITS_MAX = 10;
 const PAYMENT_SOURCES_MAX = 75;
+/** Measured on the account-details path: 100 answered 200, 101 refused. */
+const ACCOUNT_DETAILS_PAYMENT_SOURCES_MAX = 100;
+
+/**
+ * Sandbox's description for each field-rule issue on the account-details
+ * path, measured. A missing member's detail carries no description.
+ */
+const ACCOUNT_DETAILS_DESCRIPTIONS: Partial<Record<EligibilityIssue, string>> =
+  {
+    INVALID_PARAMETER_SYNTAX:
+      "The value of a field does not conform to the expected format.",
+    INVALID_STRING_LENGTH:
+      "The value of a field is either too short or too long.",
+    INVALID_ARRAY_LENGTH:
+      "The number of items in an array parameter is too small or too large.",
+  };
 
 /**
  * Sandbox's description for an enum value the payment-source constraint does
@@ -608,8 +647,13 @@ type EligibilityIssue =
   | "INVALID_STRING_LENGTH"
   | "INVALID_ARRAY_LENGTH";
 
+/**
+ * One failing field rule, named by the member's full dotted path
+ * (`purchase_units[1].amount.value`). The account-details path answers it
+ * under that path; the validator's path renames it (`validatorFieldName`).
+ */
 interface EligibilityDetail {
-  field: string;
+  path: string;
   issue: EligibilityIssue;
 }
 
@@ -627,13 +671,14 @@ function scalarText(value: unknown): string | undefined {
 }
 
 /**
- * Every field rule the (structurally sound) body breaks. The field names are
- * sandbox's, not the document's: `eligibility_purchase_unit_requests` for
- * `purchase_units`, and the bare leaf (`currency_code`, `value`,
- * `payment_sources`) for everything below `customer`.
+ * Every field rule the (structurally sound) body breaks, in the handler's
+ * order: sandbox's order between them changes from one request to the next
+ * on both paths, measured by repeating one body. Only the payment-source
+ * cap differs between the paths, so the caller names it.
  */
 function eligibilityFieldViolations(
   body: Record<string, unknown>,
+  paymentSourcesMax: number,
 ): EligibilityDetail[] {
   const details: EligibilityDetail[] = [];
   const customer = isRecord(body.customer) ? body.customer : {};
@@ -642,91 +687,113 @@ function eligibilityFieldViolations(
     // `"USA"` and `true` answer both issues; `"us"` and `12` the syntax alone.
     if (country.length !== 2) {
       details.push({
-        field: "customer.country_code",
+        path: "customer.country_code",
         issue: "INVALID_STRING_LENGTH",
       });
     }
     if (!COUNTRY_CODE.test(country)) {
       details.push({
-        field: "customer.country_code",
+        path: "customer.country_code",
         issue: "INVALID_PARAMETER_SYNTAX",
       });
     }
   }
 
-  const units = Array.isArray(body.purchase_units)
-    ? body.purchase_units.filter(isRecord)
-    : null;
+  const units = Array.isArray(body.purchase_units) ? body.purchase_units : [];
   // `[]` and eleven units both measured.
-  if (units && (units.length === 0 || units.length > PURCHASE_UNITS_MAX)) {
-    details.push({
-      field: "eligibility_purchase_unit_requests",
-      issue: "INVALID_ARRAY_LENGTH",
-    });
+  if (
+    Array.isArray(body.purchase_units) &&
+    (units.length === 0 || units.length > PURCHASE_UNITS_MAX)
+  ) {
+    details.push({ path: "purchase_units", issue: "INVALID_ARRAY_LENGTH" });
   }
-  for (const unit of units ?? []) {
-    if (!isRecord(unit.amount)) continue;
+  units.forEach((unit, index) => {
+    if (!isRecord(unit) || !isRecord(unit.amount)) return;
+    const amount = `purchase_units[${index}].amount`;
     const currency = scalarText(unit.amount.currency_code);
     // `null` measured as missing; `"US"`, `12` and `true` as the length.
     if (currency === undefined) {
       details.push({
-        field: "currency_code",
+        path: `${amount}.currency_code`,
         issue: "MISSING_REQUIRED_PARAMETER",
       });
     } else if (currency.length !== 3) {
-      details.push({ field: "currency_code", issue: "INVALID_STRING_LENGTH" });
+      details.push({
+        path: `${amount}.currency_code`,
+        issue: "INVALID_STRING_LENGTH",
+      });
     }
     // An absent, null or empty value is answered 200, and so are `100` and
     // `1.5` as numbers, whose text the pattern accepts. `true` and `false`
     // are refused, as their text is not a number.
     const value = scalarText(unit.amount.value);
     if (value !== undefined && value !== "" && !MONEY_VALUE.test(value)) {
-      details.push({ field: "value", issue: "INVALID_PARAMETER_SYNTAX" });
+      details.push({
+        path: `${amount}.value`,
+        issue: "INVALID_PARAMETER_SYNTAX",
+      });
     }
-  }
+  });
 
   const preferences = isRecord(body.preferences) ? body.preferences : {};
   const constraint = preferences.payment_source_constraint;
   if (isRecord(constraint)) {
+    const path = "preferences.payment_source_constraint";
     if (constraint.constraint_type === undefined) {
       details.push({
-        field: "constraint_type",
+        path: `${path}.constraint_type`,
         issue: "MISSING_REQUIRED_PARAMETER",
       });
     }
     const sources = constraint.payment_sources;
     if (sources === undefined) {
       details.push({
-        field: "payment_sources",
+        path: `${path}.payment_sources`,
         issue: "MISSING_REQUIRED_PARAMETER",
       });
     } else if (
       Array.isArray(sources) &&
-      (sources.length === 0 || sources.length > PAYMENT_SOURCES_MAX)
+      (sources.length === 0 || sources.length > paymentSourcesMax)
     ) {
-      details.push({ field: "payment_sources", issue: "INVALID_ARRAY_LENGTH" });
+      details.push({
+        path: `${path}.payment_sources`,
+        issue: "INVALID_ARRAY_LENGTH",
+      });
     }
   }
+  return details;
+}
 
-  // Two purchase units missing a currency are one detail at sandbox, whose
-  // field names carry no index.
-  const seen = new Set<string>();
-  return details.filter(({ field, issue }) => {
-    const key = `${field} ${issue}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+/**
+ * The name sandbox's validator gives a member, which is not the document's:
+ * `customer.country_code` whole, `eligibility_purchase_unit_requests` for
+ * `purchase_units`, and the bare leaf (`currency_code`, `value`,
+ * `payment_sources`) for every other member.
+ */
+function validatorFieldName(path: string): string {
+  if (path === "customer.country_code") return path;
+  if (path === "purchase_units") return "eligibility_purchase_unit_requests";
+  return path.slice(path.lastIndexOf(".") + 1);
 }
 
 /**
  * The validator's refusal, in the envelope sandbox answers it with: no
  * `location` or `description` per detail, a sentence of its own for the
- * message, and `information_link` as a bare string.
+ * message, and `information_link` as a bare string. Two purchase units
+ * missing a currency are one detail, as the field names carry no index.
  */
 function eligibilityValidationError(
-  details: EligibilityDetail[],
+  violations: EligibilityDetail[],
 ): EmulatorResponse {
+  const seen = new Set<string>();
+  const details: { field: string; issue: EligibilityIssue }[] = [];
+  for (const { path, issue } of violations) {
+    const field = validatorFieldName(path);
+    const key = `${field} ${issue}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    details.push({ field, issue });
+  }
   return {
     status: 400,
     body: {
@@ -741,6 +808,37 @@ function eligibilityValidationError(
 }
 
 /**
+ * The account-details path's refusal of the same rules: INVALID_REQUEST,
+ * each detail under its full dotted path with `location`, its issue's
+ * description when sandbox sends one, and the empty `links` sandbox sends
+ * on every detail; no `links` beside them. Every unit is its own detail,
+ * since the paths carry the index (two units missing a currency measured).
+ */
+function accountDetailsValidationError(
+  violations: EligibilityDetail[],
+): EmulatorResponse {
+  return {
+    status: 400,
+    body: {
+      name: "INVALID_REQUEST",
+      message:
+        "Request is not well-formed, syntactically incorrect, or violates schema.",
+      details: violations.map(({ path, issue }) => {
+        const description = ACCOUNT_DETAILS_DESCRIPTIONS[issue];
+        return {
+          field: path,
+          location: "body",
+          issue,
+          ...(description === undefined ? {} : { description }),
+          links: [],
+        };
+      }),
+      debug_id: debugId(),
+    },
+  };
+}
+
+/**
  * `POST /v2/payments/find-eligible-methods`.
  * https://developer.paypal.com/api/payments/v2/find-eligible-methods
  */
@@ -749,9 +847,19 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
   const malformedBody = eligibilityStructureFailure(bound);
   if (malformedBody) return malformedBody;
   const request = isRecord(bound) ? bound : {};
+  const preferences = isRecord(request.preferences) ? request.preferences : {};
+  // The structure layer has made the flag a boolean or absent.
+  const accountDetails = preferences.include_account_details === true;
 
-  const violations = eligibilityFieldViolations(request);
-  if (violations.length > 0) return eligibilityValidationError(violations);
+  const violations = eligibilityFieldViolations(
+    request,
+    accountDetails ? ACCOUNT_DETAILS_PAYMENT_SOURCES_MAX : PAYMENT_SOURCES_MAX,
+  );
+  if (violations.length > 0) {
+    return accountDetails
+      ? accountDetailsValidationError(violations)
+      : eligibilityValidationError(violations);
+  }
 
   // A three-character code that is not three upper-case letters passes the
   // field rules and fails here, for the first unit that carries one:
@@ -783,8 +891,10 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
 
   const customer = isRecord(request.customer) ? request.customer : {};
   const country = scalarText(customer.country_code);
-  // `C2` passes the pattern and fails here, measured.
-  if (country === "C2") {
+  // `C2` passes the pattern and fails here, measured. The account-details
+  // path answers it 200, and an unknown constraint value beside it with that
+  // value's refusal, both measured.
+  if (country === "C2" && !accountDetails) {
     return unprocessableAll([
       {
         field: "customer/country_code",
@@ -796,7 +906,6 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
     ]);
   }
 
-  const preferences = isRecord(request.preferences) ? request.preferences : {};
   const constraint = isRecord(preferences.payment_source_constraint)
     ? preferences.payment_source_constraint
     : null;
@@ -812,6 +921,28 @@ export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
   const paypalEligible =
     constraint === null ||
     (constraint.constraint_type === "INCLUDE" ? named : !named);
+
+  if (accountDetails) {
+    // Measured with and without `customer.country_code`, on an empty body,
+    // and beside every constraint above: PayPal's entry gains the two flags
+    // and the answer carries no `supplementary_data`. Sandbox answered both
+    // flags false on every body measured, none of which named a buyer, and
+    // the emulator has no buyer account for them to recognize.
+    return {
+      status: 200,
+      body: {
+        eligible_methods: paypalEligible
+          ? {
+              paypal: {
+                can_be_vaulted: true,
+                eligible_in_paypal_network: false,
+                recommended: false,
+              },
+            }
+          : {},
+      },
+    };
+  }
 
   return {
     status: 200,

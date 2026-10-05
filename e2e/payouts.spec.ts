@@ -42,6 +42,14 @@ async function expectDescription(trigger: Locator, description: string) {
   await expect(trigger).toHaveAccessibleDescription(description);
 }
 
+/** A batch summary tile's value, by its label. */
+function summaryValue(page: Page, label: string): Locator {
+  return page
+    .getByRole("term")
+    .filter({ hasText: new RegExp(`^${label}$`) })
+    .locator("xpath=following-sibling::dd[1]");
+}
+
 interface WireBatch {
   batch_header: {
     payout_batch_id: string;
@@ -59,9 +67,11 @@ interface WireBatch {
 
 let batchSeq = 0;
 
+/** `emailSubject: null` sends a header with no subject, which PayPal allows. */
 async function createBatch(
   request: APIRequestContext,
   values: string[],
+  emailSubject: string | null = "You have money",
 ): Promise<string> {
   batchSeq += 1;
   const res = await request.post(`${MOCK}/v1/payments/payouts`, {
@@ -69,7 +79,7 @@ async function createBatch(
     data: {
       sender_batch_header: {
         sender_batch_id: `e2e-payout-${Date.now()}-${batchSeq}`,
-        email_subject: "You have money",
+        ...(emailSubject === null ? {} : { email_subject: emailSubject }),
       },
       items: values.map((value, index) => ({
         recipient_type: "EMAIL",
@@ -290,6 +300,36 @@ test.describe("Payouts page", () => {
     await expect(
       page.getByRole("button", { name: "Cancel payout" }),
     ).toBeVisible();
+  });
+
+  test("names every empty field of a batch that has not finished", async ({
+    page,
+    request,
+  }) => {
+    // #578: no email subject, not processed yet, so no completion time and
+    // no transaction id on its item. Each empty field says so in words: a
+    // lone dash in a <dd> or a cell reads as nothing at all to a screen
+    // reader, which announced the label and then nothing.
+    const id = await createBatch(request, ["15.00"], null);
+    await page.goto(`/dashboard/payouts/${id}`);
+    await expectDescription(batchStatus(page, "PENDING"), BATCH_PENDING);
+
+    await expect(summaryValue(page, "Completed")).toHaveText("Not completed");
+    await expect(summaryValue(page, "Email subject")).toHaveText("None");
+    const item = page
+      .getByRole("row")
+      .filter({ hasText: "e2e-payee-0@test.example.com" });
+    await expect(
+      item.getByRole("cell", { name: "None", exact: true }),
+    ).toBeVisible();
+
+    const bareDash = /^\s*[—–-]\s*$/;
+    await expect(
+      page.getByRole("definition").filter({ hasText: bareDash }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("cell").filter({ hasText: bareDash }),
+    ).toHaveCount(0);
   });
 });
 

@@ -13,7 +13,7 @@
  *   fmtDateTimeFull     — "Jan 5, 2025, 2:30:00 PM"   (year + seconds)
  *   fmtIsoLondon        — "2026-09-16 17:40"          (ISO, Europe/London)
  *   fmtCurrency         — "$1,234.56"
- *   fmtDuration         — "1.2s" | "850ms"
+ *   fmtDuration         — "1.2s" | "850ms" | "Not finished"
  *   fmtRelativeTime     — "Just now" | "5m ago" | "2h ago" | "3d ago"
  *   fmtBilledTo         — "Acme Corp" | "ap@acme.example" | "No recipient"
  *   httpStatusClass     — Tailwind text colour for an HTTP status code
@@ -173,12 +173,16 @@ export function fmtBilledTo(
   return invoice.recipientName ?? (invoice.recipient || "No recipient");
 }
 
-/** "1.2s" | "850ms" — elapsed time between two ISO strings. */
+/**
+ * "1.2s" | "850ms" — elapsed time between two ISO strings. "Not finished"
+ * when the run has no end: a word, because the result lands in a table cell
+ * where a lone dash reads as nothing at all to assistive tech (#578).
+ */
 export function fmtDuration(
   startedAt: string,
   finishedAt: string | null,
 ): string {
-  if (!finishedAt) return "—";
+  if (!finishedAt) return "Not finished";
   const ms = new Date(finishedAt).getTime() - new Date(startedAt).getTime();
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
