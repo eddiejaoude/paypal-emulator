@@ -738,7 +738,7 @@ function walk(
  * None of those answers echoes a `value`. The name is MALFORMED_REQUEST_JSON
  * everywhere the gate's envelope is sent; what differs by family is the
  * envelope around it, which lib/emulator/openapi/index.ts decides
- * (`structureRefusal`). Invoicing v2 and Vault v3 refuse the sandbox
+ * (`deserializerRefusal`). Invoicing v2 and Vault v3 refuse the sandbox
  * account 403 NOT_AUTHORIZED before validation, so for them this is
  * inferred from the shared layer, as `declaredString` is.
  *
@@ -815,6 +815,36 @@ function firstMisplaced(
   return null;
 }
 
+/**
+ * A body that parsed into a different JSON type from the one its document
+ * declares: a scalar or an array where the request is an object, or an
+ * object or a scalar where a JSON Patch array belongs. Like a
+ * `MisplacedStructure` it is the DESERIALIZER's refusal, so it is the whole
+ * answer and it takes the same envelope (`deserializerRefusal` in
+ * lib/emulator/openapi/index.ts).
+ *
+ * Measured credentialed against sandbox for #707 (2026-10-02), each probe
+ * kept from creating anything by the refusal itself or by an id that names
+ * nothing: `"x"`, `1`, `true`, `false` and `[]` as the whole body are
+ * `400 INVALID_REQUEST` with `/ MALFORMED_REQUEST_JSON` alone and
+ * `links: []` on `POST /v1/catalogs/products`, `POST /v1/billing/plans`,
+ * `POST /v1/billing/subscriptions` and `POST /v1/notifications/webhooks`,
+ * and so are `{}`, `"x"` and `1` on the product and plan PATCH routes. The
+ * same bodies KEEP the `information_link` on `POST /v2/checkout/orders`,
+ * its `capture`, `authorize` and PATCH, and
+ * `POST /v2/payments/authorizations/{id}/capture`. The capture refund
+ * answers in its own `VALIDATION_ERROR` envelope, as it does for a
+ * misplaced structure.
+ *
+ * A `null` body never gets here from a request: sandbox answers it exactly
+ * as it answers no body at all, measured on every route above, so
+ * app/api/mock/[...path]/route.ts reads it as one.
+ */
+export interface MistypedBody {
+  /** The body as parsed: Payments v2's refund quotes it. */
+  readonly sent: unknown;
+}
+
 /** What `bodyVerdict` found, and whether the deserializer answered it. */
 export interface BodyVerdict {
   readonly details: ValidationDetail[];
@@ -823,6 +853,11 @@ export interface BodyVerdict {
    * where a string belongs, which is answered in its own envelope.
    */
   readonly misplaced: MisplacedStructure | null;
+  /**
+   * Set when `details` is the deserializer's refusal of the body's own JSON
+   * type, answered in the same envelope.
+   */
+  readonly mistyped: MistypedBody | null;
 }
 
 /**
@@ -834,10 +869,11 @@ export interface BodyVerdict {
  * family.
  *
  * A body that is not the JSON TYPE the document declares — an object where
- * `patch_request` says array — is `MALFORMED_REQUEST_JSON` against the body
- * itself, not a violation of a field in it. The pointer is `"/"`, measured
- * on the route whose vendoring raised the question: sandbox answers
- * `PATCH /v2/checkout/orders/{id}` with an object body
+ * `patch_request` says array, a scalar where the request is an object — is
+ * `MALFORMED_REQUEST_JSON` against the body itself, not a violation of a
+ * field in it. The pointer is `"/"`, measured on the route whose vendoring
+ * raised the question: sandbox answers `PATCH /v2/checkout/orders/{id}` with
+ * an object body
  * `{"field":"/","location":"body","issue":"MALFORMED_REQUEST_JSON",
  * "description":"The request JSON is not well formed."}`, and Payouts v1
  * answers a `[]` body the same `"/"` under its own envelope (PR #259,
@@ -845,7 +881,8 @@ export interface BodyVerdict {
  * `INVALID_PARAMETER_SYNTAX` with `field: ""` from the walker on the two
  * patch routes that were gated, and `MALFORMED_REQUEST_JSON` with no
  * `field` from lib/emulator/handlers/orders.ts. Neither pointer is the
- * measured one; all three routes now send it.
+ * measured one; all three routes now send it. #707 measured the scalar
+ * bodies and the envelope: see `MistypedBody`.
  *
  * A structure where a string belongs is the next answer, and the only one:
  * see `MisplacedStructure`.
@@ -882,6 +919,7 @@ export function bodyVerdict(
           },
         ],
         misplaced: null,
+        mistyped: { sent: body },
       };
     }
   }
@@ -898,12 +936,13 @@ export function bodyVerdict(
         },
       ],
       misplaced,
+      mistyped: null,
     };
   }
 
   const out: ValidationDetail[] = [];
   walk(schema, body, "", { schemas, location: "body", out, vocabulary });
-  return { details: out, misplaced: null };
+  return { details: out, misplaced: null, mistyped: null };
 }
 
 /** `bodyVerdict`'s details, for a caller that sends no envelope. */

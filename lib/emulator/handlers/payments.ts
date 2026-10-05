@@ -533,8 +533,8 @@ function malformed(field: string): EmulatorResponse {
  * them at once.
  */
 function eligibilityStructureFailure(body: unknown): EmulatorResponse | null {
-  // `[]`, `"x"` and `1` measured. Only `[]` reaches here: app/api/mock reads
-  // a body that is not a JSON object or array as `{}` (#707).
+  // `[]`, `"x"` and `1` measured. The route preserves every parsed JSON type,
+  // so all three reach this handler and PayPal's empty field is reproduced.
   if (!isRecord(body)) return malformed("");
 
   const { customer, purchase_units: units, preferences } = body;
@@ -813,10 +813,20 @@ function accountDetailsValidationError(
 }
 
 /**
- * `POST /v2/payments/find-eligible-methods`.
+ * `POST /v2/payments/find-eligible-methods`. `bodyPresent` is false for no
+ * JSON body or an explicit `null`; unlike the other measured routes, sandbox
+ * distinguishes both states from an explicit `{}` (#707).
  * https://developer.paypal.com/api/payments/v2/find-eligible-methods
  */
-export function handleFindEligibleMethods(body: unknown): EmulatorResponse {
+export function handleFindEligibleMethods(
+  body: unknown,
+  bodyPresent = true,
+): EmulatorResponse {
+  if (!bodyPresent || body === null) {
+    return validationFailure(
+      invalid("INVALID_PARAMETER_VALUE", "/", INVALID_VALUE),
+    );
+  }
   const bound = withoutNullMembers(body);
   const malformedBody = eligibilityStructureFailure(bound);
   if (malformedBody) return malformedBody;

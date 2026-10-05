@@ -146,7 +146,7 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  *
  * That direction is now answered as measured for string fields:
  * `misplacedStructure` in lib/emulator/openapi/schema.ts finds it before
- * the walker runs, and `structureRefusal` in lib/emulator/openapi/index.ts
+ * the walker runs, and `deserializerRefusal` in lib/emulator/openapi/index.ts
  * sends a v1 family's answer with no link. The same direction on an
  * `integer`, `number` or `boolean` field (`total_cycles: []`) is
  * unmeasured and left to the walker, whose scalar cases push
@@ -161,6 +161,13 @@ const ERROR_DOCS = "https://developer.paypal.com/api/rest/responses/";
  * tests/contract/support/scenarios.ts. Closing it means threading that
  * class from those two cases the way #662 threads its own, not inventing
  * a discriminator.
+ *
+ * The body ITSELF in the wrong JSON type (`"x"`, `1`, `[]` where the request
+ * is an object, `{}` where a JSON Patch array belongs) is the same layer,
+ * measured in #707 on the same families with the same split: `links: []`
+ * on the v1 families, the link kept on Orders v2 and Payments v2.
+ * `MistypedBody` in lib/emulator/openapi/schema.ts carries that class to
+ * the same envelope.
  *
  * Named rather than inlined so a reader of any one envelope can see that the
  * difference is PayPal's and not this emulator's.

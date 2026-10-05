@@ -941,13 +941,17 @@ test.describe("PayPal API emulator — Orders v2 amounts and PATCH", () => {
   test("a body that is not JSON at all is 400 MALFORMED_REQUEST_JSON", async ({
     request,
   }) => {
-    const order = await createOrder(request, { amount: "28.00" });
-    const res = await request.patch(`${MOCK}/v2/checkout/orders/${order.id}`, {
+    const res = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: {
         ...(await authed(request)),
         "content-type": "application/json",
       },
-      data: '[{"op":"replace",',
+      // A Buffer, not a string: Playwright JSON-serializes a string `data`
+      // that does not parse when the content type is application/json, so a
+      // string would arrive as the valid JSON document `"{ not json"`, a
+      // scalar body, which is refused at `/` instead (#707). Sandbox answers
+      // these exact bytes on this route with no `field` (measured for #707).
+      data: Buffer.from("{ not json"),
     });
     expect(res.status()).toBe(400);
     const body = (await res.json()) as ErrorBody;
