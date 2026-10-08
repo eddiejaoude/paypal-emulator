@@ -328,6 +328,40 @@ Both are environment variables: a browser session, or anything that reaches
 Studio's unauthenticated UI, can never set them. Neither skips verification;
 they only decide who is asked.
 
+## Secret scanning
+
+**GitHub secret scanning and push protection are not enabled on this
+repository.** Checked on 2026-10-08: `gh api repos/eddiejaoude/paypal-dev-studio`
+reports a private repository with `"security_and_analysis": null`, and the
+secret scanning alerts endpoint answers `404 Secret scanning is disabled on
+this repository.` GitHub documents secret scanning for a private repository as
+available only when it is organization-owned with GitHub Secret Protection, or
+user-owned under Enterprise Managed Users or GitHub Enterprise Server
+([About secret scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning)).
+This repository is user-owned, so moving it or buying that plan would be the
+way to turn them on, and that is the maintainer's decision.
+
+GitHub Actions is off for this repository as well, so no CI job scans either.
+The control is the two git hooks, which run
+[gitleaks](https://github.com/gitleaks/gitleaks) with `.gitleaks.toml` (#834):
+
+- `.husky/pre-commit` scans the staged changes, so a secret never enters a
+  commit.
+- `.husky/pre-push` scans every commit the push would publish, before any
+  other check, so a commit pre-commit never saw (`--no-verify`, a rebase, a
+  cherry-pick, a merge) is still looked at once before it leaves the machine.
+  A merge commit is read with `--remerge-diff`, so what its conflict
+  resolution added is scanned too.
+
+Both refuse, with the install instruction, when gitleaks is not installed.
+What they cannot stop is a contributor who passes `--no-verify` to both
+`git commit` and `git push`, or who never ran `npm install` and so has no
+hooks wired: that gap is the cost
+of a local control, and it is why enabling the GitHub features stays worth
+doing. A secret that reaches a commit is treated as compromised and rotated,
+not just deleted, because the history keeps it. How to handle a hit is in
+[CONTRIBUTING.md](./CONTRIBUTING.md#secret-scanning).
+
 ## Reporting a vulnerability
 
 If you find a way to defeat any of the above (reach Studio's pages or
