@@ -4,6 +4,10 @@
 # The version-range policy the groups below encode lives in package.json under
 # the "//version-policy" key — `react`/`react-dom` are pinned exact and move in
 # lockstep, everything else floats on a caret with the lockfile as the pin.
+# That key is Studio's alone. examples/nextjs-checkout/package.json has none
+# and pins exact instead: its runtime dependencies plus next's eslint
+# config, eslint, prettier, playwright and vitest; only typescript and the
+# @types packages float. So a grouped PR there moves the pins themselves.
 version: 2
 updates:
   - package-ecosystem: npm
