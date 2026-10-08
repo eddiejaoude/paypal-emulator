@@ -273,10 +273,23 @@ const REFUSED: ReadonlyArray<
     () => `${E2E_DATA_DIRS.offline}/nested`,
     /not one of the server directories/,
   ],
+  // On a case-insensitive volume (APFS by default) each of these spells a
+  // real directory, so each one has to be refused by the branch named here,
+  // not by whichever branch happens to catch it.
+  [
+    "the e2e root in different case, above an assigned child",
+    () => `${E2E_DATA_ROOT.toUpperCase()}/offline`,
+    /^it is not inside \/.*\/\.studio-e2e$/,
+  ],
   [
     "an assigned child in different case",
-    () => E2E_DATA_DIRS.offline.toUpperCase(),
-    /a sibling of|not inside|not one of the server directories/,
+    () => `${E2E_DATA_ROOT}/${"offline".toUpperCase()}`,
+    /^it is not one of the server directories e2e\/support\/data-dirs\.mjs assigns$/,
+  ],
+  [
+    ".studio in different case",
+    () => DEVELOPER_DATA_DIR.toUpperCase(),
+    /^it is a sibling of \/.*\/\.studio-e2e, not a child of it$/,
   ],
 ];
 
