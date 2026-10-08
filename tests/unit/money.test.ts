@@ -14,7 +14,13 @@
  * and nothing that is not a string.
  */
 import { describe, expect, it } from "vitest";
-import { isCurrencyCode } from "@/lib/money";
+import {
+  currencyExponent,
+  fitsCurrencyExponent,
+  formatWireValue,
+  isCurrencyCode,
+  toMinorUnits,
+} from "@/lib/money";
 
 describe("isCurrencyCode", () => {
   it.each(["USD", "EUR", "GBP", "JPY", "HUF"])("accepts %s", (code) => {
@@ -30,5 +36,97 @@ describe("isCurrencyCode", () => {
 
   it.each([undefined, null, 840, ["USD"]])("refuses %o", (value) => {
     expect(isCurrencyCode(value)).toBe(false);
+  });
+});
+
+/**
+ * The currency exponent table (#839): PayPal's currency codes page marks HUF,
+ * JPY and TWD as taking no decimals, and every other code two.
+ */
+describe("currencyExponent", () => {
+  it.each([
+    ["USD", 2],
+    ["EUR", 2],
+    ["GBP", 2],
+    ["JPY", 0],
+    ["HUF", 0],
+    ["TWD", 0],
+  ])("gives %s %i decimal places", (code, exponent) => {
+    expect(currencyExponent(code)).toBe(exponent);
+  });
+
+  it.each([
+    ["jpy", 0],
+    ["Huf", 0],
+    ["usd", 2],
+  ])(
+    "boundary: reads the lower-case %s like its upper-case code",
+    (code, exponent) => {
+      expect(currencyExponent(code)).toBe(exponent);
+    },
+  );
+
+  it("boundary: gives a code PayPal does not list the default two", () => {
+    expect(currencyExponent("XYZ")).toBe(2);
+  });
+});
+
+describe("toMinorUnits", () => {
+  it.each([
+    [19.99, "USD", 1999],
+    [0.1 + 0.2, "USD", 30],
+    [1000, "JPY", 1000],
+    [0, "USD", 0],
+  ])("counts %s %s as %i minor units", (amount, currency, minor) => {
+    expect(toMinorUnits(amount, currency)).toBe(minor);
+  });
+
+  it("boundary: a parsed wire value lands on the same count as the typed one", () => {
+    expect(toMinorUnits(Number.parseFloat("19.99"), "USD")).toBe(
+      toMinorUnits(19.99, "USD"),
+    );
+    expect(toMinorUnits(Number.parseFloat("1000.00"), "JPY")).toBe(
+      toMinorUnits(1000, "JPY"),
+    );
+  });
+});
+
+describe("fitsCurrencyExponent", () => {
+  it.each([
+    [19.99, "USD"],
+    [0.01, "USD"],
+    [0, "USD"],
+    [1000, "JPY"],
+    [0, "JPY"],
+  ])("accepts %s %s", (amount, currency) => {
+    expect(fitsCurrencyExponent(amount, currency)).toBe(true);
+  });
+
+  it.each([
+    [19.999, "USD"],
+    [0.001, "USD"],
+    [1e-7, "USD"],
+    [1000.5, "JPY"],
+    [0.1, "TWD"],
+    [Number.NaN, "USD"],
+    [Number.POSITIVE_INFINITY, "USD"],
+  ])(
+    "boundary: refuses %s %s, finer than the currency holds",
+    (amount, currency) => {
+      expect(fitsCurrencyExponent(amount, currency)).toBe(false);
+    },
+  );
+});
+
+describe("formatWireValue", () => {
+  it.each([
+    [19.99, "USD", "19.99"],
+    [20, "EUR", "20.00"],
+    [1000, "JPY", "1000"],
+    [4990, "HUF", "4990"],
+    [0, "USD", "0.00"],
+    [0, "TWD", "0"],
+  ])("writes %s %s as %o", (amount, currency, wire) => {
+    expect(formatWireValue(amount, currency)).toBe(wire);
   });
 });
