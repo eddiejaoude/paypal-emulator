@@ -208,7 +208,7 @@ Open [localhost:2999](http://localhost:2999): the landing page opens, with the d
 The first run lands on a short wizard, because Studio has no credentials until you give it some.
 
 - **Add a sandbox**: paste the Client ID and Secret of a PayPal **sandbox** app ([where to find them](#getting-your-paypal-credentials)), give it a name, and Studio exchanges them for a token against PayPal's sandbox before storing anything. If PayPal refuses the pair, nothing is saved and the wizard says so, which is what catches a Live-tab credential rather than letting it fail hours later.
-- **Start offline instead**: every step of the wizard carries this. It lands on a populated dashboard with no PayPal account at all.
+- **Start offline instead**: every step of the wizard carries this until a sandbox is connected. It lands on a populated dashboard with no PayPal account at all.
 
 Either way there is nothing to restart: credentials go into Studio's data directory (`.studio/state.json`, mode 0600 on POSIX, plaintext; see [SECURITY.md](SECURITY.md)), not into `.env.local`. On Windows that mode is not enforced: neither the write mode nor `chmod` sets an ACL there, so the file inherits the data directory's ACL. Add another sandbox app at any time with **+** in the header, switch between them from the chip beside it, and manage the whole list from **Settings → Sandbox**, which is also where an app is deleted (optionally with its synced data). Those three places (the first-run wizard, the header **+**, and Settings → Sandbox) are the only ways Studio is ever given a credential: a `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` pair left in `.env.local` is not read at all.
 

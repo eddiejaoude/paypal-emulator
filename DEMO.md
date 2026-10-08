@@ -27,7 +27,7 @@ printf 'STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal\n' > .env.l
 npm run dev
 ```
 
-Studio serves [localhost:2999](http://localhost:2999). The first run lands on the four-step wizard at [/setup](http://localhost:2999/setup), because Studio holds no credentials until it is given some. Click **Start offline instead**, which every step carries. No PayPal account, and no credentials in the environment: Studio reads none from there at all.
+Studio serves [localhost:2999](http://localhost:2999). The first run lands on the four-step wizard at [/setup](http://localhost:2999/setup), because Studio holds no credentials until it is given some. Click **Start offline instead**, which every step carries until a sandbox is connected. No PayPal account, and no credentials in the environment: Studio reads none from there at all.
 
 Second terminal:
 
