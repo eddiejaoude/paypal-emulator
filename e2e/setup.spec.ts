@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { focusByTab } from "./support/focus";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
@@ -475,5 +477,129 @@ test.describe("First-run onboarding", () => {
     await expect(
       page.locator("aside").getByText(MODE_LABEL.offline, { exact: true }),
     ).toBeVisible();
+  });
+});
+
+/**
+ * The wizard from a keyboard and a screen reader (#844).
+ *
+ * The four steps share one card and swap in place, so nothing tells an
+ * assistive tech user that the step changed unless focus moves: each change
+ * now puts focus on the new step's `<h1>`, which is what gets it read. These
+ * run LAST, after the onboarding cases above have spent the first-run gate:
+ * /setup itself is never gated, and the happy path below stores a profile,
+ * which nothing after it depends on.
+ */
+test.describe("Setup wizard accessibility", () => {
+  /** The wizard's own "Step N of 4", as assistive tech reads it. */
+  async function expectStep(page: Page, n: number): Promise<void> {
+    // An aria snapshot, so the bars beside the text are proved hidden: one
+    // stray bar would add a node to it.
+    await expect(page.getByTestId("setup-step-indicator")).toMatchAriaSnapshot(
+      `- text: Step ${n} of 4`,
+    );
+  }
+
+  test("the first render keeps the page's own focus", async ({ page }) => {
+    await page.goto("/setup");
+    // Hydrated, so the wizard's mount effects have run: a focus move on load
+    // would already have happened by now.
+    await expect(
+      page.getByRole("button", { name: "Continue" }),
+    ).toHaveAttribute("data-hydrated", "true");
+
+    await expect(
+      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+    ).not.toBeFocused();
+    expect(
+      await page.evaluate(() => document.activeElement === document.body),
+    ).toBe(true);
+    await expectStep(page, 1);
+  });
+
+  test("Back from the add-sandbox step focuses the previous heading", async ({
+    page,
+  }) => {
+    await gotoAddSandbox(page);
+    await expect(
+      page.getByRole("heading", { name: "Add your sandbox", level: 1 }),
+    ).toBeFocused();
+
+    const back = page.getByRole("button", { name: "Back" });
+    await focusByTab(page, back);
+    await page.keyboard.press("Enter");
+
+    // The step-1 heading, not <body>: Back stays mounted, but the form that
+    // was around the developer's place is gone.
+    await expect(
+      page.getByRole("heading", { name: "Create a PayPal app", level: 1 }),
+    ).toBeFocused();
+    await expectStep(page, 2);
+  });
+
+  test("keyboard only, every step is focused on arrival and passes axe", async ({
+    page,
+    request,
+  }) => {
+    await fakeMode(request, "SUCCESS");
+    await page.goto("/setup");
+    const cont = page.getByRole("button", { name: "Continue" });
+    await expect(cont).toHaveAttribute("data-hydrated", "true");
+
+    await expectStep(page, 1);
+    await expectNoSeriousA11yViolations(page, "/setup step 1 (welcome)");
+
+    await focusByTab(page, cont);
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "Create a PayPal app", level: 1 }),
+    ).toBeFocused();
+    await expectStep(page, 2);
+    // The instructions are a real list now: four items, read with their
+    // position, and no `list` violation from <div>s inside the <ol>.
+    await expect(page.getByRole("list").getByRole("listitem")).toHaveCount(4);
+    await expectNoSeriousA11yViolations(page, "/setup step 2 (create an app)");
+
+    // Focus is on the heading now, not on Continue, so this Tab is a real
+    // walk forward through the step.
+    await focusByTab(page, cont);
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "Add your sandbox", level: 1 }),
+    ).toBeFocused();
+    await expectStep(page, 3);
+    await expectNoSeriousA11yViolations(page, "/setup step 3 (add sandbox)");
+
+    // The heading comes first, then the form in reading order.
+    const form = page.getByTestId("credential-profile-form");
+    await page.keyboard.press("Tab");
+    await expect(form.getByLabel("Name")).toBeFocused();
+    await page.keyboard.type("Keyboard sandbox");
+    await focusByTab(page, form.getByLabel("Client ID"));
+    await page.keyboard.type(CLIENT_ID);
+    await focusByTab(page, form.getByLabel("Secret"));
+    await page.keyboard.type(SECRET);
+    await focusByTab(
+      page,
+      form.getByRole("button", { name: "Add sandbox app" }),
+    );
+    await page.keyboard.press("Enter");
+
+    // The save unmounts the form and the button that had focus. Focus lands
+    // on the success heading rather than falling to <body>, and the result
+    // is in a status region.
+    await expect(
+      page.getByRole("heading", { name: "You're connected", level: 1 }),
+    ).toBeFocused({ timeout: 30_000 });
+    await expect(
+      page.getByRole("status").filter({ hasText: "Sandbox connected" }),
+    ).toBeVisible();
+    await expectStep(page, 4);
+    await expectNoSeriousA11yViolations(page, "/setup step 4 (connected)");
+
+    const dashboard = page.getByRole("link", { name: "Go to dashboard" });
+    await focusByTab(page, dashboard);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
   });
 });
