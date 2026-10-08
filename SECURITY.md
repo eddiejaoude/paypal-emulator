@@ -354,8 +354,9 @@ The control is the two git hooks, which run
   resolution added is scanned too.
 
 Both refuse, with the install instruction, when gitleaks is not installed.
-What they cannot stop is a contributor who passes `git --no-verify` to both,
-or who never ran `npm install` and so has no hooks wired: that gap is the cost
+What they cannot stop is a contributor who passes `--no-verify` to both
+`git commit` and `git push`, or who never ran `npm install` and so has no
+hooks wired: that gap is the cost
 of a local control, and it is why enabling the GitHub features stays worth
 doing. A secret that reaches a commit is treated as compromised and rotated,
 not just deleted, because the history keeps it. How to handle a hit is in
