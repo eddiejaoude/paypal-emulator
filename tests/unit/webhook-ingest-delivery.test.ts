@@ -25,10 +25,19 @@
  * to count.
  */
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { tempDataDir } from "../support/temp-data-dir";
+import {
+  SECOND_CLIENT_ID,
+  SECOND_CLIENT_SECRET,
+  SECOND_PROFILE_ID,
+  SECOND_PROFILE_LABEL,
+  TEST_CLIENT_ID,
+  tempDataDir,
+} from "../support/temp-data-dir";
 import {
   clearStoredProfiles,
   restoreStoredProfile,
+  setStoredProfiles,
+  testProfile,
 } from "../support/credential-profiles";
 import {
   deliveryRequest,
@@ -36,6 +45,7 @@ import {
   FORWARD_URL,
   paypalHeaders,
   routeFetch,
+  tokenForClient,
   TOKEN_PATH,
   until,
   VERIFY_PATH,
@@ -1479,6 +1489,119 @@ describe("reverifyDelivery", () => {
     expect(body.name).toBe("STUDIO_VERIFICATION_ENDPOINT_UNKNOWN");
     expect(body.message).toContain("webhook endpoint");
     expect(router.calls).toHaveLength(0);
+  });
+});
+
+describe("reverifyDelivery asks as the profile that owns the endpoint (#837)", () => {
+  /** The endpoint the tunnel registered inside the SECOND profile's app. */
+  const OWNED_ENDPOINT = "WH-OWNED-BY-SECOND";
+
+  beforeEach(async () => {
+    // Two apps, and the FIRST is the active one.
+    await setStoredProfiles([
+      testProfile(),
+      testProfile({
+        id: SECOND_PROFILE_ID,
+        label: SECOND_PROFILE_LABEL,
+        clientId: SECOND_CLIENT_ID,
+        secret: SECOND_CLIENT_SECRET,
+      }),
+    ]);
+  });
+
+  afterEach(() => {
+    // The registration and its testing seam both outlive a test otherwise.
+    delete globalThis.__studioTunnel;
+    delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
+  });
+
+  /**
+   * Hold a delivery to `endpoint` the way one really is held (PayPal gave no
+   * answer), then let PayPal answer the way it does once it is back: SUCCESS
+   * only to the bearer of the app that owns the endpoint, FAILURE to any
+   * other app's.
+   */
+  async function heldThrough(
+    endpoint: string,
+    ownerClientId: string,
+  ): Promise<string> {
+    const { eventId, transmissionId } = ids("owned");
+    router.on(VERIFY_PATH, { text: "<html>outage</html>" });
+    const { res } = await deliver({
+      rawBody: eventBody({ id: eventId }),
+      transmissionId,
+      tunnelWebhookId: endpoint,
+    });
+    expect(res.status).toBe(503);
+    router.on(VERIFY_PATH, (call) => ({
+      json: {
+        verification_status:
+          call.headers.authorization ===
+          `Bearer ${tokenForClient(ownerClientId)}`
+            ? "SUCCESS"
+            : "FAILURE",
+      },
+    }));
+    router.on(FORWARD_URL, { status: 200, json: { ok: true } });
+    router.clearCalls();
+    return transmissionId;
+  }
+
+  it("sends the owner's token, not the active profile's, after the tunnel moved on", async () => {
+    const { setTunnelWebhookId } = await import("@/lib/tunnel");
+    setTunnelWebhookId(OWNED_ENDPOINT, SECOND_PROFILE_ID);
+    const id = await heldThrough(OWNED_ENDPOINT, SECOND_CLIENT_ID);
+    expect((await row(id)).verificationProfileId).toBe(SECOND_PROFILE_ID);
+    // The tunnel re-registers for the active profile while the delivery is
+    // held, so only the owner recorded on the row still names the app.
+    setTunnelWebhookId("WH-REREGISTERED-FOR-FIRST", testProfile().id);
+    const { reverifyDelivery } = await openIngest();
+
+    const body = (await (await reverifyDelivery(id)).json()) as PipelineAnswer;
+
+    expect(body.verification).toBe("verified");
+    const verify = at(router.to(VERIFY_PATH), 0);
+    expect(verify.headers.authorization).toBe(
+      `Bearer ${tokenForClient(SECOND_CLIENT_ID)}`,
+    );
+    expect(verify.body).toContain(`"webhook_id":"${OWNED_ENDPOINT}"`);
+    expect(router.to(FORWARD_URL)).toHaveLength(1);
+  });
+
+  it("keeps the delivery held, asking nobody, when its owner is no longer a stored profile", async () => {
+    const { setTunnelWebhookId } = await import("@/lib/tunnel");
+    setTunnelWebhookId(OWNED_ENDPOINT, SECOND_PROFILE_ID);
+    const id = await heldThrough(OWNED_ENDPOINT, SECOND_CLIENT_ID);
+    // The owning sandbox is removed; the active one is still there to be
+    // (wrongly) asked as.
+    await setStoredProfiles([testProfile()]);
+    const { reverifyDelivery } = await openIngest();
+
+    const res = await reverifyDelivery(id);
+    const body = (await res.json()) as PipelineAnswer;
+
+    // A refusal naming the cause, not the "PayPal could not be reached" 503,
+    // and no verdict: the row is exactly as held as it was.
+    expect(res.status).toBe(409);
+    expect(body.name).toBe("STUDIO_VERIFICATION_OWNER_UNKNOWN");
+    expect(body.message).toContain("no longer saved");
+    expect(body.verification).toBe("verification-pending");
+    expect(router.calls).toHaveLength(0);
+    expect((await row(id)).verification).toBe("verification-pending");
+  });
+
+  it("asks a seeded endpoint, which records no owner, as the active profile", async () => {
+    process.env.STUDIO_TUNNEL_WEBHOOK_ID = "WH-SEEDED";
+    const id = await heldThrough("WH-SEEDED", TEST_CLIENT_ID);
+    expect((await row(id)).verificationProfileId).toBe(null);
+    const { reverifyDelivery } = await openIngest();
+
+    const body = (await (await reverifyDelivery(id)).json()) as PipelineAnswer;
+
+    expect(body.verification).toBe("verified");
+    expect(at(router.to(VERIFY_PATH), 0).headers.authorization).toBe(
+      `Bearer ${tokenForClient(TEST_CLIENT_ID)}`,
+    );
   });
 });
 

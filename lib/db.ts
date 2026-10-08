@@ -717,6 +717,12 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- PayPal's signature covers the webhook id, so re-verifying against a
         -- newer tunnel's id would answer FAILURE for a delivery that is fine.
         verification_webhook_id TEXT,
+        -- The stored profile whose PayPal app owns that endpoint, so a
+        -- re-verify asks PayPal with the owner's token rather than the
+        -- active profile's (#837). NULL when no owner was recorded: the
+        -- seeded STUDIO_TUNNEL_WEBHOOK_ID, a local delivery, or a row
+        -- written before this column existed.
+        verification_profile_id TEXT,
         -- PayPal's own event id, read out of the body at insert time. This is
         -- the identifier PayPal documents for deduplication and the only one
         -- stable across delivery attempts (the id above is the per-attempt
@@ -1286,6 +1292,9 @@ export async function ensureSchema(db: Client): Promise<void> {
   );
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN verification_webhook_id TEXT`,
+  );
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN verification_profile_id TEXT`,
   );
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN payload_event_id TEXT`,
