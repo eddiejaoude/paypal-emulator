@@ -313,11 +313,7 @@ describe("ensureSchema — subscribers stored before price_known existed (#881)"
         ('I-PRICED', 29, 'USD', '2026-05-02T10:00:00Z'),
         ('I-ZERO-EUR', 0, 'EUR', '2026-05-03T10:00:00Z')`,
     );
-    const first = recording(client);
-    await ensureSchema(first.db);
-    expect(
-      first.sql.filter((s) => s.includes("SET price_known = 0")),
-    ).toHaveLength(1);
+    await ensureSchema(client);
 
     const read = async () =>
       (
@@ -348,16 +344,47 @@ describe("ensureSchema — subscribers stored before price_known existed (#881)"
       `INSERT INTO subscribers (id, amount, currency, price_known, created_at)
        VALUES ('I-STATED-ZERO', 0, 'USD', 1, '2026-05-04T10:00:00Z')`,
     );
-    const second = recording(client);
-    await ensureSchema(second.db);
-    expect(
-      second.sql.filter((s) => s.includes("SET price_known = 0")),
-    ).toHaveLength(0);
+    await ensureSchema(client);
     const stated = await client.execute(
       `SELECT price_known FROM subscribers WHERE id = 'I-STATED-ZERO'`,
     );
     expect(Number(at(stated.rows, 0).price_known)).toBe(1);
 
+    client.close();
+  });
+
+  it("boundary, a backfill that fails takes its ALTER with it, so the next open retries", async () => {
+    const { ensureSchema } = await import("@/lib/db");
+    const client = await preMigrationDb();
+    const batch = client.batch.bind(client);
+    let failNext = true;
+    // The backfill fails the way a file another process holds fails, on the
+    // one open whose ALTER would have succeeded.
+    Object.assign(client, {
+      batch: (stmts: InStatement[], mode?: "write") => {
+        const sql = stmts.map((s) => (typeof s === "string" ? s : s.sql));
+        if (failNext && sql.some((s) => s.includes("SET price_known = 0"))) {
+          failNext = false;
+          return batch(
+            [stmts[0] as InStatement, "SELECT * FROM no_such_table"],
+            mode,
+          );
+        }
+        return batch(stmts, mode);
+      },
+    });
+    await expect(ensureSchema(client)).rejects.toThrow(/no_such_table/);
+    const columns = await client.execute(`PRAGMA table_info(subscribers)`);
+    expect(columns.rows.map((row) => String(row.name))).not.toContain(
+      "price_known",
+    );
+
+    // The retry adds the column and flags the invented row after all.
+    await ensureSchema(client);
+    const row = await client.execute(
+      `SELECT price_known FROM subscribers WHERE id = '${SAMPLE_SUBSCRIBERS.chen}'`,
+    );
+    expect(Number(at(row.rows, 0).price_known)).toBe(0);
     client.close();
   });
 });

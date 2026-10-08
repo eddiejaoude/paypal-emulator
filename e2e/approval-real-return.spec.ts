@@ -1,7 +1,12 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { test, expect } from "./support/coverage-fixture";
-import { expectPageOutline } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectPageOutline,
+} from "./support/axe";
+import { focusByTab } from "./support/focus";
+import { UNKNOWN_PRICE_EXPLANATION } from "../lib/format";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
 /**
@@ -95,11 +100,29 @@ test.describe("Buyer approval — real PayPal return", () => {
     await expect(page.getByText(/Approved: status ACTIVE/)).toBeVisible();
     await expect(page.getByText("Price unknown")).toBeVisible();
     await expect(page.getByText("$0.00")).toHaveCount(0);
+    await expectNoSeriousA11yViolations(page, "approval card, price unknown");
 
     await page.getByRole("link", { name: "Subscriptions" }).click();
     const row = page.getByRole("row").filter({ hasText: id });
-    await expect(row.getByRole("button", { name: "Unknown" })).toBeVisible();
+    const unknown = row.getByRole("button", { name: "Unknown" });
+    await expect(unknown).toBeVisible();
     await expect(row.getByText("$0.00")).toHaveCount(0);
+    await expectNoSeriousA11yViolations(
+      page,
+      "subscriptions, a row with its price unknown",
+    );
+
+    // Keyboard only: Tab reaches the cell, which opens the reason and ties it
+    // to the button, and Escape closes it.
+    await focusByTab(page, unknown);
+    await expect(unknown).toBeFocused();
+    await expect(unknown).toHaveAttribute("aria-expanded", "true");
+    const panelId = await unknown.getAttribute("aria-describedby");
+    await expect(page.locator(`[id="${panelId}"]`)).toHaveText(
+      UNKNOWN_PRICE_EXPLANATION,
+    );
+    await page.keyboard.press("Escape");
+    await expect(unknown).toHaveAttribute("aria-expanded", "false");
   });
 
   test("an approved order shows the real status and a capture CTA", async ({

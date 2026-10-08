@@ -32,8 +32,10 @@ import {
   deliverFaultCase,
   deliverWebhookBatch,
   applyLifecycleTransition,
+  resourcePrice,
   type EmulatorResource,
 } from "@/lib/emulator/events";
+import { getSubscriberById } from "@/lib/sync-store";
 import { MAX_DELIVERY_DELAY_SECONDS, type DeliveryMode } from "@/lib/forward";
 import { FAULT_CASES, isFaultCase, type FaultCase } from "@/lib/webhook-policy";
 import {
@@ -509,18 +511,23 @@ export async function sandboxFireMockWebhook(
   ) {
     return refuse(forwardUrl, `Second event: ${EVENT_TYPE_REFUSAL}`);
   }
-  // A subscription stored with no stated price (#881) has no amount for a
-  // sale to carry, and the payload builder's stand-in amount would be a
-  // charge PayPal never made against it. Its BILLING.SUBSCRIPTION.* events
-  // state no price, so those still fire.
+  // A subscription with no stated price (#881) has no amount for a payment
+  // event to carry, and the payload builder's stand-in amount would be a
+  // charge PayPal never made against it. The stored row decides, not the
+  // caller's object: this is a Server Action, so an amount sent for a row
+  // Studio stores unpriced must not mint a charge. A subscription Studio does
+  // not store is judged by what the caller states, both halves of it. Its
+  // BILLING.SUBSCRIPTION.* events state no price, so those still fire.
   if (
     resource?.type === "subscription" &&
-    resource.amount === undefined &&
     eventSequence(eventType, delivery).some(
       (type) => !type.startsWith("BILLING.SUBSCRIPTION."),
     )
   ) {
-    return refuse(forwardUrl, UNPRICED_SUBSCRIPTION_REFUSAL);
+    const stored = await getSubscriberById(resource.id);
+    if (!(stored ? stored.price : resourcePrice(resource))) {
+      return refuse(forwardUrl, UNPRICED_SUBSCRIPTION_REFUSAL);
+    }
   }
 
   if (delivery && isFaultCase(delivery.mode)) {

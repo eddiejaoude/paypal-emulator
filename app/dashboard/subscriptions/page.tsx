@@ -264,10 +264,11 @@ export default async function SubscriptionsPage({
                           explanation="Unpaid balance a failed cycle left behind. POST /v1/billing/subscriptions/{id}/capture collects it."
                         >
                           {/* The balance borrows the subscription's currency,
-                              so with no stated price it has none to name. */}
+                              so with no stated price there is no currency to
+                              print it in, and no figure is shown. */}
                           {sub.price
                             ? `${fmtCurrency(sub.outstandingBalance, sub.price.currency)} outstanding`
-                            : `${sub.outstandingBalance.toFixed(2)} outstanding, currency unknown`}
+                            : "Outstanding balance, currency unknown"}
                         </Explanation>
                       )}
                     </td>

@@ -420,9 +420,9 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     expect(token).not.toHaveBeenCalled();
   });
 
-  it("boundary, PayPal does not answer for a stored subscriber's new plan: still activated, stored price kept", async () => {
-    // Unlike a new subscriber, this one has a price to keep, so a failed
-    // lookup must not cost the activation, the billing date or the plan id.
+  it("boundary, PayPal does not answer for a stored subscriber's new plan: still activated, price unknown", async () => {
+    // A failed lookup must not cost the activation, the billing date or the
+    // plan id. The old price described the plan the subscriber left (#881).
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       paypal.unreachable.value = true;
@@ -443,6 +443,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
         planId: "P-UNREACHABLE-ON-ACTIVATE",
         planName: "P-UNREACHABLE-ON-ACTIVATE",
         nextBillingDate: "2026-11-01T09:00:00Z",
+        price: null,
       });
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
@@ -535,7 +536,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
     });
   });
 
-  it("boundary, a new plan neither Studio nor PayPal prices: re-maps the plan and keeps the stored price", async () => {
+  it("boundary, a new plan neither Studio nor PayPal prices: re-maps the plan, price unknown (#881)", async () => {
     const sub = await seed(trialSubscriber());
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED,
@@ -546,14 +547,16 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
         }),
       ),
     );
+    // The emulator's revise applies the same rule (emulator-lifecycle-events).
     expect(await read(sub.id)).toEqual({
       ...sub,
       planId: "P-UNSYNCED",
       planName: "Enterprise",
+      price: null,
     });
   });
 
-  it("boundary, PayPal does not answer for a new plan: the plan id lands and the stored price stays", async () => {
+  it("boundary, PayPal does not answer for a new plan: the plan id lands, price unknown", async () => {
     // The price lookup failing must not cost the rest of the event for a
     // subscriber Studio already has; it is said once in the log.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -573,6 +576,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
         ...sub,
         planId: "P-UNREACHABLE",
         planName: "Enterprise",
+        price: null,
       });
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
@@ -737,6 +741,39 @@ describe("PAYMENT.SALE.COMPLETED (subscription billing)", () => {
     );
     expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
   });
+
+  it("boundary, a stored subscriber with no known price is priced by its first renewal sale (#881)", async () => {
+    const sub = await seed({ price: null });
+    await deliver(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      body({
+        id: "SALE-881",
+        state: "completed",
+        billing_agreement_id: sub.id,
+        amount: { total: "14.50", currency: "CAD" },
+      }),
+    );
+    expect((await read(sub.id))?.price).toEqual({
+      amount: 14.5,
+      currency: "CAD",
+    });
+  });
+
+  it.each([
+    ["no amount", undefined],
+    ["no currency", { total: "14.50" }],
+    ["no total", { currency: "CAD" }],
+  ])(
+    "boundary, a sale with %s leaves an unknown price unknown",
+    async (_name, amount) => {
+      const sub = await seed({ price: null, status: "SUSPENDED" });
+      await deliver(
+        WEBHOOK_EVENTS.SALE_COMPLETED,
+        body({ id: "SALE-881B", billing_agreement_id: sub.id, amount }),
+      );
+      expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
+    },
+  );
 
   it("does nothing for a one-off sale with no billing_agreement_id", async () => {
     const before = await snapshot();

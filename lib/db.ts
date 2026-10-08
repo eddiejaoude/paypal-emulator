@@ -1470,15 +1470,24 @@ export async function ensureSchema(db: Client): Promise<void> {
   // zero priced before this build reads "Unknown" until an event states its
   // price again, which understates what Studio knows but never states a
   // false price.
-  if (
-    await addColumn(
-      `ALTER TABLE subscribers ADD COLUMN price_known INTEGER NOT NULL DEFAULT 1`,
-    )
-  ) {
-    await db.execute(
-      `UPDATE subscribers SET price_known = 0
-        WHERE amount = 0 AND currency = 'USD'`,
+  //
+  // One write batch, so the ALTER and the backfill land together or not at
+  // all. Apart, a backfill that failed (SQLITE_BUSY) after its ALTER had
+  // succeeded would never run again: the next open sees the column, and no
+  // read falls back the way first_seen_at's COALESCE does, so every invented
+  // 0 USD row would keep printing $0.00.
+  try {
+    await db.batch(
+      [
+        `ALTER TABLE subscribers ADD COLUMN price_known INTEGER NOT NULL DEFAULT 1`,
+        `UPDATE subscribers SET price_known = 0
+          WHERE amount = 0 AND currency = 'USD'`,
+      ],
+      "write",
     );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!/duplicate column name/i.test(message)) throw err;
   }
   // Nullable and never backfilled: nothing stored before this build was a
   // fault case, so NULL is the true answer for every existing row (#359).

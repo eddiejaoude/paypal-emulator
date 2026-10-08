@@ -2015,7 +2015,11 @@ export interface SubscriberEventUpdate {
   planId?: string;
   planName?: string;
   email?: string;
-  price?: Money;
+  /**
+   * Absent: the event says nothing about the price. Null: the event moved
+   * the subscriber to a plan whose price nothing states (#881).
+   */
+  price?: Money | null;
 }
 
 /**
@@ -2041,11 +2045,14 @@ export async function updateSubscriberFromEvent(
   set("plan_id", update.planId);
   set("plan_name", update.planName);
   set("email", update.email);
-  set("amount", update.price?.amount);
-  set("currency", update.price?.currency);
   // A stated price makes a row priced from here on, including one stored
-  // with none (#881). An event with no price leaves the flag alone.
-  set("price_known", update.price ? 1 : undefined);
+  // with none (#881). Null is written the way the upsert writes it, and an
+  // event with no price at all leaves the three columns alone.
+  if (update.price !== undefined) {
+    set("amount", update.price?.amount ?? 0);
+    set("currency", update.price?.currency ?? "");
+    set("price_known", update.price ? 1 : 0);
+  }
   if (columns.length === 0) return;
   const db = await getDb();
   await db.execute({

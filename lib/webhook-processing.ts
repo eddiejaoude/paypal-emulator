@@ -145,11 +145,12 @@ function text(value: unknown): string | undefined {
  * The plan columns a resource naming `planId` changes on `stored`. The same
  * plan changes nothing but a name PayPal states. A different plan takes its
  * name and recurring price from Studio's synced copy or, failing that, from
- * PayPal (lib/subscription-mapping.ts). A plan PayPal states no price for,
- * or could not be asked about, keeps the stored price rather than inventing
- * one: the resource itself never carries a plan's price, and a failed price
- * lookup must not cost the rest of the event (the status, the plan id) for a
- * subscriber Studio already has.
+ * PayPal (lib/subscription-mapping.ts). A different plan that states no
+ * price, or that PayPal could not be asked about, leaves the price unknown
+ * (#881): the stored price describes the plan the subscriber has left, and
+ * the emulator's own revise applies the same rule (lib/emulator/events.ts).
+ * A failed lookup still costs nothing else in the event (the status, the
+ * plan id) for a subscriber Studio already has.
  */
 async function planChange(
   stored: Subscriber,
@@ -163,14 +164,13 @@ async function planChange(
     plan = await resolvePlan(planId, token);
   } catch (err) {
     console.warn(
-      `[studio] Could not read plan ${planId} from PayPal for subscription ${stored.id}, so its stored price is kept: ${err instanceof Error ? err.message : String(err)}`,
+      `[studio] Could not read plan ${planId} from PayPal for subscription ${stored.id}, so its price is stored as unknown: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  const price = plan?.price;
   return {
     planId,
     planName: planName ?? plan?.name ?? planId,
-    ...(price ? { price } : {}),
+    price: plan?.price ?? null,
   };
 }
 
@@ -314,7 +314,19 @@ export async function processWebhookEvent(
   // the subscription is active.
   if (eventType === WEBHOOK_EVENTS.SALE_COMPLETED) {
     const subId = String(resource.billing_agreement_id ?? "");
-    if (subId) await updateSubscriberStatus(subId, "ACTIVE");
+    if (!subId) return;
+    // A v1 sale states its money as `{ total, currency }`. The charge prices
+    // the subscriber the way a `last_payment` does, which is what lets a row
+    // stored with no known price (#881) learn it from its first renewal.
+    const amount = resource.amount as Record<string, unknown> | undefined;
+    const paid = parseWireMoney({
+      value: amount?.total,
+      currency_code: amount?.currency,
+    });
+    await updateSubscriberFromEvent(subId, {
+      status: "ACTIVE",
+      ...(paid ? { price: paid } : {}),
+    });
     return;
   }
 

@@ -389,4 +389,41 @@ describe("a subscription with no known price in the Test Lab (#881)", () => {
     expect(calls).toHaveLength(1);
     expect(at(calls, 0).body).not.toContain("last_payment");
   });
+
+  it("boundary, an amount the caller sends for a row stored unpriced is refused", async () => {
+    // Deferred like every data-dir import here (see beforeAll above).
+    const { upsertSubscriber } = await import("@/lib/sync-store");
+    await upsertSubscriber({
+      id: "I-STOREDUNPRICED",
+      planId: "P-TIERED",
+      planName: "Tiered",
+      email: "stored@example.com",
+      status: "ACTIVE",
+      nextBillingDate: "2026-07-01",
+      price: null,
+      createdAt: "2026-06-01T00:00:00Z",
+    });
+    const calls = recordFetch(() => new Response(null, { status: 200 }));
+    const result = await sandbox.sandboxFireMockWebhook(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      {
+        id: "I-STOREDUNPRICED",
+        type: "subscription",
+        amount: 99,
+        currency: "USD",
+      },
+    );
+    expect(result.success).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("boundary, an amount with no currency is no price", async () => {
+    const calls = recordFetch(() => new Response(null, { status: 200 }));
+    const result = await sandbox.sandboxFireMockWebhook(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      { ...unpriced, amount: 99 },
+    );
+    expect(result.success).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
 });
