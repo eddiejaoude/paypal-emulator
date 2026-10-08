@@ -166,6 +166,7 @@ const logDir = join(sandbox, "log");
 const repoDir = join(sandbox, "repo");
 const template = join(sandbox, "template");
 const noScannerDir = join(sandbox, "bin-no-gitleaks");
+const oldGitDir = join(sandbox, "bin-old-git");
 
 /**
  * PATH on a machine with no gitleaks: every stub but that one, a link to the
@@ -331,6 +332,26 @@ function writeStubs(): void {
     .find((dir) => dir !== "" && existsSync(join(dir, "git")));
   if (gitHome === undefined) throw new Error("no git on PATH");
   symlinkSync(join(gitHome, "git"), join(noScannerDir, "git"));
+  // A git older than 2.36: the real one, except that `--remerge-diff` is
+  // refused the way such a git refuses it, with exit 128. Everything else the
+  // hook asks a real repository still gets a real answer.
+  mkdirSync(oldGitDir, { recursive: true });
+  const oldGit = join(oldGitDir, "git");
+  writeFileSync(
+    oldGit,
+    [
+      "#!/bin/sh",
+      'for arg in "$@"; do',
+      '  if [ "$arg" = "--remerge-diff" ]; then',
+      "    echo 'fatal: unrecognized argument: --remerge-diff' >&2",
+      "    exit 128",
+      "  fi",
+      "done",
+      `exec '${join(gitHome, "git")}' "$@"`,
+      "",
+    ].join("\n"),
+  );
+  chmodSync(oldGit, 0o755);
 }
 
 let headSha = "";
@@ -788,6 +809,16 @@ const SCAN: ScanCase[] = [
     env: { PATH: PATH_WITHOUT_GITLEAKS },
     scans: () => [],
   },
+  // gitleaks 8.30.1 answers a `git log` that fails on an unrecognized option
+  // with "no leaks found" and exit 0, so scanning on this git would pass a
+  // push with nothing scanned. Refused before gitleaks runs.
+  {
+    name: "a git without --remerge-diff",
+    decision: "refuse",
+    stdin: headLine,
+    env: { PATH: `${oldGitDir}:${stubDir}:${process.env.PATH ?? ""}` },
+    scans: () => [],
+  },
 ];
 
 const outcomes = new Map<string, Outcome>();
@@ -1008,6 +1039,13 @@ describe("pre-push secret scan: what is published is scanned first (#834)", () =
     expect(run.stdout).toContain(
       "https://github.com/gitleaks/gitleaks/releases",
     );
+  });
+
+  it("refuses a git without --remerge-diff with the upgrade line", () => {
+    const run = outcome("scan:sh:a git without --remerge-diff");
+
+    expect(run.stdout).toContain("does not support --remerge-diff");
+    expect(run.stdout).toContain("Upgrade to git 2.36 or later");
   });
 });
 

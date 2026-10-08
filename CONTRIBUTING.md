@@ -280,10 +280,13 @@ only control; [SECURITY.md](./SECURITY.md#secret-scanning) records that.
   cherry-pick, a merge). `--remerge-diff` is what covers the merge: gitleaks
   reads `git log -p`, which shows no diff for a merge commit at all, so a
   secret added while resolving one was invisible to it. With the flag, a merge
-  shows only what its resolution changed (git 2.36 or later). A branch with
-  no new commits is an empty range, which is scanned as 0 commits and passes.
-  Tags are scanned too: they spend no gates, but they can publish a commit no
-  branch has.
+  shows only what its resolution changed. That needs git 2.36 or later, and
+  an older git (Ubuntu 22.04 ships 2.34) is refused with an upgrade line
+  rather than scanned: gitleaks treats the `git log` that fails on the
+  unknown option as "no leaks found", so a scan there would pass with nothing
+  scanned. A branch with no new commits is an empty range, which is scanned
+  as 0 commits and passes. Tags are scanned too: they spend no gates, but
+  they can publish a commit no branch has.
 
 Both pass `--config=.gitleaks.toml` explicitly, so a `GITLEAKS_CONFIG` in your
 shell profile cannot replace the triage, and both run with `--redact

@@ -168,7 +168,12 @@ fi
 # resolving one was scanned as nothing and passed (measured, gitleaks 8.30.1).
 # With it, a merge shows only what its resolution changed against git's own
 # re-merge of the parents, so nothing already on either side is re-reported.
-# It needs git 2.36 or later.
+# It needs git 2.36 or later, and that is probed rather than assumed: on an
+# older git the option is unrecognized, `git log` fails, and gitleaks 8.30.1
+# answers a failing `git log` with "0 commits scanned", "no leaks found" and
+# exit 0, so the push would go through with nothing scanned (review of #884;
+# Ubuntu 22.04 ships git 2.34). The probe asks git itself, so no version
+# string is parsed.
 #
 # The config is passed explicitly, so a GITLEAKS_CONFIG exported in a shell
 # profile cannot swap out the triage in .gitleaks.toml. --redact keeps the
@@ -178,6 +183,11 @@ if [ -n "$scan_tips" ]; then
 		refuse \
 			"gitleaks is not installed, so the commits in this push cannot be scanned for secrets (#834)." \
 			"Install it, then push again: \`brew install gitleaks\` on macOS, or the release binary for your platform from https://github.com/gitleaks/gitleaks/releases on your PATH. See Getting started in CONTRIBUTING.md."
+	fi
+	if ! git log --remerge-diff -1 --format= HEAD >/dev/null 2>&1; then
+		refuse \
+			"$(git --version) does not support --remerge-diff, so a merge commit in this push cannot be scanned for secrets (#834)." \
+			"Upgrade to git 2.36 or later, then push again. See Secret scanning in CONTRIBUTING.md."
 	fi
 	scan_range="--remerge-diff ${scan_tips# } --not --remotes=${1:-origin}$scan_known"
 	printf '\n\033[1m[pre-push]\033[0m Secret scan of the pushed commits: %s\n' "$scan_range"
