@@ -273,13 +273,17 @@ only control; [SECURITY.md](./SECURITY.md#secret-scanning) records that.
 
 - **pre-commit** runs `gitleaks git --staged` before anything else, so a
   secret never enters a commit.
-- **pre-push** runs `gitleaks git --log-opts="<pushed tips> --not
---remotes=<remote> <remote tips>"` before anything else: every commit the
-  push would publish, and none the remote already has. That is the only look
-  a commit gets that pre-commit never saw (`--no-verify`, a rebase, a
-  cherry-pick, a merge). A branch with no new commits is an empty range, which
-  is scanned as 0 commits and passes. Tags are scanned too: they spend no
-  gates, but they can publish a commit no branch has.
+- **pre-push** runs `gitleaks git --log-opts="--remerge-diff <pushed tips>
+--not --remotes=<remote> <remote tips>"` before anything else: every commit
+  the push would publish, and none the remote already has. That is the only
+  look a commit gets that pre-commit never saw (`--no-verify`, a rebase, a
+  cherry-pick, a merge). `--remerge-diff` is what covers the merge: gitleaks
+  reads `git log -p`, which shows no diff for a merge commit at all, so a
+  secret added while resolving one was invisible to it. With the flag, a merge
+  shows only what its resolution changed (git 2.36 or later). A branch with
+  no new commits is an empty range, which is scanned as 0 commits and passes.
+  Tags are scanned too: they spend no gates, but they can publish a commit no
+  branch has.
 
 Both pass `--config=.gitleaks.toml` explicitly, so a `GITLEAKS_CONFIG` in your
 shell profile cannot replace the triage, and both run with `--redact
@@ -307,10 +311,11 @@ A hit is a decision, never a line to delete:
   the triage of the 14 hits the first full-history scan found.
 
 The acceptance check for the config, which `tests/unit/secret-scan.test.ts`
-also runs over HEAD's history:
+also runs over HEAD's history, with `--remerge-diff` so merge resolutions are
+read the way the pre-push scan reads them:
 
 ```bash
-gitleaks git --config=.gitleaks.toml --redact --no-banner --verbose .
+gitleaks git --config=.gitleaks.toml --redact --no-banner --verbose --log-opts="--remerge-diff --all" .
 ```
 
 ### Working in a linked worktree

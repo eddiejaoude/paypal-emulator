@@ -335,17 +335,48 @@ describe("pre-push: the pushed range is scanned, and only the pushed range", () 
     expect(run.output).toMatch(/\b1 commits scanned/);
     expect(await published("on-top")).toBe(true);
   });
+
+  it("refuses a secret added while resolving a merge", async () => {
+    // `git log -p` prints no diff for a merge commit, so without
+    // --remerge-diff gitleaks scanned this merge as nothing and the push went
+    // through (review of #884, measured on 8.30.1). Both parents are clean;
+    // only the merge commit itself adds the secret.
+    const { dir, log } = await scratchClone();
+    await git(dir, "checkout", "--quiet", "-b", "side");
+    writeFileSync(join(dir, "side.md"), "side\n");
+    await git(dir, "add", "side.md");
+    await git(dir, "commit", "--quiet", "--no-verify", "-m", "side");
+    await git(dir, "checkout", "--quiet", "main");
+    writeFileSync(join(dir, "main.md"), "main\n");
+    await git(dir, "add", "main.md");
+    await git(dir, "commit", "--quiet", "--no-verify", "-m", "main");
+    await git(dir, "merge", "--quiet", "--no-ff", "--no-commit", "side");
+    const value = credentialShaped();
+    writeFileSync(join(dir, "config.env"), `PAYPAL_CLIENT_SECRET=${value}\n`);
+    await git(dir, "add", "config.env");
+    await git(dir, "commit", "--quiet", "--no-verify", "-m", "merge side");
+
+    const run = await push(dir, log, "evil-merge");
+
+    expect(run.code).toBeGreaterThan(0);
+    expect(run.output).toMatch(/RuleID:\s+paypal-client-secret\b/);
+    expect(run.output).toMatch(/File:\s+config\.env\b/);
+    expect(run.output).not.toContain(value);
+    expect(await published("evil-merge")).toBe(false);
+    expect(logLines(log)).toEqual([]);
+  });
 });
 
-// ─────────────────────────────────────────────────────────── the history
+// ─────────────────────────────────────────────────────────── the config
 
-describe("this repository's history passes its own config", () => {
-  it("finds nothing in HEAD's history with .gitleaks.toml", async () => {
+describe("this repository's config", () => {
+  it("finds nothing in HEAD's history, merge resolutions included", async () => {
     // The acceptance check of #834, held: an allowlist entry deleted, or a
     // rule added that the triaged fixtures trip, fails here rather than on
     // the next push. HEAD's history rather than `--all`, so a local branch
-    // somebody else is working on cannot decide this run. Read-only: gitleaks
-    // runs `git log` and writes nothing.
+    // somebody else is working on cannot decide this run, and with
+    // --remerge-diff because that is how the pre-push scan reads a merge.
+    // Read-only: gitleaks runs `git log` and writes nothing.
     const run = await exec(
       "gitleaks",
       [
@@ -354,7 +385,7 @@ describe("this repository's history passes its own config", () => {
         "--redact",
         "--no-banner",
         "--verbose",
-        "--log-opts=HEAD",
+        "--log-opts=--remerge-diff HEAD",
         ".",
       ],
       { cwd: ROOT },

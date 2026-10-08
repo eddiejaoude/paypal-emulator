@@ -350,6 +350,8 @@ The control is the two git hooks, which run
 - `.husky/pre-push` scans every commit the push would publish, before any
   other check, so a commit pre-commit never saw (`--no-verify`, a rebase, a
   cherry-pick, a merge) is still looked at once before it leaves the machine.
+  A merge commit is read with `--remerge-diff`, so what its conflict
+  resolution added is scanned too.
 
 Both refuse, with the install instruction, when gitleaks is not installed.
 What they cannot stop is a contributor who passes `git --no-verify` to both,

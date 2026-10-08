@@ -154,7 +154,7 @@ interface Outcome {
   log: string[];
   /** One line per `ssh` invocation: `ssh -G git@github.test`. */
   sshProbes: string[];
-  /** One line per `gitleaks` invocation, with the range it was handed. */
+  /** One line per `gitleaks` invocation: the `--log-opts` range it scanned. */
   scans: string[];
 }
 
@@ -302,17 +302,22 @@ function writeStubs(): void {
     chmodSync(path, 0o755);
   }
   // `gitleaks`, logging to its own file for the reason ssh does: the gate log
-  // stays a list of gates, and a case can assert the RANGE it was handed,
-  // which is the half of the secret scan that goes wrong silently. Matching
-  // $STUB_FAIL is how a case plays a scan that found a secret.
+  // stays a list of gates. It logs only the `--log-opts` value, the RANGE,
+  // which is the decision and the half of the secret scan that goes wrong
+  // silently; the output flags around it are wiring and are not held here.
+  // A range equal to $STUB_FAIL is how a case plays a scan that found a
+  // secret. No `--log-opts` at all logs an empty line, which no case expects.
   const scanner = join(stubDir, "gitleaks");
   writeFileSync(
     scanner,
     [
       "#!/bin/sh",
-      'line="gitleaks $*"',
-      'printf \'%s\\n\' "$line" >>"${STUB_SCAN_LOG:-/dev/null}"',
-      '[ "$line" = "$STUB_FAIL" ] && exit 1',
+      'range=""',
+      'for arg in "$@"; do',
+      '  case "$arg" in --log-opts=*) range=${arg#--log-opts=} ;; esac',
+      "done",
+      'printf \'%s\\n\' "$range" >>"${STUB_SCAN_LOG:-/dev/null}"',
+      '[ "$range" = "$STUB_FAIL" ] && exit 1',
       "exit 0",
       "",
     ].join("\n"),
@@ -692,19 +697,16 @@ function invocation(shell: Shell, c: Preamble): Invocation {
  * The secret scan (#834), which runs before everything else and decides on
  * what the push PUBLISHES rather than on the tree the gates measure: so a tag
  * and an up-to-date ref, which spend no gates, are still scanned, and only a
- * deletion publishes nothing. `scans` is every argv gitleaks was handed, and
- * the range in it is the half that fails silently: a range that misses the
- * pushed tip scans nothing and passes.
+ * deletion publishes nothing. `scans` is the range of every scan gitleaks was
+ * handed, which is the half that fails silently: a range that misses the
+ * pushed tip scans nothing and passes. Every range leads with
+ * `--remerge-diff`, without which a merge commit has no diff for gitleaks to
+ * read and a secret added while resolving one passes.
  */
 interface ScanCase extends Preamble {
   scans: () => string[];
-  /** The scan that plays a found secret: the stub exits 1 on this argv. */
+  /** The range that plays a found secret: the stub exits 1 on it. */
   finds?: () => string;
-}
-
-/** gitleaks' argv for a `git log` range, exactly as the hook builds it. */
-function scanOf(range: string): string {
-  return `gitleaks git --config=.gitleaks.toml --redact --no-banner --verbose --log-opts=${range}`;
 }
 
 /** A well-formed sha no scratch repository has. */
@@ -715,14 +717,16 @@ const SCAN: ScanCase[] = [
     name: "a new branch",
     decision: "gates",
     stdin: headLine,
-    scans: () => [scanOf(`${headSha} --not --remotes=origin`)],
+    scans: () => [`--remerge-diff ${headSha} --not --remotes=origin`],
   },
   {
     name: "an update whose remote tip this clone has",
     decision: "gates",
     stdin: () =>
       refLine("refs/heads/main", headSha, "refs/heads/main", parentSha),
-    scans: () => [scanOf(`${headSha} --not --remotes=origin ${parentSha}`)],
+    scans: () => [
+      `--remerge-diff ${headSha} --not --remotes=origin ${parentSha}`,
+    ],
   },
   // gitleaks 8.30.1 answers a `git log` that fails on an unknown object with
   // "no leaks found" and exit 0, so handing it this sha would turn the whole
@@ -732,13 +736,13 @@ const SCAN: ScanCase[] = [
     decision: "gates",
     stdin: () =>
       refLine("refs/heads/main", headSha, "refs/heads/main", UNKNOWN_SHA),
-    scans: () => [scanOf(`${headSha} --not --remotes=origin`)],
+    scans: () => [`--remerge-diff ${headSha} --not --remotes=origin`],
   },
   {
     name: "a hand run",
     decision: "gates",
     args: null,
-    scans: () => [scanOf(`${headSha} --not --remotes=origin`)],
+    scans: () => [`--remerge-diff ${headSha} --not --remotes=origin`],
   },
   // The empty range: scanned as 0 commits and allowed, with no gates spent.
   {
@@ -746,13 +750,15 @@ const SCAN: ScanCase[] = [
     decision: "skip",
     stdin: () =>
       refLine("refs/heads/main", headSha, "refs/heads/main", headSha),
-    scans: () => [scanOf(`${headSha} --not --remotes=origin ${headSha}`)],
+    scans: () => [
+      `--remerge-diff ${headSha} --not --remotes=origin ${headSha}`,
+    ],
   },
   {
     name: "a tag alone",
     decision: "skip",
     stdin: () => refLine("refs/tags/v1", parentSha, "refs/tags/v1", ZERO),
-    scans: () => [scanOf(`${parentSha} --not --remotes=origin`)],
+    scans: () => [`--remerge-diff ${parentSha} --not --remotes=origin`],
   },
   {
     name: "a deletion",
@@ -764,8 +770,8 @@ const SCAN: ScanCase[] = [
     name: "a secret in the pushed commits",
     decision: "refuse",
     stdin: headLine,
-    finds: () => scanOf(`${headSha} --not --remotes=origin`),
-    scans: () => [scanOf(`${headSha} --not --remotes=origin`)],
+    finds: () => `--remerge-diff ${headSha} --not --remotes=origin`,
+    scans: () => [`--remerge-diff ${headSha} --not --remotes=origin`],
   },
   {
     name: "no gitleaks on PATH",
