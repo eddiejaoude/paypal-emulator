@@ -1,3 +1,4 @@
+import { StepHeading } from "@/app/setup/steps/step-heading";
 import { CredentialProfileForm } from "@/components/dashboard/credential-profile-form";
 
 /**
@@ -14,9 +15,11 @@ import { CredentialProfileForm } from "@/components/dashboard/credential-profile
  */
 
 export function Step2({
+  headingRef,
   onSaved,
   footer,
 }: {
+  headingRef: React.Ref<HTMLHeadingElement>;
   onSaved: (result: { profileId: string; appId: string | null }) => void;
   /** The wizard's "Start offline instead" escape, under the submit row. */
   footer: React.ReactNode;
@@ -24,9 +27,11 @@ export function Step2({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
-          Add your sandbox
-        </h1>
+        {/* Focus lands here, not on the form's Name field: the form still
+            autofocuses Name when it mounts, and the wizard's step-change
+            effect runs after that and moves focus up to this heading, so the
+            step is announced before the fields are (#844). */}
+        <StepHeading ref={headingRef}>Add your sandbox</StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
           From your app page in the Developer Dashboard, open the{" "}
           <span className="font-medium text-zinc-300">Sandbox</span> tab and

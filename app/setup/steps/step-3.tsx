@@ -1,4 +1,5 @@
 import { IconCheck } from "@/app/setup/steps/step-icons";
+import { StepHeading } from "@/app/setup/steps/step-heading";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
   MODE_CONTROL_LABEL,
@@ -20,10 +21,22 @@ import {
  * the profile so the switcher can show it later.
  */
 
-export function Step3({ appId }: { appId: string | null }) {
+export function Step3({
+  headingRef,
+  appId,
+}: {
+  headingRef: React.Ref<HTMLHeadingElement>;
+  appId: string | null;
+}) {
   return (
     <div className="space-y-6">
-      <div className="flex items-start gap-3 rounded-lg border border-green-900/50 bg-green-950/20 px-4 py-3.5">
+      {/* A status region: the result of the save the developer just made.
+          Focus moves to the heading below when this step opens, and the
+          region is what an assistive tech user finds the outcome in (#844). */}
+      <div
+        role="status"
+        className="flex items-start gap-3 rounded-lg border border-green-900/50 bg-green-950/20 px-4 py-3.5"
+      >
         <span className="mt-0.5 flex-shrink-0 text-green-400">
           <IconCheck />
         </span>
@@ -39,9 +52,7 @@ export function Step3({ appId }: { appId: string | null }) {
       </div>
 
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
-          You&apos;re connected
-        </h1>
+        <StepHeading ref={headingRef}>You&apos;re connected</StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
           Studio is pointed at PayPal&apos;s sandbox. There is nothing to
           restart: the credentials live in Studio&apos;s data directory, not in

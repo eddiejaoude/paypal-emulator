@@ -1,23 +1,29 @@
 import { IconExternal } from "@/app/setup/steps/step-icons";
+import { StepHeading } from "@/app/setup/steps/step-heading";
 
 /**
  * Step 2: create a PayPal app. Four instructions and a link out — nothing
  * on this step is Studio's to do.
  */
 
-export function Step1() {
+export function Step1({
+  headingRef,
+}: {
+  headingRef: React.Ref<HTMLHeadingElement>;
+}) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
-          Create a PayPal app
-        </h1>
+        <StepHeading ref={headingRef}>Create a PayPal app</StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
           PayPal Studio needs an app to authenticate API requests. You&apos;ll
           create one (or use an existing one) in the PayPal Developer Dashboard.
         </p>
       </div>
 
+      {/* A real list: each row is an <li>, so it is read with its position
+          ("1 of 4"), and the drawn number is hidden because the <ol> already
+          says it. */}
       <ol className="space-y-4">
         {[
           {
@@ -39,8 +45,11 @@ export function Step1() {
             text: "Leave the type as Merchant and click Create App",
           },
         ].map((item) => (
-          <div key={item.step} className="flex gap-4">
-            <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-xs font-medium text-zinc-400">
+          <li key={item.step} className="flex gap-4">
+            <div
+              aria-hidden="true"
+              className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 text-xs font-medium text-zinc-400"
+            >
               {item.step}
             </div>
             <div className="pt-0.5">
@@ -57,7 +66,7 @@ export function Step1() {
                 </a>
               )}
             </div>
-          </div>
+          </li>
         ))}
       </ol>
     </div>
