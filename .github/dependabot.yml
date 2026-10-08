@@ -7,7 +7,15 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: "/"
+    # The checkout demo has its own package.json and lockfile, and a developer
+    # following README "Run the independent Next.js checkout demo" installs
+    # them, so it is watched like Studio itself (#833). One entry rather than
+    # two so the groups below span both directories: a next or react bump
+    # lands in Studio and the demo in the same PR, and the demo cannot fall
+    # behind the versions Studio runs.
+    directories:
+      - "/"
+      - "/examples/nextjs-checkout"
     schedule:
       interval: weekly
       day: monday
