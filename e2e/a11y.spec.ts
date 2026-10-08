@@ -6,6 +6,7 @@ import {
   fitToViewport,
 } from "./support/axe";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
+import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form";
 import {
   MOCK,
   approvedSubscription,
@@ -714,6 +715,34 @@ test.describe("Accessibility", () => {
     const sheet = page.getByRole("dialog", { name: "Add a sandbox app" });
     await expect(sheet).toBeVisible();
     await expectNoSeriousA11yViolations(page, "the add-a-sandbox sheet");
+
+    // The form inside it, from the keyboard alone, with a warn hint up (#843).
+    await expectKeyboardRefusalOnShortClientId(
+      page,
+      sheet.getByTestId("credential-profile-form"),
+      "the add-a-sandbox sheet",
+    );
+  });
+
+  test("Settings > Sandbox's add-a-sandbox form refuses from the keyboard and has no serious violations", async ({
+    page,
+  }) => {
+    // The third surface the shared form is mounted on (#843). This server
+    // has no profiles, so the card shows only its Add button.
+    await page.goto(settingsUrl("sandbox"));
+    const profiles = page.getByTestId("credential-profiles");
+    const form = profiles.getByTestId("credential-profile-form");
+    // Retried: a click before hydration is swallowed, as elsewhere here.
+    await expect(async () => {
+      await profiles.getByRole("button", { name: "Add sandbox app" }).click();
+      await expect(form).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+
+    await expectKeyboardRefusalOnShortClientId(
+      page,
+      form,
+      "Settings > Sandbox with the form open",
+    );
   });
 
   test("the API Explorer's generated request form has no serious violations", async ({

@@ -7,6 +7,7 @@ import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MOCK, PROXY, mintToken } from "./support/api";
 import { settingsUrl } from "./support/settings";
+import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form";
 
 /**
  * Onboarding (#274) — the first-run gate and the four-step wizard behind it.
@@ -25,7 +26,8 @@ import { settingsUrl } from "./support/settings";
  *   1. the gate fires
  *   2. the gate is dashboard-only: the emulator, the proxy, the webhook
  *      receiver and the MCP endpoint all still answer mid-onboarding
- *   3. a pair PayPal refuses persists NOTHING and the gate still fires
+ *   3. a pair PayPal refuses persists NOTHING and the gate still fires, and
+ *      a malformed one is refused from the keyboard before it is sent
  *   4. "Start offline instead" lands on a POPULATED offline dashboard
  *   5. …and "Reload samples" actually reseeds in that state, which no other
  *      server in the suite can prove: they all pin STUDIO_OFFLINE=1
@@ -220,10 +222,15 @@ test.describe("First-run onboarding", () => {
     const form = page.getByTestId("credential-profile-form");
     await form.getByRole("button", { name: "Add sandbox app" }).click();
 
-    await expect(form.getByRole("alert")).toHaveText(
-      "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.",
-      { timeout: 30_000 },
-    );
+    const refusal =
+      "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.";
+    await expect(form.getByRole("alert")).toHaveText(refusal, {
+      timeout: 30_000,
+    });
+    // Tied to the button too, so it is read again when focus is back there.
+    await expect(
+      form.getByRole("button", { name: "Add sandbox app" }),
+    ).toHaveAccessibleDescription(refusal);
 
     // Nothing persisted: the exchange runs BEFORE the write, so a refused pair
     // never becomes a stored-but-broken profile.
@@ -235,6 +242,20 @@ test.describe("First-run onboarding", () => {
     // And the gate is still armed, because nothing about Studio changed.
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/setup$/);
+  });
+
+  test("the add-sandbox step refuses a short Client ID from the keyboard and has no serious violations", async ({
+    page,
+  }) => {
+    // Refused before the Server Action runs, so nothing is stored and the
+    // gate stays armed for the cases below (#843).
+    await gotoAddSandbox(page);
+    await expectKeyboardRefusalOnShortClientId(
+      page,
+      page.getByTestId("credential-profile-form"),
+      "/setup at the add-sandbox step",
+    );
+    expect(storedProfiles()).toEqual([]);
   });
 
   test("Start offline instead lands on a populated offline dashboard", async ({
