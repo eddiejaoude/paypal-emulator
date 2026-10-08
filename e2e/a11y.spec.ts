@@ -150,6 +150,29 @@ test.describe("Accessibility", () => {
     }
   });
 
+  // The not-found page is no route of its own, so the loop above never
+  // opens it, and nothing above it renders a landmark or a heading: it had
+  // neither until #845. Both ways in: a URL with no route at all, and a
+  // dashboard page's notFound(), which Next answers with the same root
+  // not-found page in place of the dashboard layout.
+  for (const route of [
+    "/definitely-not-a-page",
+    "/dashboard/journeys/jr_none",
+  ]) {
+    test(`the not-found page at ${route}`, async ({ page }) => {
+      await page.goto(route);
+      await expectPageOutline(
+        page,
+        `the not-found page at ${route}`,
+        "This page doesn't exist",
+      );
+      await expectNoSeriousA11yViolations(
+        page,
+        `the not-found page at ${route}`,
+      );
+    });
+  }
+
   // Not a severity gap, which is what this comment used to claim: axe-core
   // hard-codes `color-contrast` at `impact: 'serious'`, so the cancellation
   // audit below catches a regression here too. Measured, by putting both
