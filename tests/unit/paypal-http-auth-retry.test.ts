@@ -74,6 +74,7 @@ import {
   clearPayPalToken,
   getPayPalToken,
   getPayPalTokenForProfile,
+  refreshPayPalToken,
 } from "@/lib/paypal-api";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
 import { tempDataDir } from "../support/temp-data-dir";
@@ -347,6 +348,42 @@ describe("401 re-authentication", () => {
       expect(calls.filter((c) => c.path === "/v1/oauth2/token")).toHaveLength(
         2,
       );
+    });
+
+    it("401s that land while the replacement is being minted share its one exchange", async () => {
+      // A burst of deliveries verified with one revoked token: every refresh
+      // starts before the first replacement exists. One token call, and
+      // every caller holds the same replacement, so none is orphaned.
+      const calls = stubFetch((call) => pairTokenReply(call, calls));
+      const stale = await getPayPalTokenForProfile(OWNER_ID);
+
+      const fresh = await Promise.all([
+        refreshPayPalToken(stale),
+        refreshPayPalToken(stale),
+        refreshPayPalToken(stale),
+      ]);
+
+      expect(fresh).toEqual([
+        "client-a-TOKEN-2",
+        "client-a-TOKEN-2",
+        "client-a-TOKEN-2",
+      ]);
+      expect(calls).toHaveLength(2);
+      // The one that won is cached for the next caller.
+      expect(await getPayPalTokenForProfile(OWNER_ID)).toBe("client-a-TOKEN-2");
+      expect(calls).toHaveLength(2);
+    });
+
+    it("callers that find no token at the same moment share one exchange", async () => {
+      const calls = stubFetch((call) => pairTokenReply(call, calls));
+
+      const tokens = await Promise.all([
+        getPayPalTokenForProfile(OWNER_ID),
+        getPayPalTokenForProfile(OWNER_ID),
+      ]);
+
+      expect(tokens).toEqual(["client-a-TOKEN-1", "client-a-TOKEN-1"]);
+      expect(calls).toHaveLength(1);
     });
   });
 
