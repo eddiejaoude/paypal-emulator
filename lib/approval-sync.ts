@@ -41,8 +41,17 @@ async function subscriberFromDetail(
 
   // The subscription resource does not carry the plan's name or price, so the
   // plan supplies the name, and the price when there has been no payment yet
-  // (lib/subscription-mapping.ts, shared with the webhook path).
-  const plan = await resolvePlan(planId, async () => token);
+  // (lib/subscription-mapping.ts, shared with the webhook path). A plan read
+  // PayPal fails is the same as no plan here: the approval the buyer just
+  // completed is stored either way, and the warning says why it is unpriced.
+  let plan;
+  try {
+    plan = await resolvePlan(planId, async () => token);
+  } catch (err) {
+    console.warn(
+      `[studio] Could not read plan ${planId} from PayPal for subscription ${detail.id}, so it is stored without the plan's price: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
   const price = subscriptionPrice(
     detail.billing_info?.last_payment?.amount,
     plan,
@@ -56,9 +65,10 @@ async function subscriberFromDetail(
     status: parseSubscriptionStatus(detail.status),
     nextBillingDate:
       detail.billing_info?.next_billing_time ?? NEXT_BILLING_UNSET,
-    // With no payment and no plan that states a price, the row is still
-    // written so the approval the buyer just completed is not lost. The
-    // 0 USD this stores is an invented price: issue #881.
+    // With no payment and no plan that states a price (none synced, none at
+    // PayPal, or PayPal did not answer), the row is still written so the
+    // approval the buyer just completed is not lost. The 0 USD this stores
+    // is an invented price: issue #881.
     amount: price?.amount ?? 0,
     currency: price?.currency ?? "USD",
     createdAt: detail.create_time ?? nowIso(),

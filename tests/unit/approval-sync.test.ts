@@ -41,6 +41,8 @@ const h = vi.hoisted(() => ({
   /** PayPal's answer for a plan Studio has not synced; null is a 404. */
   livePlan: null as unknown,
   planAsks: [] as string[],
+  /** PayPal does not answer the plan read: a timeout, a 5xx, a 401. */
+  livePlanFails: { value: false },
 }));
 
 vi.mock("@/lib/paypal-api", () => ({
@@ -49,6 +51,7 @@ vi.mock("@/lib/paypal-api", () => ({
   fetchPayPalSubscriptionById: async () => h.subscription,
   fetchPayPalPlanPricing: async (_token: string, planId: string) => {
     h.planAsks.push(planId);
+    if (h.livePlanFails.value) throw new Error("PayPal did not answer");
     return h.livePlan;
   },
 }));
@@ -92,6 +95,7 @@ beforeEach(() => {
   h.plansCalls.n = 0;
   h.livePlan = null;
   h.planAsks = [];
+  h.livePlanFails.value = false;
 });
 
 afterEach(() => {
@@ -423,6 +427,24 @@ describe("syncApprovedSubscription", () => {
     expect(row.planName).toBe("P-PLAN-1");
     expect(row.amount).toBe(0);
     expect(row.currency).toBe("USD");
+  });
+
+  it("stores the subscription even when PayPal does not answer for its plan", async () => {
+    // The subscription read succeeded, so the approval is real: a failed plan
+    // read is no plan, said once in the log, and the row still lands.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.livePlanFails.value = true;
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(h.planAsks).toEqual(["P-PLAN-1"]);
+    expect(row.planName).toBe("P-PLAN-1");
+    expect(row.amount).toBe(0);
+    expect(row.currency).toBe("USD");
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it("does not read the plans table when the subscription names no plan", async () => {
