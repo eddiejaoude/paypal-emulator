@@ -1568,9 +1568,21 @@ export async function ensureSchema(db: Client): Promise<void> {
        ON webhook_events (related_order_id)`,
   );
 
+  // The payment and customer timelines ask "which deliveries name these
+  // ids" through all three id columns (getEventSummariesForResources in
+  // lib/webhook-store.ts), and a subscription sale names its subscription
+  // only in related_subscription_id (#841). With the other two columns
+  // indexed and this one not, SQLite cannot answer the OR as a union of
+  // index searches and scans every stored delivery instead. Created out
+  // here, after the ALTER that adds the column to a legacy file.
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_we_related_subscription_id
+       ON webhook_events (related_subscription_id)`,
+  );
+
   // "Which calls carried this PayPal-Request-Id" — the retry and the attempt
   // it repeats, which is the pair a developer is looking for. Created out
-  // here, after the ALTER, for the same reason as the three above. NULLs are
+  // here, after the ALTER, for the same reason as the four above. NULLs are
   // distinct to SQLite and `= ?` never matches one, so the rows with no
   // header cost the index nothing and are unreachable through it.
   await db.execute(
@@ -1580,7 +1592,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   // "Which calls this recording captured", in the order they happened:
   // (session_id, created_at) answers the filter and the sort in one range
   // scan, which is what a journey page reads on every render. Created out
-  // here, after the ALTER, for the same reason as the four above. A call
+  // here, after the ALTER, for the same reason as the five above. A call
   // recorded outside any recording is NULL and unreachable through it,
   // which is the honest answer rather than a placeholder session.
   await db.execute(
