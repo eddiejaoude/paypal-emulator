@@ -90,8 +90,13 @@ function minorUnits(money: unknown): number | null {
   return Math.round(Number(value) * 100);
 }
 
-/** How many decimal places a money string carries. */
-function decimals(money: unknown): number {
+/**
+ * How many decimal places a money string carries, read from the value as
+ * sent, before anything rounds it. Orders v2's DECIMAL_PRECISION rule below
+ * and the capture refund's (`handleRefundCapture` in
+ * lib/emulator/handlers/payments.ts) both count with it.
+ */
+export function decimals(money: unknown): number {
   const value = asObject(money).value;
   if (typeof value !== "string") return 0;
   const dot = value.indexOf(".");

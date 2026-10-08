@@ -31,6 +31,7 @@ import {
   captureStatusFor,
   payeeFor,
 } from "@/lib/emulator/handlers/payment-objects";
+import { decimals } from "@/lib/emulator/order-amount";
 import {
   asObject,
   asString,
@@ -227,14 +228,16 @@ export async function handleVoidAuthorization(
  *   • no amount in the body → refund whatever remains
  *   • amount ≤ remaining    → partial refund; capture becomes
  *     PARTIALLY_REFUNDED until the running total reaches the capture
+ *   • more than two decimals → 422 DECIMAL_PRECISION
+ *   • currency ≠ capture's  → 422 REFUND_CAPTURE_CURRENCY_MISMATCH
  *   • amount > remaining    → 422 REFUND_AMOUNT_EXCEEDED
  *   • already fully refunded → 422 CAPTURE_FULLY_REFUNDED
  *   • capture still settling (eCheck) → 422 CAPTURE_STATUS_NOT_COMPLETED
  *
  * Every 422 here links its `information_link` with neither `method` nor
  * `encType`, which is how sandbox answers this route (LinkDecoration in
- * lib/emulator/wire.ts; the first two refusals are measured, the other two
- * follow the route).
+ * lib/emulator/wire.ts; measured on every refusal but the eCheck one, which
+ * follows the route).
  */
 export async function handleRefundCapture(
   captureId: string,
@@ -255,8 +258,9 @@ export async function handleRefundCapture(
   // This route's 422s carry their link with neither `method` nor `encType`
   // (`LinkDecoration` in lib/emulator/wire.ts): measured for #624 and #732
   // on `CAPTURE_FULLY_REFUNDED`, `CANNOT_BE_ZERO_OR_NEGATIVE` and
-  // `REFUND_AMOUNT_EXCEEDED`; `CAPTURE_STATUS_NOT_COMPLETED` takes the
-  // route's decoration by inference.
+  // `REFUND_AMOUNT_EXCEEDED`, and for #842 on `DECIMAL_PRECISION` and
+  // `REFUND_CAPTURE_CURRENCY_MISMATCH`; `CAPTURE_STATUS_NOT_COMPLETED` takes
+  // the route's decoration by inference.
   if (order.status === "REFUNDED") {
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",
@@ -291,6 +295,11 @@ export async function handleRefundCapture(
     typeof amountObj.value === "number"
   ) {
     refundValue = Number(amountObj.value);
+    // Measured credentialed on 2026-10-08 (#842) on a USD 25.00 card
+    // capture: "0.000" and "-0.001" each answered 422
+    // CANNOT_BE_ZERO_OR_NEGATIVE, so the floor reads the value as sent and
+    // wins over the precision rule below. Its `details[]` attribution is
+    // #807's.
     if (!Number.isFinite(refundValue) || refundValue <= 0) {
       return unprocessable(
         "CANNOT_BE_ZERO_OR_NEGATIVE",
@@ -299,7 +308,48 @@ export async function handleRefundCapture(
         "none",
       );
     }
-    refundValue = roundMinorUnits(refundValue);
+    // Counted on the raw string, before anything rounds it: "0.001" used to
+    // round to a 0.00 refund and "10.005" to 10.01, more than was asked.
+    // Measured credentialed on 2026-10-08 (#842): "0.001", "10.005" and
+    // "30.005" (over the remaining balance too) each answered 422
+    // DECIMAL_PRECISION with exactly `field: "/amount/value"`, the `value`
+    // as sent, `location: "body"`, this description, and one
+    // `information_link` with neither `method` nor `encType`. It also wins
+    // over the currency rule below: EUR "10.005" on the USD capture
+    // answered DECIMAL_PRECISION. Two decimals is the emulator's minor unit
+    // for every currency; sandbox refuses any decimals on a JPY capture
+    // ("10.5", "10.50" and "0.001" each 422 DECIMALS_NOT_SUPPORTED), which
+    // is #811's.
+    if (decimals(amountObj) > 2) {
+      return unprocessable(
+        "DECIMAL_PRECISION",
+        "The value of the field should not be more than two decimal places.",
+        {
+          field: "/amount/value",
+          value: String(amountObj.value),
+          location: "body",
+        },
+        "none",
+      );
+    }
+    // A refund moves the capture's own money, so it is in the capture's
+    // currency. Measured credentialed on 2026-10-08 (#842): EUR "1.00" and
+    // EUR "30.00" (over the remaining balance too) on the USD capture each
+    // answered 422 REFUND_CAPTURE_CURRENCY_MISMATCH with this description
+    // and no `field`, `value` or `location`; lower-case "usd" answered 201
+    // and read back "USD", so case is not compared.
+    const currency = amountObj.currency_code;
+    if (
+      typeof currency === "string" &&
+      currency.toUpperCase() !== order.currency
+    ) {
+      return unprocessable(
+        "REFUND_CAPTURE_CURRENCY_MISMATCH",
+        "Refund must be in the same currency as the capture",
+        {},
+        "none",
+      );
+    }
     if (refundValue > remaining + 0.001) {
       return unprocessable(
         "REFUND_AMOUNT_EXCEEDED",
