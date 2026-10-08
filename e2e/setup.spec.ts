@@ -26,8 +26,7 @@ import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form
  *   1. the gate fires
  *   2. the gate is dashboard-only: the emulator, the proxy, the webhook
  *      receiver and the MCP endpoint all still answer mid-onboarding
- *   3. a pair PayPal refuses persists NOTHING and the gate still fires, and
- *      a malformed one is refused from the keyboard before it is sent
+ *   3. a pair PayPal refuses persists NOTHING and the gate still fires
  *   4. "Start offline instead" lands on a POPULATED offline dashboard
  *   5. …and "Reload samples" actually reseeds in that state, which no other
  *      server in the suite can prove: they all pin STUDIO_OFFLINE=1
@@ -247,8 +246,13 @@ test.describe("First-run onboarding", () => {
   test("the add-sandbox step refuses a short Client ID from the keyboard and has no serious violations", async ({
     page,
   }) => {
-    // Refused before the Server Action runs, so nothing is stored and the
-    // gate stays armed for the cases below (#843).
+    // A malformed pair is refused from the keyboard before it is sent: the
+    // shared pass in e2e/support/add-sandbox-form.ts types a short Client ID,
+    // Tabs to the button, presses Enter, and checks focus, the field's
+    // description and the alert, then audits with axe (#843). Refused before
+    // the Server Action runs, so nothing is stored and the gate stays armed
+    // for the cases below; it sits beside the refused-pair case for that
+    // reason, outside the numbered list above.
     await gotoAddSandbox(page);
     await expectKeyboardRefusalOnShortClientId(
       page,
