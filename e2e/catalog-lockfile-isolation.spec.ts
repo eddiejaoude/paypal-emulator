@@ -8,6 +8,7 @@ import {
 import { dirname, join } from "node:path";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_CATALOG_LOCKFILE, E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SEEDED_PROFILE_ID } from "./support/seeded-profile.mjs";
 
 /**
@@ -27,7 +28,7 @@ import { SEEDED_PROFILE_ID } from "./support/seeded-profile.mjs";
  *
  * It is reachable now, and this is the positive observation — both halves in
  * one test, because either alone is half the claim: the file exists in
- * .studio-sandbox with the ids this apply was handed, AND
+ * .studio-e2e/sandbox with the ids this apply was handed, AND
  * <cwd>/paypal.catalog.lock.json does not exist.
  *
  * The clean-tree reporter cannot stand in for this. It diffs `git status`, and
@@ -53,12 +54,12 @@ test.describe.configure({ mode: "serial" });
  */
 const REPO_ROOT = join(__dirname, "..");
 
-/** Where STUDIO_CATALOG_LOCKFILE points this server: its own throwaway dir. */
-const ISOLATED_LOCKFILE = join(
-  REPO_ROOT,
-  ".studio-sandbox",
-  "paypal.catalog.lock.json",
-);
+/**
+ * Where STUDIO_CATALOG_LOCKFILE points this server: its own throwaway dir,
+ * as a reader would type it relative to the repo root.
+ */
+const ISOLATED = `${E2E_DATA_DIRS.sandbox}/${E2E_CATALOG_LOCKFILE}`;
+const ISOLATED_LOCKFILE = join(REPO_ROOT, ISOLATED);
 
 /** Where lib/catalog/lockfile.ts falls back to WITHOUT that variable. */
 const COMMITTED_LOCKFILE = join(REPO_ROOT, "paypal.catalog.lock.json");
@@ -72,7 +73,7 @@ const PLAN_KEYS = [
 ];
 
 /** This server's shared-state file — dataSource lives here. */
-const STATE_FILE = join(REPO_ROOT, ".studio-sandbox", "state.json");
+const STATE_FILE = join(REPO_ROOT, E2E_DATA_DIRS.sandbox, "state.json");
 
 interface ApplyResponse {
   mode: string;
@@ -89,7 +90,7 @@ interface ApplyResponse {
  */
 function placement(): Record<string, boolean> {
   return {
-    ".studio-sandbox/paypal.catalog.lock.json": existsSync(ISOLATED_LOCKFILE),
+    [ISOLATED]: existsSync(ISOLATED_LOCKFILE),
     "paypal.catalog.lock.json": existsSync(COMMITTED_LOCKFILE),
   };
 }
@@ -148,7 +149,7 @@ test.describe("catalog apply — where the lockfile lands", () => {
     // and a spec that quietly weakened it to "unchanged" would report a pass
     // for a developer whose lockfile the suite had just rewritten in place.
     expect(placement()).toEqual({
-      ".studio-sandbox/paypal.catalog.lock.json": false,
+      [ISOLATED]: false,
       "paypal.catalog.lock.json": false,
     });
 
@@ -168,7 +169,7 @@ test.describe("catalog apply — where the lockfile lands", () => {
     // lockfile in the data dir says nothing about what else was written, and
     // an absent working-tree copy is equally true of an apply that never ran.
     expect(placement()).toEqual({
-      ".studio-sandbox/paypal.catalog.lock.json": true,
+      [ISOLATED]: true,
       "paypal.catalog.lock.json": false,
     });
 
@@ -198,7 +199,7 @@ test.describe("catalog apply — where the lockfile lands", () => {
     expect(body.applied).toEqual([]);
     expect(readFileSync(ISOLATED_LOCKFILE, "utf8")).toBe(before);
     expect(placement()).toEqual({
-      ".studio-sandbox/paypal.catalog.lock.json": true,
+      [ISOLATED]: true,
       "paypal.catalog.lock.json": false,
     });
   });

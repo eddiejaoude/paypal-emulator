@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SAMPLE_EMAILS, SAMPLE_EVENTS, SAMPLE_ORDERS } from "@/lib/sample-ids";
 import { fmtCurrency } from "@/lib/format";
 import type {
@@ -229,11 +230,11 @@ const UTC_TIME = new Intl.DateTimeFormat("en-US", {
 
 /**
  * The "visual" server's own data dir, wiped and re-seeded on every boot
- * (playwright.config.ts). Read here for the same reason
+ * (e2e/support/data-dirs.mjs). Read here for the same reason
  * e2e/webhook-verify.spec.ts reads its server's file: some claims are about
  * what Studio STORED, and the only witness to that is the store.
  */
-const VISUAL_DATA_DIR = ".studio-visual";
+const VISUAL_DATA_DIR = E2E_DATA_DIRS.visual;
 
 /** The figures the Overview must be reporting, as the store itself has them. */
 type StoreFigures = {
@@ -1030,7 +1031,7 @@ test.describe("Visual regression", () => {
   // real create, approve and capture went through the proxy, and the
   // emulator writes a payment row for each (`insertPayment(order,
   // "emulator")`, lib/emulator/handlers/orders.ts:491) into
-  // .studio-visual/offline.db — the seed the Overview and payments shots
+  // .studio-e2e/visual/offline.db — the seed the Overview and payments shots
   // above are OF. Measured against that file:
   //
   //   synced_transactions   21 rows, every one source = emulator

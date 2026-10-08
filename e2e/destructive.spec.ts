@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
 import { SAMPLE_EMAILS } from "@/lib/sample-ids";
@@ -26,7 +27,7 @@ import { at } from "@/tests/support/at";
  */
 
 /** This server's data dir — its own, which is why it may delete everything. */
-const DATA_DIR = ".studio-destructive";
+const DATA_DIR = E2E_DATA_DIRS.destructive;
 
 /** This server's state file — where the data source and config actually live. */
 const STATE_FILE = `${DATA_DIR}/state.json`;

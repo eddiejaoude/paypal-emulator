@@ -2,6 +2,7 @@ import { createClient } from "@libsql/client";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { MOCK, authed, capturedOrder } from "./support/api";
 import { focusByTab } from "./support/focus";
 import { SAMPLE_DISPUTES } from "@/lib/sample-ids";
@@ -606,7 +607,7 @@ test.describe("Dispute responses from the dashboard", () => {
  * later spec.
  */
 test.describe("Disputes list paging", () => {
-  const DB = "file:.studio-e2e/offline.db";
+  const DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
   const TOTAL = 150;
   const PAGE_SIZE = 100;
   const ID_PREFIX = "PP-D-PAGER";

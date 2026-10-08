@@ -9,6 +9,7 @@ import {
 import { join } from "node:path";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { CASSETTE_REPLAY_PORT } from "./support/ports";
 import { settingsUrl } from "./support/settings";
 import type { CassetteMode } from "@/lib/cassette";
@@ -37,9 +38,9 @@ import { at, key } from "@/tests/support/at";
 
 test.describe.configure({ mode: "serial" });
 
-/** The two servers' data dirs (playwright.config.ts), relative to the repo. */
-const RECORD_DIR = ".studio-cassette-record";
-const REPLAY_DIR = ".studio-cassette-replay";
+/** The two servers' data dirs (e2e/support/data-dirs.mjs), relative to the repo. */
+const RECORD_DIR = E2E_DATA_DIRS["cassette-record"];
+const REPLAY_DIR = E2E_DATA_DIRS["cassette-replay"];
 
 const REPLAY_URL = `http://localhost:${CASSETTE_REPLAY_PORT}`;
 

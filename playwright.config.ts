@@ -1,5 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 import type { PlaywrightTestProject } from "@playwright/test";
+import {
+  E2E_CATALOG_FILE,
+  E2E_CATALOG_LOCKFILE,
+  E2E_DATA_DIRS,
+} from "./e2e/support/data-dirs.mjs";
 import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
 import {
   BASE_PORT,
@@ -35,11 +40,18 @@ import {
 
 /**
  * E2E suite — 12 Studio servers, one per environment a spec needs. Ports are
- * the DEFAULT base (E2E_PORT shifts the whole map; see e2e/support/ports.ts):
+ * the DEFAULT base (E2E_PORT shifts the whole map; see e2e/support/ports.ts).
+ *
+ * Every one of them keeps its data in its own child of ONE disposable root,
+ * .studio-e2e/ (.studio-e2e/offline, .studio-e2e/switch, …), named in
+ * e2e/support/data-dirs.mjs and wiped on that server's boot. The developer's
+ * own data stays in .studio/, beside it rather than above it, so no server
+ * and no reset ever writes there (#830):
  *
  *   • port 3999 (project "chromium"): offline mode against a throwaway database
- *     (.studio-e2e), so the bulk of tests never touch the developer's real
- *     .studio data and never hit PayPal, regardless of what's in .env.local.
+ *     (.studio-e2e/offline), so the bulk of tests never touch the developer's
+ *     real .studio data and never hit PayPal, regardless of what's in
+ *     .env.local.
  *
  *   • port 3998 (project "switch"): the SAME build with dummy credentials, so
  *     the environment toggle is switchable and env-switch.spec.ts can prove the
@@ -53,7 +65,7 @@ import {
  *     /dashboard render costs one. They all go to its own fake on 3984, which
  *     answers 401 invalid_client to every one. The spec asserts the switch
  *     survives that failure; nothing here leaves the machine (#229).
- *     Its own data dir (.studio-switch) keeps it isolated.
+ *     Its own data dir (.studio-e2e/switch) keeps it isolated.
  *
  *   • ports 3997 / 3996 (projects "forward" / "forward-bypass"): the same
  *     build again, this time WITH a STUDIO_FORWARD_URL pointing at a recording
@@ -158,11 +170,13 @@ const COVERAGE = process.env.COVERAGE === "1";
 const FROZEN_NOW = "2026-03-17T14:23:45.000Z";
 
 type StudioServerSpec = {
-  /** stable id, also the NODE_V8_COVERAGE sub-dir for this server's dumps */
-  name: string;
+  /**
+   * stable id, also the NODE_V8_COVERAGE sub-dir for this server's dumps, and
+   * the key of its throwaway data dir in e2e/support/data-dirs.mjs: a strict
+   * child of .studio-e2e, wiped on boot, that no other server shares
+   */
+  name: keyof typeof E2E_DATA_DIRS;
   port: number;
-  /** throwaway data dir, wiped on boot */
-  dataDir: string;
   /**
    * The credential pair to seed into that dir as a stored profile, for a
    * server that has to be able to reach PayPal. Omitted means zero profiles:
@@ -184,8 +198,14 @@ type StudioServerSpec = {
  * credential lives: a credential comes from a stored profile in `state.json`
  * and from nowhere else, so a server that is given none boots with zero
  * profiles and redirects every spec to /setup.
+ *
+ * The data dir itself is looked up by `name`, never typed per entry: every
+ * server's directory is a child of the one .studio-e2e root, named in
+ * e2e/support/data-dirs.mjs, which is also the only list the reset helper
+ * will wipe and the one the specs read a server's files through (#830).
  */
-function studioServer({ name, port, dataDir, profile, env }: StudioServerSpec) {
+function studioServer({ name, port, profile, env }: StudioServerSpec) {
+  const dataDir = E2E_DATA_DIRS[name];
   const seed = profile ? ` ${profile.clientId} ${profile.secret}` : "";
   return {
     command:
@@ -224,18 +244,21 @@ function studioServer({ name, port, dataDir, profile, env }: StudioServerSpec) {
       // credential a server has is the one seeded into the data dir its
       // command wipes.
       PAYPAL_ENVIRONMENT: "",
-      // The data dir, and the id lockfile inside it. Both derived from the one
-      // `dataDir` this entry declares — the dir the command wipes on boot —
-      // rather than repeated per entry, because the failure mode is silence.
-      // Without STUDIO_CATALOG_LOCKFILE, lib/catalog/lockfile.ts falls back to
+      // The data dir, and the catalog source and id lockfile inside it. All
+      // three derived from the one directory this entry's `name` is assigned
+      // — the dir the command wipes on boot — rather than repeated per entry,
+      // because the failure mode is silence. Without STUDIO_CATALOG_FILE a
+      // catalog "Save" writes the paypal.catalog.ts the repo commits; without
+      // STUDIO_CATALOG_LOCKFILE, lib/catalog/lockfile.ts falls back to
       // <cwd>/paypal.catalog.lock.json, so a sandbox apply during the suite
       // writes the developer's working tree and nothing says so; without
       // STUDIO_DATA_DIR it is worse, because the server then reads and writes
       // the developer's real .studio/, which is gitignored and therefore
-      // invisible to the tree guard as well (#229). A 12th server cannot
+      // invisible to the tree guard as well (#229). A 13th server cannot
       // forget what it never types.
       STUDIO_DATA_DIR: dataDir,
-      STUDIO_CATALOG_LOCKFILE: `${dataDir}/paypal.catalog.lock.json`,
+      STUDIO_CATALOG_FILE: `${dataDir}/${E2E_CATALOG_FILE}`,
+      STUDIO_CATALOG_LOCKFILE: `${dataDir}/${E2E_CATALOG_LOCKFILE}`,
       // PW_PR_EVIDENCE=1 freezes this server's clock and timezone for a
       // comparable before and after pair (e2e/support/pr-evidence.ts, #498).
       // Ahead of `env`, so a server that pins its own (visual) keeps them.
@@ -655,7 +678,6 @@ const suite = defineConfig({
     studioServer({
       name: "offline",
       port: PORT,
-      dataDir: ".studio-e2e",
       env: {
         // Force offline mode no matter what .env.local contains. With no
         // profile seeded this server also has zero credentials, so the pin is
@@ -667,9 +689,6 @@ const suite = defineConfig({
         // .spec.ts actually observes, rather than nothing being due (#334).
         STUDIO_RESUME_SYNC_DUE_MS: "0",
         STUDIO_MOCK_URL: `http://127.0.0.1:${PORT}/api/mock`,
-        // Catalog "Save" writes here (throwaway dir), never the real
-        // paypal.catalog.ts the repo commits.
-        STUDIO_CATALOG_FILE: ".studio-e2e/paypal.catalog.generated.ts",
         // Unlocks the dev/test-only throw routes the error-boundary spec
         // needs. Set HERE only: every other server leaves them 404, which is
         // what proves the gate (see e2e/error-boundary.spec.ts).
@@ -694,7 +713,6 @@ const suite = defineConfig({
     studioServer({
       name: "switch",
       port: SWITCH_PORT,
-      dataDir: ".studio-switch",
       // Dummy credentials, stored as the one profile in this server's data
       // dir — that is what makes the environment toggle switchable now that
       // nothing reads the environment pair.
@@ -713,7 +731,6 @@ const suite = defineConfig({
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SWITCH_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SWITCH_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-switch/paypal.catalog.generated.ts",
       },
     }),
     {
@@ -730,7 +747,6 @@ const suite = defineConfig({
     studioServer({
       name: "setup",
       port: SETUP_PORT,
-      dataDir: ".studio-setup",
       // No `profile` and no STUDIO_OFFLINE, deliberately: zero stored
       // profiles with no data source chosen is the ONE state the first-run
       // gate fires in, and this is the only server in the suite that is in
@@ -741,7 +757,6 @@ const suite = defineConfig({
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SETUP_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SETUP_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-setup/paypal.catalog.generated.ts",
       },
     }),
     {
@@ -756,19 +771,16 @@ const suite = defineConfig({
     studioServer({
       name: "forward",
       port: FORWARD_PORT,
-      dataDir: ".studio-forward",
       env: {
         // Fail-closed by default: no STUDIO_FORWARD_UNVERIFIED here.
         STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
         STUDIO_MOCK_URL: `http://127.0.0.1:${FORWARD_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-forward/paypal.catalog.generated.ts",
       },
     }),
     studioServer({
       name: "bypass",
       port: BYPASS_PORT,
-      dataDir: ".studio-bypass",
       env: {
         // The development bypass, switched on — so the escape hatch and its
         // warnings are tested, not just described.
@@ -776,7 +788,6 @@ const suite = defineConfig({
         STUDIO_FORWARD_URL: SINK_HOOK_URL,
         STUDIO_FORWARD_UNVERIFIED: "true",
         STUDIO_MOCK_URL: `http://127.0.0.1:${BYPASS_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-bypass/paypal.catalog.generated.ts",
       },
     }),
     {
@@ -790,7 +801,6 @@ const suite = defineConfig({
     studioServer({
       name: "tunnel",
       port: TUNNEL_PORT,
-      dataDir: ".studio-tunnel",
       profile: { clientId: "e2e-tunnel-client", secret: "e2e-tunnel-secret" },
       env: {
         // The registered-tunnel path: credentials present, a webhook id seeded,
@@ -804,7 +814,6 @@ const suite = defineConfig({
         // can see a returning tab re-sync an overdue type (#334).
         STUDIO_RESUME_SYNC_DUE_MS: "2000",
         STUDIO_MOCK_URL: `http://127.0.0.1:${TUNNEL_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-tunnel/paypal.catalog.generated.ts",
       },
     }),
     {
@@ -820,7 +829,6 @@ const suite = defineConfig({
     studioServer({
       name: "sandbox",
       port: SANDBOX_PORT,
-      dataDir: ".studio-sandbox",
       profile: { clientId: "test-client-id", secret: "test-secret" },
       env: {
         // A Studio that is genuinely NOT offline: credentials present, mode
@@ -831,13 +839,11 @@ const suite = defineConfig({
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SANDBOX_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-sandbox/paypal.catalog.generated.ts",
       },
     }),
     studioServer({
       name: "destructive",
       port: DESTRUCTIVE_PORT,
-      dataDir: ".studio-destructive",
       env: {
         // Offline and alone: resetAllData wipes every table, so it needs a
         // database no other spec is standing on.
@@ -846,13 +852,11 @@ const suite = defineConfig({
         // "unreachable" verdict is a real network outcome here.
         STUDIO_FORWARD_URL: DEAD_FORWARD_URL,
         STUDIO_MOCK_URL: `http://127.0.0.1:${DESTRUCTIVE_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-destructive/paypal.catalog.generated.ts",
       },
     }),
     studioServer({
       name: "surfaces",
       port: SURFACES_PORT,
-      dataDir: ".studio-surfaces",
       env: {
         // Offline, on its own seed: the axe audit, the Pixel 7 project and
         // the WebKit project all read every route, the /approve audit
@@ -863,18 +867,15 @@ const suite = defineConfig({
         STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-surfaces/paypal.catalog.generated.ts",
       },
     }),
     studioServer({
       name: "visual",
       port: VISUAL_PORT,
-      dataDir: ".studio-visual",
       env: {
         STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${VISUAL_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE: ".studio-visual/paypal.catalog.generated.ts",
         // A frozen clock, and the only server that has one in a normal run:
         // the seed writes now-relative timestamps and the dashboard renders
         // them as absolute strings, so without this every screenshot differs
@@ -905,7 +906,6 @@ const suite = defineConfig({
     studioServer({
       name: "cassette-record",
       port: CASSETTE_RECORD_PORT,
-      dataDir: ".studio-cassette-record",
       profile: { clientId: "test-client-id", secret: "test-secret" },
       env: {
         // Sandbox, on the BASE-9 fake: the only mode cassette recording is
@@ -914,14 +914,11 @@ const suite = defineConfig({
         STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_RECORD_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE:
-          ".studio-cassette-record/paypal.catalog.generated.ts",
       },
     }),
     studioServer({
       name: "cassette-replay",
       port: CASSETTE_REPLAY_PORT,
-      dataDir: ".studio-cassette-replay",
       env: {
         // Offline, and alone on its data dir: the cassette the spec copies in
         // is the only recording it can answer from, so a hit, a fall-through
@@ -929,8 +926,6 @@ const suite = defineConfig({
         STUDIO_OFFLINE: "1",
         STUDIO_FORWARD_URL: "",
         STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_REPLAY_PORT}/api/mock`,
-        STUDIO_CATALOG_FILE:
-          ".studio-cassette-replay/paypal.catalog.generated.ts",
       },
     }),
   ],

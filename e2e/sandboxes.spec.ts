@@ -1,5 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 
 /**
@@ -9,8 +10,8 @@ import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
  * @action syncAllSandboxProfiles
  */
 
-const STATE_FILE = ".studio-sandbox/state.json";
-const SECOND_DB = ".studio-sandbox/sandbox.second-e2e.db";
+const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
+const SECOND_DB = `${E2E_DATA_DIRS.sandbox}/sandbox.second-e2e.db`;
 const SECOND_DB_WAL = `${SECOND_DB}-wal`;
 const SECOND_DB_SHM = `${SECOND_DB}-shm`;
 let originalState = "";

@@ -7,6 +7,7 @@ import {
 import { readFileSync } from "node:fs";
 import crc32 from "buffer-crc32";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
 /**
  * The tunnel-facing webhook route: storage, dedupe by PayPal event id,
@@ -18,8 +19,8 @@ import { test, expect } from "./support/coverage-fixture";
 
 const ROUTE = "/api/webhooks/paypal";
 
-/** This project's Studio server writes here (see playwright.config.ts). */
-const DATA_DIR = ".studio-e2e";
+/** This project's Studio server writes here (see e2e/support/data-dirs.mjs). */
+const DATA_DIR = E2E_DATA_DIRS.offline;
 
 /** Studio's documented offline HMAC, as a poll-mode forward carries it. */
 function hmacSign(
