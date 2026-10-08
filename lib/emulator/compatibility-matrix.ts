@@ -309,8 +309,10 @@ const ORDERS_CREATE_RUN_838: SandboxComparison = {
     "compared exact: the create is 200, not 201, PAYER_ACTION_REQUIRED " +
     "with only self and payer-action links and no create_time; the read is " +
     "PAYER_ACTION_REQUIRED with a create_time and no payer or update_time. " +
-    "The wallet create, its replay and its read still compare exact, as " +
-    "they have since run five (f6a31c0, 2026-09-13). The card create and " +
+    "The create with no payment_source (the approve-link create), its " +
+    "replay and its read still compare exact, as they have since run five " +
+    "(f6a31c0, 2026-09-13); no step replays the payment_source.paypal " +
+    "create. The card create and " +
     "its read agree on status, links and key paths but three that are the " +
     "sandbox account's and its risk engine's rather than the order's " +
     "(`bin_details`, `soft_descriptor` and `supplementary_data.risk`), " +
