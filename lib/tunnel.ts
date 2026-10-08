@@ -20,7 +20,7 @@
  * state — so a stale process death or a slow respawn can never clobber a
  * newer session.
  *
- * A PROFILE change is the other thing that moves the registration, and it has
+ * A profile change, or going back online, moves the registration too, with
  * one entry point: `withTunnelWebhookHandover`. The endpoint lives inside one
  * PayPal app, so the delete has to go out under the credentials that created
  * it — which is why the two halves are private and the wrapper is not.
@@ -175,9 +175,9 @@ export type ProfileActivation = { activating: string } | { removing: string };
  * one of the three forgot it: `saveCredentialProfile` activates the app it
  * just stored, and it moved the token cache but not the registration. Every
  * activation path goes through here, so a fourth one cannot make the same
- * mistake by omission. Going back online (`switchToSandbox`,
- * app/actions/sync.ts) is one: it activates the active profile's app, and a
- * tunnel that came up offline holds no registration until it does (#818).
+ * mistake by omission. Going back online (`goOnline`, app/actions/sync.ts)
+ * is one: it activates the active profile's app, and a tunnel that came up
+ * offline holds no registration until it does (#818).
  *
  * Doing NOTHING is a real answer. The pair costs a delete, a create and a
  * ~1-2s window in which PayPal delivers to an endpoint Studio has already
@@ -239,8 +239,10 @@ export async function withTunnelWebhookHandover<T>(
  * `activating` id that names no stored profile never reaches
  * `withTunnelWebhookHandover` at all, because `switchCredentialProfile`
  * refuses it before the activation machinery runs (app/actions/credentials).
- * A `removing` id that names nothing is neither the owner nor the active
- * profile, so both of the tests below already answer no.
+ * Going back online (`goOnline`, app/actions/sync.ts) passes no id of the
+ * caller's: it activates `activeProfileIdSync()`, which only ever names a
+ * stored profile. A `removing` id that names nothing is neither the owner
+ * nor the active profile, so both of the tests below already answer no.
  */
 function handoverNeeded(change: ProfileActivation): boolean {
   const g = getGlobal();
