@@ -83,6 +83,25 @@ test.describe("Buyer approval — real PayPal return", () => {
     ).toBeVisible();
   });
 
+  test("an approved subscription nothing prices shows Unknown, never $0.00", async ({
+    page,
+  }) => {
+    // No last payment, on a plan neither Studio nor the fake holds (#881):
+    // the approval is still stored, with its price unknown.
+    const id = "I-TRIAL0001";
+    await page.goto(
+      `/approve?subscription_id=${id}&ba_token=BA-TRIAL&token=EC-TRIAL`,
+    );
+    await expect(page.getByText(/Approved: status ACTIVE/)).toBeVisible();
+    await expect(page.getByText("Price unknown")).toBeVisible();
+    await expect(page.getByText("$0.00")).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Subscriptions" }).click();
+    const row = page.getByRole("row").filter({ hasText: id });
+    await expect(row.getByRole("button", { name: "Unknown" })).toBeVisible();
+    await expect(row.getByText("$0.00")).toHaveCount(0);
+  });
+
   test("an approved order shows the real status and a capture CTA", async ({
     page,
   }) => {

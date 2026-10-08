@@ -306,6 +306,40 @@ describe("subscription actions offline", () => {
     );
   });
 
+  it.each([
+    ["fireRenewal", () => subscription.fireRenewal("I-TT0881")],
+    ["advanceCycles", () => subscription.advanceCycles("I-TT0881", 2)],
+    ["endTrialNow", () => subscription.endTrialNow("I-TT0881")],
+    ["failNextPayment", () => subscription.failNextPayment("I-TT0881")],
+  ])(
+    "boundary, %s on a subscription with no known price: refused, nothing moves (#881)",
+    async (_name, run) => {
+      await store.upsertSubscriber({
+        id: "I-TT0881",
+        planId: "P-TT000001",
+        planName: "Pro Monthly",
+        email: "unpriced@example.com",
+        status: "ACTIVE",
+        nextBillingDate: "2026-07-01",
+        price: null,
+        createdAt: "2026-06-01T00:00:00Z",
+        trialEndsAt: "2026-06-15",
+      });
+      const result = await run();
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/does not know this subscription's price/);
+      // No charge was simulated: status, schedule and balance are as stored.
+      expect(await store.getSubscriberById("I-TT0881")).toMatchObject({
+        status: "ACTIVE",
+        nextBillingDate: "2026-07-01",
+        price: null,
+      });
+      expect(
+        (await store.getSubscriberById("I-TT0881"))?.outstandingBalance,
+      ).toBeUndefined();
+    },
+  );
+
   it("expireSubscription is terminal", async () => {
     const result = await subscription.expireSubscription("I-TT0003");
     expect(result.success).toBe(true);
