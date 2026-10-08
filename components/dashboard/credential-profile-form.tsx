@@ -17,9 +17,10 @@
  * save is in flight (#843). A disabled button says nothing about why, a
  * keyboard user Tabs straight past it, and it blocks the very submit that
  * would explain the problem. So pressing it with a bad field names the
- * problem in that field's hint, marks the field invalid and moves focus to
- * it (or to a summary of every problem when more than one field is wrong).
- * Every hint is the field's `aria-describedby`, so it is read on focus.
+ * problem in that field's hint, announces it, marks the field invalid and
+ * moves focus to it (or to a summary of every problem when more than one
+ * field is wrong). Every hint is the field's `aria-describedby`, so it is
+ * read on focus.
  *
  * The server's error is rendered VERBATIM. `saveCredentialProfile` runs a real
  * sandbox token exchange before it persists anything, and the message it
@@ -127,19 +128,23 @@ function problemsOf(values: Record<RequiredField, string>): FieldProblems {
  * The hint under a field: grey help text, or amber when it is a complaint.
  * Always rendered with an `id` the field's `aria-describedby` points at, so
  * what is on screen under a field is what a screen reader reads on focus.
+ * `alert` makes it announce itself as it mounts (see `hintFor` in the form).
  */
 function FieldHint({
   id,
   children,
   warn = false,
+  alert = false,
 }: {
   id: string;
   children: React.ReactNode;
   warn?: boolean;
+  alert?: boolean;
 }) {
   return (
     <p
       id={id}
+      role={alert ? "alert" : undefined}
       className={`mt-1 text-[11px] ${warn ? "text-amber-400" : "text-zinc-400"}`}
     >
       {children}
@@ -163,6 +168,12 @@ export function CredentialProfileForm({
   // What the last submit refused, per field. A field's entry goes as soon as
   // the field is edited: from then on its live shape hint speaks for it.
   const [problems, setProblems] = useState<FieldProblems>({});
+  // The one field a submit refused on its own, and which attempt that was.
+  // Its hint is rendered as an alert keyed by the attempt (see `hintFor`).
+  const [announced, setAnnounced] = useState<{
+    field: RequiredField;
+    attempt: number;
+  } | null>(null);
   // A ref, not state: which element to focus after the refused submit has
   // rendered is not something this draws (same pattern as SchemaForm's
   // pendingFocus, components/dashboard/explorer/schema-form.tsx).
@@ -207,6 +218,11 @@ export function CredentialProfileForm({
     };
   }
 
+  /** A required field's hint id: `<FIELD_ID suffix>-hint`, the one spelling. */
+  function hintId(field: RequiredField) {
+    return fieldId(`${FIELD_ID[field]}-hint`);
+  }
+
   /**
    * The props that tie a required field to its hint and its refusal. The
    * border is painted from the ARIA state, as SchemaForm does: `Input`
@@ -220,10 +236,41 @@ export function CredentialProfileForm({
   ) {
     return {
       id: fieldId(FIELD_ID[field]),
-      "aria-describedby": fieldId(`${FIELD_ID[field]}-hint`),
+      "aria-describedby": hintId(field),
       "aria-invalid": complaint ? true : undefined,
       className: `aria-invalid:border-amber-500 ${className}`.trim(),
     } as const;
+  }
+
+  /**
+   * A required field's hint: its complaint when it has one, else its help.
+   *
+   * When a submit refused this field alone, the refusal is an alert keyed by
+   * the attempt, so every refused attempt mounts a fresh `<p role="alert">`
+   * and is announced. Moving focus is not enough on its own: the likeliest
+   * keyboard path is Enter in the very field that is wrong, where `.focus()`
+   * is a no-op and the hint already showed the same words, so nothing would
+   * change on screen or in the accessibility tree. Two or more refused fields
+   * are not alerts: focus moves to the summary, which reads its own title,
+   * and three alerts at once would talk over it.
+   */
+  function hintFor(
+    field: RequiredField,
+    complaint: string | null,
+    help: React.ReactNode,
+  ) {
+    const attempt =
+      announced?.field === field && problems[field] ? announced.attempt : null;
+    return (
+      <FieldHint
+        key={attempt ?? "hint"}
+        id={hintId(field)}
+        warn={complaint !== null}
+        alert={attempt !== null}
+      >
+        {complaint ?? help}
+      </FieldHint>
+    );
   }
 
   function submit(event: React.FormEvent) {
@@ -233,6 +280,11 @@ export function CredentialProfileForm({
     const [first] = refusedNow;
     if (first) {
       setProblems(found);
+      setAnnounced((previous) =>
+        refusedNow.length === 1
+          ? { field: first, attempt: (previous?.attempt ?? 0) + 1 }
+          : null,
+      );
       // A server refusal from an earlier attempt is not about these values.
       setError(null);
       pendingFocus.current =
@@ -285,13 +337,16 @@ export function CredentialProfileForm({
 
   return (
     <form
+      // No `noValidate`, only no `required`: the browser's `type="email"`
+      // check is the only one the optional account email gets, and the
+      // server stores it unchecked (app/actions/credentials.ts).
       onSubmit={submit}
       className={gap}
       data-testid="credential-profile-form"
     >
       {/* More than one field refused: one place that lists them all, each a
           way to the field. One field refused: focus goes to the field itself,
-          whose hint already says what is wrong. */}
+          and its hint announces the refusal (see `hintFor`). */}
       {refused.length > 1 && (
         <div
           id={summaryId}
@@ -323,7 +378,7 @@ export function CredentialProfileForm({
       )}
 
       <div>
-        <label htmlFor={fieldId("label")} className={labelClass}>
+        <label htmlFor={fieldId(FIELD_ID.label)} className={labelClass}>
           Name
         </label>
         <Input
@@ -334,20 +389,18 @@ export function CredentialProfileForm({
           maxLength={MAX_PROFILE_LABEL}
           autoFocus={!dense}
         />
-        {problems.label ? (
-          <FieldHint id={fieldId("label-hint")} warn>
-            {problems.label}
-          </FieldHint>
-        ) : (
-          <FieldHint id={fieldId("label-hint")}>
+        {hintFor(
+          "label",
+          problems.label ?? null,
+          <>
             Yours to choose. PayPal cannot tell Studio the app&apos;s name, so
             this is how you will recognize it in the switcher.
-          </FieldHint>
+          </>,
         )}
       </div>
 
       <div>
-        <label htmlFor={fieldId("client-id")} className={labelClass}>
+        <label htmlFor={fieldId(FIELD_ID.clientId)} className={labelClass}>
           Client ID
         </label>
         <Input
@@ -358,21 +411,19 @@ export function CredentialProfileForm({
           autoComplete="off"
           spellCheck={false}
         />
-        {clientIdComplaint ? (
-          <FieldHint id={fieldId("client-id-hint")} warn>
-            {clientIdComplaint}
-          </FieldHint>
-        ) : (
-          <FieldHint id={fieldId("client-id-hint")}>
+        {hintFor(
+          "clientId",
+          clientIdComplaint,
+          <>
             From the <span className="font-medium">Sandbox</span> tab of your
             app at developer.paypal.com, not the Live tab.
-          </FieldHint>
+          </>,
         )}
       </div>
 
       <div>
         <div className="flex items-center justify-between">
-          <label htmlFor={fieldId("secret")} className={labelClass}>
+          <label htmlFor={fieldId(FIELD_ID.secret)} className={labelClass}>
             Secret
           </label>
           <Button
@@ -393,15 +444,13 @@ export function CredentialProfileForm({
           autoComplete="off"
           spellCheck={false}
         />
-        {secretComplaint ? (
-          <FieldHint id={fieldId("secret-hint")} warn>
-            {secretComplaint}
-          </FieldHint>
-        ) : (
-          <FieldHint id={fieldId("secret-hint")}>
+        {hintFor(
+          "secret",
+          secretComplaint,
+          <>
             Stored in Studio&apos;s own data directory, readable only by you.
             Never sent anywhere except PayPal.
-          </FieldHint>
+          </>,
         )}
       </div>
 

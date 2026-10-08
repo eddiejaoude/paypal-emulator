@@ -173,6 +173,64 @@ describe("CredentialProfileForm", () => {
     expect(descriptionOf(clientIdField())).toBe(CLIENT_ID_SHORT);
   });
 
+  it("boundary, Enter in the bad Client ID that already has focus: the refusal is an alert, again on every attempt", async () => {
+    // Focus cannot move to a field that already has it, and the live hint
+    // already showed these words, so without the alert nothing would change.
+    const user = userEvent.setup();
+    render(<CredentialProfileForm />);
+    await fill(user, { name: "Marketplace", secret: SECRET });
+    await user.type(clientIdField(), "AeShortPaste");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await user.keyboard("{Enter}");
+    const first = screen.getByRole("alert");
+    expect(first.textContent).toBe(CLIENT_ID_SHORT);
+    expect(document.activeElement).toBe(clientIdField());
+    expect(descriptionOf(clientIdField())).toBe(CLIENT_ID_SHORT);
+
+    // A second Enter mounts a fresh alert rather than re-rendering the old
+    // one, which is what makes a screen reader say it again.
+    await user.keyboard("{Enter}");
+    const second = screen.getByRole("alert");
+    expect(second.textContent).toBe(CLIENT_ID_SHORT);
+    expect(second).not.toBe(first);
+    expect(first.isConnected).toBe(false);
+    expect(actions.saveCredentialProfile).not.toHaveBeenCalled();
+
+    // Editing the field withdraws the alert; its live hint speaks again.
+    await user.type(clientIdField(), "0");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("boundary, Enter in an empty Name that already has focus: the refusal is an alert", async () => {
+    const user = userEvent.setup();
+    render(<CredentialProfileForm />);
+    await fill(user, { clientId: CLIENT_ID, secret: SECRET });
+    await user.click(nameField());
+
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("alert").textContent).toBe(NAME_MISSING);
+    expect(document.activeElement).toBe(nameField());
+    expect(nameField().getAttribute("aria-invalid")).toBe("true");
+    expect(actions.saveCredentialProfile).not.toHaveBeenCalled();
+  });
+
+  it("boundary, two or more refused fields: no field alerts, the summary takes focus instead", async () => {
+    const user = userEvent.setup();
+    render(<CredentialProfileForm />);
+    await fill(user, { name: "Marketplace", clientId: "AeShortPaste" });
+
+    await user.keyboard("{Enter}");
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("group", {
+        name: "Fix 2 fields before Studio checks with PayPal",
+      }),
+    );
+  });
+
   it(`boundary, a name of exactly ${MAX_PROFILE_LABEL} characters: submits, and the field holds no more`, async () => {
     const user = userEvent.setup();
     render(<CredentialProfileForm />);

@@ -19,7 +19,7 @@ import { focusByTab } from "./focus";
  * Nothing is sent: the refusal happens before the Server Action, so the
  * surface's server state is the same afterwards.
  */
-export const SHORT_CLIENT_ID_HINT =
+const SHORT_CLIENT_ID_HINT =
   "That looks too short: a PayPal Client ID is around 80 characters.";
 
 /** 80 unbroken characters, so only the Client ID is wrong. */
@@ -57,6 +57,17 @@ export async function expectKeyboardRefusalOnShortClientId(
   await expect(name).not.toHaveAttribute("aria-invalid");
   await expect(secret).not.toHaveAttribute("aria-invalid");
   await expect(submit).toBeEnabled();
+  const alert = form.getByRole("alert");
+  await expect(alert).toHaveText(SHORT_CLIENT_ID_HINT);
+
+  // Enter again in the field that already has focus, where moving focus
+  // changes nothing: the refusal is a freshly mounted alert, so it is
+  // announced again rather than silently re-rendered.
+  await alert.evaluate((node) => node.setAttribute("data-seen", ""));
+  await page.keyboard.press("Enter");
+  await expect(clientId).toBeFocused();
+  await expect(alert).toHaveText(SHORT_CLIENT_ID_HINT);
+  await expect(form.locator('[role="alert"][data-seen]')).toHaveCount(0);
 
   await expectNoSeriousA11yViolations(
     page,
