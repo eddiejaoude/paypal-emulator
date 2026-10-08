@@ -6,8 +6,21 @@
  * patched yet must not — otherwise an advisory nobody in this repo can act on
  * blocks every unrelated PR.
  */
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  AUDITED_PACKAGES,
   BLOCKING_SEVERITY,
   classifyAdvisories,
   summarize,
@@ -134,7 +147,14 @@ describe("audit gate step summary (#460)", () => {
         },
       },
     }),
+    "examples/nextjs-checkout",
   );
+
+  it("heads the section with the package it audited", () => {
+    expect(summary.split("\n")[0]).toBe(
+      "## npm audit (production dependencies): examples/nextjs-checkout",
+    );
+  });
 
   /** The cells of the row for `name`, split on unescaped pipes as GFM does. */
   const cells = (name: string) =>
@@ -197,5 +217,182 @@ describe("audit gate — unreachable advisory database", () => {
   it("treats a missing report as unavailable and a clean report as usable", () => {
     expect(unavailableReason(null)).toMatch(/no JSON/);
     expect(unavailableReason({ vulnerabilities: {} })).toBeNull();
+  });
+});
+
+/**
+ * The gate as `npm run audit:prod` runs it: the real script, in a throwaway
+ * repository holding a root package and a checkout demo, against a stub `npm`
+ * on PATH that prints the `audit.json` in the directory it is run from and
+ * records where it ran. No network, and never the checkout's own packages.
+ */
+describe("audit gate run across Studio and the checkout demo (#833)", () => {
+  const SCRIPT = resolve(import.meta.dirname, "../../scripts/audit-gate.mjs");
+  const DEMO = "examples/nextjs-checkout";
+  const CLEAN = { vulnerabilities: {} };
+  const roots: string[] = [];
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  interface Pkg {
+    /** What `npm audit --json` prints for this package. */
+    audit: unknown;
+    lockfile?: boolean;
+    nodeModules?: boolean;
+  }
+
+  function run(packages: { root: Pkg; demo: Pkg }) {
+    const root = mkdtempSync(join(tmpdir(), "studio-audit-gate-"));
+    roots.push(root);
+    for (const [dir, pkg] of [
+      [root, packages.root],
+      [join(root, DEMO), packages.demo],
+    ] as const) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "audit.json"), JSON.stringify(pkg.audit));
+      if (pkg.lockfile ?? true)
+        writeFileSync(join(dir, "package-lock.json"), "{}");
+      if (pkg.nodeModules ?? true) mkdirSync(join(dir, "node_modules"));
+    }
+    const bin = join(root, "bin");
+    const log = join(root, "npm-calls.log");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "npm"),
+      '#!/bin/sh\nprintf \'%s %s\\n\' "$(pwd -P)" "$*" >> "$AUDIT_GATE_NPM_LOG"\ncat ./audit.json\n',
+    );
+    chmodSync(join(bin, "npm"), 0o755);
+    writeFileSync(log, "");
+
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      AUDIT_GATE_NPM_LOG: log,
+    };
+    delete env.GITHUB_ACTIONS;
+    delete env.GITHUB_STEP_SUMMARY;
+    const result = spawnSync(process.execPath, [SCRIPT], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+    });
+    // The directory npm ran in, relative to the throwaway root: "" or DEMO.
+    // `pwd -P` resolves symlinks (macOS's /var is /private/var), so the root
+    // is resolved the same way before it is stripped.
+    const realRoot = realpathSync(root);
+    const calls = readFileSync(log, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [dir = "", ...args] = line.split(" ");
+        return { dir: dir.slice(realRoot.length + 1), args };
+      });
+    return { ...result, calls };
+  }
+
+  const fixableHigh = report({
+    next: {
+      severity: "high",
+      fixAvailable: { name: "next", version: "16.3.8", isSemVerMajor: false },
+    },
+  });
+
+  it("audits the demo as well as the root", () => {
+    expect(AUDITED_PACKAGES).toEqual([".", DEMO]);
+  });
+
+  it("passes when both packages are clean, naming each one", () => {
+    const gate = run({ root: { audit: CLEAN }, demo: { audit: CLEAN } });
+
+    expect(gate.status).toBe(0);
+    expect(gate.stdout).toContain(
+      "✓ repository root: no advisories in production dependencies.",
+    );
+    expect(gate.stdout).toContain(
+      `✓ ${DEMO}: no advisories in production dependencies.`,
+    );
+    expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO]);
+    for (const call of gate.calls) expect(call.args).toContain("--omit=dev");
+  });
+
+  it("fails naming the demo when the root is clean and the demo has one fixable high advisory", () => {
+    const gate = run({ root: { audit: CLEAN }, demo: { audit: fixableHigh } });
+
+    expect(gate.status).toBe(1);
+    expect(gate.stderr).toContain(`✗ ${DEMO}: next high, fix: next@16.3.8`);
+    expect(gate.stderr).toContain(
+      `Run \`npm audit fix --omit=dev\` in ${DEMO}`,
+    );
+    expect(gate.stderr).toContain(`npm audit gate failed for: ${DEMO}.`);
+    expect(gate.stdout).toContain(
+      "✓ repository root: no advisories in production dependencies.",
+    );
+  });
+
+  it("audits the demo after the root has already failed, so one run lists both", () => {
+    const gate = run({
+      root: { audit: fixableHigh },
+      demo: { audit: fixableHigh },
+    });
+
+    expect(gate.status).toBe(1);
+    expect(gate.stderr).toContain(
+      `npm audit gate failed for: repository root, ${DEMO}.`,
+    );
+  });
+
+  it.each([
+    { audit: CLEAN, status: 0 },
+    { audit: fixableHigh, status: 1 },
+  ])(
+    "audits a demo with no node_modules from its lockfile and says so (exit $status)",
+    ({ audit, status }) => {
+      const gate = run({
+        root: { audit: CLEAN },
+        demo: { audit, nodeModules: false },
+      });
+
+      expect(gate.status).toBe(status);
+      expect(gate.stdout).toContain(
+        `${DEMO} has no node_modules. npm audit reads package-lock.json, so this audits what \`npm ci\` in ${DEMO} would install.`,
+      );
+      expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO]);
+    },
+  );
+
+  it("fails without running npm when the demo has no package-lock.json", () => {
+    const gate = run({
+      root: { audit: CLEAN },
+      demo: { audit: CLEAN, lockfile: false },
+    });
+
+    expect(gate.status).toBe(1);
+    expect(gate.stderr).toContain(
+      `✗ ${DEMO} has no package-lock.json, so npm audit has nothing to read and its production dependencies were NOT audited.`,
+    );
+    expect(gate.stderr).toContain(`npm audit gate failed for: ${DEMO}.`);
+    expect(gate.calls.map((c) => c.dir)).toEqual([""]);
+  });
+
+  it("warns and passes when the advisory database cannot be read for the demo, after one retry", () => {
+    const gate = run({
+      root: { audit: CLEAN },
+      demo: {
+        audit: {
+          message: "503 Service Unavailable",
+          error: { summary: "", detail: "" },
+        },
+      },
+    });
+
+    expect(gate.status).toBe(0);
+    expect(gate.stdout).toContain(
+      `npm audit could not read the advisory database for ${DEMO}: 503 Service Unavailable.`,
+    );
+    expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO, DEMO]);
   });
 });

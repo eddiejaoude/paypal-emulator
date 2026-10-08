@@ -45,7 +45,7 @@ npx playwright test --forbid-only --list      # refuses a focused e2e test; load
 npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
 npm run test:unit:populated                   # the same suite in a throwaway worktree whose .studio/ has data in it
 npm run build             # next build
-npm run audit:prod        # advisories in production dependencies (scripts/audit-gate.mjs)
+npm run audit:prod        # advisories in Studio's and examples/nextjs-checkout's production dependencies (scripts/audit-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
 git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 npm run coverage:merge                        # both raw dumps → coverage/merged
