@@ -40,6 +40,11 @@ import { settingsUrl } from "./support/settings";
  * sandbox: a spec that can only pass with somebody's real sandbox app is a
  * spec that never runs in CI.
  *
+ * After those cases, a separate "Setup wizard accessibility" block walks the
+ * wizard from the keyboard (#844): focus on every step's heading and an axe
+ * scan on every step. /setup is never gated, so it needs no armed gate and
+ * runs last.
+ *
  * @action saveCredentialProfile
  * @action testCredentials
  * @action loadMockData
@@ -493,10 +498,10 @@ test.describe("First-run onboarding", () => {
 test.describe("Setup wizard accessibility", () => {
   /** The wizard's own "Step N of 4", as assistive tech reads it. */
   async function expectStep(page: Page, n: number): Promise<void> {
-    // An aria snapshot, so the bars beside the text are proved hidden: one
-    // stray bar would add a node to it.
+    // Exact: the indicator exposes this one text node and nothing else, so
+    // the words beside the bars are all assistive tech gets from it.
     await expect(page.getByTestId("setup-step-indicator")).toMatchAriaSnapshot(
-      `- text: Step ${n} of 4`,
+      `- /children: equal\n- text: Step ${n} of 4`,
     );
   }
 
@@ -594,6 +599,14 @@ test.describe("Setup wizard accessibility", () => {
     await expect(
       page.getByRole("status").filter({ hasText: "Sandbox connected" }),
     ).toBeVisible();
+    // A status region that mounts with its text already in it is often not
+    // announced, so the heading focus lands on carries it as its description:
+    // arrival reads the heading, then the outcome.
+    await expect(
+      page.getByRole("heading", { name: "You're connected", level: 1 }),
+    ).toHaveAccessibleDescription(
+      "Sandbox connected PayPal accepted these credentials and issued a token, so they are saved and selected.",
+    );
     await expectStep(page, 4);
     await expectNoSeriousA11yViolations(page, "/setup step 4 (connected)");
 
