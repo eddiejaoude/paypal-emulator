@@ -144,9 +144,9 @@ describe("an empty store, on a customer timeline", () => {
     // Without sample deliveries for both ids the case below proves nothing.
     expect(expected.length).toBeGreaterThan(1);
 
-    const timeline = await getCustomerTimeline(await sampleCustomer());
+    const { events } = await getCustomerTimeline(await sampleCustomer());
 
-    expect(timeline.map((e) => e.id)).toEqual(expect.arrayContaining(expected));
+    expect(events.map((e) => e.id)).toEqual(expect.arrayContaining(expected));
   });
 
   it("shows no delivery at all on the sandbox target, where empty is empty", async () => {
@@ -155,6 +155,7 @@ describe("an empty store, on a customer timeline", () => {
 
     const timeline = await getCustomerTimeline(customer);
 
-    expect(timeline.filter((e) => e.kind === "webhook")).toEqual([]);
+    expect(timeline.events.filter((e) => e.kind === "webhook")).toEqual([]);
+    expect(timeline.deliveries).toEqual({ read: 0, total: 0 });
   });
 });

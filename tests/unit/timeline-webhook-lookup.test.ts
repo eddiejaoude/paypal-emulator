@@ -7,8 +7,10 @@
  * developer read the gap as "PayPal never sent it". The boundaries here are
  * the ones that bug lived on: more than 200 newer deliveries about other
  * resources, a subscription sale that names its subscription only through
- * `related_subscription_id`, and seeded sample rows after a sandbox sync,
- * which must neither appear nor take a real delivery's place.
+ * `related_subscription_id`, seeded sample rows after a sandbox sync, which
+ * must neither appear nor take a real delivery's place, and the lookup's own
+ * bound, past which a customer timeline has to count what it cut rather than
+ * reintroduce the silent gap.
  *
  * Sandbox mode on a real SQLite file: a stored credential profile with the
  * data source set to `real` reads `sandbox.<id>.db`, which is where
@@ -74,8 +76,8 @@ function delivery(
   };
 }
 
-function ids(rows: readonly { id: string }[]): string[] {
-  return rows.map((row) => row.id);
+function ids(result: { events: readonly { id: string }[] }): string[] {
+  return result.events.map((row) => row.id);
 }
 
 beforeAll(async () => {
@@ -173,7 +175,7 @@ describe("getEventSummariesForResources", () => {
         limit: 10,
         excludeMockSeeds: false,
       }),
-    ).toEqual([]);
+    ).toEqual({ events: [], total: 0 });
   });
 
   it("one id: finds the delivery about it and the capture that names it as its order, newest first", async () => {
@@ -192,7 +194,7 @@ describe("getEventSummariesForResources", () => {
     });
 
     expect(ids(rows)).toEqual(["WH-SUB-SALE"]);
-    expect(rows[0]?.resourceId).toBe("SALE-SUB");
+    expect(rows.events[0]?.resourceId).toBe("SALE-SUB");
   });
 
   it("many ids: returns every delivery naming any of them and none naming another id", async () => {
@@ -202,15 +204,27 @@ describe("getEventSummariesForResources", () => {
     );
 
     expect(ids(rows)).toEqual(["WH-MANY-C", "WH-MANY-B", "WH-MANY-A"]);
+    expect(rows.total).toBe(3);
   });
 
-  it("limit: caps the rows at the newest ones", async () => {
+  it("limit: caps the rows at the newest ones and still counts every match", async () => {
     const rows = await getEventSummariesForResources(
       ["ORD-MANY-A", "ORD-MANY-B", "I-MANY-C"],
       { limit: 2, excludeMockSeeds: false },
     );
 
     expect(ids(rows)).toEqual(["WH-MANY-C", "WH-MANY-B"]);
+    expect(rows.total).toBe(3);
+  });
+
+  it("limit: exactly as many matches as the limit counts no more than there are", async () => {
+    const rows = await getEventSummariesForResources(
+      ["ORD-MANY-A", "ORD-MANY-B", "I-MANY-C"],
+      { limit: 3, excludeMockSeeds: false },
+    );
+
+    expect(ids(rows)).toEqual(["WH-MANY-C", "WH-MANY-B", "WH-MANY-A"]);
+    expect(rows.total).toBe(3);
   });
 
   it("sample exclusion: a newer sample row never takes a real row's slot under the limit", async () => {
@@ -220,6 +234,8 @@ describe("getEventSummariesForResources", () => {
     });
 
     expect(ids(rows)).toEqual(["WH-REAL-OLDER"]);
+    // Counted under the same exclusion: the sample is not a match it hid.
+    expect(rows.total).toBe(1);
   });
 
   it("sample exclusion off: the sample rows stay, as they do on the emulator", async () => {
@@ -336,7 +352,7 @@ describe("timelines with more than 200 newer deliveries stored", () => {
     const customer = await getCustomer(EMAIL);
     if (!customer) throw new Error(`no customer stored under ${EMAIL}`);
     const timeline = await getCustomerTimeline(customer);
-    return timeline
+    return timeline.events
       .filter((entry) => entry.kind === "webhook")
       .map((entry) => entry.id);
   }
@@ -386,5 +402,61 @@ describe("timelines with more than 200 newer deliveries stored", () => {
       "webhook-WH-OLDER-CAPTURED",
       "webhook-WH-OLDER-SALE",
     ]);
+  });
+
+  it("boundary: well under the delivery bound the customer timeline reads every delivery it counts", async () => {
+    const customer = await getCustomer(EMAIL);
+    if (!customer) throw new Error(`no customer stored under ${EMAIL}`);
+
+    expect((await getCustomerTimeline(customer)).deliveries).toEqual({
+      read: 3,
+      total: 3,
+    });
+  });
+});
+
+describe("a customer past the timeline's delivery bound", () => {
+  const EMAIL = "busy.subscriber@example.com";
+  const SUBSCRIPTION_ID = "I-BUSY";
+  /** One past TIMELINE_DELIVERY_LIMIT in lib/paypal.ts. */
+  const SALES = 501;
+
+  beforeAll(async () => {
+    const subscriber: Subscriber = {
+      id: SUBSCRIPTION_ID,
+      planId: "P-BUSY",
+      planName: "Busy plan",
+      email: EMAIL,
+      status: "ACTIVE",
+      nextBillingDate: "2026-09-01T00:00:00.000Z",
+      price: { amount: 5, currency: "USD" },
+      createdAt: "2025-01-01T00:00:00.000Z",
+    };
+    await upsertSubscribers([subscriber]);
+    await addEvents(
+      Array.from({ length: SALES }, (_, i) =>
+        delivery(
+          `WH-BUSY-SALE-${String(i).padStart(3, "0")}`,
+          "PAYMENT.SALE.COMPLETED",
+          new Date(Date.UTC(2025, 0, 2, 0, i)).toISOString(),
+          { id: `SALE-BUSY-${i}`, billing_agreement_id: SUBSCRIPTION_ID },
+        ),
+      ),
+    );
+  });
+
+  it("boundary: one delivery past the bound is cut from the oldest end and counted, so the page can say so", async () => {
+    const customer = await getCustomer(EMAIL);
+    if (!customer) throw new Error(`no customer stored under ${EMAIL}`);
+
+    const timeline = await getCustomerTimeline(customer);
+    const shown = timeline.events
+      .filter((entry) => entry.kind === "webhook")
+      .map((entry) => entry.id);
+
+    expect(timeline.deliveries).toEqual({ read: 500, total: SALES });
+    expect(shown).toHaveLength(500);
+    expect(shown).toContain("webhook-WH-BUSY-SALE-500");
+    expect(shown).not.toContain("webhook-WH-BUSY-SALE-000");
   });
 });

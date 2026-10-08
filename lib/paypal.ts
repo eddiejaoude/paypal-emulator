@@ -220,14 +220,29 @@ async function sampleDeliveryRule(): Promise<{
 }
 
 /**
- * The bound on one timeline's delivery read. Every row it can return names
- * one of the timeline's own ids, so reaching it takes hundreds of deliveries
- * about the payments and subscriptions on one page, not a busy store.
+ * The bound on one timeline's delivery read, newest first. Every row it can
+ * return names one of the timeline's own ids, so only deliveries about those
+ * resources can reach it, never a busy store.
+ *
+ * Where it can be reached, the page says so: a customer reads up to 50
+ * payments and 50 subscriptions (CUSTOMER_HISTORY_LIMIT), and 50 monthly
+ * subscriptions pass 500 sale deliveries within a year, so the customer
+ * timeline carries the stored total and its page names the cut.
+ *
+ * The payment timelines ignore the total, and the cut there is silent. A
+ * single payment's own lifecycle sends a handful of events (approval,
+ * capture, refund, reversal, a dispute's few), and the Payments list reads
+ * one page of 50 payments, so the bound needs ten deliveries per payment on
+ * average before it cuts anything. A row with nowhere to say "cut" is the
+ * price of not giving every list row a counter for a case no lifecycle
+ * produces.
  */
 const TIMELINE_DELIVERY_LIMIT = 500;
 
 /**
- * The stored deliveries that name any of `ids`, for a timeline (#841).
+ * The stored deliveries that name any of `ids`, for a timeline (#841), and
+ * how many are stored under the same rule (`total` exceeds
+ * `deliveries.length` only when TIMELINE_DELIVERY_LIMIT cut the read).
  *
  * Looked up by id rather than filtered out of the newest 200, so however
  * many deliveries about OTHER resources the profile holds, a payment's or a
@@ -237,13 +252,13 @@ const TIMELINE_DELIVERY_LIMIT = 500;
  */
 async function timelineDeliveries(
   ids: Iterable<string>,
-): Promise<WebhookEventSummary[]> {
+): Promise<{ deliveries: WebhookEventSummary[]; total: number }> {
   const { excludeMockSeeds } = await sampleDeliveryRule();
-  const stored = await getEventSummariesForResources([...new Set(ids)], {
-    limit: TIMELINE_DELIVERY_LIMIT,
-    excludeMockSeeds,
-  });
-  return stored.map(toWebhookEventSummary);
+  const { events, total } = await getEventSummariesForResources(
+    [...new Set(ids)],
+    { limit: TIMELINE_DELIVERY_LIMIT, excludeMockSeeds },
+  );
+  return { deliveries: events.map(toWebhookEventSummary), total };
 }
 
 // ─── Payments ────────────────────────────────────────────────────────────────
@@ -381,7 +396,7 @@ export async function getPaymentWithTimeline(
     return { ...payment, timeline: mockPaymentTimelines[payment.id] ?? [] };
   }
 
-  const [payment, webhookEvents] = await Promise.all([
+  const [payment, { deliveries }] = await Promise.all([
     getPaymentById(id),
     timelineDeliveries([id]),
   ]);
@@ -389,7 +404,7 @@ export async function getPaymentWithTimeline(
 
   return {
     ...payment,
-    timeline: buildTimeline(payment, webhookEvents),
+    timeline: buildTimeline(payment, deliveries),
   };
 }
 
@@ -673,6 +688,19 @@ export interface CustomerTimelineEvent {
   href?: string;
 }
 
+/** A customer's timeline, and what the webhook rows in it were read from. */
+export interface CustomerTimeline {
+  /** Newest first. */
+  events: CustomerTimelineEvent[];
+  /**
+   * The stored deliveries naming the customer's ids: how many the timeline
+   * read, and how many there are. `total` above `read` means the oldest were
+   * cut at TIMELINE_DELIVERY_LIMIT, which the page says rather than leaving
+   * the gap to read as deliveries PayPal never sent.
+   */
+  deliveries: { read: number; total: number };
+}
+
 /**
  * The deliveries a customer timeline matches against: the stored ones that
  * name the customer's order and subscription ids (timelineDeliveries).
@@ -684,10 +712,12 @@ export interface CustomerTimelineEvent {
  */
 async function customerDeliveries(
   ids: readonly string[],
-): Promise<WebhookEventSummary[]> {
+): Promise<{ deliveries: WebhookEventSummary[]; total: number }> {
   const stored = await timelineDeliveries(ids);
-  if (stored.length > 0 || !(await isOffline())) return stored;
-  return (await countEvents()) === 0 ? mockWebhookEvents() : [];
+  if (stored.total > 0 || !(await isOffline())) return stored;
+  if ((await countEvents()) > 0) return stored;
+  const samples = mockWebhookEvents();
+  return { deliveries: samples, total: samples.length };
 }
 
 /**
@@ -699,7 +729,7 @@ async function customerDeliveries(
  */
 export async function getCustomerTimeline(
   customer: Customer,
-): Promise<CustomerTimelineEvent[]> {
+): Promise<CustomerTimeline> {
   const events: CustomerTimelineEvent[] = [];
 
   // Payments — one timeline entry per payment reflecting its final status.
@@ -788,9 +818,12 @@ export async function getCustomerTimeline(
   // reporting row's Studio row key is not one of them.
   const orderIds = new Set(customer.payments.map(paypalIdFor));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
-  const webhookEvents = await customerDeliveries([...orderIds, ...subIds]);
+  const { deliveries, total } = await customerDeliveries([
+    ...orderIds,
+    ...subIds,
+  ]);
 
-  for (const we of webhookEvents) {
+  for (const we of deliveries) {
     const matchesOrder =
       orderIds.has(we.resourceId) ||
       (we.relatedOrderId !== undefined && orderIds.has(we.relatedOrderId));
@@ -832,9 +865,13 @@ export async function getCustomerTimeline(
     });
   }
 
-  return events.sort(
-    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-  );
+  return {
+    events: events.sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+    ),
+    deliveries: { read: deliveries.length, total },
+  };
 }
 
 // ─── Webhooks ────────────────────────────────────────────────────────────────
@@ -1384,10 +1421,10 @@ export async function listPaymentsWithTimelinePage(
   // name this page's rows, looked up by id like the payment page's own
   // (#841), so the list and the detail page never disagree. The lookup
   // needs the page's ids, so only the count runs beside it.
-  const [{ payments, webhookEvents }, total] = await Promise.all([
+  const [{ payments, deliveries }, total] = await Promise.all([
     getPaymentsPage(pageSize, offset, filters).then(async (rows) => ({
       payments: rows,
-      webhookEvents: await timelineDeliveries(rows.map((p) => p.id)),
+      deliveries: (await timelineDeliveries(rows.map((p) => p.id))).deliveries,
     })),
     countPayments(filters),
   ]);
@@ -1395,7 +1432,7 @@ export async function listPaymentsWithTimelinePage(
   return {
     payments: payments.map((payment) => ({
       ...payment,
-      timeline: buildTimeline(payment, webhookEvents),
+      timeline: buildTimeline(payment, deliveries),
     })),
     total,
   };

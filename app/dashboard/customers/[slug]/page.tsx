@@ -106,7 +106,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
     redirect(`/dashboard/customers?missing=${encodeURIComponent(email)}`);
   }
 
-  const timeline = await getCustomerTimeline(customer);
+  const { events: timeline, deliveries } = await getCustomerTimeline(customer);
   // Saved payment methods are keyed by the buyer's email, like every other
   // record this page groups (lib/vault-store.ts).
   const savedMethods = await getVaultTokensForEmail(email);
@@ -255,11 +255,21 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Timeline */}
       <section>
-        <div className="mb-4 flex items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3">
           <SectionLabel>Timeline</SectionLabel>
           <span className="font-mono text-[10px] text-zinc-400">
             {timeline.length} events
           </span>
+          {/* Named as a partial view only when it IS one, like the payments
+              and subscriptions lists below: past the delivery bound the
+              oldest webhook rows are cut, and an unexplained gap reads as
+              deliveries PayPal never sent (#841). */}
+          {deliveries.total > deliveries.read && (
+            <span className="text-xs text-zinc-400">
+              Showing the {deliveries.read} most recent of {deliveries.total}{" "}
+              webhook deliveries
+            </span>
+          )}
         </div>
 
         {timeline.length === 0 ? (

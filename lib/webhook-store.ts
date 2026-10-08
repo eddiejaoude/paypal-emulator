@@ -874,38 +874,42 @@ export async function getEventsForResources(
  * place a subscription payment's sale delivery carries it.
  *
  * `excludeMockSeeds` drops the seeded MOCK-RCV-* samples in SQL, before the
- * LIMIT, so a sample row can never take the slot of a real one. `limit` is
- * the server-side bound every list read carries; the caller's id list is
- * what keeps the result small in practice.
+ * LIMIT, so a sample row can never take the slot of a real one.
+ *
+ * `limit` is the server-side bound every list read carries, and `total` is
+ * how many deliveries match under the same predicates, so a caller that cuts
+ * can say it did (the getEventsForHealth shape). It is counted only when the
+ * read came back full: below the limit the rows ARE the total, so the usual
+ * timeline stays one query.
  */
 export async function getEventSummariesForResources(
   resourceIds: readonly string[],
   opts: { limit: number; excludeMockSeeds: boolean },
-): Promise<ReceivedEventSummary[]> {
-  if (resourceIds.length === 0) return [];
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  if (resourceIds.length === 0) return { events: [], total: 0 };
   const placeholders = resourceIds.map(() => "?").join(", ");
-  const sampleFilter = opts.excludeMockSeeds
-    ? `AND id NOT LIKE ? ${LIKE_ESCAPE}`
-    : "";
-  const args: (string | number)[] = [
-    ...resourceIds,
-    ...resourceIds,
-    ...resourceIds,
-  ];
-  if (opts.excludeMockSeeds) args.push(likeStartsWith(MOCK_EVENT_ID_PREFIX));
-  args.push(opts.limit);
+  const where = `WHERE (resource_id IN (${placeholders})
+                        OR related_order_id IN (${placeholders})
+                        OR related_subscription_id IN (${placeholders}))
+                 ${opts.excludeMockSeeds ? `AND id NOT LIKE ? ${LIKE_ESCAPE}` : ""}`;
+  const whereArgs: string[] = [...resourceIds, ...resourceIds, ...resourceIds];
+  if (opts.excludeMockSeeds) {
+    whereArgs.push(likeStartsWith(MOCK_EVENT_ID_PREFIX));
+  }
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events
-           WHERE (resource_id IN (${placeholders})
-                  OR related_order_id IN (${placeholders})
-                  OR related_subscription_id IN (${placeholders}))
-             ${sampleFilter}
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
            ORDER BY received_at DESC, id DESC
            LIMIT ?`,
-    args,
+    args: [...whereArgs, opts.limit],
   });
-  return result.rows.map(rowToEventSummary);
+  const events = result.rows.map(rowToEventSummary);
+  if (events.length < opts.limit) return { events, total: events.length };
+  const count = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+    args: whereArgs,
+  });
+  return { events, total: Number(count.rows[0]?.count ?? 0) };
 }
 
 /**
