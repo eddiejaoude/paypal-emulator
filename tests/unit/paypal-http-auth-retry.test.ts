@@ -4,9 +4,10 @@
  *
  * Re-authentication: a cached access token lives 9 hours, so a secret rotated
  * (or an app revoked) mid-session means every later call carries a token
- * PayPal has stopped honouring. One 401 must invalidate the cache and replay
- * the request with a fresh token — exactly once, never in a loop, and never
- * for the token exchange itself.
+ * PayPal has stopped honouring. One 401 must re-exchange the credential pair
+ * that issued the refused token, and only that pair, then replay the request
+ * with the fresh token: exactly once, never in a loop, never for the token
+ * exchange itself, and never as a different profile than the token's (#837).
  *
  * Retry-After: PayPal's rate-limit answer names how long to wait. Studio's
  * own retry budget may not shorten it — a 30s instruction retried after 5s
@@ -40,6 +41,7 @@ const env = vi.hoisted(() => ({
 
 vi.mock("@/lib/env", () => ({
   getApiBase: async () => env.API_BASE,
+  getSandboxApiBase: () => env.API_BASE,
   isOffline: async () => false,
   getApprovalReturnUrls: () => ({
     returnUrl: "http://localhost:2999/approve",
@@ -47,10 +49,11 @@ vi.mock("@/lib/env", () => ({
   }),
 }));
 
-// The pair now comes from the active stored profile, which would mean a real
-// state file on disk. This file is about what the HTTP client does with a
-// 401, not about where the credential came from, so the profile store is
-// stubbed at its one entry point.
+// The ACTIVE pair comes from the active stored profile, which would mean a
+// real state file on disk. This file is about what the HTTP client does with
+// a 401, not about where the credential came from, so the active profile is
+// stubbed at its one entry point. A named profile (getPayPalTokenForProfile)
+// is read from the temp data dir's state file, written per test.
 vi.mock("@/lib/credential-profiles", () => ({
   NO_SANDBOX_CREDENTIALS_MESSAGE:
     "No sandbox credentials: add a sandbox with + in the header.",
@@ -67,7 +70,12 @@ import {
   paypalRequest,
   type PayPalRequestInit,
 } from "@/lib/paypal-http";
-import { clearPayPalToken, getPayPalToken } from "@/lib/paypal-api";
+import {
+  clearPayPalToken,
+  getPayPalToken,
+  getPayPalTokenForProfile,
+} from "@/lib/paypal-api";
+import { setStoredProfiles, testProfile } from "../support/credential-profiles";
 import { tempDataDir } from "../support/temp-data-dir";
 
 // Studio's PayPal client asks state.json whether the sandbox snapshot
@@ -89,6 +97,29 @@ function stubFetch(
 function tokenReply(calls: RecordedCall[]): Response {
   const issued = calls.filter((c) => c.path === "/v1/oauth2/token").length;
   return json(200, { access_token: `TOKEN-${issued}`, expires_in: 32_400 });
+}
+
+/** The client id of the pair a token exchange was asked for. */
+function exchangedClientId(call: RecordedCall): string {
+  const basic = (call.headers.Authorization ?? "").replace(/^Basic /, "");
+  const pair = Buffer.from(basic, "base64").toString("utf8");
+  return pair.slice(0, pair.indexOf(":"));
+}
+
+/**
+ * A token endpoint that mints a new token on every exchange, naming the
+ * client id it was minted for, the way a real PayPal token belongs to one
+ * app: `client-a-TOKEN-2` is the second token minted for `client-a`.
+ */
+function pairTokenReply(call: RecordedCall, calls: RecordedCall[]): Response {
+  const clientId = exchangedClientId(call);
+  const issued = calls.filter(
+    (c) => c.path === "/v1/oauth2/token" && exchangedClientId(c) === clientId,
+  ).length;
+  return json(200, {
+    access_token: `${clientId}-TOKEN-${issued}`,
+    expires_in: 32_400,
+  });
 }
 
 beforeEach(() => {
@@ -236,6 +267,105 @@ describe("401 re-authentication", () => {
     ).rejects.toBeInstanceOf(PayPalApiError);
 
     expect(calls).toHaveLength(1);
+  });
+
+  describe("a token minted for a profile that is not the active one", () => {
+    /** The profile the token belongs to. The ACTIVE pair is `client-id`. */
+    const OWNER_ID = "profile-a";
+
+    beforeEach(async () => {
+      await setStoredProfiles([
+        testProfile({
+          id: OWNER_ID,
+          label: "Profile A",
+          clientId: "client-a",
+          secret: "secret-a",
+        }),
+      ]);
+    });
+
+    it("re-exchanges that profile's pair, and the active profile's token survives", async () => {
+      const calls = stubFetch((call) => {
+        if (call.path === "/v1/oauth2/token")
+          return pairTokenReply(call, calls);
+        return call.headers.Authorization === "Bearer client-a-TOKEN-1"
+          ? json(401, { name: "AUTHENTICATION_FAILURE" })
+          : json(200, { verification_status: "SUCCESS" });
+      });
+      const active = await getPayPalToken();
+      const owner = await getPayPalTokenForProfile(OWNER_ID);
+      expect([active, owner]).toEqual([
+        "client-id-TOKEN-1",
+        "client-a-TOKEN-1",
+      ]);
+
+      const res = await paypalRequest(
+        "/v1/notifications/verify-webhook-signature",
+        { method: "POST", token: owner, jsonBody: {} },
+      );
+
+      expect(res.status).toBe(200);
+      // The replay carried a fresh token for the SAME app. A token for the
+      // active app would ask PayPal as somebody else.
+      const exchanges = calls.filter((c) => c.path === "/v1/oauth2/token");
+      expect(exchanges.map(exchangedClientId)).toEqual([
+        "client-id",
+        "client-a",
+        "client-a",
+      ]);
+      expect(at(calls, calls.length - 1).headers.Authorization).toBe(
+        "Bearer client-a-TOKEN-2",
+      );
+      // Only the refused pair was dropped: the active token is still cached,
+      // and the owner's cache holds its replacement. Neither costs another
+      // exchange.
+      expect(await getPayPalToken()).toBe(active);
+      expect(await getPayPalTokenForProfile(OWNER_ID)).toBe("client-a-TOKEN-2");
+      expect(calls.filter((c) => c.path === "/v1/oauth2/token")).toHaveLength(
+        3,
+      );
+    });
+
+    it("hands a caller still holding the refused token its replacement, without another exchange", async () => {
+      const calls = stubFetch((call) => {
+        if (call.path === "/v1/oauth2/token")
+          return pairTokenReply(call, calls);
+        return call.headers.Authorization === "Bearer client-a-TOKEN-1"
+          ? json(401, { name: "AUTHENTICATION_FAILURE" })
+          : json(200, {});
+      });
+      const stale = await getPayPalTokenForProfile(OWNER_ID);
+      await paypalRequest("/v1/billing/plans", { token: stale });
+
+      // A second call that read the token before the first one replaced it.
+      const res = await paypalRequest("/v1/billing/plans", { token: stale });
+
+      expect(res.status).toBe(200);
+      expect(at(calls, calls.length - 1).headers.Authorization).toBe(
+        "Bearer client-a-TOKEN-2",
+      );
+      expect(calls.filter((c) => c.path === "/v1/oauth2/token")).toHaveLength(
+        2,
+      );
+    });
+  });
+
+  it("does not replay a token no exchange issued as the active profile", async () => {
+    // Nothing says which app this token belongs to, so there is no pair to
+    // re-exchange, and the active pair is not a stand-in for it.
+    const calls = stubFetch((call) =>
+      call.path === "/v1/oauth2/token"
+        ? pairTokenReply(call, calls)
+        : json(401, { name: "AUTHENTICATION_FAILURE" }),
+    );
+
+    const failure = await paypalRequest("/v1/billing/plans", {
+      token: "BROUGHT-ITS-OWN",
+    }).catch((err: unknown) => err);
+
+    expect(failure).toBeInstanceOf(PayPalApiError);
+    expect((failure as PayPalApiError).status).toBe(401);
+    expect(calls.map((c) => c.path)).toEqual(["/v1/billing/plans"]);
   });
 });
 

@@ -8,8 +8,9 @@
  *   • one normalized error shape (PayPalApiError) with PayPal's debug id
  *   • retries for transient 5xx / network failures, and for a 429 whose
  *     Retry-After fits the retry budget — honoured in full, never shortened
- *   • one re-authentication: a 401 on a bearer call drops the cached token
- *     and replays the request once with a freshly-exchanged one
+ *   • one re-authentication: a 401 on a bearer call re-exchanges the
+ *     credential pair that issued the refused token and replays the request
+ *     once with the fresh one
  *   • idempotency: POSTs always carry a PayPal-Request-Id, generated once and
  *     reused across retries, so a retried create can never double-create
  *   • one base: the URL is built from getApiBase() and refused unless it
@@ -325,19 +326,20 @@ function backoffDelayMs(attempt: number): number {
 }
 
 /**
- * Exchange credentials for a new bearer token after a 401, dropping the
- * cached one first.
+ * Exchange the refused token's own credential pair again after a 401,
+ * dropping that pair's cached token first. Never the active profile's pair:
+ * a token the caller minted for another profile (the webhook owner's, a
+ * named-profile sync's) must be replaced by one for the SAME app, or the
+ * replay asks PayPal as somebody else (#837).
  *
  * Imported lazily on purpose: lib/paypal-api.ts owns the token cache and
  * itself calls paypalRequest, so a static import here would be a cycle. Only
  * the 401 path pays for the resolution.
  */
-async function reauthenticate(): Promise<string | null> {
+async function reauthenticate(staleToken: string): Promise<string | null> {
   try {
-    const { clearPayPalToken, getPayPalToken } =
-      await import("@/lib/paypal-api");
-    clearPayPalToken();
-    return await getPayPalToken();
+    const { refreshPayPalToken } = await import("@/lib/paypal-api");
+    return await refreshPayPalToken(staleToken);
   } catch {
     // Credentials gone, or PayPal refused the exchange — the caller's
     // original 401 is the more useful error.
@@ -500,16 +502,16 @@ export async function paypalRequest<T = unknown>(
     });
 
     // A token PayPal no longer honours — a rotated secret, a revoked app, or
-    // a cached token that outlived its real lifetime. Drop the cache and try
-    // once more with a freshly-exchanged one; the retry carries
-    // retryOn401: false, so a PayPal that keeps saying 401 ends here.
+    // a cached token that outlived its real lifetime. Re-exchange the pair
+    // that issued it and try once more; the retry carries retryOn401: false,
+    // so a PayPal that keeps saying 401 ends here.
     if (
       res.status === 401 &&
       init.token &&
       init.retryOn401 !== false &&
       bareTargetPath !== TOKEN_PATH
     ) {
-      const fresh = await reauthenticate();
+      const fresh = await reauthenticate(init.token);
       // Same token back = the cache was not the problem; retrying would only
       // repeat the 401.
       if (fresh && fresh !== init.token) {

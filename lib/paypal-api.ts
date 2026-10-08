@@ -64,7 +64,8 @@ export interface SandboxRequestOptions {
  * the emulator and the sandbox, or editing EITHER credential, never reuses a
  * stale token (the secret is only ever hashed — the cache key never carries
  * it). Stored on globalThis so dev-server HMR doesn't wipe it. Invalidated
- * wholesale by `clearPayPalToken` below.
+ * wholesale by `clearPayPalToken` below, and one pair at a time by
+ * `refreshPayPalToken` when PayPal answers 401 to a token.
  *
  * A MAP rather than the single slot it used to be, because two profiles'
  * tokens are legitimately in use at once: a tunnel delivery is verified with
@@ -77,6 +78,17 @@ export interface SandboxRequestOptions {
 interface TokenCacheEntry {
   token: string;
   expiresAt: number;
+  /**
+   * Exchange THIS entry's credential pair again, against the same API base.
+   * What a 401 retry calls, so a refused token is replaced by one from the
+   * pair that issued it rather than by the active profile's (#837).
+   */
+  exchange: () => Promise<string>;
+  /**
+   * The token this entry replaced, so a concurrent call still holding it
+   * when its own 401 lands is handed the replacement instead of nothing.
+   */
+  replaced: string | null;
 }
 
 const globalForToken = globalThis as unknown as {
@@ -88,13 +100,42 @@ const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
 
 /**
  * Drop every cached token, so the next getPayPalToken() re-exchanges
- * credentials. Called by the HTTP client when a bearer-authenticated call
- * comes back 401 — a token PayPal has stopped honouring (rotated secret,
- * revoked app) would otherwise keep being replayed for its whole 9-hour TTL —
- * and by every profile activation (app/actions/credentials.ts).
+ * credentials. Called by every profile activation
+ * (app/actions/credentials.ts). A 401 drops only the refused pair's token:
+ * see `refreshPayPalToken`.
  */
 export function clearPayPalToken(): void {
   delete globalForToken.__studioTokenCache;
+}
+
+/**
+ * A fresh token from the credential pair that issued `staleToken`, which
+ * PayPal has just answered 401 to. The HTTP client's one re-authentication
+ * (lib/paypal-http.ts) calls this.
+ *
+ * It re-exchanges THAT pair, not the active profile's: a token minted for
+ * another profile (the webhook owner's, a named-profile sync's) used to be
+ * replaced by the active profile's, so the replay asked PayPal as the wrong
+ * app and a genuine delivery was recorded as a signature failure (#837).
+ * Only that pair's cache entry is invalidated; every other profile's token
+ * stays cached.
+ *
+ * A token a concurrent call already replaced gets that replacement. Null
+ * when no exchange in this process issued the token (the cache was cleared
+ * by a profile activation since, or the caller brought its own), because
+ * there is then no pair it can honestly be said to belong to.
+ */
+export async function refreshPayPalToken(
+  staleToken: string,
+): Promise<string | null> {
+  for (const entry of globalForToken.__studioTokenCache?.values() ?? []) {
+    if (entry.token === staleToken) {
+      entry.expiresAt = 0;
+      return entry.exchange();
+    }
+    if (entry.replaced === staleToken) return entry.exchange();
+  }
+  return null;
 }
 
 /**
@@ -222,13 +263,16 @@ async function exchangeToken(
     throw err;
   }
 
+  // Recorded even when the TTL leaves nothing to reuse, so a 401 on this
+  // token can still name its pair. Such an entry expires at 0, not at a
+  // moment just past: a clock stepped backwards must not start serving it.
   const ttlMs = (data.expires_in ?? 0) * 1000 - TOKEN_EXPIRY_MARGIN_MS;
-  if (ttlMs > 0) {
-    tokens.set(cacheKey, {
-      token: data.access_token,
-      expiresAt: Date.now() + ttlMs,
-    });
-  }
+  tokens.set(cacheKey, {
+    token: data.access_token,
+    expiresAt: ttlMs > 0 ? Date.now() + ttlMs : 0,
+    exchange: () => exchangeToken(clientId, secret, label, apiBase),
+    replaced: cached?.token ?? null,
+  });
 
   return data.access_token;
 }

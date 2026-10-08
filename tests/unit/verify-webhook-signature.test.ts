@@ -219,9 +219,9 @@ describe("PayPal refused the question — REJECTED", () => {
 describe("PayPal did not answer usably — UNAVAILABLE", () => {
   it("401 / 403 / 404 (auth or config trouble, Studio-side and temporary)", async () => {
     // The 401 reaches the verdict rather than a replayed request: the one
-    // re-authentication lib/paypal-http.ts allows itself resolves the active
-    // stored profile, and this file stores none — a credential comes from a
-    // profile, so there is nothing here to mint a fresh token with.
+    // re-authentication lib/paypal-http.ts allows itself re-exchanges the
+    // pair that issued the refused token, and this token came from no
+    // exchange, so there is no pair to mint a fresh one with.
     for (const status of [401, 403, 404]) {
       recordFetch(() => json(status, { name: "NOT_AUTHORIZED" }));
       await expect(verify(), String(status)).resolves.toBe("UNAVAILABLE");
