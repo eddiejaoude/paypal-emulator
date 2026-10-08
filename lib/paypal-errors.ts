@@ -146,7 +146,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     cause:
       "The refund's amount.currency_code is not the capture's, for example EUR on a USD capture.",
     fix: "Send the capture's own currency_code, or omit amount to refund the remaining balance.",
-    docsUrl: RESPONSES_DOCS,
+    docsUrl: ORDERS_DOCS,
   },
   CAPTURE_STATUS_NOT_COMPLETED: {
     meaning: "The capture hasn't settled yet, so it can't be refunded.",
