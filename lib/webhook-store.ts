@@ -605,10 +605,17 @@ export async function pruneUnauthenticatedTunnelEvents(
 
 /**
  * Return the most recent events, newest first (default 200) — payload-free.
- * Feeds the Overview, the sidebar activity list and the delivery stats, where
- * the newest window is the point. Timelines read by id instead
- * (getEventSummariesForResources), so a busy store cannot crowd them out.
- * The drawer fetches the one event it is showing with getEvent().
+ *
+ * The readers, all of which want the newest window: through
+ * cachedReceivedEvents in lib/paypal.ts, the Overview's delivery verdict
+ * (getDashboardStats) and the unlimited listWebhookEvents() behind the
+ * Webhooks page's delivery stats and the search index; directly, the Health
+ * page's recent-deliveries check (recentDeliveriesCheck) and the diagnostic
+ * bundle (lib/diagnostics.ts), each with its own limit or the default. The
+ * sidebar activity feed is NOT one: it reads listWebhookEvents(limit), which
+ * goes to getEventsPage. Timelines read by id (getEventSummariesForResources),
+ * so a busy store cannot crowd them out. The drawer fetches the one event it
+ * is showing with getEvent().
  */
 export async function getEvents(limit = 200): Promise<ReceivedEventSummary[]> {
   const db = await getDb();
