@@ -17,10 +17,12 @@ import "server-only";
 import {
   upsertSubscriber,
   updateSubscriberStatus,
-  updateSubscriberPlan,
+  updateSubscriberFromEvent,
+  getSubscriberById,
   getPaymentById,
   insertPayment,
   isOrderReported,
+  type SubscriberEventUpdate,
 } from "@/lib/sync-store";
 import { isOrder, PAYMENT_SOURCE_RANK, WEBHOOK_EVENTS } from "@/types";
 import {
@@ -29,6 +31,12 @@ import {
   parseSubscriptionStatus,
 } from "@/lib/subscription-status";
 import type { Order, StoredPayment, Subscriber } from "@/types";
+import {
+  findSyncedPlan,
+  lastPaymentPrice,
+  subscriptionPrice,
+  type WireMoney,
+} from "@/lib/subscription-mapping";
 import {
   captureOrderId,
   orderFromCapture,
@@ -126,6 +134,33 @@ async function confirmCapture(resource: CaptureWireResource): Promise<void> {
   eventBus.emit(REFRESH_UI);
 }
 
+/** A non-empty string the resource carries at `value`, or undefined. */
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/**
+ * The plan columns a resource naming `planId` changes on `stored`. The same
+ * plan changes nothing but a name PayPal states. A different plan takes the
+ * synced plan's name and recurring price when Studio has that plan, and
+ * otherwise keeps the stored price rather than inventing one: the resource
+ * itself never carries a plan's price.
+ */
+async function planChange(
+  stored: Subscriber,
+  planId: string | undefined,
+  planName: string | undefined,
+): Promise<SubscriberEventUpdate> {
+  if (!planId || planId === stored.planId) return planName ? { planName } : {};
+  const plan = await findSyncedPlan(planId);
+  const price = subscriptionPrice(undefined, plan);
+  return {
+    planId,
+    planName: planName ?? plan?.name ?? planId,
+    ...(price ? { price } : {}),
+  };
+}
+
 export async function processWebhookEvent(
   eventType: string,
   rawBody: string,
@@ -150,61 +185,70 @@ export async function processWebhookEvent(
     const subId = String(resource.id ?? "");
     if (!subId) return;
 
-    // Extract subscriber email
+    // Each field only when the resource carries it: an event changes what it
+    // reports and nothing else. Defaulting an absent field here is what once
+    // stored 0 USD over a trial subscriber's real price (issue #840).
     const subscriber = resource.subscriber as
       Record<string, unknown> | undefined;
-    const email = String(subscriber?.email_address ?? "");
-
-    // Extract next billing date
     const billingInfo = resource.billing_info as
       Record<string, unknown> | undefined;
-    const nextBillingDate = String(
-      billingInfo?.next_billing_time ?? NEXT_BILLING_UNSET,
+    const lastPayment = (
+      billingInfo?.last_payment as Record<string, unknown> | undefined
+    )?.amount as WireMoney | undefined;
+    const email = text(subscriber?.email_address);
+    const nextBillingDate = text(billingInfo?.next_billing_time);
+    const planId = text(resource.plan_id);
+    const planName = text(
+      (resource.plan as Record<string, unknown> | undefined)?.name,
     );
-
-    // Extract plan details from the plan link or id
-    const planId = String(resource.plan_id ?? "");
-    const planName = String(
-      (resource.plan as Record<string, unknown>)?.name ?? planId,
-    );
-
-    // Extract amount from billing_info.last_payment or plan override
-    const lastPayment = billingInfo?.last_payment as
-      Record<string, unknown> | undefined;
-    const amountObj = lastPayment?.amount as
-      Record<string, unknown> | undefined;
-    const amount = parseFloat(String(amountObj?.value ?? "0"));
-    const currency = String(amountObj?.currency_code ?? "USD");
-
-    const createdAt = String(resource.create_time ?? nowIso());
 
     switch (eventType) {
       case WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED: {
-        const sub: Subscriber = {
+        const stored = await getSubscriberById(subId);
+        if (stored) {
+          const paid = lastPaymentPrice(lastPayment);
+          await updateSubscriberFromEvent(subId, {
+            ...(await planChange(stored, planId, planName)),
+            status: "ACTIVE",
+            ...(nextBillingDate ? { nextBillingDate } : {}),
+            ...(email ? { email } : {}),
+            // After the plan change, so what the buyer paid beats the plan.
+            ...(paid ? { price: paid } : {}),
+          });
+          break;
+        }
+        const plan = await findSyncedPlan(planId);
+        const price = subscriptionPrice(lastPayment, plan);
+        // No last payment and no synced plan: Studio knows no price for this
+        // subscription, and a row priced 0 USD would state one PayPal never
+        // did. The row waits for a source that names the price.
+        if (!price) break;
+        await upsertSubscriber({
           id: subId,
-          planId,
-          planName,
-          email,
+          planId: planId ?? "",
+          planName: planName ?? plan?.name ?? planId ?? "",
+          email: email ?? "",
           status: "ACTIVE",
-          nextBillingDate,
-          amount,
-          currency,
-          createdAt,
-        };
-        await upsertSubscriber(sub);
+          nextBillingDate: nextBillingDate ?? NEXT_BILLING_UNSET,
+          amount: price.amount,
+          currency: price.currency,
+          createdAt: text(resource.create_time) ?? nowIso(),
+        });
         break;
       }
       case WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED: {
-        // A plan change (revise) — re-map the local record to the plan the
-        // resource now carries. Entitlement re-mapping is the developer's
-        // handler's job; Studio just mirrors the subscription.
-        if (planId) {
-          await updateSubscriberPlan(subId, {
-            planId,
-            planName,
-            amount,
-            currency,
-          });
+        // A plan change (revise): re-map the local record to the plan the
+        // resource now carries, priced by that plan rather than by
+        // last_payment, which still describes the previous plan. Entitlement
+        // re-mapping is the developer's handler's job; Studio just mirrors
+        // the subscription.
+        if (!planId) break;
+        const stored = await getSubscriberById(subId);
+        if (stored) {
+          await updateSubscriberFromEvent(
+            subId,
+            await planChange(stored, planId, planName),
+          );
         }
         break;
       }

@@ -1976,6 +1976,55 @@ export async function updateSubscriberStatus(
   }
 }
 
+/**
+ * The columns a subscription event reports for a subscriber Studio already
+ * stores. Every field is optional because events are sparse: an activation
+ * with no last payment says nothing about the price, and a revise says
+ * nothing about the status. The amount travels with its currency as one
+ * field so neither can be written alone.
+ */
+export interface SubscriberEventUpdate {
+  status?: Subscriber["status"];
+  nextBillingDate?: string;
+  planId?: string;
+  planName?: string;
+  email?: string;
+  price?: { amount: number; currency: string };
+}
+
+/**
+ * Write only the columns `update` names onto an existing subscriber. The
+ * trial window, status reason, outstanding balance, overrides and creation
+ * time are never touched here: no subscription event Studio processes
+ * reports them, and the full upsert's habit of clearing whatever the incoming
+ * row lacked is what lost them (issue #840).
+ */
+export async function updateSubscriberFromEvent(
+  id: string,
+  update: SubscriberEventUpdate,
+): Promise<void> {
+  const columns: string[] = [];
+  const args: Array<string | number> = [];
+  const set = (column: string, value: string | number | undefined): void => {
+    if (value === undefined) return;
+    columns.push(`${column} = ?`);
+    args.push(value);
+  };
+  set("status", update.status);
+  set("next_billing_date", update.nextBillingDate);
+  set("plan_id", update.planId);
+  set("plan_name", update.planName);
+  set("email", update.email);
+  set("amount", update.price?.amount);
+  set("currency", update.price?.currency);
+  if (columns.length === 0) return;
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE subscribers SET ${columns.join(", ")} WHERE id = ?`,
+    args: [...args, id],
+  });
+}
+
 // ─── Customers (SQL-side join of payments + subscribers) ─────────────────────
 //
 // A "customer" is an email that appears on a payment or a subscription.
