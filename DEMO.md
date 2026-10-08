@@ -17,6 +17,8 @@ Two processes throughout. Studio on `127.0.0.1:2999`, the storefront on `127.0.0
 
 ## Part A: setup from a cold clone
 
+The repository is private, so the clone needs a GitHub account the maintainer has given access to.
+
 ```bash
 git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-studio
 cd paypal-studio
