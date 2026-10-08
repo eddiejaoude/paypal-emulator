@@ -1528,7 +1528,16 @@ on purpose: the point is to catch the copy, not the code.
   listed there, and a spec that reads the server's files imports the path
   from the same module rather than typing it. Never put test data under
   `.studio/`: that is the developer's own data, and the reset helper refuses
-  it by name. `tests/unit/e2e-server-isolation.test.ts` refuses a server whose
+  it by name. A machine that ran the suite before #830 also carries stale,
+  disposable e2e data that no reset touches now: the flat `.studio-*`
+  directories at the root (`.studio-switch/`, `.studio-visual/`, …), and the
+  old offline server's data sitting directly in `.studio-e2e/`: every entry
+  there that is not one of the twelve children, such as `offline.db` and its
+  `-wal`/`-shm` files, `state.json`, `paypal.catalog.generated.ts`,
+  `paypal.catalog.lock.json` and `cassettes/`. The reset refuses the root
+  itself by design, so nothing wipes them. Delete them once no
+  test server is running; nothing migrates them.
+  `tests/unit/e2e-server-isolation.test.ts` refuses a server whose
   paths leave its child, and the run fails if `git status` moved while the
   suite ran. A new
   component or browser hook needs a `tests/component/` test as well, and
