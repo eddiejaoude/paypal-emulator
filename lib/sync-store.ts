@@ -14,7 +14,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Row } from "@libsql/client";
 import { getDb, removeOrphanedEnvDbs } from "./db";
-import { roundMinorUnits } from "./money";
+import { roundMinorUnits, type Money } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
@@ -1989,7 +1989,7 @@ export interface SubscriberEventUpdate {
   planId?: string;
   planName?: string;
   email?: string;
-  price?: { amount: number; currency: string };
+  price?: Money;
 }
 
 /**

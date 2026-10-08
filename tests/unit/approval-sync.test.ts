@@ -38,12 +38,19 @@ const h = vi.hoisted(() => ({
   inserted: [] as unknown[],
   upserted: [] as unknown[],
   plansCalls: { n: 0 },
+  /** PayPal's answer for a plan Studio has not synced; null is a 404. */
+  livePlan: null as unknown,
+  planAsks: [] as string[],
 }));
 
 vi.mock("@/lib/paypal-api", () => ({
   getPayPalToken: async () => "unit-test-token",
   fetchPayPalOrderById: async () => h.order,
   fetchPayPalSubscriptionById: async () => h.subscription,
+  fetchPayPalPlanPricing: async (_token: string, planId: string) => {
+    h.planAsks.push(planId);
+    return h.livePlan;
+  },
 }));
 
 vi.mock("@/lib/sync-store", () => ({
@@ -83,6 +90,8 @@ beforeEach(() => {
   h.inserted = [];
   h.upserted = [];
   h.plansCalls.n = 0;
+  h.livePlan = null;
+  h.planAsks = [];
 });
 
 afterEach(() => {
@@ -334,6 +343,26 @@ describe("syncApprovedSubscription", () => {
     expect(row.planName).toBe("Pro Monthly");
     expect(row.amount).toBe(20);
     expect(row.currency).toBe("EUR");
+    // Synced, so PayPal was not asked.
+    expect(h.planAsks).toEqual([]);
+  });
+
+  it("asks PayPal for a plan Studio has not synced", async () => {
+    // The same lookup the webhook path makes (lib/subscription-mapping.ts).
+    h.livePlan = {
+      name: "Live Plan",
+      price: { amount: 12.5, currency: "GBP" },
+    };
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "APPROVAL_PENDING",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(h.planAsks).toEqual(["P-PLAN-1"]);
+    expect(row.planName).toBe("Live Plan");
+    expect(row.amount).toBe(12.5);
+    expect(row.currency).toBe("GBP");
   });
 
   it("prefers the last payment over the plan's price", async () => {
@@ -372,8 +401,9 @@ describe("syncApprovedSubscription", () => {
       plan_id: "P-PLAN-1",
     });
 
-    // The synced plan is a different plan, so neither its name nor its price
-    // applies: `plan?.price ?? 0`.
+    // The synced plan is a different plan and PayPal has no such plan, so
+    // nothing states a name or a price: the row keeps 0 USD (issue #881).
+    expect(h.planAsks).toEqual(["P-PLAN-1"]);
     expect(row.planName).toBe("P-PLAN-1");
     expect(row.amount).toBe(0);
     expect(row.currency).toBe("USD");
@@ -400,6 +430,7 @@ describe("syncApprovedSubscription", () => {
     const row = await syncSubscription({ id: "I-1", status: "ACTIVE" });
 
     expect(h.plansCalls.n).toBe(0);
+    expect(h.planAsks).toEqual([]);
     expect(row.planId).toBe("");
     expect(row.planName).toBe("");
     expect(row.amount).toBe(0);

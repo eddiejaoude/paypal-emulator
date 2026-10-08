@@ -31,12 +31,9 @@ import {
   parseSubscriptionStatus,
 } from "@/lib/subscription-status";
 import type { Order, StoredPayment, Subscriber } from "@/types";
-import {
-  findSyncedPlan,
-  lastPaymentPrice,
-  subscriptionPrice,
-  type WireMoney,
-} from "@/lib/subscription-mapping";
+import { resolvePlan, subscriptionPrice } from "@/lib/subscription-mapping";
+import { getPayPalToken } from "@/lib/paypal-api";
+import { parseWireMoney, type WireMoney } from "@/lib/money";
 import {
   captureOrderId,
   orderFromCapture,
@@ -141,10 +138,11 @@ function text(value: unknown): string | undefined {
 
 /**
  * The plan columns a resource naming `planId` changes on `stored`. The same
- * plan changes nothing but a name PayPal states. A different plan takes the
- * synced plan's name and recurring price when Studio has that plan, and
- * otherwise keeps the stored price rather than inventing one: the resource
- * itself never carries a plan's price.
+ * plan changes nothing but a name PayPal states. A different plan takes its
+ * name and recurring price from Studio's synced copy or, failing that, from
+ * PayPal (lib/subscription-mapping.ts). A plan PayPal has no price for keeps
+ * the stored price rather than inventing one: the resource itself never
+ * carries a plan's price.
  */
 async function planChange(
   stored: Subscriber,
@@ -152,8 +150,8 @@ async function planChange(
   planName: string | undefined,
 ): Promise<SubscriberEventUpdate> {
   if (!planId || planId === stored.planId) return planName ? { planName } : {};
-  const plan = await findSyncedPlan(planId);
-  const price = subscriptionPrice(undefined, plan);
+  const plan = await resolvePlan(planId, getPayPalToken);
+  const price = plan?.price;
   return {
     planId,
     planName: planName ?? plan?.name ?? planId,
@@ -206,7 +204,7 @@ export async function processWebhookEvent(
       case WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED: {
         const stored = await getSubscriberById(subId);
         if (stored) {
-          const paid = lastPaymentPrice(lastPayment);
+          const paid = parseWireMoney(lastPayment);
           await updateSubscriberFromEvent(subId, {
             ...(await planChange(stored, planId, planName)),
             status: "ACTIVE",
@@ -217,12 +215,18 @@ export async function processWebhookEvent(
           });
           break;
         }
-        const plan = await findSyncedPlan(planId);
+        const plan = await resolvePlan(planId, getPayPalToken);
         const price = subscriptionPrice(lastPayment, plan);
-        // No last payment and no synced plan: Studio knows no price for this
-        // subscription, and a row priced 0 USD would state one PayPal never
-        // did. The row waits for a source that names the price.
-        if (!price) break;
+        // No last payment, and neither Studio's synced plans nor PayPal state
+        // a price for the plan. A row priced 0 USD would state one PayPal
+        // never did, and nothing else ever creates this subscriber, so the
+        // event is refused: the caller records it as not applied, which is
+        // what the Webhooks page shows for it.
+        if (!price) {
+          throw new Error(
+            `Subscription ${subId} was not stored: the event carries no last payment and no price is known for plan ${planId ?? "(none named)"}.`,
+          );
+        }
         await upsertSubscriber({
           id: subId,
           planId: planId ?? "",

@@ -23,7 +23,7 @@ import {
   type PayPalSubscriptionDetail,
 } from "@/lib/paypal-api";
 import { insertPayment, upsertSubscriber } from "@/lib/sync-store";
-import { findSyncedPlan, subscriptionPrice } from "@/lib/subscription-mapping";
+import { resolvePlan, subscriptionPrice } from "@/lib/subscription-mapping";
 import { orderFromDetail } from "@/lib/order-mapping";
 import {
   NEXT_BILLING_UNSET,
@@ -35,13 +35,14 @@ import { nowIso } from "@/lib/now";
 /** Map a fetched subscription into Studio's Subscriber row. */
 async function subscriberFromDetail(
   detail: PayPalSubscriptionDetail,
+  token: string,
 ): Promise<Subscriber> {
   const planId = detail.plan_id ?? "";
 
   // The subscription resource does not carry the plan's name or price, so the
-  // synced plan supplies the name, and the price when there has been no
-  // payment yet (lib/subscription-mapping.ts, shared with the webhook path).
-  const plan = await findSyncedPlan(planId);
+  // plan supplies the name, and the price when there has been no payment yet
+  // (lib/subscription-mapping.ts, shared with the webhook path).
+  const plan = await resolvePlan(planId, async () => token);
   const price = subscriptionPrice(
     detail.billing_info?.last_payment?.amount,
     plan,
@@ -55,9 +56,9 @@ async function subscriberFromDetail(
     status: parseSubscriptionStatus(detail.status),
     nextBillingDate:
       detail.billing_info?.next_billing_time ?? NEXT_BILLING_UNSET,
-    // With no payment and no synced plan nothing states a price, and the row
-    // is still written so the approval the buyer just completed is not lost.
-    // The 0 USD this stores is an invented price: issue #881.
+    // With no payment and no plan that states a price, the row is still
+    // written so the approval the buyer just completed is not lost. The
+    // 0 USD this stores is an invented price: issue #881.
     amount: price?.amount ?? 0,
     currency: price?.currency ?? "USD",
     createdAt: detail.create_time ?? nowIso(),
@@ -74,7 +75,7 @@ export async function syncApprovedSubscription(
   const token = await getPayPalToken();
   const detail = await fetchPayPalSubscriptionById(token, id);
   if (!detail) return null;
-  const sub = await subscriberFromDetail(detail);
+  const sub = await subscriberFromDetail(detail, token);
   await upsertSubscriber(sub);
   return sub;
 }
