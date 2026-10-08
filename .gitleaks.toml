@@ -1,0 +1,115 @@
+# Secret scanning for this repository (#834), read by gitleaks 8.25 or later
+# (`[[allowlists]]` with `targetRules` arrived in 8.25.0; 8.30.1 is measured).
+#
+# Both hooks pass this file explicitly with `--config`, so a GITLEAKS_CONFIG
+# exported in somebody's shell cannot swap the triage below for another one:
+#   .husky/pre-commit  gitleaks git --staged       the commit being made
+#   .husky/pre-push    gitleaks git --log-opts=... the commits being pushed
+# By hand, over the whole history (what the acceptance check runs):
+#   gitleaks git --config=.gitleaks.toml --redact --no-banner -v .
+#
+# A hit is a decision, never a line to delete. A real credential is rotated
+# first (deleting it leaves it in the history) and only then removed. A test
+# value that only looks like one becomes a documented placeholder
+# (`studio-mock`, `<sandbox secret>`, `$PAYPAL_CLIENT_SECRET`: see
+# CONTRIBUTING.md) or, when the test needs that shape, an allowlist entry
+# below with its reason in `description`. Every entry is scoped to one rule
+# and one file, and where the value has a shape, to that shape too, so the
+# same rule still fires on the same file for anything else.
+
+title = "PayPal Dev Studio"
+
+[extend]
+useDefault = true
+
+# The default rules find a PayPal client secret only through
+# `generic-api-key`, whose entropy and keyword checks can let one through and
+# whose name tells the reader nothing. These two say "PayPal" in the refusal.
+#
+# Both carry an entropy floor of 4. A random 80-character value over this
+# alphabet scores about 5.4 (measured with gitleaks on generated strings); the
+# repository's zero-padded fixtures (`A21AAJ00CONTRACTSUITEtoken000...`)
+# score 2.5 to 2.9, which is what keeps them out without an allowlist entry.
+#
+# A REST app's client secret: 80 characters of [A-Za-z0-9_-]. Matched only
+# after a name that says it is a secret, because an 80-character value on its
+# own is not one (the client id has the same shape and is public).
+[[rules]]
+id = "paypal-client-secret"
+description = "PayPal REST app client secret"
+regex = '''(?i)(?:client|paypal)[a-z_.-]{0,20}secret[a-z_]*["'`]?\s*(?:=|:|=>|:=)\s*["'`]?([A-Za-z0-9_-]{80})(?:[^A-Za-z0-9_-]|$)'''
+secretGroup = 1
+entropy = 4
+keywords = ["secret"]
+
+# An OAuth access token minted by /v1/oauth2/token, which is what a pasted
+# response body carries. PayPal's start `A21AA`; 50 or more characters after
+# the prefix keeps the short, visibly cut fixtures (`A21AAJ-truncated`) out.
+[[rules]]
+id = "paypal-access-token"
+description = "PayPal OAuth access token"
+regex = '''\b(A21AA[A-Za-z0-9_-]{50,})'''
+secretGroup = 1
+entropy = 4
+keywords = ["a21aa"]
+
+# ------------------------------------------------------------- triaged hits
+# The 14 hits a full-history scan reported at f9594a4c (gitleaks 8.30.1,
+# default rules), one entry per cause. Each was read before it was listed and
+# none is a credential.
+
+[[allowlists]]
+description = "Docs: the emulator's token request sends `-u \"any:any\"`, because the emulator accepts any non-empty pair."
+targetRules = ["curl-auth-user"]
+condition = "AND"
+paths = ['''^app/docs/[a-z-]+/page\.mdx$''']
+regexes = ['''^"?any:any"?$''']
+
+[[allowlists]]
+description = "upstream.json maps each pinned PayPal OpenAPI document to its git blob id (scripts/vendor-openapi.mjs): 40-hex digests, not keys."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^lib/emulator/openapi/specs/upstream\.json$''']
+regexes = ['''^[0-9a-f]{40}$''']
+
+[[allowlists]]
+description = "emulator-cert.test.ts asserts the PEM header of a keypair the test generates at run time; the string literal is the header alone, with no key body."
+targetRules = ["private-key"]
+condition = "AND"
+paths = ['''^tests/unit/emulator-cert\.test\.ts$''']
+regexes = ['''^-----BEGIN PRIVATE KEY-----["'`],''']
+
+[[allowlists]]
+description = "Unit tests: `ELtVxAjhT7c...` and `EL1tVxAjhT7c` are the synthetic client secrets the redaction tests feed in and expect masked; real ones are 80 characters."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/[a-z0-9-]+\.test\.ts$''']
+regexes = ['''^EL1?tVxAjhT7c[A-Za-z0-9_-]{0,40}$''']
+
+[[allowlists]]
+description = "paypal-http-auth-retry.test.ts: the Basic credential is base64 of the literal `client:secret`."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/paypal-http-auth-retry\.test\.ts$''']
+regexes = ['''^Y2xpZW50OnNlY3JldA==$''']
+
+[[allowlists]]
+description = "api-log-redaction.test.ts: `A21AAJ-truncated` is a deliberately cut-off token in a response the test truncates."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/api-log-redaction\.test\.ts$''']
+regexes = ['''^A21AAJ-truncated$''']
+
+[[allowlists]]
+description = "approval-return.test.ts: `token` carries a subscription id (`I-` and 12 characters), which is an identifier, not a credential."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/approval-return\.test\.ts$''']
+regexes = ['''^I-[0-9A-Z]{12}$''']
+
+[[allowlists]]
+description = "contract-compare.test.ts: the approval link's `token` is a 17-character order id, which is an identifier, not a credential."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/contract-compare\.test\.ts$''']
+regexes = ['''^[0-9A-Z]{17}$''']
