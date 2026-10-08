@@ -85,14 +85,14 @@
       "sources": [
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 145,
-          "end_line": 224,
+          "line": 185,
+          "end_line": 270,
           "label": "Origin-specific verification"
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 727,
-          "end_line": 767,
+          "line": 768,
+          "end_line": 809,
           "label": "Verification and decision"
         }
       ]
@@ -119,8 +119,8 @@
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 788,
-          "end_line": 811,
+          "line": 832,
+          "end_line": 855,
           "label": "Persist-first delivery"
         }
       ]
@@ -135,8 +135,8 @@
       "sources": [
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 307,
-          "end_line": 353,
+          "line": 353,
+          "end_line": 399,
           "label": "Queued forwarding"
         },
         {

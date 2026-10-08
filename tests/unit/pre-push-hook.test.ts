@@ -11,13 +11,14 @@
  * So the hook is run for real — the file in `.husky/`, under `sh -e` (its own
  * shebang is `sh`, and the `set -e` at its top is the same thing) and under
  * `bash -e` as well, because #225's review verified both by hand and the two
- * must not diverge. What is faked is only the four programs it drives: `npm`,
- * `npx`, `node` and `ssh` are replaced by stubs on PATH that append their argv
- * to a log and exit 0, except for one chosen command which exits 1. Almost
- * every assertion below is on the DECISION the hook made — its exit status and
- * which commands it actually invoked — never on the text it printed. A test of
- * banner strings gets deleted the first time someone rewords a message, and
- * takes the real coverage with it.
+ * must not diverge. What is faked is only the five programs it drives: `npm`,
+ * `npx`, `node`, `ssh` and `gitleaks` are replaced by stubs on PATH that append
+ * their argv to a log and exit 0, except for one chosen command which exits 1.
+ * Almost every assertion below is on the DECISION the hook made — its exit
+ * status and which commands it actually invoked — never on the text it
+ * printed. A test of banner strings gets deleted the first time someone
+ * rewords a message, and takes the real coverage with it. What the real
+ * gitleaks decides about a real secret is tests/unit/secret-scan.test.ts.
  *
  * The named exception is the transport refusal (#307), where the message IS
  * the deliverable: a push refused without the value that was read, the host it
@@ -47,6 +48,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -138,7 +140,7 @@ interface Invocation {
   /** The one logged command line that exits 1; every other stub exits 0. */
   fail?: string;
   tree?: Tree;
-  /** Extra environment: what the `ssh` stub answers `ssh -G` with. */
+  /** Extra environment: what the `ssh` stub answers `ssh -G` with, or a PATH. */
   env?: Record<string, string>;
   /** `git config` pairs set in the scratch repository before the hook runs. */
   config?: [string, string][];
@@ -152,6 +154,8 @@ interface Outcome {
   log: string[];
   /** One line per `ssh` invocation: `ssh -G git@github.test`. */
   sshProbes: string[];
+  /** One line per `gitleaks` invocation: the `--log-opts` range it scanned. */
+  scans: string[];
 }
 
 // ─────────────────────────────────────────────────────── sandbox: stubs & repos
@@ -161,6 +165,21 @@ const stubDir = join(sandbox, "bin");
 const logDir = join(sandbox, "log");
 const repoDir = join(sandbox, "repo");
 const template = join(sandbox, "template");
+const noScannerDir = join(sandbox, "bin-no-gitleaks");
+const oldGitDir = join(sandbox, "bin-old-git");
+
+/**
+ * PATH on a machine with no gitleaks: every stub but that one, a link to the
+ * `git` this run uses, and the rest of PATH minus any directory holding a
+ * `gitleaks`. Homebrew puts gitleaks beside git in /opt/homebrew/bin, so the
+ * link is what keeps git once that directory goes.
+ */
+const PATH_WITHOUT_GITLEAKS = [
+  noScannerDir,
+  ...(process.env.PATH ?? "")
+    .split(":")
+    .filter((dir) => dir !== "" && !existsSync(join(dir, "gitleaks"))),
+].join(":");
 
 /**
  * The one environment every git child gets — the same object the sandbox is
@@ -283,6 +302,56 @@ function writeStubs(): void {
     );
     chmodSync(path, 0o755);
   }
+  // `gitleaks`, logging to its own file for the reason ssh does: the gate log
+  // stays a list of gates. It logs only the `--log-opts` value, the RANGE,
+  // which is the decision and the half of the secret scan that goes wrong
+  // silently; the output flags around it are wiring and are not held here.
+  // A range equal to $STUB_FAIL is how a case plays a scan that found a
+  // secret. No `--log-opts` at all logs an empty line, which no case expects.
+  const scanner = join(stubDir, "gitleaks");
+  writeFileSync(
+    scanner,
+    [
+      "#!/bin/sh",
+      'range=""',
+      'for arg in "$@"; do',
+      '  case "$arg" in --log-opts=*) range=${arg#--log-opts=} ;; esac',
+      "done",
+      'printf \'%s\\n\' "$range" >>"${STUB_SCAN_LOG:-/dev/null}"',
+      '[ "$range" = "$STUB_FAIL" ] && exit 1',
+      "exit 0",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(scanner, 0o755);
+  mkdirSync(noScannerDir, { recursive: true });
+  for (const name of ["npm", "npx", "node", "ssh", "ssh-alt"])
+    symlinkSync(join(stubDir, name), join(noScannerDir, name));
+  const gitHome = (process.env.PATH ?? "")
+    .split(":")
+    .find((dir) => dir !== "" && existsSync(join(dir, "git")));
+  if (gitHome === undefined) throw new Error("no git on PATH");
+  symlinkSync(join(gitHome, "git"), join(noScannerDir, "git"));
+  // A git older than 2.36: the real one, except that `--remerge-diff` is
+  // refused the way such a git refuses it, with exit 128. Everything else the
+  // hook asks a real repository still gets a real answer.
+  mkdirSync(oldGitDir, { recursive: true });
+  const oldGit = join(oldGitDir, "git");
+  writeFileSync(
+    oldGit,
+    [
+      "#!/bin/sh",
+      'for arg in "$@"; do',
+      '  if [ "$arg" = "--remerge-diff" ]; then',
+      "    echo 'fatal: unrecognized argument: --remerge-diff' >&2",
+      "    exit 128",
+      "  fi",
+      "done",
+      `exec '${join(gitHome, "git")}' "$@"`,
+      "",
+    ].join("\n"),
+  );
+  chmodSync(oldGit, 0o755);
 }
 
 let headSha = "";
@@ -344,6 +413,7 @@ async function runHook(inv: Invocation): Promise<Outcome> {
   const cwd = await scratchRepo(inv.tree ?? "clean", inv.config ?? []);
   const log = `${cwd}.log`;
   const sshLog = `${cwd}.ssh`;
+  const scanLog = `${cwd}.scan`;
   const { code, stdout, stderr } = await exec(
     inv.shell,
     ["-e", HOOK, ...(inv.args ?? [])],
@@ -355,6 +425,7 @@ async function runHook(inv: Invocation): Promise<Outcome> {
         STUB_LOG: log,
         STUB_FAIL: inv.fail ?? "",
         STUB_SSH_LOG: sshLog,
+        STUB_SCAN_LOG: scanLog,
         ...inv.env,
       }),
     },
@@ -365,6 +436,7 @@ async function runHook(inv: Invocation): Promise<Outcome> {
     stderr,
     log: logLines(log),
     sshProbes: logLines(sshLog),
+    scans: logLines(scanLog),
   };
 }
 
@@ -642,6 +714,113 @@ function invocation(shell: Shell, c: Preamble): Invocation {
   };
 }
 
+/**
+ * The secret scan (#834), which runs before everything else and decides on
+ * what the push PUBLISHES rather than on the tree the gates measure: so a tag
+ * and an up-to-date ref, which spend no gates, are still scanned, and only a
+ * deletion publishes nothing. `scans` is the range of every scan gitleaks was
+ * handed, which is the half that fails silently: a range that misses the
+ * pushed tip scans nothing and passes. Every range leads with
+ * `--remerge-diff`, without which a merge commit has no diff for gitleaks to
+ * read and a secret added while resolving one passes.
+ */
+interface ScanCase extends Preamble {
+  scans: () => string[];
+  /** The range that plays a found secret: the stub exits 1 on it. */
+  finds?: () => string;
+}
+
+/** A well-formed sha no scratch repository has. */
+const UNKNOWN_SHA = "1".repeat(40);
+
+const SCAN: ScanCase[] = [
+  {
+    name: "a new branch",
+    decision: "gates",
+    stdin: headLine,
+    scans: () => [`--remerge-diff ${headSha} --not --remotes=origin`],
+  },
+  {
+    name: "an update whose remote tip this clone has",
+    decision: "gates",
+    stdin: () =>
+      refLine("refs/heads/main", headSha, "refs/heads/main", parentSha),
+    scans: () => [
+      `--remerge-diff ${headSha} --not --remotes=origin ${parentSha}`,
+    ],
+  },
+  // gitleaks 8.30.1 answers a `git log` that fails on an unknown object with
+  // "no leaks found" and exit 0, so handing it this sha would turn the whole
+  // scan into a pass. Left out, the range only grows.
+  {
+    name: "an update whose remote tip this clone lacks",
+    decision: "gates",
+    stdin: () =>
+      refLine("refs/heads/main", headSha, "refs/heads/main", UNKNOWN_SHA),
+    scans: () => [`--remerge-diff ${headSha} --not --remotes=origin`],
+  },
+  {
+    name: "a hand run",
+    decision: "gates",
+    args: null,
+    scans: () => [`--remerge-diff ${headSha} --not --remotes=origin`],
+  },
+  // The empty range: scanned as 0 commits and allowed, with no gates spent.
+  {
+    name: "a branch with no new commits",
+    decision: "skip",
+    stdin: () =>
+      refLine("refs/heads/main", headSha, "refs/heads/main", headSha),
+    scans: () => [
+      `--remerge-diff ${headSha} --not --remotes=origin ${headSha}`,
+    ],
+  },
+  {
+    name: "a tag alone",
+    decision: "skip",
+    stdin: () => refLine("refs/tags/v1", parentSha, "refs/tags/v1", ZERO),
+    scans: () => [`--remerge-diff ${parentSha} --not --remotes=origin`],
+  },
+  {
+    name: "a deletion",
+    decision: "skip",
+    stdin: () => refLine("refs/heads/gone", ZERO, "refs/heads/gone", headSha),
+    scans: () => [],
+  },
+  {
+    name: "a secret in the pushed commits",
+    decision: "refuse",
+    stdin: headLine,
+    finds: () => `--remerge-diff ${headSha} --not --remotes=origin`,
+    scans: () => [`--remerge-diff ${headSha} --not --remotes=origin`],
+  },
+  {
+    name: "no gitleaks on PATH",
+    decision: "refuse",
+    stdin: headLine,
+    env: { PATH: PATH_WITHOUT_GITLEAKS },
+    scans: () => [],
+  },
+  // Nothing is published, so there is nothing to scan and no scanner needed.
+  {
+    name: "no gitleaks on PATH, deleting only",
+    decision: "skip",
+    stdin: () => refLine("refs/heads/gone", ZERO, "refs/heads/gone", headSha),
+    env: { PATH: PATH_WITHOUT_GITLEAKS },
+    scans: () => [],
+  },
+  // gitleaks 8.30.1 answers a `git log` that fails on an unrecognized option
+  // with "no leaks found" and exit 0, so scanning on this git would pass a
+  // push with nothing scanned. Refused before gitleaks runs.
+  {
+    name: "a git without --remerge-diff",
+    decision: "refuse",
+    stdin: headLine,
+    env: { PATH: `${oldGitDir}:${stubDir}:${process.env.PATH ?? ""}` },
+    scans: () => [],
+  },
+];
+
 const outcomes = new Map<string, Outcome>();
 
 /** The recorded run of one case, or a loud failure if the plan missed it. */
@@ -678,6 +857,11 @@ beforeAll(async () => {
       plan.push([`pre:${shell}:${c.name}`, invocation(shell, c)]);
     for (const c of TRANSPORT)
       plan.push([`tx:${shell}:${c.name}`, invocation(shell, c)]);
+    for (const c of SCAN)
+      plan.push([
+        `scan:${shell}:${c.name}`,
+        { ...invocation(shell, c), fail: c.finds?.() },
+      ]);
   }
   await Promise.all(
     plan.map(async ([id, inv]) => void outcomes.set(id, await runHook(inv))),
@@ -822,6 +1006,46 @@ describe("pre-push transport: a connection that outlives the gate (#307)", () =>
     );
     expect(run.stdout).toContain("ssh -G git@github.test");
     expect(run.stdout).toContain("ServerAliveInterval 20");
+  });
+});
+
+// ───────────────────────────────────────────────────────────────── secret scan
+
+describe("pre-push secret scan: what is published is scanned first (#834)", () => {
+  it("runs the absent cases on a PATH that really has no gitleaks", () => {
+    // gitSandboxEnv appends /usr/bin:/bin, which a Linux package installs
+    // into. A scanner found there would make the absent cases prove nothing.
+    const dirs = `${PATH_WITHOUT_GITLEAKS}:/usr/bin:/bin`.split(":");
+    expect(dirs.filter((dir) => existsSync(join(dir, "gitleaks")))).toEqual([]);
+  });
+
+  for (const shell of SHELLS)
+    for (const c of SCAN)
+      it(`${shell}: ${c.name} -> ${c.decision}`, () => {
+        const run = outcome(`scan:${shell}:${c.name}`);
+
+        expectDecision(run, c.decision);
+        expect(run.scans).toEqual(c.scans());
+      });
+
+  // The message is the deliverable here, as for the transport refusal: a
+  // missing scanner that only says "refused" is a push retried with
+  // --no-verify. It names both ways to install it.
+  it("refuses a missing scanner with the install line, not a skip", () => {
+    const run = outcome("scan:sh:no gitleaks on PATH");
+
+    expect(run.stdout).toContain("gitleaks is not installed");
+    expect(run.stdout).toContain("brew install gitleaks");
+    expect(run.stdout).toContain(
+      "https://github.com/gitleaks/gitleaks/releases",
+    );
+  });
+
+  it("refuses a git without --remerge-diff with the upgrade line", () => {
+    const run = outcome("scan:sh:a git without --remerge-diff");
+
+    expect(run.stdout).toContain("does not support --remerge-diff");
+    expect(run.stdout).toContain("Upgrade to git 2.36 or later");
   });
 });
 

@@ -93,6 +93,7 @@ async function ask(opts: {
     origin: opts.origin ?? "tunnel",
     tunnelWebhookId:
       opts.tunnelWebhookId === undefined ? "WH-TUNNEL" : opts.tunnelWebhookId,
+    tunnelWebhookOwner: null,
     transmissionId,
     headers: opts.headers ?? paypalHeaders({ transmissionId }),
     rawBody: opts.rawBody ?? eventBody({ id: "WH-VERIFY-1" }),

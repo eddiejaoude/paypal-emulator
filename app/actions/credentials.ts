@@ -166,10 +166,10 @@ async function exchangeCredentials(args: {
       ),
       formBody: "grant_type=client_credentials",
       retries: 0,
-      // Never re-authenticate: the HTTP client's 401 retry re-exchanges the
-      // ACTIVE profile's pair, so a refused pair could come back looking like
-      // a pass carrying somebody else's token. (The client already excludes
-      // the token path; stating it here keeps the intent on the page.)
+      // Never re-authenticate. This call proves a pair with basic auth and
+      // carries no bearer, and the HTTP client already skips its 401 retry
+      // for the token path, so a 401 here is the pair's own answer; stating
+      // it here keeps the intent on the page.
       retryOn401: false,
     });
     outcome.status = res.status;

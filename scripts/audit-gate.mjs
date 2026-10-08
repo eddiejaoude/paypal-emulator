@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * audit-gate — `npm audit` for the dependencies Studio actually ships.
+ * audit-gate — `npm audit` for the dependencies Studio and its checkout demo
+ * actually ship.
  *
  *   npm run audit:prod
  *
@@ -33,13 +34,28 @@
  * annotation + step summary) and passes — the next run, and the weekly
  * dependabot PR, audit again.
  *
+ * Two packages are audited, each from its own lockfile (AUDITED_PACKAGES):
+ * Studio at the repository root, and examples/nextjs-checkout, which has its
+ * own package.json and package-lock.json and is what a developer following
+ * the README demo steps installs. The demo once sat on a next release with a
+ * critical advisory after Studio had moved off it, because nothing audited it
+ * (#833). Every line and step-summary section names the package it is about.
+ *
+ * npm audit reads package-lock.json, never node_modules (measured with npm
+ * 11.19.1: a directory with a lockfile and no node_modules audits normally,
+ * one with node_modules and no lockfile fails ENOLOCK). So a package with no
+ * node_modules is still audited, and the run says so; a package with no
+ * lockfile cannot be audited at all, and that fails the run rather than
+ * passing as if it were clean.
+ *
  * Exit codes: 0 clean, all-reported, or advisory data unavailable; 1 fixable
- * advisories at high or above (the only thing a branch can act on).
+ * advisories at high or above in any audited package, or an audited package
+ * with no package-lock.json (the only things a branch can act on).
  */
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { appendFileSync, existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** npm's severity ladder, weakest first. */
@@ -47,6 +63,19 @@ const SEVERITY_ORDER = ["info", "low", "moderate", "high", "critical"];
 
 /** Severity at and above which a *fixable* advisory fails the run. */
 export const BLOCKING_SEVERITY = "high";
+
+/**
+ * The packages audited, relative to the directory the gate runs in (the
+ * repository root under `npm run audit:prod`).
+ */
+const AUDITED_PACKAGES = [".", "examples/nextjs-checkout"];
+
+/** How output names a package: its path, or what "." means. */
+const packageLabel = (dir) => (dir === "." ? "repository root" : dir);
+
+/** One step-summary section per package, every one headed the same way. */
+const summaryHeading = (label) =>
+  `## npm audit (production dependencies): ${label}`;
 
 const rank = (severity) => {
   const i = SEVERITY_ORDER.indexOf(String(severity));
@@ -143,9 +172,9 @@ const rangeLabel = (range) =>
 const row = (a) =>
   `| \`${a.name}\` | ${a.severity} | ${rangeLabel(a.range).replaceAll("|", "\\|")} | ${a.fixHint} |`;
 
-export function summarize({ blocking, reported }) {
+export function summarize({ blocking, reported }, label) {
   const lines = [];
-  lines.push(`## npm audit (production dependencies)`, "");
+  lines.push(summaryHeading(label), "");
   if (!blocking.length && !reported.length) {
     lines.push("No advisories.");
   } else {
@@ -192,8 +221,8 @@ export function unavailableReason(report) {
   );
 }
 
-/** Run `npm audit --json` once; returns the parsed report or null. */
-function runAudit() {
+/** Run `npm audit --json` once in `cwd`; returns the parsed report. */
+function runAudit(cwd) {
   const audit = spawnSync(
     "npm",
     [
@@ -206,7 +235,7 @@ function runAudit() {
       "--fetch-retries=1",
       "--fetch-timeout=60000",
     ],
-    { encoding: "utf8", shell: process.platform === "win32" },
+    { cwd, encoding: "utf8", shell: process.platform === "win32" },
   );
   try {
     return JSON.parse(audit.stdout);
@@ -215,58 +244,117 @@ function runAudit() {
   }
 }
 
-function main() {
-  let report = runAudit();
+/** A warning: an Actions annotation on CI, a marked line locally. */
+const warn = (message) =>
+  console.log(
+    process.env.GITHUB_ACTIONS ? `::warning::${message}` : `  ⚠ ${message}`,
+  );
+
+const appendSummary = (markdown) => {
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`);
+  }
+};
+
+/**
+ * Audit one package and print what was found, each line naming the package.
+ *
+ * @param {string} dir  package directory, relative to the working directory
+ * @returns {"pass" | "unavailable" | "blocking" | "no-lockfile"}
+ */
+function auditPackage(dir) {
+  const label = packageLabel(dir);
+  const where = dir === "." ? "the repository root" : dir;
+  const cwd = resolve(dir);
+  console.log(`\nnpm audit --omit=dev: ${label}`);
+
+  if (!existsSync(join(cwd, "package-lock.json"))) {
+    console.error(
+      `  ✗ ${label} has no package-lock.json, so npm audit has nothing to read and its production dependencies were NOT audited. Restore the committed lockfile, or run \`npm install --package-lock-only\` in ${where}.`,
+    );
+    appendSummary(
+      `${summaryHeading(label)}\n\n✗ Not audited: no package-lock.json.\n`,
+    );
+    return "no-lockfile";
+  }
+  if (!existsSync(join(cwd, "node_modules"))) {
+    console.log(
+      `  ${label} has no node_modules. npm audit reads package-lock.json, so this audits what \`npm ci\` in ${where} would install.`,
+    );
+  }
+
+  let report = runAudit(cwd);
   let unavailable = unavailableReason(report);
   if (unavailable) {
     // One more try: the endpoint's failures are usually transient 503s.
-    report = runAudit();
+    report = runAudit(cwd);
     unavailable = unavailableReason(report);
   }
 
   if (unavailable) {
-    const message = `npm audit could not read the advisory database: ${unavailable}. Production dependencies were NOT audited in this run.`;
-    console.log(
-      process.env.GITHUB_ACTIONS ? `::warning::${message}` : `  ⚠ ${message}`,
+    warn(
+      `npm audit could not read the advisory database for ${label}: ${unavailable}. Its production dependencies were NOT audited in this run.`,
     );
-    if (process.env.GITHUB_STEP_SUMMARY) {
-      appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
-        `## npm audit (production dependencies)\n\n⚠ Not audited: ${unavailable}\n\nThe advisory endpoint is a third-party service; an outage is not evidence about this repo's dependencies, so it warns instead of blocking. The next run and the weekly dependabot PR audit again.\n`,
-      );
-    }
-    // Deliberately not a failure — see the header comment.
-    return;
+    appendSummary(
+      `${summaryHeading(label)}\n\n⚠ Not audited: ${unavailable}\n\nThe advisory endpoint is a third-party service; an outage is not evidence about this repo's dependencies, so it warns instead of blocking. The next run and the weekly dependabot PR audit again.\n`,
+    );
+    // Deliberately not a failure — see the header comment. Not a pass either:
+    // main() names it apart from the packages that really were audited.
+    return "unavailable";
   }
 
   const result = classifyAdvisories(report);
 
   for (const a of result.reported) {
-    const message = `npm audit: ${a.name} ${a.severity}, ${a.fix ? a.fixHint : a.why}; reported, not blocking`;
-    console.log(
-      process.env.GITHUB_ACTIONS ? `::warning::${message}` : `  ⚠ ${message}`,
+    warn(
+      `npm audit: ${label}: ${a.name} ${a.severity}, ${a.fix ? a.fixHint : a.why}; reported, not blocking`,
     );
   }
   for (const a of result.blocking) {
-    console.error(`  ✗ ${a.name} ${a.severity}, fix: ${a.fixHint}`);
+    console.error(`  ✗ ${label}: ${a.name} ${a.severity}, fix: ${a.fixHint}`);
   }
 
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summarize(result)}\n`);
-  }
+  appendSummary(summarize(result, label));
 
   if (result.blocking.length) {
     console.error(
-      `\n✗ ${result.blocking.length} fixable advisor${result.blocking.length === 1 ? "y" : "ies"} at ${BLOCKING_SEVERITY} or above. Run \`npm audit fix --omit=dev\` (or bump the package): these are actionable today.\n`,
+      `  ✗ ${label}: ${result.blocking.length} fixable advisor${result.blocking.length === 1 ? "y" : "ies"} at ${BLOCKING_SEVERITY} or above. Run \`npm audit fix --omit=dev\` in ${where} (or bump the package): these are actionable today.`,
     );
-    process.exit(1);
+    return "blocking";
   }
 
   console.log(
     result.reported.length
-      ? `\n✓ No fixable advisories at ${BLOCKING_SEVERITY} or above (${result.reported.length} reported above).`
-      : "\n✓ No advisories in production dependencies.",
+      ? `  ✓ ${label}: no fixable advisories at ${BLOCKING_SEVERITY} or above (${result.reported.length} reported above).`
+      : `  ✓ ${label}: no advisories in production dependencies.`,
   );
+  return "pass";
+}
+
+function main() {
+  // Every package is audited even after one fails, so a single run lists
+  // everything a branch has to fix.
+  const outcomes = AUDITED_PACKAGES.map((dir) => ({
+    label: packageLabel(dir),
+    status: auditPackage(dir),
+  }));
+  const named = (...statuses) =>
+    outcomes
+      .filter((o) => statuses.includes(o.status))
+      .map((o) => o.label)
+      .join(", ");
+  const passed = named("pass");
+  const unaudited = named("unavailable");
+  const failed = named("blocking", "no-lockfile");
+
+  console.log("");
+  if (passed) console.log(`✓ npm audit gate passed for: ${passed}.`);
+  if (unaudited)
+    warn(`Not audited (advisory database unavailable): ${unaudited}.`);
+  if (failed) {
+    console.error(`✗ npm audit gate failed for: ${failed}.\n`);
+    process.exit(1);
+  }
 }
 
 // Importable for tests; only audits when run as the script.

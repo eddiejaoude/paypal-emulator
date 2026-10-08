@@ -62,6 +62,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       # test:unit emits monocart V8 coverage into coverage/unit (raw + lcov).
+      # It needs gitleaks on PATH: tests/unit/secret-scan.test.ts runs the real
+      # binary through the hooks and fails, rather than skips, without it
+      # (#834). Install it before this step when Actions comes back.
       - run: npm run test:unit
       # The same suite in a throwaway worktree whose .studio/ has data in it.
       # A CI runner has no .studio, which is precisely why every PR of the

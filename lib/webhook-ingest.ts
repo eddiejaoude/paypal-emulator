@@ -5,7 +5,10 @@ import {
   getUnverifiedForwardOverride,
   isOffline,
 } from "@/lib/env";
-import { hasStoredCredentials } from "@/lib/state-store";
+import {
+  hasStoredCredentials,
+  readCredentialProfiles,
+} from "@/lib/state-store";
 import {
   addEventIfNew,
   addAttempt,
@@ -143,6 +146,43 @@ export async function readBodyCapped(
 }
 
 /**
+ * The stored profile whose PayPal app owns webhook endpoint `webhookId`, or
+ * null when nothing says: the one rule verification, re-verify and processing
+ * (processStored) all ask PayPal by, so they cannot drift apart (#837, #840).
+ *
+ * A webhook endpoint lives inside one PayPal app, and only that app can be
+ * asked about a signature for it: verifying the owner's `webhook_id` with the
+ * active profile's token made PayPal answer FAILURE for every genuine
+ * delivery, so each one was recorded as a signature failure and never
+ * forwarded while the header showed a healthy tunnel.
+ *
+ * `recorded` is the owner stored on the delivery's row at receipt, and wins:
+ * a held delivery can outlive the registration that received it, and
+ * `getRegisteredTunnelWebhook()` only knows the current one. Otherwise the
+ * current registration answers when it is that endpoint. Null for the seeded
+ * STUDIO_TUNNEL_WEBHOOK_ID, which records no owner, and for a row stored
+ * before owners were recorded whose endpoint is no longer registered; both
+ * are asked about as the active profile.
+ *
+ * That fallback is safe for a re-verify because of where rows LIVE, not
+ * because of how they are verified: the receive route writes a tunnel
+ * delivery into its owner's database file (app/api/webhooks/paypal/route.ts)
+ * and `getEvent` reads the active profile's file (`envForDataSource`,
+ * lib/state-store.ts), so any row with no recorded owner that a re-verify
+ * can see was filed under the active profile. The same routing is why the
+ * "owner no longer stored" refusal in `reverifyDelivery` is a guard rather
+ * than a state the Webhooks page normally reaches.
+ */
+function webhookOwner(
+  webhookId: string,
+  recorded: string | null,
+): string | null {
+  if (recorded) return recorded;
+  const registered = getRegisteredTunnelWebhook();
+  return registered?.id === webhookId ? registered.profileId : null;
+}
+
+/**
  * Establish what a delivery is. The check depends on where it came from, and
  * the two paths must never be swapped:
  *
@@ -166,6 +206,13 @@ export async function readBodyCapped(
 export async function resolveVerification(opts: {
   origin: DeliveryOrigin;
   tunnelWebhookId: string | null;
+  /**
+   * The profile that owns `tunnelWebhookId`, as the caller already knows it:
+   * the owner recorded with the stored row for another attempt of a stored
+   * event, or the current registration's for a new delivery. Null falls back
+   * to the registration lookup in webhookOwner.
+   */
+  tunnelWebhookOwner: string | null;
   transmissionId: string;
   headers: Record<string, string>;
   rawBody: string;
@@ -191,13 +238,12 @@ export async function resolveVerification(opts: {
     if (!hasStoredCredentials() || (await isOffline())) return "unverified";
     let status;
     try {
-      // Asked as the app that OWNS the endpoint (tokenForEndpoint), not as
-      // the active profile: with two profiles and a tunnel up, verifying the
-      // owner's `webhook_id` with the active profile's token made PayPal
-      // answer FAILURE for every genuine delivery, so each one was recorded
-      // as a signature failure and never forwarded while the header showed a
-      // healthy tunnel.
-      const token = await tokenForEndpoint(opts.tunnelWebhookId)();
+      // Asked as the app that OWNS the endpoint, not as the active profile:
+      // see webhookOwner.
+      const owner = webhookOwner(opts.tunnelWebhookId, opts.tunnelWebhookOwner);
+      const token = owner
+        ? await getPayPalTokenForProfile(owner)
+        : await getPayPalToken();
       status = await verifyPayPalWebhookSignature(
         token,
         opts.tunnelWebhookId,
@@ -442,45 +488,27 @@ async function storedAttemptOf(
 }
 
 /**
- * A token getter for the PayPal app that owns the endpoint `webhookId` names.
- *
- * A webhook endpoint lives inside one PayPal app, and only that app can be
- * asked about it: its signatures, and the plans its subscriptions bill on.
- * The receiver files a tunnel delivery into the owner's database for the
- * same reason (app/api/webhooks/paypal/route.ts). A seeded id
- * (STUDIO_TUNNEL_WEBHOOK_ID), or an endpoint the tunnel has since replaced,
- * records no owner, so it falls back to the active profile, the same rule
- * the receiver routes by.
- */
-function tokenForEndpoint(webhookId: string | null): () => Promise<string> {
-  const registered = getRegisteredTunnelWebhook();
-  const owner =
-    webhookId !== null && registered?.id === webhookId
-      ? registered.profileId
-      : null;
-  return owner ? () => getPayPalTokenForProfile(owner) : getPayPalToken;
-}
-
-/**
  * Apply a verified event to Studio's own tables, recording the outcome as an
  * explicit true/false. Fire-and-forget: the delivery is already stored, and
  * Studio's own processing has no time bound and is not PayPal's concern, so
  * it must not stall the acknowledgment. The handler's answer is the one
  * thing that does wait, bounded (see relayToApp).
  *
- * `verificationWebhookId` is the endpoint the delivery was verified against:
- * any PayPal read the processing needs asks as that endpoint's owner.
+ * `owner` is the profile the delivery was verified as (webhookOwner), null
+ * for the active profile: any PayPal read the processing needs, such as a
+ * plan Studio has not synced, asks as that same app, because it is the app
+ * the delivery's subscriptions live in.
  */
 export function processStored(
   rowId: string,
   eventType: string,
   rawBody: string,
-  verificationWebhookId: string | null,
+  owner: string | null,
 ) {
   processWebhookEvent(
     eventType,
     rawBody,
-    tokenForEndpoint(verificationWebhookId),
+    owner ? () => getPayPalTokenForProfile(owner) : getPayPalToken,
   )
     .then(() => setProcessed(rowId, true))
     .catch(() => setProcessed(rowId, false).catch(() => undefined));
@@ -612,7 +640,12 @@ export async function redelivery(opts: {
         existing.id,
         eventType,
         rawBody,
-        existing.verificationWebhookId ?? null,
+        existing.verificationWebhookId
+          ? webhookOwner(
+              existing.verificationWebhookId,
+              existing.verificationProfileId ?? null,
+            )
+          : null,
       );
       eventBus.emit(WEBHOOK_RECEIVED);
       emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
@@ -724,6 +757,14 @@ export async function handleDelivery(
     known = existing;
   }
 
+  // Whose app the endpoint lives in, decided once, so a new delivery is
+  // verified as the same profile it is recorded with (webhookOwner).
+  const tunnelWebhookOwner = known
+    ? (known.verificationProfileId ?? null)
+    : origin === "tunnel" && tunnelWebhookId
+      ? webhookOwner(tunnelWebhookId, null)
+      : null;
+
   const verification = await resolveVerification({
     origin,
     // Another attempt is asked about with the endpoint the STORED row was
@@ -734,6 +775,7 @@ export async function handleDelivery(
     // genuine event, and the id Studio then forwards would not be the one it
     // checked.
     tunnelWebhookId: known?.verificationWebhookId ?? tunnelWebhookId,
+    tunnelWebhookOwner,
     transmissionId,
     headers,
     rawBody,
@@ -776,9 +818,11 @@ export async function handleDelivery(
     attempts: [],
     verification,
     origin,
-    // Which endpoint id PayPal delivered to, so a held delivery can be
-    // re-verified against the same one later.
+    // Which endpoint id PayPal delivered to, and the profile whose app owns
+    // it, so a held delivery can be re-verified against the same endpoint
+    // as the same app later.
     verificationWebhookId: origin === "tunnel" ? tunnelWebhookId : null,
+    verificationProfileId: tunnelWebhookOwner,
     forwardBlockReason: decision.blockReason,
     // Tracked from here on: an explicit false, never the NULL that means
     // "this row predates processing tracking".
@@ -829,12 +873,7 @@ export async function handleDelivery(
   // Locally Studio-signed deliveries are NOT processed here: the emulator
   // action that fired one already applied its own transition.
   if (verification === "verified") {
-    processStored(
-      transmissionId,
-      eventType,
-      rawBody,
-      event.verificationWebhookId ?? null,
-    );
+    processStored(transmissionId, eventType, rawBody, tunnelWebhookOwner);
   }
 
   // A delivery Studio could not get a verdict for is NOT acknowledged: a 2xx
@@ -1036,9 +1075,35 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
     );
   }
 
+  // Asked as the app that OWNS the endpoint, exactly as the first
+  // verification was (webhookOwner). An owner that is no longer a stored
+  // profile cannot be asked as, and asking as the active profile instead
+  // would draw FAILURE for a genuine delivery and settle it for good, so the
+  // delivery stays held and the refusal names why. A guard more than a
+  // path: see webhookOwner for why the UI rarely reaches it. It promises no
+  // recovery, because there is none: a re-added sandbox gets a new id, and
+  // the row stays in the removed sandbox's database file.
+  const owner = webhookOwner(
+    event.verificationWebhookId,
+    event.verificationProfileId ?? null,
+  );
+  if (owner && !readCredentialProfiles().some((p) => p.id === owner)) {
+    return jsonError(
+      409,
+      "STUDIO_VERIFICATION_OWNER_UNKNOWN",
+      "The sandbox app that received this delivery is no longer saved in " +
+        "Studio, so PayPal cannot be asked about its signature as that app. " +
+        "The delivery stays held with that sandbox's data and is not " +
+        "forwarded.",
+      { verification: event.verification },
+    );
+  }
+
   let status;
   try {
-    const token = await getPayPalToken();
+    const token = owner
+      ? await getPayPalTokenForProfile(owner)
+      : await getPayPalToken();
     status = await verifyPayPalWebhookSignature(
       token,
       event.verificationWebhookId,
@@ -1068,12 +1133,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
         decision,
         verificationWebhookId: event.verificationWebhookId ?? null,
       });
-      processStored(
-        event.id,
-        event.type,
-        event.rawBody,
-        event.verificationWebhookId ?? null,
-      );
+      processStored(event.id, event.type, event.rawBody, owner);
     }
     eventBus.emit(WEBHOOK_RECEIVED);
     return NextResponse.json({
