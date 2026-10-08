@@ -32,8 +32,10 @@ import {
   deliverFaultCase,
   deliverWebhookBatch,
   applyLifecycleTransition,
+  resourcePrice,
   type EmulatorResource,
 } from "@/lib/emulator/events";
+import { getSubscriberById } from "@/lib/sync-store";
 import { MAX_DELIVERY_DELAY_SECONDS, type DeliveryMode } from "@/lib/forward";
 import { FAULT_CASES, isFaultCase, type FaultCase } from "@/lib/webhook-policy";
 import {
@@ -91,6 +93,13 @@ const ID_REFUSAL =
 /** What they are told when the event type is not one Studio can fire. */
 const EVENT_TYPE_REFUSAL =
   "Unknown event type. Pick one of the event types Studio tracks.";
+
+/**
+ * What they are told when a payment event is asked of a subscription whose
+ * price nothing stated (#881).
+ */
+const UNPRICED_SUBSCRIPTION_REFUSAL =
+  "Studio does not know this subscription's price, so it cannot build a payment event for it. Pick a subscription with a price, or fire one of its BILLING.SUBSCRIPTION events.";
 
 /** Names the surface in `assertLocalRequest`'s refusal. */
 const SURFACE = "Test Lab";
@@ -501,6 +510,24 @@ export async function sandboxFireMockWebhook(
     !isTrackedEventType(delivery.secondEventType)
   ) {
     return refuse(forwardUrl, `Second event: ${EVENT_TYPE_REFUSAL}`);
+  }
+  // A subscription with no stated price (#881) has no amount for a payment
+  // event to carry, and the payload builder's stand-in amount would be a
+  // charge PayPal never made against it. The stored row decides, not the
+  // caller's object: this is a Server Action, so an amount sent for a row
+  // Studio stores unpriced must not mint a charge. A subscription Studio does
+  // not store is judged by what the caller states, both halves of it. Its
+  // BILLING.SUBSCRIPTION.* events state no price, so those still fire.
+  if (
+    resource?.type === "subscription" &&
+    eventSequence(eventType, delivery).some(
+      (type) => !type.startsWith("BILLING.SUBSCRIPTION."),
+    )
+  ) {
+    const stored = await getSubscriberById(resource.id);
+    if (!(stored ? stored.price : resourcePrice(resource))) {
+      return refuse(forwardUrl, UNPRICED_SUBSCRIPTION_REFUSAL);
+    }
   }
 
   if (delivery && isFaultCase(delivery.mode)) {

@@ -281,8 +281,7 @@ describe("a tunnel activation priced by a plan only the owning app has", () => {
     );
     expect(sub).toMatchObject({
       planName: "Owner's plan",
-      amount: 18,
-      currency: "EUR",
+      price: { amount: 18, currency: "EUR" },
     });
     expect(
       await withDbEnv(FIRST, () =>

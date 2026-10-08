@@ -430,8 +430,7 @@ export const mockSubscribers: Subscriber[] = [
     email: SAMPLE_EMAILS.chen,
     status: "ACTIVE",
     nextBillingDate: "2026-07-14T00:00:00Z",
-    amount: 29.0,
-    currency: "USD",
+    price: { amount: 29.0, currency: "USD" },
     createdAt: "2026-05-14T09:30:00Z",
   },
   {
@@ -441,8 +440,7 @@ export const mockSubscribers: Subscriber[] = [
     email: SAMPLE_EMAILS.obi,
     status: "SUSPENDED",
     nextBillingDate: "2026-07-01T00:00:00Z",
-    amount: 9.0,
-    currency: "USD",
+    price: { amount: 9.0, currency: "USD" },
     createdAt: "2026-04-01T14:00:00Z",
   },
   {
@@ -452,8 +450,7 @@ export const mockSubscribers: Subscriber[] = [
     email: SAMPLE_EMAILS.acme,
     status: "ACTIVE",
     nextBillingDate: "2027-02-01T00:00:00Z",
-    amount: 499.0,
-    currency: "USD",
+    price: { amount: 499.0, currency: "USD" },
     createdAt: "2026-02-01T11:00:00Z",
   },
   {
@@ -463,8 +460,7 @@ export const mockSubscribers: Subscriber[] = [
     email: SAMPLE_EMAILS.sharma,
     status: "CANCELLED",
     nextBillingDate: NEXT_BILLING_UNSET,
-    amount: 9.0,
-    currency: "USD",
+    price: { amount: 9.0, currency: "USD" },
     createdAt: "2026-03-10T16:00:00Z",
   },
   // elena.kozlov upgraded to Pro Monthly after two one-time purchases
@@ -475,8 +471,7 @@ export const mockSubscribers: Subscriber[] = [
     email: SAMPLE_EMAILS.kozlov,
     status: "ACTIVE",
     nextBillingDate: "2026-07-12T00:00:00Z",
-    amount: 29.0,
-    currency: "USD",
+    price: { amount: 29.0, currency: "USD" },
     createdAt: "2026-05-12T08:20:00Z",
   },
 ];

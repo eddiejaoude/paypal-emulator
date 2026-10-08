@@ -864,6 +864,12 @@ export async function ensureSchema(db: Client): Promise<void> {
         next_billing_date TEXT NOT NULL DEFAULT '',
         amount            REAL NOT NULL DEFAULT 0,
         currency          TEXT NOT NULL DEFAULT 'USD',
+        -- 0 when nothing PayPal sent states this subscription's price (no
+        -- last payment, and no plan price Studio could read): amount and
+        -- currency above then hold 0 and '' and mean nothing. A flag rather
+        -- than NULLs because SQLite cannot drop the NOT NULL on the two
+        -- columns above with ALTER (issue #881).
+        price_known       INTEGER NOT NULL DEFAULT 1,
         trial_ends_at     TEXT,
         -- The reason PayPal requires on suspend and cancel, kept because it
         -- is the only record of WHY a subscription is in its current status
@@ -1245,9 +1251,18 @@ export async function ensureSchema(db: Client): Promise<void> {
   // environment per process and there is no user_version to notice the gap
   // on a later open. Failing the open is recoverable — openDb() drops the
   // rejected attempt, so the next caller retries.
-  const addColumn = async (sql: string): Promise<boolean> => {
+  //
+  // `backfill`, when given, runs in the same write batch as the ALTER, so
+  // the two land together or not at all: a backfill that failed after its
+  // ALTER succeeded would otherwise never run again, because the next open
+  // sees the column as already there (#881).
+  const addColumn = async (
+    sql: string,
+    backfill?: string,
+  ): Promise<boolean> => {
     try {
-      await db.execute(sql);
+      if (backfill) await db.batch([sql, backfill], "write");
+      else await db.execute(sql);
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1455,6 +1470,24 @@ export async function ensureSchema(db: Client): Promise<void> {
         WHERE first_seen_at IS NULL`,
     );
   }
+  // Whether the stored price is one PayPal stated (#881). Backfilled once,
+  // only when the ALTER just succeeded, for the rows stored at exactly 0 USD:
+  // that is the price the approval return and, until the fix for #840, the
+  // webhook path wrote when nothing stated one, and a stored row keeps no
+  // PayPal resource that could tell it from a real zero. Only the new flag is
+  // written, so the stored amount and currency survive untouched. A genuine
+  // zero priced before this build reads "Unknown" until an event states its
+  // price again, which understates what Studio knows but never states a
+  // false price.
+  //
+  // In one write batch with its ALTER (see addColumn): no read falls back the
+  // way first_seen_at's COALESCE does, so a lost backfill would leave every
+  // invented 0 USD row printing $0.00 for good.
+  await addColumn(
+    `ALTER TABLE subscribers ADD COLUMN price_known INTEGER NOT NULL DEFAULT 1`,
+    `UPDATE subscribers SET price_known = 0
+      WHERE amount = 0 AND currency = 'USD'`,
+  );
   // Nullable and never backfilled: nothing stored before this build was a
   // fault case, so NULL is the true answer for every existing row (#359).
   await addColumn(`ALTER TABLE webhook_events ADD COLUMN fault_case TEXT`);

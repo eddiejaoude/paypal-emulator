@@ -94,8 +94,7 @@ async function seed(overrides: Partial<Subscriber> = {}): Promise<Subscriber> {
     email: "buyer@example.com",
     status: "ACTIVE",
     nextBillingDate: "2026-10-01T09:00:00Z",
-    amount: 9.99,
-    currency: "USD",
+    price: { amount: 9.99, currency: "USD" },
     createdAt: "2026-09-01T09:00:00Z",
     ...overrides,
   };
@@ -147,8 +146,7 @@ async function syncPlan(
 function trialSubscriber(): Partial<Subscriber> {
   return {
     status: "APPROVED",
-    amount: 9.99,
-    currency: "EUR",
+    price: { amount: 9.99, currency: "EUR" },
     trialEndsAt: "2026-09-15",
     statusReason: "Paused by the merchant",
     outstandingBalance: 4.5,
@@ -190,8 +188,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       planName: "Basic",
       email: "buyer@example.com",
       nextBillingDate: "2026-10-01T09:00:00Z",
-      amount: 9.99,
-      currency: "USD",
+      price: { amount: 9.99, currency: "USD" },
       createdAt: "2026-09-01T09:00:00Z",
     });
   });
@@ -208,8 +205,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
   it("happy path: an existing subscriber's last payment is stored, amount with currency", async () => {
     const sub = await seed({
       status: "APPROVED",
-      amount: 4.99,
-      currency: "EUR",
+      price: { amount: 4.99, currency: "EUR" },
     });
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
@@ -225,9 +221,42 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     expect(await read(sub.id)).toEqual({
       ...sub,
       status: "ACTIVE",
-      amount: 9.99,
-      currency: "EUR",
+      price: { amount: 9.99, currency: "EUR" },
     });
+  });
+
+  it("boundary, a stored subscriber with no known price is priced by its first payment (#881)", async () => {
+    // The approval return stores a first-cycle subscription with its price
+    // unknown; the activation that carries the first charge states it.
+    const sub = await seed({ status: "APPROVED", price: null });
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      body(
+        subscriptionResource(sub.id, {
+          billing_info: {
+            next_billing_time: "2026-10-01T09:00:00Z",
+            last_payment: { amount: { value: "12.00", currency_code: "CHF" } },
+          },
+        }),
+      ),
+    );
+    expect((await read(sub.id))?.price).toEqual({
+      amount: 12,
+      currency: "CHF",
+    });
+  });
+
+  it("boundary, a stored subscriber with no known price stays unknown when the event states none", async () => {
+    const sub = await seed({ status: "APPROVED", price: null });
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      body(
+        subscriptionResource(sub.id, {
+          billing_info: { next_billing_time: sub.nextBillingDate },
+        }),
+      ),
+    );
+    expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
   });
 
   it("boundary, no last_payment on an existing EUR trial subscriber: only the status changes", async () => {
@@ -297,8 +326,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       planName: "Pro Monthly",
       email: "",
       nextBillingDate: NEXT_BILLING_UNSET,
-      amount: 20,
-      currency: "EUR",
+      price: { amount: 20, currency: "EUR" },
     });
     expect(Number.isNaN(Date.parse(sub!.createdAt))).toBe(false);
     // Synced, so PayPal was not asked.
@@ -319,7 +347,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
         }),
       ),
     );
-    expect(await read(id)).toMatchObject({ amount: 15, currency: "GBP" });
+    expect((await read(id))?.price).toEqual({ amount: 15, currency: "GBP" });
   });
 
   it("boundary, a new subscriber on a plan free in USD is stored at 0 USD", async () => {
@@ -329,7 +357,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
       body({ id, plan_id: plan.id }),
     );
-    expect(await read(id)).toMatchObject({ amount: 0, currency: "USD" });
+    expect((await read(id))?.price).toEqual({ amount: 0, currency: "USD" });
   });
 
   it("boundary, a new subscriber on a plan Studio has not synced takes PayPal's price for it", async () => {
@@ -348,8 +376,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     expect(await read(id)).toMatchObject({
       planId: "P-LIVE-ONLY",
       planName: "Live Plan",
-      amount: 12.5,
-      currency: "GBP",
+      price: { amount: 12.5, currency: "GBP" },
     });
   });
 
@@ -373,7 +400,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     );
     expect(asked).toEqual(["owner"]);
     expect(paypal.tokens).toEqual(["TOKEN-OF-PROFILE-B"]);
-    expect(await read(id)).toMatchObject({ amount: 30, currency: "EUR" });
+    expect((await read(id))?.price).toEqual({ amount: 30, currency: "EUR" });
   });
 
   it("does not ask for a token when nothing has to be read from PayPal", async () => {
@@ -393,9 +420,9 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     expect(token).not.toHaveBeenCalled();
   });
 
-  it("boundary, PayPal does not answer for a stored subscriber's new plan: still activated, stored price kept", async () => {
-    // Unlike a new subscriber, this one has a price to keep, so a failed
-    // lookup must not cost the activation, the billing date or the plan id.
+  it("boundary, PayPal does not answer for a stored subscriber's new plan: still activated, price unknown", async () => {
+    // A failed lookup must not cost the activation, the billing date or the
+    // plan id. The old price described the plan the subscriber left (#881).
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       paypal.unreachable.value = true;
@@ -416,6 +443,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
         planId: "P-UNREACHABLE-ON-ACTIVATE",
         planName: "P-UNREACHABLE-ON-ACTIVATE",
         nextBillingDate: "2026-11-01T09:00:00Z",
+        price: null,
       });
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
@@ -478,8 +506,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
       ...sub,
       planId: plan.id,
       planName: "Pro",
-      amount: 29,
-      currency: "EUR",
+      price: { amount: 29, currency: "EUR" },
     });
   });
 
@@ -505,12 +532,11 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
       ...sub,
       planId: "P-REVISED-LIVE",
       planName: "Enterprise",
-      amount: 99,
-      currency: "EUR",
+      price: { amount: 99, currency: "EUR" },
     });
   });
 
-  it("boundary, a new plan neither Studio nor PayPal prices: re-maps the plan and keeps the stored price", async () => {
+  it("boundary, a new plan neither Studio nor PayPal prices: re-maps the plan, price unknown (#881)", async () => {
     const sub = await seed(trialSubscriber());
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED,
@@ -521,14 +547,16 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
         }),
       ),
     );
+    // The emulator's revise applies the same rule (emulator-lifecycle-events).
     expect(await read(sub.id)).toEqual({
       ...sub,
       planId: "P-UNSYNCED",
       planName: "Enterprise",
+      price: null,
     });
   });
 
-  it("boundary, PayPal does not answer for a new plan: the plan id lands and the stored price stays", async () => {
+  it("boundary, PayPal does not answer for a new plan: the plan id lands, price unknown", async () => {
     // The price lookup failing must not cost the rest of the event for a
     // subscriber Studio already has; it is said once in the log.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -548,6 +576,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
         ...sub,
         planId: "P-UNREACHABLE",
         planName: "Enterprise",
+        price: null,
       });
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
@@ -712,6 +741,57 @@ describe("PAYMENT.SALE.COMPLETED (subscription billing)", () => {
     );
     expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
   });
+
+  it("boundary, a stored subscriber with no known price is priced by its first renewal sale (#881)", async () => {
+    const sub = await seed({ price: null });
+    await deliver(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      body({
+        id: "SALE-881",
+        state: "completed",
+        billing_agreement_id: sub.id,
+        amount: { total: "14.50", currency: "CAD" },
+      }),
+    );
+    expect((await read(sub.id))?.price).toEqual({
+      amount: 14.5,
+      currency: "CAD",
+    });
+  });
+
+  it("boundary, a sale never replaces a price Studio already has", async () => {
+    // A sale's total can carry a prorated cycle, shipping or a captured
+    // balance: a 10.00 USD charge is not the 29 USD plan price.
+    const sub = await seed({
+      status: "SUSPENDED",
+      price: { amount: 29, currency: "USD" },
+    });
+    await deliver(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      body({
+        id: "SALE-881C",
+        billing_agreement_id: sub.id,
+        amount: { total: "10.00", currency: "USD" },
+      }),
+    );
+    expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
+  });
+
+  it.each([
+    ["no amount", undefined],
+    ["no currency", { total: "14.50" }],
+    ["no total", { currency: "CAD" }],
+  ])(
+    "boundary, a sale with %s leaves an unknown price unknown",
+    async (_name, amount) => {
+      const sub = await seed({ price: null, status: "SUSPENDED" });
+      await deliver(
+        WEBHOOK_EVENTS.SALE_COMPLETED,
+        body({ id: "SALE-881B", billing_agreement_id: sub.id, amount }),
+      );
+      expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
+    },
+  );
 
   it("does nothing for a one-off sale with no billing_agreement_id", async () => {
     const before = await snapshot();

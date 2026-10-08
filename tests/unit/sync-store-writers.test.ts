@@ -65,8 +65,7 @@ function subscriber(
     email: "subscriber@example.com",
     status: "ACTIVE",
     nextBillingDate: "2026-03-01",
-    amount: 29,
-    currency: "USD",
+    price: { amount: 29, currency: "USD" },
     createdAt: "2026-01-01T00:00:00.000Z",
     ...partial,
   };
@@ -176,15 +175,37 @@ describe("upsertSubscriber", () => {
   });
 
   it("updates in place rather than duplicating the row", async () => {
-    await store.upsertSubscriber(subscriber({ id: "I-UP2", amount: 29 }));
     await store.upsertSubscriber(
-      subscriber({ id: "I-UP2", amount: 59, planName: "Pro Plus" }),
+      subscriber({ id: "I-UP2", price: { amount: 29, currency: "USD" } }),
+    );
+    await store.upsertSubscriber(
+      subscriber({
+        id: "I-UP2",
+        price: { amount: 59, currency: "USD" },
+        planName: "Pro Plus",
+      }),
     );
 
     expect(await store.getSubscribers()).toHaveLength(1);
     expect(await store.getSubscriberById("I-UP2")).toMatchObject({
-      amount: 59,
+      price: { amount: 59, currency: "USD" },
       planName: "Pro Plus",
+    });
+  });
+
+  it("boundary, no stated price: reads back unknown, never 0 USD (#881)", async () => {
+    await store.upsertSubscriber(subscriber({ id: "I-UNPRICED", price: null }));
+    expect((await store.getSubscriberById("I-UNPRICED"))?.price).toBeNull();
+  });
+
+  it("boundary, a price stated later replaces the unknown one", async () => {
+    await store.upsertSubscriber(subscriber({ id: "I-LATER", price: null }));
+    await store.upsertSubscriber(
+      subscriber({ id: "I-LATER", price: { amount: 12.5, currency: "EUR" } }),
+    );
+    expect((await store.getSubscriberById("I-LATER"))?.price).toEqual({
+      amount: 12.5,
+      currency: "EUR",
     });
   });
 
@@ -237,19 +258,52 @@ describe("updateSubscriberPlan", () => {
     await store.updateSubscriberPlan("I-PLAN1", {
       planId: "P-ENTERPRISE",
       planName: "Enterprise",
-      amount: 199,
-      currency: "EUR",
+      price: { amount: 199, currency: "EUR" },
     });
 
     expect(await store.getSubscriberById("I-PLAN1")).toMatchObject({
       planId: "P-ENTERPRISE",
       planName: "Enterprise",
-      amount: 199,
-      currency: "EUR",
+      price: { amount: 199, currency: "EUR" },
       // A revise changes the plan, not the schedule or the status.
       status: "ACTIVE",
       nextBillingDate: "2026-03-01",
       createdAt: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("boundary, the new plan states no price: the old plan's price is not kept", async () => {
+    await store.upsertSubscriber(subscriber({ id: "I-PLAN2" }));
+    await store.updateSubscriberPlan("I-PLAN2", {
+      planId: "P-TIERED",
+      planName: "Tiered",
+      price: null,
+    });
+    expect(await store.getSubscriberById("I-PLAN2")).toMatchObject({
+      planId: "P-TIERED",
+      price: null,
+    });
+  });
+});
+
+describe("updateSubscriberFromEvent", () => {
+  it("an event that states a price prices a row stored with none (#881)", async () => {
+    await store.upsertSubscriber(subscriber({ id: "I-EV1", price: null }));
+    await store.updateSubscriberFromEvent("I-EV1", {
+      price: { amount: 9.99, currency: "GBP" },
+    });
+    expect((await store.getSubscriberById("I-EV1"))?.price).toEqual({
+      amount: 9.99,
+      currency: "GBP",
+    });
+  });
+
+  it("boundary, an event with no price leaves an unknown price unknown", async () => {
+    await store.upsertSubscriber(subscriber({ id: "I-EV2", price: null }));
+    await store.updateSubscriberFromEvent("I-EV2", { status: "SUSPENDED" });
+    expect(await store.getSubscriberById("I-EV2")).toMatchObject({
+      status: "SUSPENDED",
+      price: null,
     });
   });
 });

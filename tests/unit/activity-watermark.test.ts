@@ -74,8 +74,7 @@ const subscriber: Subscriber = {
   email: "watermark.buyer@example.com",
   status: "ACTIVE",
   nextBillingDate: "2026-10-01",
-  amount: 9,
-  currency: "USD",
+  price: { amount: 9, currency: "USD" },
   createdAt: LONG_AGO,
 };
 

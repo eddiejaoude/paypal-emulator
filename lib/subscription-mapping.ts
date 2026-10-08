@@ -14,9 +14,9 @@
  * have. The plan is the only other source: Studio's synced copy, else
  * PayPal's own answer for it. When neither states a price this module says
  * so with null and invents nothing. What happens then is each caller's
- * decision, and they differ: the approval return still stores the row at
- * 0 USD so the buyer's approval is not lost (issue #881), and the webhook
- * processor refuses the event so it is recorded as not applied.
+ * decision, and they differ: the approval return stores the row with its
+ * price unknown so the buyer's approval is not lost (issue #881), and the
+ * webhook processor refuses the event so it is recorded as not applied.
  */
 
 import "server-only";

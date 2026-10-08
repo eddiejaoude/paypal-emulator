@@ -155,8 +155,7 @@ beforeAll(async () => {
     email: PAYER_EMAIL,
     status: "ACTIVE",
     nextBillingDate: "2026-09-01",
-    amount: 29,
-    currency: "USD",
+    price: { amount: 29, currency: "USD" },
     createdAt: "2026-08-01T00:00:00.000Z",
   };
   await store.upsertSubscriber(subscriber);

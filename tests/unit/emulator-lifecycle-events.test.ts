@@ -77,8 +77,7 @@ async function subscriber(
     email: "subscriber@example.com",
     status: "ACTIVE",
     nextBillingDate: "2026-04-01",
-    amount: 29,
-    currency: "USD",
+    price: { amount: 29, currency: "USD" },
     createdAt: "2026-01-01T00:00:00.000Z",
     ...overrides,
   };
@@ -740,9 +739,29 @@ describe("applyLifecycleTransition — subscriptions", () => {
       planId: "P-FROM-EVENT",
       planName: "From Event",
       email: "fresh@example.com",
-      amount: 49,
-      currency: "GBP",
+      price: { amount: 49, currency: "GBP" },
     });
+  });
+
+  it("boundary, an activation stating no price creates the subscriber with none (#881)", async () => {
+    await events.applyLifecycleTransition(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      { id: "I-TR-NOPRICE", type: "subscription", planId: "P-TIERED" },
+    );
+    expect(await store.getSubscriberById("I-TR-NOPRICE")).toMatchObject({
+      status: "ACTIVE",
+      price: null,
+    });
+  });
+
+  it("boundary, a subscription event built from a row with no price states none", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      { id: "I-TR-NOPRICE", type: "subscription", planId: "P-TIERED" },
+    );
+    // Not the 10 USD stand-in an event with no resource at all is given.
+    expect(payload.billing_info).not.toHaveProperty("last_payment");
+    expect(JSON.stringify(payload)).not.toContain("currency_code");
   });
 
   it("applies a plan change only when the event names a plan", async () => {
@@ -758,8 +777,7 @@ describe("applyLifecycleTransition — subscriptions", () => {
     expect(await store.getSubscriberById("I-TR-UPD")).toMatchObject({
       planId: "P-UPGRADED",
       planName: "Upgraded",
-      amount: 99,
-      currency: "EUR",
+      price: { amount: 99, currency: "EUR" },
     });
 
     // No plan on the event → nothing changes.
@@ -779,10 +797,11 @@ describe("applyLifecycleTransition — subscriptions", () => {
       type: "subscription",
       planId: "P-NAMELESS",
     });
+    // The event names a new plan and no price: the old plan's price would
+    // describe a plan the subscriber has left, and none is invented (#881).
     expect(await store.getSubscriberById("I-TR-UPD2")).toMatchObject({
       planName: "P-NAMELESS",
-      amount: 0,
-      currency: "USD",
+      price: null,
     });
   });
 
