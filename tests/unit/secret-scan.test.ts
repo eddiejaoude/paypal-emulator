@@ -394,4 +394,63 @@ describe("this repository's config", () => {
     expect(run.code, run.output).toBe(0);
     expect(run.output).toMatch(/no leaks found/);
   }, 60_000);
+
+  // The emulator-cert allowlist entry covers a private-key match that runs
+  // from one bare PEM header literal to another. A key pasted between them
+  // moves the end of that match, and an entry that only checked how the
+  // match starts, or that it ends at a quoted header, allowed it (review of
+  // #884). Both a bare block and a string literal must still be reported.
+  // The markers are assembled at run time, like every other credential-shaped
+  // value here: written out whole, this file would trip its own scan.
+  const begin = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+  const end = ["-----END", "PRIVATE KEY-----"].join(" ");
+  const keyBody = randomBytes(96).toString("base64");
+  for (const [what, pasted] of [
+    ["a bare PEM block", `${begin}\n${keyBody}\n${end}`],
+    [
+      "a PEM string literal",
+      `    const key = "${begin}\\n${keyBody}\\n${end}";`,
+    ],
+  ] as const)
+    it(`reports ${what} pasted inside the allowlisted emulator-cert span`, async () => {
+      const file = "tests/unit/emulator-cert.test.ts";
+      const lines = readFileSync(join(ROOT, file), "utf8").split("\n");
+      const open = lines.findIndex((line) => line.includes(`"${begin}",`));
+      expect(open, "the allowlisted header literal moved").toBeGreaterThan(0);
+      const copy = join(sandbox, `pasted-key-${repos++}`);
+      mkdirSync(join(copy, "tests/unit"), { recursive: true });
+      writeFileSync(
+        join(copy, file),
+        [...lines.slice(0, open + 3), pasted, ...lines.slice(open + 3)].join(
+          "\n",
+        ),
+      );
+      const asCommitted = join(sandbox, `as-committed-${repos++}`);
+      mkdirSync(join(asCommitted, "tests/unit"), { recursive: true });
+      copyFileSync(join(ROOT, file), join(asCommitted, file));
+
+      const scan = (dir: string) =>
+        exec(
+          "gitleaks",
+          [
+            "dir",
+            `--config=${join(ROOT, ".gitleaks.toml")}`,
+            "--redact",
+            "--no-banner",
+            "--verbose",
+            ".",
+          ],
+          { cwd: dir },
+        );
+      const [pastedRun, committedRun] = await Promise.all([
+        scan(copy),
+        scan(asCommitted),
+      ]);
+
+      expect(pastedRun.code).toBeGreaterThan(0);
+      expect(pastedRun.output).toMatch(/RuleID:\s+private-key\b/);
+      expect(pastedRun.output).not.toContain(keyBody);
+      // And the entry still does its job on the file as committed.
+      expect(committedRun.code, committedRun.output).toBe(0);
+    });
 });

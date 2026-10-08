@@ -72,12 +72,20 @@ condition = "AND"
 paths = ['''^lib/emulator/openapi/specs/upstream\.json$''']
 regexes = ['''^[0-9a-f]{40}$''']
 
+# The default `private-key` rule has no secretGroup and its body is lazy, so
+# in this file the match runs from the `toContain` header on line 241 to the
+# next `KEY-----`, the `writeFileSync` header on line 259. Matching the
+# secret alone was not enough: a PEM pasted between them moves the match's
+# end to the pasted header, and an entry anchored only at the start (or at a
+# quoted end, which a pasted string literal also has) allowed it. Matched on
+# the whole LINES instead, so both ends must be the two literals below.
 [[allowlists]]
-description = "emulator-cert.test.ts asserts the PEM header of a keypair the test generates at run time; the string literal is the header alone, with no key body."
+description = "emulator-cert.test.ts: the private-key match spans the `toContain` literal at line 241 to the `writeFileSync` literal at line 259. Both are bare PEM headers with no key body; the keypair under test is generated at run time."
 targetRules = ["private-key"]
 condition = "AND"
 paths = ['''^tests/unit/emulator-cert\.test\.ts$''']
-regexes = ['''^-----BEGIN PRIVATE KEY-----["'`],''']
+regexTarget = "line"
+regexes = ['''^\s*"-----BEGIN PRIVATE KEY-----",\n[\s\S]*\n\s*writeFileSync\(bundle, "-----BEGIN PRIVATE KEY-----\\ntruncated\\n"\);$''']
 
 [[allowlists]]
 description = "Unit tests: `ELtVxAjhT7c...` and `EL1tVxAjhT7c` are the synthetic client secrets the redaction tests feed in and expect masked; real ones are 80 characters."
