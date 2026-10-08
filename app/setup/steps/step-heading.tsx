@@ -11,9 +11,13 @@
  * draw (app/error.tsx), and like theirs it shows only for keyboard users.
  *
  * Everything else (ref, aria-*) is a plain `<h1>` prop and is forwarded
- * untouched, the way components/ui/input.tsx forwards its own.
+ * untouched; the classes and `tabIndex` are this component's own and cannot
+ * be overridden, so the type refuses them rather than dropping them.
  */
-export function StepHeading({ children, ...rest }: React.ComponentProps<"h1">) {
+export function StepHeading({
+  children,
+  ...rest
+}: Omit<React.ComponentProps<"h1">, "className" | "tabIndex">) {
   return (
     <h1
       {...rest}
