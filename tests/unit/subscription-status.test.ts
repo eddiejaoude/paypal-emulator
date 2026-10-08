@@ -62,8 +62,7 @@ function subscriber(id: string, status: SubscriptionStatus): Subscriber {
     email: "buyer@example.com",
     status,
     nextBillingDate: "2026-10-01",
-    amount: 9,
-    currency: "USD",
+    price: { amount: 9, currency: "USD" },
     createdAt: "2026-02-01T00:00:00.000Z",
   };
 }

@@ -864,6 +864,12 @@ export async function ensureSchema(db: Client): Promise<void> {
         next_billing_date TEXT NOT NULL DEFAULT '',
         amount            REAL NOT NULL DEFAULT 0,
         currency          TEXT NOT NULL DEFAULT 'USD',
+        -- 0 when nothing PayPal sent states this subscription's price (no
+        -- last payment, and no plan price Studio could read): amount and
+        -- currency above then hold 0 and '' and mean nothing. A flag rather
+        -- than NULLs because SQLite cannot drop the NOT NULL on the two
+        -- columns above with ALTER (issue #881).
+        price_known       INTEGER NOT NULL DEFAULT 1,
         trial_ends_at     TEXT,
         -- The reason PayPal requires on suspend and cancel, kept because it
         -- is the only record of WHY a subscription is in its current status
@@ -1453,6 +1459,25 @@ export async function ensureSchema(db: Client): Promise<void> {
     await db.execute(
       `UPDATE subscribers SET first_seen_at = created_at
         WHERE first_seen_at IS NULL`,
+    );
+  }
+  // Whether the stored price is one PayPal stated (#881). Backfilled once,
+  // only when the ALTER just succeeded, for the rows stored at exactly 0 USD:
+  // that is the price the approval return and, until the fix for #840, the
+  // webhook path wrote when nothing stated one, and a stored row keeps no
+  // PayPal resource that could tell it from a real zero. Only the new flag is
+  // written, so the stored amount and currency survive untouched. A genuine
+  // zero priced before this build reads "Unknown" until an event states its
+  // price again, which understates what Studio knows but never states a
+  // false price.
+  if (
+    await addColumn(
+      `ALTER TABLE subscribers ADD COLUMN price_known INTEGER NOT NULL DEFAULT 1`,
+    )
+  ) {
+    await db.execute(
+      `UPDATE subscribers SET price_known = 0
+        WHERE amount = 0 AND currency = 'USD'`,
     );
   }
   // Nullable and never backfilled: nothing stored before this build was a

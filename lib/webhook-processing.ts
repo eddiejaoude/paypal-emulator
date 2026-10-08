@@ -255,8 +255,7 @@ export async function processWebhookEvent(
           email: email ?? "",
           status: "ACTIVE",
           nextBillingDate: nextBillingDate ?? NEXT_BILLING_UNSET,
-          amount: price.amount,
-          currency: price.currency,
+          price,
           createdAt: text(resource.create_time) ?? nowIso(),
         });
         break;

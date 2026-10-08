@@ -328,8 +328,7 @@ describe("syncApprovedSubscription", () => {
       email: "buyer@example.com",
       status: "ACTIVE",
       nextBillingDate: "2026-04-01T00:00:00Z",
-      amount: 20,
-      currency: "GBP",
+      price: { amount: 20, currency: "GBP" },
       createdAt: "2026-03-01T00:00:00Z",
     });
   });
@@ -345,8 +344,7 @@ describe("syncApprovedSubscription", () => {
     });
 
     expect(row.planName).toBe("Pro Monthly");
-    expect(row.amount).toBe(20);
-    expect(row.currency).toBe("EUR");
+    expect(row.price).toEqual({ amount: 20, currency: "EUR" });
     // Synced, so PayPal was not asked.
     expect(h.planAsks).toEqual([]);
   });
@@ -365,8 +363,7 @@ describe("syncApprovedSubscription", () => {
 
     expect(h.planAsks).toEqual(["P-PLAN-1"]);
     expect(row.planName).toBe("Live Plan");
-    expect(row.amount).toBe(12.5);
-    expect(row.currency).toBe("GBP");
+    expect(row.price).toEqual({ amount: 12.5, currency: "GBP" });
   });
 
   it("prefers the last payment over the plan's price", async () => {
@@ -382,8 +379,7 @@ describe("syncApprovedSubscription", () => {
       },
     });
 
-    expect(row.amount).toBe(15);
-    expect(row.currency).toBe("USD");
+    expect(row.price).toEqual({ amount: 15, currency: "USD" });
   });
 
   it("prefers PayPal's own plan name over the synced one", async () => {
@@ -406,11 +402,26 @@ describe("syncApprovedSubscription", () => {
     });
 
     // The synced plan is a different plan and PayPal has no such plan, so
-    // nothing states a name or a price: the row keeps 0 USD (issue #881).
+    // nothing states a name or a price: the price is stored as unknown,
+    // never as 0 USD (issue #881).
     expect(h.planAsks).toEqual(["P-PLAN-1"]);
     expect(row.planName).toBe("P-PLAN-1");
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+    expect(row.price).toBeNull();
+  });
+
+  it("boundary, PayPal's plan states no fixed price: stored, price unknown (#881)", async () => {
+    // A tiered or volume plan has no REGULAR fixed price to read.
+    h.livePlan = { name: "Tiered Plan", price: null };
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(h.planAsks).toEqual(["P-PLAN-1"]);
+    expect(row.planName).toBe("Tiered Plan");
+    expect(row.price).toBeNull();
+    expect(h.upserted).toEqual([row]);
   });
 
   it("stores the subscription even when the plan read fails", async () => {
@@ -425,8 +436,8 @@ describe("syncApprovedSubscription", () => {
 
     expect(h.plansCalls.n).toBe(1);
     expect(row.planName).toBe("P-PLAN-1");
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+    expect(row.price).toBeNull();
+    expect(h.upserted).toEqual([row]);
   });
 
   it("stores the subscription even when PayPal does not answer for its plan", async () => {
@@ -442,8 +453,8 @@ describe("syncApprovedSubscription", () => {
 
     expect(h.planAsks).toEqual(["P-PLAN-1"]);
     expect(row.planName).toBe("P-PLAN-1");
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+    expect(row.price).toBeNull();
+    expect(h.upserted).toEqual([row]);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -455,7 +466,7 @@ describe("syncApprovedSubscription", () => {
     expect(h.planAsks).toEqual([]);
     expect(row.planId).toBe("");
     expect(row.planName).toBe("");
-    expect(row.amount).toBe(0);
+    expect(row.price).toBeNull();
   });
 
   it("stores an unreadable status as UNKNOWN and says so once", async () => {
@@ -493,8 +504,7 @@ describe("syncApprovedSubscription", () => {
       plan_id: "P-PLAN-1",
       billing_info: { last_payment: { amount: { currency_code: "CAD" } } },
     });
-    expect(row.amount).toBe(20);
-    expect(row.currency).toBe("EUR");
+    expect(row.price).toEqual({ amount: 20, currency: "EUR" });
   });
 
   it("dates a subscription PayPal gave no create_time to now", async () => {

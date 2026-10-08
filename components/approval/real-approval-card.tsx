@@ -13,6 +13,7 @@ import {
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import type { Order, Subscriber } from "@/types";
 import { SectionLabel } from "@/components/ui/section-label";
+import { SubscriberPriceHeadline } from "@/components/dashboard/subscriber-price";
 
 /**
  * The buyer-approval card for a REAL PayPal sandbox return. A buyer who
@@ -202,10 +203,7 @@ function SubscriptionApproved({ sub }: { sub: Subscriber }) {
       <SectionLabel as="h1" className="font-normal">
         Subscription approved at PayPal
       </SectionLabel>
-      <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
-        {fmtCurrency(sub.amount, sub.currency)}
-        <span className="text-base text-zinc-400">/period</span>
-      </p>
+      <SubscriberPriceHeadline price={sub.price} />
       <div className="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-xs">
         <DetailRow label="Subscription" value={sub.id} />
         <DetailRow label="Plan" value={sub.planName} />

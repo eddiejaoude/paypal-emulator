@@ -121,8 +121,7 @@ function subscriptionWire(
     planId: sub.planId,
     status: sub.status,
     email: sub.email,
-    amount: sub.amount,
-    currency: sub.currency,
+    price: sub.price,
     createTime: sub.createdAt,
     updateTime: nowIso(),
     statusChangeNote: sub.statusReason,
@@ -175,8 +174,9 @@ export async function handleCreateSubscription(
     email,
     status: "APPROVAL_PENDING",
     nextBillingDate: futureStart ?? NEXT_BILLING_UNSET,
-    amount: plan?.price ?? 0,
-    currency: plan?.currency ?? "USD",
+    // A plan the emulator does not hold states no price, and none is
+    // invented for it (#881).
+    price: plan ? { amount: plan.price, currency: plan.currency } : null,
     createdAt: nowIso(),
   };
   await upsertSubscriber(subscriber);
@@ -188,8 +188,7 @@ export async function handleCreateSubscription(
   fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_CREATED, {
     id,
     type: "subscription",
-    amount: subscriber.amount,
-    currency: subscriber.currency,
+    ...subscriber.price,
     customer: email,
     planId,
     planName: subscriber.planName,
@@ -340,8 +339,7 @@ export async function handleSubscriptionAction(
   fireWebhook(eventType, {
     id: sub.id,
     type: "subscription",
-    amount: sub.amount,
-    currency: sub.currency,
+    ...sub.price,
     customer: sub.email,
     planId: sub.planId,
     planName: sub.planName,
@@ -446,7 +444,9 @@ export async function handleCaptureSubscription(
       { field: "/amount", location: "body" },
     );
   }
-  if (amountObj.currency_code !== sub.currency) {
+  // A subscription stored with no stated price (#881) has no currency for
+  // the charge to match, so no charge can match it.
+  if (!sub.price || amountObj.currency_code !== sub.price.currency) {
     return unprocessable(
       "CURRENCY_MISMATCH",
       "The currency code is different from the subscription's currency code.",
@@ -461,7 +461,7 @@ export async function handleCaptureSubscription(
     return unprocessable(
       "AMOUNT_GREATER_THAN_OUTSTANDING_BALANCE",
       "The capture amount can not be greater than the current outstanding " +
-        `balance. Outstanding: ${outstanding.toFixed(2)} ${sub.currency}.`,
+        `balance. Outstanding: ${outstanding.toFixed(2)} ${sub.price.currency}.`,
       { field: "/amount/value", location: "body" },
     );
   }
@@ -476,7 +476,7 @@ export async function handleCaptureSubscription(
     id: sub.id,
     type: "subscription",
     amount: charge,
-    currency: sub.currency,
+    currency: sub.price.currency,
     customer: sub.email,
     planId: sub.planId,
     planName: sub.planName,
@@ -686,7 +686,8 @@ export async function handlePatchSubscription(
           "shipping_amount must be a money object with a two-decimal value.",
         );
       }
-      if (money.currency_code !== sub.currency) {
+      // No stated price (#881) is no currency to match: refused the same way.
+      if (!sub.price || money.currency_code !== sub.price.currency) {
         return unprocessable(
           "CURRENCY_MISMATCH",
           "The currency code is different from the subscription's currency code.",
@@ -731,8 +732,7 @@ export async function handlePatchSubscription(
   fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
     id: sub.id,
     type: "subscription",
-    amount: sub.amount,
-    currency: sub.currency,
+    ...sub.price,
     customer: sub.email,
     planId: sub.planId,
     planName: sub.planName,

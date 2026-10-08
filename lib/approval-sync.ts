@@ -67,10 +67,9 @@ async function subscriberFromDetail(
       detail.billing_info?.next_billing_time ?? NEXT_BILLING_UNSET,
     // With no payment and no plan that states a price (none synced, none at
     // PayPal, or PayPal did not answer), the row is still written so the
-    // approval the buyer just completed is not lost. The 0 USD this stores
-    // is an invented price: issue #881.
-    amount: price?.amount ?? 0,
-    currency: price?.currency ?? "USD",
+    // approval the buyer just completed is not lost, and its price is
+    // stored as unknown rather than as a 0 USD nobody stated (issue #881).
+    price,
     createdAt: detail.create_time ?? nowIso(),
   };
 }

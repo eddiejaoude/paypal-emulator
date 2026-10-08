@@ -94,8 +94,7 @@ async function seed(overrides: Partial<Subscriber> = {}): Promise<Subscriber> {
     email: "buyer@example.com",
     status: "ACTIVE",
     nextBillingDate: "2026-10-01T09:00:00Z",
-    amount: 9.99,
-    currency: "USD",
+    price: { amount: 9.99, currency: "USD" },
     createdAt: "2026-09-01T09:00:00Z",
     ...overrides,
   };
@@ -147,8 +146,7 @@ async function syncPlan(
 function trialSubscriber(): Partial<Subscriber> {
   return {
     status: "APPROVED",
-    amount: 9.99,
-    currency: "EUR",
+    price: { amount: 9.99, currency: "EUR" },
     trialEndsAt: "2026-09-15",
     statusReason: "Paused by the merchant",
     outstandingBalance: 4.5,
@@ -190,8 +188,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       planName: "Basic",
       email: "buyer@example.com",
       nextBillingDate: "2026-10-01T09:00:00Z",
-      amount: 9.99,
-      currency: "USD",
+      price: { amount: 9.99, currency: "USD" },
       createdAt: "2026-09-01T09:00:00Z",
     });
   });
@@ -208,8 +205,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
   it("happy path: an existing subscriber's last payment is stored, amount with currency", async () => {
     const sub = await seed({
       status: "APPROVED",
-      amount: 4.99,
-      currency: "EUR",
+      price: { amount: 4.99, currency: "EUR" },
     });
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
@@ -225,9 +221,42 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     expect(await read(sub.id)).toEqual({
       ...sub,
       status: "ACTIVE",
-      amount: 9.99,
-      currency: "EUR",
+      price: { amount: 9.99, currency: "EUR" },
     });
+  });
+
+  it("boundary, a stored subscriber with no known price is priced by its first payment (#881)", async () => {
+    // The approval return stores a first-cycle subscription with its price
+    // unknown; the activation that carries the first charge states it.
+    const sub = await seed({ status: "APPROVED", price: null });
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      body(
+        subscriptionResource(sub.id, {
+          billing_info: {
+            next_billing_time: "2026-10-01T09:00:00Z",
+            last_payment: { amount: { value: "12.00", currency_code: "CHF" } },
+          },
+        }),
+      ),
+    );
+    expect((await read(sub.id))?.price).toEqual({
+      amount: 12,
+      currency: "CHF",
+    });
+  });
+
+  it("boundary, a stored subscriber with no known price stays unknown when the event states none", async () => {
+    const sub = await seed({ status: "APPROVED", price: null });
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      body(
+        subscriptionResource(sub.id, {
+          billing_info: { next_billing_time: sub.nextBillingDate },
+        }),
+      ),
+    );
+    expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
   });
 
   it("boundary, no last_payment on an existing EUR trial subscriber: only the status changes", async () => {
@@ -297,8 +326,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       planName: "Pro Monthly",
       email: "",
       nextBillingDate: NEXT_BILLING_UNSET,
-      amount: 20,
-      currency: "EUR",
+      price: { amount: 20, currency: "EUR" },
     });
     expect(Number.isNaN(Date.parse(sub!.createdAt))).toBe(false);
     // Synced, so PayPal was not asked.
@@ -319,7 +347,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
         }),
       ),
     );
-    expect(await read(id)).toMatchObject({ amount: 15, currency: "GBP" });
+    expect((await read(id))?.price).toEqual({ amount: 15, currency: "GBP" });
   });
 
   it("boundary, a new subscriber on a plan free in USD is stored at 0 USD", async () => {
@@ -329,7 +357,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
       body({ id, plan_id: plan.id }),
     );
-    expect(await read(id)).toMatchObject({ amount: 0, currency: "USD" });
+    expect((await read(id))?.price).toEqual({ amount: 0, currency: "USD" });
   });
 
   it("boundary, a new subscriber on a plan Studio has not synced takes PayPal's price for it", async () => {
@@ -348,8 +376,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     expect(await read(id)).toMatchObject({
       planId: "P-LIVE-ONLY",
       planName: "Live Plan",
-      amount: 12.5,
-      currency: "GBP",
+      price: { amount: 12.5, currency: "GBP" },
     });
   });
 
@@ -373,7 +400,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     );
     expect(asked).toEqual(["owner"]);
     expect(paypal.tokens).toEqual(["TOKEN-OF-PROFILE-B"]);
-    expect(await read(id)).toMatchObject({ amount: 30, currency: "EUR" });
+    expect((await read(id))?.price).toEqual({ amount: 30, currency: "EUR" });
   });
 
   it("does not ask for a token when nothing has to be read from PayPal", async () => {
@@ -478,8 +505,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
       ...sub,
       planId: plan.id,
       planName: "Pro",
-      amount: 29,
-      currency: "EUR",
+      price: { amount: 29, currency: "EUR" },
     });
   });
 
@@ -505,8 +531,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
       ...sub,
       planId: "P-REVISED-LIVE",
       planName: "Enterprise",
-      amount: 99,
-      currency: "EUR",
+      price: { amount: 99, currency: "EUR" },
     });
   });
 

@@ -194,8 +194,7 @@ describe("subscription actions offline", () => {
       email: "time.traveller@example.com",
       status: "ACTIVE",
       nextBillingDate: "2026-07-01",
-      amount: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       createdAt: "2026-06-01T00:00:00Z",
     });
     await store.upsertSubscriber({
@@ -205,8 +204,7 @@ describe("subscription actions offline", () => {
       email: "not.started@example.com",
       status: "APPROVED",
       nextBillingDate: "—",
-      amount: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       createdAt: "2026-06-01T00:00:00Z",
     });
   });
@@ -295,8 +293,7 @@ describe("subscription actions offline", () => {
       email: "will.fail@example.com",
       status: "ACTIVE",
       nextBillingDate: "2026-07-01",
-      amount: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       createdAt: "2026-06-01T00:00:00Z",
     });
     const result = await subscription.failNextPayment("I-TT0003");
@@ -324,8 +321,7 @@ describe("subscription actions offline", () => {
       email: "on.trial@example.com",
       status: "ACTIVE",
       nextBillingDate: "2026-07-01",
-      amount: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       createdAt: "2026-06-01T00:00:00Z",
     });
     await store.setSubscriberTrialEnd("I-TT0004", "2026-06-20T00:00:00Z");

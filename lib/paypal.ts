@@ -711,7 +711,7 @@ export async function getCustomerTimeline(
       id: `sub-${sub.id}`,
       kind: "subscription",
       label,
-      detail: `${sub.planName} · ${fmtCurrency(sub.amount, sub.currency)}/period · ${sub.id}`,
+      detail: `${sub.planName} · ${sub.price ? `${fmtCurrency(sub.price.amount, sub.price.currency)}/period` : "price unknown"} · ${sub.id}`,
       timestamp: sub.createdAt,
       color,
       href: subscriberHref(sub.id),

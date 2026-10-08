@@ -239,7 +239,10 @@ export const TOOLS: McpTool[] = [
       "`status` is one of PayPal's documented subscription statuses " +
       "(APPROVAL_PENDING, APPROVED, ACTIVE, SUSPENDED, CANCELLED, EXPIRED), or " +
       "UNKNOWN when PayPal reported a status this build does not document. " +
-      "UNKNOWN is never a stand-in for one of the six.",
+      "UNKNOWN is never a stand-in for one of the six. " +
+      "`price` is `{ amount, currency }`, or null when nothing PayPal sent " +
+      "states it (no payment yet, and no plan price Studio could read). " +
+      "Null is not zero: leave it out of any total.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
       const { listSubscribers } = await import("@/lib/paypal");

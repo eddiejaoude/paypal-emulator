@@ -495,8 +495,7 @@ function subscriptionResource(sub: Subscriber) {
   return {
     id: sub.id,
     type: "subscription" as const,
-    amount: sub.amount,
-    currency: sub.currency,
+    ...sub.price,
     customer: sub.email,
     planId: sub.planId,
     planName: sub.planName,
@@ -520,8 +519,10 @@ async function subscriberLifecycle(run: JourneyRun): Promise<void> {
     nextBillingDate: new Date(Date.now() + 30 * 86_400_000)
       .toISOString()
       .slice(0, 10),
-    amount: plan?.price ?? 29,
-    currency: plan?.currency ?? "USD",
+    // The sample Pro Monthly plan's own price when no plan is synced.
+    price: plan
+      ? { amount: plan.price, currency: plan.currency }
+      : { amount: 29, currency: "USD" },
     createdAt: nowIso(),
   };
 

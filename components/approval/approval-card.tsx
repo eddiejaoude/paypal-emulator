@@ -10,6 +10,7 @@ import { fmtCurrency } from "@/lib/format";
 import { getVaultTokenById } from "@/lib/vault-store";
 import { ApproveButtons } from "@/components/approval/approve-buttons";
 import { SectionLabel } from "@/components/ui/section-label";
+import { SubscriberPriceHeadline } from "@/components/dashboard/subscriber-price";
 
 /**
  * The buyer approval card — shared by the standalone /approve page and the
@@ -154,7 +155,9 @@ export async function ApprovalCard({
             <div className="flex items-center justify-between">
               <span className="text-zinc-400">{sub.planName}</span>
               <span className="font-mono text-zinc-400">
-                {fmtCurrency(sub.amount, sub.currency)}/period
+                {sub.price
+                  ? `${fmtCurrency(sub.price.amount, sub.price.currency)}/period`
+                  : "Price unknown"}
               </span>
             </div>
             <div className="text-center text-zinc-400">↓</div>
@@ -195,10 +198,7 @@ export async function ApprovalCard({
         <SectionLabel as={titleAs} className="font-normal">
           Subscribe with merchant@business.example.com
         </SectionLabel>
-        <p className="mt-2 font-mono text-3xl font-semibold text-zinc-50">
-          {fmtCurrency(sub.amount, sub.currency)}
-          <span className="text-base text-zinc-400">/period</span>
-        </p>
+        <SubscriberPriceHeadline price={sub.price} />
         {trialDays != null && (
           <p className="mt-1 text-xs text-violet-400">
             {trialDays}-day free trial: first charge after the trial ends

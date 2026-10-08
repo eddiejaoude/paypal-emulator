@@ -92,6 +92,13 @@ const ID_REFUSAL =
 const EVENT_TYPE_REFUSAL =
   "Unknown event type. Pick one of the event types Studio tracks.";
 
+/**
+ * What they are told when a payment event is asked of a subscription whose
+ * price nothing stated (#881).
+ */
+const UNPRICED_SUBSCRIPTION_REFUSAL =
+  "Studio does not know this subscription's price, so it cannot build a payment event for it. Pick a subscription with a price, or fire one of its BILLING.SUBSCRIPTION events.";
+
 /** Names the surface in `assertLocalRequest`'s refusal. */
 const SURFACE = "Test Lab";
 
@@ -501,6 +508,19 @@ export async function sandboxFireMockWebhook(
     !isTrackedEventType(delivery.secondEventType)
   ) {
     return refuse(forwardUrl, `Second event: ${EVENT_TYPE_REFUSAL}`);
+  }
+  // A subscription stored with no stated price (#881) has no amount for a
+  // sale to carry, and the payload builder's stand-in amount would be a
+  // charge PayPal never made against it. Its BILLING.SUBSCRIPTION.* events
+  // state no price, so those still fire.
+  if (
+    resource?.type === "subscription" &&
+    resource.amount === undefined &&
+    eventSequence(eventType, delivery).some(
+      (type) => !type.startsWith("BILLING.SUBSCRIPTION."),
+    )
+  ) {
+    return refuse(forwardUrl, UNPRICED_SUBSCRIPTION_REFUSAL);
   }
 
   if (delivery && isFaultCase(delivery.mode)) {

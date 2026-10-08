@@ -47,8 +47,7 @@ function subscription(n: number): Subscriber {
     // beside the table have to find it wherever the cap lands.
     status: n === REPEAT_SUBSCRIPTIONS - 1 ? "ACTIVE" : "CANCELLED",
     nextBillingDate: "—",
-    amount: 29,
-    currency: "USD",
+    price: { amount: 29, currency: "USD" },
     createdAt: new Date(Date.UTC(2026, 1, n + 1)).toISOString(),
   };
 }

@@ -151,6 +151,14 @@ export function fmtCurrency(amount: number, currency: string): string {
 }
 
 /**
+ * Why a subscriber's price reads "Unknown" (issue #881): the explanation the
+ * Subscriptions table and an approval card give instead of 0.00 of a currency
+ * nobody named.
+ */
+export const UNKNOWN_PRICE_EXPLANATION =
+  "PayPal has not stated this subscription's price: there is no payment yet, and its plan states no fixed price Studio could read.";
+
+/**
  * "US$1,234.00 + €56.00" — one formatted amount per currency, never a
  * cross-currency sum. Empty list renders as a zero in the fallback currency.
  */
