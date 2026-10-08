@@ -63,6 +63,10 @@ updates:
       - dependency-name: vitest
         update-types:
           - version-update:semver-major
+      # The types major tracks the Node runtime (.nvmrc, engines), so it moves by hand with .nvmrc (#885).
+      - dependency-name: "@types/node"
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: github-actions
     directory: "/"
