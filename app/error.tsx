@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  CREDENTIALS_WARNING,
+  DatabaseFilesAdvice,
+} from "@/components/layout/error-recovery-advice";
 
 /**
  * Root error boundary — catches errors thrown outside the dashboard segment
@@ -59,7 +63,11 @@ export default function RootError({
             two error boundaries.
 
             The narrowest fix first, never "delete .studio/" (#845): see
-            app/dashboard/error.tsx. */}
+            app/dashboard/error.tsx. Settings is not enough on its own here:
+            this boundary also catches the dashboard layout's own database
+            reads, and Settings mounts that layout, so a locked or corrupt
+            file sends the link straight back to this screen. The file-level
+            step comes next, shared with app/global-error.tsx. */}
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
           Still failing? Stop Studio and restart it. If the page still fails,{" "}
           <Link
@@ -69,8 +77,8 @@ export default function RootError({
             Reset all data in Settings
           </Link>{" "}
           clears this environment&apos;s synced data and keeps your sandbox
-          apps. Deleting the whole data directory also deletes your stored
-          sandbox credentials.
+          apps. If Settings does not open either, <DatabaseFilesAdvice />{" "}
+          {CREDENTIALS_WARNING}
         </p>
       </div>
     </main>

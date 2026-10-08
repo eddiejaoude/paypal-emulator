@@ -125,6 +125,18 @@ test.describe("Error boundaries", () => {
     await expect(alert).toContainText(
       "Deleting the whole data directory also deletes your stored sandbox credentials.",
     );
+    // This boundary also catches the dashboard layout's own database reads,
+    // and Settings mounts that layout, so the link can land back here: the
+    // file-level step follows it, naming the files and their sidecars.
+    await expect(
+      alert.getByRole("link", { name: "Reset all data in Settings" }),
+    ).toBeVisible();
+    await expect(alert).toContainText(
+      "If Settings does not open either, stop Studio again and delete only the current environment's database files",
+    );
+    await expect(alert).toContainText(
+      "together with the -wal and -shm files beside it.",
+    );
 
     // Nothing above this boundary renders a landmark or a heading, so it
     // brings the page's whole outline: one <main>, one <h1>.

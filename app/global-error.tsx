@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import {
+  CREDENTIALS_WARNING,
+  DatabaseFilesAdvice,
+} from "@/components/layout/error-recovery-advice";
 
 /**
  * Last-resort boundary: an error thrown by the ROOT layout itself (#24).
@@ -118,11 +122,9 @@ export default function GlobalError({
             </div>
             {/* Settings cannot be the narrow route here: this document
                 replaced the root layout, so every page, Settings included,
-                may fail the same way. So the advice names the one file to
-                remove, never the directory (#845): the directory also holds
-                state.json, every stored sandbox credential, and every other
-                environment's database. "The files starting" covers the
-                -wal and -shm sidecars, which must go with their database.
+                may fail the same way. So the advice names one environment's
+                files, never the directory (#845); the sentence is shared
+                with app/error.tsx so the two cannot drift.
                 #a1a1aa (zinc-400), not #71717a: zinc-500 on this card is
                 3.67:1 at 12px, the serious axe finding the segment
                 boundaries already avoid. */}
@@ -135,15 +137,8 @@ export default function GlobalError({
                 color: "#a1a1aa",
               }}
             >
-              Still failing? Stop Studio and restart it. If it still fails, stop
-              it again and delete only the current environment&apos;s database
-              from its data directory (<code>.studio/</code> unless
-              STUDIO_DATA_DIR moves it): the files starting{" "}
-              <code>offline.db</code> for the local emulator, or{" "}
-              <code>sandbox.&lt;profile id&gt;.db</code> for a sandbox app. That
-              clears the environment&apos;s synced data, webhook events and
-              subscribers, and keeps your sandbox apps. Deleting the whole data
-              directory also deletes your stored sandbox credentials.
+              Still failing? Stop Studio and restart it. If it still fails,{" "}
+              <DatabaseFilesAdvice /> {CREDENTIALS_WARNING}
             </p>
           </div>
         </main>

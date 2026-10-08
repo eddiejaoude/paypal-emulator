@@ -135,6 +135,51 @@ describe.each([
   });
 });
 
+/**
+ * The file-level step, where Settings cannot be relied on to open: the root
+ * boundary also catches the dashboard layout's own database reads, and
+ * Settings mounts that layout; global-error replaced the root layout itself.
+ * It names the files, the sidecars that must go with them (a WAL left behind
+ * still holds rows), and the directory they live in, `STUDIO_DATA_DIR`
+ * included (lib/db.ts, envDbFile).
+ */
+describe.each([
+  [
+    "root",
+    () =>
+      render(<RootError error={crash("Boundary failed")} reset={vi.fn()} />),
+  ],
+  [
+    "global",
+    () =>
+      render(<GlobalError error={crash("Boundary failed")} retry={vi.fn()} />),
+  ],
+])("%s error boundary file-level advice", (_, renderIt) => {
+  it("names the environment's database files and their sidecars, never the directory", () => {
+    renderIt();
+    const text = screen.getByRole("alert").textContent ?? "";
+
+    expect(text).toContain(
+      "delete only the current environment's database files from Studio's data directory (.studio/ by default, or the directory STUDIO_DATA_DIR points at)",
+    );
+    expect(text).toContain("offline.db for the local emulator");
+    expect(text).toContain("sandbox.<profile id>.db for a sandbox app");
+    expect(text).toContain("together with the -wal and -shm files beside it.");
+  });
+});
+
+it("root error boundary offers the file-level step only once Settings does not open", () => {
+  render(<RootError error={crash("Boundary failed")} reset={vi.fn()} />);
+  const text = screen.getByRole("alert").textContent ?? "";
+
+  // Settings first, because Reset all data is the narrower fix; the file
+  // step is for the case where the link lands back on this boundary.
+  expect(text.indexOf("Reset all data in Settings")).toBeGreaterThan(-1);
+  expect(text.indexOf("If Settings does not open either")).toBeGreaterThan(
+    text.indexOf("Reset all data in Settings"),
+  );
+});
+
 describe("GlobalError", () => {
   it("announces the failure and takes focus from an existing control", () => {
     const control = focusControl();
@@ -175,16 +220,12 @@ describe("GlobalError", () => {
     expect(screen.queryByText(/digest/)).toBeNull();
   });
 
-  it("names the one environment's database to delete, never the directory", () => {
+  it("offers no Settings link, because Settings may be as broken as this page", () => {
     renderBoundary(crash("Root layout threw"));
 
-    // Settings may be as broken as the page that sent the developer here, so
-    // this boundary cannot point at Reset all data. It names the file
-    // instead: each environment has its own (lib/db.ts, envDbFile).
+    // This document replaced the root layout, so every page may fail the
+    // same way; the file-level step above is its only route.
     expect(screen.queryByRole("link")).toBeNull();
-    const text = screen.getByRole("alert").textContent ?? "";
-    expect(text).toContain("offline.db for the local emulator");
-    expect(text).toContain("sandbox.<profile id>.db for a sandbox app");
   });
 
   it("recovers through retry(), which re-renders the boundary's children", () => {

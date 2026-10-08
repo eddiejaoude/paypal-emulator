@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { CREDENTIALS_WARNING } from "@/components/layout/error-recovery-advice";
 
 /**
  * Error boundary for every dashboard page. Without this, any server-side
@@ -85,8 +86,7 @@ export default function DashboardError({
             Reset all data in Settings
           </Link>{" "}
           clears this environment&apos;s synced data and keeps your sandbox
-          apps. Deleting the whole data directory also deletes your stored
-          sandbox credentials.
+          apps. {CREDENTIALS_WARNING}
         </p>
       </div>
     </div>
