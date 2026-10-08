@@ -36,7 +36,7 @@ function StepIndicator({ current }: { current: number }) {
 }
 
 /**
- * The escape hatch, on every step.
+ * The escape hatch, offered on every step until a sandbox is connected.
  *
  * Studio is usable with no network and no PayPal account, and the dashboard
  * refuses to open until the developer has either added a sandbox or SAID they
@@ -171,9 +171,12 @@ export default function SetupPage() {
 
         {/* The offline escape lives INSIDE the card on step 2, under the
             form's submit row, so it is the visible alternative to the button
-            the developer is stuck on. Everywhere else it sits below the
-            card. */}
-        {step !== 2 && (
+            the developer is stuck on. Steps 0 and 1 carry it below the card.
+            The success step does not: a sandbox is connected by then, the
+            dashboard gate is already satisfied, and pressing it would quietly
+            point Studio back at the emulator (#835). Step 3 already says how
+            to switch later, from the API target control in the sidebar. */}
+        {step < 2 && (
           <div className="mt-5">
             <StartOffline />
           </div>
