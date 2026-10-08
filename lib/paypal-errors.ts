@@ -141,6 +141,13 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: "Refund at most capture amount minus what was already refunded. The error text states the remaining balance.",
     docsUrl: ORDERS_DOCS,
   },
+  REFUND_CAPTURE_CURRENCY_MISMATCH: {
+    meaning: "The refund is in a different currency from the capture.",
+    cause:
+      "The refund's amount.currency_code is not the capture's, for example EUR on a USD capture.",
+    fix: "Send the capture's own currency_code, or omit amount to refund the remaining balance.",
+    docsUrl: RESPONSES_DOCS,
+  },
   CAPTURE_STATUS_NOT_COMPLETED: {
     meaning: "The capture hasn't settled yet, so it can't be refunded.",
     cause:

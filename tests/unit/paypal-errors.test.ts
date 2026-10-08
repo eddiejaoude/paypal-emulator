@@ -108,6 +108,7 @@ describe("explainPayPalError", () => {
       "ORDER_ALREADY_CAPTURED",
       "ORDER_NOT_APPROVED",
       "PREVIOUSLY_CAPTURED",
+      "REFUND_CAPTURE_CURRENCY_MISMATCH",
       "SUBSCRIPTION_STATUS_INVALID",
     ];
     for (const issue of emulatorIssues) {
