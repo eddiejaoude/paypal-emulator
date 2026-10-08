@@ -19,6 +19,7 @@
 import type { BillingInterval } from "@/types";
 import type { NormalizedCatalog, NormalizedPlan } from "@/lib/catalog/schema";
 import { isOfflinePlanId } from "@/lib/catalog/ids";
+import { formatWireValue, toMinorUnits } from "@/lib/money";
 
 // ─── Live state (what an environment currently has) ──────────────────────────
 
@@ -134,10 +135,6 @@ export interface CatalogDiff {
 /** Resolves the target PayPal id for a plan in the environment being diffed. */
 export type ResolveTargetId = (planKey: string, currency: string) => string;
 
-function money(n: number): string {
-  return n.toFixed(2);
-}
-
 /** An immutable difference: why it's blocked, and what to do about it. */
 interface ImmutableBlock {
   reason: string;
@@ -185,16 +182,20 @@ function planImmutableBlock(
       detail: REVISE_DETAIL,
     };
   }
+  // Prices compare in the currency's minor units, the same rule as the
+  // regular price below: the live trial was parsed back from PayPal's
+  // decimal string, so float equality is the wrong question (#839).
   if (
     desiredTrial &&
     liveTrial &&
     (desiredTrial.days !== liveTrial.days ||
-      desiredTrial.price !== liveTrial.price)
+      toMinorUnits(desiredTrial.price, desired.currency) !==
+        toMinorUnits(liveTrial.price, desired.currency))
   ) {
     return {
       reason:
-        `trial ${liveTrial.days}d @ ${money(liveTrial.price)} → ` +
-        `${desiredTrial.days}d @ ${money(desiredTrial.price)}`,
+        `trial ${liveTrial.days}d @ ${formatWireValue(liveTrial.price, desired.currency)} → ` +
+        `${desiredTrial.days}d @ ${formatWireValue(desiredTrial.price, desired.currency)}`,
       detail: REVISE_DETAIL,
     };
   }
@@ -282,7 +283,7 @@ export function diffCatalog(
         key: plan.key,
         id,
         summary: `create plan ${plan.key}`,
-        detail: `${money(plan.price)} ${plan.currency} / ${plan.intervalCount}× ${plan.interval}${plan.trial ? ` · ${plan.trial.days}-day trial` : ""}`,
+        detail: `${formatWireValue(plan.price, plan.currency)} ${plan.currency} / ${plan.intervalCount}× ${plan.interval}${plan.trial ? ` · ${plan.trial.days}-day trial` : ""}`,
         to: plan.price,
         currency: plan.currency,
       });
@@ -339,7 +340,10 @@ export function diffCatalog(
       });
     }
 
-    if (Math.abs(plan.price - liveP.price) > 0.0001) {
+    if (
+      toMinorUnits(plan.price, plan.currency) !==
+      toMinorUnits(liveP.price, plan.currency)
+    ) {
       changes.push({
         kind: "plan-price-update",
         resource: "plan",
@@ -349,7 +353,7 @@ export function diffCatalog(
         from: liveP.price,
         to: plan.price,
         currency: plan.currency,
-        detail: `${money(liveP.price)} → ${money(plan.price)} ${plan.currency} (same id)`,
+        detail: `${formatWireValue(liveP.price, plan.currency)} → ${formatWireValue(plan.price, plan.currency)} ${plan.currency} (same id)`,
       });
     }
 

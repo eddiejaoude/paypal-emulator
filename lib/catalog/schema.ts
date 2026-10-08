@@ -18,7 +18,11 @@
 import type { BillingInterval } from "@/types";
 import { productIdForKey, PRODUCT_TYPES } from "@/lib/catalog/ids";
 import { CatalogError } from "@/lib/catalog/errors";
-import { CURRENCY_CODE } from "@/lib/money";
+import {
+  CURRENCY_CODE,
+  currencyExponent,
+  fitsCurrencyExponent,
+} from "@/lib/money";
 
 export { CatalogError };
 
@@ -45,11 +49,14 @@ export interface PlanInput {
   /**
    * Price per currency, e.g. `{ USD: 20, EUR: 19 }`. Each currency becomes its
    * own PayPal plan (single-currency), keyed `<planKey>@<CUR>` at runtime.
+   * A price carries no more decimal places than its currency allows: two for
+   * most, none for HUF, JPY and TWD (`{ JPY: 3000 }`).
    */
   prices: Record<string, number>;
   /**
    * Optional trial: a first billing cycle of `days` at `price` (0 = free),
-   * before the regular price kicks in. Trial structure is immutable.
+   * before the regular price kicks in. Trial structure is immutable. The
+   * price is shared by every currency in `prices`, so it must fit each one.
    */
   trial?: { days: number; price?: number };
 }
@@ -126,10 +133,10 @@ const INTERVAL_UNITS = ["DAY", "WEEK", "MONTH", "YEAR"] as const;
 /**
  * Expand a CatalogInput into the flat list of PayPal resources it describes.
  * Validates as it goes and throws CatalogError with a fixable message on the
- * first problem — currency codes, positive prices, sane intervals. Runtime
- * validation matters because the dashboard editor submits this shape as plain
- * JSON: a bad value caught here is a clear author-time error instead of a
- * cryptic PayPal 422 mid-apply.
+ * first problem — currency codes, positive prices, decimal places the
+ * currency allows, sane intervals. Runtime validation matters because the
+ * dashboard editor submits this shape as plain JSON: a bad value caught here
+ * is a clear author-time error instead of a cryptic PayPal 422 mid-apply.
  */
 export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
   const products: NormalizedProduct[] = [];
@@ -229,6 +236,26 @@ export function normalizeCatalog(input: CatalogInput): NormalizedCatalog {
         throw new CatalogError(
           `Plan "${planKey}" has price ${String(price)} for ${currency}: ` +
             `must be a non-negative number.`,
+        );
+      }
+      // A price PayPal cannot hold is refused rather than rounded on the way
+      // out: 19.999 would be sent as "20.00", read back as 20, and never
+      // match the declared price again, so every apply would reprice the
+      // plan (#839). The trial price is shared by every currency of the plan,
+      // so it is checked against each one.
+      const exponent = currencyExponent(currency);
+      const allowed = `${currency} allows ${exponent === 0 ? "no decimal places" : `${exponent} decimal places`}`;
+      if (!fitsCurrencyExponent(price, currency)) {
+        throw new CatalogError(
+          `Plan "${planKey}" has price ${String(price)} for ${currency}: ` +
+            `${allowed}.`,
+        );
+      }
+      const trialPrice = plan.trial?.price ?? 0;
+      if (plan.trial && !fitsCurrencyExponent(trialPrice, currency)) {
+        throw new CatalogError(
+          `Plan "${planKey}" has trial price ${String(trialPrice)} for ` +
+            `${currency}: ${allowed}.`,
         );
       }
       plans.push({
