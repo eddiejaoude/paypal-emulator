@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -9,6 +10,10 @@ import { Button } from "@/components/ui/button";
  * component) drops the developer onto Next's unstyled error screen with no
  * way back — and Studio deliberately lets store errors throw rather than
  * silently substituting sample data.
+ *
+ * The heading is the page's only <h1>: the dashboard chrome renders no page
+ * title (components/layout/header/index.tsx), so when this replaces the page
+ * nothing else on screen is level one (#845).
  */
 export default function DashboardError({
   error,
@@ -29,35 +34,60 @@ export default function DashboardError({
         role="alert"
         className="w-full max-w-lg rounded-lg border border-red-900/50 bg-zinc-900 p-6"
       >
-        <h2
+        <h1
           ref={headingRef}
           tabIndex={-1}
           className="text-base font-semibold text-red-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
         >
-          Something went wrong loading this page
-        </h2>
+          Studio could not load this page
+        </h1>
         <p className="mt-2 text-sm text-zinc-400">
-          This is usually a local data problem (a locked or corrupted{" "}
-          <code className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-xs">
-            .studio/events.db
-          </code>{" "}
-          file) or a failed PayPal API call.
+          This is usually a local data problem (a locked or corrupted database
+          file in Studio&apos;s data directory) or a failed PayPal API call.
         </p>
-        <pre className="mt-3 overflow-x-auto rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
+        {/* The digest is the only handle on a Server Component failure under
+            `next start`, where Next replaces the message with a generic one
+            (error.md, "error.message"); it is what the server log prints
+            beside the real error. No digest, no line: a client-side throw
+            has none, and "digest: undefined" would send the developer
+            looking for a log entry that does not exist.
+
+            Wrapped, not scrolled: the replaced message is one long line
+            ("Minified React error #441; visit https://react.dev/...") that
+            was cut off at the card's edge behind a horizontal scroll. */}
+        <pre className="mt-3 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
           {error.message}
+          {error.digest
+            ? `\n\nSearch the server log for this digest: ${error.digest}`
+            : ""}
         </pre>
-        <div className="mt-4 flex items-center gap-3">
+        <div className="mt-4">
           <Button size="lg" onClick={() => reset()} className="rounded-md">
             Try again
           </Button>
-          {/* zinc-400, not zinc-500: 3.67:1 at 12px is a serious axe
-              finding, and secondary text is zinc-400 everywhere else in
-              Studio (AA-asserted in e2e/dashboard.spec.ts). */}
-          <p className="text-xs text-zinc-400">
-            Still failing? Stop Studio, delete{" "}
-            <code className="font-mono">.studio/</code>, and restart.
-          </p>
         </div>
+        {/* zinc-400, not zinc-500: 3.67:1 at 12px is a serious axe
+            finding, and secondary text is zinc-400 everywhere else in
+            Studio (AA-asserted in e2e/dashboard.spec.ts).
+
+            The narrowest fix first (#845). This line used to say "delete
+            .studio/", which also deletes state.json and with it every stored
+            sandbox credential, and every per-environment database, including
+            subscribers that only ever arrived by webhook and cannot be
+            fetched again. Reset all data clears one environment and keeps
+            the credentials (app/actions/reset.ts). */}
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          Still failing? Stop Studio and restart it. If the page still fails,{" "}
+          <Link
+            href="/dashboard/settings?tab=maintenance#danger-zone"
+            className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+          >
+            Reset all data in Settings
+          </Link>{" "}
+          clears this environment&apos;s synced data and keeps your sandbox
+          apps. Deleting the whole data directory also deletes your stored
+          sandbox credentials.
+        </p>
       </div>
     </div>
   );

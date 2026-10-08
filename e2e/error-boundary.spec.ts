@@ -1,6 +1,10 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectNoViolationsOfRule,
+  expectPageOutline,
+} from "./support/axe";
 import { SWITCH_PORT } from "./support/ports";
 
 /**
@@ -35,18 +39,34 @@ test.describe("Error boundaries", () => {
     await page.goto("/dashboard/studio-throw");
 
     const heading = page.getByRole("heading", {
-      name: "Something went wrong loading this page",
+      level: 1,
+      name: "Studio could not load this page",
     });
     const alert = page
       .getByRole("alert")
-      .filter({ hasText: "Something went wrong loading this page" });
+      .filter({ hasText: "Studio could not load this page" });
     await expect(heading).toBeVisible();
     await expect(alert).toBeVisible();
     await expect(heading).toBeFocused();
     // The boundary shows the error, and it is OUR error, not Next's screen.
     await expect(page.getByText(/Forced dashboard failure/)).toBeVisible();
-    // It also has to keep the diagnosis it promises — the .studio/ hint.
-    await expect(page.getByText(/events\.db/)).toBeVisible();
+    // A client-side throw carries no digest, so there is no reference line
+    // to search the server log for, not even an empty one.
+    await expect(alert).not.toContainText("digest");
+
+    // The recovery advice names the narrow route first and warns before the
+    // destructive one: it never tells the developer to delete the data
+    // directory without saying that the credentials go with it (#845).
+    await expect(alert).not.toContainText(/delete .*\.studio\/?,/);
+    await expect(
+      alert.getByRole("link", { name: "Reset all data in Settings" }),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/settings?tab=maintenance#danger-zone",
+    );
+    await expect(alert).toContainText(
+      "Deleting the whole data directory also deletes your stored sandbox credentials.",
+    );
 
     // The dashboard chrome survives: this boundary is inside the layout, so a
     // page-level throw must not take the sidebar with it.
@@ -54,10 +74,31 @@ test.describe("Error boundaries", () => {
       page.getByRole("link", { name: "Overview" }).first(),
     ).toBeVisible();
 
+    // The chrome renders no page title (components/layout/header), so the
+    // boundary's heading is the page's one <h1>. axe rates a page with none
+    // moderate, which the severity-gated audit below would only print.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expectNoViolationsOfRule(
+      page,
+      "the dashboard error boundary",
+      "page-has-heading-one",
+    );
     await expectNoSeriousA11yViolations(page, "the dashboard error boundary");
 
+    // Keyboard only, from the focused heading: Tab reaches "Try again", then
+    // the Settings link, and Enter on the button recovers.
+    const retry = page.getByRole("button", { name: "Try again" });
+    await page.keyboard.press("Tab");
+    await expect(retry).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "Reset all data in Settings" }),
+    ).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(retry).toBeFocused();
+
     await disarm(page, "dashboard");
-    await page.getByRole("button", { name: "Try again" }).click();
+    await page.keyboard.press("Enter");
 
     await expect(page.getByTestId("throw-recovered")).toBeVisible();
     await expect(heading).toHaveCount(0);
@@ -69,6 +110,7 @@ test.describe("Error boundaries", () => {
     await page.goto("/studio-throw");
 
     const heading = page.getByRole("heading", {
+      level: 1,
       name: "Studio hit an unexpected error",
     });
     const alert = page
@@ -78,7 +120,19 @@ test.describe("Error boundaries", () => {
     await expect(alert).toBeVisible();
     await expect(heading).toBeFocused();
     await expect(page.getByText(/Forced root failure/)).toBeVisible();
+    await expect(alert).not.toContainText("digest");
+    await expect(alert).not.toContainText(/delete .*\.studio\/?,/);
+    await expect(alert).toContainText(
+      "Deleting the whole data directory also deletes your stored sandbox credentials.",
+    );
 
+    // Nothing above this boundary renders a landmark or a heading, so it
+    // brings the page's whole outline: one <main>, one <h1>.
+    await expectPageOutline(
+      page,
+      "the root error boundary",
+      "Studio hit an unexpected error",
+    );
     await expectNoSeriousA11yViolations(page, "the root error boundary");
 
     await disarm(page, "root");
@@ -87,6 +141,49 @@ test.describe("Error boundaries", () => {
     await expect(page.getByTestId("throw-recovered")).toBeVisible();
     await expect(heading).toHaveCount(0);
   });
+
+  // A Server Component's throw reaches the boundary under `next start` with
+  // Next's generic message and a digest (node_modules/next/dist/docs/01-app/
+  // 03-api-reference/03-file-conventions/error.md, "error.message"). The
+  // digest is then the developer's only way to find the real error in the
+  // server log, so both segment boundaries have to show it (#845).
+  for (const { boundary, path, heading, message } of [
+    {
+      boundary: "dashboard",
+      path: "/dashboard/studio-throw?on=server",
+      heading: "Studio could not load this page",
+      message: "Forced dashboard server failure",
+    },
+    {
+      boundary: "root",
+      path: "/studio-throw?on=server",
+      heading: "Studio hit an unexpected error",
+      message: "Forced root server failure",
+    },
+  ]) {
+    test(`the ${boundary} boundary shows the digest when the message is replaced`, async ({
+      page,
+    }) => {
+      await page.goto(path);
+
+      const alert = page.getByRole("alert").filter({ hasText: heading });
+      await expect(
+        alert.getByRole("heading", { level: 1, name: heading }),
+      ).toBeFocused();
+      // The message really was replaced, which is the state under test: the
+      // e2e servers run `next start`, never `next dev`.
+      await expect(alert).not.toContainText(message);
+      await expect(alert).toContainText(
+        /Search the server log for this digest: \S+/,
+      );
+      // A state of its own for axe: the replaced message is one long line,
+      // which a box that scrolled instead of wrapping would hide.
+      await expectNoSeriousA11yViolations(
+        page,
+        `the ${boundary} error boundary with a digest`,
+      );
+    });
+  }
 
   test("the throw routes do not exist without STUDIO_E2E", async ({
     request,

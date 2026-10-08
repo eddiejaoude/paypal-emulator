@@ -1,11 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
  * Root error boundary — catches errors thrown outside the dashboard segment
  * (including the dashboard layout's own data reads).
+ *
+ * It replaces everything below the root layout, which renders no landmark or
+ * heading of its own, so this brings the page's <main> and its only <h1>
+ * (#845).
  */
 export default function RootError({
   error,
@@ -21,37 +26,53 @@ export default function RootError({
   }, []);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-8">
+    <main className="flex min-h-screen items-center justify-center bg-zinc-950 p-8">
       <div
         role="alert"
         className="w-full max-w-lg rounded-lg border border-red-900/50 bg-zinc-900 p-6"
       >
-        <h2
+        <h1
           ref={headingRef}
           tabIndex={-1}
           className="text-base font-semibold text-red-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
         >
           Studio hit an unexpected error
-        </h2>
-        <pre className="mt-3 overflow-x-auto rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
+        </h1>
+        {/* The digest line, why it is conditional, and why the box wraps:
+            app/dashboard/error.tsx. */}
+        <pre className="mt-3 whitespace-pre-wrap break-words rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
           {error.message}
+          {error.digest
+            ? `\n\nSearch the server log for this digest: ${error.digest}`
+            : ""}
         </pre>
-        <div className="mt-4 flex items-center gap-3">
+        <div className="mt-4">
           <Button size="lg" onClick={() => reset()} className="rounded-md">
             Try again
           </Button>
-          {/* zinc-400, not zinc-500: #71717b on this card is 3.67:1 at 12px,
-              which axe rates serious and which the rest of Studio already
-              avoids — secondary text is zinc-400 everywhere else, asserted
-              for AA in e2e/dashboard.spec.ts. Found the day the audit stopped
-              deriving its routes from the navigation and started seeing the
-              two error boundaries. */}
-          <p className="text-xs text-zinc-400">
-            Still failing? Stop Studio, delete{" "}
-            <code className="font-mono">.studio/</code>, and restart.
-          </p>
         </div>
+        {/* zinc-400, not zinc-500: #71717b on this card is 3.67:1 at 12px,
+            which axe rates serious and which the rest of Studio already
+            avoids — secondary text is zinc-400 everywhere else, asserted
+            for AA in e2e/dashboard.spec.ts. Found the day the audit stopped
+            deriving its routes from the navigation and started seeing the
+            two error boundaries.
+
+            The narrowest fix first, never "delete .studio/" (#845): see
+            app/dashboard/error.tsx. */}
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          Still failing? Stop Studio and restart it. If the page still fails,{" "}
+          <Link
+            href="/dashboard/settings?tab=maintenance#danger-zone"
+            className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+          >
+            Reset all data in Settings
+          </Link>{" "}
+          clears this environment&apos;s synced data and keeps your sandbox
+          apps. Deleting the whole data directory also deletes your stored
+          sandbox credentials.
+        </p>
       </div>
-    </div>
+    </main>
   );
 }

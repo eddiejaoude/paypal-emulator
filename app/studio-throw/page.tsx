@@ -8,10 +8,18 @@ export const dynamic = "force-dynamic";
 /**
  * Test-only: throws outside the /dashboard segment, so the ROOT boundary
  * (app/error.tsx) is the one that catches it. 404 unless
- * testRoutesEnabled() — see lib/e2e-only.ts.
+ * testRoutesEnabled() — see lib/e2e-only.ts. `?on=server` throws on the
+ * server instead, for the digest: see app/dashboard/studio-throw/page.tsx.
  */
-export default async function StudioThrowPage() {
+export default async function StudioThrowPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ on?: string | string[] }>;
+}) {
   if (!testRoutesEnabled()) notFound();
+  if ((await searchParams).on === "server") {
+    throw new Error("Forced root server failure: Studio test route.");
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-8">
