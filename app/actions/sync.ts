@@ -84,7 +84,7 @@ import {
   sandboxSnapshotActive,
 } from "@/lib/state-store";
 import { envDbExists, withDbEnv } from "@/lib/db";
-import { getTunnelState } from "@/lib/tunnel";
+import { getTunnelState, withTunnelWebhookHandover } from "@/lib/tunnel";
 import { getPollerState } from "@/lib/poller";
 import { emitTransfer } from "@/lib/event-bus";
 import {
@@ -1244,12 +1244,29 @@ export async function loadMockData(): Promise<void> {
  * It is also how the sandbox snapshot is left (#292): "Go back online" is
  * this action, so leaving is one click and, like every switch here, syncs
  * nothing. The next sync is the developer's move.
+ *
+ * It does move the tunnel's PayPal registration, though (#818). Offline
+ * there is no PayPal to register with, so a tunnel started (or respawned)
+ * there holds nothing, and flipping only the data source left it up and
+ * registered nowhere: sandbox events never arrived and no error said why.
+ * Going online is the active profile's app becoming the one Studio talks
+ * to, so the switch runs as that activation through the same handover every
+ * profile change uses. With a tunnel up and nothing registered it claims the
+ * URL under the active profile, adopting an owned endpoint already there;
+ * one still held by another profile's app (activated while offline, where
+ * no delete could go out) is released as its owner first; one the active
+ * profile already holds is left alone. A refusal lands in the tunnel's
+ * `webhookError`, the header's place for it, and the switch still succeeds:
+ * the data source moved, which is what the developer asked for.
  */
 export async function switchToSandbox(): Promise<SyncResult> {
   await assertLocalRequest("mode switch");
   if (pinnedOfflineByEnv()) return fail(OFFLINE_PIN_HINT);
-  if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
-  await setDataSource("real");
+  const profileId = activeProfileIdSync();
+  if (!profileId) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
+  await withTunnelWebhookHandover({ activating: profileId }, () =>
+    setDataSource("real"),
+  );
   refreshDashboard({ broadcast: true });
   return { success: true };
 }

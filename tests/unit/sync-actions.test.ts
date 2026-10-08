@@ -41,6 +41,7 @@ import {
   testProfile,
 } from "../support/credential-profiles";
 import { json, recordFetch } from "../support/fetch-recorder";
+import type { RecordedCall } from "../support/fetch-recorder";
 import { dueResumeTypes } from "@/lib/sync-data-types";
 import type { SyncDataType, SyncRun } from "@/lib/sync-store";
 import type * as PayPalApi from "@/lib/paypal-api";
@@ -78,6 +79,40 @@ vi.mock("@/lib/sync-data-types", async (importOriginal) => {
   return { ...actual, dueResumeTypes: vi.fn(actual.dueResumeTypes) };
 });
 
+// A fake cloudflared, so "the tunnel is up" is a state this file can reach
+// without a Cloudflare connection: `quick()` hands back a process that
+// announces its public URL on the next microtask, after lib/tunnel has
+// attached its listeners. `bin` names a file that exists (this Node binary),
+// which is all the manager checks before spawning.
+const fakeCloudflared = vi.hoisted(() => {
+  type Listener = (...args: unknown[]) => void;
+  const TUNNEL_URL = "https://studio-818.trycloudflare.com";
+  return {
+    TUNNEL_URL,
+    quick() {
+      const listeners = new Map<string, Listener[]>();
+      const tunnel = {
+        on(event: string, fn: Listener) {
+          listeners.set(event, [...(listeners.get(event) ?? []), fn]);
+          return tunnel;
+        },
+        once(event: string, fn: Listener) {
+          return tunnel.on(event, fn);
+        },
+        stop() {},
+      };
+      queueMicrotask(() => {
+        for (const fn of listeners.get("url") ?? []) fn(TUNNEL_URL);
+      });
+      return tunnel;
+    },
+  };
+});
+vi.mock("cloudflared", () => ({
+  Tunnel: { quick: fakeCloudflared.quick },
+  bin: process.execPath,
+}));
+
 // Deferred so tempDataDir() has set STUDIO_DATA_DIR before these modules
 // first read it.
 const {
@@ -89,6 +124,9 @@ const {
   updateSyncDays,
   updateTransactionFilters,
 } = await import("@/app/actions/sync");
+const { startTunnel } = await import("@/app/actions/tunnel");
+const { getRegisteredTunnelWebhook, getTunnelState, stopCloudflared } =
+  await import("@/lib/tunnel");
 const {
   getAllSyncMeta,
   getConfig,
@@ -105,8 +143,14 @@ const {
   setTransactionFilters,
   SYNC_DATA_TYPES,
 } = await import("@/lib/sync-store");
-const { ACTIVE_PROFILE_KEY, getDataSource, setDataSource } =
-  await import("@/lib/state-store");
+const {
+  ACTIVE_PROFILE_KEY,
+  addOwnedTunnelWebhook,
+  getDataSource,
+  getOwnedTunnelWebhooks,
+  removeOwnedTunnelWebhook,
+  setDataSource,
+} = await import("@/lib/state-store");
 const { getDb, withDbEnv } = await import("@/lib/db");
 const { eventBus, REFRESH_UI } = await import("@/lib/event-bus");
 const { NO_SANDBOX_CREDENTIALS_MESSAGE } =
@@ -575,6 +619,160 @@ describe("switching mode", () => {
       error: NO_SANDBOX_CREDENTIALS_MESSAGE,
     });
     expect(await getDataSource()).toBe("real");
+  });
+});
+
+/**
+ * Going back online with the tunnel up (#818). A tunnel started offline holds
+ * no PayPal registration, because offline there is no PayPal to register
+ * with, and "Go back online" used to flip only the data source: sandbox
+ * events then never reached the tunnel, with no error to say why, until the
+ * developer stopped and started it by hand.
+ *
+ * cloudflared is the fake above, `fetch` is PayPal, and everything between
+ * them (the tunnel manager, the registration helper, the owned-endpoint
+ * list) is real.
+ */
+describe("going back online with the tunnel up", () => {
+  const ENDPOINT_URL = `${fakeCloudflared.TUNNEL_URL}/api/webhooks/paypal`;
+
+  /**
+   * PayPal's webhook routes: `endpoints` is what the list answers, and a
+   * `refusal` body turns the create into the 400 PayPal sends at its cap.
+   */
+  function stubWebhookApi(
+    options: { endpoints?: unknown[]; refusal?: unknown } = {},
+  ): RecordedCall[] {
+    return recordFetch((call) => {
+      if (call.url.includes("/v1/oauth2/token")) {
+        return json(200, { access_token: "A21AA-token", expires_in: 0 });
+      }
+      if (call.url.includes("/v1/notifications/webhooks")) {
+        if (call.method === "GET") {
+          return json(200, { webhooks: options.endpoints ?? [] });
+        }
+        if (call.method === "POST") {
+          return options.refusal
+            ? json(400, options.refusal)
+            : json(201, { id: "WH-TUNNEL-1", url: ENDPOINT_URL });
+        }
+      }
+      throw new Error(`no stubbed answer for ${call.method} ${call.url}`);
+    });
+  }
+
+  const creates = (calls: RecordedCall[]) =>
+    calls.filter(
+      (call) =>
+        call.method === "POST" &&
+        call.url.includes("/v1/notifications/webhooks"),
+    );
+
+  /** Start the tunnel while Studio is on the emulator, as a developer does. */
+  async function startTunnelOffline(): Promise<void> {
+    await setDataSource("mock");
+    forbidNetwork();
+    const state = await startTunnel();
+    // The precondition the bug needs: up, and registered nowhere.
+    expect(state).toMatchObject({
+      active: true,
+      url: fakeCloudflared.TUNNEL_URL,
+      webhookId: null,
+      webhookError: null,
+    });
+    vi.unstubAllGlobals();
+  }
+
+  beforeEach(async () => {
+    stopCloudflared();
+    for (const entry of await getOwnedTunnelWebhooks()) {
+      await removeOwnedTunnelWebhook(entry.id);
+    }
+  });
+
+  afterEach(() => stopCloudflared());
+
+  it("registers the tunnel's webhook under the active profile", async () => {
+    await startTunnelOffline();
+    const calls = stubWebhookApi();
+
+    expect(await switchToSandbox()).toEqual({ success: true });
+
+    expect(creates(calls)).toHaveLength(1);
+    expect(JSON.parse(creates(calls)[0]?.body ?? "{}")).toMatchObject({
+      url: ENDPOINT_URL,
+    });
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-TUNNEL-1",
+      profileId: TEST_PROFILE_ID,
+    });
+    expect(getTunnelState().webhookError).toBeNull();
+    // Owned, so a stop deletes it and the next start's sweep can find it.
+    expect(await getOwnedTunnelWebhooks()).toEqual([
+      { id: "WH-TUNNEL-1", profileId: TEST_PROFILE_ID },
+    ]);
+  });
+
+  it("adopts the endpoint already registered for this URL instead of creating a second", async () => {
+    await startTunnelOffline();
+    await addOwnedTunnelWebhook("WH-KEPT", TEST_PROFILE_ID);
+    const calls = stubWebhookApi({
+      endpoints: [
+        {
+          id: "WH-KEPT",
+          url: ENDPOINT_URL,
+          event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+        },
+      ],
+    });
+
+    expect(await switchToSandbox()).toEqual({ success: true });
+
+    // PayPal refuses a second endpoint for the same URL as a duplicate, and
+    // even if it did not, two endpoints on one tunnel leave one id slot.
+    expect(creates(calls)).toEqual([]);
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-KEPT",
+      profileId: TEST_PROFILE_ID,
+    });
+    expect(getTunnelState().webhookError).toBeNull();
+  });
+
+  it("boundary: names PayPal's refusal in the tunnel state and still goes online", async () => {
+    await startTunnelOffline();
+    stubWebhookApi({
+      refusal: {
+        name: "WEBHOOK_NUMBER_LIMIT_EXCEEDED",
+        message: "Maximum number of webhooks exceeded.",
+      },
+    });
+
+    // The data source is the developer's choice and it moved; the tunnel's
+    // trouble belongs in the header, where every tunnel failure is read.
+    expect(await switchToSandbox()).toEqual({ success: true });
+    expect(await getDataSource()).toBe("real");
+
+    expect(getTunnelState().webhookId).toBeNull();
+    expect(getTunnelState().webhookError).toMatch(
+      /^PayPal would not register this tunnel's webhook: .*WEBHOOK_NUMBER_LIMIT_EXCEEDED/,
+    );
+  });
+
+  it("boundary: leaves a registration the active profile already holds alone", async () => {
+    // Registered online, then a trip to the emulator, which deletes nothing.
+    // Coming back has nothing to move, so it asks PayPal nothing.
+    stubWebhookApi();
+    expect((await startTunnel()).webhookId).toBe("WH-TUNNEL-1");
+    await loadMockData();
+    forbidNetwork();
+
+    expect(await switchToSandbox()).toEqual({ success: true });
+
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-TUNNEL-1",
+      profileId: TEST_PROFILE_ID,
+    });
+    expect(getTunnelState().webhookError).toBeNull();
   });
 });
 

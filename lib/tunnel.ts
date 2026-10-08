@@ -175,7 +175,9 @@ export type ProfileActivation = { activating: string } | { removing: string };
  * one of the three forgot it: `saveCredentialProfile` activates the app it
  * just stored, and it moved the token cache but not the registration. Every
  * activation path goes through here, so a fourth one cannot make the same
- * mistake by omission.
+ * mistake by omission. Going back online (`switchToSandbox`,
+ * app/actions/sync.ts) is one: it activates the active profile's app, and a
+ * tunnel that came up offline holds no registration until it does (#818).
  *
  * Doing NOTHING is a real answer. The pair costs a delete, a create and a
  * ~1-2s window in which PayPal delivers to an endpoint Studio has already
