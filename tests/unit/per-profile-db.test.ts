@@ -30,6 +30,7 @@ import {
   paypalHeaders,
   routeFetch,
   tokenForClient,
+  until,
   type FetchRouter,
 } from "../support/webhook-ingest-harness";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
@@ -207,6 +208,87 @@ describe("a tunnel delivery while a different profile is active", () => {
     // ever take it back out.
     const active = await withDbEnv(FIRST, () => getEvents());
     expect(active.map((e) => e.id)).not.toContain("TUNNEL-DELIVERY-1");
+  });
+});
+
+describe("a tunnel activation priced by a plan only the owning app has", () => {
+  let router: FetchRouter;
+  const PLAN_PATH = "/v1/billing/plans/P-OWNED-BY-SECOND";
+
+  beforeAll(async () => {
+    router = routeFetch();
+    const { setTunnelWebhookId } = await import("@/lib/tunnel");
+    setTunnelWebhookId("WH-OWNED-BY-SECOND", SECOND_PROFILE_ID);
+    router.ownWebhook("WH-OWNED-BY-SECOND", SECOND_CLIENT_ID);
+    // The plan lives in the SECOND profile's app too: PayPal answers 404 to
+    // any other app's token, exactly as it would for a plan that app cannot
+    // see. Studio has synced no plans, so this read is the only price source.
+    router.on(PLAN_PATH, (call) =>
+      call.headers.authorization ===
+      `Bearer ${tokenForClient(SECOND_CLIENT_ID)}`
+        ? {
+            json: {
+              id: "P-OWNED-BY-SECOND",
+              name: "Owner's plan",
+              status: "ACTIVE",
+              billing_cycles: [
+                {
+                  tenure_type: "REGULAR",
+                  pricing_scheme: {
+                    fixed_price: { value: "18.00", currency_code: "EUR" },
+                  },
+                },
+              ],
+            },
+          }
+        : { status: 404, json: { name: "RESOURCE_NOT_FOUND" } },
+    );
+
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+
+    const { POST } = await import("@/app/api/webhooks/paypal/route");
+    const res = await POST(
+      new NextRequest("https://demo.trycloudflare.com/api/webhooks/paypal", {
+        method: "POST",
+        headers: {
+          host: "demo.trycloudflare.com",
+          "content-type": "application/json",
+          ...paypalHeaders({ transmissionId: "TUNNEL-ACTIVATION-1" }),
+        },
+        // A trial activation: no last payment, so only the plan prices it.
+        body: JSON.stringify({
+          id: "EVT-ACTIVATED-OWNED",
+          event_type: "BILLING.SUBSCRIPTION.ACTIVATED",
+          resource: { id: "I-OWNED-BY-SECOND", plan_id: "P-OWNED-BY-SECOND" },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("reads the plan with the OWNING app's token and files the priced subscriber in its file", async () => {
+    const { withDbEnv } = await openDb();
+    const store = await openStore();
+    const sub = await until("the owner's subscriber", () =>
+      withDbEnv(SECOND, () => store.getSubscriberById("I-OWNED-BY-SECOND")),
+    );
+
+    const reads = router.to(PLAN_PATH);
+    expect(reads).toHaveLength(1);
+    expect(at(reads, 0).headers.authorization).toBe(
+      `Bearer ${tokenForClient(SECOND_CLIENT_ID)}`,
+    );
+    expect(sub).toMatchObject({
+      planName: "Owner's plan",
+      amount: 18,
+      currency: "EUR",
+    });
+    expect(
+      await withDbEnv(FIRST, () =>
+        store.getSubscriberById("I-OWNED-BY-SECOND"),
+      ),
+    ).toBeNull();
   });
 });
 

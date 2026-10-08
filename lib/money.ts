@@ -64,6 +64,40 @@ export const CURRENCY_CODE_ANY_CASE = /^[A-Za-z]{3}$/;
  * the set differs per API and per account, and refusing a code PayPal accepts
  * would be worse than forwarding one it rejects with its own message.
  */
-export function isCurrencyCode(value: unknown): boolean {
+export function isCurrencyCode(value: unknown): value is string {
   return typeof value === "string" && CURRENCY_CODE.test(value);
+}
+
+/** An amount and its currency, which never travel apart. */
+export interface Money {
+  amount: number;
+  currency: string;
+}
+
+/**
+ * A PayPal money object as the wire carries it:
+ * `{ "value": "9.99", "currency_code": "EUR" }`. Unvalidated, because a
+ * delivered body or an API answer reaches its reader as parsed JSON, so
+ * either half may be missing or of the wrong type.
+ */
+export interface WireMoney {
+  value?: unknown;
+  currency_code?: unknown;
+}
+
+/**
+ * The money a wire object states, or null when either half is missing or
+ * unreadable. The value must be text holding a finite number and the
+ * currency a code {@link isCurrencyCode} accepts: a `currency_code` with no
+ * `value` is not zero of that currency, and a value with no currency is not
+ * USD.
+ */
+export function parseWireMoney(money: WireMoney | undefined): Money | null {
+  const currency = money?.currency_code;
+  if (typeof money?.value !== "string" || !isCurrencyCode(currency)) {
+    return null;
+  }
+  const amount = Number.parseFloat(money.value);
+  if (!Number.isFinite(amount)) return null;
+  return { amount, currency };
 }

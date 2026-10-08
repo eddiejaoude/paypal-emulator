@@ -91,8 +91,8 @@
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 748,
-          "end_line": 789,
+          "line": 768,
+          "end_line": 809,
           "label": "Verification and decision"
         }
       ]
@@ -119,8 +119,8 @@
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 812,
-          "end_line": 835,
+          "line": 832,
+          "end_line": 855,
           "label": "Persist-first delivery"
         }
       ]

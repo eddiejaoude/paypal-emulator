@@ -83,6 +83,11 @@ const POLLED_EVENT = {
     plan_id: "P-POLLED",
     subscriber: { email_address: "subscriber@example.com" },
     start_time: new Date().toISOString(),
+    // A stated price: with neither a payment nor a synced plan the processor
+    // stores no row rather than inventing one (issue #840).
+    billing_info: {
+      last_payment: { amount: { value: "20.00", currency_code: "EUR" } },
+    },
   },
 };
 

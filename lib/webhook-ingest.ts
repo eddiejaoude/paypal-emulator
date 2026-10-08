@@ -147,8 +147,8 @@ export async function readBodyCapped(
 
 /**
  * The stored profile whose PayPal app owns webhook endpoint `webhookId`, or
- * null when nothing says: the one rule the first verification and a
- * re-verify both ask PayPal by, so they cannot drift apart again (#837).
+ * null when nothing says: the one rule verification, re-verify and processing
+ * (processStored) all ask PayPal by, so they cannot drift apart (#837, #840).
  *
  * A webhook endpoint lives inside one PayPal app, and only that app can be
  * asked about a signature for it: verifying the owner's `webhook_id` with the
@@ -493,13 +493,23 @@ async function storedAttemptOf(
  * Studio's own processing has no time bound and is not PayPal's concern, so
  * it must not stall the acknowledgment. The handler's answer is the one
  * thing that does wait, bounded (see relayToApp).
+ *
+ * `owner` is the profile the delivery was verified as (webhookOwner), null
+ * for the active profile: any PayPal read the processing needs, such as a
+ * plan Studio has not synced, asks as that same app, because it is the app
+ * the delivery's subscriptions live in.
  */
 export function processStored(
   rowId: string,
   eventType: string,
   rawBody: string,
+  owner: string | null,
 ) {
-  processWebhookEvent(eventType, rawBody)
+  processWebhookEvent(
+    eventType,
+    rawBody,
+    owner ? () => getPayPalTokenForProfile(owner) : getPayPalToken,
+  )
     .then(() => setProcessed(rowId, true))
     .catch(() => setProcessed(rowId, false).catch(() => undefined));
 }
@@ -626,7 +636,17 @@ export async function redelivery(opts: {
       headers,
     });
     if (won) {
-      processStored(existing.id, eventType, rawBody);
+      processStored(
+        existing.id,
+        eventType,
+        rawBody,
+        existing.verificationWebhookId
+          ? webhookOwner(
+              existing.verificationWebhookId,
+              existing.verificationProfileId ?? null,
+            )
+          : null,
+      );
       eventBus.emit(WEBHOOK_RECEIVED);
       emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
       console.warn(
@@ -853,7 +873,7 @@ export async function handleDelivery(
   // Locally Studio-signed deliveries are NOT processed here: the emulator
   // action that fired one already applied its own transition.
   if (verification === "verified") {
-    processStored(transmissionId, eventType, rawBody);
+    processStored(transmissionId, eventType, rawBody, tunnelWebhookOwner);
   }
 
   // A delivery Studio could not get a verdict for is NOT acknowledged: a 2xx
@@ -1113,7 +1133,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
         decision,
         verificationWebhookId: event.verificationWebhookId ?? null,
       });
-      processStored(event.id, event.type, event.rawBody);
+      processStored(event.id, event.type, event.rawBody, owner);
     }
     eventBus.emit(WEBHOOK_RECEIVED);
     return NextResponse.json({

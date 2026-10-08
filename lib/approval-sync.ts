@@ -6,8 +6,9 @@
  * The resource does not yet exist in Studio's mirror — no webhook may have
  * arrived, and there is no list-all-subscribers API — so the page fetches the
  * single resource and upserts it, so the dashboard shows the real status right
- * away. Mapping mirrors lib/webhook-processing.ts (subscriptions) and the
- * emulator's order writer (lib/emulator/handlers/orders.ts).
+ * away. A subscription is priced by lib/subscription-mapping.ts, the rules the
+ * webhook path (lib/webhook-processing.ts) shares; orders are mapped by
+ * lib/order-mapping.ts.
  *
  * Reads only: no capture, no activation. Whether the buyer's next step (an
  * order capture) is allowed is a separate, mode-gated question the page asks.
@@ -21,11 +22,8 @@ import {
   fetchPayPalSubscriptionById,
   type PayPalSubscriptionDetail,
 } from "@/lib/paypal-api";
-import {
-  insertPayment,
-  upsertSubscriber,
-  getSyncedPlans,
-} from "@/lib/sync-store";
+import { insertPayment, upsertSubscriber } from "@/lib/sync-store";
+import { resolvePlan, subscriptionPrice } from "@/lib/subscription-mapping";
 import { orderFromDetail } from "@/lib/order-mapping";
 import {
   NEXT_BILLING_UNSET,
@@ -37,16 +35,27 @@ import { nowIso } from "@/lib/now";
 /** Map a fetched subscription into Studio's Subscriber row. */
 async function subscriberFromDetail(
   detail: PayPalSubscriptionDetail,
+  token: string,
 ): Promise<Subscriber> {
   const planId = detail.plan_id ?? "";
-  const lastPayment = detail.billing_info?.last_payment?.amount;
 
-  // The subscription resource does not carry the plan's name or price. Prefer
-  // the last payment for the amount; fall back to the synced plan for both the
-  // name and the recurring price when there has been no payment yet.
-  const plan = planId
-    ? (await getSyncedPlans().catch(() => [])).find((p) => p.id === planId)
-    : undefined;
+  // The subscription resource does not carry the plan's name or price, so the
+  // plan supplies the name, and the price when there has been no payment yet
+  // (lib/subscription-mapping.ts, shared with the webhook path). A plan read
+  // PayPal fails is the same as no plan here: the approval the buyer just
+  // completed is stored either way, and the warning says why it is unpriced.
+  let plan;
+  try {
+    plan = await resolvePlan(planId, async () => token);
+  } catch (err) {
+    console.warn(
+      `[studio] Could not read plan ${planId} from PayPal for subscription ${detail.id}, so it is stored without the plan's price: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  const price = subscriptionPrice(
+    detail.billing_info?.last_payment?.amount,
+    plan,
+  );
 
   return {
     id: detail.id,
@@ -56,10 +65,12 @@ async function subscriberFromDetail(
     status: parseSubscriptionStatus(detail.status),
     nextBillingDate:
       detail.billing_info?.next_billing_time ?? NEXT_BILLING_UNSET,
-    amount: lastPayment
-      ? parseFloat(lastPayment.value ?? "0") || 0
-      : (plan?.price ?? 0),
-    currency: lastPayment?.currency_code ?? plan?.currency ?? "USD",
+    // With no payment and no plan that states a price (none synced, none at
+    // PayPal, or PayPal did not answer), the row is still written so the
+    // approval the buyer just completed is not lost. The 0 USD this stores
+    // is an invented price: issue #881.
+    amount: price?.amount ?? 0,
+    currency: price?.currency ?? "USD",
     createdAt: detail.create_time ?? nowIso(),
   };
 }
@@ -74,7 +85,7 @@ export async function syncApprovedSubscription(
   const token = await getPayPalToken();
   const detail = await fetchPayPalSubscriptionById(token, id);
   if (!detail) return null;
-  const sub = await subscriberFromDetail(detail);
+  const sub = await subscriberFromDetail(detail, token);
   await upsertSubscriber(sub);
   return sub;
 }
