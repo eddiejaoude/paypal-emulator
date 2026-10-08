@@ -315,17 +315,20 @@ export async function processWebhookEvent(
   if (eventType === WEBHOOK_EVENTS.SALE_COMPLETED) {
     const subId = String(resource.billing_agreement_id ?? "");
     if (!subId) return;
-    // A v1 sale states its money as `{ total, currency }`. The charge prices
-    // the subscriber the way a `last_payment` does, which is what lets a row
-    // stored with no known price (#881) learn it from its first renewal.
+    // A v1 sale states its money as `{ total, currency }`. It prices only a
+    // subscriber stored with no known price (#881): a sale's total can carry
+    // a prorated cycle, shipping or a captured balance, so it never replaces
+    // a price Studio already has.
     const amount = resource.amount as Record<string, unknown> | undefined;
     const paid = parseWireMoney({
       value: amount?.total,
       currency_code: amount?.currency,
     });
+    const unpriced =
+      paid !== null && (await getSubscriberById(subId))?.price === null;
     await updateSubscriberFromEvent(subId, {
       status: "ACTIVE",
-      ...(paid ? { price: paid } : {}),
+      ...(paid && unpriced ? { price: paid } : {}),
     });
     return;
   }

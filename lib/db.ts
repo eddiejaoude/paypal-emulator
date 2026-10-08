@@ -1251,9 +1251,18 @@ export async function ensureSchema(db: Client): Promise<void> {
   // environment per process and there is no user_version to notice the gap
   // on a later open. Failing the open is recoverable — openDb() drops the
   // rejected attempt, so the next caller retries.
-  const addColumn = async (sql: string): Promise<boolean> => {
+  //
+  // `backfill`, when given, runs in the same write batch as the ALTER, so
+  // the two land together or not at all: a backfill that failed after its
+  // ALTER succeeded would otherwise never run again, because the next open
+  // sees the column as already there (#881).
+  const addColumn = async (
+    sql: string,
+    backfill?: string,
+  ): Promise<boolean> => {
     try {
-      await db.execute(sql);
+      if (backfill) await db.batch([sql, backfill], "write");
+      else await db.execute(sql);
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1471,24 +1480,14 @@ export async function ensureSchema(db: Client): Promise<void> {
   // price again, which understates what Studio knows but never states a
   // false price.
   //
-  // One write batch, so the ALTER and the backfill land together or not at
-  // all. Apart, a backfill that failed (SQLITE_BUSY) after its ALTER had
-  // succeeded would never run again: the next open sees the column, and no
-  // read falls back the way first_seen_at's COALESCE does, so every invented
-  // 0 USD row would keep printing $0.00.
-  try {
-    await db.batch(
-      [
-        `ALTER TABLE subscribers ADD COLUMN price_known INTEGER NOT NULL DEFAULT 1`,
-        `UPDATE subscribers SET price_known = 0
-          WHERE amount = 0 AND currency = 'USD'`,
-      ],
-      "write",
-    );
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (!/duplicate column name/i.test(message)) throw err;
-  }
+  // In one write batch with its ALTER (see addColumn): no read falls back the
+  // way first_seen_at's COALESCE does, so a lost backfill would leave every
+  // invented 0 USD row printing $0.00 for good.
+  await addColumn(
+    `ALTER TABLE subscribers ADD COLUMN price_known INTEGER NOT NULL DEFAULT 1`,
+    `UPDATE subscribers SET price_known = 0
+      WHERE amount = 0 AND currency = 'USD'`,
+  );
   // Nullable and never backfilled: nothing stored before this build was a
   // fault case, so NULL is the true answer for every existing row (#359).
   await addColumn(`ALTER TABLE webhook_events ADD COLUMN fault_case TEXT`);

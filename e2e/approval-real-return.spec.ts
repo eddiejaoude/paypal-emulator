@@ -6,7 +6,7 @@ import {
   expectPageOutline,
 } from "./support/axe";
 import { focusByTab } from "./support/focus";
-import { UNKNOWN_PRICE_EXPLANATION } from "../lib/format";
+import { UNKNOWN_PRICE_EXPLANATION } from "@/lib/format";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
 /**

@@ -759,6 +759,24 @@ describe("PAYMENT.SALE.COMPLETED (subscription billing)", () => {
     });
   });
 
+  it("boundary, a sale never replaces a price Studio already has", async () => {
+    // A sale's total can carry a prorated cycle, shipping or a captured
+    // balance: a 10.00 USD charge is not the 29 USD plan price.
+    const sub = await seed({
+      status: "SUSPENDED",
+      price: { amount: 29, currency: "USD" },
+    });
+    await deliver(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      body({
+        id: "SALE-881C",
+        billing_agreement_id: sub.id,
+        amount: { total: "10.00", currency: "USD" },
+      }),
+    );
+    expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
+  });
+
   it.each([
     ["no amount", undefined],
     ["no currency", { total: "14.50" }],
