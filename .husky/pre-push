@@ -115,13 +115,6 @@ else
 			fi
 			;;
 		esac
-		case "$local_sha" in
-		*[!0]*) ;;
-		*)
-			printf '\033[1m[pre-push]\033[0m %s is being deleted: nothing to prove.\n' "$remote_ref"
-			continue
-			;;
-		esac
 		# A tag is the deletion case, not the unprovable one: nothing lands on a
 		# branch, so there is nothing for these gates to speak for. Keyed on
 		# remote_ref because that is where it lands. Without this an annotated
