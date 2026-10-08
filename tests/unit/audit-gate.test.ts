@@ -20,7 +20,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  AUDITED_PACKAGES,
   BLOCKING_SEVERITY,
   classifyAdvisories,
   summarize,
@@ -301,10 +300,6 @@ describe("audit gate run across Studio and the checkout demo (#833)", () => {
     },
   });
 
-  it("audits the demo as well as the root", () => {
-    expect(AUDITED_PACKAGES).toEqual([".", DEMO]);
-  });
-
   it("passes when both packages are clean, naming each one", () => {
     const gate = run({ root: { audit: CLEAN }, demo: { audit: CLEAN } });
 
@@ -314,6 +309,9 @@ describe("audit gate run across Studio and the checkout demo (#833)", () => {
     );
     expect(gate.stdout).toContain(
       `✓ ${DEMO}: no advisories in production dependencies.`,
+    );
+    expect(gate.stdout.trimEnd().split("\n").at(-1)).toBe(
+      `✓ npm audit gate passed for: repository root, ${DEMO}.`,
     );
     expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO]);
     for (const call of gate.calls) expect(call.args).toContain("--omit=dev");
@@ -393,6 +391,12 @@ describe("audit gate run across Studio and the checkout demo (#833)", () => {
     expect(gate.stdout).toContain(
       `npm audit could not read the advisory database for ${DEMO}: 503 Service Unavailable.`,
     );
+    // The closing lines name the demo as unaudited, never as passed.
+    const closing = gate.stdout.trimEnd().split("\n").slice(-2);
+    expect(closing).toEqual([
+      "✓ npm audit gate passed for: repository root.",
+      `  ⚠ Not audited (advisory database unavailable): ${DEMO}.`,
+    ]);
     expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO, DEMO]);
   });
 });

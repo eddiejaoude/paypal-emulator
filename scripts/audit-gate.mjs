@@ -68,10 +68,14 @@ export const BLOCKING_SEVERITY = "high";
  * The packages audited, relative to the directory the gate runs in (the
  * repository root under `npm run audit:prod`).
  */
-export const AUDITED_PACKAGES = [".", "examples/nextjs-checkout"];
+const AUDITED_PACKAGES = [".", "examples/nextjs-checkout"];
 
 /** How output names a package: its path, or what "." means. */
 const packageLabel = (dir) => (dir === "." ? "repository root" : dir);
+
+/** One step-summary section per package, every one headed the same way. */
+const summaryHeading = (label) =>
+  `## npm audit (production dependencies): ${label}`;
 
 const rank = (severity) => {
   const i = SEVERITY_ORDER.indexOf(String(severity));
@@ -170,7 +174,7 @@ const row = (a) =>
 
 export function summarize({ blocking, reported }, label) {
   const lines = [];
-  lines.push(`## npm audit (production dependencies): ${label}`, "");
+  lines.push(summaryHeading(label), "");
   if (!blocking.length && !reported.length) {
     lines.push("No advisories.");
   } else {
@@ -256,7 +260,7 @@ const appendSummary = (markdown) => {
  * Audit one package and print what was found, each line naming the package.
  *
  * @param {string} dir  package directory, relative to the working directory
- * @returns {"pass" | "blocking" | "no-lockfile"}
+ * @returns {"pass" | "unavailable" | "blocking" | "no-lockfile"}
  */
 function auditPackage(dir) {
   const label = packageLabel(dir);
@@ -269,7 +273,7 @@ function auditPackage(dir) {
       `  ✗ ${label} has no package-lock.json, so npm audit has nothing to read and its production dependencies were NOT audited. Restore the committed lockfile, or run \`npm install --package-lock-only\` in ${where}.`,
     );
     appendSummary(
-      `## npm audit (production dependencies): ${label}\n\n✗ Not audited: no package-lock.json.\n`,
+      `${summaryHeading(label)}\n\n✗ Not audited: no package-lock.json.\n`,
     );
     return "no-lockfile";
   }
@@ -292,10 +296,11 @@ function auditPackage(dir) {
       `npm audit could not read the advisory database for ${label}: ${unavailable}. Its production dependencies were NOT audited in this run.`,
     );
     appendSummary(
-      `## npm audit (production dependencies): ${label}\n\n⚠ Not audited: ${unavailable}\n\nThe advisory endpoint is a third-party service; an outage is not evidence about this repo's dependencies, so it warns instead of blocking. The next run and the weekly dependabot PR audit again.\n`,
+      `${summaryHeading(label)}\n\n⚠ Not audited: ${unavailable}\n\nThe advisory endpoint is a third-party service; an outage is not evidence about this repo's dependencies, so it warns instead of blocking. The next run and the weekly dependabot PR audit again.\n`,
     );
-    // Deliberately not a failure — see the header comment.
-    return "pass";
+    // Deliberately not a failure — see the header comment. Not a pass either:
+    // main() names it apart from the packages that really were audited.
+    return "unavailable";
   }
 
   const result = classifyAdvisories(report);
@@ -329,17 +334,27 @@ function auditPackage(dir) {
 function main() {
   // Every package is audited even after one fails, so a single run lists
   // everything a branch has to fix.
-  const failed = AUDITED_PACKAGES.filter(
-    (dir) => auditPackage(dir) !== "pass",
-  ).map(packageLabel);
+  const outcomes = AUDITED_PACKAGES.map((dir) => ({
+    label: packageLabel(dir),
+    status: auditPackage(dir),
+  }));
+  const named = (...statuses) =>
+    outcomes
+      .filter((o) => statuses.includes(o.status))
+      .map((o) => o.label)
+      .join(", ");
+  const passed = named("pass");
+  const unaudited = named("unavailable");
+  const failed = named("blocking", "no-lockfile");
 
-  if (failed.length) {
-    console.error(`\n✗ npm audit gate failed for: ${failed.join(", ")}.\n`);
+  console.log("");
+  if (passed) console.log(`✓ npm audit gate passed for: ${passed}.`);
+  if (unaudited)
+    warn(`Not audited (advisory database unavailable): ${unaudited}.`);
+  if (failed) {
+    console.error(`✗ npm audit gate failed for: ${failed}.\n`);
     process.exit(1);
   }
-  console.log(
-    `\n✓ npm audit gate passed for: ${AUDITED_PACKAGES.map(packageLabel).join(", ")}.`,
-  );
 }
 
 // Importable for tests; only audits when run as the script.
