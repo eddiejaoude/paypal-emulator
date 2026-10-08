@@ -265,9 +265,11 @@ async function exchangeToken(
       return data.access_token;
     })
     .finally(() => {
-      // Only this exchange's own slot: a clearPayPalToken() since may have
-      // let a newer one start under the same key.
-      if (exchanges.get(cacheKey) === minted) exchanges.delete(cacheKey);
+      // `exchanges` is the map captured above, and nothing else can sit
+      // under this key in it while this exchange is pending (a second caller
+      // joins it instead). After a clearPayPalToken() it is the orphaned
+      // map, so the delete lands there and the live one is untouched.
+      exchanges.delete(cacheKey);
     });
   exchanges.set(cacheKey, minted);
   return minted;
