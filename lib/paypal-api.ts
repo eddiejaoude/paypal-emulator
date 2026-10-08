@@ -48,7 +48,7 @@ import type {
 } from "@/types";
 import type { LivePlan, LiveProduct } from "@/lib/catalog/diff";
 import { nowIso } from "@/lib/now";
-import { parseWireMoney, type Money } from "@/lib/money";
+import { formatWireValue, parseWireMoney, type Money } from "@/lib/money";
 
 export interface SandboxRequestOptions {
   /** Pin the call to PayPal sandbox independently of the active target. */
@@ -849,7 +849,11 @@ export interface CreatePlanInput {
   trial?: { days: number; price: number };
 }
 
-/** Build the TRIAL (optional) + REGULAR billing_cycles a plan-create needs. */
+/**
+ * Build the TRIAL (optional) + REGULAR billing_cycles a plan-create needs.
+ * Every price goes out in its currency's decimal places (formatWireValue):
+ * `"19.99"` for USD, `"1000"` for JPY, never a blanket two (#839).
+ */
 function billingCyclesFor(input: CreatePlanInput): Record<string, unknown>[] {
   const cycles: Record<string, unknown>[] = [];
   let sequence = 1;
@@ -861,7 +865,7 @@ function billingCyclesFor(input: CreatePlanInput): Record<string, unknown>[] {
       frequency: { interval_unit: "DAY", interval_count: input.trial.days },
       pricing_scheme: {
         fixed_price: {
-          value: input.trial.price.toFixed(2),
+          value: formatWireValue(input.trial.price, input.currency),
           currency_code: input.currency,
         },
       },
@@ -877,7 +881,7 @@ function billingCyclesFor(input: CreatePlanInput): Record<string, unknown>[] {
     },
     pricing_scheme: {
       fixed_price: {
-        value: input.price.toFixed(2),
+        value: formatWireValue(input.price, input.currency),
         currency_code: input.currency,
       },
     },
@@ -945,7 +949,7 @@ export async function updatePayPalPlanPricing(
             billing_cycle_sequence: regularCycleSequence(opts.hasTrial),
             pricing_scheme: {
               fixed_price: {
-                value: opts.price.toFixed(2),
+                value: formatWireValue(opts.price, opts.currency),
                 currency_code: opts.currency,
               },
             },
