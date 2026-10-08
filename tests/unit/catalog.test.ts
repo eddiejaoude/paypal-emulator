@@ -696,8 +696,10 @@ describe("diffCatalog price comparison in minor units", () => {
   });
 
   it('boundary: a JPY plan read back as "1000.00" is still 1000 yen', () => {
-    // What the offline emulator answers today: zero-decimal currencies there
-    // are #811, and the comparison must not depend on the trailing zeros.
+    // What the offline emulator answers today: its plan cycles render every
+    // currency with two decimals (lib/emulator/wire.ts money(), through
+    // handlers/plans.ts storedCycle), tracked in #877. The comparison must
+    // not depend on the trailing zeros either way.
     const diff = diffCatalog(
       desired,
       liveFromWire({ usd: "19.99", usdTrial: "4.99", jpy: "1000.00" }),

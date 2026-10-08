@@ -12,6 +12,11 @@
  * describe them.
  * Three upper-case letters and nothing more: not a supported currency list,
  * and nothing that is not a string.
+ *
+ * It also pins the one currency exponent table (#839): HUF, JPY and TWD take
+ * no decimal places, every other code two. currencyExponent, toMinorUnits,
+ * fitsCurrencyExponent and formatWireValue are tested here; the catalog and
+ * plan wire tests only exercise them through their callers.
  */
 import { describe, expect, it } from "vitest";
 import {
