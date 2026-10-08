@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_CATALOG_FILE, E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
 /**
  * Every field of the catalog editor, round-tripped into the file (#73 §2.7.3).
@@ -17,8 +18,8 @@ import { test, expect } from "./support/coverage-fixture";
  * @action saveCatalogAction
  */
 
-/** The throwaway catalog file this server saves to (playwright.config.ts). */
-const CATALOG_FILE = ".studio-e2e/paypal.catalog.generated.ts";
+/** The throwaway catalog file this server saves to (e2e/support/data-dirs.mjs). */
+const CATALOG_FILE = `${E2E_DATA_DIRS.offline}/${E2E_CATALOG_FILE}`;
 
 test.describe("Catalog editor fields", () => {
   let original: string | null = null;

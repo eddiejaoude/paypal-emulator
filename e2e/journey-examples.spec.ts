@@ -1,8 +1,9 @@
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
-const DATA_DIR = ".studio-e2e";
+const DATA_DIR = E2E_DATA_DIRS.offline;
 const ILLUSTRATIVE_NOTICE =
   "Synthetic reference. It did not come from your application or PayPal sandbox.";
 

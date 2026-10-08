@@ -8,6 +8,7 @@ import {
 import type { APIRequestContext, Locator } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
 
@@ -54,7 +55,7 @@ import { settingsUrl } from "./support/settings";
  */
 
 /** This server's data dir — the state file and one SQLite file per profile. */
-const DATA_DIR = ".studio-sandbox";
+const DATA_DIR = E2E_DATA_DIRS.sandbox;
 
 /** The profiles, on disk, secrets included. */
 const STATE_FILE = `${DATA_DIR}/state.json`;

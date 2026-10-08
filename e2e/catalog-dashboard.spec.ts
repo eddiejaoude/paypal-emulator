@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { authed } from "./support/api";
+import { E2E_CATALOG_FILE, E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
 /**
  * The Catalog dashboard page: it browses the committed catalog, shows the
@@ -16,8 +17,8 @@ import { authed } from "./support/api";
  */
 
 const MONTHLY_USD = "P-OFFLINE-PRO_MONTHLY-USD";
-/** The throwaway catalog file this server saves to (playwright.config.ts). */
-const CATALOG_FILE = ".studio-e2e/paypal.catalog.generated.ts";
+/** The throwaway catalog file this server saves to (e2e/support/data-dirs.mjs). */
+const CATALOG_FILE = `${E2E_DATA_DIRS.offline}/${E2E_CATALOG_FILE}`;
 /** The Apply button's label names the target environment (offline here). */
 const APPLY = "Apply to offline emulator";
 /** The banner that proves the apply landed — it names the target too. */

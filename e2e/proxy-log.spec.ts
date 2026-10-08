@@ -1,5 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { readFileSync } from "node:fs";
 import { createClient } from "@libsql/client";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
@@ -40,7 +41,7 @@ const BASIC = Buffer.from("e2e-proxy-client:e2e-proxy-secret").toString(
  *  row. */
 const COLLISION_PAYER = "collision.reported@example.com";
 const COLLISION_REPORTED_AT = "2026-09-02T09:00:00.000Z";
-const COLLISION_DB = "file:.studio-e2e/offline.db";
+const COLLISION_DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
 
 test.describe("Recording API proxy", () => {
   test("forwards to the emulator and behaves identically", async ({

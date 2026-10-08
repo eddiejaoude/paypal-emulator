@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { test, expect } from "./support/coverage-fixture";
 import { expectPageOutline } from "./support/axe";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
 /**
  * The buyer-approval page handling a REAL PayPal return (#68).
@@ -22,7 +23,7 @@ import { expectPageOutline } from "./support/axe";
 test.describe.configure({ mode: "serial" });
 
 /** This server's shared-state file — dataSource lives here. */
-const STATE_FILE = ".studio-sandbox/state.json";
+const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
 
 let savedState: string | null = null;
 

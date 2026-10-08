@@ -9,6 +9,7 @@ import crc32 from "buffer-crc32";
 import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SINK_URL } from "./support/ports";
 import {
   MOCK,
@@ -135,8 +136,8 @@ async function deliver(
   });
 }
 
-/** This project's Studio server writes here (see playwright.config.ts). */
-const DATA_DIR = ".studio-forward";
+/** This project's Studio server writes here (see e2e/support/data-dirs.mjs). */
+const DATA_DIR = E2E_DATA_DIRS.forward;
 
 /** The id the emulator signs a delivery as with no endpoint registered. */
 const EMULATOR_WEBHOOK_ID = "WH-MOCK-EP-EMULATOR";
@@ -729,7 +730,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     // database file, because that is exactly the state an upgrade produces
     // and no HTTP path can create it.
     const id = `legacy-failed-${Date.now()}`;
-    const db = createClient({ url: "file:.studio-forward/offline.db" });
+    const db = createClient({ url: `file:${DATA_DIR}/offline.db` });
     await db.execute({
       sql: `INSERT INTO webhook_events
               (id, type, received_at, headers, raw_body, forwarded,
@@ -774,7 +775,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     request,
   }) => {
     const id = `legacy-unverified-${Date.now()}`;
-    const db = createClient({ url: "file:.studio-forward/offline.db" });
+    const db = createClient({ url: `file:${DATA_DIR}/offline.db` });
     await db.execute({
       sql: `INSERT INTO webhook_events
               (id, type, received_at, headers, raw_body, forwarded,

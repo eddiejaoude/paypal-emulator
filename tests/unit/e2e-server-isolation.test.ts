@@ -1,4 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, it, expect } from "vitest";
+import { E2E_DATA_DIRS, E2E_DATA_ROOT } from "@/e2e/support/data-dirs.mjs";
+import { checkResetTarget } from "@/e2e/support/reset-data-dir.mjs";
 import config from "@/playwright.config";
 
 /**
@@ -62,9 +67,63 @@ describe("e2e Studio servers", () => {
 
   it("are the 12 the config and README describe", () => {
     // A 13th is fine — but playwright.config.ts's header, README's e2e
-    // paragraph and e2e/support/ports.ts's map all count them, so adding one
-    // is a documentation change too.
+    // paragraph, e2e/support/ports.ts's map and e2e/support/data-dirs.mjs
+    // all count them, so adding one is a documentation change too.
     expect(studioServers).toHaveLength(12);
+  });
+
+  it("each wipe a distinct strict child of the one .studio-e2e root", () => {
+    // One child per server and no two the same, because two servers on one
+    // directory share a database; and every one of them beneath .studio-e2e,
+    // because a 13th server that typed `.studio-thirteen` would be back to
+    // a root-level directory nothing lists (#830).
+    const wiped = studioServers.map(
+      (server) => resetArgs(server.command)?.[0] ?? "",
+    );
+    expect(new Set(wiped).size, wiped.join(", ")).toBe(studioServers.length);
+    expect([...wiped].sort()).toEqual(Object.values(E2E_DATA_DIRS).sort());
+    for (const dir of wiped) {
+      const [root, child, ...deeper] = dir.split("/");
+      expect({ root, child, deeper }, dir).toEqual({
+        root: E2E_DATA_ROOT,
+        child: expect.stringMatching(/^[a-z][a-z-]*$/),
+        deeper: [],
+      });
+    }
+  });
+
+  it("each wipe a directory the reset helper accepts", () => {
+    // The helper refuses anything it was not assigned. A server whose command
+    // named a directory it refuses would fail to boot rather than reset, so
+    // the config and the guard are checked against each other here, where
+    // it costs no server. Against an empty throwaway root, not the checkout:
+    // the helper also lstats `.studio-e2e` and the child, and this test is
+    // about the config's twelve names, not about whatever this machine's
+    // `.studio-e2e` happens to be (a symlink to a RAM disk would fail it).
+    // The on-disk refusals are tests/unit/e2e-reset-data-dir.test.ts's.
+    const root = mkdtempSync(join(tmpdir(), "studio-isolation-"));
+    try {
+      for (const server of studioServers) {
+        const dir = resetArgs(server.command)?.[0];
+        expect(checkResetTarget(dir, root), server.url).toEqual({
+          ok: true,
+          dir: resolve(root, dir ?? ""),
+        });
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("each run from the config's directory, where the wipe and the server agree on paths", () => {
+    // The wipe resolves its directory against the repository, `next start`
+    // resolves STUDIO_DATA_DIR against its working directory. They are the
+    // same directory only while no entry sets `cwd` (Playwright's default is
+    // the config file's directory, the repository root), so an entry that
+    // set one would wipe one directory and boot on another.
+    for (const server of studioServers) {
+      expect(server.cwd, server.url).toBeUndefined();
+    }
   });
 
   it("never declare live intent", () => {
@@ -178,6 +237,6 @@ describe("e2e Studio servers", () => {
       return !seeded && server.env.STUDIO_OFFLINE !== "1";
     });
     expect(armed).toHaveLength(1);
-    expect(armed[0]?.env.STUDIO_DATA_DIR).toBe(".studio-setup");
+    expect(armed[0]?.env.STUDIO_DATA_DIR).toBe(E2E_DATA_DIRS.setup);
   });
 });

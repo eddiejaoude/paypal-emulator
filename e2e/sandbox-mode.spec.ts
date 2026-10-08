@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { settingsUrl } from "./support/settings";
@@ -44,7 +45,7 @@ import { at } from "@/tests/support/at";
 test.describe.configure({ mode: "serial" });
 
 /** This server's state file — the data source and config, on disk. */
-const STATE_FILE = ".studio-sandbox/state.json";
+const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
 
 interface StudioState {
   dataSource: "mock" | "real" | null;

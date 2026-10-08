@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -223,7 +224,7 @@ test.describe("Dashboard shell on a Pixel 7", () => {
 test.describe("A long sandbox list on a Pixel 7", () => {
   test.describe.configure({ mode: "serial" });
 
-  const STATE_FILE = ".studio-surfaces/state.json";
+  const STATE_FILE = `${E2E_DATA_DIRS.surfaces}/state.json`;
 
   /** Five apps with the identity spread that makes the rows uneven. */
   const SEEDED = [
@@ -385,7 +386,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
  * and it lives here anyway for two reasons. The issue's acceptance criterion
  * names this project's viewport, the Pixel 7, not a resized desktop window.
  * And a page 2 needs 150 rows: seeded into the shared offline server
- * (.studio-e2e) that responsive.spec.ts runs on, they would page every list
+ * (.studio-e2e/offline) that responsive.spec.ts runs on, they would page every list
  * for any chromium spec that reads one meanwhile, and the "Invoices list
  * paging" block in invoices.spec.ts fails when it finds more than 100 there
  * before it seeds. The surfaces server this project runs on has its own
@@ -398,7 +399,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
  * is never one of these; `M` rather than that block's `P` tells them apart.
  */
 test.describe("The Invoices pager on a Pixel 7", () => {
-  const DB = "file:.studio-surfaces/offline.db";
+  const DB = `file:${E2E_DATA_DIRS.surfaces}/offline.db`;
   const ID_PREFIX = "INV2-PHONEPAGER";
   /** Enough rows past the 100-row page size for a page 2 on any seed. */
   const SEEDED = 150;

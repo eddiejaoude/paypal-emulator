@@ -14,6 +14,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlaywrightTestConfig } from "@playwright/test";
+import { E2E_DATA_DIRS } from "@/e2e/support/data-dirs.mjs";
 import { webServersOf } from "@/e2e/support/server-selection";
 
 const FLAG = "PW_PR_EVIDENCE";
@@ -86,7 +87,7 @@ describe("PW_PR_EVIDENCE is opt-in", () => {
       for (const server of studioServers(config)) {
         // Only the visual server freezes its clock in a normal run; that pin
         // is its baselines' contract, not the mode's.
-        const frozen = server.env?.STUDIO_DATA_DIR === ".studio-visual";
+        const frozen = server.env?.STUDIO_DATA_DIR === E2E_DATA_DIRS.visual;
         expect(Boolean(server.env?.STUDIO_FROZEN_NOW), server.url).toBe(frozen);
       }
     },
@@ -149,7 +150,7 @@ describe("PW_PR_EVIDENCE=1", () => {
     const servers = studioServers(config);
     expect(servers.length).toBeGreaterThan(1);
     for (const server of servers) {
-      const visual = server.env?.STUDIO_DATA_DIR === ".studio-visual";
+      const visual = server.env?.STUDIO_DATA_DIR === E2E_DATA_DIRS.visual;
       expect(server.env?.TZ, server.url).toBe("UTC");
       expect(server.env?.NODE_OPTIONS, server.url).toBe(
         "--require ./e2e/support/frozen-clock.cjs",

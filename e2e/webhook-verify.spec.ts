@@ -8,6 +8,7 @@ import crc32 from "buffer-crc32";
 import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { MOCK, authed, capturedOrder } from "./support/api";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
@@ -26,8 +27,8 @@ import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 const SIGNING_KEY = "paypal-studio-offline-signing-key";
 
-/** This project's Studio server writes here (see playwright.config.ts). */
-const DATA_DIR = ".studio-e2e";
+/** This project's Studio server writes here (see e2e/support/data-dirs.mjs). */
+const DATA_DIR = E2E_DATA_DIRS.offline;
 
 function sign(
   transmissionId: string,

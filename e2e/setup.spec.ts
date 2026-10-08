@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MOCK, PROXY, mintToken } from "./support/api";
@@ -44,7 +45,7 @@ import { settingsUrl } from "./support/settings";
  */
 
 /** This server's state file — profiles and the data source, on disk. */
-const STATE_FILE = ".studio-setup/state.json";
+const STATE_FILE = `${E2E_DATA_DIRS.setup}/state.json`;
 
 /** 80 unbroken characters, so the shape check passes and PayPal decides. */
 const CLIENT_ID = `AeSetupClientId${"0".repeat(60)}7890`;
@@ -446,7 +447,7 @@ test.describe("First-run onboarding", () => {
 
     // Connecting the sandbox opened its own SQLite file, named after the
     // profile id since #274 phase 3.
-    const profileDb = `.studio-setup/sandbox.${soleStoredProfile().id}.db`;
+    const profileDb = `${E2E_DATA_DIRS.setup}/sandbox.${soleStoredProfile().id}.db`;
     await expect
       .poll(() => existsSync(profileDb), { timeout: 15_000 })
       .toBe(true);

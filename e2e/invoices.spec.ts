@@ -2,6 +2,7 @@ import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { focusByTab } from "./support/focus";
 import { MOCK, authed } from "./support/api";
 import { SAMPLE_INVOICES, SAMPLE_INVOICE_NUMBERS } from "@/lib/sample-ids";
@@ -356,7 +357,7 @@ test.describe("Invoices page", () => {
  * later spec.
  */
 test.describe("Invoices list paging", () => {
-  const DB = "file:.studio-e2e/offline.db";
+  const DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
   const TOTAL = 150;
   const PAGE_SIZE = 100;
   const ID_PREFIX = "INV2-PAGER";
