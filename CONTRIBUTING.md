@@ -14,10 +14,18 @@ runtime and the same bundled npm as every check below. `engines` requires
 ```bash
 git clone https://github.com/eddiejaoude/paypal-dev-studio.git studio && cd studio
 nvm use                  # or: fnm use — installs/selects the version in .nvmrc
+brew install gitleaks    # required: both git hooks scan for secrets with it
 npm install              # must not change package-lock.json
 npm run tunnel:install   # optional — only needed to work on the tunnel feature
 npm run dev          # http://localhost:2999 — works with no credentials
 ```
+
+Both git hooks scan for secrets with [gitleaks](https://github.com/gitleaks/gitleaks)
+(8.25 or later; the config was measured with 8.30.1), so install it once per
+machine before your first commit. Off macOS, put the release binary for your
+platform from the [releases page](https://github.com/gitleaks/gitleaks/releases)
+on your PATH. Without it, a commit or a push stops with that instruction
+instead of skipping the scan. See [Secret scanning](#secret-scanning).
 
 No PayPal account is needed for most development: offline mode seeds a full
 sample dataset and serves the emulator at `/api/mock`.
@@ -83,6 +91,10 @@ than a gate: whether PayPal has changed any of the OpenAPI documents the
 emulator is pinned to. It cannot abort a push, and it cannot report an
 unreachable upstream as current. See
 [Refreshing the pinned PayPal documents](#refreshing-the-pinned-paypal-documents).
+Before even that, and before the dirty-tree check, it scans the commits the
+push would publish for secrets, which costs well under a second for a
+branch's own commits and refuses the push outright on a hit. See
+[Secret scanning](#secret-scanning).
 
 The gates leave output behind: `.next/`, `coverage/`, `.coverage/`,
 `playwright-report/`, `test-results/` and the unit suite's `.tmp-*` scratch
@@ -240,14 +252,66 @@ Three edges worth knowing rather than rediscovering.
   the survivor, which is how a wiped unit half once produced a percentage over
   the e2e half alone and exited 0.
 
-The **pre-commit** hook is deliberately smaller: `lint-staged` (prettier and
-`eslint --fix` over the staged files, re-staged afterwards), then `typecheck`
-and `test:unit`. Those two cannot be narrowed to a file list (`tsc` checks
-the program, and a staged edit breaks its importers), and the unit suite is a
-couple of seconds. Whole-tree `format:check` and `lint` were taken back out
-of it: they cost seconds on every commit and reported files the commit never
-touched. The expensive run belongs where the code leaves your machine, which
-is the push.
+The **pre-commit** hook is deliberately smaller: a gitleaks scan of the staged
+changes first (see [Secret scanning](#secret-scanning)), then `lint-staged`
+(prettier and `eslint --fix` over the staged files, re-staged afterwards),
+then `typecheck` and `test:unit`. Those two cannot be narrowed to a file list
+(`tsc` checks the program, and a staged edit breaks its importers), and the
+unit suite is a couple of seconds. Whole-tree `format:check` and `lint` were
+taken back out of it: they cost seconds on every commit and reported files the
+commit never touched. The expensive run belongs where the code leaves your
+machine, which is the push.
+
+### Secret scanning
+
+Studio handles sandbox client secrets, and request and response bodies get
+pasted into fixtures, tests and docs, so both hooks run
+[gitleaks](https://github.com/gitleaks/gitleaks) with the repository's
+`.gitleaks.toml` (#834). GitHub secret scanning and push protection are not
+enabled on this repository and Actions is off, so these two hooks are the
+only control; [SECURITY.md](./SECURITY.md#secret-scanning) records that.
+
+- **pre-commit** runs `gitleaks git --staged` before anything else, so a
+  secret never enters a commit.
+- **pre-push** runs `gitleaks git --log-opts="<pushed tips> --not
+--remotes=<remote> <remote tips>"` before anything else: every commit the
+  push would publish, and none the remote already has. That is the only look
+  a commit gets that pre-commit never saw (`--no-verify`, a rebase, a
+  cherry-pick, a merge). A branch with no new commits is an empty range, which
+  is scanned as 0 commits and passes. Tags are scanned too: they spend no
+  gates, but they can publish a commit no branch has.
+
+Both pass `--config=.gitleaks.toml` explicitly, so a `GITLEAKS_CONFIG` in your
+shell profile cannot replace the triage, and both run with `--redact
+--verbose`: a refusal names the file, line and rule, and never prints the
+value. The config extends gitleaks' default rules with two PayPal ones,
+`paypal-client-secret` and `paypal-access-token`.
+
+A hit is a decision, never a line to delete:
+
+- **A real credential**, sandbox included, is compromised the moment it is in
+  a commit. Rotate it in the PayPal developer dashboard first, then rewrite the
+  unpushed commit. If it was already pushed, the history still has it, so
+  rotation is the fix and removal is cleanup. Tell the maintainer as
+  [SECURITY.md](./SECURITY.md) describes.
+- **A test value that only looks like one** gets a documented placeholder
+  instead: `studio-mock` (what the emulator accepts and the docs use),
+  `<sandbox secret>` in prose, `$PAYPAL_CLIENT_SECRET` or
+  `{{PAYPAL_CLIENT_SECRET}}` for a reference, or an empty value. A test that
+  needs a credential's shape builds it at run time
+  (`tests/unit/secret-scan.test.ts` uses `randomBytes`) rather than
+  committing one.
+- **A value that has to stay** gets an `[[allowlists]]` entry in
+  `.gitleaks.toml`, scoped to one rule, one file and, where it has one, the
+  value's shape, with the reason in `description`. The existing entries are
+  the triage of the 14 hits the first full-history scan found.
+
+The acceptance check for the config, which `tests/unit/secret-scan.test.ts`
+also runs over HEAD's history:
+
+```bash
+gitleaks git --config=.gitleaks.toml --redact --no-banner --verbose .
+```
 
 ### Working in a linked worktree
 
