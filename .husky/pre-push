@@ -82,13 +82,39 @@ run() {
 # pushed; no ARGUMENTS means nobody is pushing and HEAD is what to gate.
 pushing=0
 refs=0
+# What this push PUBLISHES, for the secret scan below: the tip of every ref
+# that is not a deletion, and the remote's current tip of each where this
+# clone has it. Collected for tags and up-to-date refs too, which the gates
+# skip: a tag can publish a commit no branch has, and secrets are about what
+# leaves the machine, not about the tree the gates measure.
+scan_tips=""
+scan_known=""
 if [ "$#" -eq 0 ]; then
 	printf '\033[1m[pre-push]\033[0m No remote argument (run by hand): gating HEAD %s.\n' \
 		"$(git rev-parse --short HEAD)"
 	pushing=1
+	scan_tips=" $head_sha"
 else
 	while read -r local_ref local_sha remote_ref remote_sha; do
 		refs=$((refs + 1))
+		case "$local_sha" in
+		*[!0]*) ;;
+		*)
+			printf '\033[1m[pre-push]\033[0m %s is being deleted: nothing to prove.\n' "$remote_ref"
+			continue
+			;;
+		esac
+		scan_tips="$scan_tips $local_sha"
+		# Only a sha this clone HAS can be excluded. gitleaks 8.30.1 answers a
+		# `git log` that fails on an unknown object with "no leaks found" and
+		# exit 0, so passing one through would turn the scan into a pass.
+		case "$remote_sha" in
+		*[!0]*)
+			if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+				scan_known="$scan_known $remote_sha"
+			fi
+			;;
+		esac
 		case "$local_sha" in
 		*[!0]*) ;;
 		*)
@@ -125,6 +151,40 @@ else
 	done
 	if [ "$refs" -eq 0 ]; then
 		printf '\033[1m[pre-push]\033[0m %s has nothing to push: no gates to run.\n' "$1"
+	fi
+fi
+
+# ------------------------------------------------ secrets in what is published
+# gitleaks over the commits this push would publish (#834), before anything
+# else spends a second: a refusal here costs well under a second, and a
+# secret refused after five minutes of gates is a secret somebody retries
+# with --no-verify. pre-commit scans each commit as it is made; this is the
+# second look, and the only one for a commit pre-commit never saw (`--no-verify`,
+# a rebase, a cherry-pick, a merge).
+#
+# The range is every tip above minus what the remote already has: its
+# remote-tracking refs, and each ref's current remote tip where this clone has
+# it. That is `<remote>..<local>` for an ordinary push, and still a range for
+# a new branch, whose remote sha is all zeros. A branch with no new commits is
+# an empty range, which gitleaks scans as 0 commits and passes. A hand run has
+# no remote argument and measures HEAD against `origin`, the remote a push
+# from this clone would go to.
+#
+# The config is passed explicitly, so a GITLEAKS_CONFIG exported in a shell
+# profile cannot swap out the triage in .gitleaks.toml. --redact keeps the
+# value off the terminal; --verbose is what names the file, line and rule.
+if [ -n "$scan_tips" ]; then
+	if ! command -v gitleaks >/dev/null 2>&1; then
+		refuse \
+			"gitleaks is not installed, so the commits in this push cannot be scanned for secrets (#834)." \
+			"Install it, then push again: \`brew install gitleaks\` on macOS, or the release binary for your platform from https://github.com/gitleaks/gitleaks/releases on your PATH. See Getting started in CONTRIBUTING.md."
+	fi
+	scan_range="${scan_tips# } --not --remotes=${1:-origin}$scan_known"
+	printf '\n\033[1m[pre-push]\033[0m Secret scan of the pushed commits: %s\n' "$scan_range"
+	if ! gitleaks git --config=.gitleaks.toml --redact --no-banner --verbose --log-opts="$scan_range"; then
+		refuse \
+			"gitleaks reported a secret in the commits this push would publish (file, line and rule above, value redacted)." \
+			"A real credential is compromised once committed: rotate it, then rewrite the unpushed commit that added it. A test value that only looks like one gets a documented placeholder or a triaged entry in .gitleaks.toml. See Secret scanning in CONTRIBUTING.md."
 	fi
 fi
 
