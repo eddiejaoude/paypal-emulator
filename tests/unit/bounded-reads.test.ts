@@ -103,8 +103,7 @@ function subscriber(n: number): Subscriber {
     email: `buyer${n}@example.com`,
     status: n === 0 ? "CANCELLED" : "ACTIVE",
     nextBillingDate: "2026-09-01",
-    amount: 29,
-    currency: "USD",
+    price: { amount: 29, currency: "USD" },
     createdAt: `2026-08-${String(n + 1).padStart(2, "0")}T02:00:00.000Z`,
   };
 }
@@ -142,8 +141,7 @@ function repeatSubscriber(n: number): Subscriber {
     email: REPEAT_EMAIL,
     status: "CANCELLED",
     nextBillingDate: "—",
-    amount: 9,
-    currency: "USD",
+    price: { amount: 9, currency: "USD" },
     createdAt: `2026-07-${String(n + 10).padStart(2, "0")}T02:00:00.000Z`,
   };
 }

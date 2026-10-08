@@ -48,6 +48,7 @@ import type { LivePlan } from "@/lib/catalog/diff";
 import {
   fetchCatalogPlanById,
   fetchPayPalBalances,
+  fetchPayPalPlanPricing,
   fetchPayPalProducts,
 } from "@/lib/paypal-api";
 import { PayPalApiError } from "@/lib/paypal-http";
@@ -284,6 +285,72 @@ describe("reading one plan that may not exist", () => {
     await fetchCatalogPlanById("TOKEN-1", "P 1/../products");
 
     expect(at(calls, 0).path).toBe("/v1/billing/plans/P%201%2F..%2Fproducts");
+  });
+});
+
+describe("a plan's terms, for a subscription priced by a plan Studio has not synced", () => {
+  it("takes the name and the REGULAR cycle's price, amount with currency", async () => {
+    replyWith(
+      planPayload({
+        billing_cycles: [
+          {
+            tenure_type: "TRIAL",
+            pricing_scheme: {
+              fixed_price: { value: "0.00", currency_code: "GBP" },
+            },
+          },
+          REGULAR,
+        ],
+      }),
+    );
+
+    await expect(fetchPayPalPlanPricing("TOKEN-1", "P-1")).resolves.toEqual({
+      name: "Pro",
+      price: { amount: 29, currency: "GBP" },
+    });
+    expect(at(calls, 0).path).toBe("/v1/billing/plans/P-1");
+  });
+
+  it.each<[string, RawCycle[] | undefined]>([
+    ["no billing cycles", undefined],
+    ["only a trial cycle", [{ ...REGULAR, tenure_type: "TRIAL" }]],
+    [
+      "a REGULAR cycle with no fixed price",
+      [
+        {
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+        },
+      ],
+    ],
+  ])(
+    "boundary, %s: the price is null, never 0 USD",
+    async (_name, billing_cycles) => {
+      replyWith(
+        planPayload(billing_cycles === undefined ? {} : { billing_cycles }),
+      );
+
+      await expect(fetchPayPalPlanPricing("TOKEN-1", "P-1")).resolves.toEqual({
+        name: "Pro",
+        price: null,
+      });
+    },
+  );
+
+  it("boundary, a 404 answers null: PayPal has no such plan", async () => {
+    replyWith({ name: "RESOURCE_NOT_FOUND" }, 404);
+
+    await expect(
+      fetchPayPalPlanPricing("TOKEN-1", "P-GONE"),
+    ).resolves.toBeNull();
+  });
+
+  it("boundary, any other refusal is raised, not read as a missing plan", async () => {
+    replyWith({ name: "INTERNAL_SERVICE_ERROR" }, 500);
+
+    await expect(
+      fetchPayPalPlanPricing("TOKEN-1", "P-1"),
+    ).rejects.toBeInstanceOf(PayPalApiError);
   });
 });
 

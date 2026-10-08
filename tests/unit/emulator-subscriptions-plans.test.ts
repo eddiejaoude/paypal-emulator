@@ -193,18 +193,16 @@ describe("POST /v1/billing/subscriptions", () => {
       planId,
       planName: "Test Plan",
       email: "new@example.com",
-      amount: 19,
-      currency: "USD",
+      price: { amount: 19, currency: "USD" },
       nextBillingDate: NEXT_BILLING_UNSET,
     });
   });
 
-  it("falls back to a placeholder plan when the plan id is unknown", async () => {
+  it("boundary, a plan id the emulator does not hold: placeholder name, no invented price (#881)", async () => {
     const id = await createSubscription("P-DOES-NOT-EXIST");
     expect(await store.getSubscriberById(id)).toMatchObject({
       planName: "Mock Plan",
-      amount: 0,
-      currency: "USD",
+      price: null,
     });
   });
 
@@ -1413,7 +1411,7 @@ describe("POST /v1/billing/subscriptions/{id}/revise", () => {
     // The plan has NOT changed yet — that is the whole point of the flow.
     expect(await store.getSubscriberById(id)).toMatchObject({
       planId: oldPlan,
-      amount: 29,
+      price: { amount: 29, currency: "USD" },
     });
   });
 
@@ -1436,8 +1434,7 @@ describe("POST /v1/billing/subscriptions/{id}/revise", () => {
     expect(await store.getSubscriberById(id)).toMatchObject({
       planId: newPlan,
       planName: "Upgraded Plan",
-      amount: 59,
-      currency: "USD",
+      price: { amount: 59, currency: "USD" },
     });
 
     // The pending change is consumed: approving again is an ordinary no-op.
@@ -2187,7 +2184,9 @@ describe("the billing cycles a plan declared", () => {
 
     const subscriptionId = await createSubscription(planId);
     expect((await approve(subscriptionId)).status).toBe(200);
-    expect((await store.getSubscriberById(subscriptionId))?.amount).toBe(42.56);
+    expect((await store.getSubscriberById(subscriptionId))?.price?.amount).toBe(
+      42.56,
+    );
   });
 
   it("boundary, the cent is half up for the decimal the caller wrote", async () => {
@@ -2514,7 +2513,9 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
 
     const subscriptionId = await createSubscription(planId);
     expect((await approve(subscriptionId)).status).toBe(200);
-    expect((await store.getSubscriberById(subscriptionId))?.amount).toBe(29);
+    expect((await store.getSubscriberById(subscriptionId))?.price?.amount).toBe(
+      29,
+    );
   });
 
   it("boundary, a billing_cycle_sequence naming no cycle is refused, and writes nothing", async () => {

@@ -17,7 +17,7 @@
  */
 
 import { getMockPublicUrl } from "@/lib/env";
-import { roundMinorUnits } from "@/lib/money";
+import { roundMinorUnits, type Money as StudioMoney } from "@/lib/money";
 import {
   canPatchSubscription,
   canSubscriptionAction,
@@ -1523,8 +1523,13 @@ export interface SubscriptionInput {
   planId: string;
   status: string;
   email: string;
-  amount: number;
-  currency: string;
+  /**
+   * The price per cycle, or null for a subscription Studio stores with no
+   * stated price (#881): its `last_payment`, `outstanding_balance` and
+   * `shipping_amount` are then left out, because each would need a currency
+   * nothing named.
+   */
+  price: StudioMoney | null;
   createTime: string;
   updateTime?: string;
   /** When the status last changed; defaults to update_time, like PayPal. */
@@ -1587,8 +1592,7 @@ export function buildSubscription(
     planId,
     status,
     email,
-    amount,
-    currency,
+    price,
     createTime,
     updateTime = createTime,
     startTime = createTime,
@@ -1652,9 +1656,9 @@ export function buildSubscription(
     start_time: startTime,
     // A patched quantity replaces the default of one unit.
     quantity: overrides.quantity ?? "1",
-    ...(overrides.shippingAmount === undefined
+    ...(overrides.shippingAmount === undefined || !price
       ? {}
-      : { shipping_amount: money(overrides.shippingAmount, currency) }),
+      : { shipping_amount: money(overrides.shippingAmount, price.currency) }),
     ...(overrides.customId ? { custom_id: overrides.customId } : {}),
     subscriber: {
       email_address: email,
@@ -1672,13 +1676,24 @@ export function buildSubscription(
     ...(approved
       ? {
           billing_info: {
-            outstanding_balance: money(outstandingBalance, currency),
+            ...(price
+              ? {
+                  outstanding_balance: money(
+                    outstandingBalance,
+                    price.currency,
+                  ),
+                }
+              : {}),
             failed_payments_count: failedPaymentsCount,
             ...(nextBillingTime ? { next_billing_time: nextBillingTime } : {}),
-            last_payment: {
-              amount: money(amount, currency),
-              time: statusUpdateTime,
-            },
+            ...(price
+              ? {
+                  last_payment: {
+                    amount: money(price.amount, price.currency),
+                    time: statusUpdateTime,
+                  },
+                }
+              : {}),
           },
         }
       : {}),

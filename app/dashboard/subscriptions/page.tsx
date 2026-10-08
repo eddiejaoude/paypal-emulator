@@ -8,6 +8,7 @@ import {
 import { countActiveSubscribersByPlan } from "@/lib/sync-store";
 import { isOffline } from "@/lib/env";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
+import { SubscriberPriceCell } from "@/components/dashboard/subscriber-price";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
@@ -18,7 +19,6 @@ import { ScrollToFragment } from "@/components/ui/scroll-to-fragment";
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
 import { SectionLabel } from "@/components/ui/section-label";
-import { MoneyCell } from "@/components/ui/money-cell";
 import { nextBillingLabel } from "@/lib/subscription-status";
 import { subscriberRowHref } from "@/lib/subscriber-href";
 import { firstParam } from "@/lib/search-params";
@@ -234,9 +234,7 @@ export default async function SubscriptionsPage({
                     <td className="px-5 py-4 text-xs text-zinc-400">
                       {sub.planName}
                     </td>
-                    <MoneyCell>
-                      {fmtCurrency(sub.amount, sub.currency)}
-                    </MoneyCell>
+                    <SubscriberPriceCell price={sub.price} />
                     <td className="px-5 py-4">
                       <Badge status={sub.status} />
                       {sub.trialEndsAt && sub.status === "ACTIVE" && (
@@ -265,8 +263,12 @@ export default async function SubscriptionsPage({
                           className="text-[11px] font-medium text-amber-400"
                           explanation="Unpaid balance a failed cycle left behind. POST /v1/billing/subscriptions/{id}/capture collects it."
                         >
-                          {fmtCurrency(sub.outstandingBalance, sub.currency)}{" "}
-                          outstanding
+                          {/* The balance borrows the subscription's currency,
+                              so with no stated price there is no currency to
+                              print it in, and no figure is shown. */}
+                          {sub.price
+                            ? `${fmtCurrency(sub.outstandingBalance, sub.price.currency)} outstanding`
+                            : "Outstanding balance, currency unknown"}
                         </Explanation>
                       )}
                     </td>

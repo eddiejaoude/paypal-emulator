@@ -15,6 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
 import { TimelineKindPill } from "@/components/dashboard/timeline-kind-pill";
+import { SubscriberPriceCell } from "@/components/dashboard/subscriber-price";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { isOrder, paypalIdFor } from "@/types";
@@ -603,9 +604,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                         </p>
                       </div>
                     </td>
-                    <MoneyCell>
-                      {fmtCurrency(sub.amount, sub.currency)}
-                    </MoneyCell>
+                    <SubscriberPriceCell price={sub.price} />
                     <td className="px-5 py-4">
                       <Badge status={sub.status} />
                     </td>

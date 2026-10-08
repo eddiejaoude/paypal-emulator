@@ -38,12 +38,22 @@ const h = vi.hoisted(() => ({
   inserted: [] as unknown[],
   upserted: [] as unknown[],
   plansCalls: { n: 0 },
+  /** PayPal's answer for a plan Studio has not synced; null is a 404. */
+  livePlan: null as unknown,
+  planAsks: [] as string[],
+  /** PayPal does not answer the plan read: a timeout, a 5xx, a 401. */
+  livePlanFails: { value: false },
 }));
 
 vi.mock("@/lib/paypal-api", () => ({
   getPayPalToken: async () => "unit-test-token",
   fetchPayPalOrderById: async () => h.order,
   fetchPayPalSubscriptionById: async () => h.subscription,
+  fetchPayPalPlanPricing: async (_token: string, planId: string) => {
+    h.planAsks.push(planId);
+    if (h.livePlanFails.value) throw new Error("PayPal did not answer");
+    return h.livePlan;
+  },
 }));
 
 vi.mock("@/lib/sync-store", () => ({
@@ -83,6 +93,9 @@ beforeEach(() => {
   h.inserted = [];
   h.upserted = [];
   h.plansCalls.n = 0;
+  h.livePlan = null;
+  h.planAsks = [];
+  h.livePlanFails.value = false;
 });
 
 afterEach(() => {
@@ -315,8 +328,7 @@ describe("syncApprovedSubscription", () => {
       email: "buyer@example.com",
       status: "ACTIVE",
       nextBillingDate: "2026-04-01T00:00:00Z",
-      amount: 20,
-      currency: "GBP",
+      price: { amount: 20, currency: "GBP" },
       createdAt: "2026-03-01T00:00:00Z",
     });
   });
@@ -332,8 +344,26 @@ describe("syncApprovedSubscription", () => {
     });
 
     expect(row.planName).toBe("Pro Monthly");
-    expect(row.amount).toBe(20);
-    expect(row.currency).toBe("EUR");
+    expect(row.price).toEqual({ amount: 20, currency: "EUR" });
+    // Synced, so PayPal was not asked.
+    expect(h.planAsks).toEqual([]);
+  });
+
+  it("asks PayPal for a plan Studio has not synced", async () => {
+    // The same lookup the webhook path makes (lib/subscription-mapping.ts).
+    h.livePlan = {
+      name: "Live Plan",
+      price: { amount: 12.5, currency: "GBP" },
+    };
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "APPROVAL_PENDING",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(h.planAsks).toEqual(["P-PLAN-1"]);
+    expect(row.planName).toBe("Live Plan");
+    expect(row.price).toEqual({ amount: 12.5, currency: "GBP" });
   });
 
   it("prefers the last payment over the plan's price", async () => {
@@ -349,8 +379,7 @@ describe("syncApprovedSubscription", () => {
       },
     });
 
-    expect(row.amount).toBe(15);
-    expect(row.currency).toBe("USD");
+    expect(row.price).toEqual({ amount: 15, currency: "USD" });
   });
 
   it("prefers PayPal's own plan name over the synced one", async () => {
@@ -372,11 +401,27 @@ describe("syncApprovedSubscription", () => {
       plan_id: "P-PLAN-1",
     });
 
-    // The synced plan is a different plan, so neither its name nor its price
-    // applies: `plan?.price ?? 0`.
+    // The synced plan is a different plan and PayPal has no such plan, so
+    // nothing states a name or a price: the price is stored as unknown,
+    // never as 0 USD (issue #881).
+    expect(h.planAsks).toEqual(["P-PLAN-1"]);
     expect(row.planName).toBe("P-PLAN-1");
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+    expect(row.price).toBeNull();
+  });
+
+  it("boundary, PayPal's plan states no fixed price: stored, price unknown (#881)", async () => {
+    // A tiered or volume plan has no REGULAR fixed price to read.
+    h.livePlan = { name: "Tiered Plan", price: null };
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(h.planAsks).toEqual(["P-PLAN-1"]);
+    expect(row.planName).toBe("Tiered Plan");
+    expect(row.price).toBeNull();
+    expect(h.upserted).toEqual([row]);
   });
 
   it("stores the subscription even when the plan read fails", async () => {
@@ -391,8 +436,26 @@ describe("syncApprovedSubscription", () => {
 
     expect(h.plansCalls.n).toBe(1);
     expect(row.planName).toBe("P-PLAN-1");
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("USD");
+    expect(row.price).toBeNull();
+    expect(h.upserted).toEqual([row]);
+  });
+
+  it("stores the subscription even when PayPal does not answer for its plan", async () => {
+    // The subscription read succeeded, so the approval is real: a failed plan
+    // read is no plan, said once in the log, and the row still lands.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.livePlanFails.value = true;
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "ACTIVE",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(h.planAsks).toEqual(["P-PLAN-1"]);
+    expect(row.planName).toBe("P-PLAN-1");
+    expect(row.price).toBeNull();
+    expect(h.upserted).toEqual([row]);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it("does not read the plans table when the subscription names no plan", async () => {
@@ -400,9 +463,10 @@ describe("syncApprovedSubscription", () => {
     const row = await syncSubscription({ id: "I-1", status: "ACTIVE" });
 
     expect(h.plansCalls.n).toBe(0);
+    expect(h.planAsks).toEqual([]);
     expect(row.planId).toBe("");
     expect(row.planName).toBe("");
-    expect(row.amount).toBe(0);
+    expect(row.price).toBeNull();
   });
 
   it("stores an unreadable status as UNKNOWN and says so once", async () => {
@@ -430,14 +494,17 @@ describe("syncApprovedSubscription", () => {
     expect(row.email).toBe("");
   });
 
-  it("stores a zero amount rather than NaN when the payment value is junk", async () => {
+  it("treats a last payment with no value as no payment: the synced plan prices it", async () => {
+    // A currency with no amount is not a payment of zero. It used to store
+    // 0 CAD; the plan is the only source that states a price (issue #840).
+    h.plans = [syncedPlan({ price: 20, currency: "EUR" })];
     const row = await syncSubscription({
       id: "I-1",
       status: "ACTIVE",
+      plan_id: "P-PLAN-1",
       billing_info: { last_payment: { amount: { currency_code: "CAD" } } },
     });
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("CAD");
+    expect(row.price).toEqual({ amount: 20, currency: "EUR" });
   });
 
   it("dates a subscription PayPal gave no create_time to now", async () => {

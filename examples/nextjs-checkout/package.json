@@ -14,7 +14,7 @@
     "build": "next build",
     "start": "next start -p 2998 -H 127.0.0.1",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "vitest run",
     "pretest:e2e": "NEXT_DIST_DIR=.next-test next build",

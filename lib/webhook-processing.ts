@@ -9,7 +9,13 @@
  * ingestion paths can never apply different transitions.
  *
  * Errors are the caller's concern; both callers deliberately swallow them so
- * a processing hiccup never breaks event receipt.
+ * a processing hiccup never breaks event receipt, and record the event as not
+ * applied.
+ *
+ * The one PayPal read here (a plan Studio has not synced, to price a
+ * subscriber) asks as the profile the delivery belongs to, which only the
+ * caller knows: it hands in the token getter. A tunnel delivery passes its
+ * endpoint owner's token, the poller the token of the profile it polls as.
  */
 
 import "server-only";
@@ -17,10 +23,12 @@ import "server-only";
 import {
   upsertSubscriber,
   updateSubscriberStatus,
-  updateSubscriberPlan,
+  updateSubscriberFromEvent,
+  getSubscriberById,
   getPaymentById,
   insertPayment,
   isOrderReported,
+  type SubscriberEventUpdate,
 } from "@/lib/sync-store";
 import { isOrder, PAYMENT_SOURCE_RANK, WEBHOOK_EVENTS } from "@/types";
 import {
@@ -29,6 +37,8 @@ import {
   parseSubscriptionStatus,
 } from "@/lib/subscription-status";
 import type { Order, StoredPayment, Subscriber } from "@/types";
+import { resolvePlan, subscriptionPrice } from "@/lib/subscription-mapping";
+import { parseWireMoney, type WireMoney } from "@/lib/money";
 import {
   captureOrderId,
   orderFromCapture,
@@ -126,9 +136,53 @@ async function confirmCapture(resource: CaptureWireResource): Promise<void> {
   eventBus.emit(REFRESH_UI);
 }
 
+/** A non-empty string the resource carries at `value`, or undefined. */
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/**
+ * The plan columns a resource naming `planId` changes on `stored`. The same
+ * plan changes nothing but a name PayPal states. A different plan takes its
+ * name and recurring price from Studio's synced copy or, failing that, from
+ * PayPal (lib/subscription-mapping.ts). A different plan that states no
+ * price, or that PayPal could not be asked about, leaves the price unknown
+ * (#881): the stored price describes the plan the subscriber has left, and
+ * the emulator's own revise applies the same rule (lib/emulator/events.ts).
+ * A failed lookup still costs nothing else in the event (the status, the
+ * plan id) for a subscriber Studio already has.
+ */
+async function planChange(
+  stored: Subscriber,
+  planId: string | undefined,
+  planName: string | undefined,
+  token: () => Promise<string>,
+): Promise<SubscriberEventUpdate> {
+  if (!planId || planId === stored.planId) return planName ? { planName } : {};
+  let plan;
+  try {
+    plan = await resolvePlan(planId, token);
+  } catch (err) {
+    console.warn(
+      `[studio] Could not read plan ${planId} from PayPal for subscription ${stored.id}, so its price is stored as unknown: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return {
+    planId,
+    planName: planName ?? plan?.name ?? planId,
+    price: plan?.price ?? null,
+  };
+}
+
+/**
+ * Apply one event to Studio's tables. `token` gets a PayPal token for the
+ * profile the event belongs to; it is asked only when a plan Studio has not
+ * synced has to be read.
+ */
 export async function processWebhookEvent(
   eventType: string,
   rawBody: string,
+  token: () => Promise<string>,
 ): Promise<void> {
   let payload: Record<string, unknown>;
   try {
@@ -150,61 +204,75 @@ export async function processWebhookEvent(
     const subId = String(resource.id ?? "");
     if (!subId) return;
 
-    // Extract subscriber email
+    // Each field only when the resource carries it: an event changes what it
+    // reports and nothing else. Defaulting an absent field here is what once
+    // stored 0 USD over a trial subscriber's real price (issue #840).
     const subscriber = resource.subscriber as
       Record<string, unknown> | undefined;
-    const email = String(subscriber?.email_address ?? "");
-
-    // Extract next billing date
     const billingInfo = resource.billing_info as
       Record<string, unknown> | undefined;
-    const nextBillingDate = String(
-      billingInfo?.next_billing_time ?? NEXT_BILLING_UNSET,
+    const lastPayment = (
+      billingInfo?.last_payment as Record<string, unknown> | undefined
+    )?.amount as WireMoney | undefined;
+    const email = text(subscriber?.email_address);
+    const nextBillingDate = text(billingInfo?.next_billing_time);
+    const planId = text(resource.plan_id);
+    const planName = text(
+      (resource.plan as Record<string, unknown> | undefined)?.name,
     );
-
-    // Extract plan details from the plan link or id
-    const planId = String(resource.plan_id ?? "");
-    const planName = String(
-      (resource.plan as Record<string, unknown>)?.name ?? planId,
-    );
-
-    // Extract amount from billing_info.last_payment or plan override
-    const lastPayment = billingInfo?.last_payment as
-      Record<string, unknown> | undefined;
-    const amountObj = lastPayment?.amount as
-      Record<string, unknown> | undefined;
-    const amount = parseFloat(String(amountObj?.value ?? "0"));
-    const currency = String(amountObj?.currency_code ?? "USD");
-
-    const createdAt = String(resource.create_time ?? nowIso());
 
     switch (eventType) {
       case WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED: {
-        const sub: Subscriber = {
+        const stored = await getSubscriberById(subId);
+        if (stored) {
+          const paid = parseWireMoney(lastPayment);
+          await updateSubscriberFromEvent(subId, {
+            ...(await planChange(stored, planId, planName, token)),
+            status: "ACTIVE",
+            ...(nextBillingDate ? { nextBillingDate } : {}),
+            ...(email ? { email } : {}),
+            // After the plan change, so what the buyer paid beats the plan.
+            ...(paid ? { price: paid } : {}),
+          });
+          break;
+        }
+        const plan = await resolvePlan(planId, token);
+        const price = subscriptionPrice(lastPayment, plan);
+        // No last payment, and neither Studio's synced plans nor PayPal state
+        // a price for the plan. A row priced 0 USD would state one PayPal
+        // never did, and nothing else ever creates this subscriber, so the
+        // event is refused: the caller records it as not applied, which is
+        // what the Webhooks page shows for it.
+        if (!price) {
+          throw new Error(
+            `Subscription ${subId} was not stored: the event carries no last payment and no price is known for plan ${planId ?? "(none named)"}.`,
+          );
+        }
+        await upsertSubscriber({
           id: subId,
-          planId,
-          planName,
-          email,
+          planId: planId ?? "",
+          planName: planName ?? plan?.name ?? planId ?? "",
+          email: email ?? "",
           status: "ACTIVE",
-          nextBillingDate,
-          amount,
-          currency,
-          createdAt,
-        };
-        await upsertSubscriber(sub);
+          nextBillingDate: nextBillingDate ?? NEXT_BILLING_UNSET,
+          price,
+          createdAt: text(resource.create_time) ?? nowIso(),
+        });
         break;
       }
       case WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED: {
-        // A plan change (revise) — re-map the local record to the plan the
-        // resource now carries. Entitlement re-mapping is the developer's
-        // handler's job; Studio just mirrors the subscription.
-        if (planId) {
-          await updateSubscriberPlan(subId, {
-            planId,
-            planName,
-            amount,
-            currency,
-          });
+        // A plan change (revise): re-map the local record to the plan the
+        // resource now carries, priced by that plan rather than by
+        // last_payment, which still describes the previous plan. Entitlement
+        // re-mapping is the developer's handler's job; Studio just mirrors
+        // the subscription.
+        if (!planId) break;
+        const stored = await getSubscriberById(subId);
+        if (stored) {
+          await updateSubscriberFromEvent(
+            subId,
+            await planChange(stored, planId, planName, token),
+          );
         }
         break;
       }
@@ -246,7 +314,22 @@ export async function processWebhookEvent(
   // the subscription is active.
   if (eventType === WEBHOOK_EVENTS.SALE_COMPLETED) {
     const subId = String(resource.billing_agreement_id ?? "");
-    if (subId) await updateSubscriberStatus(subId, "ACTIVE");
+    if (!subId) return;
+    // A v1 sale states its money as `{ total, currency }`. It prices only a
+    // subscriber stored with no known price (#881): a sale's total can carry
+    // a prorated cycle, shipping or a captured balance, so it never replaces
+    // a price Studio already has.
+    const amount = resource.amount as Record<string, unknown> | undefined;
+    const paid = parseWireMoney({
+      value: amount?.total,
+      currency_code: amount?.currency,
+    });
+    const unpriced =
+      paid !== null && (await getSubscriberById(subId))?.price === null;
+    await updateSubscriberFromEvent(subId, {
+      status: "ACTIVE",
+      ...(paid && unpriced ? { price: paid } : {}),
+    });
     return;
   }
 

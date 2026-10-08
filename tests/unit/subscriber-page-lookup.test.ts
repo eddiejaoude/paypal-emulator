@@ -37,8 +37,7 @@ function subscriber(id: string, createdAt: string): Subscriber {
     email: `${id.toLowerCase()}@example.com`,
     status: "ACTIVE",
     nextBillingDate: "2026-03-01",
-    amount: 29,
-    currency: "USD",
+    price: { amount: 29, currency: "USD" },
     createdAt,
   };
 }

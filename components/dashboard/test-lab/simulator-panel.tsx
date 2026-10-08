@@ -72,8 +72,9 @@ function buildResourceOptions(
     data: {
       id: s.id,
       type: "subscription",
-      amount: s.amount,
-      currency: s.currency,
+      // Amount and currency only where PayPal stated them (#881): a
+      // subscription with no price fires its events without one.
+      ...s.price,
       customer: s.email,
       planId: s.planId,
       planName: s.planName,

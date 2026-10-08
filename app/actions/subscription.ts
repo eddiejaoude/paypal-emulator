@@ -50,7 +50,7 @@ import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber, SubscriptionStatus } from "@/types";
 import { nowIso } from "@/lib/now";
 import { errorBodyMessage } from "@/lib/paypal-errors";
-import { roundMinorUnits } from "@/lib/money";
+import { roundMinorUnits, type Money } from "@/lib/money";
 import { nextBillingTime } from "@/lib/subscription-status";
 
 /** Names the surface in `assertLocalRequest`'s refusal. */
@@ -310,6 +310,14 @@ async function requireOfflineSubscriber(
 const BILLS: readonly SubscriptionStatus[] = ["ACTIVE"];
 const NOT_BILLING_YET = "Only ACTIVE subscriptions bill";
 
+/**
+ * The refusal for a billing simulation on a subscription whose price nothing
+ * stated (#881): a charge needs an amount and a currency, and Studio will not
+ * pick either for it.
+ */
+const PRICE_UNKNOWN =
+  "Studio does not know this subscription's price, so it cannot simulate a charge for it. Its price is set once an event states one.";
+
 /** Advance an ISO date by one plan billing interval (defaults to a month). */
 async function advanceByPlanInterval(
   planId: string,
@@ -345,15 +353,18 @@ async function advanceByPlanInterval(
  * sales already recorded). Returns the new next-billing date so consecutive
  * cycles chain.
  */
-async function renewOnce(sub: Subscriber, fromIso: string): Promise<string> {
+async function renewOnce(
+  sub: Subscriber,
+  price: Money,
+  fromIso: string,
+): Promise<string> {
   const nextBilling = await advanceByPlanInterval(sub.planId, fromIso);
   await updateSubscriberStatus(sub.id, "ACTIVE", nextBilling);
 
   await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
     id: sub.id,
     type: "subscription",
-    amount: sub.amount,
-    currency: sub.currency,
+    ...price,
     customer: sub.email,
     planId: sub.planId,
     planName: sub.planName,
@@ -380,9 +391,14 @@ export async function fireRenewal(
   );
   if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
+  if (!sub.price) return fail(PRICE_UNKNOWN);
 
   try {
-    const nextBillingDate = await renewOnce(sub, sub.nextBillingDate);
+    const nextBillingDate = await renewOnce(
+      sub,
+      sub.price,
+      sub.nextBillingDate,
+    );
     refreshDashboard();
     return {
       success: true,
@@ -415,6 +431,8 @@ export async function advanceCycles(
   );
   if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
+  const { price } = sub;
+  if (!price) return fail(PRICE_UNKNOWN);
 
   if (sub.trialEndsAt) {
     return fail(
@@ -429,7 +447,7 @@ export async function advanceCycles(
   try {
     let from = sub.nextBillingDate;
     for (let i = 0; i < count; i++) {
-      from = await renewOnce(sub, from);
+      from = await renewOnce(sub, price, from);
     }
     refreshDashboard();
     // One event name for `count` deliveries — the caller knows how many
@@ -464,6 +482,7 @@ export async function endTrialNow(
   );
   if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
+  if (!sub.price) return fail(PRICE_UNKNOWN);
 
   if (!sub.trialEndsAt) {
     return fail("This subscription is not in a trial.");
@@ -477,8 +496,7 @@ export async function endTrialNow(
     await emitWebhook(WEBHOOK_EVENTS.SALE_COMPLETED, {
       id: sub.id,
       type: "subscription",
-      amount: sub.amount,
-      currency: sub.currency,
+      ...sub.price,
       customer: sub.email,
       planId: sub.planId,
       planName: sub.planName,
@@ -523,17 +541,17 @@ export async function failNextPayment(
   );
   if ("error" in checked) return fail(checked.error);
   const { sub } = checked;
+  if (!sub.price) return fail(PRICE_UNKNOWN);
 
   try {
     await updateSubscriberStatus(sub.id, "SUSPENDED");
-    const outstanding = (sub.outstandingBalance ?? 0) + sub.amount;
+    const outstanding = (sub.outstandingBalance ?? 0) + sub.price.amount;
     await setSubscriberOutstandingBalance(sub.id, outstanding);
 
     const resource = {
       id: sub.id,
       type: "subscription" as const,
-      amount: sub.amount,
-      currency: sub.currency,
+      ...sub.price,
       customer: sub.email,
       planId: sub.planId,
       planName: sub.planName,
@@ -587,8 +605,7 @@ export async function startBillingNow(
     await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, {
       id: sub.id,
       type: "subscription",
-      amount: sub.amount,
-      currency: sub.currency,
+      ...sub.price,
       customer: sub.email,
       planId: sub.planId,
       planName: sub.planName,
@@ -633,8 +650,7 @@ export async function expireSubscription(
     await emitWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED, {
       id: sub.id,
       type: "subscription",
-      amount: sub.amount,
-      currency: sub.currency,
+      ...sub.price,
       customer: sub.email,
       planId: sub.planId,
       planName: sub.planName,

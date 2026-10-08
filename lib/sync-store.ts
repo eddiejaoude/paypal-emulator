@@ -14,7 +14,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Row } from "@libsql/client";
 import { getDb, removeOrphanedEnvDbs } from "./db";
-import { roundMinorUnits } from "./money";
+import { roundMinorUnits, type Money } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
 import { orderRowKey } from "./payment-key";
@@ -1614,7 +1614,18 @@ export async function removeWebhookEndpoint(id: string): Promise<void> {
 
 const SUBSCRIBER_COLUMNS =
   "id, plan_id, plan_name, email, status, next_billing_date, amount, currency, " +
-  "trial_ends_at, status_reason, outstanding_balance, overrides, created_at";
+  "price_known, trial_ends_at, status_reason, outstanding_balance, overrides, " +
+  "created_at";
+
+/**
+ * The stored price, or null where `price_known` says nothing stated one: the
+ * amount and currency columns then hold 0 and '' (or, on a row the #881
+ * backfill marked, the 0 USD an older build invented) and mean nothing.
+ */
+function subscriberPrice(row: Row): Money | null {
+  if (Number(row.price_known) === 0) return null;
+  return { amount: Number(row.amount), currency: String(row.currency) };
+}
 
 function rowToSubscriber(row: Row): Subscriber {
   // Both are absent on the overwhelming majority of subscriptions — nothing
@@ -1637,8 +1648,7 @@ function rowToSubscriber(row: Row): Subscriber {
     // rather than as some other status that happens to be the fallback.
     status: parseSubscriptionStatus(row.status),
     nextBillingDate: String(row.next_billing_date),
-    amount: Number(row.amount),
-    currency: String(row.currency),
+    price: subscriberPrice(row),
     trialEndsAt: row.trial_ends_at ? String(row.trial_ends_at) : undefined,
     statusReason: row.status_reason ? String(row.status_reason) : undefined,
     ...(outstandingBalance ? { outstandingBalance } : {}),
@@ -1827,9 +1837,9 @@ function subscriberUpsert(sub: Subscriber) {
   return {
     sql: `INSERT INTO subscribers
             (id, plan_id, plan_name, email, status, next_billing_date,
-             amount, currency, trial_ends_at, status_reason,
+             amount, currency, price_known, trial_ends_at, status_reason,
              outstanding_balance, overrides, created_at, raw, first_seen_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             plan_id             = excluded.plan_id,
             plan_name           = excluded.plan_name,
@@ -1838,6 +1848,7 @@ function subscriberUpsert(sub: Subscriber) {
             next_billing_date   = excluded.next_billing_date,
             amount              = excluded.amount,
             currency            = excluded.currency,
+            price_known         = excluded.price_known,
             trial_ends_at       = excluded.trial_ends_at,
             status_reason       = excluded.status_reason,
             outstanding_balance = excluded.outstanding_balance,
@@ -1851,8 +1862,11 @@ function subscriberUpsert(sub: Subscriber) {
       sub.email,
       sub.status,
       sub.nextBillingDate,
-      sub.amount,
-      sub.currency,
+      // No price is written as 0 and '' rather than 0 USD: the row never
+      // names a currency PayPal did not, even in a column nothing reads.
+      sub.price?.amount ?? 0,
+      sub.price?.currency ?? "",
+      sub.price ? 1 : 0,
       sub.trialEndsAt ?? null,
       sub.statusReason ?? null,
       sub.outstandingBalance ?? 0,
@@ -1942,17 +1956,29 @@ export async function setSubscriberOverrides(
   });
 }
 
-/** Apply a plan change (revise) to an existing subscriber. */
+/**
+ * Apply a plan change (revise) to an existing subscriber. A null price is the
+ * new plan's price going unstated, written the way the upsert writes it: the
+ * previous plan's price would describe a plan the subscriber has left.
+ */
 export async function updateSubscriberPlan(
   id: string,
-  plan: { planId: string; planName: string; amount: number; currency: string },
+  plan: { planId: string; planName: string; price: Money | null },
 ): Promise<void> {
   const db = await getDb();
   await db.execute({
     sql: `UPDATE subscribers
-          SET plan_id = ?, plan_name = ?, amount = ?, currency = ?
+          SET plan_id = ?, plan_name = ?, amount = ?, currency = ?,
+              price_known = ?
           WHERE id = ?`,
-    args: [plan.planId, plan.planName, plan.amount, plan.currency, id],
+    args: [
+      plan.planId,
+      plan.planName,
+      plan.price?.amount ?? 0,
+      plan.price?.currency ?? "",
+      plan.price ? 1 : 0,
+      id,
+    ],
   });
 }
 
@@ -1974,6 +2000,65 @@ export async function updateSubscriberStatus(
       args: [status, id],
     });
   }
+}
+
+/**
+ * The columns a subscription event reports for a subscriber Studio already
+ * stores. Every field is optional because events are sparse: an activation
+ * with no last payment says nothing about the price, and a revise says
+ * nothing about the status. The amount travels with its currency as one
+ * field so neither can be written alone.
+ */
+export interface SubscriberEventUpdate {
+  status?: Subscriber["status"];
+  nextBillingDate?: string;
+  planId?: string;
+  planName?: string;
+  email?: string;
+  /**
+   * Absent: the event says nothing about the price. Null: the event moved
+   * the subscriber to a plan whose price nothing states (#881).
+   */
+  price?: Money | null;
+}
+
+/**
+ * Write only the columns `update` names onto an existing subscriber. The
+ * trial window, status reason, outstanding balance, overrides and creation
+ * time are never touched here: no subscription event Studio processes
+ * reports them, and the full upsert's habit of clearing whatever the incoming
+ * row lacked is what lost them (issue #840).
+ */
+export async function updateSubscriberFromEvent(
+  id: string,
+  update: SubscriberEventUpdate,
+): Promise<void> {
+  const columns: string[] = [];
+  const args: Array<string | number> = [];
+  const set = (column: string, value: string | number | undefined): void => {
+    if (value === undefined) return;
+    columns.push(`${column} = ?`);
+    args.push(value);
+  };
+  set("status", update.status);
+  set("next_billing_date", update.nextBillingDate);
+  set("plan_id", update.planId);
+  set("plan_name", update.planName);
+  set("email", update.email);
+  // A stated price makes a row priced from here on, including one stored
+  // with none (#881). Null is written the way the upsert writes it, and an
+  // event with no price at all leaves the three columns alone.
+  if (update.price !== undefined) {
+    set("amount", update.price?.amount ?? 0);
+    set("currency", update.price?.currency ?? "");
+    set("price_known", update.price ? 1 : 0);
+  }
+  if (columns.length === 0) return;
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE subscribers SET ${columns.join(", ")} WHERE id = ?`,
+    args: [...args, id],
+  });
 }
 
 // ─── Customers (SQL-side join of payments + subscribers) ─────────────────────

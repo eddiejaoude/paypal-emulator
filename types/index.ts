@@ -5,6 +5,7 @@ import type {
   ForwardBlockReason,
   ForwardTrigger,
 } from "@/lib/webhook-policy";
+import type { Money } from "@/lib/money";
 
 // ─── Payments: two distinct PayPal models ────────────────────────────────────
 //
@@ -392,8 +393,14 @@ export interface Subscriber {
   email: string;
   status: SubscriptionStatus;
   nextBillingDate: string;
-  amount: number;
-  currency: string;
+  /**
+   * What the subscriber pays per cycle, or null when nothing PayPal sent
+   * states it: no last payment yet, and a plan Studio could not read or that
+   * has no fixed price. Null is shown as the word "Unknown" and never enters
+   * a money figure, because 0 USD would be a price and a currency PayPal
+   * never named (issue #881).
+   */
+  price: Money | null;
   createdAt: string;
   /** Set while the subscription is in its trial period (ISO date). */
   trialEndsAt?: string;

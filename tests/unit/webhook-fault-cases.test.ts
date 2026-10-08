@@ -348,3 +348,82 @@ describe("a forged subscription sale stays out of the sales ledger", () => {
     expect(ledger.map((d) => d.type)).toEqual([WEBHOOK_EVENTS.SALE_COMPLETED]);
   });
 });
+
+/**
+ * A subscription stored with no stated price (#881) has no amount for a
+ * payment event to carry, so the Test Lab refuses one rather than giving it
+ * the stand-in amount; its own BILLING.SUBSCRIPTION.* events still fire.
+ */
+describe("a subscription with no known price in the Test Lab (#881)", () => {
+  const unpriced = { id: "I-UNPRICED881", type: "subscription" } as const;
+
+  it.each([
+    ["a sale", WEBHOOK_EVENTS.SALE_COMPLETED, undefined],
+    ["a refund", WEBHOOK_EVENTS.SALE_REFUNDED, undefined],
+    [
+      "a sale second in an out-of-order pair",
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      {
+        mode: "out-of-order",
+        secondEventType: WEBHOOK_EVENTS.SALE_COMPLETED,
+      } as const,
+    ],
+  ])(
+    "boundary, %s is refused and nothing is sent",
+    async (_name, type, mode) => {
+      const calls = recordFetch(() => new Response(null, { status: 200 }));
+      const result = await sandbox.sandboxFireMockWebhook(type, unpriced, mode);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/does not know this subscription's price/);
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("happy path, its subscription event still fires, stating no price", async () => {
+    const calls = recordFetch(() => new Response(null, { status: 200 }));
+    const result = await sandbox.sandboxFireMockWebhook(
+      WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
+      unpriced,
+    );
+    expect(result.success).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(at(calls, 0).body).not.toContain("last_payment");
+  });
+
+  it("boundary, an amount the caller sends for a row stored unpriced is refused", async () => {
+    // Deferred like every data-dir import here (see beforeAll above).
+    const { upsertSubscriber } = await import("@/lib/sync-store");
+    await upsertSubscriber({
+      id: "I-STOREDUNPRICED",
+      planId: "P-TIERED",
+      planName: "Tiered",
+      email: "stored@example.com",
+      status: "ACTIVE",
+      nextBillingDate: "2026-07-01",
+      price: null,
+      createdAt: "2026-06-01T00:00:00Z",
+    });
+    const calls = recordFetch(() => new Response(null, { status: 200 }));
+    const result = await sandbox.sandboxFireMockWebhook(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      {
+        id: "I-STOREDUNPRICED",
+        type: "subscription",
+        amount: 99,
+        currency: "USD",
+      },
+    );
+    expect(result.success).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("boundary, an amount with no currency is no price", async () => {
+    const calls = recordFetch(() => new Response(null, { status: 200 }));
+    const result = await sandbox.sandboxFireMockWebhook(
+      WEBHOOK_EVENTS.SALE_COMPLETED,
+      { ...unpriced, amount: 99 },
+    );
+    expect(result.success).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+});

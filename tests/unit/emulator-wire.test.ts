@@ -422,8 +422,7 @@ describe("buildSubscription", () => {
       planId: "P-PRO",
       status: "ACTIVE",
       email: "subscriber@example.com",
-      amount: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       createTime: NOW,
       nextBillingTime: "2026-07-01T10:00:00.000Z",
     }),
@@ -464,8 +463,7 @@ describe("buildSubscription", () => {
         planId: "P-PRO",
         status: "ACTIVE",
         email: "a@example.com",
-        amount: 1,
-        currency: "USD",
+        price: { amount: 1, currency: "USD" },
         createTime: NOW,
         updateTime: "2026-06-02T10:00:00.000Z",
       }).status_update_time,
@@ -506,8 +504,7 @@ describe("buildSubscription", () => {
               planId: "P-PRO",
               status,
               email: "a@example.com",
-              amount: 1,
-              currency: "USD",
+              price: { amount: 1, currency: "USD" },
               createTime: NOW,
             }),
           ),
@@ -533,12 +530,28 @@ describe("buildSubscription", () => {
       planId: "P-PRO",
       status: "SOMETHING_NEW",
       email: "a@example.com",
-      amount: 1,
-      currency: "USD",
+      price: { amount: 1, currency: "USD" },
       createTime: NOW,
     });
     expect(odd.status).toBe("SOMETHING_NEW");
     expect(rels(odd)).toEqual(["self"]);
+  });
+
+  it("boundary, no stated price: names no amount and no currency (#881)", () => {
+    const unpriced = buildSubscription({
+      id: "I-SUB005",
+      planId: "P-UNSYNCED",
+      status: "ACTIVE",
+      email: "a@example.com",
+      price: null,
+      createTime: NOW,
+      outstandingBalance: 0,
+      overrides: { shippingAmount: 5 },
+    });
+    // Every money field needs a currency, and nothing named one.
+    expect(unpriced.billing_info).toEqual({ failed_payments_count: 0 });
+    expect(unpriced).not.toHaveProperty("shipping_amount");
+    expect(JSON.stringify(unpriced)).not.toContain("currency_code");
   });
 });
 

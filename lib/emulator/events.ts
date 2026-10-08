@@ -90,6 +90,7 @@ import type {
 } from "@/types";
 import { nowIso } from "@/lib/now";
 import { sleep } from "@/lib/sleep";
+import type { Money } from "@/lib/money";
 
 // ─── Resource shape ────────────────────────────────────────────────────────────
 
@@ -192,6 +193,18 @@ export interface EmulatorResource {
   vaultToken?: VaultToken;
 }
 
+/**
+ * The price a resource states: both halves, or null when either is missing.
+ * A stored subscription whose price nothing stated (#881) is handed over
+ * with neither, and a row or payload built from it must say so rather than
+ * fall back to an amount or a currency of its own.
+ */
+export function resourcePrice(resource: EmulatorResource): Money | null {
+  return resource.amount !== undefined && resource.currency !== undefined
+    ? { amount: resource.amount, currency: resource.currency }
+    : null;
+}
+
 // ─── Payload builders ───────────────────────────────────────────────────────────
 
 /** 30 days — the emulator's billing cycle for a subscription with no plan. */
@@ -235,6 +248,10 @@ export function buildResourcePayload(
           : eventType.includes("EXPIRED")
             ? "EXPIRED"
             : (resource?.status ?? "ACTIVE");
+    // A stored subscription with no stated price (#881) states none here.
+    // The stand-in amount above is only for an event simulated with no
+    // subscription behind it at all.
+    const price = resource ? resourcePrice(resource) : { amount, currency };
     return {
       resourceType: "subscription",
       payload: buildSubscription({
@@ -242,8 +259,7 @@ export function buildResourcePayload(
         planId: resource?.planId ?? "MOCK-PLAN",
         status,
         email: customer,
-        amount,
-        currency,
+        price,
         createTime: now,
         nextBillingTime: new Date(Date.now() + DEFAULT_CYCLE_MS).toISOString(),
         // Everything the GET reports, so the delivery and the endpoint
@@ -692,8 +708,7 @@ export async function applyLifecycleTransition(
         email: resource.customer ?? "",
         status: "ACTIVE",
         nextBillingDate,
-        amount: resource.amount ?? 0,
-        currency: resource.currency ?? "USD",
+        price: resourcePrice(resource),
         createdAt: nowIso(),
       };
       await upsertSubscriber(sub);
@@ -704,8 +719,7 @@ export async function applyLifecycleTransition(
         await updateSubscriberPlan(resource.id, {
           planId: resource.planId,
           planName: resource.planName ?? resource.planId,
-          amount: resource.amount ?? 0,
-          currency: resource.currency ?? "USD",
+          price: resourcePrice(resource),
         });
       }
       return;

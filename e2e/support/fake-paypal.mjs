@@ -341,6 +341,27 @@ function activeSubscription(id) {
 }
 
 /**
+ * The prefix of a subscription id this fake answers as one in its first
+ * cycle: no `billing_info.last_payment`, on a plan Studio never synced and
+ * this fake does not hold, so nothing states its price (#881).
+ */
+const UNPRICED_SUBSCRIPTION_PREFIX = "I-TRIAL";
+
+/** A GET /v1/billing/subscriptions/{id} answer for an id, by its prefix. */
+function subscriptionById(id) {
+  if (!id.startsWith(UNPRICED_SUBSCRIPTION_PREFIX)) {
+    return activeSubscription(id);
+  }
+  const sub = activeSubscription(id);
+  return {
+    ...sub,
+    plan_id: "P-UNSYNCED-PLAN",
+    plan: { name: "Real Trial Monthly" },
+    billing_info: { next_billing_time: sub.billing_info.next_billing_time },
+  };
+}
+
+/**
  * One page of webhooks-events. PayPal paginates this list by HATEOAS only —
  * no page/total_pages — so the next page is reachable solely through an
  * ABSOLUTE links[rel="next"] href carrying move_to/index_id, exactly as
@@ -485,7 +506,7 @@ createServer((req, res) => {
     return json(
       res,
       200,
-      activeSubscription(decodeURIComponent(url.split("/")[4])),
+      subscriptionById(decodeURIComponent(url.split("/")[4])),
     );
   }
   // A plan this fake created, fetched back by id. Deliberately NOT added to

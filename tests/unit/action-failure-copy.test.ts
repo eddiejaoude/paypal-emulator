@@ -193,8 +193,7 @@ function subscriber(
     email: "subscriber@example.com",
     status,
     nextBillingDate: "2026-09-01",
-    amount: 29,
-    currency: "USD",
+    price: { amount: 29, currency: "USD" },
     createdAt: "2026-08-01T00:00:00Z",
     ...(trialEndsAt ? { trialEndsAt } : {}),
   };

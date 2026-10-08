@@ -48,6 +48,7 @@ import type {
 } from "@/types";
 import type { LivePlan, LiveProduct } from "@/lib/catalog/diff";
 import { nowIso } from "@/lib/now";
+import { parseWireMoney, type Money } from "@/lib/money";
 
 export interface SandboxRequestOptions {
   /** Pin the call to PayPal sandbox independently of the active target. */
@@ -1070,6 +1071,46 @@ export async function fetchCatalogPlanById(
       { token },
     );
     return toLivePlan(data);
+  } catch (err) {
+    if (err instanceof PayPalApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+/** What a plan states about the subscriptions it bills: its name and price. */
+export interface PlanTerms {
+  /** Absent when PayPal reported none. */
+  name?: string;
+  /** The REGULAR cycle's fixed price; null when the plan states none. */
+  price: Money | null;
+}
+
+/**
+ * One plan's name and recurring price as PayPal holds it now
+ * (GET /v1/billing/plans/{id}), or null when PayPal has no such plan.
+ *
+ * For a subscription priced by a plan Studio has not synced. Unlike the list
+ * mappers above, nothing is defaulted: `price` is the REGULAR cycle's fixed
+ * price when PayPal states one, and null when it does not, never 0 USD.
+ */
+export async function fetchPayPalPlanPricing(
+  token: string,
+  planId: string,
+): Promise<PlanTerms | null> {
+  try {
+    const { data } = await paypalRequest<PayPalPlan>(
+      `/v1/billing/plans/${encodeURIComponent(planId)}`,
+      { token },
+    );
+    const regular = data.billing_cycles?.find(
+      (c) => c.tenure_type === "REGULAR",
+    );
+    return {
+      ...(typeof data.name === "string" && data.name !== ""
+        ? { name: data.name }
+        : {}),
+      price: parseWireMoney(regular?.pricing_scheme?.fixed_price),
+    };
   } catch (err) {
     if (err instanceof PayPalApiError && err.status === 404) return null;
     throw err;
