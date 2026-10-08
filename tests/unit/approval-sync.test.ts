@@ -430,14 +430,18 @@ describe("syncApprovedSubscription", () => {
     expect(row.email).toBe("");
   });
 
-  it("stores a zero amount rather than NaN when the payment value is junk", async () => {
+  it("treats a last payment with no value as no payment: the synced plan prices it", async () => {
+    // A currency with no amount is not a payment of zero. It used to store
+    // 0 CAD; the plan is the only source that states a price (issue #840).
+    h.plans = [syncedPlan({ price: 20, currency: "EUR" })];
     const row = await syncSubscription({
       id: "I-1",
       status: "ACTIVE",
+      plan_id: "P-PLAN-1",
       billing_info: { last_payment: { amount: { currency_code: "CAD" } } },
     });
-    expect(row.amount).toBe(0);
-    expect(row.currency).toBe("CAD");
+    expect(row.amount).toBe(20);
+    expect(row.currency).toBe("EUR");
   });
 
   it("dates a subscription PayPal gave no create_time to now", async () => {
