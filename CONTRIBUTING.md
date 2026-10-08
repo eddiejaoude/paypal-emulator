@@ -88,9 +88,10 @@ The gates leave output behind: `.next/`, `coverage/`, `.coverage/`,
 `playwright-report/`, `test-results/` and the unit suite's `.tmp-*` scratch
 directories. `npm run clean` (`scripts/clean.mjs`) deletes exactly those
 directories at the repository root, prints each one it removed, and exits 0
-when there was nothing to remove. It never touches `.studio/` or the e2e
-`.studio-*` data directories, which is why it exists rather than
-`git clean -fdX`: that also deletes `.studio/` and `.env.local`. Do not run it
+when there was nothing to remove. It never touches `.studio/` (your developer
+data) or `.studio-e2e/` (the e2e suite's disposable data, one child per test
+server), which is why it exists rather than `git clean -fdX`: that also
+deletes `.studio/` and `.env.local`. Do not run it
 while the unit suite is running, because the catalog tests keep their scratch
 files in those `.tmp-*` directories.
 
@@ -1020,7 +1021,7 @@ Both are asserted rather than only set, for the reason `reducedMotion` already
 is: no type can prove what Playwright and Next delivered. The test reads the
 browser's `Intl.DateTimeFormat().resolvedOptions().timeZone`, and then checks
 the served HTML against the UTC render of the newest instant in
-`.studio-visual/offline.db` rather than against the page's own DOM: the DOM
+`.studio-e2e/visual/offline.db` rather than against the page's own DOM: the DOM
 and the HTML are the same bytes before hydration, so comparing them to each
 other can pass on a read that is simply early, while the store cannot agree
 with both timezones at once. The darwin set was regenerated under the pins,
@@ -1516,13 +1517,20 @@ on purpose: the point is to catch the copy, not the code.
 - **Tests double as docs.** New features need e2e coverage, and it must never
   need real credentials or a PayPal account: every credentialed server is
   pointed at a loopback fake (`e2e/support/fake-paypal.mjs`), and every server
-  has its own throwaway data directory. Nothing in the suite leaves the
-  machine. The `switch` server was the last exception, and it now gets the
-  401 it used to get from `api-m.sandbox.paypal.com` from a fake of its own,
-  started in `BAD_CREDENTIALS` mode (#229). A server you add needs the
-  override too, and every path you hand it must point inside its data
-  directory: `tests/unit/e2e-server-isolation.test.ts` refuses one that
-  doesn't, and the run fails if `git status` moved while the suite ran. A new
+  has its own throwaway data directory, a child of `.studio-e2e/` named in
+  `e2e/support/data-dirs.mjs`. Nothing in the suite leaves the machine. The
+  `switch` server was the last exception, and it now gets the 401 it used to
+  get from `api-m.sandbox.paypal.com` from a fake of its own, started in
+  `BAD_CREDENTIALS` mode (#229). A server you add needs the override too, and
+  its own entry in `e2e/support/data-dirs.mjs`: `playwright.config.ts` derives
+  the server's data dir, catalog file and catalog lockfile from it, the reset
+  helper (`e2e/support/reset-data-dir.mjs`) refuses to wipe any directory not
+  listed there, and a spec that reads the server's files imports the path
+  from the same module rather than typing it. Never put test data under
+  `.studio/`: that is the developer's own data, and the reset helper refuses
+  it by name. `tests/unit/e2e-server-isolation.test.ts` refuses a server whose
+  paths leave its child, and the run fails if `git status` moved while the
+  suite ran. A new
   component or browser hook needs a `tests/component/` test as well, and
   anything that verifies or refuses needs the refusal tested. See
   [Tests](#tests).

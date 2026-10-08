@@ -2,10 +2,11 @@
  * Tests for `npm run clean` (scripts/clean.mjs).
  *
  * The script deletes directories, so what it must NOT delete is the contract
- * that matters: `.studio/` and the e2e `.studio-*` data dirs hold data that
- * cannot be fetched again, and the repository root carries tracked files whose
- * names start like a target (`coverage-floors.json`). Each case seeds a
- * throwaway root, never the checkout, so a regression cannot reach real data.
+ * that matters: `.studio/` holds developer data that cannot be fetched again,
+ * `.studio-e2e/` (and any legacy flat `.studio-*` dir) belongs to the e2e
+ * servers, and the repository root carries tracked files whose names start
+ * like a target (`coverage-floors.json`). Each case seeds a throwaway root,
+ * never the checkout, so a regression cannot reach real data.
  */
 import {
   existsSync,
