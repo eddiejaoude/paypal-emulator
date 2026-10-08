@@ -6,6 +6,23 @@
 # the commit would be made anyway.
 set -e
 
+# Secrets first (#834), so a credential never enters a commit, and before
+# lint-staged rewrites anything. `--staged` scans exactly what this commit
+# adds. Missing gitleaks stops the commit with the install line rather than
+# skipping: a scan that quietly does not run is the gap this closes. Config
+# passed explicitly, value redacted, file/line/rule named: see .gitleaks.toml
+# and Secret scanning in CONTRIBUTING.md.
+if ! command -v gitleaks >/dev/null 2>&1; then
+	printf '\n\033[1m[pre-commit]\033[0m REFUSED: gitleaks is not installed, so this commit cannot be scanned for secrets (#834).\n'
+	printf '\033[1m[pre-commit]\033[0m Install it, then commit again: `brew install gitleaks` on macOS, or the release binary for your platform from https://github.com/gitleaks/gitleaks/releases on your PATH. See Getting started in CONTRIBUTING.md.\n'
+	exit 1
+fi
+if ! gitleaks git --staged --config=.gitleaks.toml --redact --no-banner --verbose; then
+	printf '\n\033[1m[pre-commit]\033[0m REFUSED: gitleaks reported a secret in the staged changes (file, line and rule above, value redacted).\n'
+	printf '\033[1m[pre-commit]\033[0m Replace it with a documented placeholder such as `studio-mock`, or unstage that file. A test value that needs the shape gets a triaged entry in .gitleaks.toml. See Secret scanning in CONTRIBUTING.md.\n'
+	exit 1
+fi
+
 # prettier + eslint --fix on the staged files only, and re-staged by
 # lint-staged (config in package.json). Whole-tree format:check/lint on every
 # commit cost seconds and reported files the commit never touched.
