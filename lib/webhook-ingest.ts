@@ -56,7 +56,6 @@ import {
 import { EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { jsonError } from "@/lib/api-error";
 import { nowIso } from "@/lib/now";
-import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
 /**
  * PayPal Studio webhook proxy.
@@ -163,8 +162,16 @@ export async function readBodyCapped(
  * current registration answers when it is that endpoint. Null for the seeded
  * STUDIO_TUNNEL_WEBHOOK_ID, which records no owner, and for a row stored
  * before owners were recorded whose endpoint is no longer registered; both
- * are asked about as the active profile, the same rule the receiver routes
- * by (app/api/webhooks/paypal/route.ts).
+ * are asked about as the active profile.
+ *
+ * That fallback is safe for a re-verify because of where rows LIVE, not
+ * because of how they are verified: the receive route writes a tunnel
+ * delivery into its owner's database file (app/api/webhooks/paypal/route.ts)
+ * and `getEvent` reads the active profile's file (`envForDataSource`,
+ * lib/state-store.ts), so any row with no recorded owner that a re-verify
+ * can see was filed under the active profile. The same routing is why the
+ * "owner no longer stored" refusal in `reverifyDelivery` is a guard rather
+ * than a state the Webhooks page normally reaches.
  */
 function webhookOwner(
   webhookId: string,
@@ -1052,7 +1059,10 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   // verification was (webhookOwner). An owner that is no longer a stored
   // profile cannot be asked as, and asking as the active profile instead
   // would draw FAILURE for a genuine delivery and settle it for good, so the
-  // delivery stays held and the refusal names why.
+  // delivery stays held and the refusal names why. A guard more than a
+  // path: see webhookOwner for why the UI rarely reaches it. It promises no
+  // recovery, because there is none: a re-added sandbox gets a new id, and
+  // the row stays in the removed sandbox's database file.
   const owner = webhookOwner(
     event.verificationWebhookId,
     event.verificationProfileId ?? null,
@@ -1062,9 +1072,9 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
       409,
       "STUDIO_VERIFICATION_OWNER_UNKNOWN",
       "The sandbox app that received this delivery is no longer saved in " +
-        "Studio, so PayPal cannot be asked about its signature. The " +
-        `delivery stays held. Add that sandbox again ${ADD_SANDBOX_HINT} ` +
-        "to re-verify it.",
+        "Studio, so PayPal cannot be asked about its signature as that app. " +
+        "The delivery stays held with that sandbox's data and is not " +
+        "forwarded.",
       { verification: event.verification },
     );
   }
