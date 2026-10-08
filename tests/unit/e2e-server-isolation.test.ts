@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, it, expect } from "vitest";
 import { E2E_DATA_DIRS, E2E_DATA_ROOT } from "@/e2e/support/data-dirs.mjs";
 import { checkResetTarget } from "@/e2e/support/reset-data-dir.mjs";
@@ -94,14 +96,33 @@ describe("e2e Studio servers", () => {
     // The helper refuses anything it was not assigned. A server whose command
     // named a directory it refuses would fail to boot rather than reset, so
     // the config and the guard are checked against each other here, where
-    // it costs no server.
-    const root = process.cwd();
+    // it costs no server. Against an empty throwaway root, not the checkout:
+    // the helper also lstats `.studio-e2e` and the child, and this test is
+    // about the config's twelve names, not about whatever this machine's
+    // `.studio-e2e` happens to be (a symlink to a RAM disk would fail it).
+    // The on-disk refusals are tests/unit/e2e-reset-data-dir.test.ts's.
+    const root = mkdtempSync(join(tmpdir(), "studio-isolation-"));
+    try {
+      for (const server of studioServers) {
+        const dir = resetArgs(server.command)?.[0];
+        expect(checkResetTarget(dir, root), server.url).toEqual({
+          ok: true,
+          dir: resolve(root, dir ?? ""),
+        });
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("each run from the config's directory, where the wipe and the server agree on paths", () => {
+    // The wipe resolves its directory against the repository, `next start`
+    // resolves STUDIO_DATA_DIR against its working directory. They are the
+    // same directory only while no entry sets `cwd` (Playwright's default is
+    // the config file's directory, the repository root), so an entry that
+    // set one would wipe one directory and boot on another.
     for (const server of studioServers) {
-      const dir = resetArgs(server.command)?.[0];
-      expect(checkResetTarget(dir, root), server.url).toEqual({
-        ok: true,
-        dir: resolve(root, dir ?? ""),
-      });
+      expect(server.cwd, server.url).toBeUndefined();
     }
   });
 

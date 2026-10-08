@@ -256,6 +256,16 @@ function studioServer({ name, port, profile, env }: StudioServerSpec) {
       // the developer's real .studio/, which is gitignored and therefore
       // invisible to the tree guard as well (#229). A 13th server cannot
       // forget what it never types.
+      //
+      // One string, two resolvers, and they agree only by an invariant this
+      // file has to keep: the wipe resolves `dataDir` against the repository
+      // the reset helper sits in (e2e/support/reset-data-dir.mjs), while
+      // `next start` resolves these three against its own working directory.
+      // That directory is the repository root because no entry sets `cwd`
+      // and Playwright's default is the config file's directory
+      // (`webServer.cwd` in @playwright/test's types), which is the root.
+      // An entry that set `cwd`, or this config moving below the root, would
+      // wipe one directory and boot the server on another.
       STUDIO_DATA_DIR: dataDir,
       STUDIO_CATALOG_FILE: `${dataDir}/${E2E_CATALOG_FILE}`,
       STUDIO_CATALOG_LOCKFILE: `${dataDir}/${E2E_CATALOG_LOCKFILE}`,
