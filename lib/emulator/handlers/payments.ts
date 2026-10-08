@@ -294,7 +294,12 @@ export async function handleRefundCapture(
     typeof amountObj.value === "string" ||
     typeof amountObj.value === "number"
   ) {
-    refundValue = Number(amountObj.value);
+    // The value as text, spelled once: the spec gate reads a number in this
+    // string field as its text (`declaredString` in
+    // lib/emulator/openapi/schema.ts), so the rules below count and echo
+    // that same text rather than relying on the gate having rewritten it.
+    const sent = String(amountObj.value);
+    refundValue = Number(sent);
     // Measured credentialed on 2026-10-08 (#842) on a USD 25.00 card
     // capture: "0.000" and "-0.001" each answered 422
     // CANNOT_BE_ZERO_OR_NEGATIVE, so the floor reads the value as sent and
@@ -320,13 +325,13 @@ export async function handleRefundCapture(
     // for every currency; sandbox refuses any decimals on a JPY capture
     // ("10.5", "10.50" and "0.001" each 422 DECIMALS_NOT_SUPPORTED), which
     // is #811's.
-    if (decimals(amountObj) > 2) {
+    if (decimals({ value: sent }) > 2) {
       return unprocessable(
         "DECIMAL_PRECISION",
         "The value of the field should not be more than two decimal places.",
         {
           field: "/amount/value",
-          value: String(amountObj.value),
+          value: sent,
           location: "body",
         },
         "none",

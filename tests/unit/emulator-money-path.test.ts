@@ -1104,6 +1104,28 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
       },
     );
 
+    it("boundary: 0.001 sent as a JSON number is refused DECIMAL_PRECISION too, echoing its text", async () => {
+      const [id, captureId] = await captured("25.00");
+      const res = await refund(captureId, {
+        currency_code: "USD",
+        value: 0.001,
+      });
+      expect(res.status).toBe(422);
+      expect(details(res)).toStrictEqual([
+        {
+          field: "/amount/value",
+          value: "0.001",
+          location: "body",
+          issue: "DECIMAL_PRECISION",
+          description: DECIMAL_PRECISION_DESCRIPTION,
+        },
+      ]);
+      const order = await store.getOrderById(id);
+      expect(order?.status).toBe("COMPLETED");
+      expect(order?.refundedAmount ?? 0).toBe(0);
+      await expectOnlyTheNextRefundFires(id, captureId);
+    });
+
     it.each(["10.5", "10.50"])(
       "boundary: %s, one or two decimals, is accepted for USD and answered as 10.50",
       async (value) => {
