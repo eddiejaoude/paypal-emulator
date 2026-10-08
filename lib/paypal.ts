@@ -82,6 +82,7 @@ import {
   getEvents,
   getEventsPage,
   getEventsForHealth,
+  getEventSummariesForResources,
   countEvents,
   countBlockedEvents,
   countPendingVerification,
@@ -156,9 +157,11 @@ import { WEBHOOK_EVENTS } from "@/types";
 /**
  * The 200 most recent received events, read once per render — payload-free.
  *
- * Every consumer here matches events by id (`resourceId`, `relatedOrderId`,
- * `relatedSubscriptionId`) or counts their delivery outcome, and all three ids
- * are stored columns. Nothing on this path parses a body.
+ * The newest window is what its consumers want: the Overview's delivery
+ * verdict and the unlimited listWebhookEvents read. Timelines never read
+ * it, because a window of the newest 200 is exactly what dropped an older
+ * payment's deliveries (#841); they look theirs up by id
+ * (timelineDeliveries below).
  */
 const cachedReceivedEvents = cache(
   async (): Promise<ReceivedEventSummary[]> => {
@@ -198,6 +201,49 @@ async function samplesStandIn(
 ): Promise<boolean> {
   const [synced, offline] = await Promise.all([hasSyncedType(), isOffline()]);
   return !synced && offline;
+}
+
+/**
+ * Which seeded sample deliveries a webhook read keeps, as one rule for every
+ * reader. On the emulator (`offline`) the seed's MOCK-RCV-* rows are the
+ * dataset and reference the seeded orders and subscribers, so they stay.
+ * Pointed at PayPal's sandbox once a sync has happened they are hidden: sync
+ * never touches received events, and their "now"-relative timestamps would
+ * read as this account's deliveries.
+ */
+async function sampleDeliveryRule(): Promise<{
+  offline: boolean;
+  excludeMockSeeds: boolean;
+}> {
+  const [synced, offline] = await Promise.all([hasSynced(), isOffline()]);
+  return { offline, excludeMockSeeds: synced && !offline };
+}
+
+/**
+ * The bound on one timeline's delivery read. Every row it can return names
+ * one of the timeline's own ids, so reaching it takes hundreds of deliveries
+ * about the payments and subscriptions on one page, not a busy store.
+ */
+const TIMELINE_DELIVERY_LIMIT = 500;
+
+/**
+ * The stored deliveries that name any of `ids`, for a timeline (#841).
+ *
+ * Looked up by id rather than filtered out of the newest 200, so however
+ * many deliveries about OTHER resources the profile holds, a payment's or a
+ * customer's own stay on its timeline. Sample rows are dropped in SQL under
+ * sampleDeliveryRule, so after a sandbox sync one can neither appear nor
+ * take a real delivery's slot.
+ */
+async function timelineDeliveries(
+  ids: Iterable<string>,
+): Promise<WebhookEventSummary[]> {
+  const { excludeMockSeeds } = await sampleDeliveryRule();
+  const stored = await getEventSummariesForResources([...new Set(ids)], {
+    limit: TIMELINE_DELIVERY_LIMIT,
+    excludeMockSeeds,
+  });
+  return stored.map(toWebhookEventSummary);
 }
 
 // ─── Payments ────────────────────────────────────────────────────────────────
@@ -337,13 +383,13 @@ export async function getPaymentWithTimeline(
 
   const [payment, webhookEvents] = await Promise.all([
     getPaymentById(id),
-    cachedReceivedEvents(),
+    timelineDeliveries([id]),
   ]);
   if (!payment) return null;
 
   return {
     ...payment,
-    timeline: buildTimeline(payment, webhookEvents.map(toWebhookEventSummary)),
+    timeline: buildTimeline(payment, webhookEvents),
   };
 }
 
@@ -628,6 +674,23 @@ export interface CustomerTimelineEvent {
 }
 
 /**
+ * The deliveries a customer timeline matches against: the stored ones that
+ * name the customer's order and subscription ids (timelineDeliveries).
+ *
+ * One fallback, the one the Webhooks page has (listWebhookEventsPage): on
+ * the emulator before its seed has run, the store is empty and the customer
+ * itself was read from the samples, so the sample deliveries stand in.
+ * Anywhere else an empty answer is genuinely empty.
+ */
+async function customerDeliveries(
+  ids: readonly string[],
+): Promise<WebhookEventSummary[]> {
+  const stored = await timelineDeliveries(ids);
+  if (stored.length > 0 || !(await isOffline())) return stored;
+  return (await countEvents()) === 0 ? mockWebhookEvents() : [];
+}
+
+/**
  * Build a unified chronological timeline for a customer from all data sources:
  * payments (with final status), subscriptions, and webhook events whose
  * resourceId matches any of the customer's payment or subscription IDs.
@@ -637,7 +700,6 @@ export interface CustomerTimelineEvent {
 export async function getCustomerTimeline(
   customer: Customer,
 ): Promise<CustomerTimelineEvent[]> {
-  const webhookEvents = await listWebhookEvents();
   const events: CustomerTimelineEvent[] = [];
 
   // Payments — one timeline entry per payment reflecting its final status.
@@ -726,6 +788,7 @@ export async function getCustomerTimeline(
   // reporting row's Studio row key is not one of them.
   const orderIds = new Set(customer.payments.map(paypalIdFor));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
+  const webhookEvents = await customerDeliveries([...orderIds, ...subIds]);
 
   for (const we of webhookEvents) {
     const matchesOrder =
@@ -789,11 +852,10 @@ export async function getCustomerTimeline(
  */
 export const listWebhookEvents = cache(
   async (limit?: number): Promise<WebhookEventSummary[]> => {
-    const [synced, offline] = await Promise.all([hasSynced(), isOffline()]);
     // Post-sync (and not offline), mock-seeded rows are hidden. With a limit
     // that exclusion must happen in SQL BEFORE the LIMIT — filtering after
     // would let seed rows consume limit slots and undercount real events.
-    const excludeMockSeeds = synced && !offline;
+    const { offline, excludeMockSeeds } = await sampleDeliveryRule();
     const stored =
       limit != null
         ? await getEventsPage({ limit, excludeMockSeeds })
@@ -807,7 +869,7 @@ export const listWebhookEvents = cache(
         : mockWebhookEvents().slice(0, limit);
     }
 
-    if (synced) {
+    if (excludeMockSeeds) {
       const real =
         limit != null ? stored : stored.filter((e) => !isMockEvent(e));
       return real.map(toWebhookEventSummary);
@@ -852,12 +914,11 @@ export async function listWebhookEventsPage(
   page: number,
   pageSize: number,
 ): Promise<WebhookEventsPage> {
-  const [synced, offline] = await Promise.all([hasSynced(), isOffline()]);
+  const { offline, excludeMockSeeds } = await sampleDeliveryRule();
   const offset = (page - 1) * pageSize;
 
-  // Post-sync (online): stored tunnel events only, seeded samples hidden.
-  const excludeMockSeeds = synced && !offline;
-
+  // Post-sync (online): stored tunnel events only, seeded samples hidden
+  // (sampleDeliveryRule).
   const total = await countEvents(excludeMockSeeds);
   if (total > 0) {
     const stored = await getEventsPage({
@@ -1319,18 +1380,22 @@ export async function listPaymentsWithTimelinePage(
     };
   }
 
-  // From the store: real timelines from status plus received webhook events.
-  const [payments, total, webhookEvents] = await Promise.all([
-    getPaymentsPage(pageSize, offset, filters),
+  // From the store: real timelines from status plus the deliveries that
+  // name this page's rows, looked up by id like the payment page's own
+  // (#841), so the list and the detail page never disagree. The lookup
+  // needs the page's ids, so only the count runs beside it.
+  const [{ payments, webhookEvents }, total] = await Promise.all([
+    getPaymentsPage(pageSize, offset, filters).then(async (rows) => ({
+      payments: rows,
+      webhookEvents: await timelineDeliveries(rows.map((p) => p.id)),
+    })),
     countPayments(filters),
-    cachedReceivedEvents(),
   ]);
-  const mappedEvents = webhookEvents.map(toWebhookEventSummary);
 
   return {
     payments: payments.map((payment) => ({
       ...payment,
-      timeline: buildTimeline(payment, mappedEvents),
+      timeline: buildTimeline(payment, webhookEvents),
     })),
     total,
   };

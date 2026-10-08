@@ -21,6 +21,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_ORDERS,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
 
 tempDataDir("webhook-events-fallback", {
   environment: null,
@@ -32,8 +37,12 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 // Deferred so tempDataDir() has pointed STUDIO_DATA_DIR at the throwaway
 // directory before these modules first read it.
-const { listWebhookEvents, listWebhookEventsPage } =
-  await import("@/lib/paypal");
+const {
+  getCustomer,
+  getCustomerTimeline,
+  listWebhookEvents,
+  listWebhookEventsPage,
+} = await import("@/lib/paypal");
 const { mockWebhookEvents } = await import("@/lib/mock");
 const { setDataSource } = await import("@/lib/state-store");
 const { clearSyncMeta, setSyncMeta } = await import("@/lib/sync-store");
@@ -110,5 +119,42 @@ describe("an empty store, after a sync", () => {
     expect((await listWebhookEvents(2)).map((e) => e.id)).toEqual(
       samples.slice(0, 2).map((e) => e.id),
     );
+  });
+});
+
+// The customer timeline reads its deliveries by id (#841) and keeps the one
+// fallback the page above has, for the same window: the emulator before its
+// seed, where the customer itself is read from the samples.
+describe("an empty store, on a customer timeline", () => {
+  async function sampleCustomer() {
+    const customer = await getCustomer(SAMPLE_EMAILS.chen);
+    if (!customer) throw new Error("the sample set has no Chen customer");
+    return customer;
+  }
+
+  it("shows the sample deliveries naming the customer's order and subscription offline before the seed", async () => {
+    const expected = samples
+      .filter(
+        (e) =>
+          e.resourceId === SAMPLE_ORDERS.chenCaptured ||
+          e.relatedOrderId === SAMPLE_ORDERS.chenCaptured ||
+          e.relatedSubscriptionId === SAMPLE_SUBSCRIBERS.chen,
+      )
+      .map((e) => `webhook-${e.id}`);
+    // Without sample deliveries for both ids the case below proves nothing.
+    expect(expected.length).toBeGreaterThan(1);
+
+    const timeline = await getCustomerTimeline(await sampleCustomer());
+
+    expect(timeline.map((e) => e.id)).toEqual(expect.arrayContaining(expected));
+  });
+
+  it("shows no delivery at all on the sandbox target, where empty is empty", async () => {
+    const customer = await sampleCustomer();
+    await setDataSource("real");
+
+    const timeline = await getCustomerTimeline(customer);
+
+    expect(timeline.filter((e) => e.kind === "webhook")).toEqual([]);
   });
 });

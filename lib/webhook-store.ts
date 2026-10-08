@@ -605,8 +605,10 @@ export async function pruneUnauthenticatedTunnelEvents(
 
 /**
  * Return the most recent events, newest first (default 200) — payload-free.
- * Feeds the Overview, the sidebar activity list, the delivery stats and every
- * timeline; the drawer fetches the one event it is showing with getEvent().
+ * Feeds the Overview, the sidebar activity list and the delivery stats, where
+ * the newest window is the point. Timelines read by id instead
+ * (getEventSummariesForResources), so a busy store cannot crowd them out.
+ * The drawer fetches the one event it is showing with getEvent().
  */
 export async function getEvents(limit = 200): Promise<ReceivedEventSummary[]> {
   const db = await getDb();
@@ -844,6 +846,59 @@ export async function getEventsForResources(
     args: [...resourceIds, ...resourceIds, limit],
   });
   return result.rows.map(rowToEvent);
+}
+
+/**
+ * The deliveries that name any of these ids, newest first and payload-free:
+ * the payment and customer timelines' read (#841).
+ *
+ * Those timelines used to pick their rows out of getEvents()' newest 200, so
+ * once a profile held more than 200 deliveries an older payment's webhooks
+ * vanished from its page while still sitting in this table. Selecting by id
+ * instead means the size of everything else in the store no longer decides
+ * what one resource's timeline shows.
+ *
+ * Three predicates, each an id the payload carried and each indexed
+ * (idx_we_resource_id, idx_we_related_order_id,
+ * idx_we_related_subscription_id in lib/db.ts), so SQLite answers the OR as
+ * a union of three index searches rather than a scan: `resource_id` is what
+ * the delivery is about, `related_order_id` the order a capture names, and
+ * `related_subscription_id` the subscription a sale names, which is the only
+ * place a subscription payment's sale delivery carries it.
+ *
+ * `excludeMockSeeds` drops the seeded MOCK-RCV-* samples in SQL, before the
+ * LIMIT, so a sample row can never take the slot of a real one. `limit` is
+ * the server-side bound every list read carries; the caller's id list is
+ * what keeps the result small in practice.
+ */
+export async function getEventSummariesForResources(
+  resourceIds: readonly string[],
+  opts: { limit: number; excludeMockSeeds: boolean },
+): Promise<ReceivedEventSummary[]> {
+  if (resourceIds.length === 0) return [];
+  const placeholders = resourceIds.map(() => "?").join(", ");
+  const sampleFilter = opts.excludeMockSeeds
+    ? `AND id NOT LIKE ? ${LIKE_ESCAPE}`
+    : "";
+  const args: (string | number)[] = [
+    ...resourceIds,
+    ...resourceIds,
+    ...resourceIds,
+  ];
+  if (opts.excludeMockSeeds) args.push(likeStartsWith(MOCK_EVENT_ID_PREFIX));
+  args.push(opts.limit);
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events
+           WHERE (resource_id IN (${placeholders})
+                  OR related_order_id IN (${placeholders})
+                  OR related_subscription_id IN (${placeholders}))
+             ${sampleFilter}
+           ORDER BY received_at DESC, id DESC
+           LIMIT ?`,
+    args,
+  });
+  return result.rows.map(rowToEventSummary);
 }
 
 /**
