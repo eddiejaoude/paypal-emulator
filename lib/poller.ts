@@ -457,8 +457,14 @@ async function pollTick(
       // Polled events are authentic by provenance (fetched from PayPal over
       // authenticated TLS) — apply state transitions like verified ones.
       // "Processed" is recorded separately from "forwarded": an event can be
-      // applied to Studio's tables while the app's handler rejected it.
-      const processed = await processWebhookEvent(envelope.eventType, rawBody)
+      // applied to Studio's tables while the app's handler rejected it. Any
+      // PayPal read it needs asks with this tick's token, the profile the
+      // tick polls as, not whichever profile is active by then.
+      const processed = await processWebhookEvent(
+        envelope.eventType,
+        rawBody,
+        async () => token,
+      )
         .then(() => true)
         .catch(() => false);
       try {

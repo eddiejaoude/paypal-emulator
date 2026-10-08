@@ -191,21 +191,13 @@ export async function resolveVerification(opts: {
     if (!hasStoredCredentials() || (await isOffline())) return "unverified";
     let status;
     try {
-      // Asked as the app that OWNS the endpoint, not as the active profile.
-      // A webhook endpoint lives inside one PayPal app, and only that app can
-      // be asked about a signature for it: with two profiles and a tunnel up,
-      // verifying the owner's `webhook_id` with the active profile's token
-      // made PayPal answer FAILURE for every genuine delivery, so each one
-      // was recorded as a signature failure and never forwarded while the
-      // header showed a healthy tunnel. A seeded id (STUDIO_TUNNEL_WEBHOOK_ID)
-      // records no owner, so it falls back to the active profile — the same
-      // rule the receiver routes by (app/api/webhooks/paypal/route.ts).
-      const registered = getRegisteredTunnelWebhook();
-      const owner =
-        registered?.id === opts.tunnelWebhookId ? registered.profileId : null;
-      const token = owner
-        ? await getPayPalTokenForProfile(owner)
-        : await getPayPalToken();
+      // Asked as the app that OWNS the endpoint (tokenForEndpoint), not as
+      // the active profile: with two profiles and a tunnel up, verifying the
+      // owner's `webhook_id` with the active profile's token made PayPal
+      // answer FAILURE for every genuine delivery, so each one was recorded
+      // as a signature failure and never forwarded while the header showed a
+      // healthy tunnel.
+      const token = await tokenForEndpoint(opts.tunnelWebhookId)();
       status = await verifyPayPalWebhookSignature(
         token,
         opts.tunnelWebhookId,
@@ -450,18 +442,46 @@ async function storedAttemptOf(
 }
 
 /**
+ * A token getter for the PayPal app that owns the endpoint `webhookId` names.
+ *
+ * A webhook endpoint lives inside one PayPal app, and only that app can be
+ * asked about it: its signatures, and the plans its subscriptions bill on.
+ * The receiver files a tunnel delivery into the owner's database for the
+ * same reason (app/api/webhooks/paypal/route.ts). A seeded id
+ * (STUDIO_TUNNEL_WEBHOOK_ID), or an endpoint the tunnel has since replaced,
+ * records no owner, so it falls back to the active profile, the same rule
+ * the receiver routes by.
+ */
+function tokenForEndpoint(webhookId: string | null): () => Promise<string> {
+  const registered = getRegisteredTunnelWebhook();
+  const owner =
+    webhookId !== null && registered?.id === webhookId
+      ? registered.profileId
+      : null;
+  return owner ? () => getPayPalTokenForProfile(owner) : getPayPalToken;
+}
+
+/**
  * Apply a verified event to Studio's own tables, recording the outcome as an
  * explicit true/false. Fire-and-forget: the delivery is already stored, and
  * Studio's own processing has no time bound and is not PayPal's concern, so
  * it must not stall the acknowledgment. The handler's answer is the one
  * thing that does wait, bounded (see relayToApp).
+ *
+ * `verificationWebhookId` is the endpoint the delivery was verified against:
+ * any PayPal read the processing needs asks as that endpoint's owner.
  */
 export function processStored(
   rowId: string,
   eventType: string,
   rawBody: string,
+  verificationWebhookId: string | null,
 ) {
-  processWebhookEvent(eventType, rawBody)
+  processWebhookEvent(
+    eventType,
+    rawBody,
+    tokenForEndpoint(verificationWebhookId),
+  )
     .then(() => setProcessed(rowId, true))
     .catch(() => setProcessed(rowId, false).catch(() => undefined));
 }
@@ -588,7 +608,12 @@ export async function redelivery(opts: {
       headers,
     });
     if (won) {
-      processStored(existing.id, eventType, rawBody);
+      processStored(
+        existing.id,
+        eventType,
+        rawBody,
+        existing.verificationWebhookId ?? null,
+      );
       eventBus.emit(WEBHOOK_RECEIVED);
       emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
       console.warn(
@@ -804,7 +829,12 @@ export async function handleDelivery(
   // Locally Studio-signed deliveries are NOT processed here: the emulator
   // action that fired one already applied its own transition.
   if (verification === "verified") {
-    processStored(transmissionId, eventType, rawBody);
+    processStored(
+      transmissionId,
+      eventType,
+      rawBody,
+      event.verificationWebhookId ?? null,
+    );
   }
 
   // A delivery Studio could not get a verdict for is NOT acknowledged: a 2xx
@@ -1038,7 +1068,12 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
         decision,
         verificationWebhookId: event.verificationWebhookId ?? null,
       });
-      processStored(event.id, event.type, event.rawBody);
+      processStored(
+        event.id,
+        event.type,
+        event.rawBody,
+        event.verificationWebhookId ?? null,
+      );
     }
     eventBus.emit(WEBHOOK_RECEIVED);
     return NextResponse.json({

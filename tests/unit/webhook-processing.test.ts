@@ -24,18 +24,21 @@ import type * as PayPalApi from "@/lib/paypal-api";
 
 /**
  * PayPal's side of a plan lookup, for a plan Studio has not synced. The one
- * network seam: everything else runs against the real store.
+ * network seam: everything else runs against the real store. The token each
+ * read was made with is kept, because which profile asks is part of the
+ * contract: the caller names it, never the active profile.
  */
 const paypal = vi.hoisted(() => ({
   plans: new Map<string, PayPalApi.PlanTerms>(),
   unreachable: { value: false },
   asked: [] as string[],
+  tokens: [] as string[],
 }));
 vi.mock("@/lib/paypal-api", async (importOriginal) => ({
   ...(await importOriginal<typeof PayPalApi>()),
-  getPayPalToken: async () => "TEST-TOKEN",
-  fetchPayPalPlanPricing: async (_token: string, planId: string) => {
+  fetchPayPalPlanPricing: async (token: string, planId: string) => {
     paypal.asked.push(planId);
+    paypal.tokens.push(token);
     if (paypal.unreachable.value) throw new Error("PayPal did not answer");
     return paypal.plans.get(planId) ?? null;
   },
@@ -105,9 +108,16 @@ async function read(id: string): Promise<Subscriber | null> {
   return getSubscriberById(id);
 }
 
-async function deliver(eventType: string, rawBody: string): Promise<void> {
+/** The token the delivering profile's getter hands out, unless a test names one. */
+const DELIVERY_TOKEN = "TOKEN-OF-THE-DELIVERING-PROFILE";
+
+async function deliver(
+  eventType: string,
+  rawBody: string,
+  token: () => Promise<string> = async () => DELIVERY_TOKEN,
+): Promise<void> {
   const { processWebhookEvent } = await processing;
-  await processWebhookEvent(eventType, rawBody);
+  await processWebhookEvent(eventType, rawBody, token);
 }
 
 let planCounter = 0;
@@ -162,6 +172,7 @@ beforeEach(() => {
   paypal.plans.clear();
   paypal.unreachable.value = false;
   paypal.asked.length = 0;
+  paypal.tokens.length = 0;
 });
 
 describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
@@ -342,6 +353,76 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     });
   });
 
+  it("asks PayPal with the token the caller hands in, the delivering profile's", async () => {
+    // A tunnel delivery is filed into its endpoint owner's database and the
+    // poller into the profile it polls as; the plan read must ask as that
+    // same profile, never as whichever one is active in the UI.
+    paypal.plans.set("P-OWNER-ONLY", {
+      name: "Owner Plan",
+      price: { amount: 30, currency: "EUR" },
+    });
+    const asked: string[] = [];
+    const id = subscriptionId();
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      body({ id, plan_id: "P-OWNER-ONLY" }),
+      async () => {
+        asked.push("owner");
+        return "TOKEN-OF-PROFILE-B";
+      },
+    );
+    expect(asked).toEqual(["owner"]);
+    expect(paypal.tokens).toEqual(["TOKEN-OF-PROFILE-B"]);
+    expect(await read(id)).toMatchObject({ amount: 30, currency: "EUR" });
+  });
+
+  it("does not ask for a token when nothing has to be read from PayPal", async () => {
+    const plan = await syncPlan();
+    const sub = await seed();
+    const token = vi.fn(async () => DELIVERY_TOKEN);
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      body({ id: subscriptionId(), plan_id: plan.id }),
+      token,
+    );
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+      body(subscriptionResource(sub.id)),
+      token,
+    );
+    expect(token).not.toHaveBeenCalled();
+  });
+
+  it("boundary, PayPal does not answer for a stored subscriber's new plan: still activated, stored price kept", async () => {
+    // Unlike a new subscriber, this one has a price to keep, so a failed
+    // lookup must not cost the activation, the billing date or the plan id.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      paypal.unreachable.value = true;
+      const sub = await seed(trialSubscriber());
+      await deliver(
+        WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+        body(
+          subscriptionResource(sub.id, {
+            plan_id: "P-UNREACHABLE-ON-ACTIVATE",
+            plan: undefined,
+            billing_info: { next_billing_time: "2026-11-01T09:00:00Z" },
+          }),
+        ),
+      );
+      expect(await read(sub.id)).toEqual({
+        ...sub,
+        status: "ACTIVE",
+        planId: "P-UNREACHABLE-ON-ACTIVATE",
+        planName: "P-UNREACHABLE-ON-ACTIVATE",
+        nextBillingDate: "2026-11-01T09:00:00Z",
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each([
     ["PayPal has no such plan", () => {}],
     [
@@ -445,6 +526,33 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
       planId: "P-UNSYNCED",
       planName: "Enterprise",
     });
+  });
+
+  it("boundary, PayPal does not answer for a new plan: the plan id lands and the stored price stays", async () => {
+    // The price lookup failing must not cost the rest of the event for a
+    // subscriber Studio already has; it is said once in the log.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      paypal.unreachable.value = true;
+      const sub = await seed(trialSubscriber());
+      await deliver(
+        WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED,
+        body(
+          subscriptionResource(sub.id, {
+            plan_id: "P-UNREACHABLE",
+            plan: { name: "Enterprise" },
+          }),
+        ),
+      );
+      expect(await read(sub.id)).toEqual({
+        ...sub,
+        planId: "P-UNREACHABLE",
+        planName: "Enterprise",
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("boundary, the same plan: last_payment does not re-price it", async () => {

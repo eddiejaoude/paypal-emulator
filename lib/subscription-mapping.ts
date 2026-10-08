@@ -44,10 +44,13 @@ export function subscriptionPrice(
  *
  * The synced copy first, then PayPal itself: no plan sync writes to
  * `subscribers`, so a subscription priced by a plan Studio has not synced
- * would otherwise never be priced at all. `token` is asked only on that miss.
- * An unreadable plans table counts as a miss rather than a failure, because a
- * machine that has never synced plans has no table to read. A failed PayPal
- * read is the caller's to handle.
+ * would otherwise never be priced at all. `token` is asked only on that miss,
+ * and must belong to the profile the subscription does. An unreadable plans
+ * table counts as a miss rather than a failure, because a machine that has
+ * never synced plans has no table to read. A failed PayPal read is thrown
+ * for the caller to handle: the approval return and an update to a stored
+ * subscriber carry on without the plan, and only a subscriber that would
+ * otherwise have no price at all is refused.
  */
 export async function resolvePlan(
   planId: string | undefined,

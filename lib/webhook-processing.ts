@@ -9,7 +9,13 @@
  * ingestion paths can never apply different transitions.
  *
  * Errors are the caller's concern; both callers deliberately swallow them so
- * a processing hiccup never breaks event receipt.
+ * a processing hiccup never breaks event receipt, and record the event as not
+ * applied.
+ *
+ * The one PayPal read here (a plan Studio has not synced, to price a
+ * subscriber) asks as the profile the delivery belongs to, which only the
+ * caller knows: it hands in the token getter. A tunnel delivery passes its
+ * endpoint owner's token, the poller the token of the profile it polls as.
  */
 
 import "server-only";
@@ -32,7 +38,6 @@ import {
 } from "@/lib/subscription-status";
 import type { Order, StoredPayment, Subscriber } from "@/types";
 import { resolvePlan, subscriptionPrice } from "@/lib/subscription-mapping";
-import { getPayPalToken } from "@/lib/paypal-api";
 import { parseWireMoney, type WireMoney } from "@/lib/money";
 import {
   captureOrderId,
@@ -140,17 +145,27 @@ function text(value: unknown): string | undefined {
  * The plan columns a resource naming `planId` changes on `stored`. The same
  * plan changes nothing but a name PayPal states. A different plan takes its
  * name and recurring price from Studio's synced copy or, failing that, from
- * PayPal (lib/subscription-mapping.ts). A plan PayPal has no price for keeps
- * the stored price rather than inventing one: the resource itself never
- * carries a plan's price.
+ * PayPal (lib/subscription-mapping.ts). A plan PayPal states no price for,
+ * or could not be asked about, keeps the stored price rather than inventing
+ * one: the resource itself never carries a plan's price, and a failed price
+ * lookup must not cost the rest of the event (the status, the plan id) for a
+ * subscriber Studio already has.
  */
 async function planChange(
   stored: Subscriber,
   planId: string | undefined,
   planName: string | undefined,
+  token: () => Promise<string>,
 ): Promise<SubscriberEventUpdate> {
   if (!planId || planId === stored.planId) return planName ? { planName } : {};
-  const plan = await resolvePlan(planId, getPayPalToken);
+  let plan;
+  try {
+    plan = await resolvePlan(planId, token);
+  } catch (err) {
+    console.warn(
+      `[studio] Could not read plan ${planId} from PayPal for subscription ${stored.id}, so its stored price is kept: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
   const price = plan?.price;
   return {
     planId,
@@ -159,9 +174,15 @@ async function planChange(
   };
 }
 
+/**
+ * Apply one event to Studio's tables. `token` gets a PayPal token for the
+ * profile the event belongs to; it is asked only when a plan Studio has not
+ * synced has to be read.
+ */
 export async function processWebhookEvent(
   eventType: string,
   rawBody: string,
+  token: () => Promise<string>,
 ): Promise<void> {
   let payload: Record<string, unknown>;
   try {
@@ -206,7 +227,7 @@ export async function processWebhookEvent(
         if (stored) {
           const paid = parseWireMoney(lastPayment);
           await updateSubscriberFromEvent(subId, {
-            ...(await planChange(stored, planId, planName)),
+            ...(await planChange(stored, planId, planName, token)),
             status: "ACTIVE",
             ...(nextBillingDate ? { nextBillingDate } : {}),
             ...(email ? { email } : {}),
@@ -215,7 +236,7 @@ export async function processWebhookEvent(
           });
           break;
         }
-        const plan = await resolvePlan(planId, getPayPalToken);
+        const plan = await resolvePlan(planId, token);
         const price = subscriptionPrice(lastPayment, plan);
         // No last payment, and neither Studio's synced plans nor PayPal state
         // a price for the plan. A row priced 0 USD would state one PayPal
@@ -251,7 +272,7 @@ export async function processWebhookEvent(
         if (stored) {
           await updateSubscriberFromEvent(
             subId,
-            await planChange(stored, planId, planName),
+            await planChange(stored, planId, planName, token),
           );
         }
         break;
