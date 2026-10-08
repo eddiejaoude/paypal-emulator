@@ -480,7 +480,7 @@ studio/
 ├── scripts/
 │   ├── check-docs.mjs           # npm run check:docs — the documentation drift gate
 │   ├── populated-data-dir-gate.mjs  # npm run test:unit:populated: the unit suite against a data dir with data in it
-│   ├── audit-gate.mjs           # npm run audit:prod — production dependency advisories
+│   ├── audit-gate.mjs           # npm run audit:prod: production dependency advisories, Studio and the checkout demo
 │   ├── coverage-merge.mjs       # npm run coverage:merge — unit + e2e into one report
 │   ├── coverage-gate.mjs        # npm run coverage:gate — the floors and the patch gate
 │   ├── git-env.mjs              # Child environment without inherited GIT_* variables
