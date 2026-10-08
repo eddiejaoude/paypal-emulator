@@ -23,6 +23,13 @@ export const CREDENTIALS_WARNING =
   "Deleting the whole data directory also deletes your stored sandbox credentials.";
 
 /**
+ * A file name the developer has to type, kept on one line: wrapped, the
+ * sandbox name broke as `sandbox.` / `<profile id>.db`. An inline style for
+ * the reason in the module comment.
+ */
+const FILE_NAME = { whiteSpace: "nowrap" } as const;
+
+/**
  * The file-level step, as a sentence that follows "If it still fails, ".
  * Used where Settings cannot be relied on to open: the root boundary also
  * catches the dashboard layout's own database reads, and Settings mounts
@@ -34,11 +41,11 @@ export function DatabaseFilesAdvice() {
       stop Studio again and delete only the current environment&apos;s database
       files from Studio&apos;s data directory (<code>.studio/</code> by default,
       or the directory <code>STUDIO_DATA_DIR</code> points at):{" "}
-      <code>offline.db</code> for the local emulator, or{" "}
-      <code>sandbox.&lt;profile id&gt;.db</code> for a sandbox app, together
-      with the <code>-wal</code> and <code>-shm</code> files beside it. That
-      clears the environment&apos;s synced data, webhook events and subscribers,
-      and keeps your sandbox apps.
+      <code style={FILE_NAME}>offline.db</code> for the local emulator, or{" "}
+      <code style={FILE_NAME}>sandbox.&lt;profile id&gt;.db</code> for a sandbox
+      app, together with the <code>-wal</code> and <code>-shm</code> files
+      beside it. That clears the environment&apos;s synced data, webhook events
+      and subscribers, and keeps your sandbox apps.
     </>
   );
 }
