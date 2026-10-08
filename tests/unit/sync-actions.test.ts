@@ -124,6 +124,7 @@ const {
   updateSyncDays,
   updateTransactionFilters,
 } = await import("@/app/actions/sync");
+const { switchCredentialProfile } = await import("@/app/actions/credentials");
 const { startTunnel } = await import("@/app/actions/tunnel");
 const { getRegisteredTunnelWebhook, getTunnelState, stopCloudflared } =
   await import("@/lib/tunnel");
@@ -637,27 +638,48 @@ describe("going back online with the tunnel up", () => {
   const ENDPOINT_URL = `${fakeCloudflared.TUNNEL_URL}/api/webhooks/paypal`;
 
   /**
-   * PayPal's webhook routes: `endpoints` is what the list answers, and a
-   * `refusal` body turns the create into the 400 PayPal sends at its cap.
+   * PayPal, for the tunnel and for a sync: `endpoints` is what the webhook
+   * list answers, `createdId` the id a create mints, and a `refusal` body
+   * turns the create into the 400 PayPal sends at its cap. Each app's token
+   * is minted from its client id, so a request says which app it went out as.
    */
   function stubWebhookApi(
-    options: { endpoints?: unknown[]; refusal?: unknown } = {},
+    options: {
+      endpoints?: unknown[];
+      createdId?: string;
+      refusal?: unknown;
+    } = {},
   ): RecordedCall[] {
     return recordFetch((call) => {
-      if (call.url.includes("/v1/oauth2/token")) {
-        return json(200, { access_token: "A21AA-token", expires_in: 0 });
+      const target = call.url;
+      if (target.includes("/v1/oauth2/token")) {
+        const basic = (call.headers.Authorization ?? "").replace(/^Basic /, "");
+        const clientId = Buffer.from(basic, "base64").toString().split(":")[0];
+        return json(200, { access_token: `AT-${clientId}`, expires_in: 0 });
       }
-      if (call.url.includes("/v1/notifications/webhooks")) {
+      if (target.includes("/v1/reporting/transactions")) {
+        return json(200, TRANSACTION_PAGE);
+      }
+      if (target.includes("/v1/notifications/webhooks-events")) {
+        return json(200, EVENT_PAGE);
+      }
+      if (target.includes("/v1/billing/plans")) return json(200, PLAN_PAGE);
+      if (target.includes("/v1/notifications/webhooks")) {
         if (call.method === "GET") {
           return json(200, { webhooks: options.endpoints ?? [] });
         }
         if (call.method === "POST") {
           return options.refusal
             ? json(400, options.refusal)
-            : json(201, { id: "WH-TUNNEL-1", url: ENDPOINT_URL });
+            : json(201, {
+                id: options.createdId ?? "WH-TUNNEL-1",
+                url: ENDPOINT_URL,
+              });
         }
+        if (call.method === "DELETE")
+          return new Response(null, { status: 204 });
       }
-      throw new Error(`no stubbed answer for ${call.method} ${call.url}`);
+      throw new Error(`no stubbed answer for ${call.method} ${target}`);
     });
   }
 
@@ -773,6 +795,95 @@ describe("going back online with the tunnel up", () => {
       profileId: TEST_PROFILE_ID,
     });
     expect(getTunnelState().webhookError).toBeNull();
+  });
+
+  it("releases an endpoint another profile's app still holds as its owner, then registers under the active one", async () => {
+    await setStoredProfiles([
+      testProfile({ id: "profile-a", clientId: "client-a" }),
+      testProfile({ id: "profile-b", clientId: "client-b" }),
+    ]);
+    await setConfig(ACTIVE_PROFILE_KEY, "profile-a");
+    stubWebhookApi();
+    expect((await startTunnel()).webhookId).toBe("WH-TUNNEL-1");
+    expect(getRegisteredTunnelWebhook()?.profileId).toBe("profile-a");
+
+    // Offline, switching to B can send no delete (only the emulator would
+    // answer), so A's endpoint stays registered and routed to A.
+    await loadMockData();
+    forbidNetwork();
+    expect(await switchCredentialProfile("profile-b")).toEqual({
+      success: true,
+      profileId: "profile-b",
+    });
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-TUNNEL-1",
+      profileId: "profile-a",
+    });
+
+    const calls = stubWebhookApi({ createdId: "WH-TUNNEL-B" });
+    try {
+      expect(await switchToSandbox()).toEqual({ success: true });
+    } finally {
+      await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
+    }
+
+    // Deleted with A's token, the only one that can, and only then created
+    // with B's: one endpoint on the tunnel URL at a time.
+    const webhookCalls = calls
+      .filter((call) => call.url.includes("/v1/notifications/webhooks"))
+      .map(
+        (call) =>
+          `${call.method} ${call.url.split("/v1/")[1]} ${call.headers.Authorization}`,
+      );
+    expect(webhookCalls).toEqual([
+      "DELETE notifications/webhooks/WH-TUNNEL-1 Bearer AT-client-a",
+      "POST notifications/webhooks Bearer AT-client-b",
+    ]);
+    expect(getRegisteredTunnelWebhook()).toEqual({
+      id: "WH-TUNNEL-B",
+      profileId: "profile-b",
+    });
+    expect(getTunnelState().webhookError).toBeNull();
+  });
+
+  it.each([
+    ["syncAll", () => syncAll("manual")],
+    ["syncDataType", () => syncDataType("plans", "manual")],
+  ] as const)(
+    "registers the tunnel's webhook when %s pulls real data from the emulator",
+    async (_name, sync) => {
+      // The header's sync button, the command palette and the MCP `sync`
+      // tool all leave offline this way, not through switchToSandbox.
+      await startTunnelOffline();
+      const calls = stubWebhookApi();
+
+      expect((await sync()).success).toBe(true);
+
+      expect(await getDataSource()).toBe("real");
+      expect(creates(calls)).toHaveLength(1);
+      expect(getRegisteredTunnelWebhook()).toEqual({
+        id: "WH-TUNNEL-1",
+        profileId: TEST_PROFILE_ID,
+      });
+      expect(getTunnelState().webhookError).toBeNull();
+    },
+  );
+
+  it("boundary: a sync that is already online does not re-ask PayPal about a refused registration", async () => {
+    stubWebhookApi({ refusal: { name: "WEBHOOK_NUMBER_LIMIT_EXCEEDED" } });
+    const refused = (await startTunnel()).webhookError;
+    expect(refused).toMatch(/WEBHOOK_NUMBER_LIMIT_EXCEEDED/);
+    const calls = stubWebhookApi();
+
+    expect((await syncAll("manual")).success).toBe(true);
+
+    // Every run, auto syncs included, would otherwise add a token, a list
+    // and a create to PayPal's count for an answer the header already shows.
+    expect(creates(calls)).toEqual([]);
+    expect(getTunnelState()).toMatchObject({
+      webhookId: null,
+      webhookError: refused,
+    });
   });
 });
 
