@@ -86,6 +86,13 @@ for the gates to speak for. The hook adds no bypass of its own: no `SKIP=`,
 no per-step opt-out. Git's `--no-verify` is the only one there is, and it is
 for a WIP branch nobody will merge.
 
+The gate also refuses to run on a Node major other than the one `.nvmrc`
+pins, before the first gate starts, because every step would otherwise
+measure a runtime CI does not use. It compares majors only, so a different
+patch or minor passes, and a missing, empty or non-numeric `.nvmrc` is refused
+rather than skipped (`scripts/check-node-version.mjs`). The fix it prints is
+`nvm use`.
+
 Before the eleven gates, the hook runs one online check that is a note rather
 than a gate: whether PayPal has changed any of the OpenAPI documents the
 emulator is pinned to. It cannot abort a push, and it cannot report an

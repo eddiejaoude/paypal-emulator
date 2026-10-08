@@ -120,8 +120,16 @@ const ALL_GATES = GATES.map((g) => g.command);
  */
 const ADVISORY = "node scripts/openapi-drift.mjs";
 
+/**
+ * The refusal that runs after the preamble and before the advisory (#836):
+ * the Node on PATH against the major `.nvmrc` pins. What the script decides
+ * for each `.nvmrc` is tests/unit/check-node-version.test.ts; here it is only
+ * whether the hook stops when it says no.
+ */
+const NODE_CHECK = "node scripts/check-node-version.mjs";
+
 /** Everything a passing hook run invokes, in order. */
-const ALL_INVOCATIONS = [ADVISORY, ...ALL_GATES];
+const ALL_INVOCATIONS = [NODE_CHECK, ADVISORY, ...ALL_GATES];
 
 /** The hook's shebang is `sh`; #225 verified bash by hand, so both are held. */
 const SHELLS = ["sh", "bash"] as const;
@@ -853,6 +861,10 @@ beforeAll(async () => {
         `advisory:${shell}:${id}`,
         { shell, args: GIT_ARGS, stdin: headLine(), fail: ADVISORY, env },
       ]);
+    plan.push([
+      `node:${shell}`,
+      { shell, args: GIT_ARGS, stdin: headLine(), fail: NODE_CHECK },
+    ]);
     for (const c of PREAMBLE)
       plan.push([`pre:${shell}:${c.name}`, invocation(shell, c)]);
     for (const c of TRANSPORT)
@@ -881,7 +893,11 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
         expect(run.code).toBeGreaterThan(0);
         // The prefix says two things at once: every earlier step ran, in order,
         // and no command from a later step ran at all.
-        expect(run.log).toEqual([ADVISORY, ...ALL_GATES.slice(0, index + 1)]);
+        expect(run.log).toEqual([
+          NODE_CHECK,
+          ADVISORY,
+          ...ALL_GATES.slice(0, index + 1),
+        ]);
         for (const later of ALL_GATES.slice(index + 1))
           expect(run.log).not.toContain(later);
       });
@@ -897,6 +913,27 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
     }
     expect(new Set(GATES.map((g) => g.step)).size).toBe(11);
   });
+});
+
+// ─────────────────────────────────────────────────────────────────── Node pin
+
+/**
+ * The gate stands in for CI, and CI runs on the Node `.nvmrc` pins (#836). A
+ * gate on another major is a pass that does not speak for it, so a "no" from
+ * the check is a refusal before the advisory and before step 1, not a note.
+ * The refusal's second line is asserted because it is the fix a reader acts
+ * on; the first line is the script's own, held by check-node-version.test.ts.
+ */
+describe("pre-push Node pin: a major .nvmrc does not pin is refused first (#836)", () => {
+  for (const shell of SHELLS)
+    it(`${shell}: a refused check stops the push, and no gate or advisory runs`, () => {
+      const run = outcome(`node:${shell}`);
+
+      expect(run.code).toBeGreaterThan(0);
+      expect(run.log).toEqual([NODE_CHECK]);
+      expect(run.stdout).toContain("REFUSED");
+      expect(run.stdout).toContain("`nvm use`");
+    });
 });
 
 // ─────────────────────────────────────────────────────────── freshness advisory
@@ -2382,6 +2419,7 @@ describe("hook delivery: a real push", () => {
 
     expect(code).toBeGreaterThan(0);
     expect(readFileSync(log, "utf8").split("\n").filter(Boolean)).toEqual([
+      NODE_CHECK,
       ADVISORY,
       "npm run format:check",
     ]);
