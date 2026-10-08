@@ -62,6 +62,10 @@ describe("check-node-version: the running major against .nvmrc", () => {
 
     expect(result.ok).toBe(false);
     expect(result.message).toContain("`.nvmrc` is missing");
+    // The hook refuses a dirty tree before this check, so a missing .nvmrc
+    // there is one the pushed commit deleted: HEAD no longer has it, and the
+    // remedy has to name a ref that does.
+    expect(result.message).toContain("git checkout origin/main -- .nvmrc");
   });
 
   it.each([

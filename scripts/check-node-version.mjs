@@ -42,7 +42,7 @@ export function checkNodeVersion(running, nvmrc) {
     return {
       ok: false,
       message:
-        "`.nvmrc` is missing, so the gate cannot tell which Node it should run on. Restore it (`git checkout HEAD -- .nvmrc`).",
+        "`.nvmrc` is missing, so the gate cannot tell which Node it should run on. Restore it from main (`git checkout origin/main -- .nvmrc`) and commit it.",
     };
   const pinned = nvmrc.trim();
   if (pinned === "")

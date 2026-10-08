@@ -350,8 +350,11 @@ fi
 # missing or unreadable .nvmrc is refused too: see the script's header.
 # It runs after the refusals above so that a push they turn away, or one with
 # nothing to prove, never needs the right Node.
+# No answer on stdout means the check never got as far as deciding: `node` is
+# not on PATH (a GUI client or an editor's push, where nvm's shell init never
+# ran) or the script threw. The banner still has to say something.
 node_pin=$(node scripts/check-node-version.mjs) ||
-	refuse "$node_pin" \
+	refuse "${node_pin:-\`node scripts/check-node-version.mjs\` gave no answer (is node on PATH? see above).}" \
 		"Every gate below runs on this Node while CI runs on the version in .nvmrc, so a pass here would not speak for it. Switch (\`nvm use\` or \`fnm use\` in the repo root), then push again. See Getting started in CONTRIBUTING.md."
 [ -z "$node_pin" ] || printf '\n\033[1m[pre-push]\033[0m %s\n' "$node_pin"
 

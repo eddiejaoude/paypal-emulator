@@ -20,11 +20,13 @@
  * rewords a message, and takes the real coverage with it. What the real
  * gitleaks decides about a real secret is tests/unit/secret-scan.test.ts.
  *
- * The named exception is the transport refusal (#307), where the message IS
- * the deliverable: a push refused without the value that was read, the host it
- * was read for, and the two lines that fix it is a push that gets retried with
- * `--no-verify`. Those cases assert the fragments a reader acts on, not the
- * sentences around them.
+ * The named exceptions are the refusals where the message IS the
+ * deliverable. The transport refusal (#307): a push refused without the value
+ * that was read, the host it was read for, and the two lines that fix it is a
+ * push that gets retried with `--no-verify`. The Node pin refusal (#836): a
+ * refusal that does not say `nvm use`, or prints an empty reason when `node`
+ * never answered, leaves the reader nothing to act on. Those cases assert the
+ * fragments a reader acts on, not the sentences around them.
  *
  * `git` is deliberately NOT stubbed. The preamble's whole job is reading a real
  * repository (`git rev-parse HEAD`, `git diff HEAD --`, `git ls-files`), so
@@ -923,6 +925,9 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
  * the check is a refusal before the advisory and before step 1, not a note.
  * The refusal's second line is asserted because it is the fix a reader acts
  * on; the first line is the script's own, held by check-node-version.test.ts.
+ * The `node` stub prints nothing, which is also the shape of a check that
+ * never answered (no `node` on PATH, or the script threw), so the fallback
+ * reason the banner carries in that case is asserted here too.
  */
 describe("pre-push Node pin: a major .nvmrc does not pin is refused first (#836)", () => {
   for (const shell of SHELLS)
@@ -933,6 +938,9 @@ describe("pre-push Node pin: a major .nvmrc does not pin is refused first (#836)
       expect(run.log).toEqual([NODE_CHECK]);
       expect(run.stdout).toContain("REFUSED");
       expect(run.stdout).toContain("`nvm use`");
+      expect(run.stdout).toContain(
+        "`node scripts/check-node-version.mjs` gave no answer",
+      );
     });
 });
 
