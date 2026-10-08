@@ -402,6 +402,33 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
     });
   });
 
+  it("boundary, a new plan Studio has not synced: priced by PayPal's answer for it", async () => {
+    // No plan sync re-prices subscribers, so without asking PayPal the
+    // previous plan's price would stay beside the new plan id for good.
+    paypal.plans.set("P-REVISED-LIVE", {
+      name: "Enterprise",
+      price: { amount: 99, currency: "EUR" },
+    });
+    const sub = await seed(trialSubscriber());
+    await deliver(
+      WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED,
+      body(
+        subscriptionResource(sub.id, {
+          plan_id: "P-REVISED-LIVE",
+          plan: undefined,
+        }),
+      ),
+    );
+    expect(paypal.asked).toEqual(["P-REVISED-LIVE"]);
+    expect(await read(sub.id)).toEqual({
+      ...sub,
+      planId: "P-REVISED-LIVE",
+      planName: "Enterprise",
+      amount: 99,
+      currency: "EUR",
+    });
+  });
+
   it("boundary, a new plan neither Studio nor PayPal prices: re-maps the plan and keeps the stored price", async () => {
     const sub = await seed(trialSubscriber());
     await deliver(
