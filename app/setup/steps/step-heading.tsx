@@ -9,17 +9,14 @@
  * it read. `tabIndex={-1}` makes it focusable from script without adding a
  * Tab stop. The outline is the one Studio's other script-focused targets
  * draw (app/error.tsx), and like theirs it shows only for keyboard users.
+ *
+ * Everything else (ref, aria-*) is a plain `<h1>` prop and is forwarded
+ * untouched, the way components/ui/input.tsx forwards its own.
  */
-export function StepHeading({
-  ref,
-  children,
-}: {
-  ref: React.Ref<HTMLHeadingElement>;
-  children: React.ReactNode;
-}) {
+export function StepHeading({ children, ...rest }: React.ComponentProps<"h1">) {
   return (
     <h1
-      ref={ref}
+      {...rest}
       tabIndex={-1}
       className="text-2xl font-semibold tracking-tight text-zinc-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
     >

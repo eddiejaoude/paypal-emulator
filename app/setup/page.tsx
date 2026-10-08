@@ -108,7 +108,8 @@ export default function SetupPage() {
   // before paint, and AFTER the add-sandbox form's autoFocus on its Name
   // field: React applies autoFocus while committing that child, ahead of
   // this parent's layout effects. The heading wins, and the developer's next
-  // Tab still reaches Name first.
+  // Tab still reaches Name first. Turning that autofocus off in the wizard,
+  // so Name is never focused on the way, is #909.
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusedStep = useRef(step);
   useLayoutEffect(() => {

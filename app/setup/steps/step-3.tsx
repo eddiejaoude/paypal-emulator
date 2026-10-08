@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { IconCheck } from "@/app/setup/steps/step-icons";
 import { StepHeading } from "@/app/setup/steps/step-heading";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
@@ -28,12 +29,17 @@ export function Step3({
   headingRef: React.Ref<HTMLHeadingElement>;
   appId: string | null;
 }) {
+  const statusId = useId();
   return (
     <div className="space-y-6">
       {/* A status region: the result of the save the developer just made.
-          Focus moves to the heading below when this step opens, and the
-          region is what an assistive tech user finds the outcome in (#844). */}
+          It mounts with its text already in it, which many screen readers do
+          not announce, and it sits above the heading focus lands on, so
+          reading forward never meets it. The heading names it as its
+          description, so arrival reads "You're connected, heading level 1,
+          Sandbox connected. PayPal accepted these credentials..." (#844). */}
       <div
+        id={statusId}
         role="status"
         className="flex items-start gap-3 rounded-lg border border-green-900/50 bg-green-950/20 px-4 py-3.5"
       >
@@ -52,7 +58,9 @@ export function Step3({
       </div>
 
       <div>
-        <StepHeading ref={headingRef}>You&apos;re connected</StepHeading>
+        <StepHeading ref={headingRef} aria-describedby={statusId}>
+          You&apos;re connected
+        </StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
           Studio is pointed at PayPal&apos;s sandbox. There is nothing to
           restart: the credentials live in Studio&apos;s data directory, not in

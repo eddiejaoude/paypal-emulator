@@ -30,7 +30,8 @@ export function Step2({
         {/* Focus lands here, not on the form's Name field: the form still
             autofocuses Name when it mounts, and the wizard's step-change
             effect runs after that and moves focus up to this heading, so the
-            step is announced before the fields are (#844). */}
+            step is announced before the fields are (#844). Turning the
+            form's autofocus off here instead is #909. */}
         <StepHeading ref={headingRef}>Add your sandbox</StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
           From your app page in the Developer Dashboard, open the{" "}
