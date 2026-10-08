@@ -105,8 +105,11 @@ days), which is exactly the second chance the situation needs.
 2. **You re-verify it yourself.** Open the delivery on the Webhooks page and
    choose **Re-verify signature**. That calls `verify-webhook-signature` again
    for the stored delivery, against the same webhook endpoint id that received
-   it. It is deliberately _not_ the retry button: re-sending a payload cannot
-   establish its signature, and Studio never lets a manual forward stand in for
+   it, and as the sandbox app that owns that endpoint, whichever sandbox is
+   active. If that sandbox has since been removed from Studio, the delivery
+   stays held and Studio says so instead of asking as a different app. It is
+   deliberately _not_ the retry button: re-sending a payload cannot establish
+   its signature, and Studio never lets a manual forward stand in for
    verification.
 
 Three guards keep this from becoming a denial-of-service surface:

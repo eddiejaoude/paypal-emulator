@@ -147,6 +147,15 @@ export interface ReceivedEventSummary {
 export interface ReceivedEvent extends ReceivedEventSummary {
   headers: Record<string, string>;
   rawBody: string;
+  /**
+   * The stored profile whose PayPal app owns `verificationWebhookId`, when
+   * Studio knew it at receipt: only that app's token can ask PayPal about
+   * the endpoint's signatures, so a re-verify asks as this profile, not the
+   * active one (#837). Null for the seeded STUDIO_TUNNEL_WEBHOOK_ID, which
+   * records no owner, for local deliveries, and for rows written before
+   * this was recorded.
+   */
+  verificationProfileId?: string | null;
 }
 
 /** Human-readable text for a stored block reason. */
@@ -281,6 +290,9 @@ function rowToEvent(row: Row): ReceivedEvent {
     ...rowToEventSummary(row),
     headers: parseJson<Record<string, string>>(row.headers, {}),
     rawBody: String(row.raw_body ?? ""),
+    verificationProfileId: row.verification_profile_id
+      ? String(row.verification_profile_id)
+      : null,
   };
 }
 
@@ -323,6 +335,7 @@ const INSERT_COLUMN_NAMES = [
   "forward_block_reason",
   "processed_state",
   "verification_webhook_id",
+  "verification_profile_id",
   "payload_event_id",
   "resource_id",
   "resource_type",
@@ -386,6 +399,7 @@ function eventInsertArgs(event: ReceivedEvent) {
         ? 1
         : 0,
     event.verificationWebhookId ?? null,
+    event.verificationProfileId ?? null,
     payloadEventId(event.rawBody),
     // Empty string is not an id — store NULL so the index stays sparse and a
     // "no resource" row never matches a lookup for one.
