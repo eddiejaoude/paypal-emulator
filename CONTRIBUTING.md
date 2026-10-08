@@ -306,9 +306,10 @@ A hit is a decision, never a line to delete:
   (`tests/unit/secret-scan.test.ts` uses `randomBytes`) rather than
   committing one.
 - **A value that has to stay** gets an `[[allowlists]]` entry in
-  `.gitleaks.toml`, scoped to one rule, one file and, where it has one, the
-  value's shape, with the reason in `description`. The existing entries are
-  the triage of the 14 hits the first full-history scan found.
+  `.gitleaks.toml`, scoped to one rule, to the files it names (never a
+  directory or a glob) and, where it has one, the value's shape, with the
+  reason in `description`. The existing entries are the triage of the 14 hits
+  the first full-history scan found.
 
 The acceptance check for the config, which `tests/unit/secret-scan.test.ts`
 also runs over HEAD's history, with `--remerge-diff` so merge resolutions are

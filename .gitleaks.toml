@@ -13,9 +13,10 @@
 # value that only looks like one becomes a documented placeholder
 # (`studio-mock`, `<sandbox secret>`, `$PAYPAL_CLIENT_SECRET`: see
 # CONTRIBUTING.md) or, when the test needs that shape, an allowlist entry
-# below with its reason in `description`. Every entry is scoped to one rule
-# and one file, and where the value has a shape, to that shape too, so the
-# same rule still fires on the same file for anything else.
+# below with its reason in `description`. Every entry is scoped to one rule,
+# to the files named in it (never a directory or a glob), and where the value
+# has a shape, to that shape too, so the same rule still fires on those files
+# for anything else.
 
 title = "PayPal Dev Studio"
 
@@ -59,10 +60,10 @@ keywords = ["a21aa"]
 # none is a credential.
 
 [[allowlists]]
-description = "Docs: the emulator's token request sends `-u \"any:any\"`, because the emulator accepts any non-empty pair."
+description = "Docs: the invoicing, payouts and vault pages' emulator token request sends `-u \"any:any\"`, because the emulator accepts any non-empty pair."
 targetRules = ["curl-auth-user"]
 condition = "AND"
-paths = ['''^app/docs/[a-z-]+/page\.mdx$''']
+paths = ['''^app/docs/(?:invoicing|payouts|vault)/page\.mdx$''']
 regexes = ['''^"?any:any"?$''']
 
 [[allowlists]]
@@ -88,10 +89,10 @@ regexTarget = "line"
 regexes = ['''^\s*"-----BEGIN PRIVATE KEY-----",\n[\s\S]*\n\s*writeFileSync\(bundle, "-----BEGIN PRIVATE KEY-----\\ntruncated\\n"\);$''']
 
 [[allowlists]]
-description = "Unit tests: `ELtVxAjhT7c...` and `EL1tVxAjhT7c` are the synthetic client secrets the redaction tests feed in and expect masked; real ones are 80 characters."
+description = "Unit tests: `ELtVxAjhT7c...` and `EL1tVxAjhT7c` are the synthetic client secrets these five specs feed in and expect masked or refused; real ones are 80 characters."
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''^tests/unit/[a-z0-9-]+\.test\.ts$''']
+paths = ['''^tests/unit/(?:api-log-redaction|contract-config|contract-report|proxy-route|request-exports)\.test\.ts$''']
 regexes = ['''^EL1?tVxAjhT7c[A-Za-z0-9_-]{0,40}$''']
 
 [[allowlists]]
