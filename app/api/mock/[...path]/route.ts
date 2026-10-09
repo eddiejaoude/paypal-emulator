@@ -24,6 +24,12 @@ import {
   type ReplayRule,
 } from "@/lib/emulator/idempotent-replay";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
+import { findOperation } from "@/lib/emulator/openapi";
+import {
+  requestPreference,
+  shapeForPreference,
+  type Preferred,
+} from "@/lib/emulator/prefer";
 import { isOffline } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { sandboxSnapshotActive } from "@/lib/state-store";
@@ -184,6 +190,14 @@ function isReplayableStatus(status: number): boolean {
  * where it does not), and the marker header that tells a caller this was a
  * replay. Shared by the sequential cache-hit path and the concurrent
  * in-flight path so both answer a duplicate identically.
+ *
+ * A fourth comes from the REPLAY rather than the row: its own `Prefer`.
+ * Sandbox answers a replay in the shape the replay asks for, not the shape
+ * the original asked for (measured, #847: a create sent with no header and
+ * replayed with `return=representation` answered the whole order, and one
+ * sent with it and replayed without answered id, status and links). Every
+ * operation that declares `Prefer` re-reads its resource on replay, so the
+ * re-read is the full resource and minimal is cut from it here.
  */
 async function replayResponse(
   entry: {
@@ -192,15 +206,19 @@ async function replayResponse(
     headers?: Record<string, string>;
   },
   rule: ReplayRule,
+  preferred: Preferred | null,
 ): Promise<Response> {
-  return respond(
-    replayStatusFor(rule, entry.status),
-    await replayBody(entry, rule),
-    {
-      ...entry.headers,
-      "x-studio-idempotent-replay": "1",
-    },
-  );
+  const replayed = {
+    status: replayStatusFor(rule, entry.status),
+    body: await replayBody(entry, rule),
+  };
+  const { status, body } = preferred
+    ? shapeForPreference(preferred, replayed)
+    : replayed;
+  return respond(status, body, {
+    ...entry.headers,
+    "x-studio-idempotent-replay": "1",
+  });
 }
 
 /**
@@ -682,6 +700,24 @@ async function handle(req: Request): Promise<Response> {
       ? idempotencyKey(req.method, path, requestId)
       : null;
 
+  // The Prefer header shapes a replay as it shapes a first answer (see
+  // replayResponse), so it is read here as well as in the router. A header
+  // the router would refuse is refused before the request id is looked up:
+  // sandbox refuses it ahead of everything else it reads, and answering it
+  // here also keeps that 400 out of the cache, where it would replace the
+  // answer the id already holds. Whether sandbox refuses a malformed header
+  // on a replay at all is not measured. Unauthenticated, the router's 401
+  // comes first, as it does for every other request.
+  const preferred = unauthenticated
+    ? null
+    : requestPreference(
+        findOperation(req.method, segments)?.id ?? null,
+        req.headers,
+      );
+  if (preferred && "refusal" in preferred) {
+    return respond(preferred.refusal.status, preferred.refusal.body);
+  }
+
   // Wait out a duplicate that is already running, then reserve. Looping is
   // what makes three concurrent duplicates behave like two: when the first
   // attempt ends in something that is not replayed, EVERY waiter wakes at
@@ -696,7 +732,7 @@ async function handle(req: Request): Promise<Response> {
     const rule = replayRuleFor(req.method, segments);
     for (;;) {
       const cached = cachedReplay(key, rule);
-      if (cached) return replayResponse(cached, rule);
+      if (cached) return replayResponse(cached, rule, preferred);
 
       const pending = inflightReservations().get(key);
       if (!pending) break;
@@ -706,7 +742,7 @@ async function handle(req: Request): Promise<Response> {
       // way this caller ends with a real HTTP response rather than inheriting
       // a confusing stack or hanging.
       const settled = await pending;
-      if (settled) return replayResponse(settled, rule);
+      if (settled) return replayResponse(settled, rule, preferred);
     }
 
     // Nothing in flight, and no await between that check and this line: a

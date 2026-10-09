@@ -51,6 +51,11 @@ beforeAll(async () => {
   token = issueToken().accessToken;
 });
 
+/**
+ * An authenticated request asking for `return=representation`, because the
+ * assertions below read the whole resource. The minimal default is held in
+ * tests/unit/emulator-prefer.test.ts.
+ */
 function call(
   method: string,
   segments: string[],
@@ -58,7 +63,10 @@ function call(
   query = new URLSearchParams(),
 ): Promise<EmulatorResponse> {
   return handlers.handleEmulatorRequest(method, segments, payload, query, {
-    headers: new Headers({ authorization: `Bearer ${token}` }),
+    headers: new Headers({
+      authorization: `Bearer ${token}`,
+      prefer: "return=representation",
+    }),
   });
 }
 

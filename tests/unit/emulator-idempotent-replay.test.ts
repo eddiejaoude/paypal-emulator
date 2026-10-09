@@ -94,16 +94,19 @@ interface RequestOptions {
   requestId?: string;
   body?: unknown;
   bearer?: string | null;
+  /** The `Prefer` header, when the request sends one. */
+  prefer?: string;
 }
 
 function mockRequest(
   method: string,
   path: string,
-  { requestId, body, bearer = token }: RequestOptions = {},
+  { requestId, body, bearer = token, prefer }: RequestOptions = {},
 ): Request {
   const headers: Record<string, string> = {};
   if (bearer) headers.authorization = `Bearer ${bearer}`;
   if (requestId) headers["paypal-request-id"] = requestId;
+  if (prefer !== undefined) headers.prefer = prefer;
   if (body !== undefined) headers["content-type"] = "application/json";
   return new Request(`http://localhost:2999/api/mock/${path}`, {
     method,
@@ -857,10 +860,13 @@ describe("PayPal-Request-Id replay", () => {
       payment_preferences: { auto_bill_outstanding: true },
     };
 
+    // The cycles are the representation's, so the create and the replay
+    // both ask for it: a minimal plan carries none (#847).
     const created = await route.POST(
       mockRequest("POST", "v1/billing/plans", {
         requestId: "req-plan-cycles",
         body,
+        prefer: "return=representation",
       }),
     );
     expect(created.status).toBe(201);
@@ -897,6 +903,7 @@ describe("PayPal-Request-Id replay", () => {
       mockRequest("POST", "v1/billing/plans", {
         requestId: "req-plan-cycles",
         body,
+        prefer: "return=representation",
       }),
     );
     expect(replay.status).toBe(200);
@@ -1054,6 +1061,63 @@ describe("PayPal-Request-Id replay", () => {
       },
       { timeout: 2_000, interval: 20 },
     );
+  });
+});
+
+describe("Prefer on a replay (#847)", () => {
+  // Measured on sandbox 2026-10-09: a replay answers the shape the REPLAY
+  // asks for, whatever the original asked for.
+  it("happy path: a minimal create replayed with return=representation answers the whole order", async () => {
+    const created = await createOrder({ requestId: "req-prefer-up" });
+    expect(created.status).toBe(201);
+    const original = (await created.json()) as Record<string, unknown>;
+    expect(Object.keys(original).sort()).toEqual(["id", "links", "status"]);
+
+    const replay = await createOrder({
+      requestId: "req-prefer-up",
+      prefer: "return=representation",
+    });
+    expect(replay.status).toBe(200);
+    const replayed = (await replay.json()) as Record<string, unknown>;
+    expect(replayed.id).toBe(original.id);
+    expect(replayed.purchase_units).toBeDefined();
+    expect(replayed.intent).toBe("CAPTURE");
+  });
+
+  it("boundary: a full create replayed with no Prefer answers id, status and links", async () => {
+    const created = await createOrder({
+      requestId: "req-prefer-down",
+      prefer: "return=representation",
+    });
+    expect(
+      ((await created.json()) as Record<string, unknown>).purchase_units,
+    ).toBeDefined();
+
+    const replay = await createOrder({ requestId: "req-prefer-down" });
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(Object.keys(await replay.json()).sort()).toEqual([
+      "id",
+      "links",
+      "status",
+    ]);
+  });
+
+  it("boundary: a replay with a Prefer Orders v2 refuses is that 400, and the id still replays after", async () => {
+    const created = await createOrder({ requestId: "req-prefer-bad" });
+    const { id } = (await created.json()) as { id: string };
+
+    const refused = await createOrder({
+      requestId: "req-prefer-bad",
+      prefer: "return=bogus",
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.headers.get("x-studio-idempotent-replay")).toBeNull();
+
+    // The refusal was not cached over the order the id already names.
+    const replay = await createOrder({ requestId: "req-prefer-bad" });
+    expect(replay.status).toBe(200);
+    expect(((await replay.json()) as { id: string }).id).toBe(id);
   });
 });
 

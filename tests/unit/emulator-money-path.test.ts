@@ -46,7 +46,12 @@ beforeAll(async () => {
   token = auth.issueToken().accessToken;
 });
 
-/** An authenticated emulator request, the way the route makes one. */
+/**
+ * An authenticated emulator request, the way the route makes one. It asks
+ * for `return=representation`, as a client that reads the amounts and the
+ * captures off a response has to: the minimal default is held in
+ * tests/unit/emulator-prefer.test.ts.
+ */
 function call(
   method: string,
   segments: string[],
@@ -54,7 +59,10 @@ function call(
   query = new URLSearchParams(),
 ): Promise<EmulatorResponse> {
   return handlers.handleEmulatorRequest(method, segments, payload, query, {
-    headers: new Headers({ authorization: `Bearer ${token}` }),
+    headers: new Headers({
+      authorization: `Bearer ${token}`,
+      prefer: "return=representation",
+    }),
   });
 }
 
@@ -149,8 +157,19 @@ function captureAuthorization(
   );
 }
 
+/**
+ * The void with no `Prefer`, so it answers its default 204 with no body;
+ * its `return=representation` answer is held in
+ * tests/unit/emulator-prefer.test.ts.
+ */
 function voidAuthorization(authId: string): Promise<EmulatorResponse> {
-  return call("POST", ["v2", "payments", "authorizations", authId, "void"]);
+  return handlers.handleEmulatorRequest(
+    "POST",
+    ["v2", "payments", "authorizations", authId, "void"],
+    {},
+    new URLSearchParams(),
+    { headers: new Headers({ authorization: `Bearer ${token}` }) },
+  );
 }
 
 // ─── OAuth ───────────────────────────────────────────────────────────────────
