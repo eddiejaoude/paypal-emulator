@@ -53,9 +53,10 @@ const DEFAULT_CURRENCY_EXPONENT = 2;
  * PayPal fields take a lower-case code (see CURRENCY_CODE_ANY_CASE) and
  * `"jpy"` is still yen.
  *
- * The one exponent table: the catalog's parse rule, the plan wire values and
- * the catalog diff's price comparison all read it, and so should any other
- * site that needs a currency's precision.
+ * The one exponent table: the catalog's parse rule, the plan wire values,
+ * the catalog diff's price comparison and the emulator's Orders v2
+ * DECIMALS_NOT_SUPPORTED rule (lib/emulator/order-amount.ts) all read it,
+ * and so should any other site that needs a currency's precision.
  */
 export function currencyExponent(currency: string): number {
   return CURRENCY_EXPONENT[currency.toUpperCase()] ?? DEFAULT_CURRENCY_EXPONENT;
