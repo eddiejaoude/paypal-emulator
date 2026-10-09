@@ -377,11 +377,12 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     await page.waitForTimeout(6_000);
     // Restarted from the page that stopped it, with no reload in between.
     // The cursor lives on the server, so a reload proved nothing about it,
-    // and it was the one fresh page load inside this test: after this idle
-    // it also fires the tab's automatic resume sync (STUDIO_RESUME_SYNC_DUE_MS
-    // is 2000 on this server) into the window the chip has to appear in, and
-    // the first click on a freshly loaded dashboard is where the browser was
-    // caught no longer running the page at all (#787, #958).
+    // and it was the only page load after the relay had already run and
+    // synced: after this idle it fires the tab's automatic resume sync
+    // (STUDIO_RESUME_SYNC_DUE_MS is 2000 on this server) into the window the
+    // chip has to appear in, and it put the failing click on a freshly loaded
+    // dashboard, which is where the browser was caught no longer running the
+    // page at all (#787, #958).
     await startPolling(page);
     await expect
       .poll(async () => (await pollsReceived(request)).length, {
