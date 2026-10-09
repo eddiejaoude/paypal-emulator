@@ -979,11 +979,42 @@ test.describe("Sandbox mode", () => {
       name: "Yes, restore sample data",
     });
     await expect(confirm).toBeVisible();
+
+    // The confirmation and the sidebar paint in one commit (#934). The badge
+    // is read in the page, by the mutation that paints "Sample data
+    // restored.", because any later read, a wait included, would pass a
+    // confirmation that outran the layout: that is the bug. It painted over a
+    // badge still reading "PayPal sandbox" and a toggle still offering the
+    // emulator, so a click in that window switched to the emulator a second
+    // time, the badge check below passed on the stale badge, and the
+    // subscriptions page showed the samples.
+    const atConfirmation = await page.evaluateHandle(() => ({
+      badge: new Promise<string>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!document.body.textContent?.includes("Sample data restored")) {
+            return;
+          }
+          observer.disconnect();
+          resolve(
+            document.querySelector('[data-testid="env-badge"]')?.textContent ??
+              "no badge",
+          );
+        });
+        observer.observe(document.body, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+      }),
+    }));
     await confirm.click();
 
     await expect(page.getByText(/Sample data restored/)).toBeVisible({
       timeout: 30_000,
     });
+    expect(await atConfirmation.evaluate((at) => at.badge)).toBe(
+      MODE_LABEL.offline,
+    );
     const afterMock = JSON.parse(
       readFileSync(STATE_FILE, "utf8"),
     ) as StudioState;
