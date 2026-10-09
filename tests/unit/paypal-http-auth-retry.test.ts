@@ -25,6 +25,12 @@
  * every mutation uses are pinned where those callers are
  * (paypal-api-mutators.test.ts, verify-webhook-signature.test.ts) rather than
  * a second time here.
+ *
+ * What a refused token exchange tells the reader (#826): the 401 copy and
+ * the reference it logs belong to `mintToken` in lib/paypal-api.ts, but they
+ * are pinned here because this is the file with the token-exchange harness,
+ * and because the rotated-secret case, a refused re-exchange inside the 401
+ * re-authentication above, is this file's own territory.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
@@ -77,6 +83,7 @@ import {
   getPayPalTokenForProfile,
   refreshPayPalToken,
 } from "@/lib/paypal-api";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
 import { tempDataDir } from "../support/temp-data-dir";
 
@@ -408,19 +415,21 @@ describe("401 re-authentication", () => {
 });
 
 describe("a refused token exchange, in the reader's words (#826)", () => {
-  let warned: MockInstance<typeof console.warn>;
+  let reported: MockInstance<typeof console.error>;
 
   beforeEach(() => {
-    warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    reported = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   afterEach(() => {
-    warned.mockRestore();
+    reported.mockRestore();
   });
 
-  /** The message the refusal carries, or "" when the exchange succeeded. */
-  async function refusal(): Promise<string> {
-    return getPayPalToken().then(
+  /** The message `attempt` was refused with, or "" when it succeeded. */
+  async function refusal(
+    attempt: () => Promise<unknown> = getPayPalToken,
+  ): Promise<string> {
+    return attempt().then(
       () => "",
       (err: unknown) => (err instanceof Error ? err.message : String(err)),
     );
@@ -431,6 +440,11 @@ describe("a refused token exchange, in the reader's words (#826)", () => {
     const reference = /under reference ([0-9a-f]{8})\.$/.exec(message)?.[1];
     expect(reference).toBeDefined();
     return reference ?? "";
+  }
+
+  /** The Nth line the refusals wrote to the terminal. */
+  function loggedLine(index: number): string {
+    return String(at(reported.mock.calls, index)[0]);
   }
 
   it("says what happened, what it stopped and what to do, and logs PayPal's answer under the reference it quotes", async () => {
@@ -450,8 +464,11 @@ describe("a refused token exchange, in the reader's words (#826)", () => {
     expect(message).toMatch(
       /^PayPal refused the credentials in "Auth retry" \(401\), so nothing was read from or sent to that sandbox\. /,
     );
+    // Composed from the constant the sentence composes, so moving the
+    // control changes one definition and not this assertion.
     expect(message).toContain(
-      "Studio only accepts the pair from the Sandbox tab of your PayPal app, not the Live tab. Add the sandbox again with + in the header.",
+      "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
+        `not the Live tab. Add the sandbox again ${ADD_SANDBOX_HINT}.`,
     );
     // None of PayPal's own answer reaches the copy: no JSON, no OAuth error
     // code, no description, no debug id.
@@ -464,8 +481,9 @@ describe("a refused token exchange, in the reader's words (#826)", () => {
       expect(message).not.toContain(internal);
     }
     const reference = referenceIn(message);
-    expect(warned).toHaveBeenCalledTimes(1);
-    const logged = String(at(warned.mock.calls, 0)[0]);
+    expect(reported).toHaveBeenCalledTimes(1);
+    const logged = loggedLine(0);
+    expect(logged).toMatch(/^\[studio\] /);
     expect(logged).toContain(`reference ${reference}`);
     expect(logged).toContain('PayPal refused the credentials in "Auth retry"');
     expect(logged).toContain(
@@ -483,9 +501,9 @@ describe("a refused token exchange, in the reader's words (#826)", () => {
     const second = referenceIn(await refusal());
 
     expect(first).not.toBe(second);
-    expect(warned).toHaveBeenCalledTimes(2);
-    expect(String(at(warned.mock.calls, 0)[0])).toContain(first);
-    expect(String(at(warned.mock.calls, 1)[0])).toContain(second);
+    expect(reported).toHaveBeenCalledTimes(2);
+    expect(loggedLine(0)).toContain(first);
+    expect(loggedLine(1)).toContain(second);
   });
 
   it("still points at the log when PayPal refused with no body at all", async () => {
@@ -494,7 +512,7 @@ describe("a refused token exchange, in the reader's words (#826)", () => {
     const message = await refusal();
 
     const reference = referenceIn(message);
-    const logged = String(at(warned.mock.calls, 0)[0]);
+    const logged = loggedLine(0);
     expect(logged).toContain(`reference ${reference}`);
     expect(logged).toContain("failed (401)");
     expect(logged).not.toContain("null");
@@ -504,7 +522,61 @@ describe("a refused token exchange, in the reader's words (#826)", () => {
     stubFetch(() => json(400, { error: "unsupported_grant_type" }));
 
     await expect(getPayPalToken()).rejects.toBeInstanceOf(PayPalApiError);
-    expect(warned).not.toHaveBeenCalled();
+    expect(reported).not.toHaveBeenCalled();
+  });
+
+  describe("a secret rotated mid-session: the bearer call's 401, then a refused re-exchange", () => {
+    /** The bearer call PayPal stops honouring once the secret changes. */
+    const read = () =>
+      getPayPalToken().then((token) =>
+        paypalRequest("/v1/billing/plans", { token }),
+      );
+
+    it("surfaces the re-exchange's sentence, not the bearer call's raw JSON", async () => {
+      const calls = stubFetch((call) => {
+        if (call.path !== "/v1/oauth2/token") {
+          return json(401, { name: "AUTHENTICATION_FAILURE" });
+        }
+        // The first exchange, before the rotation, is granted; the
+        // re-exchange with the old secret is not.
+        const exchanges = calls.filter((c) => c.path === "/v1/oauth2/token");
+        return exchanges.length === 1
+          ? tokenReply(calls)
+          : json(401, { error: "invalid_client" });
+      });
+
+      const message = await refusal(read);
+
+      expect(message).toMatch(
+        /^PayPal refused the credentials in "Auth retry" \(401\)/,
+      );
+      expect(message).not.toContain("AUTHENTICATION_FAILURE");
+      expect(message).not.toContain("{");
+      // The one line logged is the one the sentence names: no orphan.
+      expect(reported).toHaveBeenCalledTimes(1);
+      expect(loggedLine(0)).toContain(`reference ${referenceIn(message)}`);
+    });
+
+    it("keeps the bearer call's own 401 when the re-exchange failed for a reason that is not the pair", async () => {
+      // A 400 from the token endpoint stays a PayPalApiError (no sentence,
+      // no reference), so it says nothing about the credentials and the
+      // original refusal is still the better answer.
+      const calls = stubFetch((call) => {
+        if (call.path !== "/v1/oauth2/token") {
+          return json(401, { name: "AUTHENTICATION_FAILURE" });
+        }
+        const exchanges = calls.filter((c) => c.path === "/v1/oauth2/token");
+        return exchanges.length === 1
+          ? tokenReply(calls)
+          : json(400, { error: "unsupported_grant_type" });
+      });
+
+      const failure = await read().catch((err: unknown) => err);
+
+      expect(failure).toBeInstanceOf(PayPalApiError);
+      expect((failure as PayPalApiError).path).toBe("/v1/billing/plans");
+      expect(reported).not.toHaveBeenCalled();
+    });
   });
 });
 

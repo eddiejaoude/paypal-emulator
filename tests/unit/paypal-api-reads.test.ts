@@ -498,14 +498,14 @@ describe("the balances the Overview card shows", () => {
 });
 
 describe("a 403 from Transaction Search, in the reader's words (#826)", () => {
-  let warned: MockInstance<typeof console.warn>;
+  let reported: MockInstance<typeof console.error>;
 
   beforeEach(() => {
-    warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    reported = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   afterEach(() => {
-    warned.mockRestore();
+    reported.mockRestore();
   });
 
   // Both reads sit behind the one app feature, and each turns PayPal's 403
@@ -538,16 +538,19 @@ describe("a 403 from Transaction Search, in the reader's words (#826)", () => {
 
       expect(failure).toBeInstanceOf(Error);
       const { message } = failure as Error;
-      expect(message.startsWith(opens)).toBe(true);
+      // Sliced rather than startsWith, so drifted copy prints both sentences.
+      expect(message.slice(0, opens.length)).toBe(opens);
       expect(message).toContain("Apps & Credentials, wait a few minutes, then");
       for (const internal of ["{", "NOT_AUTHORIZED", "d3bu9id403"]) {
         expect(message).not.toContain(internal);
       }
       const reference = /under reference ([0-9a-f]{8})\.$/.exec(message)?.[1];
       expect(reference).toBeDefined();
-      expect(warned).toHaveBeenCalledTimes(1);
-      const logged = String(at(warned.mock.calls, 0)[0]);
-      expect(logged).toContain(`reference ${reference ?? ""}: ${logs}.`);
+      expect(reported).toHaveBeenCalledTimes(1);
+      const logged = String(at(reported.mock.calls, 0)[0]);
+      expect(logged).toContain(
+        `[studio] reference ${reference ?? ""}: ${logs}.`,
+      );
       expect(logged).toContain('{"name":"NOT_AUTHORIZED"}');
       expect(logged).toContain("d3bu9id403");
     },
