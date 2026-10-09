@@ -19,6 +19,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { at } from "../support/at";
 import {
+  hangUntilAborted,
   json,
   recordFetch,
   type RecordedCall,
@@ -51,6 +52,7 @@ import {
   deletePayPalWebhookEndpoint,
   refundCaptureById,
   revisePayPalSubscription,
+  simulatePayPalWebhook,
   suspendPayPalSubscription,
   updatePayPalPlanPricing,
   updatePayPalWebhookEndpoint,
@@ -82,7 +84,9 @@ function sentJson(): unknown {
  * recorded path. `reply` sees each request in the order it was made;
  * `calls` is the transcript the assertions read.
  */
-function stubFetch(reply: (call: RecordedCall) => Response): void {
+function stubFetch(
+  reply: (call: RecordedCall) => Response | Promise<Response>,
+): void {
   calls = recordFetch(reply, { base: env.API_BASE });
 }
 
@@ -97,6 +101,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 // ─── Shared transport contract ───────────────────────────────────────────────
@@ -687,6 +692,132 @@ describe("createPayPalWebhookEndpoint", () => {
       ]),
     ).rejects.toThrow(PayPalApiError);
   });
+});
+
+/**
+ * Webhooks v1 declares no PayPal-Request-Id and no idempotency statement
+ * (lib/emulator/idempotent-replay.ts, NO_HEADER_WEBHOOKS), so the key the
+ * transport puts on every POST protects nothing on these two calls. A retry
+ * after the first attempt may have reached PayPal registers the endpoint a
+ * second time or delivers the simulated event twice (#860).
+ */
+describe("Webhooks v1 POSTs PayPal cannot dedupe", () => {
+  const undedupable = [
+    {
+      name: "createPayPalWebhookEndpoint",
+      path: "/v1/notifications/webhooks",
+      send: () =>
+        createPayPalWebhookEndpoint("TOKEN-A", "https://app.example.com/hook", [
+          "PAYMENT.CAPTURE.COMPLETED",
+        ]),
+    },
+    {
+      name: "simulatePayPalWebhook",
+      path: "/v1/notifications/simulate-event",
+      send: () =>
+        simulatePayPalWebhook("TOKEN-A", "WH-1", "PAYMENT.CAPTURE.COMPLETED"),
+    },
+  ];
+
+  /**
+   * Past the 15s per-attempt deadline and every backoff gap of the default
+   * budget several times over, so a retry that was going to happen has.
+   */
+  const PAST_EVERY_RETRY_MS = 120_000;
+
+  /** Run `send` on the fake clock until it settles, and return what it threw. */
+  async function failureOf(send: () => Promise<unknown>): Promise<unknown> {
+    vi.useFakeTimers();
+    const pending = send().then(
+      () => new Error("expected the call to fail"),
+      (err: unknown) => err,
+    );
+    await vi.advanceTimersByTimeAsync(PAST_EVERY_RETRY_MS);
+    return pending;
+  }
+
+  it.each(undedupable)(
+    "$name sends one request when the first attempt times out",
+    async ({ path, send }) => {
+      stubFetch(({ signal }) => {
+        if (!signal) throw new Error("the request carried no abort signal");
+        return hangUntilAborted(signal, () => undefined);
+      });
+
+      const failure = await failureOf(send);
+
+      expect(calls.map((call) => call.path)).toEqual([path]);
+      expect(failure).toBeInstanceOf(PayPalApiError);
+      expect(failure).toMatchObject({ reason: "timeout" });
+    },
+  );
+
+  it.each(undedupable)(
+    "$name sends one request when PayPal answers 503",
+    async ({ path, send }) => {
+      stubFetch(() => json(503, { name: "SERVICE_UNAVAILABLE" }));
+
+      const failure = await failureOf(send);
+
+      expect(calls.map((call) => call.path)).toEqual([path]);
+      expect(failure).toBeInstanceOf(PayPalApiError);
+      expect(failure).toMatchObject({ status: 503 });
+    },
+  );
+
+  it.each(undedupable)(
+    "$name surfaces a 429 after one request, with its Retry-After",
+    async ({ path, send }) => {
+      // 2s fits the transport's 5s retry budget, so this is a 429 the
+      // default budget would wait out and send again.
+      stubFetch(() =>
+        json(429, { name: "RATE_LIMIT_REACHED" }, { "retry-after": "2" }),
+      );
+
+      const failure = await failureOf(send);
+
+      expect(calls.map((call) => call.path)).toEqual([path]);
+      expect(failure).toBeInstanceOf(PayPalApiError);
+      expect(failure).toMatchObject({ status: 429, retryAfterMs: 2_000 });
+    },
+  );
+
+  // The boundary: the opt-out belongs to these two calls, not to POST. Orders
+  // v2 and Payments v2 declare PayPal-Request-Id, so a retry carrying the
+  // same key is answered with the original result, and dropping it there
+  // would turn a slow network into a failed capture.
+  it.each([
+    {
+      name: "createPayPalOrder (Orders v2)",
+      send: () => createPayPalOrder("TOKEN-A", "10.00", "USD", "CAPTURE"),
+      created: { id: "ORD-1", status: "CREATED" },
+    },
+    {
+      name: "refundCaptureById (Payments v2)",
+      send: () => refundCaptureById("TOKEN-A", "CAP-1"),
+      created: { id: "REF-1", status: "COMPLETED" },
+    },
+  ])(
+    "$name still retries a timeout with the same PayPal-Request-Id",
+    async ({ send, created }) => {
+      vi.useFakeTimers();
+      stubFetch(({ signal }) => {
+        if (calls.length > 1) return json(201, created);
+        if (!signal) throw new Error("the request carried no abort signal");
+        return hangUntilAborted(signal, () => undefined);
+      });
+
+      const pending = send();
+      await vi.advanceTimersByTimeAsync(PAST_EVERY_RETRY_MS);
+      await pending;
+
+      expect(calls).toHaveLength(2);
+      expect(at(calls, 0).headers["PayPal-Request-Id"]).toBeTruthy();
+      expect(at(calls, 1).headers["PayPal-Request-Id"]).toBe(
+        at(calls, 0).headers["PayPal-Request-Id"],
+      );
+    },
+  );
 });
 
 describe("updatePayPalWebhookEndpoint", () => {

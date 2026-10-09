@@ -24,6 +24,7 @@ import {
   createPayPalWebhookEndpoint,
   deletePayPalWebhookEndpoint,
 } from "@/lib/paypal-api";
+import { PayPalApiError } from "@/lib/paypal-http";
 import {
   getOwnedTunnelWebhooks,
   addOwnedTunnelWebhook,
@@ -105,6 +106,53 @@ async function reconcileTunnelWebhooks(
 }
 
 /**
+ * Could an endpoint be sitting at the callback URL after this create failed?
+ *
+ * The create is sent once (createPayPalWebhookEndpoint, #860), so a failure
+ * is not always a "no". With no response at all (timeout, network) or a 5xx,
+ * PayPal may have registered the endpoint before the answer was lost. A
+ * refusal may be PayPal declining a second endpoint for a URL it already
+ * holds, which is what an endpoint a lost answer registered looks like to the
+ * next try. Neither the name nor the status of that refusal is measured:
+ * PayPal's webhooks schema lists WEBHOOK_URL_ALREADY_EXISTS with no status,
+ * so both 400 and 422 qualify, and the exact-URL match in the lookup is what
+ * decides. The status filter only saves a GET.
+ *
+ * Not after 401/403/429, which say PayPal did not act on the request, and
+ * not after a refused redirect, where the request never reached PayPal.
+ */
+function endpointMayExistAfter(err: unknown): boolean {
+  if (!(err instanceof PayPalApiError)) return false;
+  if (err.status === null) return err.reason !== "redirect";
+  return err.status === 400 || err.status === 422 || err.status >= 500;
+}
+
+/**
+ * The id of the endpoint registered at exactly `callbackUrl`, or null when
+ * there is none or the list could not be read.
+ *
+ * Exact, not a prefix match like the sweep's: the sweep only ever compares
+ * endpoints Studio already owns, while this one may claim an endpoint Studio
+ * never recorded, and only an endpoint delivering to this tunnel's own
+ * receiver is traffic Studio already gets. Any other trycloudflare URL may be
+ * a teammate's (see reconcileTunnelWebhooks).
+ */
+async function endpointAt(
+  token: string,
+  callbackUrl: string,
+): Promise<string | null> {
+  try {
+    const endpoints = await fetchPayPalWebhookEndpoints(token);
+    return endpoints.find((ep) => ep.url === callbackUrl)?.id ?? null;
+  } catch {
+    // Handled by the caller: it reports the create's own failure, which is
+    // what the developer has to act on. A list that failed says nothing
+    // about whether the create landed.
+    return null;
+  }
+}
+
+/**
  * Register `url` as a PayPal webhook endpoint subscribed to Studio's tracked
  * event types, sweeping Studio's own stale tunnel registrations first, and
  * record ownership of the new id.
@@ -119,6 +167,21 @@ async function reconcileTunnelWebhooks(
  * when registration doesn't apply (offline mode has no PayPal to register
  * with, and with no stored sandbox profile there are no credentials to
  * register under). Throws when PayPal refuses the registration.
+ *
+ * A create that may have landed despite failing (a timeout, a network error,
+ * a 5xx, or a 400 or 422 that may be PayPal refusing a duplicate URL) is
+ * followed by one look at the app's endpoints: one at exactly this tunnel's
+ * callback is adopted and recorded as owned, because whoever registered it,
+ * everything it delivers already arrives at this Studio's receiver. Without
+ * that, an endpoint whose create answer was lost held one of the app's ten
+ * slots with no owner for the sweep to delete it as, and blocked this URL
+ * from registering again (#860).
+ *
+ * One window stays open: the answer is lost AND the lookup fails, or runs
+ * before PayPal has committed the endpoint. The create's error is reported
+ * and nothing is owned, and the restart the failure copy suggests gets a new
+ * tunnel URL, so this adoption never meets that endpoint again. It holds a
+ * slot until deleted by hand on the Webhooks page (#925).
  *
  * The profile is part of the answer because the endpoint lives inside that
  * one PayPal app: its deliveries belong to that app's database file for as
@@ -147,13 +210,21 @@ export async function registerTunnelWebhook(
     return { id: adoptable, profileId };
   }
 
-  const endpoint = await createPayPalWebhookEndpoint(
-    token,
-    `${url}${WEBHOOK_PATH}`,
-    [...TRACKED_EVENT_TYPES],
-  );
-  await addOwnedTunnelWebhook(endpoint.id, profileId);
-  return { id: endpoint.id, profileId };
+  const callbackUrl = `${url}${WEBHOOK_PATH}`;
+  let id: string;
+  try {
+    ({ id } = await createPayPalWebhookEndpoint(token, callbackUrl, [
+      ...TRACKED_EVENT_TYPES,
+    ]));
+  } catch (err) {
+    const adopted = endpointMayExistAfter(err)
+      ? await endpointAt(token, callbackUrl)
+      : null;
+    if (!adopted) throw err;
+    id = adopted;
+  }
+  await addOwnedTunnelWebhook(id, profileId);
+  return { id, profileId };
 }
 
 /**

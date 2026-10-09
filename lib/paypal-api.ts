@@ -1154,6 +1154,15 @@ export async function fetchPayPalWebhookEndpoints(
 /**
  * Register a new webhook endpoint with the PayPal app.
  * Works offline too — the emulator serves the same route.
+ *
+ * Sent exactly once (#860). Webhooks v1 declares no PayPal-Request-Id
+ * (lib/emulator/idempotent-replay.ts, NO_HEADER_WEBHOOKS), so the key the
+ * transport adds to every POST dedupes nothing here: a retry after a timeout
+ * or a 5xx whose first attempt reached PayPal is a second create, refused as
+ * a duplicate URL while the endpoint the first one made is never recorded.
+ * A caller that cannot tell whether the create landed has to look
+ * (registerTunnelWebhook in lib/tunnel-webhook.ts). A 429 is not retried
+ * either; it surfaces with its `retryAfterMs` for the caller.
  */
 export async function createPayPalWebhookEndpoint(
   token: string,
@@ -1167,6 +1176,7 @@ export async function createPayPalWebhookEndpoint(
   }>("/v1/notifications/webhooks", {
     method: "POST",
     token,
+    retries: 0,
     jsonBody: {
       url,
       event_types: events.map((name) => ({ name })),
@@ -1646,6 +1656,10 @@ export function simulateEventBody(
  * Returns PayPal's own 202 body (the simulated event envelope: its id, type
  * and resource), so the Sandbox page shows what PayPal is about to deliver.
  * The canned sentence is only a fallback for an empty body.
+ *
+ * Sent exactly once, for the reason createPayPalWebhookEndpoint gives: no
+ * PayPal-Request-Id on Webhooks v1, so a retry of an attempt that reached
+ * PayPal delivers the simulated event to the developer's handler twice.
  */
 export async function simulatePayPalWebhook(
   token: string,
@@ -1658,6 +1672,7 @@ export async function simulatePayPalWebhook(
       method: "POST",
       token,
       jsonBody: simulateEventBody(webhookId, eventType),
+      retries: 0,
     },
   );
 
