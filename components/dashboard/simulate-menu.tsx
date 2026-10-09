@@ -80,13 +80,18 @@ function visibleArea(el: HTMLElement) {
  * (#966). Laid out inline it grew the row from 90px to 223px at 1440 wide and
  * re-flowed every column of the auto-layout table; an `absolute` panel would
  * be clipped by the table's horizontal scroller. Fixed escapes that scroller
- * because no ancestor sets a transform, filter or containment (checked on the
- * subscriptions page), so it stays in the row's DOM rather than going through
- * a portal: Tab order, the outside-click test and the e2e helpers'
- * row-scoped lookups all keep working. It follows the header's described
- * menu (relay-mode-menu.tsx) so the two read as one control: a label and a
- * description per item, here naming the webhook each one fires, which used to
- * live in a `title` only a mouse hover could reach.
+ * because no ancestor sets a transform, filter or containment, so it stays in
+ * the row's DOM rather than going through a portal: Tab order, the
+ * outside-click test and the e2e helpers' row-scoped lookups all keep
+ * working. "the simulations sit behind a real menu" in
+ * e2e/subscription-lifecycle.spec.ts fails if an ancestor ever becomes the
+ * panel's containing block; the fix then is a portal to document.body, the
+ * way payment-actions.tsx places its tooltip.
+ *
+ * It follows the header's described menu (relay-mode-menu.tsx) so the two
+ * read as one control: a label and a description per item, here naming the
+ * webhook each one fires, which used to live in a `title` only a mouse hover
+ * could reach.
  *
  * Its own module because its rows are menu items in the header menus' ghost
  * weight, not action-column buttons: subscriber-actions.tsx keeps the three
