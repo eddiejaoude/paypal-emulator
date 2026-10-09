@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { settingsUrl } from "./support/settings";
+import { paintedContrast } from "./support/contrast";
 import { navGroups, navItems } from "@/components/layout/nav-items";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MODE_LABEL, OFFLINE_PIN_HINT } from "@/lib/mode-copy";
@@ -682,91 +683,9 @@ test.describe("Dashboard shell & offline mode", () => {
     );
     await expect(header).toBeVisible();
     await expect(subtitle).toBeVisible();
-    // Tag the two elements so the measurement below can find them without
-    // passing DOM handles across the boundary.
-    await header.evaluate((el) => el.setAttribute("data-contrast", "header"));
-    await subtitle.evaluate((el) =>
-      el.setAttribute("data-contrast", "subtitle"),
-    );
 
-    const measured = await page.evaluate(() => {
-      const canvas = document
-        .createElement("canvas")
-        .getContext("2d", { willReadFrequently: true })!;
-      canvas.globalCompositeOperation = "copy";
-
-      /**
-       * Any CSS colour → [r, g, b, a] in 0..1 sRGB. Chromium serialises
-       * fillStyle straight back as `oklch(…)`, so the value is painted onto a
-       * 1×1 canvas and read back instead of parsed: that is the engine's own
-       * oklch → sRGB conversion, which is what the eye gets.
-       */
-      function toRgba(css: string): [number, number, number, number] {
-        canvas.fillStyle = "rgba(0, 0, 0, 0)";
-        canvas.fillStyle = css;
-        canvas.fillRect(0, 0, 1, 1);
-        // A 1x1 read always carries its four bytes; the defaults are what
-        // says so without asserting.
-        const [r = 0, g = 0, b = 0, a = 0] = canvas.getImageData(
-          0,
-          0,
-          1,
-          1,
-        ).data;
-        return [r / 255, g / 255, b / 255, a / 255];
-      }
-
-      /** What the eye actually sees behind `el`, alpha composited. */
-      function backdrop(el: Element): [number, number, number] {
-        const layers: [number, number, number, number][] = [];
-        for (let node: Element | null = el; node; node = node.parentElement) {
-          const layer = toRgba(getComputedStyle(node).backgroundColor);
-          if (layer[3] === 0) continue;
-          layers.push(layer);
-          if (layer[3] === 1) break;
-        }
-        // Nothing opaque found: the canvas below is the browser's white.
-        let [r, g, b] = [1, 1, 1];
-        for (const [lr, lg, lb, la] of layers.reverse()) {
-          r = lr * la + r * (1 - la);
-          g = lg * la + g * (1 - la);
-          b = lb * la + b * (1 - la);
-        }
-        return [r, g, b];
-      }
-
-      function luminance([r, g, b]: [number, number, number]): number {
-        const [lr = 0, lg = 0, lb = 0] = [r, g, b].map((u) =>
-          u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4,
-        );
-        return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
-      }
-
-      return Object.fromEntries(
-        [...document.querySelectorAll("[data-contrast]")].map((el) => {
-          const declared = getComputedStyle(el).color;
-          const [tr, tg, tb, ta] = toRgba(declared);
-          if (ta === 0)
-            throw new Error(`canvas could not paint colour ${declared}`);
-          const bg = backdrop(el);
-          // Text alpha composites over the same backdrop.
-          const text: [number, number, number] = [
-            tr * ta + bg[0] * (1 - ta),
-            tg * ta + bg[1] * (1 - ta),
-            tb * ta + bg[2] * (1 - ta),
-          ];
-          const a = luminance(text);
-          const b = luminance(bg);
-          const [hi, lo] = a > b ? [a, b] : [b, a];
-          return [
-            el.getAttribute("data-contrast"),
-            Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100,
-          ];
-        }),
-      ) as Record<string, number>;
-    });
-
-    const { header: headerRatio, subtitle: subtitleRatio } = measured;
+    const headerRatio = await paintedContrast(header);
+    const subtitleRatio = await paintedContrast(subtitle);
     expect(
       headerRatio,
       `table header contrast is ${headerRatio}:1`,
