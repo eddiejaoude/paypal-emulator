@@ -185,9 +185,10 @@ describe("bootstrapDb and the write-ahead log", () => {
     const file = join(dir, "sandbox.bounded.db");
     const db = await getDbForEnv({ sandbox: "bounded" });
     await db.execute(`CREATE TABLE wal_bulk (blob BLOB)`);
-    // About 2.4 MB of log: past the limit, short of the 1000-page
-    // auto-checkpoint that would reset it first.
-    for (let n = 0; n < 300; n++)
+    // 471 frames, 1,940,552 bytes of log on @libsql/client 0.18: well past
+    // the limit, and half a log short of the 1000-page auto-checkpoint that
+    // would reset it first.
+    for (let n = 0; n < 150; n++)
       await db.execute({
         sql: `INSERT INTO wal_bulk VALUES (zeroblob(4096))`,
         args: [],
