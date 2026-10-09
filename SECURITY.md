@@ -125,11 +125,21 @@ machine, by mode" below. Understanding both helps you judge what matters:
   `x-studio-verified-by: studio-poll-signature`.
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
-  except `POST /api/webhooks/paypal` with an empty 404. That route fails
-  closed: deliveries are refused while no webhook is registered, a replayed
-  delivery is never stored or processed twice, bodies are size-capped, and
-  Studio only acts on events whose signature PayPal verified. A replay is
-  not always dropped, though: a verbatim copy of a verified attempt (same
+  except `POST /api/webhooks/paypal` with an empty 404. It is not the only
+  gate. Every mutating Server Action, the dashboard's data routes under
+  `/api/studio`, the forward-target probe, MCP and the catalog endpoint
+  each refuse a non-loopback Host or a Cloudflare edge header on their own
+  with a 403 (`STUDIO_FORBIDDEN_HOST`), so a regression in `proxy.ts` would
+  not publish them. `tests/unit/route-handler-local-gate.test.ts` calls every
+  route handler that way and names, with the reason, the ones that rely on
+  something else: the emulator, the recording proxy and the SDK shim, whose
+  callers are your own app and pages, are Origin-gated, and the webhook
+  route's retry and re-verify verbs answer a non-loopback Host with their own
+  empty 404. The webhook route fails closed: deliveries are refused while no
+  webhook is registered, a replayed delivery is never stored or processed
+  twice, bodies are size-capped, and Studio only acts on events whose
+  signature PayPal verified. A replay is not always dropped, though: a
+  verbatim copy of a verified attempt (same
   transmission id, bytes and headers) verifies again, because its signature
   is genuine, and is relayed to your handler like any PayPal redelivery.
   Studio does not depend on the transmission id being fresh, so your
