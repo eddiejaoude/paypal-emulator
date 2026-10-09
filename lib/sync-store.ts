@@ -701,10 +701,13 @@ function paymentWhere(filters: PaymentFilters): {
     args.push(filters.from);
   }
   if (filters.to) {
-    // Inclusive end date: everything before the NEXT day's midnight. A
-    // same-day cutoff would have to guess the stored sub-second form —
-    // "…T23:59:59Z" sorts AFTER "…T23:59:59.999Z" as text — and a day
-    // boundary is immune to that.
+    // Inclusive end date: everything before the NEXT day's midnight. Every
+    // parseable value this build writes is `…SS.sssZ` (toUtcIso), but a
+    // value toUtcIso could not parse is stored as it arrived, and an older
+    // build sharing the data directory can write the old form until the
+    // next open rewrites it (lib/db.ts, normalizeStoredTimestamps). A
+    // same-day cutoff would meet those: "…T23:59:59Z" sorts AFTER
+    // "…T23:59:59.999Z" as text. A day boundary is immune to that.
     const midnight = Date.parse(`${filters.to}T00:00:00.000Z`);
     clauses.push("created_at < ?");
     args.push(
