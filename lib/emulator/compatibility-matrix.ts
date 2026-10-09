@@ -1221,6 +1221,12 @@ const PREFER_WALLET_MINIMAL =
   "rather than a measurement: sandbox captures only a card without a buyer, " +
   "and a card order carries neither (#847).";
 
+const VOID_REPLAY_REPRESENTATION =
+  "An idempotent replay of the void asking for return=representation " +
+  "answers 200 with the VOIDED authorization read at replay time, as a " +
+  "first void asking for it does, and 204 when that read fails; sandbox's " +
+  "answer to a replayed void is not measured (#847).";
+
 const PREFER_REFUSED_BEFORE_REPLAY =
   "A Prefer value this operation refuses is refused on an idempotent " +
   "replay too, before the cached answer is looked up and without caching " +
@@ -1481,7 +1487,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/payments/authorizations/{id}/void",
     ungated: null,
-    differences: [],
+    differences: [VOID_REPLAY_REPRESENTATION],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
     sandbox: AUTHORIZATION_VOID_RUN_847,

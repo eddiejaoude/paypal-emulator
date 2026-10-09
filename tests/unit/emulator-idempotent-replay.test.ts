@@ -1119,6 +1119,64 @@ describe("Prefer on a replay (#847)", () => {
     expect(replay.status).toBe(200);
     expect(((await replay.json()) as { id: string }).id).toBe(id);
   });
+
+  /** A card AUTHORIZE order's authorization, authorized in the create. */
+  async function cardAuthorization(): Promise<string> {
+    const created = await createOrder({
+      body: {
+        ...ORDER_BODY,
+        intent: "AUTHORIZE",
+        payment_source: {
+          card: { number: "4012888888881881", expiry: "2030-12" },
+        },
+      },
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    return `AUTH-${id.slice(4)}`;
+  }
+
+  it("happy path: a void replayed with return=representation answers 200 with the VOIDED authorization", async () => {
+    const authId = await cardAuthorization();
+    const path = `v2/payments/authorizations/${authId}/void`;
+    const first = await route.POST(
+      mockRequest("POST", path, { requestId: "req-void-up" }),
+    );
+    expect(first.status).toBe(204);
+
+    const replay = await route.POST(
+      mockRequest("POST", path, {
+        requestId: "req-void-up",
+        prefer: "return=representation",
+      }),
+    );
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    const body = (await replay.json()) as {
+      id: string;
+      status: string;
+      links: Array<{ rel: string }>;
+    };
+    expect(body.id).toBe(authId);
+    expect(body.status).toBe("VOIDED");
+    expect(body.links.map((link) => link.rel)).toEqual(["self"]);
+  });
+
+  it("boundary: a void replayed with no Prefer answers 204 with no body", async () => {
+    const authId = await cardAuthorization();
+    const path = `v2/payments/authorizations/${authId}/void`;
+    await route.POST(
+      mockRequest("POST", path, {
+        requestId: "req-void-down",
+        prefer: "return=representation",
+      }),
+    );
+    const replay = await route.POST(
+      mockRequest("POST", path, { requestId: "req-void-down" }),
+    );
+    expect(replay.status).toBe(204);
+    expect(await replay.text()).toBe("");
+  });
 });
 
 describe("the emulator route's other gates", () => {

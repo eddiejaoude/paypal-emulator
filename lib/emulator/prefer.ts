@@ -33,10 +33,19 @@
  *             a list containing it included, answers minimal and is never
  *             refused.
  *
- * Only an HTTP request carries a header to read. Studio's own server actions
- * call the router in-process with no headers (handlers/router.ts,
- * EmulatorRequestOptions) and keep the full body, because they are Studio
- * reading its own store rather than an integration learning PayPal's wire.
+ * Only an HTTP request carries a header to read. A caller that reaches the
+ * router in-process passes no headers (handlers/router.ts,
+ * EmulatorRequestOptions) and gets the full body, but no such caller reaches
+ * an operation below today: the in-process server actions call approve,
+ * vault reads, dispute actions and subscription lifecycle routes. Studio's
+ * Test Lab and Payments page reach these operations over HTTP through
+ * lib/paypal-api.ts, get the minimal default like any integration, and read
+ * only what it carries (an id, links, and an authorization id inside
+ * `payments`).
+ *
+ * `respond-async` alone answers the minimal 201 rather than the 202 the
+ * vendored document publishes for it: measured on sandbox for #847, a create
+ * with `Prefer: respond-async` answered 201 with id, status and links.
  */
 
 import {

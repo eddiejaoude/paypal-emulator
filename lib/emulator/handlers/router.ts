@@ -240,8 +240,10 @@ export async function handleEmulatorRequest(
 
   // Prefer gate — which body a success answers with: the whole resource for
   // `return=representation`, and otherwise the minimal one PayPal defaults
-  // to (lib/emulator/prefer.ts). Only an HTTP request carries the header;
-  // Studio's own in-process callers pass no headers and keep the full body.
+  // to (lib/emulator/prefer.ts). Only an HTTP request carries the header; an
+  // in-process caller passes none and gets the full body, though none of
+  // Studio's in-process callers reaches a Prefer operation today (see the
+  // header of lib/emulator/prefer.ts).
   // A header sandbox refuses is refused before the body is read, which is
   // where sandbox refuses it (measured, #847), so this precedes the spec gate.
   const preferred = options.headers

@@ -28,6 +28,8 @@ import { findOperation } from "@/lib/emulator/openapi";
 import {
   requestPreference,
   shapeForPreference,
+  VOID_OPERATION,
+  voidRepresentation,
   type Preferred,
 } from "@/lib/emulator/prefer";
 import { isOffline } from "@/lib/env";
@@ -196,8 +198,13 @@ function isReplayableStatus(status: number): boolean {
  * the original asked for (measured, #847: a create sent with no header and
  * replayed with `return=representation` answered the whole order, and one
  * sent with it and replayed without answered id, status and links). Every
- * operation that declares `Prefer` re-reads its resource on replay, so the
- * re-read is the full resource and minimal is cut from it here.
+ * operation that declares `Prefer` and answers a body re-reads its resource
+ * on replay, so the re-read is the full resource and minimal is cut from it
+ * here. The void answers no body, so its row replays nothing: a void replayed
+ * with `return=representation` re-reads the authorization here instead and
+ * answers what a first void asking for it answers (voidReplayRepresentation).
+ * A re-read that fails, in either case, falls back to the original answer
+ * in the original's shape, as replayBody says.
  */
 async function replayResponse(
   entry: {
@@ -207,18 +214,53 @@ async function replayResponse(
   },
   rule: ReplayRule,
   preferred: Preferred | null,
+  segments: string[],
 ): Promise<Response> {
   const replayed = {
     status: replayStatusFor(rule, entry.status),
     body: await replayBody(entry, rule),
   };
-  const { status, body } = preferred
-    ? shapeForPreference(preferred, replayed)
-    : replayed;
+  const authorizationId = segments[3];
+  const voided =
+    preferred?.operation === VOID_OPERATION &&
+    preferred.preference === "representation" &&
+    replayed.status === 204 &&
+    authorizationId !== undefined
+      ? await voidReplayRepresentation(authorizationId, rule)
+      : null;
+  const { status, body } =
+    voided ?? (preferred ? shapeForPreference(preferred, replayed) : replayed);
   return respond(status, body, {
     ...entry.headers,
     "x-studio-idempotent-replay": "1",
   });
+}
+
+/**
+ * The void's `return=representation` answer on a replay: the authorization
+ * it voided, read now, as handleEmulatorRequest builds it for a first void.
+ * Null when the read does not answer 200 or throws, so the replay keeps the
+ * 204 its row records rather than turning into a 404 or a 500.
+ */
+async function voidReplayRepresentation(
+  authorizationId: string,
+  rule: ReplayRule,
+): Promise<EmulatorResponse | null> {
+  try {
+    const read = await handleEmulatorRequest(
+      "GET",
+      ["v2", "payments", "authorizations", authorizationId],
+      {},
+    );
+    return read.status === 200 ? voidRepresentation(read) : null;
+  } catch (error) {
+    console.warn(
+      "[studio] idempotent replay could not re-read the authorization for " +
+        `${rule.operation}, answering the original 204`,
+      error,
+    );
+    return null;
+  }
 }
 
 /**
@@ -732,7 +774,7 @@ async function handle(req: Request): Promise<Response> {
     const rule = replayRuleFor(req.method, segments);
     for (;;) {
       const cached = cachedReplay(key, rule);
-      if (cached) return replayResponse(cached, rule, preferred);
+      if (cached) return replayResponse(cached, rule, preferred, segments);
 
       const pending = inflightReservations().get(key);
       if (!pending) break;
@@ -742,7 +784,7 @@ async function handle(req: Request): Promise<Response> {
       // way this caller ends with a real HTTP response rather than inheriting
       // a confusing stack or hanging.
       const settled = await pending;
-      if (settled) return replayResponse(settled, rule, preferred);
+      if (settled) return replayResponse(settled, rule, preferred, segments);
     }
 
     // Nothing in flight, and no await between that check and this line: a
