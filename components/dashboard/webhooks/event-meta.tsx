@@ -12,7 +12,11 @@ import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link"
 import { CopyButton } from "@/components/ui/copy-button";
 import { SectionLabel } from "@/components/ui/section-label";
 import { fmtDateTimeShort } from "@/lib/format";
-import { FAULT_CASES, FORWARD_BLOCK_REASONS } from "@/lib/webhook-policy";
+import {
+  FAULT_CASES,
+  FORWARD_BLOCK_REASONS,
+  PROCESSED_REASONS,
+} from "@/lib/webhook-policy";
 import {
   verificationChip,
   verificationDetail,
@@ -25,7 +29,8 @@ import {
  * per stage — the `→` between them is always zinc and never borrows one.
  *
  *   ok       settled and good (delivered, verified, applied)
- *   failed   the stage itself judged badly (signature failed, handler errored)
+ *   failed   the stage itself judged badly (signature failed, handler
+ *            errored, Studio's own apply threw)
  *   blocked  Studio refused — a policy decision, not a handler failure
  *   pending  waiting on an answer that has not arrived
  *   none     over, or never ran, with nothing to grade
@@ -129,14 +134,25 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
         event.processed === true
           ? "Applied"
           : event.processed === false
-            ? "Not applied"
+            ? event.processedReason === "failed"
+              ? "Apply failed"
+              : "Not applied"
             : "History unavailable",
-      outcome: event.processed === true ? "ok" : "none",
+      outcome:
+        event.processed === true
+          ? "ok"
+          : event.processedReason === "failed"
+            ? "failed"
+            : "none",
       hint:
         event.processed === true
           ? "Studio applied this event to its own tables."
           : event.processed === false
-            ? "Studio did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself."
+            ? // A row with no reason is one Studio never tried to apply, or
+              // one recorded before reasons were (#876).
+              event.processedReason
+              ? PROCESSED_REASONS[event.processedReason]
+              : "Studio did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself."
             : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors, so neither answer can be claimed.",
     },
   ];
@@ -298,6 +314,31 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           {verificationDetail(event)}
         </p>
       </div>
+
+      {/* The stage's hint is a tooltip, which a keyboard or a screen reader
+          never reaches, so a recorded reason is also written out here, as
+          the signature's detail is above (#876). */}
+      {event.processed === false && event.processedReason && (
+        <div
+          className={`col-span-2 rounded-lg border px-3 py-2.5 ${
+            event.processedReason === "failed"
+              ? "border-red-900 bg-red-950/30"
+              : "border-zinc-800 bg-zinc-900"
+          }`}
+          data-testid="processing-outcome"
+        >
+          <p className="text-xs text-zinc-400">Processing</p>
+          <p
+            className={`mt-1 text-xs ${
+              event.processedReason === "failed"
+                ? "text-red-300"
+                : "text-zinc-300"
+            }`}
+          >
+            {PROCESSED_REASONS[event.processedReason]}
+          </p>
+        </div>
+      )}
 
       {event.faultCase && (
         <div
