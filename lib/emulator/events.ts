@@ -159,7 +159,11 @@ export interface EmulatorResource {
    * that event's resource, so this — not the capture id — is `resource.id`.
    */
   refundId?: string;
-  /** Capture id for PAYMENT.CAPTURE.* events (defaults to captureIdFor(id)). */
+  /**
+   * Capture id for PAYMENT.CAPTURE.* events, and the disputed capture a
+   * CUSTOMER.DISPUTE.* event's `seller_transaction_id` names (defaults to
+   * captureIdFor(id)).
+   */
   captureId?: string;
   /**
    * The capture's own `final_capture`, for PAYMENT.CAPTURE.* events. Absent
