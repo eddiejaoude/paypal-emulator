@@ -176,7 +176,7 @@ describe("what the request carries", () => {
   });
 
   it("ignores rawJsonBody when jsonBody is also given", async () => {
-    // Documented at lib/paypal-http.ts:161-162. One caller passing both is a
+    // Documented at lib/paypal-http.ts:164-165. One caller passing both is a
     // mistake either way, and sending the object is the arm that cannot
     // silently defeat a signature check.
     const call = await sent("/v1/notifications/verify-webhook-signature", {
