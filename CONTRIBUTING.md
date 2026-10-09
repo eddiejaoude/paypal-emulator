@@ -124,7 +124,8 @@ directories at the repository root, prints each one it removed, and exits 0
 when there was nothing to remove. It never touches `.studio/` (your developer
 data) or `.studio-e2e/` (the e2e suite's disposable data, one child per test
 server), which is why it exists rather than `git clean -fdX`: that also
-deletes `.studio/` and `.env.local`. Do not run it
+deletes `.studio/`, including `state.json` with your sandbox credentials, and
+`.env.local`. Do not run it
 while the unit suite is running, because the catalog tests keep their scratch
 files in those `.tmp-*` directories.
 
@@ -389,7 +390,8 @@ git worktree prune                # drops registrations whose directory is alrea
 ```
 
 `git worktree remove` deletes ignored files with the directory and does not
-ask, so copy anything you want out of its `.studio/` first. A worktree whose
+ask, so copy anything you want out of its `.studio/` first, including
+`state.json`, which holds that worktree's sandbox credentials. A worktree whose
 branch is merged is not evidence of live work: nothing removes one when its
 pull request merges, so a stale one looks exactly like a busy one. Check the
 pull request's state
@@ -1558,10 +1560,11 @@ surface:
   adding or removing a verb without touching the page is a type error;
 - no doc, issue templates included, uses an em dash or an en dash outside
   code, and no architecture spec uses one at all;
-- no doc gives an `rm` command that deletes the whole data directory
-  (`.studio/` or `$STUDIO_DATA_DIR`), because it holds `state.json` and
-  with it every stored sandbox credential (#902). Name **Reset all data**
-  in Settings, or one environment's database files, instead.
+- no doc gives an `rm` command that deletes the whole data directory, its
+  contents or its `state.json` (`.studio/`, `.studio/*`, `$STUDIO_DATA_DIR`
+  or `${STUDIO_DATA_DIR:-.studio}`), because that file holds every stored
+  sandbox credential (#902). Name **Reset all data** in Settings, or one
+  environment's database files, instead.
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
 on purpose: the point is to catch the copy, not the code.
