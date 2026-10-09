@@ -264,8 +264,10 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
 
       {result && !result.success && (
         <div className="mt-3 rounded-md border border-red-900/50 bg-red-950/20 px-3 py-2.5">
-          <p className="text-xs font-medium text-red-300">
-            {result.status ? `${result.status}: ` : ""}
+          {/* The sentence carries the status itself (#914), so no bare
+              `401: ` prefix ahead of it. An alert, like this file's other
+              inline refusals, so a screen reader hears the result. */}
+          <p className="text-xs font-medium text-red-300" role="alert">
             {result.error}
           </p>
           {result.explanation && (
