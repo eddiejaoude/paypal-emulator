@@ -6,19 +6,33 @@ promise intact and never make the emulator lie about how real PayPal behaves.
 
 ## Getting started
 
-Studio needs **Node.js 24 (the Active LTS line) and npm 11**; the exact
-version CI runs is in `.nvmrc`, so `nvm use` (or `fnm use`) gives you the same
-runtime and the same bundled npm as every check below. `engines` requires
-`node >=24`: Node 20 went end-of-life in March 2026 and 22 is in maintenance.
+Studio needs **Node.js 24 (the Active LTS line) and npm 11**. `.nvmrc` pins
+the exact version the pre-push gate and CI run, so `nvm use` (or `fnm use`)
+gives you the same runtime and the same bundled npm as every check below. The
+gate refuses to start on any other Node major ("Run `nvm use`: the gate runs
+on Node 26.8.2, `.nvmrc` pins 24.20.0."). `engines` requires `node >=24` and
+`npm >=11`, and `.npmrc` sets `engine-strict`, so an install on an older Node
+stops with `EBADENGINE` instead of warning: Node 20 went end-of-life in March
+2026 and 22 is in maintenance.
+
+The repository is private, so cloning needs a GitHub account the maintainer
+has given access to; without access the clone fails at authentication. Over
+SSH, `git@github.com:eddiejaoude/paypal-dev-studio.git` works the same way.
 
 ```bash
 git clone https://github.com/eddiejaoude/paypal-dev-studio.git studio && cd studio
-nvm use                  # or: fnm use — installs/selects the version in .nvmrc
+nvm use                  # or: fnm use. Selects the version in .nvmrc; `nvm install` first if it is missing
 brew install gitleaks    # required: both git hooks scan for secrets with it
 npm install              # must not change package-lock.json
+npx playwright install --with-deps chromium webkit   # required for `npm test` and the pre-push gate
 npm run tunnel:install   # optional — only needed to work on the tunnel feature
 npm run dev          # http://localhost:2999 — works with no credentials
 ```
+
+The e2e suite, and so the pre-push gate, runs Chromium and WebKit projects,
+so it needs both browser engines. Install them once per machine (and again
+after a Playwright upgrade); without them `npm test` and the gate build the
+app first and then fail on a missing browser executable.
 
 Both git hooks scan for secrets with [gitleaks](https://github.com/gitleaks/gitleaks)
 (8.25 or later; the config was measured with 8.30.1), so install it once per
@@ -85,6 +99,13 @@ tag and an already-up-to-date ref are waved through because there is nothing
 for the gates to speak for. The hook adds no bypass of its own: no `SKIP=`,
 no per-step opt-out. Git's `--no-verify` is the only one there is, and it is
 for a WIP branch nobody will merge.
+
+The gate also refuses to run on a Node major other than the one `.nvmrc`
+pins, before the first gate starts, because every step would otherwise
+measure a runtime CI does not use. It compares majors only, so a different
+patch or minor passes, and a missing, empty or non-numeric `.nvmrc` is refused
+rather than skipped (`scripts/check-node-version.mjs`). The fix it prints is
+`nvm use`.
 
 Before the eleven gates, the hook runs one online check that is a note rather
 than a gate: whether PayPal has changed any of the OpenAPI documents the

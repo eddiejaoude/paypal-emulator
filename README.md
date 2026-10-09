@@ -2,7 +2,7 @@
 
 A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal: run it alongside your app to inspect payments, subscriptions, webhooks, and customers, fire real API calls, and test your webhook handler without a deploy.
 
-> **Not affiliated with PayPal.** This is an independent open-source developer tool. PayPal and the PayPal logo are trademarks of PayPal, Inc. This project is not endorsed by, sponsored by, or associated with PayPal, Inc.; it merely integrates with PayPal's public APIs.
+> **Not affiliated with PayPal.** This is an independent, MIT-licensed developer tool. PayPal and the PayPal logo are trademarks of PayPal, Inc. This project is not endorsed by, sponsored by, or associated with PayPal, Inc.; it merely integrates with PayPal's public APIs.
 
 > **Runs on your machine.** Studio binds to `127.0.0.1` and has no authentication, so do not expose it to a network. Nothing is deployed and there is no hosted service behind it: no Studio account, no backend, no telemetry, and the database is a local SQLite file in every mode. What talks to PayPal depends on the **API target**: the **local emulator** makes no calls to PayPal for any normal operation, and **PayPal sandbox** sends your API data to PayPal's sandbox. Two deliberate acts reach out whatever the target is: **saving a sandbox app** verifies the pair with PayPal before storing it, and **tunnel mode** routes webhook traffic through Cloudflare. **Poll mode** calls PayPal on an interval and needs the sandbox target (it refuses to start on the emulator); see [what leaves your machine](http://localhost:2999/docs/modes).
 
@@ -177,12 +177,12 @@ A reporting record's relationship to another PayPal resource is the pair PayPal 
 
 ## Quick setup
 
-**You need Node.js 24 (Active LTS) and npm 11.** `.nvmrc` pins the exact version CI uses: run `nvm use` (or `fnm use`) in the repo root and you get the same Node, and the same bundled npm, as every CI job. Node 20 reached end-of-life in March 2026 and Node 22 is in maintenance, so `engines` requires `>=24`.
+**You need Node.js 24 (Active LTS) and npm 11.** `.nvmrc` pins the exact version the pre-push gate and CI run: run `nvm use` (or `fnm use`) in the repo root and you get the same Node, and the same bundled npm, as every check. The gate refuses to start on another Node major. Node 20 reached end-of-life in March 2026 and Node 22 is in maintenance, so `engines` requires `>=24`, and `.npmrc` sets `engine-strict` so that `npm install` on an older Node stops with `EBADENGINE` instead of warning.
 
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-studio
+git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-studio   # private: needs a GitHub account with access
 cd paypal-studio
 npm install
 ```
@@ -515,6 +515,12 @@ Studio ships its own docs at [localhost:2999/docs](http://localhost:2999/docs). 
 ---
 
 ## Testing
+
+The e2e suite and the pre-push gate run Chromium and WebKit projects, so install both browser engines once per machine (and again after a Playwright upgrade) before your first `npm test` or push. Without them the run builds the app first and then fails on a missing browser executable.
+
+```bash
+npx playwright install --with-deps chromium webkit
+```
 
 ```bash
 npm test                  # full Playwright e2e suite
