@@ -10,6 +10,7 @@ import type {
   ReceivedEventSummary,
 } from "@/lib/webhook-store";
 import { parseJson } from "@/lib/row-parse";
+import { orderIdForCapture } from "@/lib/emulator/wire";
 import type {
   WebhookEvent,
   WebhookEventSummary,
@@ -25,7 +26,8 @@ import type {
  * mirrors this). A REFUND resource — what PAYMENT.CAPTURE.REFUNDED carries —
  * has no supplementary_data at all: the only thing it names is the capture it
  * reversed, in its `up` link. The emulator's capture ids are derived
- * (ORD-X ⇄ CAP-X, see lib/emulator/wire.ts), so for its own deliveries the
+ * (ORD-X ⇄ CAP-X, and CAP-X-2 for an authorization's second capture, see
+ * orderIdForCapture in lib/emulator/wire.ts), so for its own deliveries the
  * order is recoverable from that link — which is what keeps a refund on its
  * order's timeline offline.
  */
@@ -41,11 +43,11 @@ export function extractRelatedOrderId(
     ? (resource.links as Array<Record<string, unknown>>)
     : [];
   const up = links.find((link) => link.rel === "up");
-  const capture = /\/v2\/payments\/captures\/(CAP-[A-Z0-9]+)$/.exec(
+  const capture = /\/v2\/payments\/captures\/(CAP-[A-Z0-9-]+)$/.exec(
     String(up?.href ?? ""),
   );
   const capturedId = capture?.[1];
-  return capturedId ? `ORD-${capturedId.slice(4)}` : undefined;
+  return capturedId ? (orderIdForCapture(capturedId) ?? undefined) : undefined;
 }
 
 /**

@@ -38,6 +38,9 @@ import {
 } from "@/lib/dispute-store";
 import { getOrderById, setPaymentRefund } from "@/lib/sync-store";
 import { fireWebhook } from "@/lib/emulator/events";
+import { capturesOf } from "@/lib/emulator/handlers/payment-objects";
+import { settleAuthorizationRow } from "@/lib/emulator/handlers/payments";
+import { recordAuthorizationRefund } from "@/lib/emulator/authorization-captures";
 import { getMockPublicUrl } from "@/lib/env";
 import {
   AMOUNT_VALUE,
@@ -53,7 +56,6 @@ import {
   buildDisputeEvidence,
   buildDisputeMessage,
   buildDisputeOffer,
-  captureIdFor,
   debugId,
   disputeStateFor,
   notFound,
@@ -237,11 +239,16 @@ async function transition(
 }
 
 /**
- * Refund the disputed capture, as PayPal does when the buyer wins: the order
- * row records the refund and PAYMENT.CAPTURE.REFUNDED fires with the refund
- * as its resource. Returns what was actually refunded, or null when there
- * was nothing left to refund (an already-refunded capture is not refunded
- * twice, and the dispute still resolves).
+ * Refund the disputed capture, as PayPal does when the buyer wins: the
+ * capture the dispute names (`transactionId`) records the refund and
+ * PAYMENT.CAPTURE.REFUNDED fires with the refund as its resource. An
+ * authorization's capture refunds through its ledger and the row sums the
+ * captures (#848); any other capture IS the row. A dispute naming no
+ * capture of the order falls back to the order's one capture, which is
+ * what every dispute opened before #848 named. Returns what was actually
+ * refunded, or null when there was nothing left to refund (an
+ * already-refunded capture is not refunded twice, and the dispute still
+ * resolves).
  */
 async function refundDisputedCapture(
   dispute: Dispute,
@@ -249,22 +256,32 @@ async function refundDisputedCapture(
 ): Promise<number | null> {
   const order = await getOrderById(dispute.orderId);
   if (!order) return null;
-  if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
+  const captures = capturesOf(order);
+  const capture =
+    captures.find((candidate) => candidate.id === dispute.transactionId) ??
+    (captures.length === 1 ? captures[0] : undefined);
+  if (
+    !capture ||
+    (capture.status !== "COMPLETED" && capture.status !== "PARTIALLY_REFUNDED")
+  ) {
     return null;
   }
 
-  const alreadyRefunded = order.refundedAmount ?? 0;
-  const remaining = roundMinorUnits(order.amount - alreadyRefunded);
+  const alreadyRefunded = capture.refundedAmount;
+  const remaining = roundMinorUnits(capture.amount - alreadyRefunded);
   if (remaining <= 0) return null;
 
   const amount = Math.min(requested ?? remaining, remaining);
   const newTotal = roundMinorUnits(alreadyRefunded + amount);
-  const fullyRefunded = newTotal >= order.amount - 0.001;
-  await setPaymentRefund(
-    order.id,
-    newTotal,
-    fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
-  );
+  if (recordAuthorizationRefund(order.id, capture.id, newTotal)) {
+    await settleAuthorizationRow(order.id);
+  } else {
+    await setPaymentRefund(
+      order.id,
+      newTotal,
+      newTotal >= capture.amount - 0.001 ? "REFUNDED" : "PARTIALLY_REFUNDED",
+    );
+  }
 
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
     id: order.id,
@@ -272,10 +289,10 @@ async function refundDisputedCapture(
     amount: order.amount,
     currency: order.currency,
     customer: order.customer,
-    captureId: captureIdFor(order.id),
+    captureId: capture.id,
     refundAmount: amount,
     refundedTotal: newTotal,
-    refundId: refundIdFor(order.id, alreadyRefunded, newTotal),
+    refundId: refundIdFor(capture.id, alreadyRefunded, newTotal),
   });
   return amount;
 }

@@ -115,6 +115,19 @@ describe("id derivation", () => {
     expect(orderIdForAuthorization("AUTH-ABC123")).toBe("ORD-ABC123");
   });
 
+  it("numbers an authorization's later captures, each back to its order", () => {
+    // The first keeps CAP-X, so a single capture is named as it always was.
+    expect(captureIdFor("ORD-ABC123", 1)).toBe("CAP-ABC123");
+    expect(captureIdFor("ORD-ABC123", 2)).toBe("CAP-ABC123-2");
+    expect(captureIdFor("ORD-ABC123", 12)).toBe("CAP-ABC123-12");
+    expect(orderIdForCapture("CAP-ABC123-2")).toBe("ORD-ABC123");
+    expect(orderIdForCapture("CAP-ABC123-12")).toBe("ORD-ABC123");
+    // Boundary: a sequence is a positive number, and nothing else follows it.
+    expect(orderIdForCapture("CAP-ABC123-0")).toBeNull();
+    expect(orderIdForCapture("CAP-ABC123-2-3")).toBeNull();
+    expect(orderIdForCapture("CAP-ABC123-")).toBeNull();
+  });
+
   it("refuses to read an order id as a capture or authorization id", () => {
     // The 404 an integration must see: there is no capture under an order id.
     expect(orderIdForCapture("ORD-ABC123")).toBeNull();
@@ -122,19 +135,34 @@ describe("id derivation", () => {
     expect(orderIdForCapture("8AB12345CD678901E")).toBeNull();
   });
 
-  it("gives each refund its own reversible id", () => {
-    const first = refundIdFor("ORD-ABC123", 0, 25.5);
-    const second = refundIdFor("ORD-ABC123", 25.5, 30);
+  it("gives each refund its own reversible id, naming its capture", () => {
+    const first = refundIdFor("CAP-ABC123", 0, 25.5);
+    const second = refundIdFor("CAP-ABC123", 25.5, 30);
     expect(first).not.toBe(second);
     expect(parseRefundId(first)).toEqual({
-      orderId: "ORD-ABC123",
+      captureId: "CAP-ABC123",
       amount: 25.5,
       totalRefunded: 25.5,
     });
     expect(parseRefundId(second)).toEqual({
-      orderId: "ORD-ABC123",
+      captureId: "CAP-ABC123",
       amount: 4.5,
       totalRefunded: 30,
+    });
+    // An authorization's second capture: three numbers, not two.
+    const later = refundIdFor("CAP-ABC123-2", 0, 10);
+    expect(later).toBe("REF-ABC123-2-0-1000");
+    expect(parseRefundId(later)).toEqual({
+      captureId: "CAP-ABC123-2",
+      amount: 10,
+      totalRefunded: 10,
+    });
+    // Boundary: a first capture's window that starts at 2 cents is not a
+    // second capture's.
+    expect(parseRefundId("REF-ABC123-2-1000")).toEqual({
+      captureId: "CAP-ABC123",
+      amount: 9.98,
+      totalRefunded: 10,
     });
     expect(parseRefundId("REF-NOPE")).toBeNull();
     // An empty window is not a refund.
@@ -286,7 +314,7 @@ describe("buildRefund", () => {
   const refund = pin(
     "refund",
     buildRefund({
-      refundId: refundIdFor("ORD-REF001", 0, 25.5),
+      refundId: refundIdFor("CAP-REF001", 0, 25.5),
       captureId: "CAP-REF001",
       amount: 25.5,
       currency: "USD",

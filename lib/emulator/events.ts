@@ -159,8 +159,18 @@ export interface EmulatorResource {
    * that event's resource, so this — not the capture id — is `resource.id`.
    */
   refundId?: string;
-  /** Capture id for PAYMENT.CAPTURE.* events (defaults to captureIdFor(id)). */
+  /**
+   * Capture id for PAYMENT.CAPTURE.* events, and the disputed capture a
+   * CUSTOMER.DISPUTE.* event's `seller_transaction_id` names (defaults to
+   * captureIdFor(id)).
+   */
   captureId?: string;
+  /**
+   * The capture's own `final_capture`, for PAYMENT.CAPTURE.* events. Absent
+   * is true: a capture that took the order's whole amount, which is every
+   * capture but an authorization's partial one (#848).
+   */
+  finalCapture?: boolean;
   /**
    * Which sale a subscription payment is: the cycle number PAYMENT.SALE.*
    * derives its sale id from (saleIdFor). Defaults to 1 — a subscription's
@@ -316,7 +326,7 @@ export function buildResourcePayload(
         resource?.disputeSnapshot ??
         buildDispute({
           id: resource?.disputeId ?? `PP-D-MOCK-${randomId(8)}`,
-          transactionId: captureIdFor(id),
+          transactionId: resource?.captureId ?? captureIdFor(id),
           reason:
             resource?.disputeReason ?? "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
           status: resource?.disputeStatus ?? "WAITING_FOR_SELLER_RESPONSE",
@@ -524,7 +534,7 @@ export function buildResourcePayload(
       payload: buildRefund({
         refundId:
           resource?.refundId ??
-          refundIdFor(id, totalRefunded - refundAmount, totalRefunded),
+          refundIdFor(captureId, totalRefunded - refundAmount, totalRefunded),
         captureId,
         amount: refundAmount,
         currency,
@@ -555,6 +565,9 @@ export function buildResourcePayload(
       // A card capture is NOT_ELIGIBLE on every surface (buildCapture in
       // lib/emulator/wire.ts says which card fields the event carries).
       ...(getPaymentSource(id)?.card ? { fundedByCard: true } : {}),
+      ...(resource?.finalCapture !== undefined
+        ? { finalCapture: resource.finalCapture }
+        : {}),
       amount,
       currency,
       createTime: now,

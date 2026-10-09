@@ -12,24 +12,37 @@
 import { insertDispute } from "@/lib/dispute-store";
 import { emitWebhook } from "@/lib/emulator/events";
 import { captureIdFor, randomId } from "@/lib/emulator/wire";
+import { capturesOf } from "@/lib/emulator/handlers/payment-objects";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Dispute, DisputeReason, Order } from "@/types";
 import { nowIso } from "@/lib/now";
 
-/** Open a simulated dispute against a captured order and fire the webhook. */
+/**
+ * Open a simulated dispute against a captured order and fire the webhook.
+ * `capture` names which of the order's captures is disputed, and for how
+ * much (an authorization captured in parts, #848); left out, it is the one
+ * capture of the order's whole amount.
+ */
 export async function openDisputeForOrder(
   order: Order,
   reason: DisputeReason,
+  capture?: { id: string; amount: number },
 ): Promise<Dispute> {
   const now = nowIso();
+  // Left out, the dispute names the order's first capture that moved money:
+  // the one an authorization captured in parts took first (#848).
+  const disputed =
+    capture ??
+    capturesOf(order).find((candidate) => candidate.status !== "DECLINED");
+  const amount = disputed?.amount ?? order.amount;
   const dispute: Dispute = {
     id: `PP-D-${randomId(8)}`,
-    transactionId: captureIdFor(order.id),
+    transactionId: disputed?.id ?? captureIdFor(order.id),
     orderId: order.id,
     reason,
     status: "WAITING_FOR_SELLER_RESPONSE",
     lifeCycleStage: "INQUIRY",
-    amount: order.amount,
+    amount,
     currency: order.currency,
     customer: order.customer,
     createdAt: now,
@@ -42,10 +55,11 @@ export async function openDisputeForOrder(
   await emitWebhook(WEBHOOK_EVENTS.DISPUTE_CREATED, {
     id: order.id,
     type: "order",
-    amount: order.amount,
+    amount,
     currency: order.currency,
     customer: order.customer,
     disputeId: dispute.id,
+    captureId: dispute.transactionId,
     disputeReason: dispute.reason,
     disputeStatus: dispute.status,
     disputeStage: dispute.lifeCycleStage,

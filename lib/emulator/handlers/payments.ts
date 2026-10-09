@@ -15,7 +15,7 @@ import {
   setPaymentRefund,
   setPaymentStatus,
 } from "@/lib/sync-store";
-import { fireWebhook } from "@/lib/emulator/events";
+import { fireWebhook, type EmulatorResource } from "@/lib/emulator/events";
 import {
   failureScenarioFor,
   scenarioFailure,
@@ -28,9 +28,17 @@ import {
   authorizationFor,
   authorizationStatusFor,
   captureFor,
-  captureStatusFor,
+  capturesOf,
   payeeFor,
 } from "@/lib/emulator/handlers/payment-objects";
+import {
+  capturedTotal,
+  getAuthorizationLedger,
+  recordAuthorizationCapture,
+  recordAuthorizationRefund,
+  voidAuthorizationRemainder,
+  type AuthorizationCapture,
+} from "@/lib/emulator/authorization-captures";
 import { decimals } from "@/lib/emulator/order-amount";
 import {
   asObject,
@@ -51,7 +59,7 @@ import {
 } from "@/lib/emulator/wire";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
 import { isRecord } from "@/lib/type-guards";
-import { WEBHOOK_EVENTS } from "@/types";
+import { WEBHOOK_EVENTS, type Order } from "@/types";
 import { nowIso } from "@/lib/now";
 import { CURRENCY_CODE, roundMinorUnits } from "@/lib/money";
 import { sleep } from "@/lib/sleep";
@@ -69,11 +77,159 @@ async function orderForAuthorization(authorizationId: string) {
 }
 
 /**
+ * PayPal's default overage limit: "the sum of all captures to be up to 115%
+ * of the order amount" (MAX_CAPTURE_AMOUNT_EXCEEDED, Payments v2's error
+ * catalog). Measured 2026-10-09 (#848): on a 100.00 authorization a single
+ * 115.00 capture and 40.00 then 75.00 both answered 201, and 115.01, or
+ * 75.01 after 40.00, answered 422.
+ */
+const OVERAGE_LIMIT_PERCENT = 115;
+
+/** The most an authorization's captures may sum to, in minor units. */
+function overageLimitMinor(authorized: number): number {
+  // Floored: a limit that rounds up would allow a cent more than 115%.
+  return Math.floor(
+    (Math.round(authorized * 100) * OVERAGE_LIMIT_PERCENT) / 100,
+  );
+}
+
+/**
+ * What a capture request asks for, or the 422 it earns. Measured 2026-10-09
+ * (#848) on a USD 100.00 card authorization:
+ *
+ *   • no `amount` captures the full AUTHORIZED amount, not what is left of
+ *     it: after a 40.00 capture, an empty body answered 422
+ *     MAX_CAPTURE_AMOUNT_EXCEEDED (140.00 is over 115.00). PayPal's schema
+ *     says the same: "If amount is not specified, the full authorized
+ *     amount is captured."
+ *   • "0.00" → 422 CANNOT_BE_ZERO_OR_NEGATIVE and "10.005" → 422
+ *     DECIMAL_PRECISION, each with `field`, `value` and `location`;
+ *   • EUR on the USD authorization → 422 AUTH_CAPTURE_CURRENCY_MISMATCH with
+ *     no `field`, and the only refusal on this route whose link carries no
+ *     `encType`;
+ *   • a running total over 115% → 422 MAX_CAPTURE_AMOUNT_EXCEEDED, no
+ *     `field`.
+ *
+ * Which of these wins when one request breaks two was not measured; they
+ * are checked in the order sandbox checks the same rules on a refund
+ * (handleRefundCapture below). `final_capture` defaults to false, and a
+ * capture that brings the total to the authorized amount reads
+ * `final_capture: true` and closes the authorization whatever was sent:
+ * sandbox answered 40.00 then 75.00 (the second without the field), a lone
+ * 115.00, a lone 100.00 sent with `final_capture: false`, and 40.00 then
+ * 60.00 both sent with it false, each last capture with it true and the
+ * authorization CAPTURED; a 10.00 or 15.00 capture after either of the
+ * last two answered 422 AUTHORIZATION_ALREADY_CAPTURED (measured
+ * 2026-10-09, #848, the second probe after review). So the 115% overage
+ * is reachable only by a capture that crosses the authorized amount.
+ */
+function readCaptureRequest(
+  body: Json,
+  order: Order,
+  alreadyCaptured: number,
+): { amount: number; finalCapture: boolean } | { refusal: EmulatorResponse } {
+  let amount = order.amount;
+  const amountObj = asObject(body.amount);
+  if (
+    typeof amountObj.value === "string" ||
+    typeof amountObj.value === "number"
+  ) {
+    // The value as text, as the refund reads it (handleRefundCapture).
+    const sent = String(amountObj.value);
+    amount = Number(sent);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return {
+        refusal: unprocessable(
+          "CANNOT_BE_ZERO_OR_NEGATIVE",
+          "Must be greater than zero. If the currency supports decimals, only two decimal place precision is supported.",
+          { field: "/amount/value", value: sent, location: "body" },
+          "encType",
+        ),
+      };
+    }
+    if (decimals({ value: sent }) > 2) {
+      return {
+        refusal: unprocessable(
+          "DECIMAL_PRECISION",
+          "If the currency supports decimals, only two decimal place precision is supported.",
+          { field: "/amount/value", value: sent, location: "body" },
+          "encType",
+        ),
+      };
+    }
+    // Case is not compared, as on the refund, where lower-case "usd" was
+    // measured accepted; on this route it is inferred from that.
+    const currency = amountObj.currency_code;
+    if (
+      typeof currency === "string" &&
+      currency.toUpperCase() !== order.currency
+    ) {
+      return {
+        refusal: unprocessable(
+          "AUTH_CAPTURE_CURRENCY_MISMATCH",
+          "Currency of capture must be the same as currency of authorization.",
+          {},
+          "none",
+        ),
+      };
+    }
+  }
+  const total = roundMinorUnits(alreadyCaptured + amount);
+  if (Math.round(total * 100) > overageLimitMinor(order.amount)) {
+    return {
+      refusal: unprocessable(
+        "MAX_CAPTURE_AMOUNT_EXCEEDED",
+        "Capture amount exceeds allowable limit. Please contact customer service or your account manager to request the change to your overage limit. The default overage limit is 115%, which allows the sum of all captures to be up to 115% of the order amount.",
+        {},
+        "encType",
+      ),
+    };
+  }
+  return {
+    amount: roundMinorUnits(amount),
+    finalCapture: body.final_capture === true || total >= order.amount - 0.001,
+  };
+}
+
+/**
+ * Write an authorization's captures onto its order's row, which is the
+ * order's aggregate (lib/emulator/authorization-captures.ts): COMPLETED once
+ * money moved, its refunded amount the sum across every capture, and
+ * REFUNDED only once that sum is everything captured.
+ */
+export async function settleAuthorizationRow(orderId: string): Promise<void> {
+  const ledger = getAuthorizationLedger(orderId);
+  const captured = capturedTotal(ledger);
+  const refunded = roundMinorUnits(
+    (ledger?.captures ?? []).reduce(
+      (sum, capture) => sum + capture.refundedAmount,
+      0,
+    ),
+  );
+  await setPaymentRefund(
+    orderId,
+    refunded,
+    refunded <= 0
+      ? "COMPLETED"
+      : refunded >= captured - 0.001
+        ? "REFUNDED"
+        : "PARTIALLY_REFUNDED",
+  );
+}
+
+/**
  * Capture a previously-created authorization — the money-moving half of the
  * AUTHORIZE flow. Returns a Capture object (not an order), like production.
+ *
+ * The amount sent is what moves (`readCaptureRequest`), and each capture is
+ * its own resource with its own id, amount and webhook. One sent with
+ * `final_capture` false, or without it, that leaves part of the authorized
+ * amount uncaptured keeps the authorization open, PARTIALLY_CAPTURED, for the
+ * next (#848).
  */
 export async function handleCaptureAuthorization(
   authorizationId: string,
+  body: Json,
 ): Promise<EmulatorResponse> {
   const order = await orderForAuthorization(authorizationId);
   // No AUTHORIZED order behind this id → the authorization doesn't exist.
@@ -82,7 +238,8 @@ export async function handleCaptureAuthorization(
   }
   // Each 422 on this route carries its link with `encType`, as its 400 does
   // (`LinkDecoration` in lib/emulator/wire.ts): measured for #732 on
-  // `AUTHORIZATION_VOIDED` and `AUTHORIZATION_ALREADY_CAPTURED`;
+  // `AUTHORIZATION_VOIDED` and `AUTHORIZATION_ALREADY_CAPTURED`, and for
+  // #848 on every amount refusal but the currency one;
   // `AUTHORIZATION_DENIED` takes the route's decoration by inference.
   //
   // Measured 2026-10-02 (#691) on a card AUTHORIZE order whose card carried
@@ -96,7 +253,8 @@ export async function handleCaptureAuthorization(
       "encType",
     );
   }
-  if (order.status === "VOIDED") {
+  const authorizationStatus = authorizationStatusFor(order);
+  if (authorizationStatus === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
       `Authorization ${authorizationId} has been voided and can no longer be captured.`,
@@ -104,7 +262,12 @@ export async function handleCaptureAuthorization(
       "encType",
     );
   }
-  if (order.status !== "AUTHORIZED") {
+  // A final capture, or captures summing to the authorized amount, close it.
+  // Measured 2026-10-09 (#848): a capture after either answered this.
+  if (
+    authorizationStatus !== "CREATED" &&
+    authorizationStatus !== "PARTIALLY_CAPTURED"
+  ) {
     return unprocessable(
       "AUTHORIZATION_ALREADY_CAPTURED",
       `Authorization ${authorizationId} has already been captured.`,
@@ -112,6 +275,10 @@ export async function handleCaptureAuthorization(
       "encType",
     );
   }
+
+  const ledger = getAuthorizationLedger(order.id);
+  const request = readCaptureRequest(body, order, capturedTotal(ledger));
+  if ("refusal" in request) return request.refusal;
 
   const scenario = failureScenarioFor(order.amount);
   if (scenario === "rate_limit" && shouldFailOnce(`authcap-429:${order.id}`)) {
@@ -125,51 +292,64 @@ export async function handleCaptureAuthorization(
   }
   if (scenario === "slow") await sleep(SLOW_RESPONSE_MS);
 
-  const captureId = captureIdFor(order.id);
+  const declined = scenario === "capture_denied";
+  const capture: AuthorizationCapture = {
+    id: captureIdFor(order.id, (ledger?.captures.length ?? 0) + 1),
+    amount: request.amount,
+    finalCapture: request.finalCapture,
+    declined,
+    refundedAmount: 0,
+    createTime: nowIso(),
+  };
+  recordAuthorizationCapture(order.id, capture);
+  // What the webhook says of this capture: its own id, amount and finality.
+  const resource: EmulatorResource = {
+    id: order.id,
+    type: "order",
+    amount: capture.amount,
+    currency: order.currency,
+    customer: order.customer,
+    captureId: capture.id,
+    finalCapture: capture.finalCapture,
+  };
 
-  if (scenario === "capture_denied") {
+  if (declined) {
     await setPaymentStatus(order.id, "DECLINED");
-    fireWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, {
-      id: order.id,
-      type: "order",
-      amount: order.amount,
-      currency: order.currency,
-      customer: order.customer,
-      captureId,
-    });
+    fireWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, resource);
     return {
       status: 201,
-      body: await captureFor(order, "DECLINED", "authorization"),
+      body: await captureFor(order, "DECLINED", "authorization", capture),
     };
   }
 
-  await setPaymentStatus(order.id, "COMPLETED");
-  fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
-    id: order.id,
-    type: "order",
-    amount: order.amount,
-    currency: order.currency,
-    customer: order.customer,
-    captureId,
-  });
+  await settleAuthorizationRow(order.id);
+  fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, resource);
 
-  // Magic .79 applies to authorization captures too.
+  // Magic .79 applies to authorization captures too, and the dispute names
+  // the capture that moved the money, for its amount: each capture of a
+  // .79 authorization is disputed on its own.
   if (scenario === "dispute") {
     openDisputeForOrder(
       { ...order, status: "COMPLETED" },
       "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+      capture,
     ).catch(() => undefined);
   }
 
   return {
     status: 201,
-    body: await captureFor(order, "COMPLETED", "authorization"),
+    body: await captureFor(order, "COMPLETED", "authorization", capture),
   };
 }
 
 /**
  * Void an authorization: release the reserved funds. 204 No Content on
  * success, like production, and fires PAYMENT.AUTHORIZATION.VOIDED.
+ *
+ * A PARTIALLY_CAPTURED authorization voids too, releasing what its captures
+ * left: measured 2026-10-09 (#848), a void after a 25.00 capture of 100.00
+ * answered 204 and the authorization read VOIDED. The captures stand, so the
+ * order's row keeps what they wrote.
  */
 export async function handleVoidAuthorization(
   authorizationId: string,
@@ -194,7 +374,8 @@ export async function handleVoidAuthorization(
   // (`LinkDecoration` in lib/emulator/wire.ts, measured for #732). Sandbox
   // names the second void `PREVIOUSLY_VOIDED`; it is sent here as
   // `AUTHORIZATION_VOIDED` until #769.
-  if (order.status === "VOIDED") {
+  const authorizationStatus = authorizationStatusFor(order);
+  if (authorizationStatus === "VOIDED") {
     return unprocessable(
       "AUTHORIZATION_VOIDED",
       `Authorization ${authorizationId} has already been voided.`,
@@ -202,7 +383,10 @@ export async function handleVoidAuthorization(
       "none",
     );
   }
-  if (order.status !== "AUTHORIZED") {
+  if (
+    authorizationStatus !== "CREATED" &&
+    authorizationStatus !== "PARTIALLY_CAPTURED"
+  ) {
     return unprocessable(
       "PREVIOUSLY_CAPTURED",
       `Authorization ${authorizationId} has been captured and can no longer be voided.`,
@@ -211,7 +395,11 @@ export async function handleVoidAuthorization(
     );
   }
 
-  await setPaymentStatus(order.id, "VOIDED");
+  if (authorizationStatus === "PARTIALLY_CAPTURED") {
+    voidAuthorizationRemainder(order.id);
+  } else {
+    await setPaymentStatus(order.id, "VOIDED");
+  }
   fireWebhook(WEBHOOK_EVENTS.AUTHORIZATION_VOIDED, {
     id: order.id,
     type: "order",
@@ -243,14 +431,18 @@ export async function handleRefundCapture(
   captureId: string,
   body: Json,
 ): Promise<EmulatorResponse> {
-  // Captures are issued as CAP-<suffix> derived from ORD-<suffix>, so the id a
-  // real integration passes (from the capture response or webhook) maps
-  // straight back to the order. A bare ORDER id resolves to nothing, exactly
-  // as at real PayPal — there is no capture under an order id, and accepting
-  // one taught the most common Payments v2 mistake as valid.
+  // Captures are issued as CAP-<suffix> derived from ORD-<suffix> (CAP-X-2
+  // and on for an authorization's later captures), so the id a real
+  // integration passes (from the capture response or webhook) maps straight
+  // back to the order. A bare ORDER id resolves to nothing, exactly as at
+  // real PayPal — there is no capture under an order id, and accepting one
+  // taught the most common Payments v2 mistake as valid.
   const orderId = orderIdForCapture(captureId);
   const order = orderId ? await getOrderById(orderId) : null;
-  if (!order) {
+  const capture = order
+    ? capturesOf(order).find((candidate) => candidate.id === captureId)
+    : undefined;
+  if (!order || (!capture && captureId !== captureIdFor(order.id))) {
     // Real PayPal 404s an unknown capture id rather than faking success.
     return notFound(`Capture ${captureId} not found`, "none");
   }
@@ -261,7 +453,7 @@ export async function handleRefundCapture(
   // `REFUND_AMOUNT_EXCEEDED`, and for #842 on `DECIMAL_PRECISION` and
   // `REFUND_CAPTURE_CURRENCY_MISMATCH`; `CAPTURE_STATUS_NOT_COMPLETED` takes
   // the route's decoration by inference.
-  if (order.status === "REFUNDED") {
+  if (capture?.status === "REFUNDED") {
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",
       `Capture ${captureId} has already been fully refunded.`,
@@ -269,7 +461,7 @@ export async function handleRefundCapture(
       "none",
     );
   }
-  if (order.status === "PENDING_SETTLEMENT") {
+  if (capture?.status === "PENDING") {
     return unprocessable(
       "CAPTURE_STATUS_NOT_COMPLETED",
       `Cannot initiate a refund as capture ${captureId} is pending settlement (eCheck). Settle it first, then refund.`,
@@ -277,15 +469,15 @@ export async function handleRefundCapture(
       "none",
     );
   }
-  if (order.status !== "COMPLETED" && order.status !== "PARTIALLY_REFUNDED") {
+  if (!capture || capture.status === "DECLINED") {
     return notFound(
       `Capture ${captureId} not found: order ${order.id} is ${order.status}, so nothing was captured.`,
       "none",
     );
   }
 
-  const alreadyRefunded = order.refundedAmount ?? 0;
-  const remaining = roundMinorUnits(order.amount - alreadyRefunded);
+  const alreadyRefunded = capture.refundedAmount;
+  const remaining = roundMinorUnits(capture.amount - alreadyRefunded);
 
   // No amount in the body = refund the full remaining balance, like PayPal.
   let refundValue = remaining;
@@ -366,14 +558,19 @@ export async function handleRefundCapture(
   }
 
   const newTotal = roundMinorUnits(alreadyRefunded + refundValue);
-  const fullyRefunded = newTotal >= order.amount - 0.001;
-  await setPaymentRefund(
-    order.id,
-    newTotal,
-    fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
-  );
+  // An authorization's own capture keeps its refunds beside it and the row
+  // sums them; any other capture IS the row.
+  if (recordAuthorizationRefund(order.id, capture.id, newTotal)) {
+    await settleAuthorizationRow(order.id);
+  } else {
+    await setPaymentRefund(
+      order.id,
+      newTotal,
+      newTotal >= capture.amount - 0.001 ? "REFUNDED" : "PARTIALLY_REFUNDED",
+    );
+  }
 
-  const refundId = refundIdFor(order.id, alreadyRefunded, newTotal);
+  const refundId = refundIdFor(capture.id, alreadyRefunded, newTotal);
   const refundedAt = nowIso();
 
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_REFUNDED, {
@@ -382,7 +579,7 @@ export async function handleRefundCapture(
     amount: order.amount,
     currency: order.currency,
     customer: order.customer,
-    captureId: captureIdFor(order.id),
+    captureId: capture.id,
     refundAmount: refundValue,
     refundedTotal: newTotal,
     // The event's resource IS this refund — same id, same body.
@@ -393,7 +590,7 @@ export async function handleRefundCapture(
     status: 201,
     body: buildRefund({
       refundId,
-      captureId: captureIdFor(order.id),
+      captureId: capture.id,
       amount: refundValue,
       currency: order.currency,
       totalRefunded: newTotal,
@@ -410,7 +607,8 @@ export async function handleRefundCapture(
 
 /**
  * `GET /v2/payments/captures/{id}` — the capture on its own, as PayPal's
- * `self` link promises. A bare ORDER id 404s, like production.
+ * `self` link promises: any of an authorization's captures, each with its
+ * own amount and status. A bare ORDER id 404s, like production.
  * https://developer.paypal.com/docs/api/payments/v2/#captures_get
  */
 export async function handleGetCapture(
@@ -418,11 +616,16 @@ export async function handleGetCapture(
 ): Promise<EmulatorResponse> {
   const orderId = orderIdForCapture(captureId);
   const order = orderId ? await getOrderById(orderId) : null;
-  const status = order ? captureStatusFor(order) : null;
-  if (!order || !status) {
+  const capture = order
+    ? capturesOf(order).find((candidate) => candidate.id === captureId)
+    : undefined;
+  if (!order || !capture) {
     return notFound(`Capture ${captureId} not found`, "none");
   }
-  return { status: 200, body: await captureFor(order, status, "payments") };
+  return {
+    status: 200,
+    body: await captureFor(order, capture.status, "payments", capture),
+  };
 }
 
 /**
@@ -445,22 +648,29 @@ export async function handleGetAuthorization(
  * resource links to with `self`.
  *
  * The emulator stores a running refunded TOTAL per capture, not a row per
- * refund, so the refund id carries its own window (see refundIdFor) and this
- * answers from the order: the refund exists exactly when the capture's total
- * reached that window's end. One consequence: `create_time` reports the
- * order's timestamp, because no per-refund time is kept.
+ * refund, so the refund id carries its capture and its own window (see
+ * refundIdFor) and this answers from the capture: the refund exists exactly
+ * when the capture's total reached that window's end. One consequence:
+ * `create_time` reports the order's timestamp, because no per-refund time
+ * is kept.
  * https://developer.paypal.com/docs/api/payments/v2/#refunds_get
  */
 export async function handleGetRefund(
   refundId: string,
 ): Promise<EmulatorResponse> {
   const refund = parseRefundId(refundId);
-  const order = refund ? await getOrderById(refund.orderId) : null;
-  if (!refund || !order)
-    return notFound(`Refund ${refundId} not found`, "none");
-
+  const orderId = refund ? orderIdForCapture(refund.captureId) : null;
+  const order = orderId ? await getOrderById(orderId) : null;
+  const capture = order
+    ? capturesOf(order).find((candidate) => candidate.id === refund?.captureId)
+    : undefined;
   // A window the capture never reached is a refund that never happened.
-  if ((order.refundedAmount ?? 0) + 0.001 < refund.totalRefunded) {
+  if (
+    !refund ||
+    !order ||
+    !capture ||
+    capture.refundedAmount + 0.001 < refund.totalRefunded
+  ) {
     return notFound(`Refund ${refundId} not found`, "none");
   }
 
@@ -468,7 +678,7 @@ export async function handleGetRefund(
     status: 200,
     body: buildRefund({
       refundId,
-      captureId: captureIdFor(order.id),
+      captureId: capture.id,
       amount: refund.amount,
       currency: order.currency,
       totalRefunded: refund.totalRefunded,

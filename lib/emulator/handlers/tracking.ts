@@ -22,7 +22,7 @@ import {
   trackerIdFor,
   upsertTracker,
 } from "@/lib/tracking-store";
-import { captureStatusFor } from "@/lib/emulator/handlers/payment-objects";
+import { capturesOf } from "@/lib/emulator/handlers/payment-objects";
 import { orderReadBody } from "@/lib/emulator/handlers/orders";
 import {
   oneOf,
@@ -32,7 +32,6 @@ import {
 } from "@/lib/emulator/validate";
 import {
   asObject,
-  captureIdFor,
   notFound,
   unprocessable,
   unprocessableAll,
@@ -108,9 +107,12 @@ export async function handleAddTracking(
   if (invalid) return invalid;
 
   // Nothing ships against an order that was never captured, and PayPal's
-  // request is keyed by a capture id.
-  const captureStatus = captureStatusFor(order);
-  if (!captureStatus || captureStatus === "DECLINED") {
+  // request is keyed by a capture id: any of them, since an authorization
+  // may be captured once per shipment (#848).
+  const captures = capturesOf(order).filter(
+    (capture) => capture.status !== "DECLINED",
+  );
+  if (captures.length === 0) {
     return unprocessable(
       "CAPTURE_NOT_FOUND",
       `Order ${orderId} has no capture to add tracking to: its status is ` +
@@ -118,12 +120,13 @@ export async function handleAddTracking(
       { field: "/capture_id", location: "body" },
     );
   }
-  const captureId = captureIdFor(order.id);
-  if (body.capture_id !== captureId) {
+  const captureId = String(body.capture_id);
+  if (!captures.some((capture) => capture.id === captureId)) {
     return unprocessable(
       "CAPTURE_NOT_FOUND",
-      `Capture ${String(body.capture_id)} does not belong to order ` +
-        `${orderId}. Its capture is ${captureId}.`,
+      `Capture ${captureId} does not belong to order ${orderId}. Its ` +
+        `${captures.length === 1 ? "capture is" : "captures are"} ` +
+        `${captures.map((capture) => capture.id).join(", ")}.`,
       { field: "/capture_id", location: "body" },
     );
   }

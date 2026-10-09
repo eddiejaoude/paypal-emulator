@@ -619,33 +619,69 @@ const ORDER_AUTHORIZE_RUN_691: SandboxComparison = {
     "authorization, DENIED again, as the emulator does",
 };
 
-const AUTHORIZATION_READ_RUN_691: SandboxComparison = {
+/**
+ * The credentialed Orders v2 run for #848, on 2026-10-09: the whole Orders
+ * v2 scenario green against sandbox, 44 of 44, with the six steps that take
+ * one 10.00 card authorization in parts. Executed with a clean tree on a
+ * working commit of that issue's branch whose tree is ec22e58's, and cited
+ * at b3e72ef, the main commit the branch was cut from, for the reason
+ * ORDERS_RUN_624 gives. A probe by hand the
+ * same morning, on 100.00 card authorizations, measured what the steps do
+ * not (tests/unit/emulator-money-path.test.ts lists it).
+ */
+const AUTHORIZATION_PARTS_RUN_848 = {
+  commit: "b3e72ef",
+  date: "2026-10-09",
+  run:
+    "credentialed Orders v2 run for #848 (executed on the tree of ec22e58, " +
+    "that issue's branch, and cited at b3e72ef, the main commit it was cut " +
+    "from): every Orders v2 step sent to sandbox, green, the card " +
+    "authorization steps of #691 and the six of #848 among them",
+} as const;
+
+const AUTHORIZATION_CAPTURE_RUN_848: SandboxComparison = {
   kind: "compared",
-  commit: ORDERS_RUN_691.commit,
-  date: ORDERS_RUN_691.date,
+  commit: AUTHORIZATION_PARTS_RUN_848.commit,
+  date: AUTHORIZATION_PARTS_RUN_848.date,
   what:
-    `${ORDERS_RUN_691.run}. The authorization a card create made reads ` +
-    "200 CREATED with its `capture` and `void` links on both surfaces. " +
-    "Sandbox also offers `reauthorize`, which Studio does not serve, and " +
-    "carries `network_transaction_reference`, `payee` and " +
-    "`processor_response`: both recorded as known drift (#791)",
+    `${AUTHORIZATION_PARTS_RUN_848.run}. A whole capture and a capture in ` +
+    "parts: 4.00 with `final_capture` false answers 201 with it false, " +
+    "EUR on the USD authorization is 422 AUTH_CAPTURE_CURRENCY_MISMATCH, a " +
+    "total of 11.51 on 10.00 is 422 MAX_CAPTURE_AMOUNT_EXCEEDED, a final " +
+    "6.00 answers 201 under a capture id of its own, and a capture after it " +
+    "is 422 AUTHORIZATION_ALREADY_CAPTURED. Status, error names and links " +
+    "exact; key paths recorded as known drift (#791), sandbox's empty " +
+    "`seller_receivable_breakdown.exchange_rate`. Measured by hand the " +
+    "same day: no `amount` captures the full authorized amount even after " +
+    "a partial capture, a capture reaching the authorized amount reads " +
+    "`final_capture` true, 0.00 and 10.005 are CANNOT_BE_ZERO_OR_NEGATIVE " +
+    "and DECIMAL_PRECISION, and each capture's `up` link names the " +
+    "authorization where the emulator's names the order (#916). Measured " +
+    "by hand on #691: capturing a DENIED card authorization is 422 " +
+    "AUTHORIZATION_DENIED, as the emulator answers",
 };
 
-const AUTHORIZATION_CAPTURE_RUN_691: SandboxComparison = {
+const AUTHORIZATION_READ_RUN_848: SandboxComparison = {
   kind: "compared",
-  commit: ORDERS_RUN_691.commit,
-  date: ORDERS_RUN_691.date,
+  commit: AUTHORIZATION_PARTS_RUN_848.commit,
+  date: AUTHORIZATION_PARTS_RUN_848.date,
   what:
-    `${ORDERS_RUN_691.run}. Capturing the authorization a card create made ` +
-    "answers 201 COMPLETED with a `refund` link; status and links exact, key " +
-    "paths recorded as known drift (#791), which since #693 is only " +
-    "sandbox's empty `seller_receivable_breakdown.exchange_rate` (the " +
-    "Orders v2 run on #693's branch after #691 merged into it, the same " +
-    "day). Measured by hand the same day: " +
-    "capturing a DENIED card authorization is 422 AUTHORIZATION_DENIED, as " +
-    "the emulator answers",
+    `${AUTHORIZATION_PARTS_RUN_848.run}. An open authorization reads 200 ` +
+    "CREATED and a partially captured one 200 PARTIALLY_CAPTURED, each with " +
+    "its `capture` and `void` links on both surfaces. Sandbox also offers " +
+    "`reauthorize`, which Studio does not serve, and carries " +
+    "`network_transaction_reference`, `payee` and `processor_response`: " +
+    "both recorded as known drift (#791). Measured by hand the same day: " +
+    "sandbox keeps those links on a CAPTURED or VOIDED authorization too, " +
+    "where the emulator offers `self` and `up` alone (#917)",
 };
 
+/**
+ * The void row still cites #691's run, which compared its one contract
+ * step. #848's run passed that step too, and measured by hand that a void
+ * after a 25.00 capture of 100.00 answers 204 with the authorization
+ * VOIDED (lib/emulator/handlers/payments.ts, handleVoidAuthorization).
+ */
 const AUTHORIZATION_VOID_RUN_691: SandboxComparison = {
   kind: "compared",
   commit: ORDERS_RUN_691.commit,
@@ -975,6 +1011,19 @@ const TRACKING_CAPTURE_ID_WIDER =
   "INVALID_PARAMETER_SYNTAX there, and the vendored slice drops that width " +
   "and pattern deliberately so tracking stays reachable offline.";
 
+const AUTHORIZATION_CAPTURE_LIMITS =
+  "The 115% overage limit is the default for every authorization: a " +
+  "per-account limit, the PSD2 regions where no overage is allowed, and " +
+  "the per-account cap on how many captures one authorization takes " +
+  "(MAX_CAPTURE_COUNT_EXCEEDED) are PayPal account settings the emulator " +
+  "does not have.";
+
+const AUTHORIZATION_CAPTURES_IN_MEMORY =
+  "An authorization's captures are held in memory beside the order: a " +
+  "restart forgets them, and the order then reads as one capture of its " +
+  "whole amount. Studio's own payment row keeps the order's amount, not " +
+  "what was captured (#918).";
+
 const PLAN_PROVIDER_FIELDS =
   "Provider-generated optional fields and PayPal account permissions are not " +
   "reproduced.";
@@ -1221,10 +1270,13 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/payments/authorizations/{id}/capture",
     ungated: null,
-    differences: [],
+    differences: [
+      AUTHORIZATION_CAPTURE_LIMITS,
+      AUTHORIZATION_CAPTURES_IN_MEMORY,
+    ],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: AUTHORIZATION_CAPTURE_RUN_691,
+    sandbox: AUTHORIZATION_CAPTURE_RUN_848,
   }),
   row({
     operation: "POST /v2/payments/authorizations/{id}/void",
@@ -1248,7 +1300,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [],
     scenarios: [ORDERS],
     driftFields: ["keyPaths", "links"],
-    sandbox: AUTHORIZATION_READ_RUN_691,
+    sandbox: AUTHORIZATION_READ_RUN_848,
   }),
   row({
     operation: "GET /v2/payments/refunds/{id}",

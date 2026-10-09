@@ -109,7 +109,8 @@ const CATALOG: Record<string, CatalogEntry> = {
   },
   AUTHORIZATION_ALREADY_CAPTURED: {
     meaning: "This authorization's funds were already captured.",
-    cause: "A duplicate capture on the authorization.",
+    cause:
+      "A capture after a final one (final_capture true), or after the captures reached the authorized amount, or a duplicate capture.",
     fix: "Treat as success if your records show the capture; refund by capture id if you need the money back.",
     docsUrl: ORDERS_DOCS,
   },
@@ -125,6 +126,21 @@ const CATALOG: Record<string, CatalogEntry> = {
     cause:
       "Capturing an authorization whose status is DENIED, which a card AUTHORIZE create answers when the processor refuses the card.",
     fix: "Check the authorization's status and processor_response before capturing. Ask the buyer for another card and create a new order.",
+    docsUrl: ORDERS_DOCS,
+  },
+  MAX_CAPTURE_AMOUNT_EXCEEDED: {
+    meaning:
+      "The captures on this authorization would sum to more than its overage limit allows.",
+    cause:
+      "A capture amount that takes the running total past 115% of the authorized amount, PayPal's default limit, or no amount after a partial capture, which asks for the full authorized amount again.",
+    fix: "Capture at most 115% of the authorized amount minus what was already captured, and send an amount on every capture after the first.",
+    docsUrl: ORDERS_DOCS,
+  },
+  AUTH_CAPTURE_CURRENCY_MISMATCH: {
+    meaning: "The capture is in a different currency from the authorization.",
+    cause:
+      "The capture's amount.currency_code is not the authorization's, for example EUR on a USD authorization.",
+    fix: "Send the authorization's own currency_code, or omit amount to capture the full authorized amount.",
     docsUrl: ORDERS_DOCS,
   },
   PREVIOUSLY_CAPTURED: {
@@ -164,7 +180,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   DECIMAL_PRECISION: {
     meaning: "The amount carries more decimal places than the currency allows.",
     cause:
-      'A value with three or more decimal places ("12.345") on an order total, a breakdown part, an item price or a refund amount.',
+      'A value with three or more decimal places ("12.345") on an order total, a breakdown part, an item price, a refund amount or an authorization capture amount.',
     fix: 'Round to two decimal places before sending ("12.35").',
     docsUrl: RESPONSES_DOCS,
   },

@@ -24,6 +24,10 @@ import {
   processorResponseFor,
 } from "@/lib/emulator/payment-source";
 import { getPurchaseUnit } from "@/lib/emulator/purchase-unit";
+import {
+  getAuthorizationLedger,
+  partiallyCaptured,
+} from "@/lib/emulator/authorization-captures";
 import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 
@@ -81,6 +85,62 @@ export function captureStatusFor(order: Order): CaptureStatus | null {
 }
 
 /**
+ * One capture of an order, as every read, refund and webhook of it sees it.
+ * `finalCapture` and `createTime` are the capture's own; an order with one
+ * capture projected from its row has them from the row (see `capturesOf`).
+ */
+export interface OrderCapture {
+  id: string;
+  status: CaptureStatus;
+  amount: number;
+  refundedAmount: number;
+  finalCapture: boolean;
+  createTime: string;
+}
+
+/**
+ * Every capture of this order, oldest first: the authorization's own
+ * captures when it recorded them (lib/emulator/authorization-captures.ts),
+ * otherwise the one capture the row describes, CAP-X for the whole amount,
+ * or none when nothing was captured.
+ *
+ * A ledger capture's status is its own: DECLINED when the processor refused
+ * it, otherwise what its refunds have left of it.
+ */
+export function capturesOf(order: Order): OrderCapture[] {
+  const ledger = getAuthorizationLedger(order.id);
+  if (ledger && ledger.captures.length > 0 && !authorizationDenied(order)) {
+    return ledger.captures.map((capture) => ({
+      id: capture.id,
+      status: capture.declined
+        ? "DECLINED"
+        : capture.refundedAmount <= 0
+          ? "COMPLETED"
+          : capture.refundedAmount >= capture.amount - 0.001
+            ? "REFUNDED"
+            : "PARTIALLY_REFUNDED",
+      amount: capture.amount,
+      refundedAmount: capture.refundedAmount,
+      finalCapture: capture.finalCapture,
+      createTime: capture.createTime,
+    }));
+  }
+  const status = captureStatusFor(order);
+  return status
+    ? [
+        {
+          id: captureIdFor(order.id),
+          status,
+          amount: order.amount,
+          refundedAmount: order.refundedAmount ?? 0,
+          finalCapture: true,
+          createTime: order.createdAt,
+        },
+      ]
+    : [];
+}
+
+/**
  * The account this order's money went to: the purchase unit's `payee`, as
  * the order reports it, which a capture read and a refund read repeat.
  */
@@ -102,10 +162,12 @@ function networkTransactionIdFor(captureId: string): string {
 }
 
 /**
- * The order's capture, as every response that carries one shapes it, in the
- * document `view` names (wire.ts, CaptureView): inside the order, on its
- * own with `supplementary_data` and `payee`, or as an authorization's
- * capture answers.
+ * One capture of the order, as every response that carries one shapes it,
+ * in the document `view` names (wire.ts, CaptureView): inside the order, on
+ * its own with `supplementary_data` and `payee`, or as an authorization's
+ * capture answers. `capture` names which of the order's captures, its id,
+ * amount, `final_capture` and create time; left out, it is the one capture
+ * the row describes, CAP-X for the order's whole amount.
  *
  * Async because the capture's `seller_protection` depends on whether the
  * shipment was ever tracked: PayPal's Item Not Received cover needs proof of
@@ -127,8 +189,9 @@ export async function captureFor(
   order: Order,
   status: CaptureStatus,
   view: CaptureView,
+  capture?: Pick<OrderCapture, "id" | "amount" | "finalCapture" | "createTime">,
 ): Promise<Record<string, unknown>> {
-  const captureId = captureIdFor(order.id);
+  const captureId = capture?.id ?? captureIdFor(order.id);
   const card = getPaymentSource(order.id)?.card;
   const declined = status === "DECLINED";
   const verdict =
@@ -139,8 +202,9 @@ export async function captureFor(
     captureId,
     orderId: order.id,
     status,
-    amount: order.amount,
+    amount: capture?.amount ?? order.amount,
     currency: order.currency,
+    ...(capture ? { finalCapture: capture.finalCapture } : {}),
     view,
     ...(view === "payments" ? { payee: payeeFor(order) } : {}),
     hasShipment: await captureHasShipment(captureId),
@@ -163,7 +227,7 @@ export async function captureFor(
             : {}),
         }
       : {}),
-    createTime: order.createdAt,
+    createTime: capture?.createTime ?? order.createdAt,
     updateTime: nowIso(),
   });
 }
@@ -171,14 +235,19 @@ export async function captureFor(
 /**
  * The status this order's authorization reads, or null when it has none.
  * Only an AUTHORIZE-intent order does: open while the order is AUTHORIZED,
- * VOIDED once released, CAPTURED after the authorization was captured, and
- * DENIED when the card was refused in the create call.
+ * PARTIALLY_CAPTURED while a capture against it left it open for more,
+ * VOIDED once released (after a partial capture too), CAPTURED once a final
+ * capture or the authorized amount closed it, and DENIED when the card was
+ * refused in the create call.
  */
 export function authorizationStatusFor(
   order: Order,
 ): AuthorizationStatus | null {
   if (order.intent !== "AUTHORIZE") return null;
   if (authorizationDenied(order)) return "DENIED";
+  const ledger = getAuthorizationLedger(order.id);
+  if (ledger?.voided) return "VOIDED";
+  if (partiallyCaptured(ledger)) return "PARTIALLY_CAPTURED";
   switch (order.status) {
     case "AUTHORIZED":
       return "CREATED";
