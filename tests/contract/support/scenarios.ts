@@ -223,6 +223,17 @@ const CONTRACT_CARD = {
 };
 
 /**
+ * Where a buyer goes after `payer-action`, in the field PayPal's current
+ * Orders v2 flow names it in. Never visited: sandbox has no headless buyer,
+ * so the URLs only have to be well-formed.
+ * https://developer.paypal.com/docs/api/orders/v2/#definition-paypal_wallet_experience_context
+ */
+const PAYPAL_EXPERIENCE = {
+  return_url: "https://example.com/studio-contract/return",
+  cancel_url: "https://example.com/studio-contract/cancel",
+};
+
+/**
  * The first entry of a list inside the order's first purchase unit
  * (`payments.captures`, `payments.authorizations`, `shipping.trackers`), or a
  * failure that says what was there instead.
@@ -734,6 +745,72 @@ const orderSteps: ScenarioStep[] = [
       expect(text(exchange, "name")).toBe("RESOURCE_NOT_FOUND");
       expect(issues(exchange).map((detail) => detail.issue)).toContain(
         "INVALID_RESOURCE_ID",
+      );
+      expectDebugId(exchange);
+    },
+  },
+  // ── The PayPal wallet named in payment_source (#838) ─────────────────────
+  //
+  // PayPal's current Orders v2 flow names the wallet and its return and
+  // cancel URLs in `payment_source.paypal.experience_context` rather than
+  // the deprecated top-level `application_context`, and the buyer is sent
+  // through `payer-action` rather than `approve`. Nothing past the refusal
+  // is reachable: capturing needs the buyer approval sandbox cannot give.
+  {
+    name: "create a CAPTURE order that names payment_source.paypal",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        ...orderBody("CAPTURE"),
+        payment_source: { paypal: { experience_context: PAYPAL_EXPERIENCE } },
+      },
+      requestId: context.requestId("order-paypal-source-create"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      // 200, not the 201 a create with no payment_source gets: measured
+      // 2026-10-08 (#838), on a PayPal-Request-Id this run never sent
+      // before, so it is not the idempotent replay's 200.
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("PAYER_ACTION_REQUIRED");
+      // Exactly these two: an integration that looks for `approve` on this
+      // order finds nothing, on either surface.
+      expect(linkRels(exchange).sort()).toEqual(["payer-action", "self"]);
+    },
+    capture: (exchange, context) => {
+      context.set("paypalSourceOrderId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "read the payment_source.paypal order back",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/checkout/orders/${context.get("paypalSourceOrderId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("paypalSourceOrderId"));
+      expect(text(exchange, "status")).toBe("PAYER_ACTION_REQUIRED");
+    },
+  },
+  {
+    name: "capture the payment_source.paypal order before the buyer acts",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/checkout/orders/${context.get("paypalSourceOrderId")}/capture`,
+      json: {},
+      requestId: context.requestId("order-paypal-source-capture"),
+    }),
+    expect: (exchange) => {
+      // ORDER_NOT_APPROVED, not the order's own PAYER_ACTION_REQUIRED: the
+      // issue an integration branches on is the one a CREATED order meets
+      // (measured 2026-10-08, #838). Only a 3D Secure card is refused with
+      // PAYER_ACTION_REQUIRED (lib/emulator/handlers/orders.ts).
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toContain(
+        "ORDER_NOT_APPROVED",
       );
       expectDebugId(exchange);
     },

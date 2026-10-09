@@ -30,6 +30,7 @@ import {
 } from "@/lib/emulator/failures";
 import { rememberApprovalContext } from "@/lib/emulator/approval-context";
 import {
+  awaitsPayerAction,
   getPaymentSource,
   paymentSourceWire,
   readPaymentSource,
@@ -83,6 +84,7 @@ import {
   unprocessableAll,
   vaultCustomerIdFor,
   type EmulatorResponse,
+  type OrderWireStatus,
   type Json,
   type UnprocessableDetail,
 } from "@/lib/emulator/wire";
@@ -550,14 +552,11 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   const value = String(amountObj.value);
   const currency = String(amountObj.currency_code);
 
-  // A named instrument needs no buyer-approval leg — the merchant already
-  // holds it. A card facing a 3D Secure challenge does, and parks in
-  // PAYER_ACTION_REQUIRED until the buyer authenticates.
-  const challengePending = source?.card?.challengePending === true;
-  const instrumentPresent =
-    source !== null &&
-    !challengePending &&
-    (source.type === "CARD" || source.paypal?.vaultId !== undefined);
+  // A named instrument needs no buyer-approval leg: the merchant already
+  // holds it. A card facing a 3D Secure challenge does, and so does a PayPal
+  // wallet named without a vault_id; both park in PAYER_ACTION_REQUIRED
+  // until the buyer acts (awaitsPayerAction).
+  const instrumentPresent = source !== null && !awaitsPayerAction(source);
 
   const id = `ORD-${randomId(6)}`;
   const order: Order = {
@@ -577,8 +576,13 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   };
   await insertPayment(order, "emulator");
   // Keep the return/cancel URLs so the approval page can send the "buyer"
-  // back into the developer's app, like real PayPal.
-  rememberApprovalContext(id, body.application_context);
+  // back into the developer's app, like real PayPal. PayPal's current field
+  // wins over the deprecated one, URL by URL (lib/emulator/approval-context.ts).
+  rememberApprovalContext(
+    id,
+    asObject(asObject(body.payment_source).paypal).experience_context,
+    body.application_context,
+  );
   if (source) rememberPaymentSource(id, source);
 
   const detail = detailOf(asObject(canonical[0]));
@@ -590,15 +594,19 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
     return chargeInCreateCall(order, source, detail);
   }
 
+  const status = orderWireStatus(order, source);
+  const awaitingWallet = walletAwaitingBuyer(status, source);
   return {
-    status: 201,
+    // 200, not the 201 every other create gets: what sandbox answers a
+    // wallet the buyer has yet to approve (walletAwaitingBuyer).
+    status: awaitingWallet ? 200 : 201,
     body: buildOrder({
       id,
-      status: challengePending ? "PAYER_ACTION_REQUIRED" : "CREATED",
+      status,
       intent,
       amount: order.amount,
       currency,
-      createTime: order.createdAt,
+      ...(awaitingWallet ? {} : { createTime: order.createdAt }),
       // No `update_time`: nothing has happened to this order yet, and PayPal
       // stamps one only once something has (issue #218 C). An order that
       // reads back with an update time it never earned teaches a client to
@@ -661,6 +669,64 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
 }
 
 /**
+ * The status PayPal reports for an order, from Studio's stored row and the
+ * payment source its create named. The one derivation the create, the read
+ * and the capture and authorize refusals share, so an order cannot read
+ * PAYER_ACTION_REQUIRED in one answer and CREATED in the next (#838).
+ *
+ * Refunds live on the capture in real PayPal: the order stays COMPLETED,
+ * and an authorized order reads COMPLETED with the authorization attached.
+ * An unapproved order is the one status that does NOT come from the stored
+ * row alone: the row says PENDING (nothing approved, nothing captured), and
+ * PayPal says PAYER_ACTION_REQUIRED when the source makes the buyer act at
+ * `payer-action` (awaitsPayerAction), CREATED otherwise.
+ */
+function orderWireStatus(
+  order: Order,
+  source: StoredPaymentSource | null,
+): OrderWireStatus {
+  switch (order.status) {
+    case "COMPLETED":
+    case "REFUNDED":
+    case "PARTIALLY_REFUNDED":
+    case "PENDING_SETTLEMENT":
+    case "AUTHORIZED":
+      return "COMPLETED";
+    case "APPROVED":
+      return "APPROVED";
+    case "VOIDED":
+      return "VOIDED";
+    case "PENDING":
+      return awaitsPayerAction(source) ? "PAYER_ACTION_REQUIRED" : "CREATED";
+    case "DECLINED":
+      // Unchanged by #838: the row a declined capture leaves has always
+      // read CREATED here.
+      return "CREATED";
+  }
+}
+
+/**
+ * A PayPal wallet order the buyer has yet to approve: PAYER_ACTION_REQUIRED
+ * through `payment_source.paypal`. Sandbox answers it differently from a
+ * CREATED order, and only this shape has been measured (#838, 2026-10-08,
+ * create with `Prefer: return=representation`):
+ *
+ *   • the create answers `200`, not `201`, and carries no `create_time`;
+ *   • a read carries `create_time` but no `payer` and no `update_time`,
+ *     like a CREATED order: nobody has logged in and nothing has happened.
+ *
+ * A card on a 3D Secure challenge reads PAYER_ACTION_REQUIRED too, but its
+ * answers were never measured, so it keeps the 201, the create time and the
+ * update time it had before.
+ */
+function walletAwaitingBuyer(
+  status: OrderWireStatus,
+  source: StoredPaymentSource | null,
+): boolean {
+  return status === "PAYER_ACTION_REQUIRED" && source?.type === "PAYPAL";
+}
+
+/**
  * The order as a read reports it: `GET /v2/checkout/orders/{id}`, and the
  * track call, which answers with the same full order and the tracker it
  * added inside (handlers/tracking.ts). Sandbox's track response is its read
@@ -675,25 +741,7 @@ export async function orderReadBody(
   // (lib/emulator/payment-source.ts).
   const source = getPaymentSource(order.id);
 
-  // Refunds live on the capture in real PayPal — the order stays COMPLETED,
-  // and an authorized order reads COMPLETED with the authorization attached.
-  // A card still facing its 3D Secure challenge is the one status that does
-  // NOT come from the stored row: the row says PENDING (nothing approved,
-  // nothing captured), and PayPal says PAYER_ACTION_REQUIRED.
-  const wireStatus =
-    order.status === "COMPLETED" ||
-    order.status === "REFUNDED" ||
-    order.status === "PARTIALLY_REFUNDED" ||
-    order.status === "PENDING_SETTLEMENT" ||
-    order.status === "AUTHORIZED"
-      ? ("COMPLETED" as const)
-      : order.status === "APPROVED"
-        ? ("APPROVED" as const)
-        : order.status === "VOIDED"
-          ? ("VOIDED" as const)
-          : source?.card?.challengePending
-            ? ("PAYER_ACTION_REQUIRED" as const)
-            : ("CREATED" as const);
+  const wireStatus = orderWireStatus(order, source);
 
   // The documented "poll the order to find the capture" path: PayPal returns
   // the capture inside the order, so an integration that lost the capture
@@ -706,13 +754,15 @@ export async function orderReadBody(
 
   // What the buyer's approval, a capture or an authorization changed — and
   // therefore whether this order has a `payer` and an `update_time` at all.
-  // A CREATED order has neither on sandbox: PayPal learns who the payer is
-  // when they approve, and stamps an update time when something happens
-  // (issue #218 C). The emulator knows the buyer's email from the moment the
-  // order is created (offline there is no paypal.com to learn it at), so
-  // withholding it until approval is what keeps the read honest. A card
-  // order never has one (payerEmailOf).
-  const changed = wireStatus !== "CREATED";
+  // A CREATED order has neither on sandbox, and nor does a wallet order the
+  // buyer has yet to approve (walletAwaitingBuyer): PayPal learns who the
+  // payer is when they approve, and stamps an update time when something
+  // happens (issue #218 C). The emulator knows the buyer's email from the
+  // moment the order is created (offline there is no paypal.com to learn it
+  // at), so withholding it until approval is what keeps the read honest. A
+  // card order never has one (payerEmailOf).
+  const changed =
+    wireStatus !== "CREATED" && !walletAwaitingBuyer(wireStatus, source);
   const payerEmail = changed ? payerEmailOf(order) : undefined;
 
   return buildOrder({
@@ -1352,6 +1402,41 @@ export async function handlePatchOrder(
   return { status: 204, body: null };
 }
 
+/**
+ * The 422 a capture or an authorize meets on an order nobody has approved.
+ * The issue follows what is pending, and the copy names the link the order
+ * actually offers (orderWireStatus decides which), so the refusal and the
+ * read cannot disagree:
+ *
+ *   • a card still facing its 3D Secure challenge: PAYER_ACTION_REQUIRED,
+ *     the words PayPal uses for an action left at `payer-action`;
+ *   • anything else unapproved: ORDER_NOT_APPROVED. That includes a PayPal
+ *     wallet order that reads PAYER_ACTION_REQUIRED: sandbox refuses its
+ *     capture with ORDER_NOT_APPROVED, not with the order's status (#838,
+ *     measured 2026-10-08), so only the link the copy names differs.
+ */
+function unapprovedRefusal(
+  order: Order,
+  action: "capture" | "authorize",
+): EmulatorResponse {
+  const { id } = order;
+  const source = getPaymentSource(id);
+  if (source?.card?.challengePending) {
+    return unprocessable(
+      "PAYER_ACTION_REQUIRED",
+      `Order ${id} is PAYER_ACTION_REQUIRED: the buyer has not completed 3D Secure authentication. Send them to the order's payer-action link (GET /approve?token=${id}) first, then ${action} with an empty payload.`,
+    );
+  }
+  const link =
+    orderWireStatus(order, source) === "PAYER_ACTION_REQUIRED"
+      ? "payer-action"
+      : "approve";
+  return unprocessable(
+    "ORDER_NOT_APPROVED",
+    `Order ${id} has not been approved by the buyer. Open the order's ${link} link (GET /approve?token=${id}) first. Offline, visiting it approves instantly.`,
+  );
+}
+
 export async function handleCaptureOrder(
   id: string,
 ): Promise<EmulatorResponse> {
@@ -1372,20 +1457,7 @@ export async function handleCaptureOrder(
   // Real PayPal refuses to capture an order the buyer hasn't approved, and a
   // create → capture flow with no approval step fails 100% of the time on
   // sandbox — so the emulator enforces the same rule rather than teaching it.
-  // A card order waiting on 3D Secure is refused for the same reason, in the
-  // words PayPal uses for it: the buyer has an action left to take.
-  if (order.status === "PENDING") {
-    if (getPaymentSource(order.id)?.card?.challengePending) {
-      return unprocessable(
-        "PAYER_ACTION_REQUIRED",
-        `Order ${id} is PAYER_ACTION_REQUIRED: the buyer has not completed 3D Secure authentication. Send them to the order's payer-action link (GET /approve?token=${id}) first, then capture with an empty payload.`,
-      );
-    }
-    return unprocessable(
-      "ORDER_NOT_APPROVED",
-      `Order ${id} has not been approved by the buyer. Open the order's approve link (GET /approve?token=${id}) first. Offline, visiting it approves instantly.`,
-    );
-  }
+  if (order.status === "PENDING") return unapprovedRefusal(order, "capture");
   if (order.status !== "APPROVED") {
     return unprocessable(
       "ORDER_ALREADY_CAPTURED",
@@ -1524,14 +1596,7 @@ export async function handleAuthorizeOrder(
       { location: "body" },
     );
   }
-  if (order.status === "PENDING") {
-    return unprocessable(
-      "ORDER_NOT_APPROVED",
-      `Order ${id} has not been approved by the buyer. Open the order's ` +
-        `approve link (GET /approve?token=${id}) first. Offline, visiting ` +
-        `it approves instantly.`,
-    );
-  }
+  if (order.status === "PENDING") return unapprovedRefusal(order, "authorize");
   // A card AUTHORIZE order reaches AUTHORIZED in its create call, so this is
   // also the refusal an integration meets when it follows PayPal's card
   // testing page and calls `/authorize` after that create (measured

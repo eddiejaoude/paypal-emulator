@@ -96,9 +96,10 @@ test.describe("vault and card flows", () => {
       },
       "64.00",
     );
-    expect(created.status).toBe(201);
-    // The wallet flow still needs the buyer, so nothing is vaulted yet.
-    expect(created.order.status).toBe("CREATED");
+    // The wallet flow still needs the buyer, so nothing is vaulted yet: the
+    // order waits at payer-action, answered 200 as sandbox does (#838).
+    expect(created.status).toBe(200);
+    expect(created.order.status).toBe("PAYER_ACTION_REQUIRED");
 
     const orderId = created.order.id;
     const approve = await request.get(`${MOCK}/approve?token=${orderId}`);

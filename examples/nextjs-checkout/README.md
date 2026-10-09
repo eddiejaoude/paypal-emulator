@@ -41,7 +41,7 @@ The offline defaults need no environment file. Copy `.env.example` to `.env.loca
 
 The demo uses the approval URL returned by Orders v2. It does not load PayPal's hosted browser SDK because that SDK validates emulator-created order ids against paypal.com. See Studio issue #308 for the investigation.
 
-The create-order request still uses the deprecated top-level `application_context` field as a narrow Studio compatibility exception. New PayPal integrations should use `payment_source.paypal.experience_context`; Studio's emulator and this demo must migrate together so the local approve and cancel redirects keep working. See PayPal's [Payments v1 to v2 migration guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration).
+The create-order request still uses the deprecated top-level `application_context` field and reads the order's `approve` link. New PayPal integrations should use `payment_source.paypal.experience_context` and follow the `payer-action` link, which Studio's emulator now answers the way sandbox does; moving this demo to that shape is Studio issue #894. See PayPal's [Payments v1 to v2 migration guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration).
 
 ## Choose where the API calls go
 

@@ -16,7 +16,11 @@ import "server-only";
  *     with a documented `processor_response.response_code`;
  *   • a 3D Secure step-up card parks the order in `PAYER_ACTION_REQUIRED`
  *     with a `payer-action` link, and only after the buyer authenticates does
- *     the order carry an `authentication_result`.
+ *     the order carry an `authentication_result`;
+ *   • a PayPal wallet named WITHOUT a `vault_id` parks the order in
+ *     `PAYER_ACTION_REQUIRED` too: the buyer still has to log in and approve,
+ *     and PayPal sends them through `payer-action` rather than `approve`
+ *     (see awaitsPayerAction).
  *
  * Which of those a number produces is data, not logic: lib/test-cards.ts is
  * a checked-in copy of PayPal's own sandbox tables.
@@ -365,9 +369,31 @@ export function rememberPaymentSource(
   }
 }
 
-/** The instrument this order was created with, or null for a wallet order. */
+/** The instrument this order was created with, or null when it named none. */
 export function getPaymentSource(orderId: string): StoredPaymentSource | null {
   return store().get(orderId) ?? null;
+}
+
+/**
+ * Whether an order created with this source waits on the buyer in
+ * PAYER_ACTION_REQUIRED, rather than CREATED (no source) or charged in the
+ * create call (a card, or a saved wallet):
+ *
+ *   • a card facing a 3D Secure challenge, until the buyer authenticates;
+ *   • a PayPal wallet named without a `vault_id`, which is PayPal's current
+ *     Orders v2 flow in place of the deprecated `application_context`. Its
+ *     "Sample JSON order request 1" (https://developer.paypal.com/whats-an-order.md)
+ *     answers a create with `payment_source.paypal.experience_context`
+ *     `PAYER_ACTION_REQUIRED`, linking `self` and `payer-action` (#838).
+ *
+ * Read only while the order is unapproved: approval moves the stored row on,
+ * and the row decides every later status (orderWireStatus in
+ * lib/emulator/handlers/orders.ts).
+ */
+export function awaitsPayerAction(source: StoredPaymentSource | null): boolean {
+  if (source === null) return false;
+  if (source.card?.challengePending === true) return true;
+  return source.type === "PAYPAL" && source.paypal?.vaultId === undefined;
 }
 
 /**

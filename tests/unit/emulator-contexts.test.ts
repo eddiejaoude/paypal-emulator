@@ -88,6 +88,45 @@ describe("rememberApprovalContext / getApprovalContext", () => {
     expect(globals.__studioApprovalContext?.size ?? 0).toBe(0);
   });
 
+  it("takes each url from the first context that supplies a usable one (#838)", () => {
+    // An order passes payment_source.paypal.experience_context first and the
+    // deprecated application_context second.
+    rememberApprovalContext(
+      "ORD-CTX10",
+      { return_url: "https://app.example.com/experience-return" },
+      {
+        return_url: "https://app.example.com/application-return",
+        cancel_url: "https://app.example.com/application-cancel",
+      },
+    );
+    expect(getApprovalContext("ORD-CTX10")).toEqual({
+      returnUrl: "https://app.example.com/experience-return",
+      cancelUrl: "https://app.example.com/application-cancel",
+    });
+  });
+
+  it("falls through a context whose url is unusable or that is not an object", () => {
+    rememberApprovalContext(
+      "ORD-CTX11",
+      undefined,
+      { return_url: "javascript:alert(1)", cancel_url: 42 },
+      {
+        return_url: "https://app.example.com/thanks",
+        cancel_url: "https://app.example.com/cart",
+      },
+    );
+    expect(getApprovalContext("ORD-CTX11")).toEqual({
+      returnUrl: "https://app.example.com/thanks",
+      cancelUrl: "https://app.example.com/cart",
+    });
+  });
+
+  it("remembers nothing when no context supplies a usable url", () => {
+    rememberApprovalContext("ORD-CTX12", {}, undefined);
+    rememberApprovalContext("ORD-CTX13");
+    expect(globals.__studioApprovalContext?.size ?? 0).toBe(0);
+  });
+
   it("returns an empty context for an order it never saw", () => {
     expect(getApprovalContext("ORD-UNKNOWN")).toEqual({});
   });

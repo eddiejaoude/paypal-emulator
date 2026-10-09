@@ -1024,10 +1024,12 @@ export function buildRefund(input: RefundInput): Record<string, unknown> {
 // ─── Orders v2 ───────────────────────────────────────────────────────────────
 
 /**
- * PayPal's order statuses, minus the two Studio never reaches (SAVED, and
- * the PAYER_ACTION_REQUIRED variant of an APM flow). PAYER_ACTION_REQUIRED
- * is a card order parked on a 3D Secure challenge — the buyer has to
- * authenticate at their issuer before the money can move.
+ * PayPal's order statuses, minus SAVED, which Studio never reaches.
+ * PAYER_ACTION_REQUIRED is an order the buyer still has to act on at its
+ * `payer-action` link: a card parked on a 3D Secure challenge, or an order
+ * that named `payment_source.paypal` without a `vault_id`, which is PayPal's
+ * current wallet flow (#838). An order with no `payment_source` is CREATED
+ * and offers `approve` instead.
  * https://developer.paypal.com/docs/api/orders/v2/#definition-order_status
  */
 export type OrderWireStatus =
@@ -1206,7 +1208,8 @@ export interface OrderInput {
  *
  * The link set follows the order's state, so it only ever offers a call the
  * emulator implements AND the order will accept: `approve` while the buyer
- * has not, `payer-action` while a card order waits on a 3D Secure challenge,
+ * has not, `payer-action` (and nothing but `self` beside it) while a card
+ * waits on a 3D Secure challenge or a PayPal wallet waits on the buyer,
  * `update` (PayPal's rel for the PATCH — sandbox answers `update`, while the
  * `orders_create_simple` example in PayPal's own OpenAPI specification says
  * `edit`; the first credentialed contract run settled it, issue #218 C) while
@@ -1238,9 +1241,9 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
     );
   }
   if (status === "PAYER_ACTION_REQUIRED") {
-    // The link the buyer follows to authenticate at their issuer. At real
-    // PayPal it points at PayPal's own 3D Secure page; offline it is the
-    // approval page Studio serves, which completes the same leg.
+    // The link the buyer follows to act: at real PayPal, its 3D Secure page
+    // for a card or its checkout for a wallet; offline, the approval page
+    // Studio serves, which completes the same leg.
     links.push(
       selfLink(
         `${getMockPublicUrl()}/approve?token=${id}`,

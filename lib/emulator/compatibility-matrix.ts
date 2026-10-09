@@ -269,32 +269,70 @@ const ORDERS_RUN_693 = {
     "step named here, with the remaining differences recorded as known drift",
 } as const;
 
-const ORDERS_CREATE_RUN_693: SandboxComparison = {
+/**
+ * The credentialed runs that measured the PayPal wallet named in
+ * `payment_source` (#838), all on 2026-10-08 (UTC) on #838's branch, cut
+ * from f4e9d82:
+ *
+ *   • three runs of the three new steps alone (`-t payment_source.paypal`),
+ *     each with a fresh run id: the first two read sandbox's answers (a
+ *     200 create with no `create_time`, a read with no `payer` or
+ *     `update_time`, and ORDER_NOT_APPROVED on the capture) while the
+ *     emulator was changed to match, the third compared all three exact;
+ *   • one run of the whole Orders v2 scenario at c287c5e, the branch's
+ *     second commit: 37 of 37 green, the remaining differences printed as
+ *     the known drift lib/emulator/known-drift.ts already records.
+ *
+ * Cited at f4e9d82 for the reason ORDERS_RUN_624 gives: a branch head does
+ * not survive a squash merge. The three rows the new steps call cite it, as
+ * the latest run of every one of their steps; the other Orders v2 rows keep
+ * the records that describe their own differences, which this run printed
+ * unchanged.
+ */
+const ORDERS_RUN_838 = {
+  commit: "f4e9d82",
+  date: "2026-10-08",
+  run:
+    "credentialed Orders v2 runs for #838 (executed at c287c5e on that " +
+    "issue's branch, and cited at f4e9d82, the main commit it was cut " +
+    "from): the whole scenario, 37 of 37 steps green, with the remaining " +
+    "differences printed as known drift",
+} as const;
+
+const ORDERS_CREATE_RUN_838: SandboxComparison = {
   kind: "compared",
-  commit: ORDERS_RUN_693.commit,
-  date: ORDERS_RUN_693.date,
+  commit: ORDERS_RUN_838.commit,
+  date: ORDERS_RUN_838.date,
   what:
-    `${ORDERS_RUN_693.run}. The wallet create, its replay and its read ` +
-    "compared exact, as they did in run five (f6a31c0, 2026-09-13). The " +
-    "card create and its read agree on status, links and key paths but " +
-    "three that are the sandbox account's and its risk engine's rather than " +
-    "the order's (`bin_details`, `soft_descriptor` and " +
-    "`supplementary_data.risk`), recorded as deliberate known drift. The " +
-    "capture inside carries the processor's verdict and the network's " +
-    "reference, is NOT_ELIGIBLE for seller protection, and the order names " +
-    "no payer, as at sandbox. The card AUTHORIZE create, sent twice, " +
-    "agrees on status, links (`self` alone), `intent` and the amount; the " +
-    "authorization inside differs on key paths recorded as known drift " +
-    "(#791)",
+    `${ORDERS_RUN_838.run}. A create naming payment_source.paypal with ` +
+    "experience_context, with Prefer return=representation, and its read " +
+    "compared exact: the create is 200, not 201, PAYER_ACTION_REQUIRED " +
+    "with only self and payer-action links and no create_time; the read is " +
+    "PAYER_ACTION_REQUIRED with a create_time and no payer or update_time. " +
+    "The create with no payment_source (the approve-link create), its " +
+    "replay and its read still compare exact, as they have since run five " +
+    "(f6a31c0, 2026-09-13); no step replays the payment_source.paypal " +
+    "create. The card create and " +
+    "its read agree on status, links and key paths but three that are the " +
+    "sandbox account's and its risk engine's rather than the order's " +
+    "(`bin_details`, `soft_descriptor` and `supplementary_data.risk`), " +
+    "recorded as deliberate known drift since #693. The capture inside " +
+    "carries the processor's verdict and the network's reference, is " +
+    "NOT_ELIGIBLE for seller protection, and the order names no payer, as " +
+    "at sandbox. The card AUTHORIZE create, sent twice, agrees on status, " +
+    "links (`self` alone), `intent` and the amount; the authorization " +
+    "inside differs on key paths recorded as known drift (#791)",
 };
 
-const ORDERS_CAPTURE_RUN_624: SandboxComparison = {
+const ORDERS_CAPTURE_RUN_838: SandboxComparison = {
   kind: "compared",
-  commit: ORDERS_RUN_624.commit,
-  date: ORDERS_RUN_624.date,
+  commit: ORDERS_RUN_838.commit,
+  date: ORDERS_RUN_838.date,
   what:
-    `${ORDERS_RUN_624.run}. Two refusals, both exact: 422 ` +
-    "ORDER_NOT_APPROVED on an order nobody approved, and 422 " +
+    `${ORDERS_RUN_838.run}. Three refusals, all exact: 422 ` +
+    "ORDER_NOT_APPROVED on an order nobody approved, the same 422 " +
+    "ORDER_NOT_APPROVED (not PAYER_ACTION_REQUIRED) on a payment_source.paypal " +
+    "order before the buyer acts at payer-action, and 422 " +
     "ORDER_ALREADY_CAPTURED on a card order that captured in its create " +
     "call. A successful capture through this route is not compared: it " +
     "needs the buyer approval sandbox has no headless way to give, and a " +
@@ -1115,7 +1153,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [ORDERS_ONE_UNIT, ORDERS_FREE_TEXT_STRUCTURE],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: ORDERS_CREATE_RUN_693,
+    sandbox: ORDERS_CREATE_RUN_838,
   }),
   row({
     operation: "GET /v2/checkout/orders/{id}",
@@ -1123,7 +1161,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [ORDERS_ONE_UNIT],
     scenarios: [OAUTH, ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: ORDERS_CREATE_RUN_693,
+    sandbox: ORDERS_CREATE_RUN_838,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/capture",
@@ -1131,7 +1169,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [STUDIO_APPROVAL],
     scenarios: [ORDERS],
     driftFields: [],
-    sandbox: ORDERS_CAPTURE_RUN_624,
+    sandbox: ORDERS_CAPTURE_RUN_838,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/authorize",

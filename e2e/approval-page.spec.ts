@@ -103,6 +103,56 @@ test.describe("Buyer approval page", () => {
     expect(at(body.details, 0).issue).toBe("ORDER_NOT_APPROVED");
   });
 
+  test("payer-action from payment_source.paypal opens the same page; Approve follows experience_context.return_url", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    // PayPal's current wallet flow (#838): the redirects live under
+    // payment_source.paypal.experience_context and the buyer follows
+    // payer-action, not approve.
+    const created = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "55.00" } }],
+        payment_source: {
+          paypal: {
+            experience_context: {
+              return_url: `${baseURL}/dashboard/payments?e2e=experience-return`,
+              cancel_url: `${baseURL}/dashboard/payments?e2e=experience-cancel`,
+            },
+          },
+        },
+      },
+    });
+    expect(created.status()).toBe(200);
+    const order = (await created.json()) as {
+      id: string;
+      status: string;
+      links: Array<{ rel: string; href: string }>;
+    };
+    expect(order.status).toBe("PAYER_ACTION_REQUIRED");
+    const payerAction =
+      order.links.find((l) => l.rel === "payer-action")?.href ?? "";
+    expect(payerAction).toContain("/approve?token=");
+
+    await page.goto(payerAction);
+    await expect(page.getByText(order.id)).toBeVisible();
+    await clickUntil(page, "Approve payment", async () => {
+      await page.waitForURL(/e2e=experience-return/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.searchParams.get("token")).toBe(order.id);
+    expect(landed.searchParams.get("PayerID")).toBe("MOCKPAYER123");
+
+    const capture = await request.post(
+      `${MOCK}/v2/checkout/orders/${order.id}/capture`,
+      { headers: await authed(request) },
+    );
+    expect(capture.status()).toBe(201);
+  });
+
   test("without application_context the page settles into explanatory states", async ({
     page,
     request,

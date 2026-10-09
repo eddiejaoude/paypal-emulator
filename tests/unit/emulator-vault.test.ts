@@ -911,9 +911,11 @@ describe("vaulting through an order", () => {
         },
       },
     });
-    expect(created.status).toBe(201);
-    // The wallet flow still needs the buyer: nothing is vaulted yet.
-    expect(body(created).status).toBe("CREATED");
+    // The wallet flow still needs the buyer: nothing is vaulted yet, and the
+    // order waits at payer-action, answered 200 as sandbox does (#838).
+    expect(created.status).toBe(200);
+    expect(body(created).status).toBe("PAYER_ACTION_REQUIRED");
+    expect(links(created)["payer-action"]).toContain("/approve?token=");
     const orderId = String(body(created).id);
 
     await call("GET", ["approve"], {}, new URLSearchParams({ token: orderId }));
