@@ -1521,7 +1521,7 @@ export async function ensureSchema(db: Client): Promise<void> {
 
   // After the rebuild, so the payments table is on its current shape and
   // its primary key is row_key whichever shape the file arrived in.
-  await normalizeStoredCreatedAt(db);
+  await normalizeStoredTimestamps(db);
 
   // Only safe once migratePaymentsTable has run: an un-upgraded file has no
   // transaction_id column yet, and CREATE INDEX on a missing column fails the
@@ -1704,12 +1704,24 @@ async function backfillApiLogResources(db: Client): Promise<void> {
 
 /**
  * The tables whose `created_at` is a PayPal `create_time` or a Transaction
- * Search date, each with the column that names one row.
+ * Search date, each with the column that names one row and every column
+ * normalizeStoredTimestamps rewrites.
+ *
+ * `first_seen_at` is in the list because the one-shot backfill above copies
+ * `created_at` into it on a file that predates the column, and copies it
+ * BEFORE this pass runs, so it carries the old form too. The activity count
+ * compares it as TEXT against a `nowIso()` watermark
+ * (countActivityIngestedSince, lib/activity-store.ts), the same comparison
+ * #862 fixes for `created_at`.
  */
-const CREATED_AT_TABLES = [
-  { table: "synced_transactions", key: "row_key" },
-  { table: "subscribers", key: "id" },
-  { table: "synced_plans", key: "id" },
+const TIMESTAMP_TABLES = [
+  {
+    table: "synced_transactions",
+    key: "row_key",
+    columns: ["created_at", "first_seen_at"],
+  },
+  { table: "subscribers", key: "id", columns: ["created_at", "first_seen_at"] },
+  { table: "synced_plans", key: "id", columns: ["created_at"] },
 ] as const;
 
 /**
@@ -1720,12 +1732,12 @@ const UTC_ISO_GLOB =
   "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z";
 
 /**
- * Rewrite every stored `created_at` that is not yet in the one fixed-width
- * UTC form, by the same toUtcIso rule the writers in lib/sync-store.ts now
- * apply (#862).
+ * Rewrite every stored timestamp in TIMESTAMP_TABLES that is not yet in the
+ * one fixed-width UTC form, by the same toUtcIso rule the writers in
+ * lib/sync-store.ts now apply (#862).
  *
- * Lists, page cursors and MIN/MAX compare this column as TEXT. Order rows and
- * subscribers used to keep PayPal's `create_time` as sent (`…:37Z`, or an
+ * Lists, page cursors and MIN/MAX compare `created_at` as TEXT. Order rows
+ * and subscribers used to keep PayPal's `create_time` as sent (`…:37Z`, or an
  * offset), beside reporting rows normalised to `…:37.500Z`, and `Z` sorts
  * after `.`, so rows within one second listed out of order and an offset
  * misordered by hours.
@@ -1733,31 +1745,34 @@ const UTC_ISO_GLOB =
  * Every open, not once, for the reason backfillApiLogResources gives: an
  * older build sharing the data directory keeps writing the old form after
  * this build has migrated the file. It is bounded by the GLOB, so a file
- * already in the fixed-width form costs one scan of the column per table and
- * no writes. A value Date cannot parse is left exactly as it is
- * (the toUtcIso rule) and is read again on the next open, which is the same
+ * already in the fixed-width form costs one scan per column and no writes.
+ * A NULL (a `first_seen_at` nobody backfilled) never matches `NOT GLOB`, so
+ * it is skipped too. A value Date cannot parse is left exactly as it is (the
+ * toUtcIso rule) and is read again on the next open, which is the same
  * nothing for the same answer.
  *
  * Each UPDATE also matches the value it read, so a row another process
  * rewrote between the read and the write keeps that newer value.
  */
-async function normalizeStoredCreatedAt(db: Client): Promise<void> {
+async function normalizeStoredTimestamps(db: Client): Promise<void> {
   const statements: InStatement[] = [];
-  for (const { table, key } of CREATED_AT_TABLES) {
-    const rows = await db.execute({
-      sql: `SELECT ${key} AS row_id, created_at FROM ${table}
-             WHERE created_at NOT GLOB ?`,
-      args: [UTC_ISO_GLOB],
-    });
-    for (const row of rows.rows) {
-      const stored = String(row.created_at);
-      const normalized = toUtcIso(stored);
-      if (normalized === stored) continue;
-      statements.push({
-        sql: `UPDATE ${table} SET created_at = ?
-               WHERE ${key} = ? AND created_at = ?`,
-        args: [normalized, String(row.row_id), stored],
+  for (const { table, key, columns } of TIMESTAMP_TABLES) {
+    for (const column of columns) {
+      const rows = await db.execute({
+        sql: `SELECT ${key} AS row_id, ${column} AS stored FROM ${table}
+               WHERE ${column} NOT GLOB ?`,
+        args: [UTC_ISO_GLOB],
       });
+      for (const row of rows.rows) {
+        const stored = String(row.stored);
+        const normalized = toUtcIso(stored);
+        if (normalized === stored) continue;
+        statements.push({
+          sql: `UPDATE ${table} SET ${column} = ?
+                 WHERE ${key} = ? AND ${column} = ?`,
+          args: [normalized, String(row.row_id), stored],
+        });
+      }
     }
   }
   if (statements.length > 0) await db.batch(statements, "write");

@@ -752,11 +752,15 @@ describe("created_at is written in one fixed-width UTC form (#862)", () => {
   });
 });
 
-describe("ensureSchema rewrites created_at an older build stored (#862)", () => {
+describe("ensureSchema rewrites timestamps an older build stored (#862)", () => {
   /**
    * A file an older build wrote: each row goes through today's writer and is
    * then put back to the value the old writer stored, in SQL, because that
-   * is the only way to hold such a row now. Returns the client.
+   * is the only way to hold such a row now. `first_seen_at` gets the same
+   * old value, which is what the one-shot backfill in ensureSchema copies
+   * from `created_at` on a file that predates that column. TXN-OLD is the
+   * row already in the fixed-width form, with a `first_seen_at` nobody
+   * backfilled. Returns the client.
    */
   async function seedOlderBuildRows(): Promise<Client> {
     const db = await dbModule.getDb();
@@ -768,16 +772,27 @@ describe("ensureSchema rewrites created_at an older build stored (#862)", () => 
     await db.batch(
       [
         {
-          sql: `UPDATE synced_transactions SET created_at = ? WHERE row_key = ?`,
-          args: ["2026-08-01T10:00:37Z", "ORD-OLD"],
+          sql: `UPDATE synced_transactions SET created_at = ?, first_seen_at = ?
+                 WHERE row_key = ?`,
+          args: ["2026-08-01T10:00:37Z", "2026-08-01T10:00:37Z", "ORD-OLD"],
+        },
+        {
+          sql: `UPDATE synced_transactions SET first_seen_at = NULL
+                 WHERE row_key = ?`,
+          args: ["TXN-OLD"],
         },
         {
           sql: `UPDATE synced_transactions SET created_at = ? WHERE row_key = ?`,
           args: ["not a date", "ORD-JUNK"],
         },
         {
-          sql: `UPDATE subscribers SET created_at = ? WHERE id = ?`,
-          args: ["2026-08-01T15:30:37+05:30", "I-OLD"],
+          sql: `UPDATE subscribers SET created_at = ?, first_seen_at = ?
+                 WHERE id = ?`,
+          args: [
+            "2026-08-01T15:30:37+05:30",
+            "2026-08-01T15:30:37+05:30",
+            "I-OLD",
+          ],
         },
         {
           sql: `UPDATE synced_plans SET created_at = ? WHERE id = ?`,
@@ -789,24 +804,47 @@ describe("ensureSchema rewrites created_at an older build stored (#862)", () => 
     return db;
   }
 
+  /** The ingest time the activity count compares as TEXT. */
+  async function storedFirstSeenAt(
+    table: "synced_transactions" | "subscribers",
+    id: string,
+  ): Promise<unknown> {
+    const db = await dbModule.getDb();
+    const result = await db.execute({
+      sql: `SELECT first_seen_at FROM ${table} WHERE ${CREATED_AT_TABLES[table]} = ?`,
+      args: [id],
+    });
+    return at(result.rows, 0).first_seen_at;
+  }
+
   /**
-   * Run `fn` with every rewrite of a created_at logged, by SQLite itself, so
-   * "untouched" means no UPDATE reached the row, not merely that its value
-   * came out the same. The log is dropped again afterwards so the reset
-   * between cases never meets it.
+   * Run `fn` with every rewrite of a timestamp logged as `<row> <column>`, by
+   * SQLite itself, so "untouched" means no UPDATE reached the column, not
+   * merely that its value came out the same. The log is dropped again
+   * afterwards so the reset between cases never meets it.
    */
   async function withRewriteLog(
     db: Client,
     fn: (rewrites: () => Promise<string[]>) => Promise<void>,
   ) {
-    const tables = Object.entries(CREATED_AT_TABLES);
+    const watched = [
+      ["synced_transactions", "created_at"],
+      ["synced_transactions", "first_seen_at"],
+      ["subscribers", "created_at"],
+      ["subscribers", "first_seen_at"],
+      ["synced_plans", "created_at"],
+    ] as const;
     await db.batch(
       [
-        `CREATE TABLE created_at_rewrites (row_id TEXT NOT NULL)`,
-        ...tables.map(
-          ([table, key]) =>
-            `CREATE TRIGGER log_${table} AFTER UPDATE OF created_at ON ${table}
-             BEGIN INSERT INTO created_at_rewrites VALUES (NEW.${key}); END`,
+        `CREATE TABLE timestamp_rewrites (entry TEXT NOT NULL)`,
+        ...watched.map(
+          ([table, column]) =>
+            `CREATE TRIGGER log_${table}_${column}
+               AFTER UPDATE OF ${column} ON ${table}
+             BEGIN
+               INSERT INTO timestamp_rewrites
+               VALUES (NEW.${CREATED_AT_TABLES[table]} || ' ${column}');
+             END`,
         ),
       ],
       "write",
@@ -814,15 +852,17 @@ describe("ensureSchema rewrites created_at an older build stored (#862)", () => 
     try {
       await fn(async () => {
         const result = await db.execute(
-          `SELECT row_id FROM created_at_rewrites ORDER BY row_id`,
+          `SELECT entry FROM timestamp_rewrites ORDER BY entry`,
         );
-        return result.rows.map((row) => String(row.row_id));
+        return result.rows.map((row) => String(row.entry));
       });
     } finally {
       await db.batch(
         [
-          ...tables.map(([table]) => `DROP TRIGGER log_${table}`),
-          `DROP TABLE created_at_rewrites`,
+          ...watched.map(
+            ([table, column]) => `DROP TRIGGER log_${table}_${column}`,
+          ),
+          `DROP TABLE timestamp_rewrites`,
         ],
         "write",
       );
@@ -857,14 +897,34 @@ describe("ensureSchema rewrites created_at an older build stored (#862)", () => 
     ]);
   });
 
-  it("boundary, already normalized: those rows are never rewritten", async () => {
+  it("happy path: a first_seen_at backfilled from the old form is rewritten too", async () => {
+    const db = await seedOlderBuildRows();
+    await dbModule.ensureSchema(db);
+    expect(await storedFirstSeenAt("synced_transactions", "ORD-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect(await storedFirstSeenAt("subscribers", "I-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+  });
+
+  it("boundary, already normalized or NULL: those columns are never rewritten", async () => {
     const db = await seedOlderBuildRows();
     await withRewriteLog(db, async (rewrites) => {
       await dbModule.ensureSchema(db);
-      expect(await rewrites()).toEqual(["I-OLD", "ORD-OLD", "P-OLD"]);
+      expect(await rewrites()).toEqual([
+        "I-OLD created_at",
+        "I-OLD first_seen_at",
+        "ORD-OLD created_at",
+        "ORD-OLD first_seen_at",
+        "P-OLD created_at",
+      ]);
     });
     expect(await storedCreatedAt("synced_transactions", "TXN-OLD")).toBe(
       "2026-08-01T10:00:37.500Z",
+    );
+    expect(await storedFirstSeenAt("synced_transactions", "TXN-OLD")).toBe(
+      null,
     );
   });
 
