@@ -21,10 +21,18 @@
  */
 import crypto from "crypto";
 import crc32 from "buffer-crc32";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import fs, {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
-import { key } from "../support/at";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { at, key } from "../support/at";
 
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as CertModule from "@/lib/emulator/cert";
@@ -270,6 +278,139 @@ describe("the signing certificate", () => {
       cert.resetSigningMaterialCache();
     }
     expect(cert.signingMaterial().certId).toBe(originalId);
+  });
+});
+
+// ─── Writing the bundle ─────────────────────────────────────────────────────
+//
+// #849. The bundle used to go through a FIXED `webhook-signing.pem.tmp` with
+// only `mode: 0o600`, the pattern lib/state-store.ts's writeState was
+// hardened away from (#171): `mode` applies only when open(2) creates the
+// file, so a leftover tmp at 0644 was reused at 0644 and renamed into place,
+// and two Studios on one data dir wrote into the same tmp. These cases plant
+// those conditions and check the outcome on disk.
+
+describe("writing the signing bundle", () => {
+  const BUNDLE = join(dir, "webhook-signing.pem");
+  const LEFTOVER = `${BUNDLE}.tmp`;
+  let original = "";
+
+  /** Every `*.tmp` in the data dir: a write's own fragment, or a planted one. */
+  function tmpFiles(): string[] {
+    return readdirSync(dir).filter((name) => name.endsWith(".tmp"));
+  }
+
+  /** Generate as a fresh install does: nothing stored, nothing cached. */
+  function generateFresh(): CertModule.SigningMaterial {
+    rmSync(BUNDLE, { recursive: true, force: true });
+    cert.resetSigningMaterialCache();
+    return cert.signingMaterial();
+  }
+
+  beforeAll(() => {
+    cert.signingMaterial();
+    original = readFileSync(BUNDLE, "utf8");
+  });
+
+  // Put back the install's own keypair, so the files later describe blocks
+  // read are the ones every earlier test cached.
+  afterEach(() => {
+    for (const name of tmpFiles()) rmSync(join(dir, name), { force: true });
+    rmSync(BUNDLE, { recursive: true, force: true });
+    writeFileSync(BUNDLE, original, { mode: 0o600 });
+    cert.resetSigningMaterialCache();
+  });
+
+  it("happy path: a fresh data dir gets a 0600 bundle and no tmp file remains", () => {
+    const fresh = generateFresh();
+
+    expect(statSync(BUNDLE).mode & 0o777).toBe(0o600);
+    expect(tmpFiles()).toEqual([]);
+    // What landed is what was returned: a restart reads the same keypair.
+    cert.resetSigningMaterialCache();
+    expect(cert.signingMaterial().certId).toBe(fresh.certId);
+  });
+
+  it("boundary: a leftover 0644 tmp from a crash is never reused, so the key never takes its mode", () => {
+    // What a crash between write and rename leaves behind.
+    writeFileSync(LEFTOVER, "leftover\n", { mode: 0o644 });
+    expect(statSync(LEFTOVER).mode & 0o777).toBe(0o644);
+
+    generateFresh();
+
+    expect(statSync(BUNDLE).mode & 0o777).toBe(0o600);
+    // The leftover was not opened at all: same bytes, same mode, no key. The
+    // old write reused it, so the bundle it renamed into place was 0644.
+    expect(readFileSync(LEFTOVER, "utf8")).toBe("leftover\n");
+    expect(statSync(LEFTOVER).mode & 0o777).toBe(0o644);
+    expect(tmpFiles()).toEqual(["webhook-signing.pem.tmp"]);
+  });
+
+  it("boundary: a write that fails after the tmp exists rethrows and leaves no tmp behind", () => {
+    // A directory where the bundle goes: the tmp is written, then the rename
+    // over it fails. The stored bundle reads as missing, so this generates.
+    rmSync(BUNDLE, { force: true });
+    mkdirSync(BUNDLE);
+    cert.resetSigningMaterialCache();
+
+    let thrown: unknown = null;
+    try {
+      cert.signingMaterial();
+    } catch (err) {
+      thrown = err;
+    }
+
+    // The rename is what failed, so the write before it had succeeded.
+    expect(thrown).toMatchObject({ syscall: "rename" });
+    // The tmp held the private key; it is gone rather than left to leak.
+    expect(tmpFiles()).toEqual([]);
+  });
+
+  it("boundary: two generators racing on one data dir each write their own tmp, and the bundle that lands is valid", () => {
+    // Two Studios on one data dir, interleaved at the window that matters:
+    // the second runs its whole generation between the first's tmp write
+    // and its rename. The spy calls the real writeFileSync, records each
+    // tmp it is handed, and starts the second generator on the first one.
+    // syncBuiltinESMExports rebinds the modules' `writeFileSync` import to
+    // the spy, then back on restore.
+    const realWriteFileSync = fs.writeFileSync;
+    const tmpWrites: string[] = [];
+    const racers: CertModule.SigningMaterial[] = [];
+    const spy = vi
+      .spyOn(fs, "writeFileSync")
+      .mockImplementation((file, data, options) => {
+        realWriteFileSync(file, data, options);
+        const path = String(file);
+        if (!path.startsWith(BUNDLE) || !path.endsWith(".tmp")) return;
+        tmpWrites.push(path);
+        if (tmpWrites.length === 1) racers.push(cert.signingMaterial());
+      });
+    syncBuiltinESMExports();
+    let first: CertModule.SigningMaterial;
+    try {
+      first = generateFresh();
+    } finally {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    }
+
+    // Two generations, two distinct fragments, neither left on disk. With
+    // one shared name the second overwrote the first's tmp and renamed it
+    // away, and the first's rename then failed.
+    expect(tmpWrites).toHaveLength(2);
+    expect(new Set(tmpWrites).size).toBe(2);
+    expect(racers).toHaveLength(1);
+    expect(at(racers, 0).certId).not.toBe(first.certId);
+    expect(tmpFiles()).toEqual([]);
+
+    // The last rename wins whole: the stored bundle is one generator's key
+    // and that same generator's certificate, not a mix or a fragment.
+    cert.resetSigningMaterialCache();
+    const stored = cert.signingMaterial();
+    expect(stored.certId).toBe(first.certId);
+    const parsed = new crypto.X509Certificate(stored.certPem);
+    expect(parsed.checkPrivateKey(stored.privateKey)).toBe(true);
+    expect(statSync(BUNDLE).mode & 0o777).toBe(0o600);
   });
 });
 

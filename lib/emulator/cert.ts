@@ -11,11 +11,12 @@ import {
   X509Certificate,
   type KeyObject,
 } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { dataDir } from "@/lib/env-flags";
 import { getMockPublicUrl } from "@/lib/env";
+import { writeSecretFileAtomic } from "@/lib/state-store";
 
 /**
  * The emulator's webhook signing certificate — the thing that makes PayPal's
@@ -177,12 +178,10 @@ function generateBundle(): SigningMaterial {
   const certPem = selfSignedCertificate(privateKey);
   const keyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
-  const target = join(dataDir(), BUNDLE_FILE);
   mkdirSync(dataDir(), { recursive: true });
-  // Write-then-rename, with the restrictive mode set at CREATE time: a chmod
-  // afterwards leaves a window where the key is world-readable.
-  writeFileSync(`${target}.tmp`, `${keyPem}${certPem}`, { mode: 0o600 });
-  renameSync(`${target}.tmp`, target);
+  // Owner-only before it is reachable, through a tmp no other Studio on this
+  // data dir writes to: the same write state.json gets (#849).
+  writeSecretFileAtomic(join(dataDir(), BUNDLE_FILE), `${keyPem}${certPem}`);
 
   return { privateKey, certPem, certId: certificateIdFor(certPem) };
 }
