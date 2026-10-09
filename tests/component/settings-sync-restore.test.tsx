@@ -2,15 +2,19 @@
  * `components/dashboard/settings-sync`: Settings' "Restore sample data"
  * (#934).
  *
- * The restore runs in a transition and its confirmation is a transition
- * update, so in the app it paints in the same commit as the layout the
- * action re-rendered. That half needs Next's router and is held by
- * e2e/sandbox-mode.spec.ts, which reads the sidebar badge at the mutation
- * that paints the confirmation. What a jsdom render can hold is the rest of
- * the contract: the confirmation waits for the switch, clears itself three
- * seconds after it painted rather than after the action returned, and a
- * refused switch says so, paints no confirmation and nudges nothing.
+ * The bug was an ordering one: "Sample data restored." painted before the
+ * layout the Server Action re-rendered, so the sidebar beside it still named
+ * the PayPal sandbox and its toggle offered the emulator. Next's half of that
+ * ordering is small enough to stand in for here. `callServer`
+ * (node_modules/next/dist/client/app-call-server.js) calls the action inside
+ * `startTransition`, the router's dispatch sets its state to a promise in
+ * that transition (app-router-instance.js `dispatchAction`), and the router
+ * reads that state with `use()`. The action's own promise resolves BEFORE
+ * the router's promise does (server-action-reducer.js resolves the result,
+ * then builds the new tree). The harness below does exactly that, with a
+ * badge in place of the sidebar, so the two can be resolved one at a time.
  */
+import { Suspense, startTransition, use, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
@@ -27,6 +31,40 @@ const RESTORED = "Sample data restored.";
 let synced = 0;
 const onSynced = () => synced++;
 
+/**
+ * The router's state setter, published by the rendered harness. Next keeps
+ * its dispatch in a module variable for the same reason (use-action-queue.js):
+ * the action is called from outside the component that owns the state.
+ */
+const router: { setLayout: (next: Promise<string>) => void } = {
+  setLayout: () => {
+    throw new Error("The harness has not rendered.");
+  },
+};
+
+/** The sidebar badge, reading the router state the way the router does. */
+function Badge({ layout }: { layout: string | Promise<string> }) {
+  return (
+    <span data-testid="badge">
+      {typeof layout === "string" ? layout : use(layout)}
+    </span>
+  );
+}
+
+/** The dashboard as the action re-renders it: one router state, one form. */
+function Dashboard() {
+  const [layout, set] = useState<string | Promise<string>>("PayPal sandbox");
+  useEffect(() => {
+    router.setLayout = set;
+  }, []);
+  return (
+    <Suspense fallback={null}>
+      <Badge layout={layout} />
+      <SyncSettingsForm currentDays={7} hasSyncedData />
+    </Suspense>
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   synced = 0;
@@ -38,44 +76,70 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Press "Load sample data", then confirm, and hand back the switch's resolver. */
+/**
+ * Press "Load sample data", then confirm. The action is answered the way
+ * Next answers it: the router's re-render is dispatched in a transition as
+ * the action is called, and the two promises are handed back to settle
+ * separately.
+ */
 async function restore(user: UserEvent) {
-  const pending = Promise.withResolvers<void>();
-  actions.loadMockData.mockReturnValueOnce(pending.promise);
-  render(<SyncSettingsForm currentDays={7} hasSyncedData />);
+  const result = Promise.withResolvers<void>();
+  const layout = Promise.withResolvers<string>();
+  actions.loadMockData.mockImplementationOnce(() => {
+    startTransition(() => router.setLayout(layout.promise));
+    return result.promise;
+  });
+  render(<Dashboard />);
   await user.click(screen.getByRole("button", { name: "Load sample data" }));
   await user.click(
     screen.getByRole("button", { name: "Yes, restore sample data" }),
   );
-  return pending;
+  return { result, layout };
 }
 
-describe("Settings: restore sample data (#934)", () => {
-  it("confirms only once the switch lands, and clears three seconds after it painted", async () => {
-    // `shouldAdvanceTime`, for the reason tests/component/credential-reveal
-    // gives: React's scheduler and userEvent both wait on real timers.
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const pending = await restore(user);
+const badge = () => screen.getByTestId("badge").textContent;
 
-    // Still running: no confirmation, and the button says it is busy.
-    expect(screen.queryByText(RESTORED)).toBeNull();
+describe("Settings: restore sample data (#934)", () => {
+  it("paints the confirmation in the same commit as the re-rendered layout, and announces it", async () => {
+    const user = userEvent.setup();
+    const { result, layout } = await restore(user);
     expect(
       screen
         .getByRole("button", { name: "Clearing…" })
         .hasAttribute("disabled"),
     ).toBe(true);
-    expect(synced).toBe(0);
 
-    await act(async () => pending.resolve());
+    // The action has answered and the layout has not: nothing may claim the
+    // restore is done while the sidebar still names the sandbox. This is the
+    // assertion the bug fails, with the confirmation over "PayPal sandbox".
+    await act(async () => result.resolve());
+    expect(screen.queryByText(RESTORED)).toBeNull();
+    expect(badge()).toBe("PayPal sandbox");
+
+    await act(async () => layout.resolve("Local emulator"));
     await screen.findByText(RESTORED);
+    expect(badge()).toBe("Local emulator");
     expect(synced).toBe(1);
+    // A polite live region that was on the page before it filled, so the
+    // result is announced and not only painted.
+    expect(screen.getByRole("status").textContent).toBe(RESTORED);
+  });
 
-    // The reset is armed by the effect that runs after the confirmation's
-    // commit. Drain it and prove it is scheduled, so the three seconds below
-    // are counted from the paint and not from a clock already moved.
-    await act(async () => {});
-    expect(vi.getTimerCount()).toBe(1);
+  it("clears the confirmation three seconds after it painted, however late the layout was", async () => {
+    // `shouldAdvanceTime`, for the reason tests/component/credential-reveal
+    // gives: React's scheduler and userEvent both wait on real timers.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { result, layout } = await restore(user);
+
+    // A layout that takes longer than the whole window to arrive. A timer
+    // counted from the action's answer would have spent it by the paint.
+    await act(async () => result.resolve());
+    await act(async () => {
+      vi.advanceTimersByTime(3_500);
+    });
+    await act(async () => layout.resolve("Local emulator"));
+    await screen.findByText(RESTORED);
 
     await act(async () => {
       vi.advanceTimersByTime(2_500);
@@ -93,10 +157,16 @@ describe("Settings: restore sample data (#934)", () => {
 
   it("a refused switch says so, confirms nothing, and offers the button again", async () => {
     const user = userEvent.setup();
-    const pending = await restore(user);
+    const refused = Promise.withResolvers<void>();
+    actions.loadMockData.mockReturnValueOnce(refused.promise);
+    render(<Dashboard />);
+    await user.click(screen.getByRole("button", { name: "Load sample data" }));
+    await user.click(
+      screen.getByRole("button", { name: "Yes, restore sample data" }),
+    );
 
     await act(async () =>
-      pending.reject(new Error("Studio could not read state.json.")),
+      refused.reject(new Error("Studio could not read state.json.")),
     );
 
     await screen.findByText(
