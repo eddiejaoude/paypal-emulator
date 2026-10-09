@@ -12,7 +12,12 @@
  *     credential pair that issued the refused token and replays the request
  *     once with the fresh one
  *   • idempotency: POSTs always carry a PayPal-Request-Id, generated once and
- *     reused across retries, so a retried create can never double-create
+ *     reused across retries, so a retried create can never double-create on
+ *     an API that declares the header. Webhooks v1 declares none
+ *     (lib/emulator/idempotent-replay.ts, NO_HEADER_WEBHOOKS), so the key
+ *     dedupes nothing there, and its side-effecting POSTs pass `retries: 0`
+ *     (createPayPalWebhookEndpoint, simulatePayPalWebhook in
+ *     lib/paypal-api.ts, #860)
  *   • one base: the URL is built from getApiBase() and refused unless it
  *     resolves inside that base, and a redirect is an error rather than a hop
  *   • no call at all in the sandbox snapshot (#292): the refusal is thrown
@@ -120,6 +125,26 @@ export class PayPalApiError extends Error {
   }
 }
 
+/**
+ * Log a refusal Studio has translated into its own sentence, and return the
+ * sentence that points the reader at the log line.
+ *
+ * Two audiences (#826): the copy gets what happened and what to do next,
+ * never PayPal's JSON or its error codes, and the terminal gets the detail
+ * (method, path, status, PayPal's body and debug id, all in `err.message`).
+ * The short reference is what joins the two, so a developer who wants
+ * PayPal's own words can find the one line that carries them. `what` names
+ * the refusal in the log, in the words of the sentence the reader got. The
+ * line uses the `[studio]` prefix and `console.error` every other
+ * sentence-for-the-reader, detail-for-the-log site uses
+ * (app/actions/result.ts), so one grep of the terminal finds them all.
+ */
+export function logRefusal(err: PayPalApiError, what: string): string {
+  const reference = randomUUID().slice(0, 8);
+  console.error(`[studio] reference ${reference}: ${what}. ${err.message}`);
+  return `PayPal's full answer is in the terminal running Studio, under reference ${reference}.`;
+}
+
 export interface PayPalResponse<T> {
   status: number;
   /** Parsed JSON body, or {} when the response had no body (202/204). */
@@ -157,7 +182,12 @@ export interface PayPalRequestInit {
    * omitted; pass one explicitly to dedupe across separate calls.
    */
   requestId?: string;
-  /** Extra retry attempts for 429/transient failures. Default 2. */
+  /**
+   * Extra retry attempts for 429/transient failures. Default 2. A POST is
+   * only safe to retry when its API dedupes on PayPal-Request-Id; pass 0 for
+   * one that does not (Webhooks v1), where a retry of an attempt that reached
+   * PayPal acts twice.
+   */
   retries?: number;
   /**
    * Whether a 401 on a bearer-authenticated call may be retried once with a
@@ -340,9 +370,17 @@ async function reauthenticate(staleToken: string): Promise<string | null> {
   try {
     const { refreshPayPalToken } = await import("@/lib/paypal-api");
     return await refreshPayPalToken(staleToken);
-  } catch {
-    // Credentials gone, or PayPal refused the exchange — the caller's
-    // original 401 is the more useful error.
+  } catch (err) {
+    // PayPal refused the re-exchange: the pair itself is now wrong (a rotated
+    // secret, a revoked app). lib/paypal-api.ts has already turned that into
+    // the reader's sentence and logged PayPal's answer under the reference it
+    // names, so that sentence is the error to surface. Returning null here
+    // would rethrow the bearer call's own 401 instead, whose message is
+    // PayPal's raw JSON, and leave the logged reference pointing at nothing
+    // the reader was shown (#826). A PayPalApiError (the exchange could not
+    // reach PayPal, or PayPal failed it for another reason) says nothing
+    // about the pair, so the caller's original 401 stays the better answer.
+    if (err instanceof Error && !(err instanceof PayPalApiError)) throw err;
     return null;
   }
 }

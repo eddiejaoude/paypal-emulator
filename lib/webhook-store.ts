@@ -5,11 +5,14 @@ import { getDb } from "./db";
 import {
   FORWARD_BLOCK_REASONS,
   isFaultCase,
+  isProcessedReason,
   type DeliveryOrigin,
   type EventVerification,
   type FaultCase,
   type ForwardBlockReason,
   type ForwardTrigger,
+  type ProcessedReason,
+  type ProcessRecord,
 } from "./webhook-policy";
 import { isMockEvent } from "./webhook-health";
 import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
@@ -134,6 +137,14 @@ export interface ReceivedEventSummary {
    */
   processed?: boolean | null;
   /**
+   * Why `processed` is false, when the code that recorded it said: a body
+   * Studio could not read, an event type it does not mirror, or a failure
+   * whose detail is in the server log. Null for an applied row, for a row
+   * Studio never tried to apply (an unconfirmed delivery), and for every
+   * row written before #876.
+   */
+  processedReason?: ProcessedReason | null;
+  /**
    * Set when the developer asked Studio for this delivery to go wrong on
    * purpose (a Test Lab fault case, #359); null for every ordinary delivery.
    * What makes a deliberately forged or dropped event read as Studio's own
@@ -241,11 +252,12 @@ const PRUNABLE = `verification NOT IN ('verified', 'studio-signed', 'polled',
  */
 const EVENT_COLUMNS = `id, type, received_at, forwarded, attempts,
   verification, delivery_origin, forward_block_reason, processed_state,
-  verification_webhook_id, resource_id, resource_type, related_order_id,
-  related_subscription_id, fault_case`;
+  processed_reason, verification_webhook_id, resource_id, resource_type,
+  related_order_id, related_subscription_id, fault_case`;
 
 function rowToEventSummary(row: Row): ReceivedEventSummary {
   const fault = row.fault_case ? String(row.fault_case) : "";
+  const reason = row.processed_reason ? String(row.processed_reason) : "";
   const blocked = row.forward_block_reason
     ? String(row.forward_block_reason)
     : null;
@@ -278,6 +290,9 @@ function rowToEventSummary(row: Row): ReceivedEventSummary {
       row.processed_state === null || row.processed_state === undefined
         ? null
         : Number(row.processed_state) === 1,
+    // An unknown name reads as no reason, so the drawer falls back to its
+    // own copy rather than the feed read failing.
+    processedReason: isProcessedReason(reason) ? reason : null,
     // An unknown name reads as an ordinary delivery rather than failing
     // the whole feed read, as parseEnum does for the columns above.
     faultCase: isFaultCase(fault) ? fault : null,
@@ -334,6 +349,7 @@ const INSERT_COLUMN_NAMES = [
   "delivery_origin",
   "forward_block_reason",
   "processed_state",
+  "processed_reason",
   "verification_webhook_id",
   "verification_profile_id",
   "payload_event_id",
@@ -398,6 +414,7 @@ function eventInsertArgs(event: ReceivedEvent) {
       : event.processed
         ? 1
         : 0,
+    event.processedReason ?? null,
     event.verificationWebhookId ?? null,
     event.verificationProfileId ?? null,
     payloadEventId(event.rawBody),
@@ -1021,22 +1038,28 @@ export async function addAttempt(
 }
 
 /**
- * Record whether Studio applied this event to its own tables. Separate from
- * forwarding on purpose: an event can be processed but never forwarded (no
+ * Record what processing this event came to. Separate from forwarding on
+ * purpose: an event can be processed but never forwarded (no
  * STUDIO_FORWARD_URL), or forwarded but never processed (Studio only acts on
  * events PayPal confirmed, or that it fetched itself).
  *
- * Always writes an explicit true/false. NULL is reserved for rows written
- * before this was tracked at all.
+ * Always writes an explicit true/false, with the reason beside a false one.
+ * NULL is reserved for rows written before this was tracked at all.
  */
 export async function setProcessed(
   id: string,
-  applied: boolean,
+  record: ProcessRecord,
 ): Promise<void> {
   const db = await getDb();
+  const reason: ProcessedReason | null =
+    record.outcome === "applied"
+      ? null
+      : record.outcome === "failed"
+        ? "failed"
+        : record.reason;
   await db.execute({
-    sql: `UPDATE webhook_events SET processed_state = ? WHERE id = ?`,
-    args: [applied ? 1 : 0, id],
+    sql: `UPDATE webhook_events SET processed_state = ?, processed_reason = ? WHERE id = ?`,
+    args: [record.outcome === "applied" ? 1 : 0, reason, id],
   });
 }
 

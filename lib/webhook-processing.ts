@@ -8,9 +8,11 @@
  * authenticity comes from provenance) — one implementation, so the two
  * ingestion paths can never apply different transitions.
  *
- * Errors are the caller's concern; both callers deliberately swallow them so
- * a processing hiccup never breaks event receipt, and record the event as not
- * applied.
+ * Returns what the event came to: applied, or skipped with the reason a body
+ * Studio could not act on was refused (lib/webhook-policy.ts, ProcessOutcome).
+ * A real fault is a throw. Both callers catch it, log it with the event's id
+ * and type, and record the event as not applied, so a processing hiccup never
+ * breaks event receipt and never passes for an apply.
  *
  * The one PayPal read here (a plan Studio has not synced, to price a
  * subscriber) asks as the profile the delivery belongs to, which only the
@@ -37,6 +39,8 @@ import {
   parseSubscriptionStatus,
 } from "@/lib/subscription-status";
 import type { Order, StoredPayment, Subscriber } from "@/types";
+import type { ProcessOutcome, ProcessSkipReason } from "@/lib/webhook-policy";
+import { isRecord } from "@/lib/type-guards";
 import { resolvePlan, subscriptionPrice } from "@/lib/subscription-mapping";
 import { parseWireMoney, type WireMoney } from "@/lib/money";
 import {
@@ -174,6 +178,13 @@ async function planChange(
   };
 }
 
+/** The outcome for an event Studio read but did not act on. */
+function skipped(reason: ProcessSkipReason): ProcessOutcome {
+  return { outcome: "skipped", reason };
+}
+
+const APPLIED: ProcessOutcome = { outcome: "applied" };
+
 /**
  * Apply one event to Studio's tables. `token` gets a PayPal token for the
  * profile the event belongs to; it is asked only when a plan Studio has not
@@ -183,26 +194,23 @@ export async function processWebhookEvent(
   eventType: string,
   rawBody: string,
   token: () => Promise<string>,
-): Promise<void> {
-  let payload: Record<string, unknown>;
+): Promise<ProcessOutcome> {
+  let payload: unknown;
   try {
-    payload = JSON.parse(rawBody) as Record<string, unknown>;
+    payload = JSON.parse(rawBody);
   } catch {
-    return; // malformed — nothing to process
+    return skipped("body-not-json");
   }
-  // `null` is valid JSON but has no fields; reading `.resource` off it would
-  // throw, and a body with nothing in it is the same "nothing to process" as
-  // one that failed to parse.
-  if (typeof payload !== "object" || payload === null) return;
-
-  const resource = payload.resource as Record<string, unknown> | undefined;
-  if (!resource) return;
+  // `null`, an array or a scalar is valid JSON with no fields to read, the
+  // same "nothing to apply" as an envelope whose resource is missing.
+  const resource = isRecord(payload) ? payload.resource : undefined;
+  if (!isRecord(resource)) return skipped("no-resource");
 
   // ── Billing subscription events ──────────────────────────────────────────
 
   if (eventType.startsWith("BILLING.SUBSCRIPTION.")) {
     const subId = String(resource.id ?? "");
-    if (!subId) return;
+    if (!subId) return skipped("no-subscription-id");
 
     // Each field only when the resource carries it: an event changes what it
     // reports and nothing else. Defaulting an absent field here is what once
@@ -241,13 +249,11 @@ export async function processWebhookEvent(
         // No last payment, and neither Studio's synced plans nor PayPal state
         // a price for the plan. A row priced 0 USD would state one PayPal
         // never did, and nothing else ever creates this subscriber, so the
-        // event is refused: the caller records it as not applied, which is
-        // what the Webhooks page shows for it.
-        if (!price) {
-          throw new Error(
-            `Subscription ${subId} was not stored: the event carries no last payment and no price is known for plan ${planId ?? "(none named)"}.`,
-          );
-        }
+        // event is refused. A decision with a known cause, not a fault: it is
+        // skipped with that cause, which the drawer states in words, rather
+        // than thrown into the server log (#876). A PayPal plan read that
+        // fails is still a throw, from resolvePlan above.
+        if (!price) return skipped("no-price");
         await upsertSubscriber({
           id: subId,
           planId: planId ?? "",
@@ -302,8 +308,10 @@ export async function processWebhookEvent(
         }
         break;
       }
+      default:
+        return skipped("unsupported-event-type");
     }
-    return;
+    return APPLIED;
   }
 
   // ── Subscription payments ─────────────────────────────────────────────────
@@ -314,7 +322,7 @@ export async function processWebhookEvent(
   // the subscription is active.
   if (eventType === WEBHOOK_EVENTS.SALE_COMPLETED) {
     const subId = String(resource.billing_agreement_id ?? "");
-    if (!subId) return;
+    if (!subId) return skipped("no-subscription-id");
     // A v1 sale states its money as `{ total, currency }`. It prices only a
     // subscriber stored with no known price (#881): a sale's total can carry
     // a prorated cycle, shipping or a captured balance, so it never replaces
@@ -330,11 +338,13 @@ export async function processWebhookEvent(
       status: "ACTIVE",
       ...(paid && unpriced ? { price: paid } : {}),
     });
-    return;
+    return APPLIED;
   }
 
   // ── Order captures ────────────────────────────────────────────────────────
   if (CAPTURE_STATE_EVENTS.includes(eventType)) {
     await confirmCapture(resource);
+    return APPLIED;
   }
+  return skipped("unsupported-event-type");
 }

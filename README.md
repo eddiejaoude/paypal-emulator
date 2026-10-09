@@ -254,13 +254,9 @@ Open the sync menu in the header and click **Sync sandbox data**. Studio fetches
 
 Each database runs in SQLite's write-ahead log mode, so recent writes can sit in a `<name>.db-wal` file beside it. Studio folds that log into the `.db` when it opens the file and when you stop the server, but a copy or backup of a data dir must include the `-wal` files, especially one taken while Studio is running.
 
-The database persists across restarts so the dashboard loads instantly. To reset:
+The database persists across restarts so the dashboard loads instantly. To reset one environment, open **Settings → Maintenance → Danger zone** ([localhost:2999/dashboard/settings?tab=maintenance#danger-zone](http://localhost:2999/dashboard/settings?tab=maintenance#danger-zone)) and click **Reset all data**. It permanently deletes the current environment's synced PayPal records, subscribers, received webhook events and sync history, and everything else Studio recorded for that environment: disputes, shipment trackers, saved payment methods, recorded API requests, journeys and workflow runs. It keeps your sandbox apps and their credentials, your saved workflows and the shared settings. Subscribers only ever arrive by webhook, so a sandbox reset loses them for good. Offline reloads the sample data straight away; for a sandbox app, click **Sync sandbox data** again.
 
-```bash
-rm -rf .studio
-```
-
-Then click **Sync** again.
+If Studio cannot open Settings, stop it and delete only that environment's database files from the data directory (`.studio/` by default, or the directory `STUDIO_DATA_DIR` points at): `offline.db` for the local emulator, or `sandbox.<profileId>.db` for a sandbox app, together with the `-wal` and `-shm` files beside it. Then start Studio again. Do not delete the whole data directory: it also holds `state.json`, so deleting it also deletes your stored sandbox credentials, along with every other environment's database and the subscribers in it, the offline webhook signing key, your saved workflows and your recorded cassettes.
 
 Deleting a profile keeps its database file: tick **Also delete its data** in the delete prompt when you want the rows gone too. Adding a sandbox under a name you used before mints a **new** profile id, and therefore a new file, so a kept file is never re-attached to a different PayPal account. **Reset all data** sweeps the files of profiles that no longer exist and names each one in its confirmation, except when `.studio/state.json` cannot be read: Studio then cannot tell which files are orphaned, so it sweeps none of them and says so in the server log.
 

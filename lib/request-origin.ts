@@ -99,41 +99,66 @@ export function forbiddenOrigin(
 }
 
 /**
+ * The Host half of the local gates: a 403 `Response` when the request did not
+ * come from this machine, or null when it may proceed.
+ *
+ * This is the gate a READ-ONLY route handler runs as its first statement
+ * (the GETs under app/api/studio, the forward-target probe). proxy.ts
+ * already answers a tunneled request with an empty 404 before any route
+ * runs, but that is one gate and not the authorization: a matcher added to
+ * the proxy, or a regression in it, would otherwise publish recorded payer
+ * emails, order ids and the activity feed at the tunnel URL with nothing
+ * behind it (#858). A read needs no Origin check, because CORS already stops
+ * a cross-origin page from reading the answer.
+ *
+ * Refused when a Cloudflare edge header is present or the Host is not
+ * loopback (`isTunnelRequest`). `surface` names the endpoint in the message
+ * ("search index", "activity feed"). Same `{ name, message }` body shape as
+ * `forbiddenOrigin`, with its own name so a caller can tell which gate turned
+ * it away. `tests/unit/route-handler-local-gate.test.ts` calls every route
+ * handler with a tunneled Host, so a route that skips this fails there.
+ */
+export function forbiddenTunnel(
+  req: Request,
+  surface: string,
+): Response | null {
+  if (!isTunnelRequest(req.headers)) return null;
+  return Response.json(
+    {
+      name: "STUDIO_FORBIDDEN_HOST",
+      message:
+        `The ${surface} only accepts requests addressed to localhost. ` +
+        "Studio binds 127.0.0.1; a request that arrived under any other " +
+        "host name came from off this machine.",
+    },
+    { status: 403 },
+  );
+}
+
+/**
  * Both gates a LOCAL CONTROL surface needs, in the order they must run.
  * Returns a 403 `Response`, or null when the request may proceed.
  *
  * A control surface is one that drives Studio itself — the catalog endpoint
- * that reconciles a real sandbox, the MCP endpoint that exposes every tool.
- * They are unauthenticated, so two different senders have to be excluded and
- * one Origin check can't do both:
+ * that reconciles a real sandbox, the MCP endpoint that exposes every tool,
+ * the watermark writes behind the rail's badges. They are unauthenticated,
+ * so two different senders have to be excluded and one Origin check can't
+ * do both:
  *
- *   1. Host must be loopback and Cloudflare edge headers must be absent. The
- *      npm scripts bind `-H 127.0.0.1`, but a custom start (`-H 0.0.0.0`, a
- *      container) would otherwise publish the surface to the LAN — and a
- *      non-browser client sends no Origin, so the Origin gate never sees it.
+ *   1. Host must be loopback and Cloudflare edge headers must be absent
+ *      (`forbiddenTunnel`). The npm scripts bind `-H 127.0.0.1`, but a custom
+ *      start (`-H 0.0.0.0`, a container) would otherwise publish the surface
+ *      to the LAN — and a non-browser client sends no Origin, so the Origin
+ *      gate never sees it.
  *   2. Origin, when present, must be loopback (see `isCrossOriginBlocked`) —
  *      that's the drive-by browser page.
  *
  * `surface` names the endpoint in the message ("catalog control endpoint",
- * "MCP endpoint"). Same `{ name, message }` body shape as `forbiddenOrigin`,
- * with its own name for the Host refusal so a caller can tell which gate
- * turned it away.
+ * "MCP endpoint").
  */
 export function forbiddenLocalControl(
   req: Request,
   surface: string,
 ): Response | null {
-  if (isTunnelRequest(req.headers)) {
-    return Response.json(
-      {
-        name: "STUDIO_FORBIDDEN_HOST",
-        message:
-          `The ${surface} only accepts requests addressed to localhost. ` +
-          "Studio binds 127.0.0.1; a request that arrived under any other " +
-          "host name came from off this machine.",
-      },
-      { status: 403 },
-    );
-  }
-  return forbiddenOrigin(req, surface);
+  return forbiddenTunnel(req, surface) ?? forbiddenOrigin(req, surface);
 }

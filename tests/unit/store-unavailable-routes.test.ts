@@ -4,6 +4,7 @@ import type * as PayPalModule from "@/lib/paypal";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import { GET as activityGet } from "@/app/api/studio/activity/route";
 import { GET as searchGet } from "@/app/api/studio/search/route";
+import { loopbackRequest } from "../support/loopback-request";
 
 /**
  * `api/studio/activity` and `api/studio/search` answering a broken store with
@@ -61,7 +62,7 @@ vi.mock("@/lib/sync-store", async (importOriginal) => ({
 
 describe("store-unavailable envelope", () => {
   it("activity answers 500 STUDIO_STORE_UNAVAILABLE with the failure in the message", async () => {
-    const res = await activityGet();
+    const res = await activityGet(loopbackRequest("/api/studio/activity"));
 
     expect(res.status).toBe(500);
     const body = (await res.json()) as { name: string; message: string };
@@ -74,7 +75,7 @@ describe("store-unavailable envelope", () => {
   });
 
   it("search answers 500 STUDIO_STORE_UNAVAILABLE rather than an empty index", async () => {
-    const res = await searchGet();
+    const res = await searchGet(loopbackRequest("/api/studio/search"));
 
     expect(res.status).toBe(500);
     const body = (await res.json()) as { name: string; message: string };

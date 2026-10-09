@@ -145,16 +145,19 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
 
   // Configured, nothing has dialled it yet: name the target in neutral zinc
   // rather than guess. Same chip geometry as the two verdicts below, so the
-  // probe's answer recolours it without moving the row.
+  // probe's answer recolours it without moving the row. The label is
+  // zinc-400 and the host zinc-300, the green verdict's dim-label, bright-host
+  // order: the label was zinc-500, 3.67:1 on this zinc-900 chip, and axe
+  // caught it whenever the probe had not answered yet (#864).
   if (health.reachable === null) {
     return (
       <div
         {...transferAttrs}
         title={`Forwarding incoming PayPal webhook events to ${health.url}. Checking whether your dev server is responding.`}
-        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 transition-colors"
+        className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 transition-colors"
       >
         {glyph}
-        <span className="text-zinc-500">Webhooks →</span> {health.host}
+        <span className="text-zinc-400">Webhooks →</span> {health.host}
       </div>
     );
   }

@@ -169,8 +169,9 @@ export function CassetteSettings({
    * `isPending` (see above), so exactly one action is ever in flight and
    * exactly one control ever has a place to get back. And the restore keys
    * off `isPending` going false rather than off the `onSuccess`/`onError`
-   * handlers, because those run INSIDE the transition, while the control is
-   * still disabled and `.focus()` on a disabled control does nothing.
+   * handlers, because those run after the await but before `isPending`
+   * falls, while the control is still disabled and `.focus()` on a disabled
+   * control does nothing.
    *
    * The ref is the whole record of whether a restore is owed, and no second
    * flag is needed to tell a settling render from any other one: it is

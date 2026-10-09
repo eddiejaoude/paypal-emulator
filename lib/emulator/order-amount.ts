@@ -33,7 +33,7 @@ import {
   SHAPE_NAMED_ISSUES,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
-import { CURRENCY_CODE_ANY_CASE } from "@/lib/money";
+import { CURRENCY_CODE_ANY_CASE, currencyExponent } from "@/lib/money";
 import {
   asObject,
   type Json,
@@ -101,6 +101,37 @@ export function decimals(money: unknown): number {
   if (typeof value !== "string") return 0;
   const dot = value.indexOf(".");
   return dot === -1 ? 0 : value.length - dot - 1;
+}
+
+/**
+ * True when sandbox refuses a money value's decimal places with
+ * DECIMALS_NOT_SUPPORTED rather than DECIMAL_PRECISION. Read from the value
+ * as sent and the money object's own currency, after the floor has been
+ * ruled out: a value below it reports that alone. Two rules, both measured
+ * credentialed on Orders v2 create on 2026-10-02 and 2026-10-09 (#811):
+ *
+ *   - A currency PayPal's currency codes page says "does not support
+ *     decimals" (HUF, JPY and TWD, `currencyExponent` in lib/money.ts): a
+ *     non-zero decimal digit, or three or more places even when every one is
+ *     zero. JPY "12.3", "0.5", "12.345", "12.000" and "0.000001" were each
+ *     refused; "12.0" and "12.00" were created.
+ *   - Every other currency: exactly three places, the last one zero, with a
+ *     non-zero whole part. USD "12.340", "1.000", "9.990", "10.050",
+ *     "01.230" and EUR "12.340" were refused with this issue, while "0.010",
+ *     "0.990", ".120", "12.345", "12.3400" and "12.340000" answered
+ *     DECIMAL_PRECISION. PayPal documents no reason for the line; this
+ *     reproduces where sandbox draws it.
+ *
+ * https://developer.paypal.com/api/rest/reference/currency-codes/
+ */
+function decimalsNotSupported(money: unknown): boolean {
+  const { value, currency_code: code } = asObject(money);
+  if (typeof value !== "string" || typeof code !== "string") return false;
+  const [whole = "", fraction = ""] = value.replace(/^-/, "").split(".");
+  if (currencyExponent(code) === 0) {
+    return fraction.length > 2 || /[1-9]/.test(fraction);
+  }
+  return fraction.length === 3 && fraction.endsWith("0") && /[1-9]/.test(whole);
 }
 
 /**
@@ -238,7 +269,7 @@ export function withUpperCaseCurrencies(unit: Json): Json {
 
 /**
  * The 422 `UNPROCESSABLE_ENTITY` rules for a purchase unit's breakdown and
- * items: the sums PayPal recomputes, the two-decimal precision it enforces,
+ * items: the sums PayPal recomputes, the decimal places each currency takes,
  * and the single currency it requires across the whole order.
  *
  * Returns every failing rule, not the first: PayPal reports an items/tax
@@ -270,17 +301,21 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
     });
   };
 
-  // ── Two decimals, no negatives, under PayPal's ceiling ────────────────────
+  // ── The currency's decimals, no negatives, under PayPal's ceiling ─────────
   // `zeroAllowed` is false for the unit's own total only: PayPal refuses an
   // order for nothing, but a zero shipping, handling or discount component is
   // exactly what its own PATCH example sends.
   //
-  // A value below the floor reports that alone, never DECIMAL_PRECISION
+  // A value below the floor reports that alone, never a decimals issue
   // beside it, and the floor reads the value as sent, not rounded to cents.
   // Measured credentialed on 2026-10-02 (#748): the total "-5.001", "0.000"
   // and "-0.001" each answered CANNOT_BE_ZERO_OR_NEGATIVE alone, a
   // breakdown discount "-5.001" CANNOT_BE_NEGATIVE alone, and the total
-  // "0.001" DECIMAL_PRECISION.
+  // "0.001" DECIMAL_PRECISION. JPY "-5.5", "0.0" and "0.000" answered the
+  // floor alone too (2026-10-09, #811).
+  //
+  // Past the floor, DECIMALS_NOT_SUPPORTED wins over DECIMAL_PRECISION:
+  // sandbox answered JPY "12.345" and USD "12.340" with it alone (#811).
   const bounded = (
     field: string,
     money: unknown,
@@ -302,6 +337,16 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
             "decimals, only two decimal place precision is supported."
           : "Must be greater than zero. If the currency supports decimals, " +
             "only two decimal place precision is supported.",
+      });
+    } else if (decimalsNotSupported(money)) {
+      issues.push({
+        field: `${field}/value`,
+        location: "body",
+        issue: "DECIMALS_NOT_SUPPORTED",
+        description:
+          "Currency does not support decimals. Please refer to " +
+          "https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ " +
+          "for more information.",
       });
     } else if (decimals(money) > 2) {
       issues.push({

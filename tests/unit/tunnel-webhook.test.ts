@@ -31,6 +31,7 @@ import {
   TEST_PROFILE_ID,
 } from "../support/temp-data-dir";
 import {
+  hangUntilAborted,
   json,
   recordFetch,
   type RecordedCall,
@@ -60,7 +61,8 @@ vi.mock("@/lib/env", () => ({
 }));
 
 // Deferred so tempDataDir() has pointed STUDIO_DATA_DIR at the throwaway
-// directory before the store modules first read it.
+// directory before the store modules first read it (lib/paypal-http imports
+// lib/state-store too).
 const { registerTunnelWebhook, unregisterTunnelWebhook, WEBHOOK_PATH } =
   await import("@/lib/tunnel-webhook");
 const {
@@ -71,6 +73,7 @@ const {
   setConfig,
 } = await import("@/lib/state-store");
 const { TRACKED_EVENT_TYPES } = await import("@/lib/webhook-subscriptions");
+const { PayPalApiError } = await import("@/lib/paypal-http");
 
 /** The tunnel Studio is registering for. */
 const TUNNEL = "https://calm-owl-1234.trycloudflare.com";
@@ -91,13 +94,20 @@ let calls: RecordedCall[] = [];
 /**
  * PayPal, reduced to the four routes this module drives: the token exchange,
  * the endpoint list, the create, and the delete. `webhooks` is what the
- * account currently holds; `onDelete` decides whether a delete succeeds,
- * which is the retry path's whole input.
+ * account currently holds; `onCreate` and `onDelete` decide how the create
+ * and a delete are answered, which are the refusal and retry paths' whole
+ * input.
  */
 function stubPayPal(
   webhooks: ListedWebhook[],
-  onDelete: (id: string) => Response = () =>
-    new Response(null, { status: 204 }),
+  {
+    onCreate = (sent) =>
+      json(201, { id: "WH-NEW", url: sent.url, event_types: [] }),
+    onDelete = () => new Response(null, { status: 204 }),
+  }: {
+    onCreate?: (sent: { url: string }) => Response | Promise<Response>;
+    onDelete?: (id: string) => Response;
+  } = {},
 ): void {
   calls = recordFetch(
     (call) => {
@@ -108,8 +118,7 @@ function stubPayPal(
       }
       if (call.path === "/v1/notifications/webhooks") {
         if (call.method === "POST") {
-          const sent = JSON.parse(call.body ?? "{}") as { url: string };
-          return json(201, { id: "WH-NEW", url: sent.url, event_types: [] });
+          return onCreate(JSON.parse(call.body ?? "{}") as { url: string });
         }
         return json(200, { webhooks });
       }
@@ -316,7 +325,7 @@ describe("the sweep before a registration", () => {
           "https://dead-owl-0001.trycloudflare.com/api/webhooks/paypal",
         ),
       ],
-      () => json(422, { name: "WEBHOOK_DELETE_FAILED" }),
+      { onDelete: () => json(422, { name: "WEBHOOK_DELETE_FAILED" }) },
     );
 
     const registered = await registerTunnelWebhook(TUNNEL);
@@ -410,6 +419,227 @@ describe("adoption instead of a duplicate", () => {
   });
 });
 
+/**
+ * A create Studio cannot confirm (#860). Webhooks v1 declares no
+ * PayPal-Request-Id, so the create is sent once; when its answer leaves open
+ * whether PayPal registered the endpoint, the only way to find out is to look.
+ * An endpoint found at EXACTLY the tunnel's callback is traffic Studio
+ * already receives, so adopting it is safe where adopting any other
+ * trycloudflare URL is not.
+ */
+describe("a create whose outcome is not a clean answer", () => {
+  const CALLBACK = `${TUNNEL}${WEBHOOK_PATH}`;
+
+  /** The POSTs to the create route the run sent. */
+  function creates(): RecordedCall[] {
+    return calls.filter(
+      (call) =>
+        call.method === "POST" && call.path === "/v1/notifications/webhooks",
+    );
+  }
+
+  /** The endpoint lists the run asked for. */
+  function listings(): RecordedCall[] {
+    return calls.filter(
+      (call) =>
+        call.method === "GET" && call.path === "/v1/notifications/webhooks",
+    );
+  }
+
+  // Deliberately not the name the issue guesses PayPal uses for a duplicate
+  // URL: that name is unconfirmed, so the adoption must not hang on it.
+  const refused = () =>
+    json(400, {
+      name: "INVALID_REQUEST",
+      message: "Request is not well-formed",
+    });
+
+  it.each([
+    { answer: "a 400 refusal", onCreate: refused },
+    {
+      // The duplicate refusal's status is as unmeasured as its name: PayPal's
+      // schema lists WEBHOOK_URL_ALREADY_EXISTS with no status attached.
+      answer: "a 422 refusal",
+      onCreate: () => json(422, { name: "UNPROCESSABLE_ENTITY" }),
+    },
+    {
+      answer: "a 503",
+      onCreate: () => json(503, { name: "SERVICE_UNAVAILABLE" }),
+    },
+    {
+      answer: "a network failure",
+      onCreate: () => Promise.reject(new TypeError("fetch failed")),
+    },
+  ])(
+    "adopts the endpoint at the exact tunnel URL after $answer",
+    async ({ onCreate }) => {
+      stubPayPal([endpoint("WH-ORPHAN", CALLBACK)], { onCreate });
+
+      const registered = await registerTunnelWebhook(TUNNEL);
+
+      expect(registered).toEqual({
+        id: "WH-ORPHAN",
+        profileId: TEST_PROFILE_ID,
+      });
+      // Owned under the profile whose token listed it, so the next sweep and
+      // a stop can delete it as the app that holds it.
+      expect(await getOwnedTunnelWebhooks()).toEqual([
+        { id: "WH-ORPHAN", profileId: TEST_PROFILE_ID },
+      ]);
+      // Sent once: a second create is what PayPal refuses, or registers twice.
+      expect(creates()).toHaveLength(1);
+    },
+  );
+
+  it("adopts the endpoint a create that timed out registered", async () => {
+    // The case the issue is named for: PayPal registered the endpoint and
+    // the answer never arrived. Without the lookup the endpoint holds one of
+    // the app's ten slots, owned by nobody, until somebody deletes it by hand.
+    vi.useFakeTimers();
+    try {
+      stubPayPal([endpoint("WH-ORPHAN", CALLBACK)], {
+        onCreate: () => {
+          const signal = creates().at(-1)?.signal;
+          if (!signal) throw new Error("the create carried no abort signal");
+          return hangUntilAborted(signal, () => undefined);
+        },
+      });
+
+      const pending = registerTunnelWebhook(TUNNEL);
+      await vi.advanceTimersByTimeAsync(120_000);
+      const registered = await pending;
+
+      expect(registered).toEqual({
+        id: "WH-ORPHAN",
+        profileId: TEST_PROFILE_ID,
+      });
+      expect(creates()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { where: "nothing registered at all", webhooks: [] },
+    {
+      where: "a different tunnel's endpoint",
+      webhooks: [
+        endpoint(
+          "WH-THEIRS",
+          "https://other-fox-9999.trycloudflare.com/api/webhooks/paypal",
+        ),
+      ],
+    },
+    {
+      where: "this tunnel host on another path",
+      webhooks: [endpoint("WH-PATH", `${TUNNEL}/api/webhooks/other`)],
+    },
+    {
+      where: "a host that merely starts with this tunnel's",
+      webhooks: [
+        endpoint(
+          "WH-LOOKALIKE",
+          "https://calm-owl-1234.trycloudflare.com.evil.example/api/webhooks/paypal",
+        ),
+      ],
+    },
+  ])(
+    "reports the 400 and adopts nothing when the account holds $where",
+    async ({ webhooks }) => {
+      stubPayPal(webhooks, { onCreate: refused });
+
+      const failure = await registerTunnelWebhook(TUNNEL).catch(
+        (err: unknown) => err,
+      );
+
+      expect(failure).toBeInstanceOf(PayPalApiError);
+      expect(failure).toMatchObject({ status: 400 });
+      expect(await ownedIds()).toEqual([]);
+      expect(deleted()).toEqual([]);
+    },
+  );
+
+  it("reports the create's refusal when the lookup fails too", async () => {
+    // The lookup is a second question. Its failure says nothing about the
+    // registration, so the error the developer sees is still the create's.
+    calls = recordFetch(
+      (call) => {
+        if (call.path.startsWith("/v1/oauth2/token")) {
+          return json(200, { access_token: "A21AA-token", expires_in: 0 });
+        }
+        return call.method === "POST"
+          ? refused()
+          : json(500, { name: "INTERNAL_SERVICE_ERROR" });
+      },
+      { base: env.API_BASE },
+    );
+
+    vi.useFakeTimers();
+    try {
+      const pending = registerTunnelWebhook(TUNNEL).catch(
+        (err: unknown) => err,
+      );
+      await vi.advanceTimersByTimeAsync(120_000);
+      const failure = await pending;
+
+      expect(failure).toBeInstanceOf(PayPalApiError);
+      expect(failure).toMatchObject({ status: 400 });
+      expect(listings().length).toBeGreaterThan(0);
+      expect(await ownedIds()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { status: 401, name: "AUTHENTICATION_FAILURE" },
+    { status: 403, name: "NOT_AUTHORIZED" },
+    { status: 429, name: "RATE_LIMIT_REACHED" },
+  ])(
+    "does not look for an endpoint after a $status, which registered nothing",
+    async ({ status, name }) => {
+      // An exact match is listed, and still not adopted: these answers say
+      // PayPal did not act on the create, so an endpoint at this URL is not
+      // one this registration made, and the refusal is the developer's to see.
+      stubPayPal([endpoint("WH-ORPHAN", CALLBACK)], {
+        onCreate: () => json(status, { name }),
+      });
+
+      const failure = await registerTunnelWebhook(TUNNEL).catch(
+        (err: unknown) => err,
+      );
+
+      expect(failure).toBeInstanceOf(PayPalApiError);
+      expect(failure).toMatchObject({ status });
+      expect(listings()).toEqual([]);
+      expect(await ownedIds()).toEqual([]);
+    },
+  );
+
+  it("does not look for an endpoint after a refused redirect, which never reached PayPal", async () => {
+    // What Node's fetch throws for a 3xx under `redirect: "error"`, built as
+    // tests/unit/paypal-request-base-fence.test.ts builds it: the reason is
+    // only on `cause`.
+    stubPayPal([endpoint("WH-ORPHAN", CALLBACK)], {
+      onCreate: () =>
+        Promise.reject(
+          new TypeError("fetch failed", {
+            cause: new Error("unexpected redirect"),
+          }),
+        ),
+    });
+
+    const failure = await registerTunnelWebhook(TUNNEL).catch(
+      (err: unknown) => err,
+    );
+
+    expect(failure).toBeInstanceOf(PayPalApiError);
+    expect(failure).toMatchObject({ status: null, reason: "redirect" });
+    expect(listings()).toEqual([]);
+    expect(await ownedIds()).toEqual([]);
+  });
+});
+
 describe("unregisterTunnelWebhook", () => {
   it("deletes the endpoint and forgets it", async () => {
     await addOwnedTunnelWebhook("WH-LIVE", TEST_PROFILE_ID);
@@ -425,7 +655,9 @@ describe("unregisterTunnelWebhook", () => {
     // Stopping a tunnel never blocks on PayPal, so the id has to stay owned
     // for the next start's sweep to retry the delete.
     await addOwnedTunnelWebhook("WH-LIVE", TEST_PROFILE_ID);
-    stubPayPal([], () => json(503, { name: "INTERNAL_SERVICE_ERROR" }));
+    stubPayPal([], {
+      onDelete: () => json(503, { name: "INTERNAL_SERVICE_ERROR" }),
+    });
 
     await expect(unregisterTunnelWebhook("WH-LIVE")).rejects.toThrow();
 

@@ -1137,8 +1137,9 @@ export function JourneyTrace({
         <span className="flex shrink-0 items-baseline gap-2">
           <span className="text-xs font-medium text-zinc-400">State now</span>
           {/* The full claim is in the header caption; this restates it where
-              the chips leave room for it, which is the 1600 layout. */}
-          <span className="hidden text-xs text-zinc-500 @[58rem]:inline">
+              the chips leave room for it, which is the 1600 layout. zinc-400,
+              not zinc-500: zinc-500 on this footer is 3.93:1 (#864). */}
+          <span className="hidden text-xs text-zinc-400 @[58rem]:inline">
             linked by explicit id only
           </span>
         </span>

@@ -31,7 +31,7 @@ import {
 } from "@/lib/credential-profiles";
 import { readCredentialProfiles } from "@/lib/state-store";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
-import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
+import { logRefusal, paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import {
   toUtcIso,
@@ -300,18 +300,21 @@ async function mintToken(
     return res.data;
   } catch (err) {
     // 401 here is almost always bad credentials, not a transient failure —
-    // translate it instead of surfacing PayPal's raw invalid_client JSON.
-    // It names the PROFILE, not `.env.local`: the variables are gone, and a
-    // 401 on a stored pair is fixed by re-adding the sandbox, not by editing
-    // a file and restarting. Where that is done comes from the one constant
-    // (lib/setup-credentials) so this sentence cannot outlive the control it
-    // points at.
+    // translate it instead of surfacing PayPal's raw invalid_client JSON,
+    // which goes to the terminal under the reference the sentence names
+    // (#826). It names the PROFILE, not `.env.local`: the variables are gone,
+    // and a 401 on a stored pair is fixed by re-adding the sandbox, not by
+    // editing a file and restarting. Where that is done comes from the one
+    // constant (lib/setup-credentials) so this sentence cannot outlive the
+    // control it points at.
     if (err instanceof PayPalApiError && err.status === 401) {
+      const profile = `"${label ?? "the offline emulator"}"`;
       throw new Error(
-        `PayPal refused the credentials in "${label ?? "the offline emulator"}" (401). ` +
-          "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
-          `not the Live tab. Add the sandbox again ${ADD_SANDBOX_HINT}. ` +
-          `PayPal response: ${err.rawBody()}`,
+        `PayPal refused the credentials in ${profile} (401), so nothing was ` +
+          "read from or sent to that sandbox. Studio only accepts the pair " +
+          "from the Sandbox tab of your PayPal app, not the Live tab. Add the " +
+          `sandbox again ${ADD_SANDBOX_HINT}. ` +
+          logRefusal(err, `PayPal refused the credentials in ${profile}`),
       );
     }
     throw err;
@@ -465,10 +468,11 @@ export async function fetchPayPalTransactions(
       // means it was never enabled, not that the credentials are wrong.
       if (err instanceof PayPalApiError && err.status === 403) {
         throw new Error(
-          "Transaction Search is not enabled for this app (403). Enable the " +
-            '"Transaction Search" feature on your app at developer.paypal.com → ' +
+          "Transaction Search is not enabled for this app (403), so Studio " +
+            'could not read its transactions. Enable the "Transaction ' +
+            'Search" feature on your app at developer.paypal.com → ' +
             "Apps & Credentials, wait a few minutes, then sync again. " +
-            `PayPal response: ${err.rawBody()}`,
+            logRefusal(err, "Transaction Search is not enabled for this app"),
         );
       }
       throw err;
@@ -613,10 +617,11 @@ export async function fetchPayPalBalances(
   } catch (err) {
     if (err instanceof PayPalApiError && err.status === 403) {
       throw new Error(
-        "Balances are not enabled for this app (403). Enable the " +
-          '"Transaction Search" feature on your app at developer.paypal.com → ' +
-          "Apps & Credentials, wait a few minutes, then reload. " +
-          `PayPal response: ${err.rawBody()}`,
+        "Balances are not enabled for this app (403), so Studio could not " +
+          'read them. Enable the "Transaction Search" feature on your app at ' +
+          "developer.paypal.com → Apps & Credentials, wait a few minutes, " +
+          "then reload. " +
+          logRefusal(err, "Balances are not enabled for this app"),
       );
     }
     throw err;
@@ -1154,6 +1159,15 @@ export async function fetchPayPalWebhookEndpoints(
 /**
  * Register a new webhook endpoint with the PayPal app.
  * Works offline too — the emulator serves the same route.
+ *
+ * Sent exactly once (#860). Webhooks v1 declares no PayPal-Request-Id
+ * (lib/emulator/idempotent-replay.ts, NO_HEADER_WEBHOOKS), so the key the
+ * transport adds to every POST dedupes nothing here: a retry after a timeout
+ * or a 5xx whose first attempt reached PayPal is a second create, refused as
+ * a duplicate URL while the endpoint the first one made is never recorded.
+ * A caller that cannot tell whether the create landed has to look
+ * (registerTunnelWebhook in lib/tunnel-webhook.ts). A 429 is not retried
+ * either; it surfaces with its `retryAfterMs` for the caller.
  */
 export async function createPayPalWebhookEndpoint(
   token: string,
@@ -1167,6 +1181,7 @@ export async function createPayPalWebhookEndpoint(
   }>("/v1/notifications/webhooks", {
     method: "POST",
     token,
+    retries: 0,
     jsonBody: {
       url,
       event_types: events.map((name) => ({ name })),
@@ -1646,6 +1661,10 @@ export function simulateEventBody(
  * Returns PayPal's own 202 body (the simulated event envelope: its id, type
  * and resource), so the Sandbox page shows what PayPal is about to deliver.
  * The canned sentence is only a fallback for an empty body.
+ *
+ * Sent exactly once, for the reason createPayPalWebhookEndpoint gives: no
+ * PayPal-Request-Id on Webhooks v1, so a retry of an attempt that reached
+ * PayPal delivers the simulated event to the developer's handler twice.
  */
 export async function simulatePayPalWebhook(
   token: string,
@@ -1658,6 +1677,7 @@ export async function simulatePayPalWebhook(
       method: "POST",
       token,
       jsonBody: simulateEventBody(webhookId, eventType),
+      retries: 0,
     },
   );
 

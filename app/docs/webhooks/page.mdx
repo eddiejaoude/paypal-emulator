@@ -5,7 +5,7 @@ Webhooks are where PayPal integrations actually break, and where Studio does the
 ## The receive → forward pipeline
 
 1. Set `STUDIO_FORWARD_URL` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`).
-2. Click **Enable tunnel** in the header. Studio spins up a Cloudflare Quick Tunnel (no account needed; install the version-pinned binary once with `npm run tunnel:install`) and **auto-registers the tunnel URL as a webhook endpoint** on your PayPal app. Stale registrations **Studio itself created** are swept first (tracked by endpoint id; other tools' or teammates' `trycloudflare` webhooks are never touched), and registration failures turn the chip amber, never a false green.
+2. Click **Enable tunnel** in the header. Studio spins up a Cloudflare Quick Tunnel (no account needed; install the version-pinned binary once with `npm run tunnel:install`) and **auto-registers the tunnel URL as a webhook endpoint** on your PayPal app. Stale registrations **Studio itself created** are swept first (tracked by endpoint id; other tools' or teammates' `trycloudflare` webhooks are never touched), and registration failures turn the chip amber, never a false green. The registration is sent once, never retried: PayPal's Webhooks API documents no `PayPal-Request-Id`, so a retry of a request that reached PayPal is a second registration, not a replay of the first. When the answer leaves open whether PayPal registered it (a timeout, a network error, a `5xx`, a `400` or a `422`), Studio looks for an endpoint at exactly the tunnel URL and adopts it as its own rather than leaving it in one of your app's ten webhook slots with nobody to delete it.
 3. PayPal delivers to the tunnel → Studio stores the event → **asks PayPal to verify the signature** → forwards it to your local handler with all `paypal-*` signature headers intact, plus `x-studio-forwarded: 1` and `x-studio-signature-verification` → **passes your handler's answer back to PayPal**, so a handler that fails gets PayPal's real retries (see [Acknowledgment and redelivery](#acknowledgment-and-redelivery)). A delivery that fails that check is stored but **not** forwarded (see below).
 4. Every delivery attempt (status, latency, errors, retries) is visible in the event feed, and any event can be **re-forwarded** from the payload drawer without involving PayPal.
 
@@ -38,6 +38,14 @@ and the Webhooks page shows all four for every event:
 
 None implies another. An event can be received and rejected, forwarded and
 refused by your handler, or verified and never forwarded.
+
+A verified or polled event that Studio did not apply says why in its drawer:
+a body that is not JSON or has no resource, a resource that names no
+subscription, a new subscription with no last payment on a plan whose price
+is unknown, an event type Studio does not mirror, or **Apply failed** when
+Studio hit an error. The error itself goes to the server log as
+`[studio] webhook processing failed`, with the event id the drawer shows and
+the event type, never the body.
 
 Studio never invents a state it does not know. A stored delivery whose origin
 cannot be read answers **unknown**, and the forward policy treats that

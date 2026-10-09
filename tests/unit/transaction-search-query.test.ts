@@ -49,9 +49,6 @@ vi.mock("@/lib/paypal-http", () => ({
   // fetchPayPalTransactions narrows on this for its 403 message.
   PayPalApiError: class PayPalApiError extends Error {
     status = 0;
-    rawBody() {
-      return "";
-    }
   },
 }));
 

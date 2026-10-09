@@ -168,6 +168,13 @@ const CATALOG: Record<string, CatalogEntry> = {
     fix: 'Round to two decimal places before sending ("12.35").',
     docsUrl: RESPONSES_DOCS,
   },
+  DECIMALS_NOT_SUPPORTED: {
+    meaning: "The amount has decimal places its currency does not take.",
+    cause:
+      'A fraction on HUF, JPY or TWD, which take whole amounts only ("12.3" yen), or three decimal places ending in zero on any other currency ("12.340").',
+    fix: 'Send HUF, JPY and TWD amounts as whole numbers ("12"), and every other currency with at most two decimal places ("12.34").',
+    docsUrl: "https://developer.paypal.com/api/rest/reference/currency-codes/",
+  },
   INVALID_PARAMETER_VALUE: {
     meaning: "A parameter's value is not acceptable.",
     cause:

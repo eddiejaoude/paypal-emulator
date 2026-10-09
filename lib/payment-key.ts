@@ -117,8 +117,9 @@ const FIELD = "\u001f";
 const ABSENT = "NA";
 
 /**
- * A reporting timestamp as the store keeps it: UTC, ISO 8601, milliseconds
- * always present (`2026-08-01T10:00:00.000Z`).
+ * A timestamp as the store keeps it: UTC, ISO 8601, milliseconds always
+ * present (`2026-08-01T10:00:00.000Z`). The payment, subscriber and plan
+ * writers in lib/sync-store.ts apply it to `created_at` (#862).
  *
  * Transaction Search reports `transaction_initiation_date` "in the time zone
  * of the account", and the store orders by and date-filters on that column as

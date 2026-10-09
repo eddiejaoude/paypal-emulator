@@ -95,9 +95,13 @@ export function EnvToggle({
         setError(res.error ?? "Switch failed");
         return false;
       }
-      // The switch itself is on screen the moment the action returns — it
-      // revalidated the dashboard layout — and the first sync below, which
-      // can take a while, does not hold it up.
+      // The switch is NOT on screen yet. Next resolves the action before it
+      // commits the layout the action revalidated, and that commit is a
+      // transition update made inside this one (`switchTo` runs `flip` in
+      // `startTransition`), so React holds it until this whole function
+      // settles: with `firstSync`, the badge keeps naming the emulator until
+      // the first sync below returns (#934; the ordering is shown in
+      // tests/component/settings-sync-restore.test.tsx).
       window.dispatchEvent(new Event("paypal:synced"));
       if (firstSync) {
         setSyncing(true);
@@ -124,8 +128,8 @@ export function EnvToggle({
     } else {
       await loadMockData();
     }
-    // Nudge the sync chip + activity feed to re-fetch. The mode flip itself
-    // is already on screen: both actions above revalidate (and broadcast).
+    // Nudge the sync chip + activity feed to re-fetch. The mode flip commits
+    // with this transition, once this function returns (see above).
     window.dispatchEvent(new Event("paypal:synced"));
     return true;
   }

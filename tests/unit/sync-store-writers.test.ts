@@ -19,10 +19,13 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
+import type { Client } from "@libsql/client";
+import type * as DbModule from "@/lib/db";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type {
   BillingPlan,
   Order,
+  PaymentTransaction,
   Product,
   Subscriber,
   WebhookEndpoint,
@@ -34,9 +37,11 @@ const dataDir = tempDataDir("writers", {
   credentials: false,
 });
 let store: typeof SyncStoreModule;
+let dbModule: typeof DbModule;
 
 beforeAll(async () => {
   store = await import("@/lib/sync-store");
+  dbModule = await import("@/lib/db");
 });
 
 beforeEach(async () => {
@@ -553,6 +558,391 @@ describe("webhook endpoint writers", () => {
 
     await store.replaceWebhookEndpoints([]);
     expect(await store.getSyncedWebhookEndpoints()).toEqual([]);
+  });
+});
+
+// ─── created_at form (#862) ──────────────────────────────────────────────────
+
+/**
+ * A Transaction Search row as the sync hands it over: its date already
+ * normalised at ingest (lib/paypal-api.ts), so it carries milliseconds.
+ */
+function reportingRow(
+  partial: Partial<PaymentTransaction> & Pick<PaymentTransaction, "id">,
+): PaymentTransaction {
+  return {
+    kind: "transaction",
+    status: "COMPLETED",
+    amount: 100,
+    currency: "USD",
+    customer: "buyer@example.com",
+    createdAt: "2026-08-01T10:00:37.500Z",
+    transactionId: partial.id,
+    ...partial,
+  };
+}
+
+/** Each table whose created_at this issue covers, with its row's key. */
+const CREATED_AT_TABLES = {
+  synced_transactions: "row_key",
+  subscribers: "id",
+  synced_plans: "id",
+} as const;
+type CreatedAtTable = keyof typeof CREATED_AT_TABLES;
+
+/** The stored column itself: the value every read sorts and MIN/MAXes. */
+async function storedCreatedAt(
+  table: CreatedAtTable,
+  id: string,
+): Promise<unknown> {
+  const db = await dbModule.getDb();
+  const result = await db.execute({
+    sql: `SELECT created_at FROM ${table} WHERE ${CREATED_AT_TABLES[table]} = ?`,
+    args: [id],
+  });
+  return at(result.rows, 0).created_at;
+}
+
+describe("created_at is written in one fixed-width UTC form (#862)", () => {
+  it("happy path: an order's create_time `…:37Z` is stored as `…:37.000Z`", async () => {
+    await store.insertPayment(
+      order({ id: "ORD-Z", createdAt: "2026-08-01T10:00:37Z" }),
+      "emulator",
+    );
+    expect(await storedCreatedAt("synced_transactions", "ORD-Z")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect((await store.getOrderById("ORD-Z"))?.createdAt).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+  });
+
+  // Both directions: the order is the OLDER row in the first case and the
+  // NEWER one in the second, and each is written before and after the
+  // reporting row, so neither insertion order nor a lucky tie decides it.
+  for (const { title, orderCreatedAt, newestFirst } of [
+    {
+      title:
+        "boundary, same second: an order at `…:37Z` lists after a reporting row at `…:37.500Z`",
+      orderCreatedAt: "2026-08-01T10:00:37Z",
+      newestFirst: ["TXN-500", "ORD-37"],
+    },
+    {
+      title:
+        "boundary, offset: an order at `05:30:38-04:30` (10:00:38Z) lists before a reporting row at `10:00:37.500Z`",
+      orderCreatedAt: "2026-08-01T05:30:38-04:30",
+      newestFirst: ["ORD-37", "TXN-500"],
+    },
+  ]) {
+    for (const orderFirst of [true, false]) {
+      it(`${title} (order written ${orderFirst ? "first" : "second"})`, async () => {
+        const writes = [
+          () =>
+            store.insertPayment(
+              order({ id: "ORD-37", createdAt: orderCreatedAt }),
+              "emulator",
+            ),
+          () =>
+            store.insertPayment(reportingRow({ id: "TXN-500" }), "reporting"),
+        ];
+        for (const write of orderFirst ? writes : writes.toReversed()) {
+          await write();
+        }
+
+        const list = await store.getSyncedPayments();
+        expect(list.map((p) => p.id)).toEqual(newestFirst);
+        // The page cursor walks the same order one row at a time.
+        const pages = [
+          ...(await store.getPaymentsPage(1, 0)),
+          ...(await store.getPaymentsPage(1, 1)),
+        ];
+        expect(pages.map((p) => p.id)).toEqual(newestFirst);
+      });
+    }
+  }
+
+  it("boundary, same second: MIN and MAX across an order and a reporting row agree with the instants", async () => {
+    await store.insertPayment(
+      order({ id: "ORD-MIN", createdAt: "2026-08-01T10:00:37Z" }),
+      "emulator",
+    );
+    await store.insertPayment(reportingRow({ id: "TXN-MAX" }), "reporting");
+
+    const [summary] = await store.getCustomerSummariesPage(10, 0);
+    expect(summary?.firstSeen).toBe("2026-08-01T10:00:37.000Z");
+    expect(summary?.lastActive).toBe("2026-08-01T10:00:37.500Z");
+  });
+
+  it("boundary, same second: subscribers list, position and first seen agree with the instants", async () => {
+    await store.upsertSubscriber(
+      subscriber({ id: "I-OLDER", createdAt: "2026-08-01T10:00:37Z" }),
+    );
+    await store.upsertSubscriber(
+      subscriber({ id: "I-NEWER", createdAt: "2026-08-01T10:00:37.500Z" }),
+    );
+
+    expect((await store.getSubscribers()).map((s) => s.id)).toEqual([
+      "I-NEWER",
+      "I-OLDER",
+    ]);
+    expect(await store.getSubscriberPosition("I-NEWER")).toBe(0);
+    expect(await store.getSubscriberPosition("I-OLDER")).toBe(1);
+    expect(
+      (await store.getSubscribersByEmail("subscriber@example.com")).firstSeen,
+    ).toBe("2026-08-01T10:00:37.000Z");
+  });
+
+  for (const [title, write, table, id] of [
+    [
+      "an order",
+      () =>
+        store.insertPayment(
+          order({ id: "ORD-IST", createdAt: "2026-08-01T15:30:37+05:30" }),
+          "emulator",
+        ),
+      "synced_transactions",
+      "ORD-IST",
+    ],
+    [
+      "a subscriber",
+      () =>
+        store.upsertSubscriber(
+          subscriber({ id: "I-IST", createdAt: "2026-08-01T15:30:37+05:30" }),
+        ),
+      "subscribers",
+      "I-IST",
+    ],
+    [
+      "a plan created through the emulator",
+      () =>
+        store.insertPlan(
+          plan({ id: "P-IST", createdAt: "2026-08-01T15:30:37+05:30" }),
+        ),
+      "synced_plans",
+      "P-IST",
+    ],
+    [
+      "a synced plan",
+      () =>
+        store.replacePlans([
+          plan({ id: "P-IST-SYNC", createdAt: "2026-08-01T15:30:37+05:30" }),
+        ]),
+      "synced_plans",
+      "P-IST-SYNC",
+    ],
+  ] as const) {
+    it(`boundary, +05:30 offset: ${title} is stored as its UTC instant`, async () => {
+      await write();
+      expect(await storedCreatedAt(table, id)).toBe("2026-08-01T10:00:37.000Z");
+    });
+  }
+
+  it("boundary, unparseable: a value Date cannot read is stored unchanged", async () => {
+    await store.insertPayment(
+      order({ id: "ORD-BAD", createdAt: "not a date" }),
+      "emulator",
+    );
+    await store.upsertSubscriber(
+      subscriber({ id: "I-BAD", createdAt: "not a date" }),
+    );
+    expect(await storedCreatedAt("synced_transactions", "ORD-BAD")).toBe(
+      "not a date",
+    );
+    expect(await storedCreatedAt("subscribers", "I-BAD")).toBe("not a date");
+  });
+});
+
+describe("ensureSchema rewrites timestamps an older build stored (#862)", () => {
+  /**
+   * A file an older build wrote: each row goes through today's writer and is
+   * then put back to the value the old writer stored, in SQL, because that
+   * is the only way to hold such a row now. `first_seen_at` gets the same
+   * old value, which is what the one-shot backfill in ensureSchema copies
+   * from `created_at` on a file that predates that column. TXN-OLD is the
+   * row already in the fixed-width form, with a `first_seen_at` nobody
+   * backfilled. Returns the client.
+   */
+  async function seedOlderBuildRows(): Promise<Client> {
+    const db = await dbModule.getDb();
+    await store.insertPayment(order({ id: "ORD-OLD" }), "emulator");
+    await store.insertPayment(reportingRow({ id: "TXN-OLD" }), "reporting");
+    await store.insertPayment(order({ id: "ORD-JUNK" }), "emulator");
+    await store.upsertSubscriber(subscriber({ id: "I-OLD" }));
+    await store.insertPlan(plan({ id: "P-OLD" }));
+    await db.batch(
+      [
+        {
+          sql: `UPDATE synced_transactions SET created_at = ?, first_seen_at = ?
+                 WHERE row_key = ?`,
+          args: ["2026-08-01T10:00:37Z", "2026-08-01T10:00:37Z", "ORD-OLD"],
+        },
+        {
+          sql: `UPDATE synced_transactions SET first_seen_at = NULL
+                 WHERE row_key = ?`,
+          args: ["TXN-OLD"],
+        },
+        {
+          sql: `UPDATE synced_transactions SET created_at = ? WHERE row_key = ?`,
+          args: ["not a date", "ORD-JUNK"],
+        },
+        {
+          sql: `UPDATE subscribers SET created_at = ?, first_seen_at = ?
+                 WHERE id = ?`,
+          args: [
+            "2026-08-01T15:30:37+05:30",
+            "2026-08-01T15:30:37+05:30",
+            "I-OLD",
+          ],
+        },
+        {
+          sql: `UPDATE synced_plans SET created_at = ? WHERE id = ?`,
+          args: ["2026-08-01T10:00:37Z", "P-OLD"],
+        },
+      ],
+      "write",
+    );
+    return db;
+  }
+
+  /** The ingest time the activity count compares as TEXT. */
+  async function storedFirstSeenAt(
+    table: "synced_transactions" | "subscribers",
+    id: string,
+  ): Promise<unknown> {
+    const db = await dbModule.getDb();
+    const result = await db.execute({
+      sql: `SELECT first_seen_at FROM ${table} WHERE ${CREATED_AT_TABLES[table]} = ?`,
+      args: [id],
+    });
+    return at(result.rows, 0).first_seen_at;
+  }
+
+  /**
+   * Run `fn` with every rewrite of a timestamp logged as `<row> <column>`, by
+   * SQLite itself, so "untouched" means no UPDATE reached the column, not
+   * merely that its value came out the same. The log is dropped again
+   * afterwards so the reset between cases never meets it.
+   */
+  async function withRewriteLog(
+    db: Client,
+    fn: (rewrites: () => Promise<string[]>) => Promise<void>,
+  ) {
+    const watched = [
+      ["synced_transactions", "created_at"],
+      ["synced_transactions", "first_seen_at"],
+      ["subscribers", "created_at"],
+      ["subscribers", "first_seen_at"],
+      ["synced_plans", "created_at"],
+    ] as const;
+    await db.batch(
+      [
+        `CREATE TABLE timestamp_rewrites (entry TEXT NOT NULL)`,
+        ...watched.map(
+          ([table, column]) =>
+            `CREATE TRIGGER log_${table}_${column}
+               AFTER UPDATE OF ${column} ON ${table}
+             BEGIN
+               INSERT INTO timestamp_rewrites
+               VALUES (NEW.${CREATED_AT_TABLES[table]} || ' ${column}');
+             END`,
+        ),
+      ],
+      "write",
+    );
+    try {
+      await fn(async () => {
+        const result = await db.execute(
+          `SELECT entry FROM timestamp_rewrites ORDER BY entry`,
+        );
+        return result.rows.map((row) => String(row.entry));
+      });
+    } finally {
+      await db.batch(
+        [
+          ...watched.map(
+            ([table, column]) => `DROP TRIGGER log_${table}_${column}`,
+          ),
+          `DROP TABLE timestamp_rewrites`,
+        ],
+        "write",
+      );
+    }
+  }
+
+  it("happy path: rows in the old form are rewritten and list in instant order", async () => {
+    const db = await seedOlderBuildRows();
+    // Before: the old form lists the older order above the reporting row
+    // (the unparseable value sorts above both either way).
+    expect((await store.getSyncedPayments()).map((p) => p.id)).toEqual([
+      "ORD-JUNK",
+      "ORD-OLD",
+      "TXN-OLD",
+    ]);
+
+    await dbModule.ensureSchema(db);
+
+    expect(await storedCreatedAt("synced_transactions", "ORD-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect(await storedCreatedAt("subscribers", "I-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect(await storedCreatedAt("synced_plans", "P-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect((await store.getSyncedPayments()).map((p) => p.id)).toEqual([
+      "ORD-JUNK",
+      "TXN-OLD",
+      "ORD-OLD",
+    ]);
+  });
+
+  it("happy path: a first_seen_at backfilled from the old form is rewritten too", async () => {
+    const db = await seedOlderBuildRows();
+    await dbModule.ensureSchema(db);
+    expect(await storedFirstSeenAt("synced_transactions", "ORD-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect(await storedFirstSeenAt("subscribers", "I-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+  });
+
+  it("boundary, already normalized or NULL: those columns are never rewritten", async () => {
+    const db = await seedOlderBuildRows();
+    await withRewriteLog(db, async (rewrites) => {
+      await dbModule.ensureSchema(db);
+      expect(await rewrites()).toEqual([
+        "I-OLD created_at",
+        "I-OLD first_seen_at",
+        "ORD-OLD created_at",
+        "ORD-OLD first_seen_at",
+        "P-OLD created_at",
+      ]);
+    });
+    expect(await storedCreatedAt("synced_transactions", "TXN-OLD")).toBe(
+      "2026-08-01T10:00:37.500Z",
+    );
+    expect(await storedFirstSeenAt("synced_transactions", "TXN-OLD")).toBe(
+      null,
+    );
+  });
+
+  it("boundary, unparseable: the value is left exactly as stored", async () => {
+    const db = await seedOlderBuildRows();
+    await dbModule.ensureSchema(db);
+    expect(await storedCreatedAt("synced_transactions", "ORD-JUNK")).toBe(
+      "not a date",
+    );
+  });
+
+  it("boundary, second run: nothing is rewritten again", async () => {
+    const db = await seedOlderBuildRows();
+    await dbModule.ensureSchema(db);
+    await withRewriteLog(db, async (rewrites) => {
+      await dbModule.ensureSchema(db);
+      expect(await rewrites()).toEqual([]);
+    });
   });
 });
 
