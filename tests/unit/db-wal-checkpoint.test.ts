@@ -178,4 +178,29 @@ describe("registerDbShutdown", () => {
       await expect(db.execute(`SELECT 1`)).resolves.toBeDefined();
     },
   );
+
+  it("a stop while a transaction holds the one connection warns instead of throwing", async () => {
+    const file = join(dir, "sandbox.held.db");
+    const events = new EventEmitter();
+    events.on("SIGINT", () => undefined);
+    registerDbShutdown(events);
+
+    const db = await getDbForEnv({ sandbox: "held" });
+    const transaction = await db.transaction("write");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    try {
+      events.emit("SIGINT");
+      await setImmediate();
+
+      const held = warn.mock.calls
+        .map(([message]) => String(message))
+        .filter((message) => message.includes(file));
+      expect(held).toHaveLength(1);
+      expect(held[0]).toContain("at shutdown");
+    } finally {
+      warn.mockRestore();
+      await transaction.rollback();
+    }
+  });
 });
