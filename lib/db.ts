@@ -220,7 +220,9 @@ async function closeEnvDb(path: string): Promise<void> {
   const open = clients.get(path);
   if (!open) return;
   try {
-    (await open).close();
+    const client = await open;
+    liveDbs().delete(client);
+    client.close();
   } catch {
     // A bootstrap that never resolved, or a close that failed, holds nothing
     // this function can release. The unlink is still the right next step.
@@ -442,10 +444,17 @@ function openDb(env: DbEnv): Promise<Client> {
   return opening;
 }
 
+/** How long a connection waits for a held lock before failing, in ms. */
+const BUSY_TIMEOUT_MS = 5000;
+
+/** Where journal_size_limit trims a log once a checkpoint resets it: 1 MiB. */
+const WAL_SIZE_LIMIT_BYTES = 1024 * 1024;
+
 /**
  * Open one environment's file and bring it fully up to date — connection
- * pragmas first, then the schema and its migrations. Called once per
- * environment per process; openDb() above is the gate that guarantees it.
+ * pragmas first, then the schema and its migrations, then the write-ahead log
+ * folded into the file. Called once per environment per process; openDb()
+ * above is the gate that guarantees it.
  *
  * Takes the absolute file rather than the DbEnv so the file it opens is by
  * construction the one the cache key names (see openDb).
@@ -456,7 +465,7 @@ async function bootstrapDb(path: string): Promise<Client> {
   const client = createClient({
     url: `file:${path}`,
     concurrency: 1,
-    timeout: 5000,
+    timeout: BUSY_TIMEOUT_MS,
   });
 
   // @libsql/client 0.18 pools local file connections by default. Pin this
@@ -477,14 +486,150 @@ async function bootstrapDb(path: string): Promise<Client> {
   //   synchronous=NORMAL — the standard companion to WAL: a crash can lose the
   //     tail of the log, which for a local development mirror of PayPal data
   //     is a fair trade for not fsyncing on every commit.
+  //   journal_size_limit=1 MiB — once a checkpoint resets the log, trim the
+  //     `-wal` file to this instead of keeping its high-water size (about
+  //     4 MB at the default 1000-page auto-checkpoint).
   // Run as individual statements, never in a batch: libSQL wraps a batch in a
   // transaction and journal_mode cannot change inside one.
   await client.execute(`PRAGMA journal_mode = WAL`);
-  await client.execute(`PRAGMA busy_timeout = 5000`);
+  await client.execute(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
   await client.execute(`PRAGMA synchronous = NORMAL`);
+  await client.execute(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`);
 
   await ensureSchema(client);
+  await foldWalOnOpen(client, path);
+  liveDbs().set(client, path);
   return client;
+}
+
+// ─── Write-ahead log ───────────────────────────────────────────────────────
+//
+// WAL mode keeps every commit in `<file>-wal` until a checkpoint copies it
+// into the database file. SQLite checkpoints on its own only at 1000 pages
+// and when the LAST connection to a file closes, and Studio closed a
+// connection only before deleting its file. A dev server stopped with Ctrl-C
+// therefore left a profile's rows in the sidecar beside a 4 KB `.db`, and a
+// copy or backup of the `.db` alone was an empty database (#868). The log is
+// folded back in at two points: every open, and the server's shutdown.
+//
+// Not by closing the clients at exit, which looks like the obvious fix and
+// does nothing: the statements @libsql/client prepares keep the native
+// connection alive after `close()` until they are garbage collected, so the
+// close-time checkpoint never runs in a process that is exiting. Measured on
+// @libsql/client 0.18: the `-wal` is still there after `close()`, and gone
+// only after a forced `gc()`.
+
+declare global {
+  var __studioLiveDbs: Map<Client, string> | undefined;
+}
+
+/**
+ * Every client this process opened and has not closed, with its file.
+ *
+ * On globalThis in every mode, not only in dev like the open cache: the
+ * shutdown hook is registered from instrumentation.ts, and nothing promises
+ * that bundle and the routes share one instance of this module. A map in
+ * module scope would checkpoint only the clients of the copy that registered it.
+ */
+function liveDbs(): Map<Client, string> {
+  return (globalThis.__studioLiveDbs ??= new Map());
+}
+
+/**
+ * Copy the log into the database file, and say so when it did not all go.
+ * Maintenance, not a failure: a checkpoint that cannot finish leaves every
+ * row readable through the sidecar, so it warns and never throws. Throwing
+ * at open would turn "the rows are still in the sidecar" into "Studio cannot
+ * open the database", because openDb drops a failed open and the next
+ * caller fails the same way.
+ */
+async function checkpointWal(
+  client: Client,
+  path: string,
+  mode: "PASSIVE" | "TRUNCATE",
+): Promise<void> {
+  let reason: string;
+  try {
+    const result = await client.execute(`PRAGMA wal_checkpoint(${mode})`);
+    const row = result.rows[0];
+    if (!row) return;
+    // busy is 1 when a blocking mode (TRUNCATE) was held back. PASSIVE never
+    // reports busy: a reader on an older snapshot shows up only as fewer
+    // frames checkpointed than the log holds.
+    if (Number(row.busy) === 0 && Number(row.checkpointed) >= Number(row.log))
+      return;
+    reason =
+      `another connection is using it (${String(row.log)} frames in the ` +
+      `log, ${String(row.checkpointed)} copied)`;
+  } catch (err) {
+    reason = err instanceof Error ? err.message : String(err);
+  }
+  console.warn(
+    `[studio] Could not fold the write-ahead log of ${path} into the ` +
+      `database file: ${reason}. No rows are lost: they stay readable in ` +
+      `${path}-wal, and the next start tries again.`,
+  );
+}
+
+/**
+ * The open half: whatever an earlier process left in the log goes into the
+ * file before the first query, and on a new file the schema goes with it.
+ *
+ * TRUNCATE, so the sidecar ends at 0 bytes rather than at its high-water
+ * size. TRUNCATE waits for readers through the busy handler, and this open
+ * IS a request (the first one to want this file), so the wait is switched
+ * off around it: a reader in another process costs one warning, not five
+ * seconds of a page load. Put back in a `finally`, so the connection never
+ * serves a request with no lock wait.
+ */
+async function foldWalOnOpen(client: Client, path: string): Promise<void> {
+  await client.execute(`PRAGMA busy_timeout = 0`);
+  try {
+    await checkpointWal(client, path, "TRUNCATE");
+  } finally {
+    await client.execute(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  }
+}
+
+/** What registerDbShutdown listens on: `process`, in the server. */
+export type ShutdownEvents = Pick<
+  NodeJS.EventEmitter,
+  "once" | "listenerCount"
+>;
+
+/**
+ * The shutdown half, registered once from instrumentation.ts: on SIGINT or
+ * SIGTERM, a PASSIVE checkpoint of every open file.
+ *
+ * PASSIVE never waits on the busy handler, and the clients stay open,
+ * because `next start` drains in-flight requests after the signal and those
+ * still need them. It runs at the signal, not at exit, for two reasons: an
+ * exit listener cannot await a query, and `next dev` gives its server process
+ * 100 ms to exit before a SIGKILL (CHILD_EXIT_TIMEOUT_MS in
+ * node_modules/next/dist/cli/next-dev.js). The checkpoint is done within the
+ * signal's own tick, because the pool hands a free connection over through an
+ * already resolved promise, while Next.js's cleanup waits on the server
+ * closing first. A write from a request still draining after that lands in
+ * the log, and the next open folds it in.
+ *
+ * Only for a signal something else already handles. A listener of ours
+ * replaces Node's default of exiting, so where Next.js does not own the
+ * signal (NEXT_MANUAL_SIG_HANDLE) Ctrl-C would otherwise stop ending the
+ * process.
+ */
+export function registerDbShutdown(events: ShutdownEvents): void {
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    if (events.listenerCount(signal) > 0)
+      events.once(signal, () => void checkpointLiveDbs());
+  }
+}
+
+async function checkpointLiveDbs(): Promise<void> {
+  await Promise.all(
+    [...liveDbs()].map(([client, path]) =>
+      checkpointWal(client, path, "PASSIVE"),
+    ),
+  );
 }
 
 /**
