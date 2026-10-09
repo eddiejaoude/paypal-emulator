@@ -12,7 +12,12 @@
  *     credential pair that issued the refused token and replays the request
  *     once with the fresh one
  *   • idempotency: POSTs always carry a PayPal-Request-Id, generated once and
- *     reused across retries, so a retried create can never double-create
+ *     reused across retries, so a retried create can never double-create on
+ *     an API that declares the header. Webhooks v1 declares none
+ *     (lib/emulator/idempotent-replay.ts, NO_HEADER_WEBHOOKS), so the key
+ *     dedupes nothing there, and its side-effecting POSTs pass `retries: 0`
+ *     (createPayPalWebhookEndpoint, simulatePayPalWebhook in
+ *     lib/paypal-api.ts, #860)
  *   • one base: the URL is built from getApiBase() and refused unless it
  *     resolves inside that base, and a redirect is an error rather than a hop
  *   • no call at all in the sandbox snapshot (#292): the refusal is thrown
@@ -157,7 +162,12 @@ export interface PayPalRequestInit {
    * omitted; pass one explicitly to dedupe across separate calls.
    */
   requestId?: string;
-  /** Extra retry attempts for 429/transient failures. Default 2. */
+  /**
+   * Extra retry attempts for 429/transient failures. Default 2. A POST is
+   * only safe to retry when its API dedupes on PayPal-Request-Id; pass 0 for
+   * one that does not (Webhooks v1), where a retry of an attempt that reached
+   * PayPal acts twice.
+   */
   retries?: number;
   /**
    * Whether a 401 on a bearer-authenticated call may be retried once with a
