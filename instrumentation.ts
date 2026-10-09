@@ -19,7 +19,7 @@
  * from a process this hook has not cleared. Under `next start` that is
  * "before the first request is answered", not "before the port is bound".
  *
- * Two jobs. First the refusals, which share one `catch` because both end the
+ * Three jobs. First the refusals, which share one `catch` because both end the
  * process: live intent, because Studio targets PayPal's sandbox or its own
  * offline emulator and nothing else, so a process started with the variables
  * that used to select production must not run — reading them as "sandbox"
@@ -27,6 +27,11 @@
  * and a console warning is indistinguishable from being ignored; then the
  * data directory, because a STUDIO_DATA_DIR that is set but blank is refused
  * (#368) and the boot is where a developer can still read why.
+ *
+ * Then the database shutdown hook (`registerDbShutdown` in lib/db.ts), so a
+ * stopped server leaves each profile's rows in its `.db` file rather than
+ * only in the `-wal` beside it (#868). Here because this is the one place
+ * that runs once per server process and nowhere else.
  *
  * Then the offline sample dataset, seeded before the first render rather than
  * by it. `app/dashboard/layout.tsx` also calls `ensureOfflineSeed()`, and
@@ -92,6 +97,13 @@ export async function register(): Promise<void> {
       // part of. Exiting is the refusal.
       process.exit(1);
     }
+
+    // Fold every open database's write-ahead log into its file when the
+    // server is stopped, so a copy of the data dir taken afterwards holds the
+    // rows (#868). lib/db.ts says why that happens at the signal. Dynamic
+    // for the reason given above.
+    const { registerDbShutdown } = await import("@/lib/db");
+    registerDbShutdown(process);
 
     // The offline sample dataset. Runs after the refusal, so a process
     // declaring live intent dies without having touched any state.

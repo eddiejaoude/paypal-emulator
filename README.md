@@ -252,6 +252,8 @@ You can view and manage these at [developer.paypal.com/dashboard/accounts](https
 
 Open the sync menu in the header and click **Sync sandbox data**. Studio fetches your transactions, billing plans, and webhook endpoints from the PayPal API and writes them to a local SQLite database, one file per environment, so no two datasets ever mix: a single shared `.studio/offline.db` for the local emulator (every sandbox app sees the same emulator rows, because the emulator never reads which app is selected), and one `.studio/sandbox.<profileId>.db` for each sandbox app you have added. Subscribers aren't fetched (PayPal has no list-subscribers API); they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhook events arrive, which is why a sandbox profile never shares a file with another: those rows cannot be re-fetched, so two accounts mixed into one file could never be separated again.
 
+Each database runs in SQLite's write-ahead log mode, so recent writes can sit in a `<name>.db-wal` file beside it. Studio folds that log into the `.db` when it opens the file and when you stop the server, but a copy or backup of a data dir must include the `-wal` files, especially one taken while Studio is running.
+
 The database persists across restarts so the dashboard loads instantly. To reset:
 
 ```bash
