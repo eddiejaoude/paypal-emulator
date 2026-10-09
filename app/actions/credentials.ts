@@ -44,19 +44,20 @@ import {
   withTunnelWebhookHandover,
 } from "@/lib/tunnel";
 import { reanchorPolling } from "@/lib/poller";
-import { getApiBaseOverride, getMode, isOffline } from "@/lib/env";
+import { getApiBase, getApiBaseOverride, getMode, isOffline } from "@/lib/env";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import {
   clearPayPalToken,
   OFFLINE_CLIENT_ID,
   OFFLINE_CLIENT_SECRET,
 } from "@/lib/paypal-api";
-import { PayPalApiError, paypalRequest } from "@/lib/paypal-http";
+import { logRefusal, PayPalApiError, paypalRequest } from "@/lib/paypal-http";
 import {
   readCredentialProfilesForWrite,
   setDataSource,
 } from "@/lib/state-store";
 import {
+  ADD_SANDBOX_HINT,
   credentialLooksPlausible,
   credentialShapeHint,
 } from "@/lib/setup-credentials";
@@ -72,7 +73,6 @@ export type TestCredentialsResult = ActionResult<{
   profile?: string;
   /** Where the exchange went: the emulator or sandbox. */
   mode?: string;
-  status?: number;
   appId?: string;
   scopeCount?: number;
   expiresInSeconds?: number;
@@ -111,8 +111,94 @@ interface ExchangeOutcome {
   rawBody: string;
   /** The parsed body when PayPal answered 2xx, otherwise null. */
   data: TokenResponse | null;
-  /** The failure, or null when PayPal answered with a token. */
+  /**
+   * The failure, or null when PayPal answered with a token. For a
+   * PayPalApiError this is its `message` through `thrownMessage`: method,
+   * path, status and PayPal's body, verbatim. The add-sandbox form's
+   * non-pair branch still shows it (#964); the Test credentials card reads
+   * `apiError` instead.
+   */
   error: string | null;
+  /**
+   * The same failure kept as the PayPalApiError it was, or null when the
+   * exchange succeeded or the throw came from elsewhere. For a caller that
+   * composes its own sentence: `testCredentials` logs a refusal's detail
+   * once, under the reference its sentence names, and says a missing answer
+   * in words (#914).
+   */
+  apiError: PayPalApiError | null;
+}
+
+/**
+ * Whether PayPal refused the PAIR itself: a 401, or PayPal naming
+ * `invalid_client` under any status. Overwhelmingly a Live pair pasted into a
+ * sandbox-only tool. One rule for the save-time proof and the Test
+ * credentials card, so the two cannot disagree about which refusal is the
+ * credentials' fault.
+ */
+function pairRefused(exchange: ExchangeOutcome): boolean {
+  return exchange.status === 401 || exchange.rawBody.includes("invalid_client");
+}
+
+/**
+ * The Test credentials card's error line (#914), or null when the test
+ * passed.
+ *
+ * Two audiences, as #826 split them for the sync path: the card gets what
+ * happened, what it means for this profile and what to do next, and the
+ * terminal gets the detail. A refusal's detail (PayPal's JSON, its error code
+ * and its debug id) is logged under the reference the last sentence names
+ * (`logRefusal`); a missing answer is logged the way `failMint` logs one
+ * (app/actions/result.ts), with the transport's own words and no reference,
+ * since PayPal said nothing to look up. The card used to render
+ * `PayPalApiError.message` verbatim, which put the raw `invalid_client` body,
+ * or `POST /v1/oauth2/token failed (network)`, above explainer rows that
+ * already say it in words.
+ */
+async function failedTestMessage(
+  profile: string,
+  offline: boolean,
+  exchange: ExchangeOutcome,
+): Promise<string | null> {
+  const failure = exchange.apiError;
+  // Not PayPal's client: a pass, a 200 with no token, or a messageless
+  // throw, each of which `error` already says in Studio's words.
+  if (!failure) return exchange.error;
+
+  if (failure.status === null) {
+    // A refused redirect keeps its own one-line diagnosis, as `failMint`
+    // does (#274): it names a misconfigured base, not a dropped connection.
+    if (failure.reason === "redirect") return exchange.error;
+    console.error(
+      `[studio] the credential test for "${profile}" got no response.`,
+      failure,
+    );
+    const host = new URL(await getApiBase()).host;
+    return offline
+      ? `Studio's own emulator on ${host} did not answer the credential ` +
+          "test. Check that the dev server is still running, then test again."
+      : `PayPal did not answer the credential test for "${profile}" on ` +
+          `${host}, so Studio recorded nothing about those credentials. ` +
+          "Check this machine's connection to PayPal, then test again.";
+  }
+
+  if (pairRefused(exchange)) {
+    const what = `PayPal refused the credentials in "${profile}"`;
+    return (
+      `${what} (${failure.status}), so Studio cannot read from or send to ` +
+      "that sandbox with them. Studio only accepts the pair from the Sandbox " +
+      "tab of your PayPal app, not the Live tab. Add the sandbox again " +
+      `${ADD_SANDBOX_HINT}. ` +
+      logRefusal(failure, what)
+    );
+  }
+  const what = `PayPal answered the credential test for "${profile}" with ${failure.status}`;
+  return (
+    `${what} instead of a token, so Studio could not confirm those ` +
+    "credentials work. The rows below say what that status usually means. " +
+    "Test them again once it is fixed. " +
+    logRefusal(failure, what)
+  );
 }
 
 /**
@@ -155,6 +241,7 @@ async function exchangeCredentials(args: {
     rawBody: "",
     data: null,
     error: null,
+    apiError: null,
   };
 
   try {
@@ -182,9 +269,12 @@ async function exchangeCredentials(args: {
     const apiError = err instanceof PayPalApiError ? err : null;
     outcome.status = apiError?.status ?? 0;
     outcome.rawBody = apiError?.rawBody() ?? "";
-    // The pair is the one thing the developer controls here, and a refused
-    // exchange normally carries PayPal's own sentence
-    // (`invalid_client`), which `thrownMessage` keeps ahead of this (#431).
+    // `thrownMessage` keeps a non-empty `err.message` ahead of the sentence
+    // below (#431), so for PayPal's client `error` is PayPalApiError.message
+    // verbatim, PayPal's `invalid_client` body included. Only a messageless
+    // throw reaches the sentence, which names the pair as the next step
+    // because the pair is the one thing the developer controls here.
+    outcome.apiError = apiError;
     outcome.error = thrownMessage(
       "complete the token exchange",
       err,
@@ -287,13 +377,13 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
   const [explanation] = exchange.error
     ? explainPayPalError(exchange.status, exchange.rawBody)
     : [];
+  const error = await failedTestMessage(profile, offline, exchange);
   const scope =
     typeof exchange.data?.scope === "string" ? exchange.data.scope : "";
   const result: TestCredentialsResult = {
     success: exchange.error === null,
     profile,
     mode,
-    status: exchange.status,
     ...(appId && { appId }),
     ...(exchange.error === null && {
       scopeCount: scope.split(/\s+/).filter(Boolean).length,
@@ -301,7 +391,7 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
     ...(typeof exchange.data?.expires_in === "number" && {
       expiresInSeconds: exchange.data.expires_in,
     }),
-    ...(exchange.error && { error: exchange.error }),
+    ...(error && { error }),
     ...(explanation && {
       explanation: {
         meaning: explanation.meaning,
@@ -371,13 +461,10 @@ export async function saveCredentialProfile(input: {
     target: "sandbox",
   });
   if (exchange.error) {
-    // A 401, or PayPal naming `invalid_client` under any status, is the
-    // wrong-credentials case — overwhelmingly a Live pair pasted into a
+    // The wrong-credentials case is overwhelmingly a Live pair pasted into a
     // sandbox-only tool, so the message says that rather than repeating
     // PayPal's own wording, which does not mention environments at all.
-    const refused =
-      exchange.status === 401 || exchange.rawBody.includes("invalid_client");
-    if (refused) return fail(SANDBOX_ONLY_REFUSAL_MESSAGE);
+    if (pairRefused(exchange)) return fail(SANDBOX_ONLY_REFUSAL_MESSAGE);
     const [explanation] = explainPayPalError(exchange.status, exchange.rawBody);
     return fail(
       explanation ? `${exchange.error} ${explanation.fix}` : exchange.error,

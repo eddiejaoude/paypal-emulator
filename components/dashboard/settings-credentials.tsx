@@ -204,8 +204,8 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
   function handleTest() {
     setResult(null);
     // The result is taken from the thunk rather than from the hook's
-    // handlers, because a RETURNED refusal carries the status and the
-    // explainer (the wrong-environment sentence a 401 needs) that `onError`,
+    // handlers, because a RETURNED refusal carries the explainer (the
+    // wrong-environment sentence a 401 needs) that `onError`,
     // handed the message alone, would throw away. But a THROWN testCredentials
     // (the #397 class: a non-loopback Host, a dropped connection, a stale
     // action id) never reaches `setResult`, so onError routes its sentence
@@ -264,8 +264,10 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
 
       {result && !result.success && (
         <div className="mt-3 rounded-md border border-red-900/50 bg-red-950/20 px-3 py-2.5">
-          <p className="text-xs font-medium text-red-300">
-            {result.status ? `${result.status}: ` : ""}
+          {/* The sentence carries the status itself (#914), so no bare
+              `401: ` prefix ahead of it. An alert, like this file's other
+              inline refusals, so a screen reader hears the result. */}
+          <p className="text-xs font-medium text-red-300" role="alert">
             {result.error}
           </p>
           {result.explanation && (

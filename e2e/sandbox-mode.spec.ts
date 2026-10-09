@@ -572,9 +572,20 @@ test.describe("Sandbox mode", () => {
         .click();
 
       const failure = page.getByTestId("test-credentials");
-      await expect(failure.getByText(/^401: /)).toBeVisible({
-        timeout: 30_000,
-      });
+      // The refusal in the reader's words (#914): what happened, what to do,
+      // and a reference to the terminal line that carries PayPal's answer.
+      // Never the raw `401: PayPal POST … {"error":"invalid_client",…}`.
+      const refusal = failure.getByRole("alert");
+      await expect(refusal).toContainText(
+        'PayPal refused the credentials in "E2E sandbox" (401)',
+        { timeout: 30_000 },
+      );
+      await expect(refusal).toContainText(
+        "Add the sandbox again with + in the header.",
+      );
+      await expect(refusal).toContainText(/under reference [0-9a-f]{8}\.$/);
+      await expect(failure).not.toContainText("invalid_client");
+      await expect(failure).not.toContainText("{");
       await expect(
         failure.getByText(/rejected the client credentials/),
       ).toBeVisible();
