@@ -1028,7 +1028,7 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
   // Every refusal carried one `information_link` with neither `method` nor
   // `encType`, and the capture read COMPLETED after them. On a JPY 1000
   // capture "10.5", "10.50" and "0.001" each answered 422
-  // DECIMALS_NOT_SUPPORTED; zero-decimal currencies are #811's.
+  // DECIMALS_NOT_SUPPORTED; the refund's zero-decimal rule is #912's.
   describe("amount precision and currency", () => {
     const DECIMAL_PRECISION_DESCRIPTION =
       "The value of the field should not be more than two decimal places.";
@@ -2262,6 +2262,273 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
   });
 });
 
+// Every row is sandbox's answer to the same create, credentialed on
+// 2026-10-02 and 2026-10-09 (#811). HUF, JPY and TWD take no decimals
+// (https://developer.paypal.com/api/rest/reference/currency-codes/), and
+// every other currency is refused DECIMALS_NOT_SUPPORTED rather than
+// DECIMAL_PRECISION for exactly three places ending in zero on a non-zero
+// whole part. Sandbox answered each row with one detail on the total.
+describe("POST /v2/checkout/orders — decimals a currency does not take", () => {
+  function create(payload: Record<string, unknown>): Promise<EmulatorResponse> {
+    return call("POST", ["v2", "checkout", "orders"], payload);
+  }
+
+  function money(currency: string, value: string): Record<string, string> {
+    return { currency_code: currency, value };
+  }
+
+  const TOTAL = "/purchase_units/@reference_id=='default'/amount/value";
+
+  const REFUSED: Array<[string, string, string, string]> = [
+    ["JPY", "12.3", "DECIMALS_NOT_SUPPORTED", "a fraction"],
+    ["JPY", "0.5", "DECIMALS_NOT_SUPPORTED", "a fraction under one"],
+    [
+      "JPY",
+      "12.345",
+      "DECIMALS_NOT_SUPPORTED",
+      "three places, not DECIMAL_PRECISION",
+    ],
+    ["JPY", "12.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
+    ["JPY", "1000.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
+    ["JPY", "0.000001", "DECIMALS_NOT_SUPPORTED", "six places"],
+    ["JPY", "0.50", "DECIMALS_NOT_SUPPORTED", "two places, one non-zero"],
+    ["JPY", "12.0000", "DECIMALS_NOT_SUPPORTED", "four zero places"],
+    ["JPY", "12.3000", "DECIMALS_NOT_SUPPORTED", "four places"],
+    ["jpy", "12.3", "DECIMALS_NOT_SUPPORTED", "a lower-case code"],
+    ["HUF", "10.5", "DECIMALS_NOT_SUPPORTED", "a fraction"],
+    ["HUF", "12.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
+    ["TWD", "10.5", "DECIMALS_NOT_SUPPORTED", "a fraction"],
+    ["JPY", "-5.5", "CANNOT_BE_ZERO_OR_NEGATIVE", "below zero wins"],
+    ["JPY", "0.0", "CANNOT_BE_ZERO_OR_NEGATIVE", "zero wins"],
+    ["JPY", "0.000", "CANNOT_BE_ZERO_OR_NEGATIVE", "zero wins"],
+    ["USD", "12.340", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "12.300", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "29.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
+    ["USD", "1.000", "DECIMALS_NOT_SUPPORTED", "a whole part of one"],
+    ["USD", "9.990", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "10.050", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "1.230", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "1.200", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "10.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
+    ["USD", "100.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
+    ["USD", "1.010", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "123.450", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "0.100", "DECIMAL_PRECISION", "a zero whole part"],
+    ["USD", "0.120", "DECIMAL_PRECISION", "a zero whole part"],
+    ["USD", "0.500", "DECIMAL_PRECISION", "a zero whole part"],
+    ["USD", "12.3450", "DECIMAL_PRECISION", "four places ending in zero"],
+    [
+      "USD",
+      "01.230",
+      "DECIMALS_NOT_SUPPORTED",
+      "a leading zero on a whole part of one",
+    ],
+    ["EUR", "12.340", "DECIMALS_NOT_SUPPORTED", "another two-decimal currency"],
+    ["USD", "0.010", "DECIMAL_PRECISION", "a zero whole part"],
+    ["USD", "0.990", "DECIMAL_PRECISION", "a zero whole part"],
+    ["USD", ".120", "DECIMAL_PRECISION", "no whole part"],
+    ["USD", "00.120", "DECIMAL_PRECISION", "a whole part of zeros"],
+    ["USD", "12.345", "DECIMAL_PRECISION", "three places ending in five"],
+    ["USD", "12.3400", "DECIMAL_PRECISION", "four places ending in zero"],
+    ["USD", "12.0000", "DECIMAL_PRECISION", "four zero places"],
+    ["USD", "12.340000", "DECIMAL_PRECISION", "six places"],
+  ];
+
+  it.each(REFUSED)(
+    "boundary: %s %s answers 422 %s alone (%s), as sandbox does",
+    async (currency, value, expected) => {
+      const res = await create(orderWith({ amount: money(currency, value) }));
+      expect(res.status).toBe(422);
+      expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+        [TOTAL, expected],
+      ]);
+    },
+  );
+
+  it("names the currency codes page in the refusal, in sandbox's words", async () => {
+    const res = await create(orderWith({ amount: money("JPY", "12.3") }));
+    expect(details(res)).toEqual([
+      {
+        field: TOTAL,
+        location: "body",
+        issue: "DECIMALS_NOT_SUPPORTED",
+        description:
+          "Currency does not support decimals. Please refer to " +
+          "https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ " +
+          "for more information.",
+      },
+    ]);
+  });
+
+  it.each([
+    ["JPY", "12"],
+    ["JPY", "12.0"],
+    ["JPY", "12.00"],
+    ["HUF", "10"],
+    ["TWD", "10"],
+    ["USD", "12.34"],
+  ])(
+    "happy path: %s %s creates the order, as sandbox does",
+    async (currency, value) => {
+      const res = await create(orderWith({ amount: money(currency, value) }));
+      expect(res.status).toBe(201);
+    },
+  );
+
+  // A value whose decimals are all zero adds up like a whole number, so each
+  // case below refuses the one field it names and nothing else.
+  const PART_CASES: Array<[string, Record<string, unknown>, string]> = [
+    [
+      "breakdown item_total",
+      {
+        amount: {
+          ...money("JPY", "12"),
+          breakdown: { item_total: money("JPY", "12.000") },
+        },
+      },
+      "/amount/breakdown/item_total/value",
+    ],
+    ...(["shipping", "handling", "tax_total", "insurance"] as const).map(
+      (name): [string, Record<string, unknown>, string] => [
+        `breakdown ${name}`,
+        {
+          amount: {
+            ...money("JPY", "112"),
+            breakdown: {
+              item_total: money("JPY", "100"),
+              [name]: money("JPY", "12.000"),
+            },
+          },
+        },
+        `/amount/breakdown/${name}/value`,
+      ],
+    ),
+    ...(["shipping_discount", "discount"] as const).map(
+      (name): [string, Record<string, unknown>, string] => [
+        `breakdown ${name}`,
+        {
+          amount: {
+            ...money("JPY", "88"),
+            breakdown: {
+              item_total: money("JPY", "100"),
+              [name]: money("JPY", "12.000"),
+            },
+          },
+        },
+        `/amount/breakdown/${name}/value`,
+      ],
+    ),
+    [
+      "item unit_amount",
+      {
+        amount: {
+          ...money("JPY", "12"),
+          breakdown: { item_total: money("JPY", "12") },
+        },
+        items: [
+          { name: "Mug", quantity: "1", unit_amount: money("JPY", "12.000") },
+        ],
+      },
+      "/items/0/unit_amount/value",
+    ],
+    [
+      "item tax",
+      {
+        amount: {
+          ...money("JPY", "13"),
+          breakdown: {
+            item_total: money("JPY", "12"),
+            tax_total: money("JPY", "1"),
+          },
+        },
+        items: [
+          {
+            name: "Mug",
+            quantity: "1",
+            unit_amount: money("JPY", "12"),
+            tax: money("JPY", "1.000"),
+          },
+        ],
+      },
+      "/items/0/tax/value",
+    ],
+    // The issue's own breakdown row and its item twin, both measured: USD
+    // three places ending in zero is refused on a part as on the total.
+    [
+      "USD breakdown item_total",
+      { amount: { ...usd("12.34"), breakdown: { item_total: usd("12.340") } } },
+      "/amount/breakdown/item_total/value",
+    ],
+    [
+      "USD item unit_amount",
+      {
+        amount: { ...usd("12.34"), breakdown: { item_total: usd("12.34") } },
+        items: [{ name: "Mug", quantity: "1", unit_amount: usd("12.340") }],
+      },
+      "/items/0/unit_amount/value",
+    ],
+  ];
+
+  it.each(PART_CASES)(
+    "boundary: a %s the currency cannot hold answers 422 DECIMALS_NOT_SUPPORTED on that field",
+    async (_label, unit, field) => {
+      const res = await create(orderWith(unit));
+      expect(res.status).toBe(422);
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+        [
+          `/purchase_units/@reference_id=='default'${field}`,
+          "DECIMALS_NOT_SUPPORTED",
+        ],
+      ]);
+    },
+  );
+
+  // A zero part passes the floor (`zeroAllowed`), and with a zero whole part
+  // the trailing-zero rule does not apply, so it falls through to
+  // DECIMAL_PRECISION, as sandbox answered USD shipping "0.000" (#811).
+  it("boundary: a USD shipping of 0.000 answers DECIMAL_PRECISION, not DECIMALS_NOT_SUPPORTED", async () => {
+    const res = await create(
+      orderWith({
+        amount: {
+          ...usd("12.34"),
+          breakdown: { item_total: usd("12.34"), shipping: usd("0.000") },
+        },
+      }),
+    );
+    expect(res.status).toBe(422);
+    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+      [
+        "/purchase_units/@reference_id=='default'/amount/breakdown/shipping/value",
+        "DECIMAL_PRECISION",
+      ],
+    ]);
+  });
+
+  it("happy path: a JPY breakdown and items in whole yen create the order", async () => {
+    const res = await create(
+      orderWith({
+        amount: {
+          ...money("JPY", "1300"),
+          breakdown: {
+            item_total: money("JPY", "1200.0"),
+            tax_total: money("JPY", "100.00"),
+          },
+        },
+        items: [
+          {
+            name: "Mug",
+            quantity: "2",
+            unit_amount: money("JPY", "600"),
+            tax: money("JPY", "50"),
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(201);
+  });
+});
+
 // ─── PATCH /v2/checkout/orders/{id} ──────────────────────────────────────────
 //
 // A JSON Patch document against an unpaid order. The rules under test are
@@ -2529,6 +2796,24 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
       { name: "T-Shirt", unit_amount: usd("100.00"), quantity: "1" },
     ]);
     expect(unit.shipping).toEqual({ address: { country_code: "US" } });
+  });
+
+  // Create and PATCH share `amountIssues` (lib/emulator/order-amount.ts), so
+  // an amount create refuses is one PATCH refuses too (#811).
+  it("boundary: refuses a replaced JPY amount with decimals, changing nothing", async () => {
+    const id = await createOrder("100.00");
+    const res = await patch(id, [
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: { currency_code: "JPY", value: "12.3" },
+      },
+    ]);
+    expect(res.status).toBe(422);
+    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+      [`${AT}/amount/value`, "DECIMALS_NOT_SUPPORTED"],
+    ]);
+    expect((await readUnit(id)).amount).toEqual(usd("100.00"));
   });
 
   it("re-validates the money AFTER the document is applied", async () => {

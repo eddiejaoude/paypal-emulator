@@ -3,13 +3,14 @@
  *
  * `PayPalApiError`'s message is the sentence a developer meets when a call
  * fails: on the Explorer's answer, in a Server Action's failure copy, and in
- * the terminal. `rawBody()` is rendered straight into two more surfaces —
- * `app/actions/credentials.ts:181` puts it on the credential-test outcome,
- * and `lib/paypal-api.ts:202,365,509` append `PayPal response: ${…}` to a
- * failed sync — so an answer with no body has to render as nothing rather
- * than as the word `null`.
+ * the terminal. `rawBody()` is the body itself, which
+ * `app/actions/credentials.ts` stores on the credential-test outcome for the
+ * API log and the error explainer, so an answer with no body has to read as
+ * nothing rather than as the word `null`. (The sync refusals in
+ * `lib/paypal-api.ts` used to append it to their copy; since #826 they log it
+ * under a reference instead.)
  *
- * Both are chains of conditionals (lib/paypal-http.ts:87-98 and 110-113) over
+ * Both are chains of conditionals (lib/paypal-http.ts:94-105 and 117-120) over
  * inputs Studio does not choose: PayPal answers JSON, a proxy in front of it
  * answers HTML, a 202 or a refused connection answers nothing at all, and
  * only some answers carry a debug id. Each arm is a different sentence, and
@@ -128,7 +129,7 @@ describe("the sentence a failed call carries", () => {
   });
 });
 
-describe("rawBody(), which two surfaces render verbatim", () => {
+describe("rawBody(), the body the credential test stores and explains", () => {
   it.each([
     {
       boundary: "a text body is handed back as it arrived",
@@ -141,8 +142,8 @@ describe("rawBody(), which two surfaces render verbatim", () => {
       expected: '{"name":"INVALID_REQUEST","details":[{"issue":"MISSING"}]}',
     },
     {
-      // `PayPal response: null` is what JSON.stringify would put in front of
-      // a developer on a sync failure with an empty answer.
+      // `null` is what JSON.stringify would hand the API log and the error
+      // explainer for an empty answer.
       boundary: "an absent body is empty, not the word null",
       body: null,
       expected: "",

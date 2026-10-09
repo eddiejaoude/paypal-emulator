@@ -136,7 +136,16 @@ test.describe("Sandboxes comparison", () => {
     await expect(page.getByText(/^Checked /)).toHaveCount(1);
     await expect(page.getByText(/^Check failed:/)).toHaveCount(1);
     await expect(active.getByText(/^Checked /)).toBeVisible();
-    await expect(second.getByText(/^Check failed:/)).toBeVisible();
+    const failure = second.getByText(/^Check failed:/);
+    await expect(failure).toBeVisible();
+    // The refusal in the reader's words (#826): the fix and a reference to
+    // the terminal line, never PayPal's raw invalid_client JSON.
+    await expect(failure).toContainText(
+      "Add the sandbox again with + in the header.",
+    );
+    await expect(failure).toContainText(/under reference [0-9a-f]{8}\.$/);
+    await expect(failure).not.toContainText("invalid_client");
+    await expect(failure).not.toContainText("{");
     await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
       data: { mode: "SUCCESS" },
     });

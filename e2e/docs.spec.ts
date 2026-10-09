@@ -136,6 +136,18 @@ test.describe("Docs", () => {
     expect(context.pages()).toHaveLength(1);
   });
 
+  // The link is a `next/link`, so the click is a SOFT navigation, and the
+  // router pushes the new URL only when it commits /docs/emulator. Unless the
+  // link's prefetch won the race with the click, the router has no cached
+  // route tree and navigateToUnknownRoute awaits the server response before
+  // any commit (next's segment-cache/navigation.js), so the URL changing is
+  // the navigation finishing, the soft equivalent of the `load` that
+  // page.goto waits for. waitForURL waits for it on the same
+  // navigation budget goto gets; `expect(page).toHaveURL` gave it the 5s
+  // meant for DOM state, which a server shared with the rest of a loaded
+  // full gate did not answer inside (#816). Once the URL has moved, the
+  // commit that moved it has also rendered and scrolled to the heading, so
+  // the viewport check below is DOM state again.
   test("a link to a heading on another docs page lands on it", async ({
     page,
   }) => {
@@ -144,7 +156,7 @@ test.describe("Docs", () => {
       .getByRole("article")
       .getByRole("link", { name: "emulator page", exact: true })
       .click();
-    await expect(page).toHaveURL(/\/docs\/emulator#idempotent-replay$/);
+    await page.waitForURL(/\/docs\/emulator#idempotent-replay$/);
     await expect(
       page.getByRole("heading", { level: 3, name: "Idempotent replay" }),
     ).toBeInViewport();

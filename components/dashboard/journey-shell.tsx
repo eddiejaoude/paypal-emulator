@@ -495,7 +495,11 @@ export function JourneyStepper({
                 )}
               >
                 <span className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] tabular-nums text-zinc-500">
+                  {/* zinc-400, not zinc-500: zinc-500 is 3.67:1 on the
+                      selected zinc-900 cell and 4.12:1 on the rest, and axe
+                      never fails it: a one-character text that falls short
+                      is filed as incomplete, not as a violation (#864). */}
+                  <span className="text-[11px] tabular-nums text-zinc-400">
                     {index + 1}
                   </span>
                   <StatusChip state={cell.chip.state} label={cell.chip.label} />

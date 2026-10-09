@@ -4,6 +4,7 @@ import type {
   FaultCase,
   ForwardBlockReason,
   ForwardTrigger,
+  ProcessedReason,
 } from "@/lib/webhook-policy";
 import type { Money } from "@/lib/money";
 
@@ -518,6 +519,12 @@ export interface WebhookEvent {
    *           can be claimed. Renders as "Processing history unavailable".
    */
   processed?: boolean | null;
+  /**
+   * Why `processed` is false, when Studio recorded one (#876): see
+   * ProcessedReason in lib/webhook-policy.ts. Null for an applied event, for
+   * one Studio never tried to apply, and for one stored before reasons were.
+   */
+  processedReason?: ProcessedReason | null;
   /**
    * The Test Lab fault case this delivery was deliberately made to exercise
    * (#359), or null for an ordinary delivery. Marks it as Studio-generated

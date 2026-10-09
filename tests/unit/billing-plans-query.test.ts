@@ -24,9 +24,6 @@ vi.mock("@/lib/paypal-http", () => ({
   paypalRequest: hoisted.paypalRequest,
   PayPalApiError: class PayPalApiError extends Error {
     status = 0;
-    rawBody() {
-      return "";
-    }
   },
 }));
 

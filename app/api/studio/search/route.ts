@@ -11,6 +11,7 @@ import { mockPayments, mockSubscribers } from "@/lib/mock";
 import { fmtCurrency } from "@/lib/format";
 import { paypalIdFor } from "@/types";
 import { jsonError } from "@/lib/api-error";
+import { forbiddenTunnel } from "@/lib/request-origin";
 import { subscriberHref } from "@/lib/subscriber-href";
 
 export interface SearchItem {
@@ -45,7 +46,10 @@ const MAX_INDEX_ROWS_PER_SOURCE = 500;
  * for instant keystrokes; each source is capped at the most recent
  * MAX_INDEX_ROWS_PER_SOURCE rows (all readers return newest-first).
  */
-export async function GET(): Promise<NextResponse> {
+export async function GET(req: Request): Promise<Response> {
+  const forbidden = forbiddenTunnel(req, "search index");
+  if (forbidden) return forbidden;
+
   try {
     // Rows are capped in SQL (LIMIT) — never load whole tables to slice them.
     // Mode fallbacks mirror lib/paypal's readers: synced data when present,

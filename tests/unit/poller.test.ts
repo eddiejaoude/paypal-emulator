@@ -40,7 +40,7 @@ const hoisted = vi.hoisted(() => ({
   ),
   addEventIfNew: vi.fn(async (_event: Record<string, unknown>) => true),
   addAttempt: vi.fn(async (_id: string, _attempt: unknown) => undefined),
-  setProcessed: vi.fn(async (_id: string, _applied: boolean) => undefined),
+  setProcessed: vi.fn(async (_id: string, _record: ProcessRecord) => undefined),
   hasEventWithPayloadId: vi.fn(async (_eventId: string) => false),
   // Annotated with the shape lib/forward publishes, not the shape of this
   // literal: `status` is nullable there (a transport error has no status),
@@ -69,7 +69,11 @@ const hoisted = vi.hoisted(() => ({
       ...extra,
     }),
   ),
-  processWebhookEvent: vi.fn(async (_type: string, _body: string) => undefined),
+  processWebhookEvent: vi.fn(
+    async (_type: string, _body: string): Promise<ProcessOutcome> => ({
+      outcome: "applied",
+    }),
+  ),
   emit: vi.fn(),
 }));
 vi.mock("@/lib/env", () => ({
@@ -158,6 +162,7 @@ import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
 // The shape the mocked forwarder answers with, from the module that owns it:
 // the switch test hands one back by hand to hold a tick mid-forward.
 import type { ForwardResult } from "@/lib/forward";
+import type { ProcessOutcome, ProcessRecord } from "@/lib/webhook-policy";
 // The transport is stubbed above, but the error class is the real one, so a
 // 429 raised here is exactly what the poller narrows on.
 import { PayPalApiError } from "@/lib/paypal-http";
@@ -271,7 +276,9 @@ describe("relaying", () => {
     // explicit true/false — never left at the NULL that means "unknown".
     expect(first.processed).toBe(false);
     expect(first.origin).toBe("local");
-    expect(hoisted.setProcessed).toHaveBeenCalledWith("WH-OLD", true);
+    expect(hoisted.setProcessed).toHaveBeenCalledWith("WH-OLD", {
+      outcome: "applied",
+    });
 
     // Forwarded with the honest signature marker
     expect(hoisted.forwardToApp).toHaveBeenCalledTimes(2);
@@ -406,6 +413,69 @@ describe("relaying", () => {
     expect(hoisted.forwardToApp).not.toHaveBeenCalled();
     expect(hoisted.processWebhookEvent).toHaveBeenCalledTimes(1);
     expect(getPollerState().eventsSeen).toBe(1);
+  });
+
+  it("poll tick logs the event id and type when processing throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const ev = envelope("WH-THROWS");
+    hoisted.fetchPayPalWebhookEventsRaw.mockResolvedValueOnce([ev]);
+    hoisted.processWebhookEvent.mockRejectedValueOnce(
+      new Error("SQLITE_BUSY: database is locked"),
+    );
+    try {
+      await startPolling();
+      await flush();
+
+      const failures = warn.mock.calls.filter(
+        ([message]) => message === "[studio] webhook processing failed",
+      );
+      expect(failures).toHaveLength(1);
+      const [, ids, error] = at(failures, 0);
+      expect(ids).toEqual({
+        rowId: "WH-THROWS",
+        eventType: "PAYMENT.CAPTURE.COMPLETED",
+      });
+      expect(error).toBeInstanceOf(Error);
+      // The ids and the error, never the body PayPal sent.
+      const rawBody = at(hoisted.addEventIfNew.mock.calls, 0)[0].rawBody;
+      expect(JSON.stringify(at(failures, 0))).not.toContain(String(rawBody));
+      expect(hoisted.setProcessed).toHaveBeenCalledWith("WH-THROWS", {
+        outcome: "failed",
+      });
+      expect(getPollerState()).toMatchObject({
+        eventsSeen: 1,
+        lastError: null,
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("poll tick logs when recording the outcome fails, and keeps relaying", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    hoisted.fetchPayPalWebhookEventsRaw.mockResolvedValueOnce([
+      envelope("WH-UNRECORDED", 1_000),
+      envelope("WH-NEXT", 2_000),
+    ]);
+    hoisted.setProcessed.mockRejectedValueOnce(new Error("disk I/O error"));
+    try {
+      await startPolling();
+      await flush();
+
+      const unrecorded = warn.mock.calls.filter(
+        ([message]) =>
+          message === "[studio] could not record webhook processing outcome",
+      );
+      expect(unrecorded).toHaveLength(1);
+      expect(at(unrecorded, 0)[1]).toEqual({ rowId: "WH-UNRECORDED" });
+      // The loop went on to the next event.
+      expect(hoisted.setProcessed).toHaveBeenLastCalledWith("WH-NEXT", {
+        outcome: "applied",
+      });
+      expect(getPollerState().eventsSeen).toBe(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("advances the fetch window as newer events are seen", async () => {

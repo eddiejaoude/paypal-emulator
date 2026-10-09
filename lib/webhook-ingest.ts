@@ -27,6 +27,7 @@ import {
   type EventVerification,
   type ForwardBlockReason,
   type ForwardDecision,
+  type ProcessRecord,
 } from "@/lib/webhook-policy";
 import {
   emitTransfer,
@@ -489,10 +490,14 @@ async function storedAttemptOf(
 
 /**
  * Apply a verified event to Studio's own tables, recording the outcome as an
- * explicit true/false. Fire-and-forget: the delivery is already stored, and
- * Studio's own processing has no time bound and is not PayPal's concern, so
- * it must not stall the acknowledgment. The handler's answer is the one
- * thing that does wait, bounded (see relayToApp).
+ * explicit true/false with its reason. Fire-and-forget: the delivery is
+ * already stored, and Studio's own processing has no time bound and is not
+ * PayPal's concern, so it must not stall the acknowledgment. The handler's
+ * answer is the one thing that does wait, bounded (see relayToApp).
+ *
+ * A throw is logged with the row id and event type, never the body, and
+ * recorded as "failed"; the drawer points at this log line by that id. A
+ * failure to record the outcome is logged too: there is nobody to rethrow to.
  *
  * `owner` is the profile the delivery was verified as (webhookOwner), null
  * for the active profile: any PayPal read the processing needs, such as a
@@ -510,8 +515,22 @@ export function processStored(
     rawBody,
     owner ? () => getPayPalTokenForProfile(owner) : getPayPalToken,
   )
-    .then(() => setProcessed(rowId, true))
-    .catch(() => setProcessed(rowId, false).catch(() => undefined));
+    .catch((error: unknown): ProcessRecord => {
+      console.warn(
+        "[studio] webhook processing failed",
+        { rowId, eventType },
+        error,
+      );
+      return { outcome: "failed" };
+    })
+    .then((record) => setProcessed(rowId, record))
+    .catch((error: unknown) => {
+      console.warn(
+        "[studio] could not record webhook processing outcome",
+        { rowId },
+        error,
+      );
+    });
 }
 
 /** One line per refusal (or bypassed refusal) in the server log. */

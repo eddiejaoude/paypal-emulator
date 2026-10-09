@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import {
   forbiddenLocalControl,
   forbiddenOrigin,
+  forbiddenTunnel,
   isCrossOriginBlocked,
   isLocalHostHeader,
   isLocalOrigin,
@@ -222,6 +223,48 @@ describe("forbiddenOrigin", () => {
     const res = forbiddenOrigin(request({ origin: "null" }), "webhook route");
     expect(res?.status).toBe(403);
     expect((await body(res!)).name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+  });
+});
+
+describe("forbiddenTunnel", () => {
+  it("passes a loopback Host with no Cloudflare edge header", () => {
+    for (const host of ["localhost:2999", "127.0.0.1:2999", "[::1]:2999"]) {
+      expect(forbiddenTunnel(request({ host }), "search index"), host).toBe(
+        null,
+      );
+    }
+  });
+
+  it("leaves Origin alone: a read is not a drive-by write", () => {
+    // CORS already stops a cross-origin page reading the answer, so the read
+    // gate refuses on Host alone and a remote Origin under loopback passes.
+    expect(
+      forbiddenTunnel(
+        request({ host: "localhost:2999", origin: "https://evil.example.com" }),
+        "search index",
+      ),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["a tunnel host name", { host: "friendly-turtle-runs.trycloudflare.com" }],
+    ["a look-alike host", { host: "localhost.evil.example.com" }],
+    ["no Host at all", {}],
+    ["cf-ray under a loopback Host", { host: "localhost", "cf-ray": "x" }],
+    [
+      "cf-connecting-ip under a loopback Host",
+      { host: "127.0.0.1:2999", "cf-connecting-ip": "203.0.113.9" },
+    ],
+  ])("refuses %s with the 403 naming the surface", async (_, headers) => {
+    const res = forbiddenTunnel(request(headers), "search index");
+    expect(res?.status).toBe(403);
+    const json = await body(res!);
+    expect(json.name).toBe("STUDIO_FORBIDDEN_HOST");
+    expect(json.message).toBe(
+      "The search index only accepts requests addressed to localhost. " +
+        "Studio binds 127.0.0.1; a request that arrived under any other " +
+        "host name came from off this machine.",
+    );
   });
 });
 

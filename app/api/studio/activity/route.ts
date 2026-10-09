@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
 import { getUnseenRequestCount } from "@/lib/api-log-store";
 import { jsonError } from "@/lib/api-error";
+import { forbiddenTunnel } from "@/lib/request-origin";
 import type { ActivityItem } from "@/types";
 
 /** The rail's whole answer about the feed: what to show, and what is new. */
@@ -32,7 +33,10 @@ export interface ActivityFeedResponse {
  * Named for the feed it began as, and kept there deliberately: a rename would
  * break nothing but the URL every listener, spec and doc already names.
  */
-export async function GET(): Promise<NextResponse> {
+export async function GET(req: Request): Promise<Response> {
+  const forbidden = forbiddenTunnel(req, "activity feed");
+  if (forbidden) return forbidden;
+
   try {
     const [items, unseen, unseenRequests] = await Promise.all([
       getActivityItems(),

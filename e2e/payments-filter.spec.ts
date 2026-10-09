@@ -1,5 +1,7 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SAMPLE_ORDERS } from "@/lib/sample-ids";
+import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 
 /**
  * Orders search + date-range filters: URL-driven, composed with pagination,
@@ -95,48 +97,124 @@ test.describe("Payments filters", () => {
     }
   });
 
-  test("the Transaction Search filters are saved for the next sync", async ({
-    page,
-  }) => {
-    await page.goto("/dashboard/payments");
-    const filters = page.getByTestId("sync-filters");
-
-    // They start unset, and the line under them says exactly that — a control
-    // that claimed to be filtering when it was not would be worse than none.
-    await expect(filters.getByText("no PayPal-side filters")).toBeVisible();
-
-    await filters.getByLabel("Transaction status").selectOption("S");
-    await filters.getByLabel("Transaction type").selectOption("T0006");
-    await filters.getByRole("button", { name: "Save sync filters" }).click();
-
-    await expect(filters.getByText("status S · type T0006")).toBeVisible({
-      timeout: 15_000,
+  test.describe("Transaction Search filters", () => {
+    // Whatever a test stored is put back here, pass or fail. In afterEach,
+    // not at the end of the body or in a `finally`: a timeout abandons the
+    // body mid-await. Without it one failed attempt left its filters saved,
+    // and every retry then failed at "they start unset" whatever the first
+    // failure had been (#945).
+    test.afterEach(async ({ page }) => {
+      await page.goto("/dashboard/payments");
+      const filters = page.getByTestId("sync-filters");
+      // Server rendered from the store, before any select is touched: when
+      // it already reads unset there is nothing to put back.
+      if (await filters.getByText("no PayPal-side filters").isVisible()) {
+        return;
+      }
+      await formHydrated(page);
+      await filters.getByLabel("Transaction status").selectOption("");
+      await filters.getByLabel("Transaction type").selectOption("");
+      await filters.getByLabel("Currency").selectOption("");
+      await saveSyncFilters(page, { status: "", type: "", currency: "" });
+      // A refused reset still answers 200 (`success: false`), so prove it
+      // the way the next test reads it: from the store, after a reload.
+      await page.reload();
+      await expect(
+        page.getByTestId("sync-filters").getByText("no PayPal-side filters"),
+      ).toBeVisible();
     });
 
-    // Persisted as settings, not in the URL: a reload keeps them, and the
-    // address bar never carried them.
-    await page.reload();
-    expect(page.url()).not.toContain("transaction_status");
-    await expect(
-      page.getByTestId("sync-filters").getByText("status S · type T0006"),
-    ).toBeVisible();
+    test("are saved for the next sync", async ({ page }) => {
+      await page.goto("/dashboard/payments");
+      const filters = page.getByTestId("sync-filters");
 
-    // Reset, so the sandbox project's sync assertions are not narrowed by a
-    // filter this spec left behind (different server, same habit).
-    await page
-      .getByTestId("sync-filters")
-      .getByLabel("Transaction status")
-      .selectOption("");
-    await page
-      .getByTestId("sync-filters")
-      .getByLabel("Transaction type")
-      .selectOption("");
-    await page
-      .getByTestId("sync-filters")
-      .getByRole("button", { name: "Save sync filters" })
-      .click();
-    await expect(
-      page.getByTestId("sync-filters").getByText("no PayPal-side filters"),
-    ).toBeVisible({ timeout: 15_000 });
+      // They start unset, and the line under them says exactly that — a
+      // control that claimed to be filtering when it was not would be worse
+      // than none.
+      await expect(filters.getByText("no PayPal-side filters")).toBeVisible();
+
+      await formHydrated(page);
+      await filters.getByLabel("Transaction status").selectOption("S");
+      await filters.getByLabel("Transaction type").selectOption("T0006");
+      await saveSyncFilters(page, { status: "S", type: "T0006", currency: "" });
+
+      // Persisted as settings, not in the URL: a reload keeps them, and the
+      // address bar never carried them.
+      await page.reload();
+      expect(page.url()).not.toContain("transaction_status");
+      await expect(
+        page.getByTestId("sync-filters").getByText("status S · type T0006"),
+      ).toBeVisible();
+    });
   });
 });
+
+/**
+ * Wait until the form's clicks and selects reach React. Picked before
+ * hydration, a select changes the DOM but not React's state, and the save then
+ * sends the old filters. `data-hydrated` on the header's search trigger is
+ * the app shell's report that hydration has flushed, the same gate
+ * e2e/cassette.spec.ts and e2e/payment-actions.spec.ts use.
+ */
+async function formHydrated(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
+}
+
+/**
+ * Click "Save sync filters" and wait for updateTransactionFilters to answer.
+ *
+ * The line under the selects cannot tell a saved filter from an unsaved one:
+ * before the first save it reads the selects
+ * (components/dashboard/payments-filter.tsx, `saved ?? { status, type,
+ * currency }`, #957), so it already shows the new filters before the click.
+ * Waiting on it let a reload race the Server Action, and on a loaded machine
+ * the reload rendered first and showed the filters from before the save
+ * (#945). The action's own answer is the proof: Next sends it only after the
+ * action has run. Matched the way `modeAnswered` in e2e/cassette.spec.ts
+ * matches its action, by `next-action` on this page's path and by the
+ * filters it carries, so no other action on the page can satisfy it.
+ *
+ * The argument is rebuilt in the order the component passes it
+ * (`updateTransactionFilters({ status, type, currency })` in
+ * payments-filter.tsx), because the match is on its JSON text and a caller's
+ * literal in another key order would never match.
+ */
+async function saveSyncFilters(
+  page: Page,
+  filters: Record<keyof TransactionSearchFilters, string>,
+): Promise<void> {
+  const argument = JSON.stringify({
+    status: filters.status,
+    type: filters.type,
+    currency: filters.currency,
+  });
+  const answered = page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      return (
+        new URL(response.url()).pathname === "/dashboard/payments" &&
+        request.method() === "POST" &&
+        request.headers()["next-action"] !== undefined &&
+        (request.postData() ?? "").includes(argument)
+      );
+    },
+    { timeout: 15_000 },
+  );
+  await page
+    .getByTestId("sync-filters")
+    .getByRole("button", { name: "Save sync filters" })
+    .click();
+  const response = await answered.catch((error: unknown) => {
+    throw new Error(
+      `updateTransactionFilters(${argument}) was not answered within 15s: no next-action POST on /dashboard/payments carried those filters`,
+      { cause: error },
+    );
+  });
+  expect(
+    response.status(),
+    `updateTransactionFilters(${argument}) did not answer 200`,
+  ).toBe(200);
+}

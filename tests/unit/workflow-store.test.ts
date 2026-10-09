@@ -14,6 +14,7 @@ import { checkoutExampleWorkflow } from "@/lib/workflow";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import { createRun, type WorkflowRun } from "@/lib/workflow-runner";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 
 const dir = tempDataDir("workflow-store", { environment: "offline" });
 
@@ -135,7 +136,9 @@ describe("workflow definitions on disk", () => {
     // Deferred like the store above: the route reaches lib/db, which must
     // first read the temporary data dir.
     const { GET } = await import("@/app/api/studio/workflows/route");
-    const choices = (await GET().json()) as Array<{ id: string; name: string }>;
+    const choices = (await GET(
+      loopbackRequest("/api/studio/workflows"),
+    ).json()) as Array<{ id: string; name: string }>;
     expect(choices.map((c) => c.id)).not.toContain("wf-eeeeeeeeeeee");
     expect(choices.length).toBeGreaterThan(0);
     expect(choices).toEqual(

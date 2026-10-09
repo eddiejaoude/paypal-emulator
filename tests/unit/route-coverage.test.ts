@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { at } from "../support/at";
+import { routeHandlers } from "../support/route-handlers";
 
 /**
  * Every route handler must be driven by at least one spec that says so.
@@ -24,7 +25,6 @@ import { at } from "../support/at";
  * no stale claim behind.
  */
 
-const API_DIR = join("app", "api");
 const SPEC_DIRS = [
   { dir: "e2e", suffix: ".spec.ts" },
   { dir: join("tests", "unit"), suffix: ".test.ts" },
@@ -38,31 +38,6 @@ const SELF = "route-coverage.test.ts";
 
 /** `@route /api/studio/activity/seen` — the whole path, up to whitespace. */
 const ROUTE_TAG = /@route\s+(\S+)/g;
-
-/**
- * Every route handler under app/api, as the URL path it answers on: the
- * directory path with `app` and the `route.ts` filename dropped, so
- * `app/api/mock/[...path]/route.ts` reads `/api/mock/[...path]`.
- */
-function routeHandlers(): Map<string, string> {
-  const byPath = new Map<string, string>();
-
-  // The URL is built from the segments as they are walked rather than sliced
-  // off the file path afterwards: a route handler's URL is exactly its
-  // directory chain under app/, dynamic segments included.
-  const walk = (dir: string, url: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        walk(join(dir, entry.name), `${url}/${entry.name}`);
-      } else if (entry.name === "route.ts") {
-        byPath.set(url, join(dir, entry.name));
-      }
-    }
-  };
-  walk(API_DIR, "/api");
-
-  return byPath;
-}
 
 function claimedRoutes(): Map<string, string[]> {
   const byPath = new Map<string, string[]>();

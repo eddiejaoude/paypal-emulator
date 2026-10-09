@@ -16,8 +16,8 @@
  * for the customer timeline's kind pills (#674). Two contrast implementations
  * are how two tests come to disagree about what 4.5:1 means.
  *
- * The browser-side measurement in e2e/dashboard.spec.ts is deliberately NOT
- * this code: it reads what Chromium painted, composited through the real
+ * The browser-side measurement in e2e/support/contrast.ts is deliberately
+ * NOT this code: it reads what Chromium painted, composited through the real
  * element tree, which is the other half of the evidence and cannot be had
  * without a DOM. This half needs no browser, so it can walk a whole palette
  * table in milliseconds and fail the moment a class changes.

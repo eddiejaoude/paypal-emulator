@@ -67,7 +67,7 @@ import {
   setProcessed,
   type ReceivedEvent,
 } from "@/lib/webhook-store";
-import { decideForward } from "@/lib/webhook-policy";
+import { decideForward, type ProcessRecord } from "@/lib/webhook-policy";
 import { forwardToApp, buildForwardHeaders } from "@/lib/forward";
 import { processWebhookEvent } from "@/lib/webhook-processing";
 import {
@@ -459,20 +459,32 @@ async function pollTick(
       // "Processed" is recorded separately from "forwarded": an event can be
       // applied to Studio's tables while the app's handler rejected it. Any
       // PayPal read it needs asks with this tick's token, the profile the
-      // tick polls as, not whichever profile is active by then.
-      const processed = await processWebhookEvent(
+      // tick polls as, not whichever profile is active by then. A throw is
+      // logged with the id and type, never the body, and recorded as failed.
+      const record: ProcessRecord = await processWebhookEvent(
         envelope.eventType,
         rawBody,
         async () => token,
-      )
-        .then(() => true)
-        .catch(() => false);
+      ).catch((error: unknown): ProcessRecord => {
+        console.warn(
+          "[studio] webhook processing failed",
+          { rowId: envelope.id, eventType: envelope.eventType },
+          error,
+        );
+        return { outcome: "failed" };
+      });
       try {
-        // Explicit either way: false here means "tracked, and it did not
-        // apply", which is a different statement from a NULL "unknown".
-        await setProcessed(envelope.id, processed);
-      } catch {
-        // Bookkeeping only — never let it interrupt the relay loop.
+        // Explicit either way: "not applied" here means "tracked, and it did
+        // not apply", which is a different statement from a NULL "unknown".
+        await setProcessed(envelope.id, record);
+      } catch (error) {
+        // Bookkeeping only: logged, and never allowed to interrupt the
+        // relay loop.
+        console.warn(
+          "[studio] could not record webhook processing outcome",
+          { rowId: envelope.id },
+          error,
+        );
       }
       eventBus.emit(WEBHOOK_RECEIVED);
       emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
