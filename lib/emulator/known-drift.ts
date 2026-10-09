@@ -87,23 +87,25 @@ const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
 ];
 
 /**
- * The keys of one Orders v2 amount 422 detail, the same on every
- * DECIMALS_NOT_SUPPORTED step #811 added: sandbox echoes `value` and sends no
- * `location`, the emulator the reverse.
+ * The keys of one Orders v2 amount 422 detail, the same on every amount
+ * refusal step: sandbox echoes `value` and sends no `location`, the emulator
+ * the reverse. One entry so #810 retires it once.
  */
-const ORDER_DECIMALS_DETAIL_DRIFT: readonly KnownDrift[] = [
+const ORDER_AMOUNT_DETAIL_DRIFT: readonly KnownDrift[] = [
   {
     field: "keyPaths",
     sandbox: "only sandbox: details[].value",
     emulator: "only emulator: details[].location",
     note:
-      "Both surfaces answer 422 UNPROCESSABLE_ENTITY with one " +
-      "DECIMALS_NOT_SUPPORTED detail on the same field, and sandbox's detail " +
-      "echoes the `value` as sent and carries no `location` (credentialed " +
-      "runs on 2026-10-09, #811), as on every Orders v2 amount 422 measured " +
-      "for #748. `amountIssues` in lib/emulator/order-amount.ts writes " +
-      '`location: "body"` and `unprocessableAll` in lib/emulator/wire.ts ' +
-      "carries no `value`. Not deliberate. What would close it: #810.",
+      "Both surfaces answer 422 UNPROCESSABLE_ENTITY with one detail, " +
+      "DECIMAL_PRECISION or DECIMALS_NOT_SUPPORTED, on the same field, and " +
+      "sandbox's detail echoes the `value` as sent and carries no " +
+      "`location` (credentialed runs on 2026-10-02, #748, and 2026-10-09, " +
+      "#811). Sandbox answered every Orders v2 amount 422 measured on " +
+      "those days with the same four keys, while `amountIssues` in " +
+      'lib/emulator/order-amount.ts writes `location: "body"` and ' +
+      "`unprocessableAll` in lib/emulator/wire.ts carries no `value`. Not " +
+      "deliberate. What would close it: #810.",
   },
 ];
 
@@ -158,30 +160,8 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
       },
     ],
   },
-  {
-    scenario: ORDERS,
-    step: "create an order with a three-decimal amount",
-    operation: "POST /v2/checkout/orders",
-    entries: [
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: details[].value",
-        emulator: "only emulator: details[].location",
-        note:
-          "Both surfaces answer 422 UNPROCESSABLE_ENTITY " +
-          "`/purchase_units/@reference_id=='default'/amount/value` " +
-          "DECIMAL_PRECISION, and sandbox's detail echoes " +
-          '`value: "12.345"` and carries no `location` (credentialed run ' +
-          "on 2026-10-02, #748). Sandbox answers every Orders v2 amount " +
-          "422 measured that day with the same four keys, while " +
-          "`amountIssues` in lib/emulator/order-amount.ts writes " +
-          '`location: "body"` on each and `unprocessableAll` in ' +
-          "lib/emulator/wire.ts carries no `value`. Not deliberate. What " +
-          "would close it: #810.",
-      },
-    ],
-  },
   ...[
+    "create an order with a three-decimal amount",
     "create an order with a decimal JPY amount",
     "create an order with a three-decimal JPY amount",
     "create an order with three USD places ending in zero",
@@ -190,7 +170,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     scenario: ORDERS,
     step,
     operation: "POST /v2/checkout/orders",
-    entries: ORDER_DECIMALS_DETAIL_DRIFT,
+    entries: ORDER_AMOUNT_DETAIL_DRIFT,
   })),
   {
     scenario: ORDERS,
