@@ -988,6 +988,13 @@ test.describe("Sandbox mode", () => {
     // emulator, so a click in that window switched to the emulator a second
     // time, the badge check below passed on the stale badge, and the
     // subscriptions page showed the samples.
+    //
+    // The promise is wrapped in an object and kept as a handle because
+    // `evaluate` and `evaluateHandle` await a promise they are handed back:
+    // returned bare, it would block here, before the click that settles it.
+    // The `toBeVisible` below is what bounds the later `at.badge` read: the
+    // promise only settles on the mutation that paints the confirmation, so
+    // a restore that never confirms fails there rather than hanging here.
     const atConfirmation = await page.evaluateHandle(() => ({
       badge: new Promise<string>((resolve) => {
         const observer = new MutationObserver(() => {
