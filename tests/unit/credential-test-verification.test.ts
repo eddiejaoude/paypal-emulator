@@ -35,13 +35,22 @@
  * the HTTP client (tests/unit/paypal-http-auth-retry.test.ts owns that).
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import {
   tempDataDir,
   TEST_PROFILE_ID,
   TEST_PROFILE_LABEL,
 } from "../support/temp-data-dir";
 import type * as PayPalHttp from "@/lib/paypal-http";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
 // A stored profile carrying no verdict: `credentials: true` writes the pair
 // straight into state.json with no token exchange behind it, so
@@ -236,5 +245,160 @@ describe("testCredentials records the outcome on the profile", () => {
     // Still no verdict recorded: a throw that never reached PayPal is no
     // evidence about the credentials, exactly as for the network case above.
     expect((await activeSummary())?.lastTestOk).toBe(true);
+  });
+});
+
+describe("a refused credential test, in the reader's words (#914)", () => {
+  let reported: MockInstance<typeof console.error>;
+
+  beforeEach(() => {
+    reported = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    reported.mockRestore();
+  });
+
+  /** A `fetch` that refuses the exchange, with PayPal's debug id attached. */
+  function refuse(status: number, body: unknown) {
+    return vi.fn(
+      async () =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: {
+            "content-type": "application/json",
+            "paypal-debug-id": "f00dfeed1234",
+          },
+        }),
+    );
+  }
+
+  /** The reference the card's last sentence names. */
+  function referenceIn(message: string): string {
+    const reference = /under reference ([0-9a-f]{8})\.$/.exec(message)?.[1];
+    expect(reference).toBeDefined();
+    return reference ?? "";
+  }
+
+  /** Every line written to the terminal that names a reference. */
+  function referenceLines(): string[] {
+    return reported.mock.calls
+      .map((call) => String(call[0]))
+      .filter((line) => line.includes("reference "));
+  }
+
+  /** Nothing PayPal said, and nothing of Studio's plumbing, is in the copy. */
+  function expectNoInternals(message: string, ...extra: string[]) {
+    for (const internal of [
+      "{",
+      "f00dfeed1234",
+      "/v1/oauth2/token",
+      "debug id",
+      ...extra,
+    ]) {
+      expect(message).not.toContain(internal);
+    }
+  }
+
+  it("says what happened, what it affects and what to do, and logs PayPal's answer under the reference it quotes", async () => {
+    vi.stubGlobal("fetch", refuse(401, TOKEN_401));
+
+    const result = await testCredentials();
+    const error = result.error ?? "";
+
+    expect(result.success).toBe(false);
+    expect(error).toMatch(
+      new RegExp(
+        `^PayPal refused the credentials in "${TEST_PROFILE_LABEL}" \\(401\\), ` +
+          "so Studio cannot read from or send to that sandbox with them\\. ",
+      ),
+    );
+    expect(error).toContain(
+      "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
+        `not the Live tab. Add the sandbox again ${ADD_SANDBOX_HINT}.`,
+    );
+    expectNoInternals(error, "invalid_client", "Client Authentication failed");
+
+    const reference = referenceIn(error);
+    const [logged, ...more] = referenceLines();
+    expect(more).toEqual([]);
+    expect(logged).toMatch(/^\[studio\] /);
+    expect(logged).toContain(`reference ${reference}`);
+    expect(logged).toContain(
+      `PayPal refused the credentials in "${TEST_PROFILE_LABEL}"`,
+    );
+    expect(logged).toContain(JSON.stringify(TOKEN_401));
+    expect(logged).toContain("f00dfeed1234");
+    // The explainer rows still say it in words, under the sentence.
+    expect(result.explanation?.meaning).toMatch(
+      /rejected the client credentials/,
+    );
+  });
+
+  it("gives each refused test its own reference", async () => {
+    vi.stubGlobal("fetch", refuse(401, TOKEN_401));
+
+    const first = referenceIn((await testCredentials()).error ?? "");
+    const second = referenceIn((await testCredentials()).error ?? "");
+
+    expect(first).not.toBe(second);
+    const lines = referenceLines();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(first);
+    expect(lines[1]).toContain(second);
+  });
+
+  it("boundary: `invalid_client` under a status other than 401 is still the pair's refusal", async () => {
+    vi.stubGlobal("fetch", refuse(400, TOKEN_401));
+
+    const error = (await testCredentials()).error ?? "";
+
+    expect(error).toMatch(
+      new RegExp(
+        `^PayPal refused the credentials in "${TEST_PROFILE_LABEL}" \\(400\\)`,
+      ),
+    );
+    expectNoInternals(error, "invalid_client");
+    expect(referenceLines()).toHaveLength(1);
+  });
+
+  it("boundary: a refusal that is not about the pair names the status, never the body", async () => {
+    const body = {
+      name: "INTERNAL_SERVICE_ERROR",
+      message: "An internal service error occurred.",
+    };
+    vi.stubGlobal("fetch", refuse(503, body));
+
+    const result = await testCredentials();
+    const error = result.error ?? "";
+
+    expect(error).toMatch(
+      new RegExp(
+        `^PayPal answered the credential test for "${TEST_PROFILE_LABEL}" ` +
+          "with 503 instead of a token, so Studio could not confirm those " +
+          "credentials work\\. Follow the fix below, then test them again\\. ",
+      ),
+    );
+    expectNoInternals(error, "INTERNAL_SERVICE_ERROR", body.message);
+    // "the fix below" is a promise the card has to keep.
+    expect(result.explanation?.fix).toBeTruthy();
+    const [logged] = referenceLines();
+    expect(logged).toContain(`reference ${referenceIn(error)}`);
+    expect(logged).toContain("INTERNAL_SERVICE_ERROR");
+  });
+
+  it("boundary: no answer at all is not a refusal, so nothing is logged under a reference", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    const result = await testCredentials();
+
+    expect(result).toMatchObject({ success: false, status: 0 });
+    expect(result.error).not.toContain("under reference");
+    expect(referenceLines()).toEqual([]);
   });
 });
