@@ -111,7 +111,8 @@ test.describe("Trial cycles", () => {
 
     // The list echoes it back with the TRIAL cycle intact
     const list = await request.get(`${MOCK}/v1/billing/plans`, {
-      headers: await authed(request),
+      // The cycles are the representation's (#847).
+      headers: { ...(await authed(request)), Prefer: "return=representation" },
     });
     const { plans } = (await list.json()) as {
       plans: Array<{
@@ -368,7 +369,11 @@ test.describe("Partial refunds", () => {
     const first = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
       {
-        headers: await authed(request),
+        // The refund's amount is the representation's (#847).
+        headers: {
+          ...(await authed(request)),
+          Prefer: "return=representation",
+        },
         data: { amount: { value: "30.00", currency_code: "USD" } },
       },
     );
@@ -405,7 +410,13 @@ test.describe("Partial refunds", () => {
     // No amount = refund the remaining 70 → capture fully refunded
     const rest = await request.post(
       `${MOCK}/v2/payments/captures/${captureId}/refund`,
-      { headers: await authed(request), data: {} },
+      {
+        headers: {
+          ...(await authed(request)),
+          Prefer: "return=representation",
+        },
+        data: {},
+      },
     );
     expect(rest.status()).toBe(201);
     expect(

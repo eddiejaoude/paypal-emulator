@@ -61,7 +61,8 @@ async function createOrder(
   value: string,
 ): Promise<{ status: number; order: WireOrder }> {
   const response = await request.post(`${MOCK}/v2/checkout/orders`, {
-    headers: await authed(request),
+    // These tests read the whole order, which is the representation (#847).
+    headers: { ...(await authed(request)), Prefer: "return=representation" },
     data: {
       intent: "CAPTURE",
       purchase_units: [{ amount: { currency_code: "USD", value } }],

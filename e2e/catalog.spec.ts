@@ -90,7 +90,11 @@ test.describe("catalog-as-code (offline)", () => {
 
     const plans = (await (
       await request.get(`${MOCK}/v1/billing/plans`, {
-        headers: await authed(request),
+        // The cycles are the representation's (#847).
+        headers: {
+          ...(await authed(request)),
+          Prefer: "return=representation",
+        },
       })
     ).json()) as {
       plans: Array<{
@@ -175,7 +179,10 @@ test.describe("catalog-as-code (offline)", () => {
 
     const plans = (await (
       await request.get(`${MOCK}/v1/billing/plans`, {
-        headers: await authed(request),
+        headers: {
+          ...(await authed(request)),
+          Prefer: "return=representation",
+        },
       })
     ).json()) as {
       plans: Array<{
