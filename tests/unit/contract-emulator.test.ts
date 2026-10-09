@@ -45,10 +45,18 @@ for (const scenario of CONTRACT_SCENARIOS) {
     // the first scenario's hook pays; the later ones hit the module cache.
     // Built lazily inside the first step, that import spent the step's own 5s
     // test budget, so "token exchange" timed out on a loaded machine while
-    // every later step passed (#905). Measured there at 0.5s to 3.3s with load
-    // averages of 120 to 145, against a step of about 30ms once the client
-    // exists. The hook gets its own budget, well clear of that, so the test
-    // timeout goes back to timing the step.
+    // every later step passed (#905). Measured under a parallel vitest run at
+    // 0.8s to 2.6s inside the step before this change (load averages 126 to
+    // 133) and 0.5s to 3.3s in this hook after it (123 to 143), against a step
+    // of about 30ms once the client exists (#948). The hook gets its own
+    // budget, so the test timeout goes back to timing the step.
+    //
+    // 30s, not vitest's 10s hook default: about 9x the slowest import
+    // measured, so the default's 3x is not enough margin on a machine that is
+    // busier still. The hook is async, so vitest really stops it at the
+    // budget: the scenario fails with "Hook timed out" and its steps are
+    // skipped. A time past 30s points at a hang or a regression in the
+    // route's import graph, not at load.
     beforeAll(async () => {
       client = await EmulatorClient.create();
     }, 30_000);
