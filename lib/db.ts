@@ -535,28 +535,39 @@ function liveDbs(): Map<Client, string> {
 }
 
 /**
- * Copy the log into the database file, and say so when something holds it
- * back. Maintenance, not a failure: a checkpoint that cannot finish leaves
- * every row readable through the sidecar, so it warns and never throws.
+ * Copy the log into the database file, and say so when it did not all go.
+ * Maintenance, not a failure: a checkpoint that cannot finish leaves every
+ * row readable through the sidecar, so it warns and never throws. Throwing
+ * at open would turn "the rows are still in the sidecar" into "Studio cannot
+ * open the database", because openDb drops a failed open and the next
+ * caller fails the same way.
  */
 async function checkpointWal(
   client: Client,
   path: string,
   mode: "PASSIVE" | "TRUNCATE",
 ): Promise<void> {
-  const result = await client.execute(`PRAGMA wal_checkpoint(${mode})`);
-  const row = result.rows[0];
-  // busy is 1 when another connection kept the checkpoint from finishing;
-  // log and checkpointed are frame counts.
-  if (row && Number(row.busy) !== 0) {
-    console.warn(
-      `[studio] Could not fold the write-ahead log of ${path} into the ` +
-        `database file because another connection is using it ` +
-        `(${String(row.log)} frames in the log, ${String(row.checkpointed)} ` +
-        `copied). No rows are lost: they stay readable in ${path}-wal, and ` +
-        `the next start tries again.`,
-    );
+  let reason: string;
+  try {
+    const result = await client.execute(`PRAGMA wal_checkpoint(${mode})`);
+    const row = result.rows[0];
+    if (!row) return;
+    // busy is 1 when a blocking mode (TRUNCATE) was held back. PASSIVE never
+    // reports busy: a reader on an older snapshot shows up only as fewer
+    // frames checkpointed than the log holds.
+    if (Number(row.busy) === 0 && Number(row.checkpointed) >= Number(row.log))
+      return;
+    reason =
+      `another connection is using it (${String(row.log)} frames in the ` +
+      `log, ${String(row.checkpointed)} copied)`;
+  } catch (err) {
+    reason = err instanceof Error ? err.message : String(err);
   }
+  console.warn(
+    `[studio] Could not fold the write-ahead log of ${path} into the ` +
+      `database file: ${reason}. No rows are lost: they stay readable in ` +
+      `${path}-wal, and the next start tries again.`,
+  );
 }
 
 /**
@@ -567,12 +578,16 @@ async function checkpointWal(
  * size. TRUNCATE waits for readers through the busy handler, and this open
  * IS a request (the first one to want this file), so the wait is switched
  * off around it: a reader in another process costs one warning, not five
- * seconds of a page load.
+ * seconds of a page load. Put back in a `finally`, so the connection never
+ * serves a request with no lock wait.
  */
 async function foldWalOnOpen(client: Client, path: string): Promise<void> {
   await client.execute(`PRAGMA busy_timeout = 0`);
-  await checkpointWal(client, path, "TRUNCATE");
-  await client.execute(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  try {
+    await checkpointWal(client, path, "TRUNCATE");
+  } finally {
+    await client.execute(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  }
 }
 
 /** What registerDbShutdown listens on: `process`, in the server. */
@@ -611,15 +626,7 @@ export function registerDbShutdown(events: ShutdownEvents): void {
 async function checkpointLiveDbs(): Promise<void> {
   await Promise.all(
     [...liveDbs()].map(([client, path]) =>
-      checkpointWal(client, path, "PASSIVE").catch((err: unknown) => {
-        console.warn(
-          `[studio] Could not fold the write-ahead log of ${path} into the ` +
-            `database file at shutdown: ` +
-            `${err instanceof Error ? err.message : String(err)}. No rows ` +
-            `are lost: they stay readable in ${path}-wal, and the next ` +
-            `start folds them in.`,
-        );
-      }),
+      checkpointWal(client, path, "PASSIVE"),
     ),
   );
 }
