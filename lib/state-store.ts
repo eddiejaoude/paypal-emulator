@@ -3,8 +3,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -298,52 +300,69 @@ function readState(): StudioState {
   return copyOf(state);
 }
 
-function writeState(state: StudioState): void {
-  const { dir, file } = paths();
-  mkdirSync(dir, { recursive: true });
-  // Write-then-rename so a crash mid-write can't leave a truncated state.json
-  // (which would silently reset the mode on the next boot).
-  //
-  // The file holds credential-profile secrets in plain text
-  // (lib/credential-profiles.ts) and the umask default left it
-  // world-readable, so it has to be 0600 before it is reachable under the
-  // name anything else opens. Three details do that, and each closes a hole
-  // the previous version of this function had:
-  //
-  //   Unique tmp name. The name was fixed (`state.json.tmp`), so two Studios
-  //   sharing a data dir — two `next dev` on one checkout — could truncate
-  //   each other's half-written file and rename the fragment into place.
-  //
-  //   flag: "wx". `mode` is applied by open(2) only when it CREATES the file.
-  //   A leftover tmp at 0644 (the crash-between-write-and-rename case) was
-  //   therefore REUSED at its old mode: the secrets were written into a
-  //   world-readable file and renamed into place that way. "wx" refuses an
-  //   existing file instead of adopting its permissions.
-  //
-  //   chmod BEFORE the rename. Narrowing state.json afterwards left a real
-  //   window, however short, in which the freshly written secret was
-  //   readable by other accounts on the machine. There is none now, and the
-  //   chmod also pins the mode exactly rather than leaving it to `mode` minus
-  //   the process umask.
-  //
-  // The rename replaces the old inode outright, so a state.json left at 0644
-  // by a Studio that predates this becomes 0600 on its first write without a
-  // chmod of its own — the same choice lib/emulator/cert.ts makes for the
-  // signing key.
+/**
+ * Write `contents` to `file` so it is owner-only (0600) before it is reachable
+ * under that name, and never half-written there. Write-then-rename, so a
+ * crash mid-write can't leave a truncated file in place.
+ *
+ * Shared by everything Studio writes that is a secret on disk: state.json,
+ * which holds credential-profile secrets in plain text
+ * (lib/credential-profiles.ts), and the emulator's signing key
+ * (lib/emulator/cert.ts). Both used to write through a fixed tmp name with
+ * only `mode: 0o600`, and three details close the holes that left:
+ *
+ *   Unique tmp name. A fixed name (`state.json.tmp`) let two Studios sharing
+ *   a data dir — two `next dev` on one checkout — truncate each other's
+ *   half-written file and rename the fragment into place.
+ *
+ *   flag: "wx". `mode` is applied by open(2) only when it CREATES the file.
+ *   A leftover tmp at 0644 (the crash-between-write-and-rename case) was
+ *   therefore REUSED at its old mode: the secret was written into a
+ *   world-readable file and renamed into place that way. "wx" refuses an
+ *   existing file instead of adopting its permissions.
+ *
+ *   chmod BEFORE the rename. Narrowing the file afterwards left a real
+ *   window, however short, in which the freshly written secret was readable
+ *   by other accounts on the machine. There is none now, and the chmod also
+ *   pins the mode exactly rather than leaving it to `mode` minus the process
+ *   umask.
+ *
+ * The rename replaces the old inode outright, so a file left at 0644 by a
+ * Studio that predates this becomes 0600 on its first write without a chmod
+ * of its own.
+ */
+export function writeSecretFileAtomic(file: string, contents: string): void {
   const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  // Set once open(2) has created the tmp, and not after the write: a write
+  // that fails part-way (ENOSPC) leaves a fragment that is ours to remove,
+  // while an EEXIST from "wx" means the file at this name belongs to another
+  // writer, and removing it would fail that writer's rename.
+  let created = false;
   try {
-    writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, {
-      mode: 0o600,
-      flag: "wx",
-    });
+    const fd = openSync(tmp, "wx", 0o600);
+    created = true;
+    try {
+      writeFileSync(fd, contents);
+    } finally {
+      closeSync(fd);
+    }
     chmodSync(tmp, 0o600);
     renameSync(tmp, file);
   } catch (err) {
-    // Never leave the fragment behind: it carries the same secrets, and a
-    // leftover tmp is exactly what the fixed name turned into a mode hole.
-    rmSync(tmp, { force: true });
+    // Never leave our fragment behind: it carries the secret, and a leftover
+    // tmp is exactly what the fixed name turned into a mode hole.
+    if (created) rmSync(tmp, { force: true });
     throw err;
   }
+}
+
+function writeState(state: StudioState): void {
+  const { dir, file } = paths();
+  mkdirSync(dir, { recursive: true });
+  // A torn state.json reads as corrupt: readState sets it aside as
+  // state.json.corrupt-<ts> (preserveUnreadableState) and the next boot
+  // presents the first-run wizard with no data source.
+  writeSecretFileAtomic(file, `${JSON.stringify(state, null, 2)}\n`);
   cache = { file, mtimeMs: statSync(file).mtimeMs, state: copyOf(state) };
 }
 
