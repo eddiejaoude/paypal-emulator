@@ -359,6 +359,9 @@ export function writeSecretFileAtomic(file: string, contents: string): void {
 function writeState(state: StudioState): void {
   const { dir, file } = paths();
   mkdirSync(dir, { recursive: true });
+  // A torn state.json reads as corrupt: readState sets it aside as
+  // state.json.corrupt-<ts> (preserveUnreadableState) and the next boot
+  // presents the first-run wizard with no data source.
   writeSecretFileAtomic(file, `${JSON.stringify(state, null, 2)}\n`);
   cache = { file, mtimeMs: statSync(file).mtimeMs, state: copyOf(state) };
 }
