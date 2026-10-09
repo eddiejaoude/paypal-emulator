@@ -138,8 +138,15 @@ function refund(
   );
 }
 
-function captureAuthorization(authId: string): Promise<EmulatorResponse> {
-  return call("POST", ["v2", "payments", "authorizations", authId, "capture"]);
+function captureAuthorization(
+  authId: string,
+  payload: Record<string, unknown> = {},
+): Promise<EmulatorResponse> {
+  return call(
+    "POST",
+    ["v2", "payments", "authorizations", authId, "capture"],
+    payload,
+  );
 }
 
 function voidAuthorization(authId: string): Promise<EmulatorResponse> {
@@ -1411,6 +1418,414 @@ describe("the AUTHORIZE flow", () => {
     ).toBe(404);
   });
 });
+
+// ─── Partial and repeated authorization captures (#848) ──────────────────────
+//
+// What sandbox answered on 2026-10-09, each on a USD 100.00 card
+// authorization (#848):
+//
+//   40.00, final_capture false        → 201, final_capture false, auth
+//                                       PARTIALLY_CAPTURED
+//   then 75.00, no final_capture      → 201, final_capture true (total
+//                                       115.00), auth CAPTURED
+//   then 75.01 instead                → 422 MAX_CAPTURE_AMOUNT_EXCEEDED
+//   then {} instead                   → 422 MAX_CAPTURE_AMOUNT_EXCEEDED: no
+//                                       amount is the full authorized 100.00
+//   115.01 alone / 115.00 alone       → 422 / 201
+//   EUR 10.00                         → 422 AUTH_CAPTURE_CURRENCY_MISMATCH,
+//                                       its link without `encType`
+//   "0.00" / "10.005"                 → 422 CANNOT_BE_ZERO_OR_NEGATIVE /
+//                                       DECIMAL_PRECISION on /amount/value
+//   anything after a final capture    → 422 AUTHORIZATION_ALREADY_CAPTURED
+//   void after a 25.00 capture        → 204, auth VOIDED
+
+describe("partial and repeated authorization captures", () => {
+  const USD = (value: string) => ({ currency_code: "USD", value });
+
+  /** An authorized USD order. Returns [orderId, authorizationId]. */
+  async function authorized(value: string): Promise<[string, string]> {
+    const id = await approvedOrder(value, "AUTHORIZE");
+    expect((await authorize(id)).status).toBe(201);
+    return [id, `AUTH-${id.slice(4)}`];
+  }
+
+  async function authorizationStatus(authId: string): Promise<string> {
+    const res = await call("GET", ["v2", "payments", "authorizations", authId]);
+    expect(res.status).toBe(200);
+    return String(body(res).status);
+  }
+
+  /** Every PAYMENT.CAPTURE.COMPLETED stored for the order, oldest first. */
+  async function completedCaptures(
+    orderId: string,
+  ): Promise<Array<{ id: string; value: string; final: boolean }>> {
+    const events = await webhooks.getEventsForResources([orderId], 50);
+    return events
+      .filter((event) => event.type === "PAYMENT.CAPTURE.COMPLETED")
+      .map((event) => {
+        const payload = JSON.parse(event.rawBody) as {
+          resource: {
+            id: string;
+            amount: { value: string };
+            final_capture: boolean;
+          };
+        };
+        return {
+          id: payload.resource.id,
+          value: payload.resource.amount.value,
+          final: payload.resource.final_capture,
+        };
+      })
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  it("happy path: 40.00 then a final 60.00 of 100.00 are two captures, two webhooks, and a CAPTURED authorization", async () => {
+    const [id, authId] = await authorized("100.00");
+    const suffix = id.slice(4);
+
+    const first = await captureAuthorization(authId, {
+      amount: USD("40.00"),
+      final_capture: false,
+    });
+    expect(first.status).toBe(201);
+    expect(body(first)).toMatchObject({
+      id: `CAP-${suffix}`,
+      status: "COMPLETED",
+      amount: USD("40.00"),
+      final_capture: false,
+    });
+    expect(await authorizationStatus(authId)).toBe("PARTIALLY_CAPTURED");
+    // Still open, so both links an integration follows next are offered.
+    const open = await call("GET", [
+      "v2",
+      "payments",
+      "authorizations",
+      authId,
+    ]);
+    const rels = (body(open).links as Array<{ rel: string }>).map(
+      (link) => link.rel,
+    );
+    expect(rels).toEqual(expect.arrayContaining(["capture", "void"]));
+
+    const second = await captureAuthorization(authId, {
+      amount: USD("60.00"),
+      final_capture: true,
+    });
+    expect(second.status).toBe(201);
+    expect(body(second)).toMatchObject({
+      id: `CAP-${suffix}-2`,
+      status: "COMPLETED",
+      amount: USD("60.00"),
+      final_capture: true,
+    });
+    expect(await authorizationStatus(authId)).toBe("CAPTURED");
+
+    // The order lists both, and they sum to what was captured.
+    const order = await call("GET", ["v2", "checkout", "orders", id]);
+    const units = body(order).purchase_units as Array<{
+      payments: {
+        captures: Array<{ id: string; amount: { value: string } }>;
+      };
+    }>;
+    const captures = at(units, 0).payments.captures;
+    expect(captures.map((capture) => capture.id)).toEqual([
+      `CAP-${suffix}`,
+      `CAP-${suffix}-2`,
+    ]);
+    expect(
+      captures.reduce((sum, capture) => sum + Number(capture.amount.value), 0),
+    ).toBe(100);
+    // Each capture reads back on its own, with its own amount.
+    const read = await call("GET", [
+      "v2",
+      "payments",
+      "captures",
+      `CAP-${suffix}-2`,
+    ]);
+    expect(read.status).toBe(200);
+    expect(body(read).amount).toEqual(USD("60.00"));
+
+    await vi.waitFor(async () => {
+      expect(await completedCaptures(id)).toHaveLength(2);
+    });
+    expect(await completedCaptures(id)).toEqual([
+      { id: `CAP-${suffix}`, value: "40.00", final: false },
+      { id: `CAP-${suffix}-2`, value: "60.00", final: true },
+    ]);
+
+    const row = await store.getOrderById(id);
+    expect(row?.status).toBe("COMPLETED");
+    expect(row?.amount).toBe(100);
+  });
+
+  it("boundary: no body captures the full authorized amount, final, like Studio's own Capture", async () => {
+    for (const payload of [{}, { final_capture: true }]) {
+      const [id, authId] = await authorized("100.00");
+      const res = await captureAuthorization(authId, payload);
+      expect(res.status).toBe(201);
+      expect(body(res)).toMatchObject({
+        id: `CAP-${id.slice(4)}`,
+        amount: USD("100.00"),
+        final_capture: true,
+      });
+      expect(await authorizationStatus(authId)).toBe("CAPTURED");
+    }
+  });
+
+  it("boundary: final_capture omitted leaves the authorization open", async () => {
+    const [, authId] = await authorized("100.00");
+    const res = await captureAuthorization(authId, { amount: USD("40.00") });
+    expect(res.status).toBe(201);
+    expect(body(res).final_capture).toBe(false);
+    expect(await authorizationStatus(authId)).toBe("PARTIALLY_CAPTURED");
+  });
+
+  it("boundary: no amount after a partial capture is the full authorized amount again, over the 115% limit", async () => {
+    const [, authId] = await authorized("100.00");
+    expect(
+      (await captureAuthorization(authId, { amount: USD("40.00") })).status,
+    ).toBe(201);
+    const res = await captureAuthorization(authId);
+    expect(res.status).toBe(422);
+    expect(issue(res)).toBe("MAX_CAPTURE_AMOUNT_EXCEEDED");
+    expect(await authorizationStatus(authId)).toBe("PARTIALLY_CAPTURED");
+  });
+
+  it("boundary: a capture after a final one answers AUTHORIZATION_ALREADY_CAPTURED", async () => {
+    const [, authId] = await authorized("100.00");
+    expect(
+      (
+        await captureAuthorization(authId, {
+          amount: USD("30.00"),
+          final_capture: true,
+        })
+      ).status,
+    ).toBe(201);
+    expect(await authorizationStatus(authId)).toBe("CAPTURED");
+    for (const payload of [{ amount: USD("10.00") }, {}]) {
+      const res = await captureAuthorization(authId, payload);
+      expect(res.status).toBe(422);
+      expect(issue(res)).toBe("AUTHORIZATION_ALREADY_CAPTURED");
+      expect(linkShape(res)).toStrictEqual({
+        rel: "information_link",
+        encType: "application/json",
+      });
+    }
+  });
+
+  // The 115% overage limit on a 100.00 authorization: 115.00 in total is
+  // allowed, 115.01 is not, whether in one capture or after a partial one.
+  it.each([
+    ["115.00 alone, exactly the 115% limit", [], "115.00", 201],
+    ["115.01 alone, one cent over the 115% limit", [], "115.01", 422],
+    ["75.00 after 40.00, exactly the 115% limit", ["40.00"], "75.00", 201],
+    [
+      "75.01 after 40.00, one cent over the 115% limit",
+      ["40.00"],
+      "75.01",
+      422,
+    ],
+  ])("boundary: %s", async (_name, before, value, status) => {
+    const [id, authId] = await authorized("100.00");
+    for (const earlier of before) {
+      expect(
+        (await captureAuthorization(authId, { amount: USD(earlier) })).status,
+      ).toBe(201);
+    }
+    const res = await captureAuthorization(authId, { amount: USD(value) });
+    expect(res.status).toBe(status);
+    if (status === 201) {
+      // Reaching the authorized amount makes it final, sent or not.
+      expect(body(res).final_capture).toBe(true);
+      expect(await authorizationStatus(authId)).toBe("CAPTURED");
+      return;
+    }
+    expect(details(res)).toEqual([
+      {
+        issue: "MAX_CAPTURE_AMOUNT_EXCEEDED",
+        description:
+          "Capture amount exceeds allowable limit. Please contact customer service or your account manager to request the change to your overage limit. The default overage limit is 115%, which allows the sum of all captures to be up to 115% of the order amount.",
+      },
+    ]);
+    expect(linkShape(res)).toStrictEqual({
+      rel: "information_link",
+      encType: "application/json",
+    });
+    // Nothing moved: the earlier captures are all the order has.
+    expect(
+      capturesInOrder(await call("GET", ["v2", "checkout", "orders", id])),
+    ).toHaveLength(before.length);
+  });
+
+  it("boundary: a currency other than the authorization's is AUTH_CAPTURE_CURRENCY_MISMATCH; case is not compared", async () => {
+    const [id, authId] = await authorized("100.00");
+    const res = await captureAuthorization(authId, {
+      amount: { currency_code: "EUR", value: "10.00" },
+    });
+    expect(res.status).toBe(422);
+    expect(details(res)).toEqual([
+      {
+        issue: "AUTH_CAPTURE_CURRENCY_MISMATCH",
+        description:
+          "Currency of capture must be the same as currency of authorization.",
+      },
+    ]);
+    // The one refusal on this route sandbox links without `encType`.
+    expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
+    expect(await authorizationStatus(authId)).toBe("CREATED");
+    expect((await store.getOrderById(id))?.status).toBe("AUTHORIZED");
+
+    const lower = await captureAuthorization(authId, {
+      amount: { currency_code: "usd", value: "10.00" },
+    });
+    expect(lower.status).toBe(201);
+    expect(body(lower).amount).toEqual(USD("10.00"));
+  });
+
+  it.each([
+    ["0.00", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+    ["-5.00", "CANNOT_BE_ZERO_OR_NEGATIVE"],
+    ["10.005", "DECIMAL_PRECISION"],
+  ])(
+    "boundary: amount %s is refused %s on /amount/value",
+    async (value, name) => {
+      const [, authId] = await authorized("100.00");
+      const res = await captureAuthorization(authId, { amount: USD(value) });
+      expect(res.status).toBe(422);
+      expect(details(res)[0]).toMatchObject({
+        issue: name,
+        field: "/amount/value",
+        value,
+        location: "body",
+      });
+      expect(await authorizationStatus(authId)).toBe("CREATED");
+    },
+  );
+
+  it("refunds each capture separately, by its own id", async () => {
+    const [id, authId] = await authorized("100.00");
+    const suffix = id.slice(4);
+    await captureAuthorization(authId, { amount: USD("40.00") });
+    await captureAuthorization(authId, {
+      amount: USD("60.00"),
+      final_capture: true,
+    });
+
+    const second = await refund(`CAP-${suffix}-2`);
+    expect(second.status).toBe(201);
+    expect(body(second)).toMatchObject({
+      id: `REF-${suffix}-2-0-6000`,
+      amount: USD("60.00"),
+    });
+    // The refund links back to the capture it reversed, and reads back.
+    expect(body(second).links).toContainEqual(
+      expect.objectContaining({
+        rel: "up",
+        href: expect.stringContaining(`/v2/payments/captures/CAP-${suffix}-2`),
+      }),
+    );
+    expect(
+      (
+        await call("GET", [
+          "v2",
+          "payments",
+          "refunds",
+          `REF-${suffix}-2-0-6000`,
+        ])
+      ).status,
+    ).toBe(200);
+
+    // The first capture is untouched: 40.00 refundable, not 100.00.
+    const tooMuch = await refund(`CAP-${suffix}`, USD("50.00"));
+    expect(tooMuch.status).toBe(422);
+    expect(issue(tooMuch)).toBe("REFUND_AMOUNT_EXCEEDED");
+    const fullyRefunded = await refund(`CAP-${suffix}-2`, USD("1.00"));
+    expect(issue(fullyRefunded)).toBe("CAPTURE_FULLY_REFUNDED");
+
+    const statuses = async () =>
+      capturesInOrder(await call("GET", ["v2", "checkout", "orders", id])).map(
+        (capture) => capture.status,
+      );
+    expect(await statuses()).toEqual(["COMPLETED", "REFUNDED"]);
+    let row = await store.getOrderById(id);
+    expect(row?.status).toBe("PARTIALLY_REFUNDED");
+    expect(row?.refundedAmount).toBe(60);
+
+    expect((await refund(`CAP-${suffix}`)).status).toBe(201);
+    expect(await statuses()).toEqual(["REFUNDED", "REFUNDED"]);
+    row = await store.getOrderById(id);
+    expect(row?.status).toBe("REFUNDED");
+    expect(row?.refundedAmount).toBe(100);
+
+    // Both refunds' webhooks reach the order's timeline, the second
+    // capture's through its `up` link (lib/event-mapping.ts).
+    await vi.waitFor(async () => {
+      const refunds = (await webhooks.getEventsForResources([id], 50))
+        .filter((event) => event.type === "PAYMENT.CAPTURE.REFUNDED")
+        .map((event) => event.resourceId)
+        .sort();
+      expect(refunds).toEqual([
+        `REF-${suffix}-0-4000`,
+        `REF-${suffix}-2-0-6000`,
+      ]);
+    });
+  });
+
+  it("boundary: a capture id the authorization never minted is a 404", async () => {
+    const [id, authId] = await authorized("100.00");
+    await captureAuthorization(authId, { amount: USD("40.00") });
+    const ghost = `CAP-${id.slice(4)}-3`;
+    expect(
+      (await call("GET", ["v2", "payments", "captures", ghost])).status,
+    ).toBe(404);
+    const res = await refund(ghost);
+    expect(res.status).toBe(404);
+    expect(String(body(res).message)).toBe(`Capture ${ghost} not found`);
+  });
+
+  it("voids what a partial capture left, and the capture stands", async () => {
+    const [id, authId] = await authorized("100.00");
+    await captureAuthorization(authId, { amount: USD("25.00") });
+
+    const res = await voidAuthorization(authId);
+    expect(res.status).toBe(204);
+    expect(await authorizationStatus(authId)).toBe("VOIDED");
+    expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
+    expect(
+      (await call("GET", ["v2", "payments", "captures", `CAP-${id.slice(4)}`]))
+        .status,
+    ).toBe(200);
+
+    expect(issue(await captureAuthorization(authId))).toBe(
+      "AUTHORIZATION_VOIDED",
+    );
+    expect(issue(await voidAuthorization(authId))).toBe("AUTHORIZATION_VOIDED");
+  });
+
+  it("tracks a shipment against an authorization's second capture", async () => {
+    const [id, authId] = await authorized("100.00");
+    const suffix = id.slice(4);
+    await captureAuthorization(authId, { amount: USD("40.00") });
+    await captureAuthorization(authId, { amount: USD("60.00") });
+
+    const res = await call("POST", ["v2", "checkout", "orders", id, "track"], {
+      capture_id: `CAP-${suffix}-2`,
+      tracking_number: "1Z999",
+      carrier: "UPS",
+    });
+    expect(res.status).toBe(201);
+  });
+});
+
+/** `purchase_units[0].payments.captures` of an order read, or none. */
+function capturesInOrder(
+  res: EmulatorResponse,
+): Array<Record<string, unknown>> {
+  const units = body(res).purchase_units as Array<{
+    payments?: { captures?: Array<Record<string, unknown>> };
+  }>;
+  return at(units, 0).payments?.captures ?? [];
+}
 
 // ─── GET order status mapping ────────────────────────────────────────────────
 

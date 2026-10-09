@@ -250,7 +250,7 @@ export function sampleReceivedEvents(): ReceivedEvent[] {
       receivedAt: T6,
       resourceType: "refund",
       resource: buildRefund({
-        refundId: refundIdFor(SAMPLE_ORDERS.parkRefunded, 0, 89),
+        refundId: refundIdFor(SAMPLE_CAPTURES.parkRefunded, 0, 89),
         captureId: SAMPLE_CAPTURES.parkRefunded,
         amount: 89,
         currency: "USD",

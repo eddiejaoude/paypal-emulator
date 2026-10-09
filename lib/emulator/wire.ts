@@ -549,15 +549,25 @@ export function paypalFee(amount: number): number {
  * capture webhooks carry the CAPTURE id in `resource.id`, not the order id, so
  * the emulator must too or a handler built offline breaks on sandbox.
  * Non-emulator ids (a synced transaction id IS a capture id) pass through.
+ *
+ * `sequence` numbers the captures of one authorization, which may take
+ * several (#848): the first keeps CAP-X, so every single-capture flow names
+ * its capture as it always has, and each later one is CAP-X-2, CAP-X-3, so
+ * no two captures share an id.
  */
-export function captureIdFor(orderId: string): string {
-  return orderId.startsWith("ORD-") ? `CAP-${orderId.slice(4)}` : orderId;
+export function captureIdFor(orderId: string, sequence = 1): string {
+  if (!orderId.startsWith("ORD-")) return orderId;
+  const first = `CAP-${orderId.slice(4)}`;
+  return sequence === 1 ? first : `${first}-${sequence}`;
 }
 
 /** Deterministic authorization id (ORD-X → AUTH-X), mirroring captureIdFor. */
 export function authorizationIdFor(orderId: string): string {
   return orderId.startsWith("ORD-") ? `AUTH-${orderId.slice(4)}` : orderId;
 }
+
+/** CAP-X or CAP-X-n, the two shapes captureIdFor mints. */
+const CAPTURE_ID = /^CAP-([A-Z0-9]+)(?:-[1-9][0-9]*)?$/;
 
 /**
  * The order behind a capture id, or null when the id names no capture.
@@ -567,7 +577,8 @@ export function authorizationIdFor(orderId: string): string {
  * accepted it taught the single most common Payments v2 mistake as valid.
  */
 export function orderIdForCapture(captureId: string): string | null {
-  return captureId.startsWith("CAP-") ? `ORD-${captureId.slice(4)}` : null;
+  const match = CAPTURE_ID.exec(captureId);
+  return match ? `ORD-${match[1]}` : null;
 }
 
 /** The order behind an authorization id, or null. Same rule as captures. */
@@ -608,33 +619,35 @@ export function isEmulatorApprovalId(id: string): boolean {
   );
 }
 
-const REFUND_ID = /^REF-([A-Z0-9]+)-(\d+)-(\d+)$/;
+const REFUND_ID = /^REF-([A-Z0-9]+(?:-[1-9][0-9]*)?)-(\d+)-(\d+)$/;
 
 /**
- * The id of one refund of an emulator capture: the order's suffix plus the
+ * The id of one refund of an emulator capture: the capture's suffix plus the
  * refunded-total window this refund closed, in cents
- * (`REF-8F3K2P-0-1000` refunded $10.00 of an as-yet-unrefunded capture).
+ * (`REF-8F3K2P-0-1000` refunded $10.00 of CAP-8F3K2P while nothing of it was
+ * refunded yet, and `REF-8F3K2P-2-0-1000` the same of CAP-8F3K2P-2, an
+ * authorization's second capture).
  *
  * Two properties matter. Every refund gets its OWN id — a handler that
  * de-duplicates on `resource.id` must see two partial refunds as two events,
  * which is the double-refund bug class the shared id used to hide. And the id
  * is reversible, so `GET /v2/payments/refunds/{id}` can answer from the
- * order's stored refund total instead of a second table.
+ * capture's stored refund total instead of a second table.
  */
 export function refundIdFor(
-  orderId: string,
+  captureId: string,
   refundedBefore: number,
   refundedAfter: number,
 ): string {
-  const suffix = orderId.startsWith("ORD-") ? orderId.slice(4) : orderId;
+  const suffix = captureId.startsWith("CAP-") ? captureId.slice(4) : captureId;
   return `REF-${suffix}-${Math.round(refundedBefore * 100)}-${Math.round(
     refundedAfter * 100,
   )}`;
 }
 
-/** Read a refund id back: which order, which amount, which running total. */
+/** Read a refund id back: which capture, which amount, which running total. */
 export function parseRefundId(refundId: string): {
-  orderId: string;
+  captureId: string;
   amount: number;
   totalRefunded: number;
 } | null {
@@ -644,7 +657,7 @@ export function parseRefundId(refundId: string): {
   const after = Number(match[3]) / 100;
   if (after <= before) return null;
   return {
-    orderId: `ORD-${match[1]}`,
+    captureId: `CAP-${match[1]}`,
     amount: roundMinorUnits(after - before),
     totalRefunded: after,
   };
@@ -866,10 +879,14 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
  * PayPal's authorization statuses, the ones the emulator reaches. DENIED is a
  * card the processor refused in the create call: sandbox answers a card
  * AUTHORIZE order carrying a rejection trigger `201 COMPLETED` with its
- * authorization DENIED (measured 2026-10-02, #691).
+ * authorization DENIED (measured 2026-10-02, #691). PARTIALLY_CAPTURED is
+ * one with a capture against it that is still open for more: sandbox reads
+ * it back that way after a 40.00 capture of 100.00 sent with `final_capture`
+ * false or left out (measured 2026-10-09, #848).
  * https://developer.paypal.com/docs/api/payments/v2/#definition-authorization_status
  */
-export type AuthorizationStatus = "CREATED" | "VOIDED" | "CAPTURED" | "DENIED";
+export type AuthorizationStatus =
+  "CREATED" | "PARTIALLY_CAPTURED" | "VOIDED" | "CAPTURED" | "DENIED";
 
 export interface AuthorizationInput {
   authorizationId: string;
@@ -894,7 +911,8 @@ export const AUTHORIZATION_VALID_MS = 29 * 24 * 60 * 60 * 1000;
  *
  * Field set: https://developer.paypal.com/docs/api/payments/v2/#authorizations_get
  * (`capture` / `void` links only while the authorization is still open, as in
- * PayPal's PAYMENT.AUTHORIZATION.VOIDED sample, which carries `self` alone).
+ * PayPal's PAYMENT.AUTHORIZATION.VOIDED sample, which carries `self` alone; a
+ * PARTIALLY_CAPTURED one is open, and sandbox offers both on it, #848).
  */
 export function buildAuthorization(
   input: AuthorizationInput,
@@ -916,7 +934,7 @@ export function buildAuthorization(
   const href = `${getMockPublicUrl()}/v2/payments/authorizations/${authorizationId}`;
 
   const links: Link[] = [selfLink(href)];
-  if (status === "CREATED") {
+  if (status === "CREATED" || status === "PARTIALLY_CAPTURED") {
     links.push(selfLink(`${href}/capture`, "capture", "POST"));
     links.push(selfLink(`${href}/void`, "void", "POST"));
   }

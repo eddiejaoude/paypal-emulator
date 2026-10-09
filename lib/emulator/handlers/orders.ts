@@ -57,7 +57,7 @@ import {
   authorizationFor,
   authorizationStatusFor,
   captureFor,
-  captureStatusFor,
+  capturesOf,
 } from "@/lib/emulator/handlers/payment-objects";
 import {
   currencyCode,
@@ -745,8 +745,9 @@ export async function orderReadBody(
 
   // The documented "poll the order to find the capture" path: PayPal returns
   // the capture inside the order, so an integration that lost the capture
-  // response can recover its id from here.
-  const captureStatus = captureStatusFor(order);
+  // response can recover its id from here. An authorization captured more
+  // than once lists each capture (#848).
+  const captures = capturesOf(order);
   const authorizationStatus = authorizationStatusFor(order);
   // Shipment trackers live on the purchase unit's shipping detail, so an
   // integration that added tracking reads it back here (handlers/tracking.ts).
@@ -781,8 +782,14 @@ export async function orderReadBody(
     ...(changed ? { updateTime: nowIso() } : {}),
     unit: getPurchaseUnit(order.id),
     ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
-    ...(captureStatus
-      ? { captures: [await captureFor(order, captureStatus, "order")] }
+    ...(captures.length > 0
+      ? {
+          captures: await Promise.all(
+            captures.map((capture) =>
+              captureFor(order, capture.status, "order", capture),
+            ),
+          ),
+        }
       : {}),
     trackers: trackers.map((tracker) =>
       buildTracker({

@@ -275,7 +275,7 @@ async function refundDisputedCapture(
     captureId: captureIdFor(order.id),
     refundAmount: amount,
     refundedTotal: newTotal,
-    refundId: refundIdFor(order.id, alreadyRefunded, newTotal),
+    refundId: refundIdFor(captureIdFor(order.id), alreadyRefunded, newTotal),
   });
   return amount;
 }

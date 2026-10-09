@@ -373,7 +373,7 @@ export async function handleEmulatorRequest(
     (segments[4] === "capture" || segments[4] === "void")
   ) {
     return segments[4] === "capture"
-      ? handleCaptureAuthorization(segments[3])
+      ? handleCaptureAuthorization(segments[3], body)
       : handleVoidAuthorization(segments[3]);
   }
   if (
