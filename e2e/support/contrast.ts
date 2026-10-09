@@ -4,12 +4,16 @@ import type { Locator } from "@playwright/test";
  * The WCAG 2.1 contrast ratio of `text` as Chromium painted it, against the
  * alpha-composited backdrop behind it, rounded to two decimals.
  *
- * For the text axe will not fail. axe's color-contrast rule files a
- * one-character text that falls short under `incomplete` ("Element content
- * is too short to determine if it is actual text content", messageKey
- * `shortTextContent`) instead of under violations, and an audit reads only
- * violations and rules that threw, so a step number at 3.67:1 passed every
- * audit it was ever in (#864). This measures it instead.
+ * For the text this suite's axe will not fail. By default axe's
+ * color-contrast check files a one-character text that falls short under
+ * `incomplete` ("Element content is too short to determine if it is actual
+ * text content", messageKey `shortTextContent`) instead of under
+ * violations, and an audit reads only violations and rules that threw, so a
+ * step number at 3.67:1 passed every audit it was ever in (#864). The
+ * check's `ignoreLength` option would make it a violation, but
+ * @axe-core/playwright's `AxeBuilder` has no `configure()` to set a check
+ * option (only `options()`, `withRules()` and `disableRules()`), so this
+ * measures it instead.
  *
  * Measured in the page rather than from the class name: Tailwind v4 emits
  * oklch, so the numbers only exist once the engine has resolved and painted

@@ -180,12 +180,18 @@ test.describe("Accessibility", () => {
   // is in flight, so no route audit ever saw it, and its line sat at 4.12:1
   // in zinc-500 (#864). The navigation is held at the server until the
   // audit is done, the way e2e/dashboard.spec.ts holds Payments for its
-  // skeleton, and the click waits for the prefetch that carries the loading
-  // UI: the one with no segment header, which renders the layout down to
-  // the first loading boundary. Without that wait the click came 2ms after
-  // the prefetch started and committed an empty main, measured in a trace.
-  // Its body is on the client once the request has finished, or has failed
-  // because Next cancelled it after draining it (see the dashboard spec).
+  // skeleton. The click waits on a different prefetch from the Payments
+  // test, because the `/_tree` wait that test uses was tried here first and
+  // was not enough: with it, a traced run committed an empty main. The trace
+  // showed this route's prefetches in order, `/_tree` first and then a
+  // second one with no segment header and a `next-router-state-tree` (not
+  // the `metadata-only` prefetch Payments sees), and the click 2ms after
+  // that second one started. Accounts has its own loading.tsx, where the
+  // Payments skeleton is the dashboard's. So this waits on the second
+  // prefetch alone: in that trace it started 28ms after `/_tree` answered,
+  // so waiting on it covers both. Its body is on the client once the
+  // request has finished, or has failed because Next cancelled it after
+  // draining it (see the dashboard spec).
   test("the Accounts loading state meets text contrast", async ({ page }) => {
     let releaseNavigation = () => {};
     const navigationHeld = new Promise<void>((resolve) => {

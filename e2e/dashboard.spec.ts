@@ -482,6 +482,11 @@ test.describe("Dashboard shell & offline mode", () => {
     // machine, so a wait set up afterwards is a coin toss. A Next upgrade
     // that renames these headers makes this time out here, naming the
     // prefetch, instead of failing as an absent skeleton three lines later.
+    //
+    // That measurement is this route's. Accounts, which has its
+    // own loading.tsx, sees a different second prefetch, and waiting on its
+    // `/_tree` alone committed an empty main: see "the Accounts loading
+    // state meets text contrast" in e2e/a11y.spec.ts (#864).
     const paymentsShell = page.waitForResponse(
       (response) => {
         const headers = response.request().headers();
