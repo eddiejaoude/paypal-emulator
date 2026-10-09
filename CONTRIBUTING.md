@@ -1557,7 +1557,11 @@ surface:
   `/docs/command-palette`; the table is keyed by `CommandActionName`, so
   adding or removing a verb without touching the page is a type error;
 - no doc, issue templates included, uses an em dash or an en dash outside
-  code, and no architecture spec uses one at all.
+  code, and no architecture spec uses one at all;
+- no doc gives an `rm` command that deletes the whole data directory
+  (`.studio/` or `$STUDIO_DATA_DIR`), because it holds `state.json` and
+  with it every stored sandbox credential (#902). Name **Reset all data**
+  in Settings, or one environment's database files, instead.
 
 It runs in `npm run test:unit`, needs no server, and reads the docs as text
 on purpose: the point is to catch the copy, not the code.
