@@ -12,6 +12,7 @@
 import { insertDispute } from "@/lib/dispute-store";
 import { emitWebhook } from "@/lib/emulator/events";
 import { captureIdFor, randomId } from "@/lib/emulator/wire";
+import { capturesOf } from "@/lib/emulator/handlers/payment-objects";
 import { WEBHOOK_EVENTS } from "@/types";
 import type { Dispute, DisputeReason, Order } from "@/types";
 import { nowIso } from "@/lib/now";
@@ -28,10 +29,15 @@ export async function openDisputeForOrder(
   capture?: { id: string; amount: number },
 ): Promise<Dispute> {
   const now = nowIso();
-  const amount = capture?.amount ?? order.amount;
+  // Left out, the dispute names the order's first capture that moved money:
+  // the one an authorization captured in parts took first (#848).
+  const disputed =
+    capture ??
+    capturesOf(order).find((candidate) => candidate.status !== "DECLINED");
+  const amount = disputed?.amount ?? order.amount;
   const dispute: Dispute = {
     id: `PP-D-${randomId(8)}`,
-    transactionId: capture?.id ?? captureIdFor(order.id),
+    transactionId: disputed?.id ?? captureIdFor(order.id),
     orderId: order.id,
     reason,
     status: "WAITING_FOR_SELLER_RESPONSE",
@@ -53,6 +59,7 @@ export async function openDisputeForOrder(
     currency: order.currency,
     customer: order.customer,
     disputeId: dispute.id,
+    captureId: dispute.transactionId,
     disputeReason: dispute.reason,
     disputeStatus: dispute.status,
     disputeStage: dispute.lifeCycleStage,

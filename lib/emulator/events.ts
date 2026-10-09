@@ -322,7 +322,7 @@ export function buildResourcePayload(
         resource?.disputeSnapshot ??
         buildDispute({
           id: resource?.disputeId ?? `PP-D-MOCK-${randomId(8)}`,
-          transactionId: captureIdFor(id),
+          transactionId: resource?.captureId ?? captureIdFor(id),
           reason:
             resource?.disputeReason ?? "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
           status: resource?.disputeStatus ?? "WAITING_FOR_SELLER_RESPONSE",

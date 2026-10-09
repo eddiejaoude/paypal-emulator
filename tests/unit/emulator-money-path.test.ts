@@ -1837,20 +1837,40 @@ describe("partial and repeated authorization captures", () => {
     await captureAuthorization(authId, { amount: USD("40.00") });
     await captureAuthorization(authId, { amount: USD("60.79") });
 
-    // Opened without being awaited; re-read until both rows land.
-    let opened = (await disputeStore.getDisputes()).filter(
-      (d) => d.orderId === id,
-    );
-    for (let attempt = 0; attempt < 200 && opened.length < 2; attempt++) {
-      opened = (await disputeStore.getDisputes()).filter(
+    // Opened without being awaited; wait until both rows land.
+    const opened = await vi.waitFor(async () => {
+      const rows = (await disputeStore.getDisputes()).filter(
         (d) => d.orderId === id,
       );
-    }
+      expect(rows).toHaveLength(2);
+      return rows;
+    });
     const byCapture = Object.fromEntries(
       opened.map((d) => [d.transactionId, d]),
     );
     expect(byCapture[`CAP-${suffix}`]?.amount).toBe(40);
     expect(byCapture[`CAP-${suffix}-2`]?.amount).toBe(60.79);
+    // The CUSTOMER.DISPUTE.CREATED delivery names the same capture.
+    await vi.waitFor(async () => {
+      const named = (
+        await webhooks.getEventsForResources(
+          opened.map((d) => d.id),
+          50,
+        )
+      )
+        .filter((event) => event.type === "CUSTOMER.DISPUTE.CREATED")
+        .map((event) => {
+          const payload = JSON.parse(event.rawBody) as {
+            resource: {
+              disputed_transactions: Array<{ seller_transaction_id: string }>;
+            };
+          };
+          return payload.resource.disputed_transactions[0]
+            ?.seller_transaction_id;
+        })
+        .sort();
+      expect(named).toEqual([`CAP-${suffix}`, `CAP-${suffix}-2`]);
+    });
 
     const disputeId = String(byCapture[`CAP-${suffix}`]?.id);
     const accepted = await call("POST", [
