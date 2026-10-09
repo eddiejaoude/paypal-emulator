@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { updateSyncDays, loadMockData } from "@/app/actions/sync";
 import { Button } from "@/components/ui/button";
 import { useTimeout } from "@/lib/use-timeout";
@@ -20,6 +20,8 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
   >("idle");
   const [mockError, setMockError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  // Its own transition, so the restore does not disable the window's Save.
+  const [, startRestore] = useTransition();
   // Two independent confirmations, so two timers: a sample-data load must not
   // strand "Saved ✓" on screen, or the other way round.
   const scheduleSavedReset = useTimeout();
@@ -57,21 +59,48 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
     });
   }
 
-  async function handleLoadMock() {
+  /**
+   * The confirmation commits WITH the layout the action re-rendered, never
+   * before it (#934). Next resolves an awaited Server Action as soon as its
+   * result arrives, and commits the revalidated tree the same response
+   * carries afterwards, as a transition (server-action-reducer.js calls
+   * `resolve(actionResult)` before it builds the router state). Awaited
+   * bare, "Sample data restored." painted while the sidebar still read
+   * "PayPal sandbox" and its toggle still offered the emulator, so a click
+   * in that window switched to the emulator a second time instead of back
+   * to the sandbox. The busier the machine, the wider that window.
+   *
+   * Inside one async transition, React holds every transition update until
+   * the action settles and commits them together. An update after an
+   * `await` is only part of that when it is wrapped in `startTransition`
+   * again (react.dev/reference/react/useTransition, "React doesn't treat my
+   * state update after await as a Transition"), which is why "done" is. Its
+   * reset timer starts from the commit, below, so a slow commit cannot spend
+   * the three seconds before the confirmation has painted.
+   */
+  function handleLoadMock() {
     setMockState("loading");
     setMockError(null);
-    try {
-      await loadMockData();
+    startRestore(async () => {
+      try {
+        await loadMockData();
+      } catch (err) {
+        // Without this, a failure left the button stuck on "Clearing…"
+        // forever with no indication anything went wrong.
+        setMockError(err instanceof Error ? err.message : "Loading failed");
+        setMockState("idle");
+        return;
+      }
       window.dispatchEvent(new Event("paypal:synced"));
-      setMockState("done");
-      scheduleMockReset(() => setMockState("idle"), 3000);
-    } catch (err) {
-      // Without this, a failure left the button stuck on "Clearing…" forever
-      // with no indication anything went wrong.
-      setMockError(err instanceof Error ? err.message : "Loading failed");
-      setMockState("idle");
-    }
+      startRestore(() => setMockState("done"));
+    });
   }
+
+  useEffect(() => {
+    if (mockState === "done") {
+      scheduleMockReset(() => setMockState("idle"), 3000);
+    }
+  }, [mockState, scheduleMockReset]);
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900 divide-y divide-zinc-800">
