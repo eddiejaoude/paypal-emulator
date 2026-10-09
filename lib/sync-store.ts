@@ -17,7 +17,7 @@ import { getDb, removeOrphanedEnvDbs } from "./db";
 import { roundMinorUnits, type Money } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
-import { orderRowKey } from "./payment-key";
+import { orderRowKey, toUtcIso } from "./payment-key";
 import { resourceRefKey } from "./request-correlation";
 import type { PaymentRecordRef } from "./request-correlation";
 import { parseSubscriptionStatus } from "./subscription-status";
@@ -323,12 +323,13 @@ function paymentInsert(
       payment.refundedAmount ?? 0,
       payment.customer,
       payment.customerName ?? "",
-      // UTC ISO 8601. Reads ORDER BY, MIN/MAX and date-filter this column as
-      // TEXT, so a local-offset timestamp would sort by its wall clock rather
-      // than its instant. A reporting row's transaction_initiation_date is
-      // normalised at ingest (lib/payment-key.ts, toUtcIso); the emulator and
-      // the sample set are UTC already.
-      payment.createdAt,
+      // UTC ISO 8601 with milliseconds, normalised HERE for every caller.
+      // Reads ORDER BY, MIN/MAX and date-filter this column as TEXT, so a
+      // local-offset timestamp would sort by its wall clock rather than its
+      // instant, and an order's `create_time` as PayPal sends it
+      // (`…:37Z`) sorts after a reporting row at `…:37.500Z` (#862).
+      // `raw` below keeps the value as it arrived.
+      toUtcIso(payment.createdAt),
       transaction?.updatedAt ?? null,
       // NULL for reporting rows — Transaction Search reports no intent.
       orderIntent(payment) ?? null,
@@ -656,9 +657,9 @@ export async function getCompletedOrderChoices(
  * Search / date-range filters for the Payments list.
  *
  * The date bounds compare against `created_at` as TEXT, which is sound
- * because every writer stores UTC ISO 8601 — a reporting row's
- * transaction_initiation_date is normalised at ingest (lib/payment-key.ts,
- * toUtcIso), and the emulator and sample data are UTC already.
+ * because every writer stores the one fixed-width UTC form toUtcIso
+ * produces (lib/payment-key.ts): paymentInsert normalises on the way in,
+ * and ensureSchema rewrites rows an older build stored (lib/db.ts, #862).
  */
 export interface PaymentFilters {
   /**
@@ -1257,7 +1258,7 @@ export async function replacePlans(
           p.status,
           p.trial?.price ?? null,
           p.trial?.days ?? null,
-          p.createdAt,
+          toUtcIso(p.createdAt),
           p.billingCycles ? JSON.stringify(p.billingCycles) : null,
           JSON.stringify(p),
         ],
@@ -1339,7 +1340,7 @@ export async function insertPlan(plan: BillingPlan): Promise<void> {
       plan.status,
       plan.trial?.price ?? null,
       plan.trial?.days ?? null,
-      plan.createdAt,
+      toUtcIso(plan.createdAt),
       plan.billingCycles ? JSON.stringify(plan.billingCycles) : null,
       JSON.stringify(plan),
     ],
@@ -1871,7 +1872,10 @@ function subscriberUpsert(sub: Subscriber) {
       sub.statusReason ?? null,
       sub.outstandingBalance ?? 0,
       JSON.stringify(sub.overrides ?? {}),
-      sub.createdAt,
+      // Normalised for the same reason as paymentInsert's created_at: the
+      // subscriber list, its position count and the customer MIN/MAX all
+      // compare this column as TEXT (#862).
+      toUtcIso(sub.createdAt),
       JSON.stringify(sub),
       // Ingest time, written once — the SET list above never touches it.
       nowIso(),
