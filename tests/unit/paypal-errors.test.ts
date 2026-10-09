@@ -94,6 +94,7 @@ describe("explainPayPalError", () => {
   it("covers every business-validation code the emulator can emit", () => {
     const emulatorIssues = [
       "ACTION_DOES_NOT_MATCH_INTENT",
+      "AUTH_CAPTURE_CURRENCY_MISMATCH",
       "AUTHORIZATION_ALREADY_CAPTURED",
       "AUTHORIZATION_DENIED",
       "AUTHORIZATION_VOIDED",
@@ -103,6 +104,7 @@ describe("explainPayPalError", () => {
       "INSTRUMENT_DECLINED",
       "INVALID_PARAMETER_SYNTAX",
       "INVALID_RESOURCE_ID",
+      "MAX_CAPTURE_AMOUNT_EXCEEDED",
       "MISSING_REQUIRED_PARAMETER",
       "ORDER_ALREADY_AUTHORIZED",
       "ORDER_ALREADY_CAPTURED",
