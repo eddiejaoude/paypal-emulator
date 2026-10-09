@@ -53,6 +53,8 @@ export default defineCatalog({
 });
 ```
 
+A price carries no more decimal places than its currency allows: two for most currencies, none for `HUF`, `JPY` and `TWD` (PayPal's [currency codes](https://developer.paypal.com/api/rest/reference/currency-codes/)). So `{ USD: 19.99, JPY: 3000 }` is fine, and `19.999` or `JPY: 3000.5` is refused when the catalog is read, naming the plan, the currency and the decimals allowed. The trial price is shared by every currency in `prices`, so it has to fit each one: a `4.99` trial on a plan priced in USD and JPY is refused for JPY.
+
 ## Applying
 
 The CLI is a thin client to Studio's own API, so there is exactly one code path to PayPal (retries and idempotency are reused). **Studio must be running** (`npm run dev`), and the environment you pass must match the mode Studio is in.

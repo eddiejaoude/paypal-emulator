@@ -184,6 +184,132 @@ describe("normalizeCatalog", () => {
   });
 });
 
+/**
+ * The decimal places a price may carry come from its currency (#839): two for
+ * most codes, none for HUF, JPY and TWD (PayPal's currency codes page). A
+ * finer price used to be rounded on the way out by `toFixed(2)` and never
+ * match the declared one again, so apply repriced the plan on every run.
+ */
+describe("normalizeCatalog price decimals", () => {
+  /** A one-plan catalog priced in one currency, with an optional trial. */
+  function pricedCatalog(
+    currency: string,
+    price: number,
+    trial?: { days: number; price?: number },
+  ) {
+    return {
+      products: { "studio-pro": { name: "P" } },
+      plans: {
+        team: {
+          product: "studio-pro",
+          name: "Team",
+          interval: { unit: "MONTH" as const },
+          prices: { [currency]: price },
+          ...(trial ? { trial } : {}),
+        },
+      },
+    };
+  }
+
+  it.each([
+    ["USD", 19.99],
+    ["JPY", 1000],
+    ["HUF", 4990],
+    ["TWD", 300],
+    ["EUR", 0.01],
+  ])(
+    "happy path: parses %s %s, within the currency's decimals",
+    (currency, price) => {
+      const n = normalizeCatalog(pricedCatalog(currency, price));
+      expect(at(n.plans, 0)).toMatchObject({ currency, price });
+    },
+  );
+
+  it.each([
+    [
+      "USD",
+      19.999,
+      'Plan "team" has price 19.999 for USD: USD allows 2 decimal places.',
+    ],
+    [
+      "EUR",
+      0.001,
+      'Plan "team" has price 0.001 for EUR: EUR allows 2 decimal places.',
+    ],
+    [
+      "JPY",
+      1000.5,
+      'Plan "team" has price 1000.5 for JPY: JPY allows no decimal places.',
+    ],
+    [
+      "HUF",
+      0.1,
+      'Plan "team" has price 0.1 for HUF: HUF allows no decimal places.',
+    ],
+  ])(
+    "boundary: refuses %s %s, one decimal past the currency's exponent",
+    (currency, price, message) => {
+      expect(() => normalizeCatalog(pricedCatalog(currency, price))).toThrow(
+        new CatalogError(message),
+      );
+    },
+  );
+
+  it.each([
+    [
+      "USD",
+      4.999,
+      'Plan "team" has trial price 4.999 for USD: USD allows 2 decimal places.',
+    ],
+    [
+      "JPY",
+      4.99,
+      'Plan "team" has trial price 4.99 for JPY: JPY allows no decimal places.',
+    ],
+  ])(
+    "boundary: refuses a %s trial price of %s, past the currency's exponent",
+    (currency, trialPrice, message) => {
+      expect(() =>
+        normalizeCatalog(
+          pricedCatalog(currency, 1000, { days: 7, price: trialPrice }),
+        ),
+      ).toThrow(new CatalogError(message));
+    },
+  );
+
+  it("boundary: refuses a shared trial price one of the plan's currencies cannot hold", () => {
+    // One trial price serves every currency of the plan, so 4.99 is fine for
+    // USD and still refused for the JPY copy of the same plan.
+    expect(() =>
+      normalizeCatalog({
+        products: { "studio-pro": { name: "P" } },
+        plans: {
+          team: {
+            product: "studio-pro",
+            name: "Team",
+            interval: { unit: "MONTH" },
+            prices: { USD: 20, JPY: 3000 },
+            trial: { days: 7, price: 4.99 },
+          },
+        },
+      }),
+    ).toThrow(/trial price 4\.99 for JPY: JPY allows no decimal places/);
+  });
+
+  it.each(["USD", "JPY"])(
+    "boundary: a %s price of 0 and a trial price of 0 still parse",
+    (currency) => {
+      const n = normalizeCatalog(
+        pricedCatalog(currency, 0, { days: 14, price: 0 }),
+      );
+      expect(at(n.plans, 0)).toMatchObject({
+        price: 0,
+        trial: { days: 14, price: 0 },
+      });
+    },
+  );
+});
+
 describe("defineCatalog validation", () => {
   it("rejects a plan referencing an unknown product", () => {
     expect(() =>
@@ -498,4 +624,151 @@ describe("diffCatalog", () => {
     expect(diff.summary.orphaned).toBe(0);
     expect(hasPendingWork(diff)).toBe(false);
   });
+});
+
+/**
+ * A price that was applied reads back equal to itself (#839): the live side
+ * is what PayPal answers, a decimal string parsed back with parseFloat, and
+ * both the regular and the trial price compare in the currency's minor units.
+ */
+describe("diffCatalog price comparison in minor units", () => {
+  const desired = normalizeCatalog({
+    products: { "studio-pro": { name: "Studio Pro" } },
+    plans: {
+      team: {
+        product: "studio-pro",
+        name: "Team",
+        interval: { unit: "MONTH" },
+        prices: { USD: 19.99 },
+        trial: { days: 7, price: 4.99 },
+      },
+      "team-yen": {
+        product: "studio-pro",
+        name: "Team yen",
+        interval: { unit: "MONTH" },
+        prices: { JPY: 1000 },
+      },
+    },
+  });
+
+  /** The live state PayPal holds once both plans were applied, as read back. */
+  function liveFromWire(wire: {
+    usd: string;
+    usdTrial: string;
+    jpy: string;
+  }): LiveState {
+    const base = {
+      status: "ACTIVE",
+      interval: "MONTH" as const,
+      intervalCount: 1,
+      productId: "STUDIO_PRO",
+    };
+    return {
+      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      plans: [
+        {
+          ...base,
+          id: offlinePlanId("team", "USD"),
+          name: "Team",
+          price: Number.parseFloat(wire.usd),
+          currency: "USD",
+          trial: { days: 7, price: Number.parseFloat(wire.usdTrial) },
+        },
+        {
+          ...base,
+          id: offlinePlanId("team-yen", "JPY"),
+          name: "Team yen",
+          price: Number.parseFloat(wire.jpy),
+          currency: "JPY",
+        },
+      ],
+    };
+  }
+
+  it('happy path: USD 19.99 with a 4.99 trial and JPY 1000 diff as unchanged against "19.99", "4.99" and "1000"', () => {
+    const diff = diffCatalog(
+      desired,
+      liveFromWire({ usd: "19.99", usdTrial: "4.99", jpy: "1000" }),
+      resolveOffline,
+    );
+    expect(diff.blocked).toBe(false);
+    expect(hasPendingWork(diff)).toBe(false);
+  });
+
+  it('boundary: a JPY plan read back as "1000.00" is still 1000 yen', () => {
+    // What the offline emulator answers today: its plan cycles render every
+    // currency with two decimals (lib/emulator/wire.ts money(), through
+    // handlers/plans.ts storedCycle), tracked in #877. The comparison must
+    // not depend on the trailing zeros either way.
+    const diff = diffCatalog(
+      desired,
+      liveFromWire({ usd: "19.99", usdTrial: "4.99", jpy: "1000.00" }),
+      resolveOffline,
+    );
+    expect(hasPendingWork(diff)).toBe(false);
+  });
+
+  it("boundary: a trial price with float noise is not a trial change", () => {
+    // 0.1 + 0.2 is 0.30000000000000004: the strict `!==` the trial compare
+    // used read that as a different price and blocked the plan as needing a
+    // revise. Minor units make it 30 cents either way.
+    const trialDesired = normalizeCatalog({
+      products: { "studio-pro": { name: "Studio Pro" } },
+      plans: {
+        team: {
+          product: "studio-pro",
+          name: "Team",
+          interval: { unit: "MONTH" },
+          prices: { USD: 19.99 },
+          trial: { days: 7, price: 0.3 },
+        },
+      },
+    });
+    const live = liveFromWire({ usd: "19.99", usdTrial: "0", jpy: "1000" });
+    const usdPlan = at(live.plans, 0);
+    const diff = diffCatalog(
+      trialDesired,
+      {
+        products: live.products,
+        plans: [{ ...usdPlan, trial: { days: 7, price: 0.1 + 0.2 } }],
+      },
+      resolveOffline,
+    );
+    expect(diff.blocked).toBe(false);
+    expect(hasPendingWork(diff)).toBe(false);
+  });
+
+  it("boundary: a trial one cent away is still a trial change, named in the currency's decimals", () => {
+    const diff = diffCatalog(
+      desired,
+      liveFromWire({ usd: "19.99", usdTrial: "4.98", jpy: "1000" }),
+      resolveOffline,
+    );
+    expect(diff.blocked).toBe(true);
+    const block = diff.changes.find((c) => c.kind === "plan-immutable-block");
+    expect(block?.reason).toBe("trial 7d @ 4.98 → 7d @ 4.99");
+  });
+
+  it.each([
+    ["USD", "19.98", "team@USD", "19.98 → 19.99 USD (same id)"],
+    ["JPY", "1001", "team-yen@JPY", "1001 → 1000 JPY (same id)"],
+  ])(
+    "boundary: a %s price one minor unit away (%s) is a price update",
+    (_currency, livePrice, key, detail) => {
+      const diff = diffCatalog(
+        desired,
+        liveFromWire({
+          usd: key === "team@USD" ? livePrice : "19.99",
+          usdTrial: "4.99",
+          jpy: key === "team-yen@JPY" ? livePrice : "1000",
+        }),
+        resolveOffline,
+      );
+      const updates = diff.changes.filter(
+        (c) => c.kind === "plan-price-update",
+      );
+      expect(updates).toHaveLength(1);
+      expect(at(updates, 0)).toMatchObject({ key, detail });
+    },
+  );
 });

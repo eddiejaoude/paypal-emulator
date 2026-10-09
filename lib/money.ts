@@ -19,14 +19,84 @@
  */
 
 /**
- * Round a money figure to two decimal places: the minor units of every
- * currency Studio handles.
+ * Round a money figure to two decimal places: the most minor units any
+ * currency Studio handles carries (see {@link currencyExponent}), so the
+ * result is never finer than PayPal can hold.
  *
  * The one place that knowledge lives (#526), so a caller can never publish
  * `189.99999999999997`.
  */
 export function roundMinorUnits(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/**
+ * The currencies whose PayPal exponent is not the default two decimal
+ * places. PayPal's currency codes page marks HUF, JPY and TWD "This currency
+ * does not support decimals. If you pass a decimal amount, an error occurs."
+ * (https://developer.paypal.com/api/rest/reference/currency-codes/, note 1),
+ * and every other code it lists takes two. Sandbox answers 422
+ * DECIMALS_NOT_SUPPORTED to a JPY `"12.3"` on Orders v2 (#811).
+ */
+const CURRENCY_EXPONENT: Readonly<Record<string, number>> = {
+  HUF: 0,
+  JPY: 0,
+  TWD: 0,
+};
+
+/** Two decimal places: every currency PayPal lists outside the table above. */
+const DEFAULT_CURRENCY_EXPONENT = 2;
+
+/**
+ * How many decimal places PayPal allows in an amount of this currency: 0 for
+ * HUF, JPY and TWD, 2 for every other code (#839). Case blind, because some
+ * PayPal fields take a lower-case code (see CURRENCY_CODE_ANY_CASE) and
+ * `"jpy"` is still yen.
+ *
+ * The one exponent table: the catalog's parse rule, the plan wire values and
+ * the catalog diff's price comparison all read it, and so should any other
+ * site that needs a currency's precision.
+ */
+export function currencyExponent(currency: string): number {
+  return CURRENCY_EXPONENT[currency.toUpperCase()] ?? DEFAULT_CURRENCY_EXPONENT;
+}
+
+/**
+ * An amount as an integer count of the currency's minor units: cents for
+ * USD, yen for JPY. Rounded half away from zero for positive amounts
+ * (`Math.round`), once, here, so two amounts are compared by the same rule
+ * everywhere: `toMinorUnits(19.99, "USD")` is 1999 whether the 19.99 was
+ * typed or parsed back from PayPal's `"19.99"`.
+ */
+export function toMinorUnits(amount: number, currency: string): number {
+  return Math.round(amount * 10 ** currencyExponent(currency));
+}
+
+/**
+ * True when the amount is finite and has no more decimal places than the
+ * currency allows, so PayPal can hold it exactly: 19.99 USD and 1000 JPY
+ * are, 19.999 USD and 1000.5 JPY are not. Tested by a round trip through
+ * minor units rather than by counting digits, because `String(1e-7)` is
+ * `"1e-7"`. NaN never round-trips; Infinity does, so it is refused by name.
+ */
+export function fitsCurrencyExponent(
+  amount: number,
+  currency: string,
+): boolean {
+  const scale = 10 ** currencyExponent(currency);
+  return (
+    Number.isFinite(amount) && Math.round(amount * scale) / scale === amount
+  );
+}
+
+/**
+ * The `value` string PayPal's money object carries for this amount: two
+ * decimals for USD (`"19.99"`), none for JPY (`"1000"`). Callers pass an
+ * amount {@link fitsCurrencyExponent} accepts; a finer one is rounded by
+ * `toFixed`, which is the drift #839 is about.
+ */
+export function formatWireValue(amount: number, currency: string): string {
+  return amount.toFixed(currencyExponent(currency));
 }
 
 /**

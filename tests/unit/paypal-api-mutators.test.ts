@@ -44,6 +44,7 @@ import {
   captureAuthorizationById,
   capturePayPalOrder,
   createPayPalOrder,
+  createPayPalPlan,
   createPayPalProduct,
   createPayPalSubscription,
   createPayPalWebhookEndpoint,
@@ -51,6 +52,7 @@ import {
   refundCaptureById,
   revisePayPalSubscription,
   suspendPayPalSubscription,
+  updatePayPalPlanPricing,
   updatePayPalWebhookEndpoint,
   voidAuthorizationById,
 } from "@/lib/paypal-api";
@@ -196,6 +198,110 @@ describe("createPayPalProduct", () => {
       }),
     ).rejects.toThrow("missing id");
   });
+});
+
+/**
+ * A plan price goes out in its currency's decimal places (#839): PayPal's
+ * money `value` is "an integer for currencies like JPY", and a blanket
+ * `toFixed(2)` sent JPY 1000 as "1000.00".
+ */
+describe("plan prices on the wire", () => {
+  /** The fixed_price values of the billing cycles the one request sent. */
+  function sentCyclePrices(): unknown[] {
+    const body = sentJson() as {
+      billing_cycles: Array<{
+        tenure_type: string;
+        pricing_scheme: { fixed_price: unknown };
+      }>;
+    };
+    return body.billing_cycles.map((c) => [
+      c.tenure_type,
+      c.pricing_scheme.fixed_price,
+    ]);
+  }
+
+  const planInput = {
+    productId: "STUDIO_PRO",
+    name: "Team",
+    description: "",
+    interval: "MONTH" as const,
+    intervalCount: 1,
+  };
+
+  it.each([
+    ["USD", 19.99, 4.99, "19.99", "4.99"],
+    ["JPY", 1000, 100, "1000", "100"],
+  ])(
+    "happy path: createPayPalPlan sends a %s price of %s as the currency's decimals",
+    async (currency, price, trialPrice, wire, trialWire) => {
+      replyWith({ id: "P-1" }, 201);
+
+      await createPayPalPlan("TOKEN-A", {
+        ...planInput,
+        currency,
+        price,
+        trial: { days: 7, price: trialPrice },
+      });
+
+      expect(sentCyclePrices()).toEqual([
+        ["TRIAL", { value: trialWire, currency_code: currency }],
+        ["REGULAR", { value: wire, currency_code: currency }],
+      ]);
+    },
+  );
+
+  it.each([
+    ["USD", "0.00"],
+    ["JPY", "0"],
+    ["HUF", "0"],
+    ["TWD", "0"],
+  ])(
+    "boundary: a free %s trial and plan go out as %s",
+    async (currency, wire) => {
+      replyWith({ id: "P-1" }, 201);
+
+      await createPayPalPlan("TOKEN-A", {
+        ...planInput,
+        currency,
+        price: 0,
+        trial: { days: 7, price: 0 },
+      });
+
+      expect(sentCyclePrices()).toEqual([
+        ["TRIAL", { value: wire, currency_code: currency }],
+        ["REGULAR", { value: wire, currency_code: currency }],
+      ]);
+    },
+  );
+
+  it.each([
+    ["USD", 19.99, "19.99"],
+    ["EUR", 20, "20.00"],
+    ["JPY", 1000, "1000"],
+  ])(
+    "updatePayPalPlanPricing sends a %s price of %s as %s",
+    async (currency, price, wire) => {
+      stubFetch(() => new Response(null, { status: 204 }));
+
+      await updatePayPalPlanPricing("TOKEN-A", "P-1", {
+        price,
+        currency,
+        hasTrial: true,
+      });
+
+      expect(only().path).toBe("/v1/billing/plans/P-1/update-pricing-schemes");
+      expect(sentJson()).toEqual({
+        pricing_schemes: [
+          {
+            billing_cycle_sequence: 2,
+            pricing_scheme: {
+              fixed_price: { value: wire, currency_code: currency },
+            },
+          },
+        ],
+      });
+    },
+  );
 });
 
 // ─── Orders v2 ───────────────────────────────────────────────────────────────
