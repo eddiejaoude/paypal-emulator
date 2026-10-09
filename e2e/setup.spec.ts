@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { focusByTab } from "./support/focus";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
@@ -23,16 +25,18 @@ import { settingsUrl } from "./support/settings";
  * the developer is left in:
  *
  *   1. the gate fires
- *   2. the gate is dashboard-only: the emulator, the proxy, the webhook
+ *   2. every step before the sandbox offers "Start offline instead"
+ *   3. the gate is dashboard-only: the emulator, the proxy, the webhook
  *      receiver and the MCP endpoint all still answer mid-onboarding
- *   3. a pair PayPal refuses persists NOTHING and the gate still fires
- *   4. "Start offline instead" lands on a POPULATED offline dashboard
- *   5. …and "Reload samples" actually reseeds in that state, which no other
+ *   4. a pair PayPal refuses persists NOTHING and the gate still fires
+ *   5. "Start offline instead" lands on a POPULATED offline dashboard
+ *   6. …and "Reload samples" actually reseeds in that state, which no other
  *      server in the suite can prove: they all pin STUDIO_OFFLINE=1
- *   6. …and the gate does not fire again, because a choice is on record
- *   7. a pair PayPal accepts reaches the success screen with its app_id
- *   8. …and a secret rotated at PayPal afterwards stops it looking verified
- *   9. deleting the last profile does not throw the developer back here
+ *   7. …and the gate does not fire again, because a choice is on record
+ *   8. a pair PayPal accepts reaches the success screen with its app_id,
+ *      and that screen no longer offers to undo it by going offline
+ *   9. …and a secret rotated at PayPal afterwards stops it looking verified
+ *  10. deleting the last profile does not throw the developer back here
  *
  * Credentials are proved against this project's own fake PayPal, not the real
  * sandbox: a spec that can only pass with somebody's real sandbox app is a
@@ -134,12 +138,47 @@ test.describe("First-run onboarding", () => {
     await expect(
       page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
     ).toBeVisible();
-    // Every step offers the escape, and it is a Button because it has to
-    // RECORD the choice: a plain link to /dashboard would bounce straight
-    // back here.
+    // The escape is offered, and it is a Button because it has to RECORD the
+    // choice: a plain link to /dashboard would bounce straight back here.
     await expect(
       page.getByRole("button", { name: "Start offline instead" }),
     ).toBeVisible();
+  });
+
+  test("Start offline instead is offered on every step before the sandbox is connected", async ({
+    page,
+  }) => {
+    // The boundary of #835: the escape stays until a sandbox is connected.
+    // Exactly one per step, so step 2 carrying it inside the form does not
+    // also grow a second copy below the card.
+    const offline = page.getByRole("button", { name: "Start offline instead" });
+
+    await page.goto("/setup");
+    await expect(
+      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+    ).toBeVisible();
+    await expect(offline).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Create a PayPal app" }),
+    ).toBeVisible();
+    await expect(offline).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Add your sandbox" }),
+    ).toBeVisible();
+    await expect(offline).toHaveCount(1);
+    await expect(
+      page.getByTestId("credential-profile-form").getByRole("button", {
+        name: "Start offline instead",
+      }),
+    ).toBeVisible();
+
+    // Walking the wizard is not a choice: nothing was recorded.
+    expect(storedProfiles()).toEqual([]);
+    expect(state().dataSource).toBeNull();
   });
 
   test("a deep dashboard link is gated too, not just the overview", async ({
@@ -371,8 +410,35 @@ test.describe("First-run onboarding", () => {
     const wizard = await request.get("/setup");
     expect(await wizard.text()).not.toContain(SECRET);
 
-    await page.getByRole("link", { name: "Go to dashboard" }).click();
+    // The success step offers the dashboard and nothing else (#835). The
+    // offline escape here used to switch the data source straight back to
+    // the emulator one click after the sandbox was connected.
+    await expect(
+      page.getByRole("button", { name: "Start offline instead" }),
+    ).toHaveCount(0);
+    await expectNoSeriousA11yViolations(page, "/setup success step");
+
+    // Keyboard only: "Go to dashboard" is reachable, and it is the last stop
+    // on the page. One more Tab leaves the document rather than landing on
+    // another control.
+    const goToDashboard = page.getByRole("link", { name: "Go to dashboard" });
+    await focusByTab(page, goToDashboard);
+    await expect(goToDashboard).toBeFocused();
+    await page.keyboard.press("Tab");
+    expect(
+      await page.evaluate(
+        () =>
+          document.activeElement === null ||
+          document.activeElement === document.body,
+      ),
+    ).toBe(true);
+
+    await focusByTab(page, goToDashboard);
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/dashboard$/);
+    // Still the sandbox: nothing on the way to the dashboard changed it.
+    await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox);
+    expect(state().dataSource).toBe("real");
   });
 
   test("a secret rotated at PayPal stops the profile looking verified", async ({

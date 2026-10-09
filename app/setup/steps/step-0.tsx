@@ -1,8 +1,9 @@
 /**
  * Step 1 of the wizard: what Studio is, and a pointer at the offline door out
  * of it. The door itself is the wizard's own "Start offline instead" control,
- * on every step: it has to RECORD the choice (the dashboard bounces an
- * unchosen data source straight back here), which a plain link cannot do.
+ * on every step until a sandbox is connected: it has to RECORD the choice
+ * (the dashboard bounces an unchosen data source straight back here), which a
+ * plain link cannot do.
  */
 
 export function Step0() {
