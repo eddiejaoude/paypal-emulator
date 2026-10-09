@@ -4,7 +4,11 @@ import { type DeliveryOrigin } from "@/lib/webhook-policy";
 import { getRegisteredTunnelWebhook } from "@/lib/tunnel";
 import { activeProfileIdSync, sandboxSnapshotActive } from "@/lib/state-store";
 import { snapshotRefusal } from "@/lib/mode-copy";
-import { forbiddenOrigin, isLocalHostHeader } from "@/lib/request-origin";
+import {
+  forbiddenLocalControl,
+  forbiddenOrigin,
+  isTunnelRequest,
+} from "@/lib/request-origin";
 import { jsonError } from "@/lib/api-error";
 import {
   handleDelivery,
@@ -38,12 +42,19 @@ import {
  * The refusal carries the shared `{ name, message }` body — the one envelope
  * every endpoint under app/api answers with, this route's own 4xx answers
  * included since #182.
+ *
+ * Tunnel or local is `isTunnelRequest`, the rule proxy.ts and every local
+ * gate use: a Cloudflare edge header (`cf-ray`, `cf-connecting-ip`) makes a
+ * delivery `"tunnel"` even under a loopback Host (#524). proxy.ts lets every
+ * tunneled POST through, so this classification is the only thing that
+ * decides, and reading the Host alone trusted an edge request as `"local"`,
+ * the branch that relays an unverified delivery to STUDIO_FORWARD_URL (#936).
  */
 export async function POST(req: NextRequest): Promise<Response> {
   const crossOrigin = forbiddenOrigin(req, "webhook route");
   if (crossOrigin) return crossOrigin;
 
-  const isTunnelOrigin = !isLocalHostHeader(req.headers.get("host") ?? "");
+  const isTunnelOrigin = isTunnelRequest(req.headers);
   const registered = getRegisteredTunnelWebhook();
 
   // Tunnel traffic with no registered webhook can only be forged or stray —
@@ -84,18 +95,6 @@ export async function POST(req: NextRequest): Promise<Response> {
 }
 
 /**
- * The tunnel is allowed to reach exactly one thing: POST (a delivery). The
- * host gate in proxy.ts already refuses everything else, and these management
- * endpoints refuse it a second time — an empty 404, same as the gate — so
- * neither layer is the only thing standing between the internet and Studio's
- * own controls.
- */
-function refuseTunnelOrigin(req: NextRequest): NextResponse | null {
-  if (isLocalHostHeader(req.headers.get("host") ?? "")) return null;
-  return new NextResponse(null, { status: 404 });
-}
-
-/**
  * The sandbox snapshot (#292) takes no delivery, retry or re-verification.
  * Each of the three writes the delivery's row into the database the snapshot
  * is showing, and two of them call PayPal (verify-webhook-signature) or the
@@ -114,14 +113,21 @@ function snapshotRefusalResponse(what: string): NextResponse | null {
  * Called from the Webhooks UI retry button. Does not involve PayPal at all.
  * The forward policy it obeys travels with the pipeline — see `retryForward`.
  *
+ * The tunnel is allowed to reach exactly one thing on this route: POST (a
+ * delivery). proxy.ts already answers every other tunneled request with an
+ * empty 404, and this verb and PATCH refuse it a second time with the shared
+ * local-control gate, so neither layer is the only thing standing between
+ * the internet and Studio's own controls. That gate reads the Cloudflare
+ * edge headers as well as the Host (#936), then the Origin, and answers with
+ * the 403 every other local control surface uses rather than proxy.ts's
+ * empty 404: the route's existence is no secret, since it is the one path
+ * the tunnel publishes.
+ *
  * Body: { eventId: string }
  */
 export async function PUT(req: NextRequest): Promise<Response> {
-  const crossOrigin = forbiddenOrigin(req, "webhook route");
-  if (crossOrigin) return crossOrigin;
-
-  const guard = refuseTunnelOrigin(req);
-  if (guard) return guard;
+  const refused = forbiddenLocalControl(req, "webhook route");
+  if (refused) return refused;
 
   const frozen = snapshotRefusalResponse("Re-sending a webhook delivery");
   if (frozen) return frozen;
@@ -153,14 +159,13 @@ export async function PUT(req: NextRequest): Promise<Response> {
  * the retry button for held events — see `reverifyDelivery` for why no amount
  * of forwarding can do this job.
  *
+ * Gated like PUT: tunnel traffic and drive-by pages are refused first.
+ *
  * Body: { eventId: string }
  */
 export async function PATCH(req: NextRequest): Promise<Response> {
-  const crossOrigin = forbiddenOrigin(req, "webhook route");
-  if (crossOrigin) return crossOrigin;
-
-  const guard = refuseTunnelOrigin(req);
-  if (guard) return guard;
+  const refused = forbiddenLocalControl(req, "webhook route");
+  if (refused) return refused;
 
   const frozen = snapshotRefusalResponse("Re-verifying a webhook signature");
   if (frozen) return frozen;
