@@ -24,6 +24,7 @@
  * paypal-api-mutators.test.ts uses.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import { at } from "../support/at";
 import {
   json,
@@ -50,6 +51,7 @@ import {
   fetchPayPalBalances,
   fetchPayPalPlanPricing,
   fetchPayPalProducts,
+  fetchPayPalTransactions,
 } from "@/lib/paypal-api";
 import { PayPalApiError } from "@/lib/paypal-http";
 import { tempDataDir } from "../support/temp-data-dir";
@@ -65,8 +67,12 @@ function stubFetch(reply: (call: RecordedCall) => Response): void {
 }
 
 /** Answer every request with the same payload. */
-function replyWith(payload: unknown, status = 200): void {
-  stubFetch(() => json(status, payload));
+function replyWith(
+  payload: unknown,
+  status = 200,
+  headers: HeadersInit = {},
+): void {
+  stubFetch(() => json(status, payload, headers));
 }
 
 /** One raw plan as the billing API returns it, with the fields under test. */
@@ -482,26 +488,6 @@ describe("the balances the Overview card shows", () => {
     });
   });
 
-  it("turns the 403 into the one instruction that fixes it, quoting PayPal", async () => {
-    // The developer meets this before they ever press Sync, so "403" on its
-    // own would send them looking at their credentials instead of at the
-    // app's features.
-    replyWith({ name: "NOT_AUTHORIZED" }, 403);
-
-    const failure = await fetchPayPalBalances("TOKEN-1").catch(
-      (err: unknown) => err,
-    );
-
-    expect(failure).toBeInstanceOf(Error);
-    const { message } = failure as Error;
-    expect(message).toContain(
-      'Enable the "Transaction Search" feature on your app',
-    );
-    // PayPal's own answer rides along: the guidance is a guess until the
-    // developer can see what the account actually said.
-    expect(message).toContain('PayPal response: {"name":"NOT_AUTHORIZED"}');
-  });
-
   it("leaves any other refusal as the PayPalApiError the caller classifies", async () => {
     replyWith({ name: "INTERNAL_SERVICE_ERROR" }, 500);
 
@@ -509,4 +495,61 @@ describe("the balances the Overview card shows", () => {
       PayPalApiError,
     );
   });
+});
+
+describe("a 403 from Transaction Search, in the reader's words (#826)", () => {
+  let warned: MockInstance<typeof console.warn>;
+
+  beforeEach(() => {
+    warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warned.mockRestore();
+  });
+
+  // Both reads sit behind the one app feature, and each turns PayPal's 403
+  // into the instruction that fixes it. PayPal's own answer is the
+  // developer's evidence that the guess is right, so it is kept, in the
+  // terminal, under the reference the sentence names: never in the copy.
+  it.each([
+    {
+      read: "balances",
+      fetch: () => fetchPayPalBalances("TOKEN-1"),
+      opens:
+        "Balances are not enabled for this app (403), so Studio could not read them.",
+      logs: "Balances are not enabled for this app",
+    },
+    {
+      read: "transactions",
+      fetch: () => fetchPayPalTransactions("TOKEN-1", 7),
+      opens:
+        "Transaction Search is not enabled for this app (403), so Studio could not read its transactions.",
+      logs: "Transaction Search is not enabled for this app",
+    },
+  ])(
+    "$read: the copy keeps the instruction and the log keeps PayPal's answer",
+    async ({ fetch, opens, logs }) => {
+      replyWith({ name: "NOT_AUTHORIZED" }, 403, {
+        "paypal-debug-id": "d3bu9id403",
+      });
+
+      const failure = await fetch().catch((err: unknown) => err);
+
+      expect(failure).toBeInstanceOf(Error);
+      const { message } = failure as Error;
+      expect(message.startsWith(opens)).toBe(true);
+      expect(message).toContain("Apps & Credentials, wait a few minutes, then");
+      for (const internal of ["{", "NOT_AUTHORIZED", "d3bu9id403"]) {
+        expect(message).not.toContain(internal);
+      }
+      const reference = /under reference ([0-9a-f]{8})\.$/.exec(message)?.[1];
+      expect(reference).toBeDefined();
+      expect(warned).toHaveBeenCalledTimes(1);
+      const logged = String(at(warned.mock.calls, 0)[0]);
+      expect(logged).toContain(`reference ${reference ?? ""}: ${logs}.`);
+      expect(logged).toContain('{"name":"NOT_AUTHORIZED"}');
+      expect(logged).toContain("d3bu9id403");
+    },
+  );
 });

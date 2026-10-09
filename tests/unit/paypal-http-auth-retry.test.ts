@@ -27,6 +27,7 @@
  * a second time here.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import { at } from "../support/at";
 import {
   hangUntilAborted,
@@ -168,7 +169,7 @@ describe("what the request carries", () => {
   });
 
   it("ignores rawJsonBody when jsonBody is also given", async () => {
-    // Documented at lib/paypal-http.ts:137-138. One caller passing both is a
+    // Documented at lib/paypal-http.ts:161-162. One caller passing both is a
     // mistake either way, and sending the object is the arm that cannot
     // silently defeat a signature check.
     const call = await sent("/v1/notifications/verify-webhook-signature", {
@@ -403,6 +404,107 @@ describe("401 re-authentication", () => {
     expect(failure).toBeInstanceOf(PayPalApiError);
     expect((failure as PayPalApiError).status).toBe(401);
     expect(calls.map((c) => c.path)).toEqual(["/v1/billing/plans"]);
+  });
+});
+
+describe("a refused token exchange, in the reader's words (#826)", () => {
+  let warned: MockInstance<typeof console.warn>;
+
+  beforeEach(() => {
+    warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warned.mockRestore();
+  });
+
+  /** The message the refusal carries, or "" when the exchange succeeded. */
+  async function refusal(): Promise<string> {
+    return getPayPalToken().then(
+      () => "",
+      (err: unknown) => (err instanceof Error ? err.message : String(err)),
+    );
+  }
+
+  /** The reference a refusal's last sentence names. */
+  function referenceIn(message: string): string {
+    const reference = /under reference ([0-9a-f]{8})\.$/.exec(message)?.[1];
+    expect(reference).toBeDefined();
+    return reference ?? "";
+  }
+
+  it("says what happened, what it stopped and what to do, and logs PayPal's answer under the reference it quotes", async () => {
+    stubFetch(() =>
+      json(
+        401,
+        {
+          error: "invalid_client",
+          error_description: "Client Authentication failed",
+        },
+        { "paypal-debug-id": "f00dfeed1234" },
+      ),
+    );
+
+    const message = await refusal();
+
+    expect(message).toMatch(
+      /^PayPal refused the credentials in "Auth retry" \(401\), so nothing was read from or sent to that sandbox\. /,
+    );
+    expect(message).toContain(
+      "Studio only accepts the pair from the Sandbox tab of your PayPal app, not the Live tab. Add the sandbox again with + in the header.",
+    );
+    // None of PayPal's own answer reaches the copy: no JSON, no OAuth error
+    // code, no description, no debug id.
+    for (const internal of [
+      "{",
+      "invalid_client",
+      "Client Authentication failed",
+      "f00dfeed1234",
+    ]) {
+      expect(message).not.toContain(internal);
+    }
+    const reference = referenceIn(message);
+    expect(warned).toHaveBeenCalledTimes(1);
+    const logged = String(at(warned.mock.calls, 0)[0]);
+    expect(logged).toContain(`reference ${reference}`);
+    expect(logged).toContain('PayPal refused the credentials in "Auth retry"');
+    expect(logged).toContain(
+      '{"error":"invalid_client","error_description":"Client Authentication failed"}',
+    );
+    expect(logged).toContain("f00dfeed1234");
+  });
+
+  it("gives each refusal its own reference, so two log lines are never confused", async () => {
+    // A refused exchange is not cached, so the second call asks PayPal again
+    // and is refused again: two refusals, two lines, two references.
+    stubFetch(() => json(401, { error: "invalid_client" }));
+
+    const first = referenceIn(await refusal());
+    const second = referenceIn(await refusal());
+
+    expect(first).not.toBe(second);
+    expect(warned).toHaveBeenCalledTimes(2);
+    expect(String(at(warned.mock.calls, 0)[0])).toContain(first);
+    expect(String(at(warned.mock.calls, 1)[0])).toContain(second);
+  });
+
+  it("still points at the log when PayPal refused with no body at all", async () => {
+    stubFetch(() => new Response(null, { status: 401 }));
+
+    const message = await refusal();
+
+    const reference = referenceIn(message);
+    const logged = String(at(warned.mock.calls, 0)[0]);
+    expect(logged).toContain(`reference ${reference}`);
+    expect(logged).toContain("failed (401)");
+    expect(logged).not.toContain("null");
+  });
+
+  it("leaves a refusal that is not a 401 as the PayPalApiError its caller classifies", async () => {
+    stubFetch(() => json(400, { error: "unsupported_grant_type" }));
+
+    await expect(getPayPalToken()).rejects.toBeInstanceOf(PayPalApiError);
+    expect(warned).not.toHaveBeenCalled();
   });
 });
 

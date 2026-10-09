@@ -120,6 +120,23 @@ export class PayPalApiError extends Error {
   }
 }
 
+/**
+ * Log a refusal Studio has translated into its own sentence, and return the
+ * sentence that points the reader at the log line.
+ *
+ * Two audiences (#826): the copy gets what happened and what to do next,
+ * never PayPal's JSON or its error codes, and the terminal gets the detail
+ * (method, path, status, PayPal's body and debug id, all in `err.message`).
+ * The short reference is what joins the two, so a developer who wants
+ * PayPal's own words can find the one line that carries them. `what` names
+ * the refusal in the log, in the words of the sentence the reader got.
+ */
+export function logRefusal(err: PayPalApiError, what: string): string {
+  const reference = randomUUID().slice(0, 8);
+  console.warn(`[paypal] reference ${reference}: ${what}. ${err.message}`);
+  return `PayPal's full answer is in the terminal running Studio, under reference ${reference}.`;
+}
+
 export interface PayPalResponse<T> {
   status: number;
   /** Parsed JSON body, or {} when the response had no body (202/204). */
