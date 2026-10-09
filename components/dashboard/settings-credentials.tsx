@@ -204,8 +204,8 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
   function handleTest() {
     setResult(null);
     // The result is taken from the thunk rather than from the hook's
-    // handlers, because a RETURNED refusal carries the status and the
-    // explainer (the wrong-environment sentence a 401 needs) that `onError`,
+    // handlers, because a RETURNED refusal carries the explainer (the
+    // wrong-environment sentence a 401 needs) that `onError`,
     // handed the message alone, would throw away. But a THROWN testCredentials
     // (the #397 class: a non-loopback Host, a dropped connection, a stale
     // action id) never reaches `setResult`, so onError routes its sentence

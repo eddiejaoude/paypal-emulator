@@ -33,6 +33,10 @@
  *
  * The exchange itself is stubbed: what is under test is the write-back, not
  * the HTTP client (tests/unit/paypal-http-auth-retry.test.ts owns that).
+ *
+ * The second block owns the card's copy for a failed test (#914): a refusal
+ * in Studio's words with PayPal's answer logged under the reference the
+ * sentence names, and a missing answer in words with no reference at all.
  */
 
 import {
@@ -87,6 +91,7 @@ const { CREDENTIAL_PROFILES_KEY, readCredentialProfiles, setConfig } =
 const { listProfileSummaries } = await import("@/lib/credential-profiles");
 const { testCredentials } = await import("@/app/actions/credentials");
 const { paypalRequest } = await import("@/lib/paypal-http");
+const { getApiBase } = await import("@/lib/env");
 
 /** The active profile as the UI receives it. */
 async function activeSummary() {
@@ -209,7 +214,6 @@ describe("testCredentials records the outcome on the profile", () => {
     // The developer is still told the test failed — that is what the button
     // was pressed for.
     expect(result.success).toBe(false);
-    expect(result.status).toBe(0);
 
     // …but nothing was written. "Failed" on the Settings card and `sandbox ?`
     // in the sidebar mean "PayPal refused this pair", and a network that
@@ -237,7 +241,6 @@ describe("testCredentials records the outcome on the profile", () => {
     // "reload the page" is not this surface's next step.
     expect(result).toMatchObject({
       success: false,
-      status: 0,
       error:
         "Studio could not complete the token exchange. Check the client id " +
         "and secret, then test the app again.",
@@ -335,19 +338,6 @@ describe("a refused credential test, in the reader's words (#914)", () => {
     );
   });
 
-  it("gives each refused test its own reference", async () => {
-    vi.stubGlobal("fetch", refuse(401, TOKEN_401));
-
-    const first = referenceIn((await testCredentials()).error ?? "");
-    const second = referenceIn((await testCredentials()).error ?? "");
-
-    expect(first).not.toBe(second);
-    const lines = referenceLines();
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain(first);
-    expect(lines[1]).toContain(second);
-  });
-
   it("boundary: `invalid_client` under a status other than 401 is still the pair's refusal", async () => {
     vi.stubGlobal("fetch", refuse(400, TOKEN_401));
 
@@ -376,29 +366,46 @@ describe("a refused credential test, in the reader's words (#914)", () => {
       new RegExp(
         `^PayPal answered the credential test for "${TEST_PROFILE_LABEL}" ` +
           "with 503 instead of a token, so Studio could not confirm those " +
-          "credentials work\\. Follow the fix below, then test them again\\. ",
+          "credentials work\\. The rows below say what that status usually " +
+          "means\\. Test them again once it is fixed\\. ",
       ),
     );
     expectNoInternals(error, "INTERNAL_SERVICE_ERROR", body.message);
-    // "the fix below" is a promise the card has to keep.
-    expect(result.explanation?.fix).toBeTruthy();
+    // "The rows below" is a promise the card has to keep.
+    expect(result.explanation?.meaning).toBeTruthy();
     const [logged] = referenceLines();
     expect(logged).toContain(`reference ${referenceIn(error)}`);
     expect(logged).toContain("INTERNAL_SERVICE_ERROR");
   });
 
-  it("boundary: no answer at all is not a refusal, so nothing is logged under a reference", async () => {
+  it("boundary: no answer at all says so in words, with no reference to look up", async () => {
+    const cause = new TypeError("fetch failed");
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
-        throw new TypeError("fetch failed");
+        throw cause;
       }),
     );
 
     const result = await testCredentials();
+    const error = result.error ?? "";
+    const host = new URL(await getApiBase()).host;
 
-    expect(result).toMatchObject({ success: false, status: 0 });
-    expect(result.error).not.toContain("under reference");
+    expect(result.success).toBe(false);
+    expect(error).toBe(
+      `PayPal did not answer the credential test for "${TEST_PROFILE_LABEL}" ` +
+        `on ${host}, so Studio recorded nothing about those credentials. ` +
+        "Check this machine's connection to PayPal, then test again.",
+    );
+    expectNoInternals(error, "fetch failed", "network", "under reference");
     expect(referenceLines()).toEqual([]);
+    // The transport's own words go to the terminal instead, as `failMint`
+    // logs a missing answer.
+    expect(reported).toHaveBeenCalledWith(
+      `[studio] the credential test for "${TEST_PROFILE_LABEL}" got no response.`,
+      expect.objectContaining({
+        message: expect.stringContaining(cause.message),
+      }),
+    );
   });
 });

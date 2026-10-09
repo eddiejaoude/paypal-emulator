@@ -1,7 +1,7 @@
 /**
  * The Test credentials panel's THROWN path (#415 review, comment 4013229255).
  *
- * A returned refusal carries the status and the explainer, so it deliberately
+ * A returned refusal carries the explainer, so it deliberately
  * bypasses the hook's handlers and is rendered from `setResult`. But a THROWN
  * `testCredentials` (the #397 class: `assertLocalRequest` refusing a
  * non-loopback Host, a dropped connection, a stale action id) never reaches
@@ -64,7 +64,6 @@ describe("the Test credentials panel", () => {
     // the rich payload rather than being flattened to the fallback sentence.
     testCredentials.mockResolvedValue({
       success: false,
-      status: 401,
       error: "PayPal refused those credentials.",
       explanation: {
         meaning: "The client id and secret are for a different environment.",
