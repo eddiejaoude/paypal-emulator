@@ -82,6 +82,16 @@ const EVERY_EMULATOR_VERB: readonly Verb[] = [
 ];
 
 /**
+ * Why the emulator, the recording proxy and the SDK shim are not on the Host
+ * gate yet. Not a reachability argument: proxy.ts already 404s every
+ * non-loopback Host in front of them, so the gate would refuse nothing that
+ * arrives today. It is a scope line, and the follow-up that closes it.
+ */
+const PROXY_ONLY_UNTIL_944 =
+  "checks Origin at most, so proxy.ts is its only Host gate; left out of " +
+  "#858, which covered the read-only studio routes, and gated by #944";
+
+/**
  * Handlers that do not run the Host gate, each with the reason. Keep every
  * reason concrete: an entry here is a verb a request from off this machine
  * reaches whenever proxy.ts does not stand in front of it.
@@ -101,23 +111,19 @@ const NOT_HOST_GATED: Readonly<Record<string, string>> = {
   ...forVerbs(
     [...EVERY_EMULATOR_VERB, "OPTIONS"],
     "/api/mock/[...path]",
-    "the emulator: a developer's app server or SDK calls it, sending no " +
-      "Origin, so it stays Origin-gated (forbiddenOrigin) as #858 decided",
+    `the emulator: ${PROXY_ONLY_UNTIL_944}`,
   ),
   ...forVerbs(
     EVERY_EMULATOR_VERB,
     "/api/paypal/[...path]",
-    "the recording proxy: same callers as the emulator, Origin-gated " +
-      "(forbiddenOrigin) as #858 decided",
+    `the recording proxy: ${PROXY_ONLY_UNTIL_944}`,
   ),
   ...forVerbs(
     ["GET", "OPTIONS"],
     "/api/sdk-shim/v6/[revision]/approval",
-    "the approval page the offline SDK shim opens from a checkout page; " +
-      "Origin-gated (forbiddenOrigin) as #858 decided",
+    `the SDK shim's approval page: ${PROXY_ONLY_UNTIL_944}`,
   ),
-  "GET /api/sdk-shim/v6/[revision]/core":
-    "a script any page loads with <script src>; it carries no data",
+  "GET /api/sdk-shim/v6/[revision]/core": `the SDK shim's script: ${PROXY_ONLY_UNTIL_944}`,
   ...forVerbs(
     ["GET", "PUT", "PATCH", "DELETE", "OPTIONS"],
     "/api/mcp",

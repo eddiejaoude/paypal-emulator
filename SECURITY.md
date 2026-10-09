@@ -126,16 +126,20 @@ machine, by mode" below. Understanding both helps you judge what matters:
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
   except `POST /api/webhooks/paypal` with an empty 404. It is not the only
-  gate. Every mutating Server Action, the dashboard's data routes under
-  `/api/studio`, the forward-target probe, MCP and the catalog endpoint
-  each refuse a non-loopback Host or a Cloudflare edge header on their own
-  with a 403 (`STUDIO_FORBIDDEN_HOST`), so a regression in `proxy.ts` would
-  not publish them. `tests/unit/route-handler-local-gate.test.ts` calls every
-  route handler that way and names, with the reason, the ones that rely on
-  something else: the emulator, the recording proxy and the SDK shim, whose
-  callers are your own app and pages, are Origin-gated, and the webhook
-  route's retry and re-verify verbs answer a non-loopback Host with their own
-  empty 404. The webhook route fails closed: deliveries are refused while no
+  gate for most of the app. Every mutating Server Action refuses a
+  non-loopback Host or a Cloudflare edge header on its own by rejecting the
+  call (`assertLocalRequest`). The dashboard's data routes under
+  `/api/studio`, the forward-target probe, the catalog endpoint and MCP
+  (while it is enabled; disabled, it answers a bare 404 first) answer the
+  same request with a 403 (`STUDIO_FORBIDDEN_HOST`). So a regression in
+  `proxy.ts` would not publish them. `tests/unit/route-handler-local-gate.test.ts`
+  calls every route handler that way and names, with the reason, the ones
+  that still rely on `proxy.ts` for the Host check: the emulator, the
+  recording proxy and the SDK shim check Origin at most (a route-level Host
+  gate for them is #944), and the webhook route's retry and re-verify verbs
+  answer a non-loopback Host with their own empty 404 but do not read the
+  edge headers yet (#936). The webhook route fails closed: deliveries are
+  refused while no
   webhook is registered, a replayed delivery is never stored or processed
   twice, bodies are size-capped, and Studio only acts on events whose
   signature PayPal verified. A replay is not always dropped, though: a
