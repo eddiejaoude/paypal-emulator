@@ -298,7 +298,7 @@ describe("GlobalError", () => {
         text: (el.textContent ?? "").trim().slice(0, 40),
         ratio: ratio(
           inline(el, (style) => style.color),
-          inline(el, (style) => style.backgroundColor || style.background),
+          inline(el, (style) => style.backgroundColor),
         ),
       }));
 
