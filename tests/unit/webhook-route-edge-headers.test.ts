@@ -171,6 +171,35 @@ describe("POST: a delivery", () => {
     },
   );
 
+  it.each(EDGE_HEADERS)(
+    "with %s under a loopback Host and no registered webhook is refused with an empty 404",
+    async (name, value) => {
+      // The route's own fail-closed branch, and the only layer on this path:
+      // proxy.ts lets a tunneled POST through. At base this was #936's worst
+      // case, classified local, stored, and relayed unverified.
+      const id = nextId("post-unregistered");
+      const seeded = process.env.STUDIO_TUNNEL_WEBHOOK_ID;
+      delete globalThis.__studioTunnel;
+      delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
+
+      try {
+        const res = await deliver(id, { host: LOOPBACK_HOST, [name]: value });
+
+        expect(res.status).toBe(404);
+        expect(await res.text()).toBe("");
+        const { getEvent } = await openStore();
+        expect(await getEvent(id)).toBeUndefined();
+        expect(router.calls).toHaveLength(0);
+      } finally {
+        if (seeded !== undefined) process.env.STUDIO_TUNNEL_WEBHOOK_ID = seeded;
+        (await openTunnel()).setTunnelWebhookId(
+          TUNNEL_WEBHOOK_ID,
+          TEST_PROFILE_ID,
+        );
+      }
+    },
+  );
+
   it("from this machine with no edge header is still local, and relayed", async () => {
     const id = nextId("post-local");
 
