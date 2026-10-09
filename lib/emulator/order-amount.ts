@@ -104,33 +104,52 @@ export function decimals(money: unknown): number {
 }
 
 /**
- * True when sandbox refuses a money value's decimal places with
+ * True when a money value's currency takes no decimals and the value carries
+ * decimals sandbox refuses with DECIMALS_NOT_SUPPORTED: a non-zero decimal
+ * digit, or three or more places even when every one is zero. HUF, JPY and
+ * TWD are the codes PayPal's currency codes page says "does not support
+ * decimals" (`currencyExponent` in lib/money.ts); the code is read in either
+ * case. Read from the value as sent, after the floor has been ruled out: a
+ * value below it reports that alone.
+ *
+ * Measured credentialed on 2026-10-02 and 2026-10-09 (#811) on Orders v2
+ * create, where JPY "12.3", "0.5", "12.345", "12.000" and "0.000001" were
+ * each refused and "12.0" and "12.00" were created, and on 2026-10-09 (#912)
+ * on the capture refund, where JPY "10.5", "0.001", "10.000", HUF and TWD
+ * "10.5" and "10.000" were each refused and JPY "10.0" and "10.00" refunded.
+ * Both routes share this half of the rule; Orders v2 adds the trailing-zero
+ * half below, which the refund route does not have.
+ *
+ * https://developer.paypal.com/api/rest/reference/currency-codes/
+ */
+export function zeroExponentDecimals(money: unknown): boolean {
+  const { value, currency_code: code } = asObject(money);
+  if (typeof value !== "string" || typeof code !== "string") return false;
+  if (currencyExponent(code) !== 0) return false;
+  const fraction = value.split(".")[1] ?? "";
+  return fraction.length > 2 || /[1-9]/.test(fraction);
+}
+
+/**
+ * True when sandbox refuses a money value's decimal places on Orders v2 with
  * DECIMALS_NOT_SUPPORTED rather than DECIMAL_PRECISION. Read from the value
  * as sent and the money object's own currency, after the floor has been
  * ruled out: a value below it reports that alone. Two rules, both measured
  * credentialed on Orders v2 create on 2026-10-02 and 2026-10-09 (#811):
  *
- *   - A currency PayPal's currency codes page says "does not support
- *     decimals" (HUF, JPY and TWD, `currencyExponent` in lib/money.ts): a
- *     non-zero decimal digit, or three or more places even when every one is
- *     zero. JPY "12.3", "0.5", "12.345", "12.000" and "0.000001" were each
- *     refused; "12.0" and "12.00" were created.
+ *   - A currency that takes no decimals: `zeroExponentDecimals` above.
  *   - Every other currency: exactly three places, the last one zero, with a
  *     non-zero whole part. USD "12.340", "1.000", "9.990", "10.050",
  *     "01.230" and EUR "12.340" were refused with this issue, while "0.010",
  *     "0.990", ".120", "12.345", "12.3400" and "12.340000" answered
  *     DECIMAL_PRECISION. PayPal documents no reason for the line; this
  *     reproduces where sandbox draws it.
- *
- * https://developer.paypal.com/api/rest/reference/currency-codes/
  */
 function decimalsNotSupported(money: unknown): boolean {
   const { value, currency_code: code } = asObject(money);
   if (typeof value !== "string" || typeof code !== "string") return false;
+  if (currencyExponent(code) === 0) return zeroExponentDecimals(money);
   const [whole = "", fraction = ""] = value.replace(/^-/, "").split(".");
-  if (currencyExponent(code) === 0) {
-    return fraction.length > 2 || /[1-9]/.test(fraction);
-  }
   return fraction.length === 3 && fraction.endsWith("0") && /[1-9]/.test(whole);
 }
 

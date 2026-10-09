@@ -36,7 +36,8 @@ export function roundMinorUnits(value: number): number {
  * does not support decimals. If you pass a decimal amount, an error occurs."
  * (https://developer.paypal.com/api/rest/reference/currency-codes/, note 1),
  * and every other code it lists takes two. Sandbox answers 422
- * DECIMALS_NOT_SUPPORTED to a JPY `"12.3"` on Orders v2 (#811).
+ * DECIMALS_NOT_SUPPORTED to a JPY `"12.3"` on Orders v2 (#811) and to a JPY
+ * `"10.5"` capture refund (#912).
  */
 const CURRENCY_EXPONENT: Readonly<Record<string, number>> = {
   HUF: 0,
@@ -54,8 +55,9 @@ const DEFAULT_CURRENCY_EXPONENT = 2;
  * `"jpy"` is still yen.
  *
  * The one exponent table: the catalog's parse rule, the plan wire values,
- * the catalog diff's price comparison and the emulator's Orders v2
- * DECIMALS_NOT_SUPPORTED rule (lib/emulator/order-amount.ts) all read it,
+ * the catalog diff's price comparison and the emulator's
+ * DECIMALS_NOT_SUPPORTED rule on Orders v2 and the capture refund
+ * (`zeroExponentDecimals` in lib/emulator/order-amount.ts) all read it,
  * and so should any other site that needs a currency's precision.
  */
 export function currencyExponent(currency: string): number {
