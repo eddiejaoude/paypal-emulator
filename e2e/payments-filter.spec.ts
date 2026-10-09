@@ -111,13 +111,17 @@ test.describe("Payments filters", () => {
       if (await filters.getByText("no PayPal-side filters").isVisible()) {
         return;
       }
+      await formHydrated(page);
       await filters.getByLabel("Transaction status").selectOption("");
       await filters.getByLabel("Transaction type").selectOption("");
       await filters.getByLabel("Currency").selectOption("");
-      // The line follows the selects, so its change proves React owns the
-      // form and the click below runs the action.
-      await expect(filters.getByText("no PayPal-side filters")).toBeVisible();
       await saveSyncFilters(page, { status: "", type: "", currency: "" });
+      // A refused reset still answers 200 (`success: false`), so prove it
+      // the way the next test reads it: from the store, after a reload.
+      await page.reload();
+      await expect(
+        page.getByTestId("sync-filters").getByText("no PayPal-side filters"),
+      ).toBeVisible();
     });
 
     test("are saved for the next sync", async ({ page }) => {
@@ -129,11 +133,9 @@ test.describe("Payments filters", () => {
       // than none.
       await expect(filters.getByText("no PayPal-side filters")).toBeVisible();
 
+      await formHydrated(page);
       await filters.getByLabel("Transaction status").selectOption("S");
       await filters.getByLabel("Transaction type").selectOption("T0006");
-      // Not proof of a save: the line describes the unsaved selects too.
-      // It proves React owns the form, so the click below runs the action.
-      await expect(filters.getByText("status S · type T0006")).toBeVisible();
       await saveSyncFilters(page, { status: "S", type: "T0006", currency: "" });
 
       // Persisted as settings, not in the URL: a reload keeps them, and the
@@ -148,24 +150,47 @@ test.describe("Payments filters", () => {
 });
 
 /**
+ * Wait until the form's clicks and selects reach React. Picked before
+ * hydration, a select changes the DOM but not React's state, and the save then
+ * sends the old filters. `data-hydrated` on the header's search trigger is
+ * the app shell's report that hydration has flushed, the same gate
+ * e2e/cassette.spec.ts and e2e/payment-actions.spec.ts use.
+ */
+async function formHydrated(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
+}
+
+/**
  * Click "Save sync filters" and wait for updateTransactionFilters to answer.
  *
  * The line under the selects cannot tell a saved filter from an unsaved one:
- * it reads `saved ?? { status, type, currency }`
- * (components/dashboard/payments-filter.tsx), so it already shows the new
- * filters before the click. Waiting on it let a reload race the Server
- * Action, and on a loaded machine the reload rendered first and showed the
- * filters from before the save (#945). The action's own answer is the proof:
- * Next sends it only after the action has run. Matched the way
- * `modeAnswered` in e2e/cassette.spec.ts matches its action, by `next-action`
- * on this page's path and by the filters it carries, so no other action on
- * the page can satisfy it.
+ * before the first save it reads the selects
+ * (components/dashboard/payments-filter.tsx, `saved ?? { status, type,
+ * currency }`, #957), so it already shows the new filters before the click.
+ * Waiting on it let a reload race the Server Action, and on a loaded machine
+ * the reload rendered first and showed the filters from before the save
+ * (#945). The action's own answer is the proof: Next sends it only after the
+ * action has run. Matched the way `modeAnswered` in e2e/cassette.spec.ts
+ * matches its action, by `next-action` on this page's path and by the
+ * filters it carries, so no other action on the page can satisfy it.
+ *
+ * The argument is rebuilt in the order the component passes it
+ * (`updateTransactionFilters({ status, type, currency })` in
+ * payments-filter.tsx), because the match is on its JSON text and a caller's
+ * literal in another key order would never match.
  */
 async function saveSyncFilters(
   page: Page,
   filters: Record<keyof TransactionSearchFilters, string>,
 ): Promise<void> {
-  const argument = JSON.stringify(filters);
+  const argument = JSON.stringify({
+    status: filters.status,
+    type: filters.type,
+    currency: filters.currency,
+  });
   const answered = page.waitForResponse(
     (response) => {
       const request = response.request();
