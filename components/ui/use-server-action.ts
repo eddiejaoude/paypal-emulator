@@ -99,6 +99,17 @@ function start<R>(action: () => Promise<R>): Promise<R> {
   }
 }
 
+/**
+ * Both handlers run after the action's `await`, before `isPending` falls,
+ * and React does not count a state update there as part of the transition
+ * (see `report` in the hook). So a handler that sets rendered state commits
+ * it a render ahead of the end of pending: an inline refusal set from
+ * `onError` shows beside a control still disabled and saying it is working
+ * (#910). A handler whose update must land with the end of pending wraps
+ * that update itself, `startTransition(() => setFailure(message))`. The hook
+ * cannot do it for the caller without turning a throwing handler into a
+ * render error.
+ */
 interface RunHandlers<R> {
   /** Called with the success member alone, so a split result needs no guard. */
   onSuccess?: (result: R & { success: true }) => void;
@@ -186,9 +197,8 @@ export function useServerAction(
      * a form showed its refusal beside a button still disabled and saying
      * it was working, and the refusal alert was announced against it
      * (#910). Wrapped, the message and the end of pending are one commit.
-     * The caller's handlers are not wrapped: a throw inside
-     * `startTransition` becomes a render error, and `onSuccess` throwing
-     * must stay the caller's own exception (see the note on `then` above).
+     * The caller's handlers are not wrapped, so an `onError` that sets its
+     * own inline state does not get this guarantee: see `RunHandlers`.
      */
     function report(message: string) {
       if (handlers.onError) handlers.onError(message);
