@@ -20,7 +20,7 @@
  * the note at the top of tests/contract/support/emulator-client.ts for why
  * (idempotent replay lives in the route).
  */
-import { describe, it } from "vitest";
+import { beforeAll, describe, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 
 tempDataDir("contract-emulator", {
@@ -38,8 +38,20 @@ const RUN_ID = "unit";
 for (const scenario of CONTRACT_SCENARIOS) {
   describe(scenario.name, () => {
     const context = new ScenarioContext(RUN_ID, "emulator");
-    let client: EmulatorClient | null = null;
+    let client: EmulatorClient;
     let aborted: string | null = null;
+
+    // Waits for the cold import of the whole /api/mock route graph, which only
+    // the first scenario's hook pays; the later ones hit the module cache.
+    // Built lazily inside the first step, that import spent the step's own 5s
+    // test budget, so "token exchange" timed out on a loaded machine while
+    // every later step passed (#905). Measured there at 0.5s to 3.3s with load
+    // averages of 120 to 145, against a step of about 30ms once the client
+    // exists. The hook gets its own budget, well clear of that, so the test
+    // timeout goes back to timing the step.
+    beforeAll(async () => {
+      client = await EmulatorClient.create();
+    }, 30_000);
 
     for (const step of scenario.steps) {
       const skip = step.sandboxOnly;
@@ -53,7 +65,6 @@ for (const scenario of CONTRACT_SCENARIOS) {
             testContext.skip(`earlier step failed: ${aborted}`);
             return;
           }
-          client ??= await EmulatorClient.create();
           aborted = step.name;
           await runStep(scenario.name, step, client, context);
           aborted = null;
