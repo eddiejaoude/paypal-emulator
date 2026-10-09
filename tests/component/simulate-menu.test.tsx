@@ -237,12 +237,13 @@ describe("Simulate menu keyboard contract", () => {
 
 describe("Simulate menu content", () => {
   it("names each item by its label and describes it by the visible line", async () => {
-    const { menu } = await open(renderMenu());
-    const renew = within(menu).getByRole("menuitem", {
-      name: "Renew now",
-      description: "Renew now fires an event.",
-    });
-    expect(renew.textContent).toContain("Renew now fires an event.");
+    const { menu, items } = await open(renderMenu());
+    expect(
+      within(menu).getByRole("menuitem", {
+        name: "Renew now",
+        description: "Renew now fires an event.",
+      }),
+    ).toBe(at(items, 0));
     expect(screen.getByRole("menu", { description: /^Offline only\./ })).toBe(
       menu,
     );
