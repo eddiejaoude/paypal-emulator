@@ -457,6 +457,12 @@ describe("a create whose outcome is not a clean answer", () => {
   it.each([
     { answer: "a 400 refusal", onCreate: refused },
     {
+      // The duplicate refusal's status is as unmeasured as its name: PayPal's
+      // schema lists WEBHOOK_URL_ALREADY_EXISTS with no status attached.
+      answer: "a 422 refusal",
+      onCreate: () => json(422, { name: "UNPROCESSABLE_ENTITY" }),
+    },
+    {
       answer: "a 503",
       onCreate: () => json(503, { name: "SERVICE_UNAVAILABLE" }),
     },
@@ -588,7 +594,6 @@ describe("a create whose outcome is not a clean answer", () => {
   it.each([
     { status: 401, name: "AUTHENTICATION_FAILURE" },
     { status: 403, name: "NOT_AUTHORIZED" },
-    { status: 422, name: "UNPROCESSABLE_ENTITY" },
     { status: 429, name: "RATE_LIMIT_REACHED" },
   ])(
     "does not look for an endpoint after a $status, which registered nothing",
@@ -610,6 +615,29 @@ describe("a create whose outcome is not a clean answer", () => {
       expect(await ownedIds()).toEqual([]);
     },
   );
+
+  it("does not look for an endpoint after a refused redirect, which never reached PayPal", async () => {
+    // What Node's fetch throws for a 3xx under `redirect: "error"`, built as
+    // tests/unit/paypal-request-base-fence.test.ts builds it: the reason is
+    // only on `cause`.
+    stubPayPal([endpoint("WH-ORPHAN", CALLBACK)], {
+      onCreate: () =>
+        Promise.reject(
+          new TypeError("fetch failed", {
+            cause: new Error("unexpected redirect"),
+          }),
+        ),
+    });
+
+    const failure = await registerTunnelWebhook(TUNNEL).catch(
+      (err: unknown) => err,
+    );
+
+    expect(failure).toBeInstanceOf(PayPalApiError);
+    expect(failure).toMatchObject({ status: null, reason: "redirect" });
+    expect(listings()).toEqual([]);
+    expect(await ownedIds()).toEqual([]);
+  });
 });
 
 describe("unregisterTunnelWebhook", () => {
