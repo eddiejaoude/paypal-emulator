@@ -993,7 +993,7 @@ describe("dashes an architecture diagram renders", () => {
  * a shell separator, so `rm -rf .next && cd .studio` is not a removal.
  */
 const DATA_DIR_REMOVAL =
-  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.studio|\$\{?STUDIO_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*|\.|state\.json|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
+  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.studio|\$\{?STUDIO_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*{1,2}|\.|state\.json\*?|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
 
 function dataDirRemovals(
   source: string,
@@ -1016,9 +1016,11 @@ describe("commands that delete the whole data directory", () => {
       ["rm -rf ${STUDIO_DATA_DIR}/", true],
       ['rm -rf "${STUDIO_DATA_DIR:-.studio}"', true],
       ["rm -rf .studio/*", true],
+      ["rm -rf .studio/**", true],
       ["rm -rf .studio/.", true],
       ["rm --recursive --force .studio", true],
       ["rm .studio/state.json", true],
+      ["rm -f .studio/state.json*", true],
       ["rm -f .studio/{offline.db,state.json}", true],
       ["To reset: `rm -rf .studio`, then sync.", true],
       [
