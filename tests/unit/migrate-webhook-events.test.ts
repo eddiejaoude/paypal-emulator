@@ -194,6 +194,8 @@ describe.each([
       expect(stored?.origin).toBe("unknown");
       // ...nor whether it applied them. Not false — unknown.
       expect(stored?.processed).toBeNull();
+      // ...nor why: the reason column is added, never backfilled (#876).
+      expect(stored?.processedReason).toBeNull();
     }
   });
 
@@ -277,6 +279,54 @@ describe.each([
       forward: true,
       overridden: true,
       blockReason: "signature-failed",
+    });
+  });
+
+  it("records an outcome with its reason on a migrated file, and reads an unknown name as none (#876)", async () => {
+    await migratedRows(env);
+    const { getDbForEnv, withDbEnv } = await import("@/lib/db");
+    const { addEvent, getEvent, setProcessed } =
+      await import("@/lib/webhook-store");
+    const id = `new-after-upgrade-${typeof env === "string" ? env : "sandbox"}`;
+    const read = () => withDbEnv(env, () => getEvent(id));
+    await withDbEnv(env, () =>
+      addEvent({
+        id,
+        type: "PAYMENT.CAPTURE.COMPLETED",
+        receivedAt: "2026-09-01T00:00:00.000Z",
+        headers: {},
+        rawBody: "{}",
+        forwarded: false,
+        attempts: [],
+        verification: "verified",
+        origin: "tunnel",
+        processed: false,
+      }),
+    );
+
+    for (const [record, expected] of [
+      [
+        { outcome: "skipped", reason: "no-resource" },
+        { processed: false, processedReason: "no-resource" },
+      ],
+      [{ outcome: "failed" }, { processed: false, processedReason: "failed" }],
+      // Applied clears a reason an earlier attempt left.
+      [{ outcome: "applied" }, { processed: true, processedReason: null }],
+    ] as const) {
+      await withDbEnv(env, () => setProcessed(id, record));
+      expect(await read(), record.outcome).toMatchObject(expected);
+    }
+
+    // A name this build does not know (a newer build wrote it) reads as no
+    // reason, so the drawer falls back to its own copy.
+    const db: Client = await getDbForEnv(env);
+    await db.execute({
+      sql: `UPDATE webhook_events SET processed_state = 0, processed_reason = 'from-a-newer-build' WHERE id = ?`,
+      args: [id],
+    });
+    expect(await read()).toMatchObject({
+      processed: false,
+      processedReason: null,
     });
   });
 });

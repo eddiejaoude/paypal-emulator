@@ -155,6 +155,68 @@ describe("the delivery pipeline", () => {
     );
   });
 
+  it("says the apply failed, in red and in words, for a verified event whose processing threw (#876)", () => {
+    render(
+      <EventMeta
+        event={event({ processed: false, processedReason: "failed" })}
+      />,
+    );
+
+    const verdict = screen.getByText("Apply failed");
+    expect(verdict.className).toContain("text-red-400");
+    expect(verdict.closest("[title]")?.getAttribute("title")).toBe(
+      "Studio hit an error applying this event. The server log has the details under this event id.",
+    );
+    expect(screen.getByTestId("processing-outcome").textContent).toContain(
+      "The server log has the details under this event id.",
+    );
+    expect(screen.queryByText("Not applied")).toBeNull();
+  });
+
+  it.each([
+    ["body-not-json", "its body is not JSON."],
+    ["no-resource", "its body has no resource to apply."],
+    ["no-subscription-id", "its resource names no subscription."],
+    ["unsupported-event-type", "it does not act on this event type."],
+    ["no-price", "no price is known for its plan"],
+  ] as const)(
+    "shows the stored reason for a %s row, not the eligibility hint (#876)",
+    (processedReason, reason) => {
+      render(
+        <EventMeta event={event({ processed: false, processedReason })} />,
+      );
+
+      const verdict = screen.getByText("Not applied");
+      const hint = verdict.closest("[title]")?.getAttribute("title") ?? "";
+      expect(hint).toContain(reason);
+      expect(hint).not.toContain("only acts on events PayPal confirmed");
+      expect(screen.getByTestId("processing-outcome").textContent).toContain(
+        reason,
+      );
+    },
+  );
+
+  it("keeps the eligibility hint for a not-applied row with no reason, and writes no reason out", () => {
+    // An unconfirmed delivery Studio never tried to apply, or a row stored
+    // before reasons were recorded.
+    render(
+      <EventMeta
+        event={event({
+          verification: "unverified",
+          processed: false,
+          processedReason: null,
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("Not applied").closest("[title]")?.getAttribute("title"),
+    ).toBe(
+      "Studio did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself.",
+    );
+    expect(screen.queryByTestId("processing-outcome")).toBeNull();
+  });
+
   it("marks a stage waiting on PayPal as pending, and its pulse is still under reduced motion", () => {
     const { container } = render(
       <EventMeta event={event({ verification: "verification-pending" })} />,

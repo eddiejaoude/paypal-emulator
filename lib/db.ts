@@ -713,6 +713,11 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- code that wrote it swallowed processing errors: success cannot be
         -- proven retroactively, so it is never claimed).
         processed_state INTEGER,
+        -- Why a row reads "not applied" (lib/webhook-policy.ts,
+        -- ProcessedReason), NULL when nobody said: an applied row, a row
+        -- Studio never tried to apply, or one written before #876. Never
+        -- backfilled, and never the error text itself.
+        processed_reason TEXT,
         -- The webhook endpoint id PayPal delivered to, kept so a delivery
         -- awaiting verification can be re-checked against the SAME endpoint.
         -- PayPal's signature covers the webhook id, so re-verifying against a
@@ -1305,6 +1310,11 @@ export async function ensureSchema(db: Client): Promise<void> {
   // schema, where the old flag defaulted to 0 for rows nobody ever tracked.
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN processed_state INTEGER`,
+  );
+  // Nullable and never backfilled: a row written before #876 has no reason,
+  // and the drawer keeps its own copy for that case.
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN processed_reason TEXT`,
   );
   await addColumn(
     `ALTER TABLE webhook_events ADD COLUMN verification_webhook_id TEXT`,

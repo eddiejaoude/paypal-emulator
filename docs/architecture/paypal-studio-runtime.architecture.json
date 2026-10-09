@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-dev-studio",
-      "revision": "66be5f880a3fe7226ec33689c0cdeaec934b880e"
+      "revision": "09c7471230211c10803ff8e91ce89f70445a42ab"
     },
     "viewBox": [1600, 680]
   },
@@ -69,8 +69,8 @@
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 107,
-          "end_line": 124,
+          "line": 108,
+          "end_line": 125,
           "label": "Public body limit"
         }
       ]
@@ -85,14 +85,14 @@
       "sources": [
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 185,
-          "end_line": 270,
+          "line": 186,
+          "end_line": 271,
           "label": "Origin-specific verification"
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 768,
-          "end_line": 809,
+          "line": 787,
+          "end_line": 828,
           "label": "Verification and decision"
         }
       ]
@@ -119,8 +119,8 @@
         },
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 832,
-          "end_line": 855,
+          "line": 851,
+          "end_line": 874,
           "label": "Persist-first delivery"
         }
       ]
@@ -135,8 +135,8 @@
       "sources": [
         {
           "path": "lib/webhook-ingest.ts",
-          "line": 353,
-          "end_line": 399,
+          "line": 354,
+          "end_line": 400,
           "label": "Queued forwarding"
         },
         {
