@@ -351,7 +351,7 @@ test.describe("Docs", () => {
       }),
     });
     await expect(voidRow).toHaveCount(1);
-    await expect(voidRow).toContainText("46f67a5 on 2026-10-02");
+    await expect(voidRow).toContainText("0a663b9 on 2026-10-09");
     await expect(voidRow).toContainText("credentialed Orders v2 runs for #691");
   });
 

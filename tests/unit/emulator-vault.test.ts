@@ -54,6 +54,11 @@ beforeAll(async () => {
   token = issueToken().accessToken;
 });
 
+/**
+ * An authenticated request asking for `return=representation`, because the
+ * assertions below read the whole order. The minimal default is held in
+ * tests/unit/emulator-prefer.test.ts.
+ */
 function call(
   method: string,
   segments: string[],
@@ -65,7 +70,12 @@ function call(
     segments,
     payload as Record<string, unknown>,
     query,
-    { headers: new Headers({ authorization: `Bearer ${token}` }) },
+    {
+      headers: new Headers({
+        authorization: `Bearer ${token}`,
+        prefer: "return=representation",
+      }),
+    },
   );
 }
 
@@ -496,7 +506,10 @@ describe("AUTHORIZE orders funded by a card", () => {
       voided.authId,
       "void",
     ]);
-    expect(released.status).toBe(204);
+    // `call` asks for the representation, which the void answers as the
+    // VOIDED authorization rather than its default 204.
+    expect(released.status).toBe(200);
+    expect(body(released).status).toBe("VOIDED");
     const read = await call("GET", [...AUTHORIZATIONS, voided.authId]);
     expect(body(read).status).toBe("VOIDED");
   });

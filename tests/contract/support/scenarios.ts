@@ -124,6 +124,14 @@ function elementById(body: unknown, field: string, id: string): unknown {
   );
 }
 
+/**
+ * The body's top-level keys, sorted: what a minimal answer is asserted on,
+ * because "nothing but these" is the contract the `Prefer` default makes.
+ */
+function topKeys(exchange: ContractExchange): string[] {
+  return Object.keys(object(exchange)).sort();
+}
+
 /** `rel method` for every link the body offers. */
 function linkRels(exchange: ContractExchange): string[] {
   const links = object(exchange).links;
@@ -292,22 +300,24 @@ function idOf(entry: Record<string, unknown>, where: string): string {
 }
 
 /**
- * `Prefer: return=representation` on a create.
+ * `Prefer: return=representation`, on the steps that compare the whole
+ * resource.
  *
- * PayPal's default create response is MINIMAL — id, status, links — while the
- * emulator always answers with the whole resource. Comparing those two would
- * report a top-level key difference on every create and say nothing about the
- * emulator's fidelity. The header is PayPal's own documented way to ask for
- * the full resource, it is what Studio's own client sends when it needs the
- * fields (lib/paypal-api.ts), and the emulator ignores it — so with it set,
- * both surfaces answer the same shape and the comparison is about content.
+ * PayPal's default answer to every call that declares `Prefer` is MINIMAL
+ * (id, status and links, plus `create_time` on a subscription, and a little
+ * more on a plan, a product and an order money moved on), and the emulator
+ * answers the same since #847 (lib/emulator/prefer.ts). The steps that
+ * assert or compare fields only the full resource carries (`intent`,
+ * `plan_id`, a plan's billing cycles, a capture's amount) send this header,
+ * which is PayPal's own documented way to ask for them and what Studio's own
+ * client sends when it needs them (lib/paypal-api.ts). The first credentialed
+ * run failed "create a subscription" on `plan_id` being absent for exactly
+ * that reason (issue #218 B.1).
  *
- * Sent on EVERY create this suite makes, not just the orders: the first
- * credentialed run failed "create a subscription" on `plan_id` being absent,
- * because sandbox answered the minimal representation (`id`, `status`,
- * `create_time`, `links`) and the step read a field only the full one
- * carries. Products, plans and subscriptions all document `Prefer` (issue
- * #218 B.1).
+ * The minimal default has steps of its own, named for it: an order create
+ * and its replay asking for the representation, a header value Orders v2
+ * refuses, a refund, an authorization capture, a card create, the void's
+ * representation, a subscription create and the plan list.
  */
 const REPRESENTATION = { prefer: "return=representation" };
 
@@ -437,6 +447,67 @@ const orderSteps: ScenarioStep[] = [
       expect(text(exchange, "id")).toBe(context.get("captureOrderId"));
       expect(text(exchange, "status")).toBe("CREATED");
       expect(text(exchange, "intent")).toBe("CAPTURE");
+    },
+  },
+  // ── The minimal default (#847) ───────────────────────────────────────────
+  //
+  // A create with no `Prefer` answers id, status and links and nothing else,
+  // which is what an integration reads unless it asks for more. A replay
+  // answers the shape the REPLAY asks for, and Orders v2 refuses a header
+  // value outside its three tokens before it reads the body. Measured on
+  // 2026-10-09 by hand before these steps existed; the steps keep it held.
+  {
+    name: "create a CAPTURE order with no Prefer header, the minimal default",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: orderBody("CAPTURE"),
+      requestId: context.requestId("order-minimal-create"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(topKeys(exchange)).toEqual(["id", "links", "status"]);
+      expect(text(exchange, "status")).toBe("CREATED");
+      expect(linkRels(exchange)).toContain("approve");
+    },
+    capture: (exchange, context) => {
+      context.set("minimalOrderId", text(exchange, "id"));
+    },
+  },
+  {
+    name: "replay the minimal create asking for the representation",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: orderBody("CAPTURE"),
+      requestId: context.requestId("order-minimal-create"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "id")).toBe(context.get("minimalOrderId"));
+      expect(text(exchange, "intent")).toBe("CAPTURE");
+      expect(firstUnitCurrency(exchange)).toBe("USD");
+    },
+  },
+  {
+    name: "create an order with a Prefer value Orders v2 refuses",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: orderBody("CAPTURE"),
+      requestId: context.requestId("order-prefer-refused"),
+      // Upper case: the Payments v2 refund and the v1 families read it, and
+      // Orders v2 does not.
+      headers: { prefer: "RETURN=REPRESENTATION" },
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(400);
+      expect(text(exchange, "name")).toBe("INVALID_REQUEST");
+      expect(issues(exchange)).toEqual([
+        { field: "prefer", issue: "INVALID_PARAMETER_VALUE" },
+      ]);
+      expectDebugId(exchange);
     },
   },
   // ── The patch routes' body layer (#418) ──────────────────────────────────
@@ -1171,10 +1242,29 @@ const orderSteps: ScenarioStep[] = [
     },
   })),
   {
+    // The refund's minimal default (#847): id, status and links. A part, so
+    // the step below still has a remainder to refund and ends the capture
+    // fully refunded, as it always has.
+    name: "refund part of the capture with no Prefer header",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/captures/${context.get("cardCaptureId")}/refund`,
+      json: { amount: { currency_code: "USD", value: "1.00" } },
+      requestId: context.requestId("order-card-refund-part"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(topKeys(exchange)).toEqual(["id", "links", "status"]);
+      expect(text(exchange, "status")).toBe("COMPLETED");
+    },
+  },
+  {
     name: "refund the capture in full",
     request: (context) => ({
       method: "POST",
       path: `/v2/payments/captures/${context.get("cardCaptureId")}/refund`,
+      // No amount: what is left after the part above, so the capture ends
+      // fully refunded.
       json: {},
       requestId: context.requestId("order-card-refund"),
       headers: REPRESENTATION,
@@ -1273,11 +1363,13 @@ const orderSteps: ScenarioStep[] = [
       path: `/v2/payments/authorizations/${context.get("cardAuthorizationId")}/capture`,
       json: {},
       requestId: context.requestId("order-card-authorization-capture"),
-      headers: REPRESENTATION,
+      // No Prefer (#847): this route's minimal default is id, status and
+      // links. The two captures in parts below ask for the representation
+      // and compare the capture in full.
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(201);
-      expect(text(exchange, "id")).not.toBe("");
+      expect(topKeys(exchange)).toEqual(["id", "links", "status"]);
       expect(text(exchange, "status")).toBe("COMPLETED");
       expect(linkRels(exchange)).toContain("refund");
     },
@@ -1296,7 +1388,6 @@ const orderSteps: ScenarioStep[] = [
         tolerate: [422],
       });
     },
-    knownDrift: knownDriftFor("capture the authorization"),
   },
   // ── An authorization captured in parts (#848) ───────────────────────────
   //
@@ -1474,19 +1565,51 @@ const orderSteps: ScenarioStep[] = [
       expect(exchange.body).toBeNull();
     },
   },
+  // The void's representation, and a card create's minimal default (#847).
+  // The create sends no Prefer, so it answers the order cut to its id,
+  // status, payment source, links and units, each unit to its reference and
+  // its payments; the void asks for the representation, which is the VOIDED
+  // authorization where the default above is a 204.
+  cardAuthorizeCreate(
+    "create an AUTHORIZE order paid with a card with no Prefer header, to void",
+    "cardMinimalOrderId",
+    "cardMinimalAuthorizationId",
+    "minimal",
+  ),
+  {
+    name: "void an authorization asking for the representation",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardMinimalAuthorizationId")}/void`,
+      requestId: context.requestId("order-card-authorization-void-full"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("VOIDED");
+      expect(linkRels(exchange)).toEqual(["self"]);
+    },
+    knownDrift: knownDriftFor(
+      "void an authorization asking for the representation",
+    ),
+  },
 ];
 
 /**
  * A card AUTHORIZE create, which sandbox authorizes in the call: `201
  * COMPLETED`, order links reduced to `self`, and the authorization CREATED
- * inside the purchase unit. Two steps send it, one for the authorization
- * that is captured and one for the authorization that is voided, so each
- * `context` key names which.
+ * inside the purchase unit. Four steps send it: one for the authorization
+ * that is captured whole, one for the one captured in parts and two for
+ * authorizations that are voided, so each `context` key names which.
+ * `shape` says whether it asks for the representation or takes the minimal
+ * default (#847); the assertions hold for both, because a minimal order
+ * money moved on keeps its payments.
  */
 function cardAuthorizeCreate(
   name: string,
   orderKey: string,
   authorizationKey: string,
+  shape: "representation" | "minimal" = "representation",
 ): ScenarioStep {
   return {
     name,
@@ -1498,7 +1621,7 @@ function cardAuthorizeCreate(
         payment_source: { card: CONTRACT_CARD },
       },
       requestId: context.requestId(`${orderKey}-create`),
-      headers: REPRESENTATION,
+      ...(shape === "representation" ? { headers: REPRESENTATION } : {}),
     }),
     expect: (exchange) => {
       expect(exchange.status).toBe(201);
@@ -1801,6 +1924,34 @@ const billingSteps: ScenarioStep[] = [
       elementById(body, "plans", context.get("planId")),
   },
   {
+    // The list's minimal default (#847): every element without its billing
+    // cycles, payment preferences, version or payee. Compared on this run's
+    // plan, as the step above is.
+    name: "list plans with no Prefer header, the minimal default",
+    request: (context) => ({
+      method: "GET",
+      path: `/v1/billing/plans?product_id=${context.get("productId")}&page_size=20&page=1`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      // A missing plan reads as elementById's marker, whose one key fails
+      // this with the reason printed.
+      const plan = elementById(exchange.body, "plans", context.get("planId"));
+      expect(Object.keys(plan ?? {}).sort()).toEqual([
+        "create_time",
+        "description",
+        "id",
+        "links",
+        "name",
+        "product_id",
+        "status",
+        "usage_type",
+      ]);
+    },
+    compareSubject: (body, context) =>
+      elementById(body, "plans", context.get("planId")),
+  },
+  {
     // Half of the reconciliation #257 asked for, and the half that says the
     // document is STRICTER than the API: `patch.from` is typed `string`, this
     // sends a number, and both surfaces apply the patch. The emulator agrees
@@ -2064,6 +2215,47 @@ const billingSteps: ScenarioStep[] = [
       // registered at all because an approval that happened out of band (a
       // maintainer clicking the link) would leave an ACTIVE subscription, and
       // then this cancels it.
+      context.cleanup.push({
+        description: `cancel subscription ${id}`,
+        request: {
+          method: "POST",
+          path: `/v1/billing/subscriptions/${id}/cancel`,
+          json: { reason: "PayPal Studio contract suite cleanup" },
+        },
+        tolerate: [422],
+      });
+    },
+  },
+  {
+    // The minimal default #218 B.1 first met (#847): id, status, create time
+    // and links, and no `plan_id`.
+    name: "create a subscription with no Prefer header, the minimal default",
+    request: (context) => ({
+      method: "POST",
+      path: "/v1/billing/subscriptions",
+      json: {
+        plan_id: context.get("planId"),
+        subscriber: {
+          email_address: `${context.name("minimal-subscriber")}@example.com`,
+        },
+      },
+      requestId: context.requestId("subscription-minimal-create"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(topKeys(exchange)).toEqual([
+        "create_time",
+        "id",
+        "links",
+        "status",
+      ]);
+      expect(text(exchange, "status")).toBe("APPROVAL_PENDING");
+      expect(linkRels(exchange)).toContain("approve");
+    },
+    capture: (exchange, context) => {
+      const id = text(exchange, "id");
+      // As the step above: a 422 is the documented answer for an
+      // APPROVAL_PENDING subscription.
       context.cleanup.push({
         description: `cancel subscription ${id}`,
         request: {

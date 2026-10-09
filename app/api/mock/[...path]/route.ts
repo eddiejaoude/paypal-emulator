@@ -24,6 +24,14 @@ import {
   type ReplayRule,
 } from "@/lib/emulator/idempotent-replay";
 import { invalid, validationFailure } from "@/lib/emulator/validate";
+import { findOperation } from "@/lib/emulator/openapi";
+import {
+  requestPreference,
+  shapeForPreference,
+  VOID_OPERATION,
+  voidRepresentation,
+  type Preferred,
+} from "@/lib/emulator/prefer";
 import { isOffline } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { sandboxSnapshotActive } from "@/lib/state-store";
@@ -184,6 +192,19 @@ function isReplayableStatus(status: number): boolean {
  * where it does not), and the marker header that tells a caller this was a
  * replay. Shared by the sequential cache-hit path and the concurrent
  * in-flight path so both answer a duplicate identically.
+ *
+ * A fourth comes from the REPLAY rather than the row: its own `Prefer`.
+ * Sandbox answers a replay in the shape the replay asks for, not the shape
+ * the original asked for (measured, #847: a create sent with no header and
+ * replayed with `return=representation` answered the whole order, and one
+ * sent with it and replayed without answered id, status and links). Every
+ * operation that declares `Prefer` and answers a body re-reads its resource
+ * on replay, so the re-read is the full resource and minimal is cut from it
+ * here. The void answers no body, so its row replays nothing: a void replayed
+ * with `return=representation` re-reads the authorization here instead and
+ * answers what a first void asking for it answers (voidReplayRepresentation).
+ * A re-read that fails, in either case, falls back to the original answer
+ * in the original's shape, as replayBody says.
  */
 async function replayResponse(
   entry: {
@@ -192,15 +213,54 @@ async function replayResponse(
     headers?: Record<string, string>;
   },
   rule: ReplayRule,
+  preferred: Preferred | null,
+  segments: string[],
 ): Promise<Response> {
-  return respond(
-    replayStatusFor(rule, entry.status),
-    await replayBody(entry, rule),
-    {
-      ...entry.headers,
-      "x-studio-idempotent-replay": "1",
-    },
-  );
+  const replayed = {
+    status: replayStatusFor(rule, entry.status),
+    body: await replayBody(entry, rule),
+  };
+  const authorizationId = segments[3];
+  const voided =
+    preferred?.operation === VOID_OPERATION &&
+    preferred.preference === "representation" &&
+    replayed.status === 204 &&
+    authorizationId !== undefined
+      ? await voidReplayRepresentation(authorizationId, rule)
+      : null;
+  const { status, body } =
+    voided ?? (preferred ? shapeForPreference(preferred, replayed) : replayed);
+  return respond(status, body, {
+    ...entry.headers,
+    "x-studio-idempotent-replay": "1",
+  });
+}
+
+/**
+ * The void's `return=representation` answer on a replay: the authorization
+ * it voided, read now, as handleEmulatorRequest builds it for a first void.
+ * Null when the read does not answer 200 or throws, so the replay keeps the
+ * 204 its row records rather than turning into a 404 or a 500.
+ */
+async function voidReplayRepresentation(
+  authorizationId: string,
+  rule: ReplayRule,
+): Promise<EmulatorResponse | null> {
+  try {
+    const read = await handleEmulatorRequest(
+      "GET",
+      ["v2", "payments", "authorizations", authorizationId],
+      {},
+    );
+    return read.status === 200 ? voidRepresentation(read) : null;
+  } catch (error) {
+    console.warn(
+      "[studio] idempotent replay could not re-read the authorization for " +
+        `${rule.operation}, answering the original 204`,
+      error,
+    );
+    return null;
+  }
 }
 
 /**
@@ -682,6 +742,24 @@ async function handle(req: Request): Promise<Response> {
       ? idempotencyKey(req.method, path, requestId)
       : null;
 
+  // The Prefer header shapes a replay as it shapes a first answer (see
+  // replayResponse), so it is read here as well as in the router. A header
+  // the router would refuse is refused before the request id is looked up:
+  // sandbox refuses it ahead of everything else it reads, and answering it
+  // here also keeps that 400 out of the cache, where it would replace the
+  // answer the id already holds. Whether sandbox refuses a malformed header
+  // on a replay at all is not measured. Unauthenticated, the router's 401
+  // comes first, as it does for every other request.
+  const preferred = unauthenticated
+    ? null
+    : requestPreference(
+        findOperation(req.method, segments)?.id ?? null,
+        req.headers,
+      );
+  if (preferred && "refusal" in preferred) {
+    return respond(preferred.refusal.status, preferred.refusal.body);
+  }
+
   // Wait out a duplicate that is already running, then reserve. Looping is
   // what makes three concurrent duplicates behave like two: when the first
   // attempt ends in something that is not replayed, EVERY waiter wakes at
@@ -696,7 +774,7 @@ async function handle(req: Request): Promise<Response> {
     const rule = replayRuleFor(req.method, segments);
     for (;;) {
       const cached = cachedReplay(key, rule);
-      if (cached) return replayResponse(cached, rule);
+      if (cached) return replayResponse(cached, rule, preferred, segments);
 
       const pending = inflightReservations().get(key);
       if (!pending) break;
@@ -706,7 +784,7 @@ async function handle(req: Request): Promise<Response> {
       // way this caller ends with a real HTTP response rather than inheriting
       // a confusing stack or hanging.
       const settled = await pending;
-      if (settled) return replayResponse(settled, rule);
+      if (settled) return replayResponse(settled, rule, preferred, segments);
     }
 
     // Nothing in flight, and no await between that check and this line: a

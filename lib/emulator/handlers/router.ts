@@ -28,6 +28,12 @@ import {
 import { MALFORMED_BODY } from "@/lib/emulator/openapi/schema";
 import { invalid, invalidRequest } from "@/lib/emulator/validate";
 import { mockResponseFailure } from "@/lib/emulator/failures";
+import {
+  requestPreference,
+  shapeForPreference,
+  VOID_OPERATION,
+  voidRepresentation,
+} from "@/lib/emulator/prefer";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
 import {
   handleAuthorizeOrder,
@@ -231,6 +237,51 @@ export async function handleEmulatorRequest(
     const unauthenticated = emulatorAuthFailure(path, options.headers);
     if (unauthenticated) return unauthenticated;
   }
+
+  // Prefer gate — which body a success answers with: the whole resource for
+  // `return=representation`, and otherwise the minimal one PayPal defaults
+  // to (lib/emulator/prefer.ts). Only an HTTP request carries the header; an
+  // in-process caller passes none and gets the full body, though none of
+  // Studio's in-process callers reaches a Prefer operation today (see the
+  // header of lib/emulator/prefer.ts).
+  // A header sandbox refuses is refused before the body is read, which is
+  // where sandbox refuses it (measured, #847), so this precedes the spec gate.
+  const preferred = options.headers
+    ? requestPreference(
+        findOperation(method, segments)?.id ?? null,
+        options.headers,
+      )
+    : null;
+  if (preferred && "refusal" in preferred) return preferred.refusal;
+
+  const answer = await dispatch(method, segments, sent, query, options);
+  if (!preferred) return answer;
+  // The void's handler answers 204 whatever was asked; its representation is
+  // the authorization it leaves behind.
+  if (
+    preferred.operation === VOID_OPERATION &&
+    preferred.preference === "representation" &&
+    answer.status === 204 &&
+    hasSegments(segments, 5)
+  ) {
+    const read = await handleGetAuthorization(segments[3]);
+    return read.status === 200 ? voidRepresentation(read) : answer;
+  }
+  return shapeForPreference(preferred, answer);
+}
+
+/**
+ * Everything past the auth and Prefer gates: the spec gate, then the handler
+ * the method and path name.
+ */
+async function dispatch(
+  method: string,
+  segments: string[],
+  sent: unknown,
+  query: URLSearchParams,
+  options: EmulatorRequestOptions,
+): Promise<EmulatorResponse> {
+  const path = segments.join("/");
 
   // Spec gate — the request is validated against PayPal's own published
   // OpenAPI document for this operation before any handler runs, exactly

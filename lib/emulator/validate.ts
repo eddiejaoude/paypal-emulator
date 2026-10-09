@@ -109,8 +109,11 @@ export interface ValidationDetail {
   field?: string;
   /** The offending value, echoed back for everything but a missing field. */
   value?: string;
-  /** Where the offending value came from. PayPal names all three. */
-  location: "body" | "query" | "path";
+  /**
+   * Where the offending value came from. PayPal names all four; `header` is
+   * the `Prefer` refusal (lib/emulator/prefer.ts).
+   */
+  location: "body" | "query" | "path" | "header";
   issue: ValidationIssue;
   description: string;
 }
