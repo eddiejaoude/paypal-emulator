@@ -1,3 +1,5 @@
+import { StepHeading } from "@/app/setup/steps/step-heading";
+
 /**
  * Step 1 of the wizard: what Studio is, and a pointer at the offline door out
  * of it. The door itself is the wizard's own "Start offline instead" control,
@@ -6,16 +8,18 @@
  * plain link cannot do.
  */
 
-export function Step0() {
+export function Step0({
+  headingRef,
+}: {
+  headingRef: React.Ref<HTMLHeadingElement>;
+}) {
   return (
     <div className="space-y-6">
       <div>
         {/* The step's title is the page's title: one step is on screen at a
-            time, so this is the wizard's <h1> (#134). Same classes, same
-            pixels — Tailwind's preflight resets heading sizes. */}
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-50">
-          Welcome to PayPal Studio
-        </h1>
+            time, so this is the wizard's <h1> (#134), and where focus lands
+            when the developer comes back to this step (#844). */}
+        <StepHeading ref={headingRef}>Welcome to PayPal Studio</StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
           A local developer dashboard for managing your PayPal integration:
           orders, subscriptions, webhooks, and sandbox tooling, all in one
@@ -27,7 +31,7 @@ export function Step0() {
         {[
           {
             icon: "⬡",
-            label: "Orders",
+            label: "Payments",
             desc: "View and manage one-off payment orders",
           },
           {
@@ -50,7 +54,10 @@ export function Step0() {
             key={item.label}
             className="flex items-center gap-4 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3"
           >
-            <span className="text-lg text-zinc-500">{item.icon}</span>
+            {/* Decoration: read aloud, it is a shape name before every row. */}
+            <span aria-hidden="true" className="text-lg text-zinc-500">
+              {item.icon}
+            </span>
             <div>
               <p className="text-sm font-medium text-zinc-200">{item.label}</p>
               <p className="text-xs text-zinc-400">{item.desc}</p>

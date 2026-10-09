@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { IconStudioMark } from "@/components/ui/icons";
@@ -9,15 +9,19 @@ import { Step0 } from "@/app/setup/steps/step-0";
 import { Step1 } from "@/app/setup/steps/step-1";
 import { Step2 } from "@/app/setup/steps/step-2";
 import { Step3 } from "@/app/setup/steps/step-3";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const TOTAL_STEPS = 4;
 
 function StepIndicator({ current }: { current: number }) {
   return (
-    <div className="flex items-center gap-2">
-      {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
-        <div key={i} className="flex items-center gap-2">
+    <div data-testid="setup-step-indicator" className="flex items-center gap-2">
+      {/* The bars tell steps apart by color alone, so assistive tech skips
+          them and reads the words beside them instead (#844). */}
+      <div aria-hidden="true" className="flex items-center gap-2">
+        {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
           <div
+            key={i}
             className={`h-1.5 w-6 rounded-full transition-all duration-300 ${
               i < current
                 ? "bg-zinc-50"
@@ -26,10 +30,10 @@ function StepIndicator({ current }: { current: number }) {
                   : "bg-zinc-800"
             }`}
           />
-        </div>
-      ))}
+        ))}
+      </div>
       <span className="ml-2 text-xs text-zinc-400">
-        {current + 1} / {TOTAL_STEPS}
+        Step {current + 1} of {TOTAL_STEPS}
       </span>
     </div>
   );
@@ -84,6 +88,35 @@ export default function SetupPage() {
   // profile itself is already stored server-side by then; this is only what
   // the last step has to SHOW.
   const [appId, setAppId] = useState<string | null>(null);
+  // Continue is inert until React has hydrated it; the e2e suite waits on
+  // this before it reads where focus is on first load (#121, #844).
+  const hydrated = useHydrated();
+
+  // The steps swap in place inside one card, so the only cue a screen reader
+  // gets that the step changed is focus arriving somewhere new, and without
+  // a move it falls to <body> whenever the focused control unmounts (Continue
+  // into step 2, the form's submit into step 3). Every change of step puts
+  // focus on the new step's heading, which has it read (#844).
+  //
+  // `focusedStep` is the step focus was last moved for, starting at the first
+  // one, so the first render moves nothing and page load keeps the browser's
+  // own focus. A comparison rather than a "skip the first run" flag, because
+  // Strict Mode runs a mount effect twice in development and would spend the
+  // flag on the first run.
+  //
+  // A layout effect, so it runs in the same commit as the new step's mount,
+  // before paint, and AFTER the add-sandbox form's autoFocus on its Name
+  // field: React applies autoFocus while committing that child, ahead of
+  // this parent's layout effects. The heading wins, and the developer's next
+  // Tab still reaches Name first. Turning that autofocus off in the wizard,
+  // so Name is never focused on the way, is #909.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusedStep = useRef(step);
+  useLayoutEffect(() => {
+    if (focusedStep.current === step) return;
+    focusedStep.current = step;
+    headingRef.current?.focus();
+  }, [step]);
 
   return (
     // The wizard IS the page, so the page's one landmark is this column
@@ -109,10 +142,11 @@ export default function SetupPage() {
 
         {/* Step content */}
         <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-8">
-          {step === 0 && <Step0 />}
-          {step === 1 && <Step1 />}
+          {step === 0 && <Step0 headingRef={headingRef} />}
+          {step === 1 && <Step1 headingRef={headingRef} />}
           {step === 2 && (
             <Step2
+              headingRef={headingRef}
               // Saving is the whole of step 2, so it is also what advances the
               // wizard: there is no Continue button to press afterwards.
               onSaved={(result) => {
@@ -126,7 +160,7 @@ export default function SetupPage() {
               }
             />
           )}
-          {step === 3 && <Step3 appId={appId} />}
+          {step === 3 && <Step3 headingRef={headingRef} appId={appId} />}
 
           {/* Navigation */}
           <div className="mt-8 flex items-center justify-between">
@@ -151,6 +185,7 @@ export default function SetupPage() {
                 variant="ghost"
                 size="none"
                 onClick={() => setStep((s) => s + 1)}
+                data-hydrated={hydrated ? "true" : "false"}
                 className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950! hover:bg-zinc-200"
               >
                 Continue
