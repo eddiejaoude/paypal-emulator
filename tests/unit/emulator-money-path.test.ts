@@ -14,12 +14,13 @@
  * call — a token minted by the real `issueToken` travels in the Authorization
  * header, like a client's would.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type * as AuthModule from "@/lib/emulator/auth";
 import type * as DisputeStoreModule from "@/lib/dispute-store";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SyncStoreModule from "@/lib/sync-store";
+import type * as WebhookStoreModule from "@/lib/webhook-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { at, key } from "../support/at";
 
@@ -32,6 +33,7 @@ let handlers: typeof HandlersModule;
 let store: typeof SyncStoreModule;
 let auth: typeof AuthModule;
 let disputeStore: typeof DisputeStoreModule;
+let webhooks: typeof WebhookStoreModule;
 /** A bearer this emulator minted — every authenticated call carries it. */
 let token: string;
 
@@ -40,6 +42,7 @@ beforeAll(async () => {
   store = await import("@/lib/sync-store");
   auth = await import("@/lib/emulator/auth");
   disputeStore = await import("@/lib/dispute-store");
+  webhooks = await import("@/lib/webhook-store");
   token = auth.issueToken().accessToken;
 });
 
@@ -1000,6 +1003,239 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
     expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
     expect((await refund(`CAP-${id.slice(4)}`)).status).toBe(201);
     expect((await store.getOrderById(id))?.status).toBe("REFUNDED");
+  });
+
+  // ── Precision and currency (#842) ──────────────────────────────────────
+  //
+  // Measured credentialed against sandbox on 2026-10-08 (#842), on a USD
+  // 25.00 capture a card create made:
+  //   "0.001", "10.005", "30.005"      → 422 DECIMAL_PRECISION, `field`
+  //                                      "/amount/value", the `value` as
+  //                                      sent, `location` "body"
+  //   EUR "10.005"                      → 422 DECIMAL_PRECISION (wins)
+  //   EUR "1.00", EUR "30.00"           → 422 REFUND_CAPTURE_CURRENCY_MISMATCH,
+  //                                      no `field`, `value` or `location`
+  //   "0.000", "-0.001"                 → 422 CANNOT_BE_ZERO_OR_NEGATIVE
+  //   "usd" "1.00", "10.5", "10.50"     → 201, read back "USD", "10.50"
+  //   no amount                         → 201, the remainder
+  // Every refusal carried one `information_link` with neither `method` nor
+  // `encType`, and the capture read COMPLETED after them. On a JPY 1000
+  // capture "10.5", "10.50" and "0.001" each answered 422
+  // DECIMALS_NOT_SUPPORTED; zero-decimal currencies are #811's.
+  describe("amount precision and currency", () => {
+    const DECIMAL_PRECISION_DESCRIPTION =
+      "The value of the field should not be more than two decimal places.";
+
+    /**
+     * The `amount.value` of every PAYMENT.CAPTURE.REFUNDED stored for the
+     * order, oldest first.
+     */
+    async function refundWebhookValues(orderId: string): Promise<string[]> {
+      const events = await webhooks.getEventsForResources([orderId], 50);
+      return events
+        .filter((event) => event.type === "PAYMENT.CAPTURE.REFUNDED")
+        .map((event) => {
+          const payload = JSON.parse(event.rawBody) as {
+            resource?: { amount?: { value?: string } };
+          };
+          return String(payload.resource?.amount?.value);
+        });
+    }
+
+    /**
+     * Proves the refusals before it fired nothing: webhooks are
+     * fire-and-forget, so an absence read straight after a refusal proves
+     * nothing. Refund "10.00", wait for ITS webhook, and then it must be the
+     * only refund webhook the order has.
+     */
+    async function expectOnlyTheNextRefundFires(
+      id: string,
+      captureId: string,
+    ): Promise<void> {
+      const next = await refund(captureId, {
+        currency_code: "USD",
+        value: "10.00",
+      });
+      expect(next.status).toBe(201);
+      await vi.waitFor(async () => {
+        expect(await refundWebhookValues(id)).toHaveLength(1);
+      });
+      expect(await refundWebhookValues(id)).toEqual(["10.00"]);
+    }
+
+    it("happy path: a USD 10.00 refund on a USD 25.00 capture answers 201 and PARTIALLY_REFUNDED", async () => {
+      const [id, captureId] = await captured("25.00");
+      const res = await refund(captureId, {
+        currency_code: "USD",
+        value: "10.00",
+      });
+      expect(res.status).toBe(201);
+      expect(body(res).amount).toEqual({
+        currency_code: "USD",
+        value: "10.00",
+      });
+      expect(await store.getOrderById(id)).toMatchObject({
+        status: "PARTIALLY_REFUNDED",
+        refundedAmount: 10,
+      });
+    });
+
+    it.each(["0.001", "10.005"])(
+      "boundary: %s, more than two decimals, is refused DECIMAL_PRECISION before any rounding, moving nothing and firing no webhook",
+      async (value) => {
+        const [id, captureId] = await captured("25.00");
+        const res = await refund(captureId, { currency_code: "USD", value });
+        expect(res.status).toBe(422);
+        expect(details(res)).toStrictEqual([
+          {
+            field: "/amount/value",
+            value,
+            location: "body",
+            issue: "DECIMAL_PRECISION",
+            description: DECIMAL_PRECISION_DESCRIPTION,
+          },
+        ]);
+        expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
+
+        const order = await store.getOrderById(id);
+        expect(order?.status).toBe("COMPLETED");
+        expect(order?.refundedAmount ?? 0).toBe(0);
+        await expectOnlyTheNextRefundFires(id, captureId);
+      },
+    );
+
+    it("boundary: 0.001 sent as a JSON number is refused DECIMAL_PRECISION too, echoing its text", async () => {
+      const [id, captureId] = await captured("25.00");
+      const res = await refund(captureId, {
+        currency_code: "USD",
+        value: 0.001,
+      });
+      expect(res.status).toBe(422);
+      expect(details(res)).toStrictEqual([
+        {
+          field: "/amount/value",
+          value: "0.001",
+          location: "body",
+          issue: "DECIMAL_PRECISION",
+          description: DECIMAL_PRECISION_DESCRIPTION,
+        },
+      ]);
+      const order = await store.getOrderById(id);
+      expect(order?.status).toBe("COMPLETED");
+      expect(order?.refundedAmount ?? 0).toBe(0);
+      await expectOnlyTheNextRefundFires(id, captureId);
+    });
+
+    it.each(["10.5", "10.50"])(
+      "boundary: %s, one or two decimals, is accepted for USD and answered as 10.50",
+      async (value) => {
+        const [id, captureId] = await captured("25.00");
+        const res = await refund(captureId, { currency_code: "USD", value });
+        expect(res.status).toBe(201);
+        expect(body(res).amount).toEqual({
+          currency_code: "USD",
+          value: "10.50",
+        });
+        expect(await store.getOrderById(id)).toMatchObject({
+          status: "PARTIALLY_REFUNDED",
+          refundedAmount: 10.5,
+        });
+      },
+    );
+
+    it("boundary: a EUR amount on a USD capture is refused REFUND_CAPTURE_CURRENCY_MISMATCH, moving nothing and firing no webhook", async () => {
+      const [id, captureId] = await captured("25.00");
+      const res = await refund(captureId, {
+        currency_code: "EUR",
+        value: "1.00",
+      });
+      expect(res.status).toBe(422);
+      expect(details(res)).toStrictEqual([
+        {
+          issue: "REFUND_CAPTURE_CURRENCY_MISMATCH",
+          description: "Refund must be in the same currency as the capture",
+        },
+      ]);
+      expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
+
+      const order = await store.getOrderById(id);
+      expect(order?.status).toBe("COMPLETED");
+      expect(order?.refundedAmount ?? 0).toBe(0);
+      await expectOnlyTheNextRefundFires(id, captureId);
+    });
+
+    it("boundary: no amount after a refused EUR refund still refunds the full remainder", async () => {
+      const [id, captureId] = await captured("25.00");
+      expect(
+        (await refund(captureId, { currency_code: "EUR", value: "1.00" }))
+          .status,
+      ).toBe(422);
+
+      const res = await refund(captureId);
+      expect(res.status).toBe(201);
+      expect(body(res).amount).toEqual({
+        currency_code: "USD",
+        value: "25.00",
+      });
+      expect(await store.getOrderById(id)).toMatchObject({
+        status: "REFUNDED",
+        refundedAmount: 25,
+      });
+    });
+
+    it("boundary: lower-case usd is the capture's currency, as at sandbox", async () => {
+      const [, captureId] = await captured("25.00");
+      const res = await refund(captureId, {
+        currency_code: "usd",
+        value: "1.00",
+      });
+      expect(res.status).toBe(201);
+      expect(body(res).amount).toEqual({ currency_code: "USD", value: "1.00" });
+    });
+
+    it.each([
+      [
+        "zero with three decimals is the floor's, not precision's",
+        "USD",
+        "0.000",
+        "CANNOT_BE_ZERO_OR_NEGATIVE",
+      ],
+      [
+        "negative with three decimals is the floor's",
+        "USD",
+        "-0.001",
+        "CANNOT_BE_ZERO_OR_NEGATIVE",
+      ],
+      [
+        "three decimals in the wrong currency is precision's",
+        "EUR",
+        "10.005",
+        "DECIMAL_PRECISION",
+      ],
+      [
+        "three decimals over the remaining balance is precision's",
+        "USD",
+        "30.005",
+        "DECIMAL_PRECISION",
+      ],
+      [
+        "the wrong currency over the remaining balance is the mismatch's",
+        "EUR",
+        "30.00",
+        "REFUND_CAPTURE_CURRENCY_MISMATCH",
+      ],
+    ])(
+      "boundary: %s, in sandbox's order",
+      async (_boundary, currency_code, value, expected) => {
+        const [id, captureId] = await captured("25.00");
+        const res = await refund(captureId, { currency_code, value });
+        expect(res.status).toBe(422);
+        expect(details(res).map((detail) => key(detail, "issue"))).toEqual([
+          expected,
+        ]);
+        expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
+      },
+    );
   });
 });
 
