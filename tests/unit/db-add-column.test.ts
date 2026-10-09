@@ -266,11 +266,14 @@ describe("ensureSchema — one-shot backfills on a pre-migration database", () =
     expect(String(at(events.rows, 2).first_seen_at)).toBe(
       "2026-06-15T09:01:00Z",
     );
+    // The payment and subscriber copies then pass through the timestamp
+    // rewrite later in ensureSchema, which keeps them in the fixed-width
+    // UTC form their created_at is rewritten to (#862).
     const payments = await client.execute(
       `SELECT first_seen_at FROM synced_transactions`,
     );
     expect(String(at(payments.rows, 0).first_seen_at)).toBe(
-      "2026-06-14T14:23:01Z",
+      "2026-06-14T14:23:01.000Z",
     );
     // The value above is the ALTER's backfill, not the rebuild's fallback:
     // migratePaymentsTable left this table alone, so it still carries the
@@ -282,7 +285,9 @@ describe("ensureSchema — one-shot backfills on a pre-migration database", () =
       "event_code",
     );
     const subs = await client.execute(`SELECT first_seen_at FROM subscribers`);
-    expect(String(at(subs.rows, 0).first_seen_at)).toBe("2026-05-01T10:00:00Z");
+    expect(String(at(subs.rows, 0).first_seen_at)).toBe(
+      "2026-05-01T10:00:00.000Z",
+    );
 
     // A second pass over the now-current file: every ALTER is a duplicate,
     // so no gate opens and a developer's own edits survive untouched.

@@ -95,7 +95,8 @@ async function seed(overrides: Partial<Subscriber> = {}): Promise<Subscriber> {
     status: "ACTIVE",
     nextBillingDate: "2026-10-01T09:00:00Z",
     price: { amount: 9.99, currency: "USD" },
-    createdAt: "2026-09-01T09:00:00Z",
+    // The form the store keeps (#862), so a row read back equals its seed.
+    createdAt: "2026-09-01T09:00:00.000Z",
     ...overrides,
   };
   await upsertSubscriber(sub);
@@ -135,7 +136,7 @@ async function syncPlan(
     intervalCount: 1,
     subscribers: 0,
     status: "ACTIVE",
-    createdAt: "2026-09-01T09:00:00Z",
+    createdAt: "2026-09-01T09:00:00.000Z",
     ...overrides,
   };
   await insertPlan(plan);
@@ -189,7 +190,9 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       email: "buyer@example.com",
       nextBillingDate: "2026-10-01T09:00:00Z",
       price: { amount: 9.99, currency: "USD" },
-      createdAt: "2026-09-01T09:00:00Z",
+      // The resource's `create_time` is `…:00Z`; the store keeps the
+      // fixed-width UTC form (#862).
+      createdAt: "2026-09-01T09:00:00.000Z",
     });
   });
 
@@ -1051,10 +1054,11 @@ describe("a capture event confirms the order it belongs to", () => {
       source: "webhook",
       status: "COMPLETED",
       fee: -1.2,
-      // What the capture does not know stays as the proxy saw it.
+      // What the capture does not know stays as the proxy saw it, in the
+      // store's fixed-width UTC form (#862).
       customer: "buyer@example.com",
       customerName: "Buyer One",
-      createdAt: "2026-09-30T09:59:00Z",
+      createdAt: "2026-09-30T09:59:00.000Z",
     });
     expect(await firstSeen(id)).toBe(seen);
     // The row's provenance is its `source` column, and the stored body says
@@ -1158,7 +1162,8 @@ describe("a capture event confirms the order it belongs to", () => {
       amount: 31,
       currency: "USD",
       customer: "buyer@example.com",
-      createdAt: "2026-09-30T09:59:00Z",
+      // The emulator's own form (nowIso), so the row reads back as written.
+      createdAt: "2026-09-30T09:59:00.000Z",
       intent: "CAPTURE" as const,
     };
     await insertPayment(emulatorOrder, "emulator");
