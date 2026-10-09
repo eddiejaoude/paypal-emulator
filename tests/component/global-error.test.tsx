@@ -1,7 +1,8 @@
 /**
  * `app/global-error.tsx` — the last-resort boundary for a throw in the ROOT
  * layout (#24). The shared alert and heading-focus contract for this boundary,
- * `app/error.tsx`, and `app/dashboard/error.tsx` lives here (#528). The segment
+ * `app/error.tsx`, and `app/dashboard/error.tsx` lives here (#528), with their
+ * digest line and recovery advice (#845). The segment
  * boundaries are also driven by e2e/error-boundary.spec.ts, but `global-error`
  * cannot be reached that way — Next prerenders it as `/_global-error` and only
  * swaps it in when the document shell itself fails, so the e2e suite never
@@ -41,18 +42,142 @@ function focusControl(): HTMLButtonElement {
 
 describe.each([
   ["root", RootError, "Studio hit an unexpected error"],
-  ["dashboard", DashboardError, "Something went wrong loading this page"],
+  ["dashboard", DashboardError, "Studio could not load this page"],
 ])("%s error boundary", (_, Boundary, headingName) => {
-  it("announces the failure and takes focus from an existing control", () => {
+  it("announces the failure in its one h1 and takes focus from an existing control", () => {
     const control = focusControl();
     render(<Boundary error={crash("Boundary failed")} reset={vi.fn()} />);
 
-    const heading = screen.getByRole("heading", { name: headingName });
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: headingName,
+    });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("alert").contains(heading)).toBe(true);
     expect(document.activeElement).toBe(heading);
     expect(document.activeElement).not.toBe(control);
     control.remove();
   });
+
+  it("shows the digest as the server log reference when Next replaced the message", () => {
+    render(
+      <Boundary
+        error={crash(
+          "An error occurred in the Server Components render.",
+          "4021788210",
+        )}
+        reset={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(/Search the server log for this digest: 4021788210/),
+    ).toBeTruthy();
+  });
+
+  it("prints no reference line when the error carries no digest", () => {
+    render(<Boundary error={crash("Boundary failed")} reset={vi.fn()} />);
+
+    expect(screen.queryByText(/digest/)).toBeNull();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+  });
+
+  it("offers Reset all data before the data directory", () => {
+    render(<Boundary error={crash("Boundary failed")} reset={vi.fn()} />);
+
+    // The narrow route, which keeps the credentials (app/actions/reset.ts),
+    // and on the Settings tab that holds it.
+    expect(
+      screen
+        .getByRole("link", { name: "Reset all data in Settings" })
+        .getAttribute("href"),
+    ).toBe("/dashboard/settings?tab=maintenance#danger-zone");
+  });
+});
+
+/**
+ * The advice every boundary ends with (#845). It used to read "Stop Studio,
+ * delete `.studio/`, and restart", and that directory holds state.json, so
+ * following it deleted every stored sandbox credential along with every
+ * environment's database, without a word on screen saying so.
+ */
+describe.each([
+  [
+    "root",
+    () =>
+      render(<RootError error={crash("Boundary failed")} reset={vi.fn()} />),
+  ],
+  [
+    "dashboard",
+    () =>
+      render(
+        <DashboardError error={crash("Boundary failed")} reset={vi.fn()} />,
+      ),
+  ],
+  [
+    "global",
+    () =>
+      render(<GlobalError error={crash("Boundary failed")} retry={vi.fn()} />),
+  ],
+])("%s error boundary recovery advice", (_, renderIt) => {
+  it("never says to delete the data directory, and warns what deleting data costs", () => {
+    renderIt();
+    const text = screen.getByRole("alert").textContent ?? "";
+
+    expect(text).not.toMatch(/delete .*\.studio\/?,/i);
+    // Every boundary mentions deleting data, so every one has to say what
+    // goes with the directory. Asserted as a pair so a boundary that stops
+    // mentioning deletion stops needing the warning, not the other way round.
+    expect(text).toMatch(/delet/i);
+    expect(text).toMatch(
+      /Deleting the whole data directory also deletes your stored sandbox credentials\./,
+    );
+  });
+});
+
+/**
+ * The file-level step, where Settings cannot be relied on to open: the root
+ * boundary also catches the dashboard layout's own database reads, and
+ * Settings mounts that layout; global-error replaced the root layout itself.
+ * It names the files, the sidecars that must go with them (a WAL left behind
+ * still holds rows), and the directory they live in, `STUDIO_DATA_DIR`
+ * included (lib/db.ts, envDbFile).
+ */
+describe.each([
+  [
+    "root",
+    () =>
+      render(<RootError error={crash("Boundary failed")} reset={vi.fn()} />),
+  ],
+  [
+    "global",
+    () =>
+      render(<GlobalError error={crash("Boundary failed")} retry={vi.fn()} />),
+  ],
+])("%s error boundary file-level advice", (_, renderIt) => {
+  it("names the environment's database files and their sidecars, never the directory", () => {
+    renderIt();
+    const text = screen.getByRole("alert").textContent ?? "";
+
+    expect(text).toContain(
+      "delete only the current environment's database files from Studio's data directory (.studio/ by default, or the directory STUDIO_DATA_DIR points at)",
+    );
+    expect(text).toContain("offline.db for the local emulator");
+    expect(text).toContain("sandbox.<profile id>.db for a sandbox app");
+    expect(text).toContain("together with the -wal and -shm files beside it.");
+  });
+});
+
+it("root error boundary offers the file-level step only once Settings does not open", () => {
+  render(<RootError error={crash("Boundary failed")} reset={vi.fn()} />);
+  const text = screen.getByRole("alert").textContent ?? "";
+
+  // Settings first, because Reset all data is the narrower fix; the file
+  // step is for the case where the link lands back on this boundary.
+  expect(text.indexOf("Reset all data in Settings")).toBeGreaterThan(-1);
+  expect(text.indexOf("If Settings does not open either")).toBeGreaterThan(
+    text.indexOf("Reset all data in Settings"),
+  );
 });
 
 describe("GlobalError", () => {
@@ -61,6 +186,7 @@ describe("GlobalError", () => {
     renderBoundary(crash("Boundary failed"));
 
     const heading = screen.getByRole("heading", {
+      level: 1,
       name: "Studio could not render at all",
     });
     expect(screen.getByRole("alert").contains(heading)).toBe(true);
@@ -80,7 +206,9 @@ describe("GlobalError", () => {
     expect(screen.getByText(/Cannot read events\.db/)).toBeTruthy();
     // The digest is the only handle on a production crash, where Next replaces
     // a Server Component's message with an opaque one.
-    expect(screen.getByText(/digest: 9f2c1b7de4/)).toBeTruthy();
+    expect(
+      screen.getByText(/Search the server log for this digest: 9f2c1b7de4/),
+    ).toBeTruthy();
   });
 
   it("prints no digest line when the error carries no digest", () => {
@@ -89,7 +217,15 @@ describe("GlobalError", () => {
     // `{error.digest ? … : ""}` guards this; without the guard the surface
     // reads "digest: undefined", which sends the developer looking for a log
     // entry that does not exist.
-    expect(screen.queryByText(/digest:/)).toBeNull();
+    expect(screen.queryByText(/digest/)).toBeNull();
+  });
+
+  it("offers no Settings link, because Settings may be as broken as this page", () => {
+    renderBoundary(crash("Root layout threw"));
+
+    // This document replaced the root layout, so every page may fail the
+    // same way; the file-level step above is its only route.
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("recovers through retry(), which re-renders the boundary's children", () => {

@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import {
+  CREDENTIALS_WARNING,
+  DatabaseFilesAdvice,
+} from "@/components/layout/error-recovery-advice";
 
 /**
  * Last-resort boundary: an error thrown by the ROOT layout itself (#24).
@@ -51,80 +55,93 @@ export default function GlobalError({
       >
         <title>Studio crashed</title>
         <style>{`#studio-global-error-heading:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }`}</style>
-        <div
-          role="alert"
-          style={{
-            width: "100%",
-            maxWidth: "32rem",
-            borderRadius: "0.5rem",
-            border: "1px solid rgba(127, 29, 29, 0.5)",
-            background: "#18181b",
-            padding: "1.5rem",
-          }}
-        >
-          <h2
-            id="studio-global-error-heading"
-            ref={headingRef}
-            tabIndex={-1}
-            style={{
-              margin: 0,
-              fontSize: "1rem",
-              fontWeight: 600,
-              color: "#f87171",
-            }}
-          >
-            Studio could not render at all
-          </h2>
-          <p style={{ marginTop: "0.5rem", fontSize: "0.875rem" }}>
-            The failure is above every page (in Studio&apos;s own document
-            shell), so no dashboard chrome is available to return to.
-          </p>
-          <pre
-            style={{
-              marginTop: "0.75rem",
-              overflowX: "auto",
-              borderRadius: "0.25rem",
-              border: "1px solid #27272a",
-              background: "#09090b",
-              padding: "0.75rem",
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-              fontSize: "0.75rem",
-              lineHeight: 1.6,
-              color: "#a1a1aa",
-            }}
-          >
-            {error.message}
-            {error.digest ? `\n\ndigest: ${error.digest}` : ""}
-          </pre>
+        <main style={{ width: "100%", maxWidth: "32rem" }}>
           <div
+            role="alert"
             style={{
-              marginTop: "1rem",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.75rem",
+              borderRadius: "0.5rem",
+              border: "1px solid rgba(127, 29, 29, 0.5)",
+              background: "#18181b",
+              padding: "1.5rem",
             }}
           >
-            <button
-              type="button"
-              onClick={() => retry()}
+            <h1
+              id="studio-global-error-heading"
+              ref={headingRef}
+              tabIndex={-1}
               style={{
-                borderRadius: "0.375rem",
-                border: "1px solid #3f3f46",
-                background: "#27272a",
-                padding: "0.5rem 1rem",
-                fontSize: "0.875rem",
-                color: "#fafafa",
-                cursor: "pointer",
+                margin: 0,
+                fontSize: "1rem",
+                fontWeight: 600,
+                color: "#f87171",
               }}
             >
-              Try again
-            </button>
-            <p style={{ margin: 0, fontSize: "0.75rem", color: "#71717a" }}>
-              Still failing? Stop Studio, delete <code>.studio/</code>, and
-              restart.
+              Studio could not render at all
+            </h1>
+            <p style={{ marginTop: "0.5rem", fontSize: "0.875rem" }}>
+              The failure is above every page (in Studio&apos;s own document
+              shell), so no dashboard chrome is available to return to.
+            </p>
+            <pre
+              style={{
+                marginTop: "0.75rem",
+                // Wrapped, not scrolled: see app/dashboard/error.tsx.
+                whiteSpace: "pre-wrap",
+                overflowWrap: "break-word",
+                borderRadius: "0.25rem",
+                border: "1px solid #27272a",
+                background: "#09090b",
+                padding: "0.75rem",
+                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                fontSize: "0.75rem",
+                lineHeight: 1.6,
+                color: "#a1a1aa",
+              }}
+            >
+              {error.message}
+              {error.digest
+                ? `\n\nSearch the server log for this digest: ${error.digest}`
+                : ""}
+            </pre>
+            <div style={{ marginTop: "1rem" }}>
+              <button
+                type="button"
+                onClick={() => retry()}
+                style={{
+                  borderRadius: "0.375rem",
+                  border: "1px solid #3f3f46",
+                  background: "#27272a",
+                  padding: "0.5rem 1rem",
+                  fontSize: "0.875rem",
+                  color: "#fafafa",
+                  cursor: "pointer",
+                }}
+              >
+                Try again
+              </button>
+            </div>
+            {/* Settings cannot be the narrow route here: this document
+                replaced the root layout, so every page, Settings included,
+                may fail the same way. So the advice names one environment's
+                files, never the directory (#845); the sentence is shared
+                with app/error.tsx so the two cannot drift.
+                #a1a1aa (zinc-400), not #71717a: zinc-500 on this card is
+                3.67:1 at 12px, the serious axe finding the segment
+                boundaries already avoid. */}
+            <p
+              style={{
+                marginTop: "0.75rem",
+                marginBottom: 0,
+                fontSize: "0.75rem",
+                lineHeight: 1.6,
+                color: "#a1a1aa",
+              }}
+            >
+              Still failing? Stop Studio and restart it. If it still fails,{" "}
+              <DatabaseFilesAdvice /> {CREDENTIALS_WARNING}
             </p>
           </div>
-        </div>
+        </main>
       </body>
     </html>
   );
