@@ -324,6 +324,10 @@ describe("CredentialProfileForm", () => {
 
     await user.click(submitButton());
 
+    // The alert and the idle button are one commit (useServerAction wraps
+    // its post-await `setError` in the transition, #910), so the synchronous
+    // lookups below meet the button the alert describes. Before that, the
+    // alert landed a render early and this lost the race under load.
     expect((await screen.findByRole("alert")).textContent).toBe(refusal);
     expect(descriptionOf(submitButton())).toBe(refusal);
     expect(submitButton().disabled).toBe(false);

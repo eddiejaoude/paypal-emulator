@@ -174,10 +174,25 @@ export function useServerAction(
       );
     });
 
-    /** The one place a failure message is routed, thrown or returned. */
+    /**
+     * The one place a failure message is routed, thrown or returned.
+     *
+     * `setError` goes through `startTransition` because it runs after the
+     * `await`, and React does not count an update there as part of the
+     * transition (react.dev/reference/react/useTransition, "React doesn't
+     * treat my state update after await as a Transition"; Next's
+     * interactive-apps guide gives the same wrap as the workaround). Bare,
+     * it committed a render ahead of `isPending` falling, so for that frame
+     * a form showed its refusal beside a button still disabled and saying
+     * it was working, and the refusal alert was announced against it
+     * (#910). Wrapped, the message and the end of pending are one commit.
+     * The caller's handlers are not wrapped: a throw inside
+     * `startTransition` becomes a render error, and `onSuccess` throwing
+     * must stay the caller's own exception (see the note on `then` above).
+     */
     function report(message: string) {
       if (handlers.onError) handlers.onError(message);
-      else setError(message);
+      else startTransition(() => setError(message));
     }
   };
 
