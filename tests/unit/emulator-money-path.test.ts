@@ -1787,6 +1787,9 @@ describe("POST /v2/checkout/orders — decimals a currency does not take", () =>
     ["JPY", "12.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
     ["JPY", "1000.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
     ["JPY", "0.000001", "DECIMALS_NOT_SUPPORTED", "six places"],
+    ["JPY", "0.50", "DECIMALS_NOT_SUPPORTED", "two places, one non-zero"],
+    ["JPY", "12.0000", "DECIMALS_NOT_SUPPORTED", "four zero places"],
+    ["JPY", "12.3000", "DECIMALS_NOT_SUPPORTED", "four places"],
     ["jpy", "12.3", "DECIMALS_NOT_SUPPORTED", "a lower-case code"],
     ["HUF", "10.5", "DECIMALS_NOT_SUPPORTED", "a fraction"],
     ["HUF", "12.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
@@ -1800,6 +1803,16 @@ describe("POST /v2/checkout/orders — decimals a currency does not take", () =>
     ["USD", "1.000", "DECIMALS_NOT_SUPPORTED", "a whole part of one"],
     ["USD", "9.990", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
     ["USD", "10.050", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "1.230", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "1.200", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "10.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
+    ["USD", "100.000", "DECIMALS_NOT_SUPPORTED", "three zero places"],
+    ["USD", "1.010", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "123.450", "DECIMALS_NOT_SUPPORTED", "three places ending in zero"],
+    ["USD", "0.100", "DECIMAL_PRECISION", "a zero whole part"],
+    ["USD", "0.120", "DECIMAL_PRECISION", "a zero whole part"],
+    ["USD", "0.500", "DECIMAL_PRECISION", "a zero whole part"],
+    ["USD", "12.3450", "DECIMAL_PRECISION", "four places ending in zero"],
     [
       "USD",
       "01.230",
@@ -1966,6 +1979,27 @@ describe("POST /v2/checkout/orders — decimals a currency does not take", () =>
       ]);
     },
   );
+
+  // A zero part passes the floor (`zeroAllowed`), and with a zero whole part
+  // the trailing-zero rule does not apply, so it falls through to
+  // DECIMAL_PRECISION, as sandbox answered USD shipping "0.000" (#811).
+  it("boundary: a USD shipping of 0.000 answers DECIMAL_PRECISION, not DECIMALS_NOT_SUPPORTED", async () => {
+    const res = await create(
+      orderWith({
+        amount: {
+          ...usd("12.34"),
+          breakdown: { item_total: usd("12.34"), shipping: usd("0.000") },
+        },
+      }),
+    );
+    expect(res.status).toBe(422);
+    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+      [
+        "/purchase_units/@reference_id=='default'/amount/breakdown/shipping/value",
+        "DECIMAL_PRECISION",
+      ],
+    ]);
+  });
 
   it("happy path: a JPY breakdown and items in whole yen create the order", async () => {
     const res = await create(
