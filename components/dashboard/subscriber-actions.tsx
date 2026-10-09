@@ -30,7 +30,10 @@ import {
 import type { SubscriptionStatus } from "@/types";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
-import { useOutsideClick } from "@/lib/use-outside-click";
+import {
+  SimulateMenu,
+  type Simulation,
+} from "@/components/dashboard/simulate-menu";
 import {
   settledFocusIsFree,
   useServerAction,
@@ -58,154 +61,6 @@ interface Props {
 
 type Confirmation = "cancel" | "plan";
 type SuccessDestination = "approval" | "main" | "terminal";
-
-// ─── Simulate menu ────────────────────────────────────────────────────────────
-
-/** One entry in the Simulate menu. */
-interface Simulation {
-  label: string;
-  title: string;
-  onSelect: () => void;
-}
-
-/**
- * The offline time-travel simulations, behind one menu button.
- *
- * They are not the subscription's real lifecycle — they fabricate the passage
- * of time — so listing them flat beside Suspend / Change plan / Cancel made
- * every row six equal-weight buttons with no hint which of them a real PayPal
- * account would ever do. Collapsed, the row shows the genuine lifecycle
- * controls plus one "Simulate ▾".
- *
- * The panel is laid out INLINE rather than as an absolutely positioned
- * popover: the subscribers table scrolls horizontally, which makes it a
- * scroll container on both axes, so an overlay would be clipped by it. The
- * keyboard contract is the menu-button one either way — arrows move between
- * items, Home/End jump, Escape closes and hands focus back to the trigger.
- */
-function SimulateMenu({
-  simulations,
-  disabled,
-}: {
-  simulations: Simulation[];
-  disabled: boolean;
-}) {
-  const wrapRef = useRef<HTMLSpanElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-
-  useOutsideClick(wrapRef, () => setOpen(false));
-
-  // Roving focus: an open menu owns the focus, so the arrow keys have
-  // something to move and Escape has somewhere to come back from.
-  useEffect(() => {
-    if (open) itemRefs.current[activeIndex]?.focus();
-  }, [open, activeIndex]);
-
-  function closeToTrigger() {
-    setOpen(false);
-    triggerRef.current?.focus();
-  }
-
-  function openAt(index: number) {
-    setActiveIndex(index);
-    setOpen(true);
-  }
-
-  function onTriggerKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      openAt(0);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      openAt(simulations.length - 1);
-    }
-  }
-
-  function onMenuKeyDown(e: ReactKeyboardEvent<HTMLSpanElement>) {
-    const last = simulations.length - 1;
-    switch (e.key) {
-      case "Escape":
-        e.preventDefault();
-        closeToTrigger();
-        break;
-      case "ArrowDown":
-      case "ArrowRight":
-        e.preventDefault();
-        setActiveIndex((i) => (i === last ? 0 : i + 1));
-        break;
-      case "ArrowUp":
-      case "ArrowLeft":
-        e.preventDefault();
-        setActiveIndex((i) => (i === 0 ? last : i - 1));
-        break;
-      case "Home":
-        e.preventDefault();
-        setActiveIndex(0);
-        break;
-      case "End":
-        e.preventDefault();
-        setActiveIndex(last);
-        break;
-      case "Tab":
-        // Tabbing out of a menu closes it, but the focus move is the
-        // browser's — don't fight it by pulling focus back to the trigger.
-        setOpen(false);
-        break;
-    }
-  }
-
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1.5" ref={wrapRef}>
-      <Button
-        ref={triggerRef}
-        onClick={() => (open ? setOpen(false) : openAt(0))}
-        onKeyDown={onTriggerKeyDown}
-        disabled={disabled}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Time-travel this subscription: fabricate a renewal, a failed payment or the end of the trial. Offline only. None of it is something a real PayPal account does."
-        variant="default"
-        size="sm"
-      >
-        Simulate <span aria-hidden>▾</span>
-      </Button>
-      {open && (
-        <span
-          role="menu"
-          aria-label="Simulate"
-          onKeyDown={onMenuKeyDown}
-          className="inline-flex flex-wrap items-center gap-1 rounded-md border border-zinc-700 bg-zinc-950/60 p-1"
-        >
-          {simulations.map((sim, i) => (
-            <Button
-              key={sim.label}
-              ref={(el) => {
-                itemRefs.current[i] = el;
-              }}
-              role="menuitem"
-              tabIndex={i === activeIndex ? 0 : -1}
-              onClick={() => {
-                closeToTrigger();
-                sim.onSelect();
-              }}
-              disabled={disabled}
-              title={sim.title}
-              variant="default"
-              size="sm"
-            >
-              {sim.label}
-            </Button>
-          ))}
-        </span>
-      )}
-    </span>
-  );
-}
-
-// ─── Subscriber actions ───────────────────────────────────────────────────────
 
 /**
  * Per-subscriber lifecycle controls. Suspend/reactivate are reversible and
@@ -468,8 +323,9 @@ export function SubscriberActions({
     ? [
         {
           label: "End trial",
-          title:
-            "Jump to the trial's end: the first real PAYMENT.SALE.COMPLETED fires at the plan's regular price",
+          description:
+            "Bills the first regular payment: PAYMENT.SALE.COMPLETED.",
+          group: "Billing",
           onSelect: () =>
             run("Trial ended, first real payment billed", () =>
               endTrialNow(subscriptionId),
@@ -479,23 +335,25 @@ export function SubscriberActions({
     : [
         {
           label: "Renew now",
-          title:
-            "Simulate the next billing cycle: fires PAYMENT.SALE.COMPLETED and advances the next billing date",
+          description: "Bills the next cycle: PAYMENT.SALE.COMPLETED.",
+          group: "Billing",
           onSelect: () =>
             run("Renewal fired", () => fireRenewal(subscriptionId)),
         },
         {
           label: "Renew ×3",
-          title:
-            "Time-travel three billing cycles: PAYMENT.SALE.COMPLETED fires three times in order and the next billing date advances three plan intervals",
+          description:
+            "Bills three cycles in order: PAYMENT.SALE.COMPLETED ×3.",
+          group: "Billing",
           onSelect: () =>
             run("3 renewals fired", () => advanceCycles(subscriptionId, 3)),
         },
       ];
   simulations.push({
     label: "Fail payment",
-    title:
-      "Simulate PayPal exhausting payment retries: fires BILLING.SUBSCRIPTION.PAYMENT.FAILED, then BILLING.SUBSCRIPTION.SUSPENDED",
+    description:
+      "Retries run out: BILLING.SUBSCRIPTION.PAYMENT.FAILED, then BILLING.SUBSCRIPTION.SUSPENDED.",
+    group: "Failed payment",
     onSelect: () =>
       run("Payment failure simulated", () => failNextPayment(subscriptionId)),
   });
@@ -505,15 +363,15 @@ export function SubscriberActions({
   // reversal is PayPal's own doing).
   simulations.push({
     label: "Refund last payment",
-    title:
-      "Refund the most recent renewal: fires PAYMENT.SALE.REFUNDED, whose resource names the sale in sale_id. The transaction list then shows that cycle REFUNDED.",
+    description: "Refunds the latest renewal: PAYMENT.SALE.REFUNDED.",
+    group: "Money back",
     onSelect: () =>
       run("Last payment refunded", () => refundLastPayment(subscriptionId)),
   });
   simulations.push({
     label: "Reverse last payment",
-    title:
-      "PayPal takes the most recent renewal back (a chargeback or a funding reversal): fires PAYMENT.SALE.REVERSED. No API call produces this one",
+    description: "PayPal takes the latest renewal back: PAYMENT.SALE.REVERSED.",
+    group: "Money back",
     onSelect: () =>
       run("Last payment reversed by PayPal", () =>
         reverseLastPaymentByPayPal(subscriptionId),
@@ -521,8 +379,10 @@ export function SubscriberActions({
   });
   simulations.push({
     label: "Expire term",
-    title:
-      "Run the term out: the last billing cycle completes, so the subscription EXPIRES and BILLING.SUBSCRIPTION.EXPIRED fires. Terminal: an expired subscription cannot be reactivated.",
+    description:
+      "Ends the subscription for good: BILLING.SUBSCRIPTION.EXPIRED.",
+    group: "End of term",
+    destructive: true,
     onSelect: () =>
       run("Term expired", () => expireSubscription(subscriptionId)),
   });
