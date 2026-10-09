@@ -1167,7 +1167,7 @@ const orderSteps: ScenarioStep[] = [
   // wrong currency and a total of 11.51 are refused; a final 6.00 closes it
   // under a capture id of its own, and nothing captures after that.
   cardAuthorizeCreate(
-    "create a third AUTHORIZE order paid with a card, to capture in parts",
+    "create an AUTHORIZE order paid with a card, to capture in parts",
     "cardPartsOrderId",
     "cardPartsAuthorizationId",
   ),

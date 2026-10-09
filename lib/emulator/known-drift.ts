@@ -317,7 +317,7 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   },
   {
     scenario: ORDERS,
-    step: "create a third AUTHORIZE order paid with a card, to capture in parts",
+    step: "create an AUTHORIZE order paid with a card, to capture in parts",
     operation: "POST /v2/checkout/orders",
     entries: CARD_AUTHORIZE_CREATE_DRIFT,
   },
