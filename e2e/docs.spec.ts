@@ -137,12 +137,12 @@ test.describe("Docs", () => {
   });
 
   // The link is a `next/link`, so the click is a SOFT navigation, and the
-  // router pushes the new URL only when it commits /docs/emulator, which it
-  // cannot do before it holds that page's RSC payload (there is no
-  // loading.tsx under /docs to commit early with). Unless the link's prefetch
-  // won the race with the click, that is a round trip to the server, so the
-  // URL changing is the navigation finishing, the soft equivalent of the
-  // `load` that page.goto waits for. waitForURL waits for it on the same
+  // router pushes the new URL only when it commits /docs/emulator. Unless the
+  // link's prefetch won the race with the click, the router has no cached
+  // route tree and navigateToUnknownRoute awaits the server response before
+  // any commit (next's segment-cache/navigation.js), so the URL changing is
+  // the navigation finishing, the soft equivalent of the `load` that
+  // page.goto waits for. waitForURL waits for it on the same
   // navigation budget goto gets; `expect(page).toHaveURL` gave it the 5s
   // meant for DOM state, which a server shared with the rest of a loaded
   // full gate did not answer inside (#816). Once the URL has moved, the
