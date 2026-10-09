@@ -1,7 +1,11 @@
 import { createHash, createHmac } from "node:crypto";
 import { type APIRequestContext, type Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectNoViolationsOfRule,
+  fitToViewport,
+} from "./support/axe";
 import { SINK_PORT, SINK_URL } from "./support/ports";
 import { at } from "@/tests/support/at";
 
@@ -568,5 +572,48 @@ test.describe("/api/health/forward-target", () => {
       // This server runs fail-closed; the bypass chip must stay off.
       unverifiedBypass: false,
     });
+  });
+
+  // The header chip names the target in neutral zinc until this probe
+  // answers. Under load the probe can still be out when a page audit runs,
+  // and the label was zinc-500 at 3.67:1 on the zinc-900 chip, so two
+  // audits in this project (health-history's API count and this spec's
+  // dropped fault) failed only when the machine was busy (#864). Holding the
+  // probe makes that state the one audited, every run, instead of the one a
+  // busy machine happens to catch.
+  test("the header chip names the target at AA contrast while the probe is out", async ({
+    page,
+  }) => {
+    let releaseProbe = () => {};
+    const probeHeld = new Promise<void>((resolve) => {
+      releaseProbe = resolve;
+    });
+    await page.route("**/api/health/forward-target", async (route) => {
+      await probeHeld;
+      await route.continue();
+    });
+
+    try {
+      await page.goto("/dashboard");
+      const chip = page.getByTitle(
+        /Checking whether your dev server is responding\.$/,
+      );
+      await expect(chip).toContainText(`127.0.0.1:${SINK_PORT}`);
+
+      const results = await expectNoViolationsOfRule(
+        page,
+        "the forward chip while its probe is out",
+        "color-contrast",
+        "header",
+      );
+      // The label was judged, not skipped.
+      expect(
+        results.passes
+          .flatMap((rule) => rule.nodes)
+          .some((node) => node.html.includes("Webhooks →")),
+      ).toBe(true);
+    } finally {
+      releaseProbe();
+    }
   });
 });

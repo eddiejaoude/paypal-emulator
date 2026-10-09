@@ -21,6 +21,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import DashboardError from "@/app/dashboard/error";
 import RootError from "@/app/error";
 import GlobalError from "@/app/global-error";
+import { ratio, type Rgb } from "../support/contrast";
 
 /** The boundary's props, as Next passes them. */
 function renderBoundary(error: Error & { digest?: string }) {
@@ -255,5 +256,60 @@ describe("GlobalError", () => {
     // The <title> is a React element, not a `metadata` export — a Client
     // Component cannot have one.
     expect(document.title).toBe("Studio crashed");
+  });
+
+  it("paints every line of text at 4.5:1 or more against the card or page it sits on", () => {
+    renderBoundary(crash("Root layout threw", "4021788210"));
+
+    // This document never loads globals.css (see above), so its inline
+    // styles are the whole of what paints it: the nearest ancestor that sets
+    // `color` is the text's colour and the nearest that sets a background is
+    // what it sits on. That makes the ratio measurable here, where axe's
+    // color-contrast rule is not (jsdom has no layout, so axe reports it
+    // incomplete), and the e2e suite cannot open this boundary at all.
+    // Every line here is under 18px, so 4.5:1 is the floor for all of them.
+    // The recovery advice was #71717a (zinc-500) until #845: 3.67:1 on this
+    // card (#864).
+    const inline = (
+      el: Element,
+      read: (style: CSSStyleDeclaration) => string,
+    ): Rgb => {
+      for (let at: Element | null = el; at; at = at.parentElement) {
+        const value = at instanceof HTMLElement ? read(at.style) : "";
+        const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(value);
+        if (rgb) {
+          return [
+            Number(rgb[1]) / 255,
+            Number(rgb[2]) / 255,
+            Number(rgb[3]) / 255,
+          ];
+        }
+      }
+      throw new Error(`no inline colour above <${el.tagName.toLowerCase()}>`);
+    };
+    const measured = [...document.body.querySelectorAll("*")]
+      .filter((el) =>
+        [...el.childNodes].some(
+          (node) =>
+            node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+        ),
+      )
+      .map((el) => ({
+        text: (el.textContent ?? "").trim().slice(0, 40),
+        ratio: ratio(
+          inline(el, (style) => style.color),
+          inline(el, (style) => style.backgroundColor || style.background),
+        ),
+      }));
+
+    // The heading, the explanation, the message, the button and the advice
+    // with its <code> runs: a walk that found nothing would pass vacuously.
+    expect(measured.length).toBeGreaterThanOrEqual(5);
+    for (const line of measured) {
+      expect(
+        line.ratio,
+        `"${line.text}" is ${line.ratio.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
