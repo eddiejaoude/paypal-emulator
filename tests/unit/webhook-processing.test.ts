@@ -458,29 +458,41 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
       "PayPal's plan states no fixed price",
       () => paypal.plans.set("P-NO-PRICE", { name: "Tiered", price: null }),
     ],
-    ["PayPal does not answer", () => (paypal.unreachable.value = true)],
   ])(
-    "boundary, a new subscriber with no last_payment when %s: refused, never stored at 0 USD",
+    "boundary, a new subscriber with no last_payment when %s: skipped as no-price, never stored at 0 USD",
     async (_name, arrange) => {
-      // The refusal is what records the delivery as not applied
-      // (processStored, the poller), rather than applied with no row.
+      // A decision with a known cause, so a skip the drawer can state, not a
+      // throw that sends the operator to the server log (#876).
       arrange();
       const id = subscriptionId();
-      await expect(
-        deliver(
+      expect(
+        await deliver(
           WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
           body({ id, plan_id: "P-NO-PRICE" }),
         ),
-      ).rejects.toThrow();
+      ).toEqual({ outcome: "skipped", reason: "no-price" });
       expect(await read(id)).toBeNull();
     },
   );
 
-  it("boundary, a new subscriber whose resource names no plan is refused", async () => {
+  it("boundary, a new subscriber when PayPal does not answer for its plan: a throw, never stored", async () => {
+    // A failed read is a fault: the caller logs it and records it as failed.
+    paypal.unreachable.value = true;
     const id = subscriptionId();
     await expect(
-      deliver(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, body({ id })),
-    ).rejects.toThrow(/no price is known/);
+      deliver(
+        WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+        body({ id, plan_id: "P-NO-PRICE" }),
+      ),
+    ).rejects.toThrow("PayPal did not answer");
+    expect(await read(id)).toBeNull();
+  });
+
+  it("boundary, a new subscriber whose resource names no plan is skipped as no-price", async () => {
+    const id = subscriptionId();
+    expect(
+      await deliver(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, body({ id })),
+    ).toEqual({ outcome: "skipped", reason: "no-price" });
     expect(paypal.asked).toEqual([]);
     expect(await read(id)).toBeNull();
   });

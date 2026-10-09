@@ -320,7 +320,7 @@ export function decideFaultForward(
 
 /**
  * Why Studio did not apply an event it was entitled to act on, decided by
- * processWebhookEvent (lib/webhook-processing.ts) from the body alone.
+ * processWebhookEvent (lib/webhook-processing.ts).
  *
  *   body-not-json           the body does not parse.
  *   no-resource             the body parses but carries no `resource`
@@ -328,17 +328,22 @@ export function decideFaultForward(
  *                           envelope with the field missing).
  *   no-subscription-id      a subscription event, or a subscription sale,
  *                           whose resource names no subscription.
+ *   no-price                an activation for a subscriber Studio does not
+ *                           have, with no last payment, on a plan whose
+ *                           price neither Studio's synced plans nor PayPal
+ *                           state: storing it would invent a price.
  *   unsupported-event-type  an event type Studio does not mirror.
  */
 export type ProcessSkipReason =
   | "body-not-json"
   | "no-resource"
   | "no-subscription-id"
+  | "no-price"
   | "unsupported-event-type";
 
 /**
  * What processing one event came to. A real fault (a database error, a
- * subscriber Studio refused to store unpriced) is a throw, not an outcome.
+ * PayPal plan read that failed) is a throw, not an outcome.
  */
 export type ProcessOutcome =
   { outcome: "applied" } | { outcome: "skipped"; reason: ProcessSkipReason };
@@ -361,6 +366,8 @@ export const PROCESSED_REASONS: Record<ProcessedReason, string> = {
     "Studio did not apply this event to its own tables: its body has no resource to apply.",
   "no-subscription-id":
     "Studio did not apply this event to its own tables: its resource names no subscription.",
+  "no-price":
+    "Studio did not apply this event to its own tables: it carries no last payment and no price is known for its plan, so storing the subscription would invent one.",
   "unsupported-event-type":
     "Studio did not apply this event to its own tables: it does not act on this event type.",
   failed:

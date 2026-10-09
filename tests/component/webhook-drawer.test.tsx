@@ -178,6 +178,7 @@ describe("the delivery pipeline", () => {
     ["no-resource", "its body has no resource to apply."],
     ["no-subscription-id", "its resource names no subscription."],
     ["unsupported-event-type", "it does not act on this event type."],
+    ["no-price", "no price is known for its plan"],
   ] as const)(
     "shows the stored reason for a %s row, not the eligibility hint (#876)",
     (processedReason, reason) => {

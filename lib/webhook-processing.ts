@@ -249,13 +249,11 @@ export async function processWebhookEvent(
         // No last payment, and neither Studio's synced plans nor PayPal state
         // a price for the plan. A row priced 0 USD would state one PayPal
         // never did, and nothing else ever creates this subscriber, so the
-        // event is refused: the caller records it as not applied, which is
-        // what the Webhooks page shows for it.
-        if (!price) {
-          throw new Error(
-            `Subscription ${subId} was not stored: the event carries no last payment and no price is known for plan ${planId ?? "(none named)"}.`,
-          );
-        }
+        // event is refused. A decision with a known cause, not a fault: it is
+        // skipped with that cause, which the drawer states in words, rather
+        // than thrown into the server log (#876). A PayPal plan read that
+        // fails is still a throw, from resolvePlan above.
+        if (!price) return skipped("no-price");
         await upsertSubscriber({
           id: subId,
           planId: planId ?? "",
