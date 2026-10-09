@@ -31,7 +31,7 @@ import {
 } from "@/lib/credential-profiles";
 import { readCredentialProfiles } from "@/lib/state-store";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
-import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
+import { logRefusal, paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { mapTransactionStatus } from "@/lib/transaction-status";
 import {
   toUtcIso,
@@ -300,18 +300,21 @@ async function mintToken(
     return res.data;
   } catch (err) {
     // 401 here is almost always bad credentials, not a transient failure —
-    // translate it instead of surfacing PayPal's raw invalid_client JSON.
-    // It names the PROFILE, not `.env.local`: the variables are gone, and a
-    // 401 on a stored pair is fixed by re-adding the sandbox, not by editing
-    // a file and restarting. Where that is done comes from the one constant
-    // (lib/setup-credentials) so this sentence cannot outlive the control it
-    // points at.
+    // translate it instead of surfacing PayPal's raw invalid_client JSON,
+    // which goes to the terminal under the reference the sentence names
+    // (#826). It names the PROFILE, not `.env.local`: the variables are gone,
+    // and a 401 on a stored pair is fixed by re-adding the sandbox, not by
+    // editing a file and restarting. Where that is done comes from the one
+    // constant (lib/setup-credentials) so this sentence cannot outlive the
+    // control it points at.
     if (err instanceof PayPalApiError && err.status === 401) {
+      const profile = `"${label ?? "the offline emulator"}"`;
       throw new Error(
-        `PayPal refused the credentials in "${label ?? "the offline emulator"}" (401). ` +
-          "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
-          `not the Live tab. Add the sandbox again ${ADD_SANDBOX_HINT}. ` +
-          `PayPal response: ${err.rawBody()}`,
+        `PayPal refused the credentials in ${profile} (401), so nothing was ` +
+          "read from or sent to that sandbox. Studio only accepts the pair " +
+          "from the Sandbox tab of your PayPal app, not the Live tab. Add the " +
+          `sandbox again ${ADD_SANDBOX_HINT}. ` +
+          logRefusal(err, `PayPal refused the credentials in ${profile}`),
       );
     }
     throw err;
@@ -465,10 +468,11 @@ export async function fetchPayPalTransactions(
       // means it was never enabled, not that the credentials are wrong.
       if (err instanceof PayPalApiError && err.status === 403) {
         throw new Error(
-          "Transaction Search is not enabled for this app (403). Enable the " +
-            '"Transaction Search" feature on your app at developer.paypal.com → ' +
+          "Transaction Search is not enabled for this app (403), so Studio " +
+            'could not read its transactions. Enable the "Transaction ' +
+            'Search" feature on your app at developer.paypal.com → ' +
             "Apps & Credentials, wait a few minutes, then sync again. " +
-            `PayPal response: ${err.rawBody()}`,
+            logRefusal(err, "Transaction Search is not enabled for this app"),
         );
       }
       throw err;
@@ -613,10 +617,11 @@ export async function fetchPayPalBalances(
   } catch (err) {
     if (err instanceof PayPalApiError && err.status === 403) {
       throw new Error(
-        "Balances are not enabled for this app (403). Enable the " +
-          '"Transaction Search" feature on your app at developer.paypal.com → ' +
-          "Apps & Credentials, wait a few minutes, then reload. " +
-          `PayPal response: ${err.rawBody()}`,
+        "Balances are not enabled for this app (403), so Studio could not " +
+          'read them. Enable the "Transaction Search" feature on your app at ' +
+          "developer.paypal.com → Apps & Credentials, wait a few minutes, " +
+          "then reload. " +
+          logRefusal(err, "Balances are not enabled for this app"),
       );
     }
     throw err;
