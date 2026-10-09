@@ -13,6 +13,15 @@
  * trip and comes back as `invalid_client`, which reads like the credentials
  * are wrong rather than truncated.
  *
+ * The submit button is never disabled for a field problem, only while the
+ * save is in flight (#843). A disabled button says nothing about why, a
+ * keyboard user Tabs straight past it, and it blocks the very submit that
+ * would explain the problem. So pressing it with a bad field names the
+ * problem in that field's hint, announces it, marks the field invalid and
+ * moves focus to it (or to a summary of every problem when more than one
+ * field is wrong). Every hint is the field's `aria-describedby`, so it is
+ * read on focus.
+ *
  * The server's error is rendered VERBATIM. `saveCredentialProfile` runs a real
  * sandbox token exchange before it persists anything, and the message it
  * returns for a 401 is the one that tells a developer they pasted their Live
@@ -24,11 +33,10 @@
  * `defaultValue` the server rendered, never a toast.
  */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { saveCredentialProfile } from "@/app/actions/credentials";
 import {
-  credentialLooksPlausible,
   credentialShapeHint,
   MAX_PROFILE_LABEL,
 } from "@/lib/setup-credentials";
@@ -60,16 +68,83 @@ export interface CredentialProfileFormProps {
   dense?: boolean;
 }
 
-/** The hint under a field: grey help text, or amber when it is a complaint. */
+/** The fields a save cannot go ahead without, in the order they are drawn. */
+const REQUIRED_FIELDS = ["label", "clientId", "secret"] as const;
+type RequiredField = (typeof REQUIRED_FIELDS)[number];
+type FieldProblems = Partial<Record<RequiredField, string>>;
+
+/** Each field's label, as the problem summary names it. */
+const FIELD_NAME: Record<RequiredField, string> = {
+  label: "Name",
+  clientId: "Client ID",
+  secret: "Secret",
+};
+
+/** The `fieldId` suffix of each field's input; its hint is `<suffix>-hint`. */
+const FIELD_ID: Record<RequiredField, string> = {
+  label: "label",
+  clientId: "client-id",
+  secret: "secret",
+};
+
+/**
+ * What stops a save, per field, or an empty object when nothing does. Checked
+ * on submit rather than by disabling the button (see the file comment).
+ *
+ * The credential checks reuse `credentialShapeHint`, so the sentence a submit
+ * shows is the one the field was already showing as the developer typed. That
+ * hint is deliberately silent on an empty field, so an empty one gets its own
+ * sentence here: it is only said once the developer has asked to save.
+ */
+function problemsOf(values: Record<RequiredField, string>): FieldProblems {
+  const problems: FieldProblems = {};
+  const label = values.label.trim();
+  // `maxLength` on the input stops typing and pasting past the limit, but it
+  // is a browser courtesy, not a guarantee — the length is re-checked here
+  // so the label the server truncates is never a label the user could not
+  // see they had exceeded.
+  if (label.length === 0) {
+    problems.label =
+      "Give this sandbox a name so you can tell it from the next one.";
+  } else if (label.length > MAX_PROFILE_LABEL) {
+    problems.label = `Keep the name to ${MAX_PROFILE_LABEL} characters or fewer.`;
+  }
+  const clientId =
+    credentialShapeHint(values.clientId, "clientId") ??
+    (values.clientId.trim() === ""
+      ? "Paste the Client ID from the Sandbox tab of your app at developer.paypal.com."
+      : null);
+  if (clientId) problems.clientId = clientId;
+  const secret =
+    credentialShapeHint(values.secret, "clientSecret") ??
+    (values.secret.trim() === ""
+      ? "Paste the Secret from the Sandbox tab of your app at developer.paypal.com."
+      : null);
+  if (secret) problems.secret = secret;
+  return problems;
+}
+
+/**
+ * The hint under a field: grey help text, or amber when it is a complaint.
+ * Always rendered with an `id` the field's `aria-describedby` points at, so
+ * what is on screen under a field is what a screen reader reads on focus.
+ * `alert` makes it announce itself as it mounts (see `hintFor` in the form).
+ */
 function FieldHint({
+  id,
   children,
   warn = false,
+  alert = false,
 }: {
+  id: string;
   children: React.ReactNode;
   warn?: boolean;
+  alert?: boolean;
 }) {
   return (
     <p
+      id={id}
+      role={alert ? "alert" : undefined}
       className={`mt-1 text-[11px] ${warn ? "text-amber-400" : "text-zinc-400"}`}
     >
       {children}
@@ -90,6 +165,19 @@ export function CredentialProfileForm({
   const [notes, setNotes] = useState("");
   const [accountEmail, setAccountEmail] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  // What the last submit refused, per field. A field's entry goes as soon as
+  // the field is edited: from then on its live shape hint speaks for it.
+  const [problems, setProblems] = useState<FieldProblems>({});
+  // The one field a submit refused on its own, and which attempt that was.
+  // Its hint is rendered as an alert keyed by the attempt (see `hintFor`).
+  const [announced, setAnnounced] = useState<{
+    field: RequiredField;
+    attempt: number;
+  } | null>(null);
+  // A ref, not state: which element to focus after the refused submit has
+  // rendered is not something this draws (same pattern as SchemaForm's
+  // pendingFocus, components/dashboard/explorer/schema-form.tsx).
+  const pendingFocus = useRef<string | null>(null);
   const { run, isPending, error, setError } = useServerAction({
     // The form keeps every field on failure (cleared only in onSuccess), so
     // "reload" would cost the reader the secret they just pasted. Say what is
@@ -105,31 +193,102 @@ export function CredentialProfileForm({
   // the second form's labels at the first form's fields.
   const ids = useId();
   const fieldId = (name: string) => `${ids}-${name}`;
+  const summaryId = fieldId("problems");
+  const errorId = fieldId("error");
+
+  // No dependency array: the request is placed in the submit handler, so the
+  // render it must run after (the one that draws the summary) is the next one.
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (target === null) return;
+    pendingFocus.current = null;
+    document.getElementById(target)?.focus();
+  });
 
   const clientIdHint = credentialShapeHint(clientId, "clientId");
   const secretHint = credentialShapeHint(secret, "clientSecret");
   const trimmedLabel = label.trim();
+  const refused = REQUIRED_FIELDS.filter((field) => problems[field]);
 
-  const ready =
-    trimmedLabel.length > 0 &&
-    trimmedLabel.length <= MAX_PROFILE_LABEL &&
-    credentialLooksPlausible(clientId) &&
-    credentialLooksPlausible(secret);
+  /** Drop a field's refusal once it is edited, then store the new value. */
+  function edit(field: RequiredField, set: (value: string) => void) {
+    return (event: React.ChangeEvent<HTMLInputElement>) => {
+      set(event.target.value);
+      setProblems(({ [field]: _edited, ...rest }) => rest);
+    };
+  }
+
+  /** A required field's hint id: `<FIELD_ID suffix>-hint`, the one spelling. */
+  function hintId(field: RequiredField) {
+    return fieldId(`${FIELD_ID[field]}-hint`);
+  }
+
+  /**
+   * The props that tie a required field to its hint and its refusal. The
+   * border is painted from the ARIA state, as SchemaForm does: `Input`
+   * appends `className` after FIELD_CLASS, and only the attribute-qualified
+   * selector outranks its `border-zinc-700` on specificity.
+   */
+  function describe(
+    field: RequiredField,
+    complaint: string | null,
+    className = "",
+  ) {
+    return {
+      id: fieldId(FIELD_ID[field]),
+      "aria-describedby": hintId(field),
+      "aria-invalid": complaint ? true : undefined,
+      className: `aria-invalid:border-amber-500 ${className}`.trim(),
+    } as const;
+  }
+
+  /**
+   * A required field's hint: its complaint when it has one, else its help.
+   *
+   * When a submit refused this field alone, the refusal is an alert keyed by
+   * the attempt, so every refused attempt mounts a fresh `<p role="alert">`
+   * and is announced. Moving focus is not enough on its own: the likeliest
+   * keyboard path is Enter in the very field that is wrong, where `.focus()`
+   * is a no-op and the hint already showed the same words, so nothing would
+   * change on screen or in the accessibility tree. Two or more refused fields
+   * are not alerts: focus moves to the summary, which reads its own title,
+   * and three alerts at once would talk over it.
+   */
+  function hintFor(
+    field: RequiredField,
+    complaint: string | null,
+    help: React.ReactNode,
+  ) {
+    const attempt =
+      announced?.field === field && problems[field] ? announced.attempt : null;
+    return (
+      <FieldHint
+        key={attempt ?? "hint"}
+        id={hintId(field)}
+        warn={complaint !== null}
+        alert={attempt !== null}
+      >
+        {complaint ?? help}
+      </FieldHint>
+    );
+  }
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    // `maxLength` on the input stops typing and pasting past the limit, but it
-    // is a browser courtesy, not a guarantee — the length is re-checked here
-    // so the label the server truncates is never a label the user could not
-    // see they had exceeded.
-    if (trimmedLabel.length === 0) {
-      setError(
-        "Give this sandbox a name so you can tell it from the next one.",
+    const found = problemsOf({ label, clientId, secret });
+    const refusedNow = REQUIRED_FIELDS.filter((field) => found[field]);
+    const [first] = refusedNow;
+    if (first) {
+      setProblems(found);
+      setAnnounced((previous) =>
+        refusedNow.length === 1
+          ? { field: first, attempt: (previous?.attempt ?? 0) + 1 }
+          : null,
       );
-      return;
-    }
-    if (trimmedLabel.length > MAX_PROFILE_LABEL) {
-      setError(`Keep the name to ${MAX_PROFILE_LABEL} characters or fewer.`);
+      // A server refusal from an earlier attempt is not about these values.
+      setError(null);
+      pendingFocus.current =
+        refusedNow.length > 1 ? summaryId : fieldId(FIELD_ID[first]);
       return;
     }
 
@@ -173,59 +332,98 @@ export function CredentialProfileForm({
 
   const gap = dense ? "space-y-2.5" : "space-y-4";
   const labelClass = "block text-xs font-medium text-zinc-300";
+  const clientIdComplaint = problems.clientId ?? clientIdHint;
+  const secretComplaint = problems.secret ?? secretHint;
 
   return (
     <form
+      // No `noValidate`, only no `required`: the browser's `type="email"`
+      // check is the only one the optional account email gets, and the
+      // server stores it unchecked (app/actions/credentials.ts).
       onSubmit={submit}
       className={gap}
       data-testid="credential-profile-form"
     >
+      {/* More than one field refused: one place that lists them all, each a
+          way to the field. One field refused: focus goes to the field itself,
+          and its hint announces the refusal (see `hintFor`). */}
+      {refused.length > 1 && (
+        <div
+          id={summaryId}
+          role="group"
+          aria-labelledby={`${summaryId}-title`}
+          tabIndex={-1}
+          className="rounded border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+        >
+          <p id={`${summaryId}-title`} className="font-medium text-amber-300">
+            Fix {refused.length} fields before Studio checks with PayPal
+          </p>
+          <ul className="mt-1 space-y-1">
+            {refused.map((field) => (
+              <li key={field}>
+                <Button
+                  variant="link"
+                  size="none"
+                  onClick={() =>
+                    document.getElementById(fieldId(FIELD_ID[field]))?.focus()
+                  }
+                  className="min-h-6 text-left text-xs text-amber-300"
+                >
+                  {FIELD_NAME[field]}: {problems[field]}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div>
-        <label htmlFor={fieldId("label")} className={labelClass}>
+        <label htmlFor={fieldId(FIELD_ID.label)} className={labelClass}>
           Name
         </label>
         <Input
-          id={fieldId("label")}
+          {...describe("label", problems.label ?? null, "font-sans")}
           value={label}
-          onChange={(e) => setLabel(e.target.value)}
+          onChange={edit("label", setLabel)}
           placeholder="Marketplace sandbox"
           maxLength={MAX_PROFILE_LABEL}
-          required
           autoFocus={!dense}
-          className="font-sans"
         />
-        <FieldHint>
-          Yours to choose. PayPal cannot tell Studio the app&apos;s name, so
-          this is how you will recognize it in the switcher.
-        </FieldHint>
+        {hintFor(
+          "label",
+          problems.label ?? null,
+          <>
+            Yours to choose. PayPal cannot tell Studio the app&apos;s name, so
+            this is how you will recognize it in the switcher.
+          </>,
+        )}
       </div>
 
       <div>
-        <label htmlFor={fieldId("client-id")} className={labelClass}>
+        <label htmlFor={fieldId(FIELD_ID.clientId)} className={labelClass}>
           Client ID
         </label>
         <Input
-          id={fieldId("client-id")}
+          {...describe("clientId", clientIdComplaint)}
           value={clientId}
-          onChange={(e) => setClientId(e.target.value)}
+          onChange={edit("clientId", setClientId)}
           placeholder="AeA1QIZ…"
           autoComplete="off"
           spellCheck={false}
-          required
         />
-        {clientIdHint ? (
-          <FieldHint warn>{clientIdHint}</FieldHint>
-        ) : (
-          <FieldHint>
+        {hintFor(
+          "clientId",
+          clientIdComplaint,
+          <>
             From the <span className="font-medium">Sandbox</span> tab of your
             app at developer.paypal.com, not the Live tab.
-          </FieldHint>
+          </>,
         )}
       </div>
 
       <div>
         <div className="flex items-center justify-between">
-          <label htmlFor={fieldId("secret")} className={labelClass}>
+          <label htmlFor={fieldId(FIELD_ID.secret)} className={labelClass}>
             Secret
           </label>
           <Button
@@ -238,22 +436,21 @@ export function CredentialProfileForm({
           </Button>
         </div>
         <Input
-          id={fieldId("secret")}
+          {...describe("secret", secretComplaint)}
           type={showSecret ? "text" : "password"}
           value={secret}
-          onChange={(e) => setSecret(e.target.value)}
+          onChange={edit("secret", setSecret)}
           placeholder="EL1tVxAj…"
           autoComplete="off"
           spellCheck={false}
-          required
         />
-        {secretHint ? (
-          <FieldHint warn>{secretHint}</FieldHint>
-        ) : (
-          <FieldHint>
+        {hintFor(
+          "secret",
+          secretComplaint,
+          <>
             Stored in Studio&apos;s own data directory, readable only by you.
             Never sent anywhere except PayPal.
-          </FieldHint>
+          </>,
         )}
       </div>
 
@@ -285,15 +482,21 @@ export function CredentialProfileForm({
         />
       </div>
 
-      {/* The server's words, unedited — see the file comment. */}
-      {error && <InlineError role="alert">{error}</InlineError>}
+      {/* The server's words, unedited — see the file comment. The button
+          points at it, so it is read again when focus returns to the button. */}
+      {error && (
+        <InlineError id={errorId} role="alert">
+          {error}
+        </InlineError>
+      )}
 
       <div className="flex items-center gap-3 pt-1">
         <Button
           type="submit"
           variant="primary"
           size={dense ? "md" : "lg"}
-          disabled={isPending || !ready}
+          disabled={isPending}
+          aria-describedby={error ? errorId : undefined}
           className="font-medium"
         >
           {isPending ? "Checking with PayPal…" : "Add sandbox app"}

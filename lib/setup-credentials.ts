@@ -63,7 +63,9 @@ const FIELD_LABEL: Record<CredentialField, string> = {
  * null when the value is plausible.
  *
  * An empty field gets no hint: the form should not scold a field before it
- * has been typed into. `credentialLooksPlausible` still refuses to let it past.
+ * has been typed into. It is still refused: the add-sandbox form's
+ * `problemsOf` says so on submit, and `saveCredentialProfile` refuses it
+ * server-side through `credentialLooksPlausible`.
  */
 export function credentialShapeHint(
   value: string,
