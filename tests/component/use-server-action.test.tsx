@@ -302,3 +302,48 @@ describe("a Server Action that returns", () => {
     );
   });
 });
+
+describe("a Server Action that settles", () => {
+  // The returned or fallback message and the end of pending are one commit
+  // (#910). A state update after an `await` in a transition is not part of
+  // it, so `setError` used to commit a render ahead of `isPending` falling:
+  // for that frame the form showed its refusal beside a button still
+  // disabled and saying "Checking with PayPal…", and a test that found the
+  // alert and then looked for the idle button lost the race under load.
+  // Every render is recorded, so the split shows without needing the load.
+  it.each<[string, () => Promise<ActionResult>]>([
+    [
+      "a returned error",
+      () => Promise.resolve({ success: false, error: "That app was refused." }),
+    ],
+    ["a thrown action", () => Promise.reject(new Error("Failed to fetch"))],
+  ])(
+    "boundary, %s: no render shows the message while still pending",
+    async (_case, action) => {
+      const renders: { isPending: boolean; error: string | null }[] = [];
+      const held: { api: ServerActionRunner | null } = { api: null };
+      render(
+        <Host
+          options={{ fallbackError: "Saving that app failed." }}
+          onRender={(api) => {
+            held.api = api;
+            renders.push({ isPending: api.isPending, error: api.error });
+          }}
+        />,
+      );
+
+      await act(async () => {
+        held.api?.run(action);
+      });
+
+      expect(renders.at(-1)).toEqual({
+        isPending: false,
+        error: expect.any(String),
+      });
+      expect(renders.some((r) => r.isPending)).toBe(true);
+      expect(renders.filter((r) => r.isPending && r.error !== null)).toEqual(
+        [],
+      );
+    },
+  );
+});
