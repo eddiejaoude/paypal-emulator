@@ -1,3 +1,4 @@
+import type { Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import {
   expectNoSeriousA11yViolations,
@@ -5,6 +6,7 @@ import {
   expectPageOutline,
   fitToViewport,
 } from "./support/axe";
+import { paintedContrast } from "./support/contrast";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form";
 import {
@@ -173,6 +175,127 @@ test.describe("Accessibility", () => {
       );
     });
   }
+
+  // The Accounts loading state renders only while a navigation to Accounts
+  // is in flight, so no route audit ever saw it, and its line sat at 4.12:1
+  // in zinc-500 (#864). The navigation is held at the server until the
+  // audit is done, the way e2e/dashboard.spec.ts holds Payments for its
+  // skeleton. The click waits on a different prefetch from the Payments
+  // test, because the `/_tree` wait that test uses was tried here first and
+  // was not enough: with it, a traced run committed an empty main. The trace
+  // showed this route's prefetches in order, `/_tree` first and then a
+  // second one with no segment header and a `next-router-state-tree` (not
+  // the `metadata-only` prefetch Payments sees), and the click 2ms after
+  // that second one started. Accounts has its own loading.tsx, where the
+  // Payments skeleton is the dashboard's. So this waits on the second
+  // prefetch alone: in that trace it started 28ms after `/_tree` answered,
+  // so waiting on it covers both. Its body is on the client once the
+  // request has finished, or has failed because Next cancelled it after
+  // draining it (see the dashboard spec).
+  test("the Accounts loading state meets text contrast", async ({ page }) => {
+    let releaseNavigation = () => {};
+    const navigationHeld = new Promise<void>((resolve) => {
+      releaseNavigation = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === "/dashboard/accounts",
+      async (route) => {
+        if (route.request().headers()["next-router-prefetch"]) {
+          await route.continue();
+          return;
+        }
+        await navigationHeld;
+        await route.continue();
+      },
+    );
+    let shellLanded = false;
+    const landed = (request: Request) => {
+      const headers = request.headers();
+      if (
+        new URL(request.url()).pathname === "/dashboard/accounts" &&
+        headers["next-router-prefetch"] === "1" &&
+        !headers["next-router-segment-prefetch"]
+      )
+        shellLanded = true;
+    };
+    page.on("requestfinished", landed);
+    page.on("requestfailed", landed);
+
+    try {
+      await page.goto("/dashboard");
+      await expect(
+        page.getByRole("main").getByRole("heading", { level: 1 }),
+      ).toBeVisible();
+      await expect
+        .poll(() => shellLanded, {
+          message: "the Accounts loading shell was prefetched",
+          timeout: 15_000,
+        })
+        .toBe(true);
+      await page
+        .locator("aside")
+        .getByRole("link", { name: "Accounts", exact: true })
+        .click();
+      await expect(page.getByText("Fetching sandbox accounts")).toBeVisible();
+
+      const results = await expectNoViolationsOfRule(
+        page,
+        "the Accounts loading state",
+        "color-contrast",
+        "main",
+      );
+      // The line was judged, not skipped.
+      expect(
+        results.passes
+          .flatMap((rule) => rule.nodes)
+          .some((node) => node.html.includes("Fetching sandbox accounts")),
+      ).toBe(true);
+    } finally {
+      releaseNavigation();
+    }
+  });
+
+  // Two journey labels render only where no audit looked (#864). Each step
+  // number in the guide is one character, and axe files a one-character
+  // text that falls short as `incomplete` (shortTextContent), never as a
+  // violation, so every one passed every audit at 4.12:1, and 3.67:1 on the
+  // selected zinc-900 cell. They are measured as painted instead. "linked by
+  // explicit id only" shows only once the trace footer is 58rem wide, which
+  // is the 1600 layout, and the footer sits below the trace's fold, where
+  // axe skipped it until it was scrolled to (measured: no verdict at all).
+  test("a journey at 1600, step numbers and state-now caption included, meets text contrast", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.goto("/dashboard/journeys/examples/successful-checkout");
+    const guide = page.getByRole("list", { name: "Checkout guide" });
+    const steps = guide.getByRole("listitem");
+    await expect(steps).toHaveCount(6);
+    await expect(guide.locator('[aria-current="step"]')).toHaveCount(1);
+    for (const [index, step] of (await steps.all()).entries()) {
+      const measured = await paintedContrast(
+        step.getByText(String(index + 1), { exact: true }),
+      );
+      expect(
+        measured,
+        `step ${index + 1}'s number is ${measured}:1`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+
+    const caption = page.getByText("linked by explicit id only");
+    await caption.scrollIntoViewIfNeeded();
+    await expect(caption).toBeVisible();
+    const results = await expectNoViolationsOfRule(
+      page,
+      "a journey at 1600 with its state-now caption",
+      "color-contrast",
+    );
+    expect(
+      results.passes
+        .flatMap((rule) => rule.nodes)
+        .some((node) => node.html.includes("linked by explicit id only")),
+    ).toBe(true);
+  });
 
   // Not a severity gap, which is what this comment used to claim: axe-core
   // hard-codes `color-contrast` at `impact: 'serious'`, so the cancellation

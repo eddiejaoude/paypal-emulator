@@ -18,7 +18,9 @@ export default function AccountsLoading() {
           />
         ))}
       </div>
-      <p className="text-xs text-zinc-500">Fetching sandbox accounts…</p>
+      {/* zinc-400, not zinc-500: zinc-500 on the zinc-950 page is 4.12:1 at
+          12px, below AA (#864). */}
+      <p className="text-xs text-zinc-400">Fetching sandbox accounts…</p>
     </div>
   );
 }
