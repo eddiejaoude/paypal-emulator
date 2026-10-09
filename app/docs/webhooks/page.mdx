@@ -39,6 +39,13 @@ and the Webhooks page shows all four for every event:
 None implies another. An event can be received and rejected, forwarded and
 refused by your handler, or verified and never forwarded.
 
+A verified or polled event that Studio did not apply says why in its drawer:
+a body that is not JSON or has no resource, a resource that names no
+subscription, an event type Studio does not mirror, or **Apply failed** when
+Studio hit an error. The error itself goes to the server log as
+`[studio] webhook processing failed`, with the event id the drawer shows and
+the event type, never the body.
+
 Studio never invents a state it does not know. A stored delivery whose origin
 cannot be read answers **unknown**, and the forward policy treats that
 strictly: an unverified event of unknown origin is not forwarded.

@@ -5,9 +5,9 @@
  * only place a subscription's mirrored status changes on a delivery. Every
  * transition is pinned, including the deliberate NON-transition: a
  * BILLING.SUBSCRIPTION.PAYMENT.FAILED does not suspend — PayPal retries per
- * the plan and emits SUSPENDED itself if it gives up. And because both
- * callers swallow errors, a malformed body must be a no-op here rather than a
- * throw that hides the next bug.
+ * the plan and emits SUSPENDED itself if it gives up. And a malformed body
+ * must neither throw nor mutate: it resolves as skipped with its reason, so
+ * the caller records it as not applied rather than applied (#876).
  *
  * Runs against a real SQLite file in a temp dir (same harness as
  * offline-seed-preserves-events.test.ts): the guarantee is about what lands
@@ -21,6 +21,7 @@ import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import { withRowKey } from "@/lib/payment-key";
 import type { BillingPlan, Subscriber } from "@/types";
 import type * as PayPalApi from "@/lib/paypal-api";
+import type { ProcessOutcome } from "@/lib/webhook-policy";
 
 /**
  * PayPal's side of a plan lookup, for a plan Studio has not synced. The one
@@ -114,9 +115,9 @@ async function deliver(
   eventType: string,
   rawBody: string,
   token: () => Promise<string> = async () => DELIVERY_TOKEN,
-): Promise<void> {
+): Promise<ProcessOutcome> {
   const { processWebhookEvent } = await processing;
-  await processWebhookEvent(eventType, rawBody, token);
+  return processWebhookEvent(eventType, rawBody, token);
 }
 
 let planCounter = 0;
@@ -795,11 +796,56 @@ describe("PAYMENT.SALE.COMPLETED (subscription billing)", () => {
 
   it("does nothing for a one-off sale with no billing_agreement_id", async () => {
     const before = await snapshot();
-    await deliver(
-      WEBHOOK_EVENTS.SALE_COMPLETED,
-      body({ id: "SALE-2", state: "completed" }),
-    );
+    expect(
+      await deliver(
+        WEBHOOK_EVENTS.SALE_COMPLETED,
+        body({ id: "SALE-2", state: "completed" }),
+      ),
+    ).toEqual({ outcome: "skipped", reason: "no-subscription-id" });
     expect(await snapshot()).toBe(before);
+  });
+});
+
+describe("what processing reports (#876)", () => {
+  it("processWebhookEvent returns applied for a BILLING.SUBSCRIPTION.ACTIVATED body with a resource", async () => {
+    const id = subscriptionId();
+    expect(
+      await deliver(
+        WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+        body(subscriptionResource(id)),
+      ),
+    ).toEqual({ outcome: "applied" });
+    expect((await read(id))?.status).toBe("ACTIVE");
+  });
+
+  it.each([
+    ["a body that is not JSON", "not json", "body-not-json"],
+    ["a null body", "null", "no-resource"],
+    ["a body with no resource", JSON.stringify({ id: "WH-1" }), "no-resource"],
+  ] as const)(
+    "processWebhookEvent skips %s",
+    async (_name, rawBody, reason) => {
+      const before = await snapshot();
+      expect(
+        await deliver(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, rawBody),
+      ).toEqual({ outcome: "skipped", reason });
+      expect(await snapshot()).toBe(before);
+    },
+  );
+
+  it("processWebhookEvent skips an event type Studio does not act on", async () => {
+    const sub = await seed();
+    for (const eventType of [
+      "CHECKOUT.ORDER.APPROVED",
+      WEBHOOK_EVENTS.CAPTURE_REFUNDED,
+      "",
+    ]) {
+      expect(
+        await deliver(eventType, body(subscriptionResource(sub.id))),
+        eventType,
+      ).toEqual({ outcome: "skipped", reason: "unsupported-event-type" });
+    }
+    expect(await read(sub.id)).toEqual(sub);
   });
 });
 
@@ -811,10 +857,13 @@ describe("events outside the processor's remit", () => {
       "BILLING.SUBSCRIPTION.RENEWED",
       "BILLING.SUBSCRIPTION.RE-ACTIVATED",
     ]) {
-      await deliver(
+      expect(
+        await deliver(
+          eventType,
+          body(subscriptionResource(sub.id, { status: "CANCELLED" })),
+        ),
         eventType,
-        body(subscriptionResource(sub.id, { status: "CANCELLED" })),
-      );
+      ).toEqual({ outcome: "skipped", reason: "unsupported-event-type" });
       expect(await read(sub.id), eventType).toEqual(sub);
     }
   });
@@ -853,7 +902,10 @@ describe("malformed deliveries neither throw nor mutate", () => {
     const before = await snapshot();
     for (const eventType of TRANSITIONS) {
       for (const raw of ["", "not json", "{", '{"resource":', "\u0000"]) {
-        await expect(deliver(eventType, raw)).resolves.toBeUndefined();
+        await expect(deliver(eventType, raw)).resolves.toEqual({
+          outcome: "skipped",
+          reason: "body-not-json",
+        });
       }
     }
     expect(await snapshot()).toBe(before);
@@ -877,7 +929,7 @@ describe("malformed deliveries neither throw nor mutate", () => {
       ]) {
         await expect(
           deliver(eventType, JSON.stringify(payload)),
-        ).resolves.toBeUndefined();
+        ).resolves.toEqual({ outcome: "skipped", reason: "no-resource" });
       }
     }
     expect(await snapshot()).toBe(before);
@@ -893,9 +945,10 @@ describe("malformed deliveries neither throw nor mutate", () => {
         subscriptionResource("", { id: null }),
         { status: "CANCELLED", plan_id: "P-PRO" },
       ]) {
-        await expect(
-          deliver(eventType, body(resource)),
-        ).resolves.toBeUndefined();
+        await expect(deliver(eventType, body(resource))).resolves.toEqual({
+          outcome: "skipped",
+          reason: "no-subscription-id",
+        });
       }
     }
     expect(await snapshot()).toBe(before);
@@ -918,13 +971,13 @@ describe("malformed deliveries neither throw nor mutate", () => {
     const sub = await seed({ status: "SUSPENDED" });
     await expect(
       deliver(WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED, body(odd(sub.id))),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ outcome: "applied" });
     expect(await read(sub.id)).toEqual({ ...sub, status: "ACTIVE" });
 
     for (const eventType of TRANSITIONS.slice(1, 5)) {
-      await expect(
-        deliver(eventType, body(odd(sub.id))),
-      ).resolves.toBeUndefined();
+      await expect(deliver(eventType, body(odd(sub.id)))).resolves.toEqual({
+        outcome: "applied",
+      });
     }
     // UPDATED read no plan id, CANCELLED then SUSPENDED moved the status,
     // PAYMENT.FAILED saw an unmodelled status and left it.

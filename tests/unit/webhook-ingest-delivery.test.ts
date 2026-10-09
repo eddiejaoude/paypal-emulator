@@ -55,6 +55,7 @@ import {
 import { at } from "../support/at";
 import type { DeliveryOrigin, EventVerification } from "@/lib/webhook-policy";
 import type { ReceivedEvent } from "@/lib/webhook-store";
+import type * as WebhookStoreModule from "@/lib/webhook-store";
 import { eventBus, STUDIO_TRANSFER } from "@/lib/event-bus";
 
 tempDataDir("ingest-delivery", { environment: "sandbox", credentials: true });
@@ -1691,35 +1692,200 @@ describe("a capture event writes a payment only when PayPal verified it (#334)",
   });
 });
 
+/** The `[studio] …` warnings logged under `message`, with their arguments. */
+function warnings(message: string): unknown[][] {
+  return vi
+    .mocked(console.warn)
+    .mock.calls.filter(([logged]) => logged === message);
+}
+
+/**
+ * A verified delivery stored as the route stores one, before processStored
+ * runs: not applied, no reason.
+ */
+async function storeVerified(
+  rowId: string,
+  type: string,
+  rawBody: string,
+): Promise<void> {
+  const { addEventIfNew } = await openStore();
+  await addEventIfNew({
+    id: rowId,
+    type,
+    receivedAt: new Date().toISOString(),
+    headers: {},
+    rawBody,
+    forwarded: false,
+    attempts: [],
+    verification: "verified",
+    origin: "tunnel",
+    processed: false,
+  });
+}
+
+/** The row once processStored has recorded something other than the insert. */
+async function settled(rowId: string): Promise<ReceivedEvent> {
+  return until("the processing outcome", async () => {
+    const stored = await row(rowId);
+    return stored.processed === true || stored.processedReason
+      ? stored
+      : undefined;
+  });
+}
+
+describe("processStored records what processing came to (#876)", () => {
+  /** A BILLING.SUBSCRIPTION.ACTIVATED envelope around `resource`. */
+  function activated(eventId: string, resource: unknown): string {
+    return JSON.stringify({
+      id: eventId,
+      event_type: "BILLING.SUBSCRIPTION.ACTIVATED",
+      resource,
+    });
+  }
+
+  it("an applied BILLING.SUBSCRIPTION.ACTIVATED reads processed = true, with no reason", async () => {
+    const { eventId, transmissionId } = ids("applied-876");
+    // Priced by its last payment and naming no plan, so nothing asks PayPal.
+    const rawBody = activated(eventId, {
+      id: `I-${eventId}`,
+      status: "ACTIVE",
+      billing_info: {
+        last_payment: { amount: { value: "9.99", currency_code: "USD" } },
+      },
+    });
+    await storeVerified(
+      transmissionId,
+      "BILLING.SUBSCRIPTION.ACTIVATED",
+      rawBody,
+    );
+
+    const { processStored } = await openIngest();
+    processStored(
+      transmissionId,
+      "BILLING.SUBSCRIPTION.ACTIVATED",
+      rawBody,
+      null,
+    );
+
+    expect(await settled(transmissionId)).toMatchObject({
+      processed: true,
+      processedReason: null,
+    });
+    expect(warnings("[studio] webhook processing failed")).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      "a body that is not JSON",
+      "BILLING.SUBSCRIPTION.ACTIVATED",
+      () => "{",
+      "body-not-json",
+    ],
+    [
+      "a null body",
+      "BILLING.SUBSCRIPTION.ACTIVATED",
+      () => "null",
+      "no-resource",
+    ],
+    [
+      "a body with no resource",
+      "BILLING.SUBSCRIPTION.ACTIVATED",
+      (eventId: string) => JSON.stringify({ id: eventId }),
+      "no-resource",
+    ],
+    [
+      "an event type Studio does not act on",
+      "CHECKOUT.ORDER.APPROVED",
+      (eventId: string) => activated(eventId, { id: `ORDER-${eventId}` }),
+      "unsupported-event-type",
+    ],
+  ] as const)(
+    "%s reads processed = false with its reason",
+    async (_name, type, rawBodyFor, reason) => {
+      const { eventId, transmissionId } = ids("skipped-876");
+      const rawBody = rawBodyFor(eventId);
+      await storeVerified(transmissionId, type, rawBody);
+
+      const { processStored } = await openIngest();
+      processStored(transmissionId, type, rawBody, null);
+
+      expect(await settled(transmissionId)).toMatchObject({
+        processed: false,
+        processedReason: reason,
+      });
+      // A skip is a decision, not a fault: nothing for the log.
+      expect(warnings("[studio] webhook processing failed")).toHaveLength(0);
+    },
+  );
+});
+
 describe("processing a verified event that throws", () => {
-  it("records the row as not applied, and still acknowledges the delivery", async () => {
+  it("processStored logs the event id and type when processing throws, records it as failed, and still acknowledges the delivery", async () => {
     // The developer's transitions are applied fire-and-forget: a throw must
-    // leave a visible processed=false, never break receipt. The only way to
-    // stage a throwing handler is to replace the processing module, so this
-    // block re-imports the pipeline with it mocked — hence its own describe.
+    // leave a visible "failed" and a log line, never break receipt. The only
+    // way to stage a throwing handler is to replace the processing module, so
+    // this block re-imports the pipeline with it mocked — hence its own
+    // describe.
     vi.resetModules();
     vi.doMock("@/lib/webhook-processing", () => ({
       processWebhookEvent: () => Promise.reject(new Error("handler blew up")),
     }));
     try {
       const { eventId, transmissionId } = ids("process-throws");
+      const rawBody = eventBody({ id: eventId });
       router.on(VERIFY_PATH, { json: { verification_status: "SUCCESS" } });
       router.on(FORWARD_URL, { status: 200, json: { ok: true } });
 
-      const { res } = await deliver({
-        rawBody: eventBody({ id: eventId }),
-        transmissionId,
-      });
+      const { res } = await deliver({ rawBody, transmissionId });
 
       expect(res.status).toBe(200);
-      expect(
-        await until("the processing outcome", async () => {
-          const stored = await row(transmissionId);
-          return stored.processed === false ? "recorded" : undefined;
-        }),
-      ).toBe("recorded");
+      expect(await settled(transmissionId)).toMatchObject({
+        processed: false,
+        processedReason: "failed",
+      });
+      const failures = warnings("[studio] webhook processing failed");
+      expect(failures).toHaveLength(1);
+      const [, logged, error] = at(failures, 0);
+      expect(logged).toEqual({
+        rowId: transmissionId,
+        eventType: "PAYMENT.CAPTURE.COMPLETED",
+      });
+      expect(error).toEqual(new Error("handler blew up"));
+      // The ids and the error, never the body PayPal sent.
+      expect(JSON.stringify(at(failures, 0))).not.toContain(rawBody);
     } finally {
       vi.doUnmock("@/lib/webhook-processing");
+      vi.resetModules();
+    }
+  });
+
+  it("processStored logs when recording the outcome fails", async () => {
+    // The store is the one thing that can fail AFTER processing settled.
+    // Replaced for this test only: setProcessed has its own tests against a
+    // real database (webhook-store), this one is about who hears of it.
+    const { eventId, transmissionId } = ids("record-throws");
+    const rawBody = eventBody({ id: eventId });
+    await storeVerified(transmissionId, "PAYMENT.CAPTURE.COMPLETED", rawBody);
+    vi.resetModules();
+    vi.doMock("@/lib/webhook-store", async (importOriginal) => ({
+      ...(await importOriginal<typeof WebhookStoreModule>()),
+      setProcessed: () => Promise.reject(new Error("disk I/O error")),
+    }));
+    try {
+      const { processStored } = await openIngest();
+      processStored(transmissionId, "PAYMENT.CAPTURE.COMPLETED", rawBody, null);
+
+      const unrecorded = await until("the log line", async () => {
+        const logged = warnings(
+          "[studio] could not record webhook processing outcome",
+        );
+        return logged.length ? logged : undefined;
+      });
+      expect(unrecorded).toHaveLength(1);
+      expect(at(unrecorded, 0)[1]).toEqual({ rowId: transmissionId });
+      expect(at(unrecorded, 0)[2]).toEqual(new Error("disk I/O error"));
+    } finally {
+      vi.doUnmock("@/lib/webhook-store");
       vi.resetModules();
     }
   });
@@ -1740,7 +1906,7 @@ describe("one processing pass however many attempts reach the handler", () => {
     vi.doMock("@/lib/webhook-processing", () => ({
       processWebhookEvent: (_type: string, rawBody: string) => {
         applied.push(rawBody);
-        return Promise.resolve();
+        return Promise.resolve({ outcome: "applied" });
       },
     }));
     try {

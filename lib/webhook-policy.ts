@@ -316,6 +316,62 @@ export function decideFaultForward(
   };
 }
 
+// ─── Processing outcome (#876) ───────────────────────────────────────────────
+
+/**
+ * Why Studio did not apply an event it was entitled to act on, decided by
+ * processWebhookEvent (lib/webhook-processing.ts) from the body alone.
+ *
+ *   body-not-json           the body does not parse.
+ *   no-resource             the body parses but carries no `resource`
+ *                           object (`null`, an array, a scalar, or an
+ *                           envelope with the field missing).
+ *   no-subscription-id      a subscription event, or a subscription sale,
+ *                           whose resource names no subscription.
+ *   unsupported-event-type  an event type Studio does not mirror.
+ */
+export type ProcessSkipReason =
+  | "body-not-json"
+  | "no-resource"
+  | "no-subscription-id"
+  | "unsupported-event-type";
+
+/**
+ * What processing one event came to. A real fault (a database error, a
+ * subscriber Studio refused to store unpriced) is a throw, not an outcome.
+ */
+export type ProcessOutcome =
+  { outcome: "applied" } | { outcome: "skipped"; reason: ProcessSkipReason };
+
+/** What a caller records for one event: the outcome, or the throw. */
+export type ProcessRecord = ProcessOutcome | { outcome: "failed" };
+
+/** Why a row reads "not applied". NULL in the store means nobody said. */
+export type ProcessedReason = ProcessSkipReason | "failed";
+
+/**
+ * Operator-facing explanation for each reason. Shown in the drawer. "failed"
+ * never carries the error itself: the message, SQL or stack goes to the
+ * server log, keyed by the row id the drawer shows.
+ */
+export const PROCESSED_REASONS: Record<ProcessedReason, string> = {
+  "body-not-json":
+    "Studio did not apply this event to its own tables: its body is not JSON.",
+  "no-resource":
+    "Studio did not apply this event to its own tables: its body has no resource to apply.",
+  "no-subscription-id":
+    "Studio did not apply this event to its own tables: its resource names no subscription.",
+  "unsupported-event-type":
+    "Studio did not apply this event to its own tables: it does not act on this event type.",
+  failed:
+    "Studio hit an error applying this event. The server log has the details under this event id.",
+};
+
+/** True for the stored reason names, and for nothing else a row can hold. */
+export function isProcessedReason(value: string): value is ProcessedReason {
+  return Object.hasOwn(PROCESSED_REASONS, value);
+}
+
 /** The environment variable that requests the bypass. */
 export const UNVERIFIED_FORWARD_ENV = "STUDIO_FORWARD_UNVERIFIED";
 

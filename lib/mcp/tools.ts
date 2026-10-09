@@ -268,7 +268,10 @@ export const TOOLS: McpTool[] = [
       "`verification` (verified | studio-signed | polled | failed | " +
       "verification-pending | unverified), `origin` (tunnel | local | " +
       "unknown), and `processed` (true, false, or null when the event " +
-      "predates Studio tracking it: null means unknown, not 'no').",
+      "predates Studio tracking it: null means unknown, not 'no'). A false " +
+      "`processed` may carry `processedReason` (body-not-json | no-resource " +
+      "| no-subscription-id | unsupported-event-type | failed; failed " +
+      "means the server log has the error under the event id).",
     inputSchema: object(limitProp(200)),
     handler: async (args) => {
       const { listWebhookEventsWithPayloads } = await import("@/lib/paypal");
