@@ -1572,6 +1572,35 @@ describe("partial and repeated authorization captures", () => {
     }
   });
 
+  // Measured on sandbox after review (#848): reaching the authorized
+  // amount closes the authorization even when `final_capture: false` was
+  // sent, so a later "tip" capture inside the 115% limit is refused.
+  it.each([
+    ["100.00 alone", ["100.00"]],
+    ["40.00 then 60.00", ["40.00", "60.00"]],
+  ])(
+    "boundary: final_capture false that reaches the authorized amount (%s) is final anyway",
+    async (_name, values) => {
+      const [, authId] = await authorized("100.00");
+      let last: EmulatorResponse | null = null;
+      for (const value of values) {
+        last = await captureAuthorization(authId, {
+          amount: USD(value),
+          final_capture: false,
+        });
+        expect(last.status).toBe(201);
+      }
+      expect(last && body(last).final_capture).toBe(true);
+      expect(await authorizationStatus(authId)).toBe("CAPTURED");
+      const tip = await captureAuthorization(authId, {
+        amount: USD("10.00"),
+        final_capture: false,
+      });
+      expect(tip.status).toBe(422);
+      expect(issue(tip)).toBe("AUTHORIZATION_ALREADY_CAPTURED");
+    },
+  );
+
   it("boundary: final_capture omitted leaves the authorization open", async () => {
     const [, authId] = await authorized("100.00");
     const res = await captureAuthorization(authId, { amount: USD("40.00") });
@@ -1800,6 +1829,46 @@ describe("partial and repeated authorization captures", () => {
       "AUTHORIZATION_VOIDED",
     );
     expect(issue(await voidAuthorization(authId))).toBe("AUTHORIZATION_VOIDED");
+  });
+
+  it(".79 disputes each capture for its own amount, and the buyer winning refunds only that capture", async () => {
+    const [id, authId] = await authorized("100.79");
+    const suffix = id.slice(4);
+    await captureAuthorization(authId, { amount: USD("40.00") });
+    await captureAuthorization(authId, { amount: USD("60.79") });
+
+    // Opened without being awaited; re-read until both rows land.
+    let opened = (await disputeStore.getDisputes()).filter(
+      (d) => d.orderId === id,
+    );
+    for (let attempt = 0; attempt < 200 && opened.length < 2; attempt++) {
+      opened = (await disputeStore.getDisputes()).filter(
+        (d) => d.orderId === id,
+      );
+    }
+    const byCapture = Object.fromEntries(
+      opened.map((d) => [d.transactionId, d]),
+    );
+    expect(byCapture[`CAP-${suffix}`]?.amount).toBe(40);
+    expect(byCapture[`CAP-${suffix}-2`]?.amount).toBe(60.79);
+
+    const disputeId = String(byCapture[`CAP-${suffix}`]?.id);
+    const accepted = await call("POST", [
+      "v1",
+      "customer",
+      "disputes",
+      disputeId,
+      "accept-claim",
+    ]);
+    expect(accepted.status).toBeLessThan(300);
+    expect(
+      capturesInOrder(await call("GET", ["v2", "checkout", "orders", id])).map(
+        (capture) => capture.status,
+      ),
+    ).toEqual(["REFUNDED", "COMPLETED"]);
+    const row = await store.getOrderById(id);
+    expect(row?.status).toBe("PARTIALLY_REFUNDED");
+    expect(row?.refundedAmount).toBe(40);
   });
 
   it("tracks a shipment against an authorization's second capture", async () => {

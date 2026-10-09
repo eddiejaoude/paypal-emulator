@@ -114,9 +114,14 @@ function overageLimitMinor(authorized: number): number {
  * are checked in the order sandbox checks the same rules on a refund
  * (handleRefundCapture below). `final_capture` defaults to false, and a
  * capture that brings the total to the authorized amount reads
- * `final_capture: true` anyway: sandbox answered 40.00 then 75.00, the
- * second sent without the field, and a lone 115.00, each with it true and
- * the authorization CAPTURED.
+ * `final_capture: true` and closes the authorization whatever was sent:
+ * sandbox answered 40.00 then 75.00 (the second without the field), a lone
+ * 115.00, a lone 100.00 sent with `final_capture: false`, and 40.00 then
+ * 60.00 both sent with it false, each last capture with it true and the
+ * authorization CAPTURED; a 10.00 or 15.00 capture after either of the
+ * last two answered 422 AUTHORIZATION_ALREADY_CAPTURED (measured
+ * 2026-10-09, #848, the second probe after review). So the 115% overage
+ * is reachable only by a capture that crosses the authorized amount.
  */
 function readCaptureRequest(
   body: Json,
@@ -192,7 +197,7 @@ function readCaptureRequest(
  * money moved, its refunded amount the sum across every capture, and
  * REFUNDED only once that sum is everything captured.
  */
-async function settleAuthorizationRow(orderId: string): Promise<void> {
+export async function settleAuthorizationRow(orderId: string): Promise<void> {
   const ledger = getAuthorizationLedger(orderId);
   const captured = capturedTotal(ledger);
   const refunded = roundMinorUnits(
@@ -320,11 +325,14 @@ export async function handleCaptureAuthorization(
   await settleAuthorizationRow(order.id);
   fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, resource);
 
-  // Magic .79 applies to authorization captures too.
+  // Magic .79 applies to authorization captures too, and the dispute names
+  // the capture that moved the money, for its amount: each capture of a
+  // .79 authorization is disputed on its own.
   if (scenario === "dispute") {
     openDisputeForOrder(
       { ...order, status: "COMPLETED" },
       "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+      capture,
     ).catch(() => undefined);
   }
 
