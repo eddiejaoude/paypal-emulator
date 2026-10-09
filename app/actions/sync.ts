@@ -84,7 +84,7 @@ import {
   sandboxSnapshotActive,
 } from "@/lib/state-store";
 import { envDbExists, withDbEnv } from "@/lib/db";
-import { getTunnelState } from "@/lib/tunnel";
+import { getTunnelState, withTunnelWebhookHandover } from "@/lib/tunnel";
 import { getPollerState } from "@/lib/poller";
 import { emitTransfer } from "@/lib/event-bus";
 import {
@@ -771,6 +771,30 @@ function syncProfileId(): string {
   return activeProfileIdSync() ?? "";
 }
 
+/**
+ * Point every store at `profileId`'s sandbox app, moving the tunnel's PayPal
+ * registration with it (#818). Every way out of offline comes through here:
+ * `switchToSandbox`, and a sync that pulls real data from the emulator.
+ *
+ * Offline there is no PayPal to register with, so a tunnel started (or
+ * respawned) there holds nothing, and flipping only the data source left it
+ * up and registered nowhere: sandbox events never arrived and no error said
+ * why. Going online is that profile's app becoming the one Studio talks to,
+ * so the flip runs as its activation through the handover every profile
+ * change uses. With a tunnel up and nothing registered it claims the URL
+ * under the profile, adopting an owned endpoint already there; one still
+ * held by another profile's app (activated while offline, where no delete
+ * could go out) is released as its owner first; one this profile already
+ * holds is left alone, and with no tunnel up nothing is sent at all. A
+ * refusal lands in the tunnel's `webhookError`, the header's place for it,
+ * and never fails the caller: the data source moved either way.
+ */
+async function goOnline(profileId: string): Promise<void> {
+  await withTunnelWebhookHandover({ activating: profileId }, () =>
+    setDataSource("real"),
+  );
+}
+
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
 /**
@@ -820,8 +844,14 @@ export async function syncAll(trigger: SyncTrigger): Promise<SyncResult> {
     // getApiBase and getPayPalToken would still resolve to the emulator.
     // Revert on failure so a transient error doesn't strand the developer out
     // of their working samples.
+    //
+    // Leaving mock is going online, tunnel registration included (goOnline).
+    // A sync that is already online only re-asserts the source: it must not
+    // re-ask PayPal, on every run, about a registration that failed or is
+    // stuck for its own reasons, which `webhookError` already reports.
     const prevSource = await getDataSource();
-    await setDataSource("real");
+    if (prevSource === "mock") await goOnline(syncProfileId());
+    else await setDataSource("real");
 
     // The environment is resolved ONCE, here — after the flip, before the
     // token, so the file and the credentials come from the same instant — and
@@ -989,10 +1019,12 @@ export async function syncDataType(
   if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
 
   return singleFlight(syncProfileId(), type, async () => {
-    // Pulling real data exits mock mode (see syncAll). Flip first so the API
-    // client resolves to PayPal, not the emulator; revert on failure.
+    // Pulling real data exits mock mode (see syncAll), tunnel registration
+    // included. Flip first so the API client resolves to PayPal, not the
+    // emulator; revert on failure.
     const prevSource = await getDataSource();
-    await setDataSource("real");
+    if (prevSource === "mock") await goOnline(syncProfileId());
+    else await setDataSource("real");
 
     // Pinned to one environment for the whole run, exactly as in syncAll and
     // for the same reason: the token and the file have to be the same
@@ -1244,12 +1276,18 @@ export async function loadMockData(): Promise<void> {
  * It is also how the sandbox snapshot is left (#292): "Go back online" is
  * this action, so leaving is one click and, like every switch here, syncs
  * nothing. The next sync is the developer's move.
+ *
+ * It does move the tunnel's PayPal registration, though, like every way out
+ * of offline (`goOnline`, #818). Here it runs even when Studio is already
+ * online: pressing "Go back online" with a tunnel up and no webhook is a
+ * request to try again, and the switch still succeeds when PayPal refuses.
  */
 export async function switchToSandbox(): Promise<SyncResult> {
   await assertLocalRequest("mode switch");
   if (pinnedOfflineByEnv()) return fail(OFFLINE_PIN_HINT);
-  if (!hasStoredCredentials()) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
-  await setDataSource("real");
+  const profileId = activeProfileIdSync();
+  if (!profileId) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
+  await goOnline(profileId);
   refreshDashboard({ broadcast: true });
   return { success: true };
 }

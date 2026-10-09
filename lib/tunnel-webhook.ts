@@ -1,9 +1,11 @@
 /**
  * PayPal webhook registration for the Cloudflare tunnel.
  *
- * Shared by the startTunnel Server Action (initial registration) and the
+ * Shared by the startTunnel Server Action (initial registration), the
  * auto-recovery path in lib/tunnel.ts (re-registration after a respawn gets
- * a fresh Quick Tunnel URL) — so the two can never drift apart.
+ * a fresh Quick Tunnel URL) and the handover there (a profile change, or
+ * going back online with a tunnel that came up offline) — so they can never
+ * drift apart.
  */
 
 import "server-only";
