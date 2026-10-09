@@ -3,8 +3,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -331,14 +333,25 @@ function readState(): StudioState {
  */
 export function writeSecretFileAtomic(file: string, contents: string): void {
   const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  // Set once open(2) has created the tmp, and not after the write: a write
+  // that fails part-way (ENOSPC) leaves a fragment that is ours to remove,
+  // while an EEXIST from "wx" means the file at this name belongs to another
+  // writer, and removing it would fail that writer's rename.
+  let created = false;
   try {
-    writeFileSync(tmp, contents, { mode: 0o600, flag: "wx" });
+    const fd = openSync(tmp, "wx", 0o600);
+    created = true;
+    try {
+      writeFileSync(fd, contents);
+    } finally {
+      closeSync(fd);
+    }
     chmodSync(tmp, 0o600);
     renameSync(tmp, file);
   } catch (err) {
-    // Never leave the fragment behind: it carries the same secret, and a
-    // leftover tmp is exactly what the fixed name turned into a mode hole.
-    rmSync(tmp, { force: true });
+    // Never leave our fragment behind: it carries the secret, and a leftover
+    // tmp is exactly what the fixed name turned into a mode hole.
+    if (created) rmSync(tmp, { force: true });
     throw err;
   }
 }

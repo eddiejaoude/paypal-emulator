@@ -366,24 +366,49 @@ describe("writing the signing bundle", () => {
     expect(tmpFiles()).toEqual([]);
   });
 
+  it("boundary: a tmp name another writer already holds is refused, and that writer's file is left alone", () => {
+    // The collision "wx" guards against, staged by pinning the random half
+    // of the tmp name and planting a file there first. Removing it in the
+    // cleanup would fail the other writer's rename, so it must survive.
+    const theirs = `${BUNDLE}.${process.pid}.0badc0de.tmp`;
+    writeFileSync(theirs, "another writer's fragment\n", { mode: 0o600 });
+    const spy = vi
+      .spyOn(crypto, "randomUUID")
+      .mockReturnValue("0badc0de-0000-4000-8000-000000000000");
+    syncBuiltinESMExports();
+    let thrown: unknown = null;
+    try {
+      generateFresh();
+    } catch (err) {
+      thrown = err;
+    } finally {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    }
+
+    expect(thrown).toMatchObject({ code: "EEXIST" });
+    expect(readFileSync(theirs, "utf8")).toBe("another writer's fragment\n");
+  });
+
   it("boundary: two generators racing on one data dir each write their own tmp, and the bundle that lands is valid", () => {
     // Two Studios on one data dir, interleaved at the window that matters:
-    // the second runs its whole generation between the first's tmp write
-    // and its rename. The spy calls the real writeFileSync, records each
-    // tmp it is handed, and starts the second generator on the first one.
-    // syncBuiltinESMExports rebinds the modules' `writeFileSync` import to
-    // the spy, then back on restore.
-    const realWriteFileSync = fs.writeFileSync;
-    const tmpWrites: string[] = [];
+    // the second runs its whole generation after the first has written its
+    // tmp and before it renames it. The spy records each tmp the rename is
+    // handed, starts the second generator on the first one, then calls the
+    // real renameSync. syncBuiltinESMExports rebinds the modules'
+    // `renameSync` import to the spy, then back on restore.
+    const realRenameSync = fs.renameSync;
+    const tmpRenames: string[] = [];
     const racers: CertModule.SigningMaterial[] = [];
     const spy = vi
-      .spyOn(fs, "writeFileSync")
-      .mockImplementation((file, data, options) => {
-        realWriteFileSync(file, data, options);
-        const path = String(file);
-        if (!path.startsWith(BUNDLE) || !path.endsWith(".tmp")) return;
-        tmpWrites.push(path);
-        if (tmpWrites.length === 1) racers.push(cert.signingMaterial());
+      .spyOn(fs, "renameSync")
+      .mockImplementation((oldPath, newPath) => {
+        const path = String(oldPath);
+        if (path.startsWith(BUNDLE) && path.endsWith(".tmp")) {
+          tmpRenames.push(path);
+          if (tmpRenames.length === 1) racers.push(cert.signingMaterial());
+        }
+        realRenameSync(oldPath, newPath);
       });
     syncBuiltinESMExports();
     let first: CertModule.SigningMaterial;
@@ -397,8 +422,8 @@ describe("writing the signing bundle", () => {
     // Two generations, two distinct fragments, neither left on disk. With
     // one shared name the second overwrote the first's tmp and renamed it
     // away, and the first's rename then failed.
-    expect(tmpWrites).toHaveLength(2);
-    expect(new Set(tmpWrites).size).toBe(2);
+    expect(tmpRenames).toHaveLength(2);
+    expect(new Set(tmpRenames).size).toBe(2);
     expect(racers).toHaveLength(1);
     expect(at(racers, 0).certId).not.toBe(first.certId);
     expect(tmpFiles()).toEqual([]);
