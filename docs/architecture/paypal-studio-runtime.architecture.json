@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-dev-studio",
-      "revision": "09c7471230211c10803ff8e91ce89f70445a42ab"
+      "revision": "879e35db11671cb8bcd82b465ecd3866cdcd9142"
     },
     "viewBox": [1600, 680]
   },
@@ -63,8 +63,8 @@
       "sources": [
         {
           "path": "app/api/webhooks/paypal/route.ts",
-          "line": 41,
-          "end_line": 77,
+          "line": 53,
+          "end_line": 87,
           "label": "Origin and profile routing"
         },
         {
