@@ -242,11 +242,14 @@ export function SimulateMenu({
     }
   }
 
+  // Items are numbered after grouping, so the arrows, Home and End walk them
+  // in the order they are painted whatever order the caller passed.
+  let painted = 0;
   const groups = SIMULATION_GROUPS.map((group) => ({
     group,
     items: simulations
-      .map((sim, index) => ({ sim, index }))
-      .filter(({ sim }) => sim.group === group),
+      .filter((sim) => sim.group === group)
+      .map((sim) => ({ sim, index: painted++ })),
   })).filter(({ items }) => items.length > 0);
 
   return (
