@@ -86,6 +86,29 @@ const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
   },
 ];
 
+/**
+ * The keys of one Orders v2 amount 422 detail, the same on every amount
+ * refusal step: sandbox echoes `value` and sends no `location`, the emulator
+ * the reverse. One entry so #810 retires it once.
+ */
+const ORDER_AMOUNT_DETAIL_DRIFT: readonly KnownDrift[] = [
+  {
+    field: "keyPaths",
+    sandbox: "only sandbox: details[].value",
+    emulator: "only emulator: details[].location",
+    note:
+      "Both surfaces answer 422 UNPROCESSABLE_ENTITY with one detail, " +
+      "DECIMAL_PRECISION or DECIMALS_NOT_SUPPORTED, on the same field, and " +
+      "sandbox's detail echoes the `value` as sent and carries no " +
+      "`location` (credentialed runs on 2026-10-02, #748, and 2026-10-09, " +
+      "#811). Sandbox answered every Orders v2 amount 422 measured on " +
+      "those days with the same four keys, while `amountIssues` in " +
+      'lib/emulator/order-amount.ts writes `location: "body"` and ' +
+      "`unprocessableAll` in lib/emulator/wire.ts carries no `value`. Not " +
+      "deliberate. What would close it: #810.",
+  },
+];
+
 export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   {
     scenario: ORDERS,
@@ -137,29 +160,18 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
       },
     ],
   },
-  {
+  ...[
+    "create an order with a three-decimal amount",
+    "create an order with a decimal JPY amount",
+    "create an order with a three-decimal JPY amount",
+    "create an order with three USD places ending in zero",
+    "create an order whose item_total has three places ending in zero",
+  ].map((step): KnownDriftRecord => ({
     scenario: ORDERS,
-    step: "create an order with a three-decimal amount",
+    step,
     operation: "POST /v2/checkout/orders",
-    entries: [
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: details[].value",
-        emulator: "only emulator: details[].location",
-        note:
-          "Both surfaces answer 422 UNPROCESSABLE_ENTITY " +
-          "`/purchase_units/@reference_id=='default'/amount/value` " +
-          "DECIMAL_PRECISION, and sandbox's detail echoes " +
-          '`value: "12.345"` and carries no `location` (credentialed run ' +
-          "on 2026-10-02, #748). Sandbox answers every Orders v2 amount " +
-          "422 measured that day with the same four keys, while " +
-          "`amountIssues` in lib/emulator/order-amount.ts writes " +
-          '`location: "body"` on each and `unprocessableAll` in ' +
-          "lib/emulator/wire.ts carries no `value`. Not deliberate. What " +
-          "would close it: #810.",
-      },
-    ],
-  },
+    entries: ORDER_AMOUNT_DETAIL_DRIFT,
+  })),
   {
     scenario: ORDERS,
     step: "create a CAPTURE order paid with a card",

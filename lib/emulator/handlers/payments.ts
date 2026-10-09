@@ -324,7 +324,7 @@ export async function handleRefundCapture(
     // answered DECIMAL_PRECISION. Two decimals is the emulator's minor unit
     // for every currency; sandbox refuses any decimals on a JPY capture
     // ("10.5", "10.50" and "0.001" each 422 DECIMALS_NOT_SUPPORTED), which
-    // is #811's.
+    // is #912's.
     if (decimals({ value: sent }) > 2) {
       return unprocessable(
         "DECIMAL_PRECISION",
