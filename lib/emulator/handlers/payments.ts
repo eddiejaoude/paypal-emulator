@@ -39,7 +39,7 @@ import {
   voidAuthorizationRemainder,
   type AuthorizationCapture,
 } from "@/lib/emulator/authorization-captures";
-import { decimals } from "@/lib/emulator/order-amount";
+import { decimals, zeroExponentDecimals } from "@/lib/emulator/order-amount";
 import {
   asObject,
   asString,
@@ -416,6 +416,8 @@ export async function handleVoidAuthorization(
  *   • no amount in the body → refund whatever remains
  *   • amount ≤ remaining    → partial refund; capture becomes
  *     PARTIALLY_REFUNDED until the running total reaches the capture
+ *   • decimals the refund's currency does not take (HUF, JPY, TWD)
+ *                            → 422 DECIMALS_NOT_SUPPORTED
  *   • more than two decimals → 422 DECIMAL_PRECISION
  *   • currency ≠ capture's  → 422 REFUND_CAPTURE_CURRENCY_MISMATCH
  *   • amount > remaining    → 422 REFUND_AMOUNT_EXCEEDED
@@ -450,9 +452,10 @@ export async function handleRefundCapture(
   // This route's 422s carry their link with neither `method` nor `encType`
   // (`LinkDecoration` in lib/emulator/wire.ts): measured for #624 and #732
   // on `CAPTURE_FULLY_REFUNDED`, `CANNOT_BE_ZERO_OR_NEGATIVE` and
-  // `REFUND_AMOUNT_EXCEEDED`, and for #842 on `DECIMAL_PRECISION` and
-  // `REFUND_CAPTURE_CURRENCY_MISMATCH`; `CAPTURE_STATUS_NOT_COMPLETED` takes
-  // the route's decoration by inference.
+  // `REFUND_AMOUNT_EXCEEDED`, for #842 on `DECIMAL_PRECISION` and
+  // `REFUND_CAPTURE_CURRENCY_MISMATCH`, and for #912 on
+  // `DECIMALS_NOT_SUPPORTED`; `CAPTURE_STATUS_NOT_COMPLETED` takes the
+  // route's decoration by inference.
   if (capture?.status === "REFUNDED") {
     return unprocessable(
       "CAPTURE_FULLY_REFUNDED",
@@ -505,6 +508,34 @@ export async function handleRefundCapture(
         "none",
       );
     }
+    // The currency's own decimals, read from the value as sent and the
+    // refund amount's own `currency_code`, so it runs before the currency
+    // check. Measured credentialed on 2026-10-09 (#912): on a JPY 1000 card
+    // capture "10.5", "10.50", "0.5", "0.001", "10.005", "10.000" and
+    // "5000.5" (over the remaining balance too), and on HUF and TWD 1000
+    // captures "10.5" and "10.000", each answered 422 DECIMALS_NOT_SUPPORTED
+    // with `field: "/amount/value"`, the `value` as sent, `location: "body"`
+    // and this description, which unlike Orders v2's has no full stop.
+    // JPY "10.5" on a USD capture answered it too, rather than the currency
+    // mismatch; JPY "10.0" and "10.00" refunded 10. The floor above still
+    // wins: JPY "0.000", "0.0" and "-0.5" answered CANNOT_BE_ZERO_OR_NEGATIVE.
+    if (
+      zeroExponentDecimals({
+        value: sent,
+        currency_code: amountObj.currency_code,
+      })
+    ) {
+      return unprocessable(
+        "DECIMALS_NOT_SUPPORTED",
+        "Currency does not support decimals. Please refer to https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ for more information",
+        {
+          field: "/amount/value",
+          value: sent,
+          location: "body",
+        },
+        "none",
+      );
+    }
     // Counted on the raw string, before anything rounds it: "0.001" used to
     // round to a 0.00 refund and "10.005" to 10.01, more than was asked.
     // Measured credentialed on 2026-10-08 (#842): "0.001", "10.005" and
@@ -513,10 +544,10 @@ export async function handleRefundCapture(
     // as sent, `location: "body"`, this description, and one
     // `information_link` with neither `method` nor `encType`. It also wins
     // over the currency rule below: EUR "10.005" on the USD capture
-    // answered DECIMAL_PRECISION. Two decimals is the emulator's minor unit
-    // for every currency; sandbox refuses any decimals on a JPY capture
-    // ("10.5", "10.50" and "0.001" each 422 DECIMALS_NOT_SUPPORTED), which
-    // is #912's.
+    // answered DECIMAL_PRECISION. Orders v2's other DECIMALS_NOT_SUPPORTED
+    // rule, three places ending in zero, does not hold here: USD "10.000",
+    // "1.230", "10.050" and "1.000", and USD "10.000" on the JPY capture,
+    // each answered DECIMAL_PRECISION (2026-10-09, #912).
     if (decimals({ value: sent }) > 2) {
       return unprocessable(
         "DECIMAL_PRECISION",

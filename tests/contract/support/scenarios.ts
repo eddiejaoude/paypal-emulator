@@ -1200,6 +1200,47 @@ const orderSteps: ScenarioStep[] = [
       expect(exchange.body).toBeNull();
     },
   },
+  // ── Decimals a refund's currency does not take (#912) ────────────────────
+  //
+  // The refund amount's own currency decides its decimals, before the
+  // currency check: on the USD card capture sandbox answered JPY "10.5"
+  // DECIMALS_NOT_SUPPORTED, not REFUND_CAPTURE_CURRENCY_MISMATCH. And
+  // Orders v2's other DECIMALS_NOT_SUPPORTED rule, three places ending in
+  // zero, does not hold on this route: USD "10.000" answered
+  // DECIMAL_PRECISION. Credentialed on 2026-10-09. Refusals, so the capture
+  // is untouched for the full refund below.
+  ...(
+    [
+      [
+        "refund a JPY amount with decimals on the USD capture",
+        "JPY",
+        "10.5",
+        "DECIMALS_NOT_SUPPORTED",
+        "order-card-refund-jpy-decimal",
+      ],
+      [
+        "refund three USD places ending in zero",
+        "USD",
+        "10.000",
+        "DECIMAL_PRECISION",
+        "order-card-refund-usd-trailing-zero",
+      ],
+    ] as const
+  ).map(([name, currency, value, issue, key]): ScenarioStep => ({
+    name,
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/captures/${context.get("cardCaptureId")}/refund`,
+      json: { amount: { currency_code: currency, value } },
+      requestId: context.requestId(key),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toEqual([{ field: "/amount/value", issue }]);
+      expectDebugId(exchange);
+    },
+  })),
   {
     // The refund's minimal default (#847): id, status and links. A part, so
     // the step below still has a remainder to refund and ends the capture

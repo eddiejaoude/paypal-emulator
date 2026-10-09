@@ -355,6 +355,42 @@ const MONEY_PATH_RUN_693: SandboxComparison = {
     "on REFUND_AMOUNT_EXCEEDED too",
 };
 
+/**
+ * The credentialed Orders v2 run for #912, on 2026-10-09 (UTC): the whole
+ * scenario, 50 of 50 steps green, executed at bd577f6 on that issue's
+ * branch with only documentation copy and an error card's text uncommitted
+ * (neither is read by the suite). Cited at 0a663b9, the main commit the
+ * branch was cut from, for the reason ORDERS_RUN_624 gives. A probe by hand
+ * the same day, on JPY, USD, HUF and TWD card captures, measured what the
+ * two new steps do not (tests/unit/emulator-money-path.test.ts lists it).
+ */
+const ORDERS_RUN_912 = {
+  commit: "0a663b9",
+  date: "2026-10-09",
+  run:
+    "credentialed Orders v2 run for #912 (executed at bd577f6 on that " +
+    "issue's branch, and cited at 0a663b9, the main commit it was cut " +
+    "from): the whole scenario, 50 of 50 steps green, with the remaining " +
+    "differences printed as known drift",
+} as const;
+
+const REFUND_RUN_912: SandboxComparison = {
+  kind: "compared",
+  commit: ORDERS_RUN_912.commit,
+  date: ORDERS_RUN_912.date,
+  what:
+    `${ORDERS_RUN_912.run}. On the card create's USD capture, two refusals ` +
+    "and then the steps MONEY_PATH_RUN_693 first compared, all exact on " +
+    "status, error name, details, links and key paths: a JPY 10.5 refund " +
+    "is 422 DECIMALS_NOT_SUPPORTED on /amount/value, not the currency " +
+    "mismatch, a USD 10.000 refund is 422 DECIMAL_PRECISION, not the " +
+    "DECIMALS_NOT_SUPPORTED Orders v2 create answers it, a full refund is " +
+    "201 and a second refund is 422 CAPTURE_FULLY_REFUNDED. Measured by " +
+    "hand the same day: on JPY, HUF and TWD captures a non-zero decimal " +
+    "digit, or three or more places, is DECIMALS_NOT_SUPPORTED, while JPY " +
+    "10.0 and 10.00 refund 10",
+};
+
 const TRACK_RUN_693: SandboxComparison = {
   kind: "compared",
   commit: ORDERS_RUN_693.commit,
@@ -779,7 +815,7 @@ const REFUND_RUN_847 = preferRun847(
     "representation compared as before. By hand: RETURN=REPRESENTATION is " +
     "read in any case, and a list naming it, return=bogus or spaces around " +
     "`=` answer minimal and are never refused.",
-  MONEY_PATH_RUN_693,
+  REFUND_RUN_912,
 );
 
 const AUTHORIZATION_CAPTURE_RUN_847 = preferRun847(

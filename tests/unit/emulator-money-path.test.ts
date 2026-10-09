@@ -104,10 +104,11 @@ function firstCapture(res: EmulatorResponse): Record<string, unknown> {
 async function createOrder(
   value: string,
   intent: "CAPTURE" | "AUTHORIZE" = "CAPTURE",
+  currency = "USD",
 ): Promise<string> {
   const res = await call("POST", ["v2", "checkout", "orders"], {
     intent,
-    purchase_units: [{ amount: { currency_code: "USD", value } }],
+    purchase_units: [{ amount: { currency_code: currency, value } }],
   });
   expect(res.status).toBe(201);
   return String(body(res).id);
@@ -121,8 +122,9 @@ function approve(id: string): Promise<EmulatorResponse> {
 async function approvedOrder(
   value: string,
   intent: "CAPTURE" | "AUTHORIZE" = "CAPTURE",
+  currency = "USD",
 ): Promise<string> {
-  const id = await createOrder(value, intent);
+  const id = await createOrder(value, intent, currency);
   expect((await approve(id)).status).toBe(200);
   return id;
 }
@@ -912,8 +914,11 @@ describe("magic-amount failure scenarios", () => {
 
 describe("POST /v2/payments/captures/{id}/refund", () => {
   /** A captured order, ready to refund. Returns [orderId, captureId]. */
-  async function captured(value: string): Promise<[string, string]> {
-    const id = await approvedOrder(value);
+  async function captured(
+    value: string,
+    currency = "USD",
+  ): Promise<[string, string]> {
+    const id = await approvedOrder(value, "CAPTURE", currency);
     expect((await capture(id)).status).toBe(201);
     return [id, `CAP-${id.slice(4)}`];
   }
@@ -1045,9 +1050,7 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
   //   "usd" "1.00", "10.5", "10.50"     → 201, read back "USD", "10.50"
   //   no amount                         → 201, the remainder
   // Every refusal carried one `information_link` with neither `method` nor
-  // `encType`, and the capture read COMPLETED after them. On a JPY 1000
-  // capture "10.5", "10.50" and "0.001" each answered 422
-  // DECIMALS_NOT_SUPPORTED; the refund's zero-decimal rule is #912's.
+  // `encType`, and the capture read COMPLETED after them.
   describe("amount precision and currency", () => {
     const DECIMAL_PRECISION_DESCRIPTION =
       "The value of the field should not be more than two decimal places.";
@@ -1071,22 +1074,27 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
     /**
      * Proves the refusals before it fired nothing: webhooks are
      * fire-and-forget, so an absence read straight after a refusal proves
-     * nothing. Refund "10.00", wait for ITS webhook, and then it must be the
-     * only refund webhook the order has.
+     * nothing. Refund `next` (USD "10.00" unless a test names another), wait
+     * for ITS webhook, and then it must be the only refund webhook the order
+     * has. Compared as numbers: how the emulator writes a JPY value is
+     * #877's, not these tests'.
      */
     async function expectOnlyTheNextRefundFires(
       id: string,
       captureId: string,
-    ): Promise<void> {
-      const next = await refund(captureId, {
+      next: { currency_code: string; value: string } = {
         currency_code: "USD",
         value: "10.00",
-      });
-      expect(next.status).toBe(201);
+      },
+    ): Promise<void> {
+      const res = await refund(captureId, next);
+      expect(res.status).toBe(201);
       await vi.waitFor(async () => {
         expect(await refundWebhookValues(id)).toHaveLength(1);
       });
-      expect(await refundWebhookValues(id)).toEqual(["10.00"]);
+      expect((await refundWebhookValues(id)).map(Number)).toEqual([
+        Number(next.value),
+      ]);
     }
 
     it("happy path: a USD 10.00 refund on a USD 25.00 capture answers 201 and PARTIALLY_REFUNDED", async () => {
@@ -1260,6 +1268,234 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
           expected,
         ]);
         expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
+      },
+    );
+
+    // ── Decimals a currency does not take (#912) ─────────────────────────
+    //
+    // Measured credentialed against sandbox on 2026-10-09 (#912), on card
+    // captures of JPY 1000, USD 100.00, HUF 1000 and TWD 1000:
+    //   JPY "10.5", "10.50", "0.5", "0.001", "10.005", "10.000",
+    //   "10.0000", "5000.5", "jpy" "10.5" and the JSON number 10.5; HUF
+    //   and TWD "10.5" and "10.000"    → 422 DECIMALS_NOT_SUPPORTED on
+    //                                     "/amount/value", the `value` as
+    //                                     sent, `location` "body"
+    //   JPY "0.000", "0.0", "-0.5"     → 422 CANNOT_BE_ZERO_OR_NEGATIVE
+    //   JPY "10", "10.0", "10.00", HUF and TWD "10.0", no amount → 201
+    //   JPY "10.5" on the USD capture  → 422 DECIMALS_NOT_SUPPORTED
+    //   USD "10.5", JPY "10" across    → 422 REFUND_CAPTURE_CURRENCY_MISMATCH
+    //   USD "10.000" on the JPY capture; USD "10.000", "1.230", "10.050",
+    //   "1.000", "0.010", "0.100", "12.3400", "200.000" and EUR "10.000"
+    //   on the USD capture             → 422 DECIMAL_PRECISION
+    // So the refund amount's own currency decides, before the currency
+    // check, and unlike Orders v2 create three USD places ending in zero
+    // are DECIMAL_PRECISION here. Every refusal carried one
+    // `information_link` with neither `method` nor `encType`.
+    const DECIMALS_NOT_SUPPORTED_DESCRIPTION =
+      "Currency does not support decimals. Please refer to " +
+      "https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ " +
+      "for more information";
+
+    it("happy path: no amount refunds a JPY 1000 capture in full", async () => {
+      const [id, captureId] = await captured("1000", "JPY");
+      const res = await refund(captureId);
+      expect(res.status).toBe(201);
+      expect(
+        key(body(res).amount as Record<string, unknown>, "currency_code"),
+      ).toBe("JPY");
+      expect(await store.getOrderById(id)).toMatchObject({
+        status: "REFUNDED",
+        refundedAmount: 1000,
+      });
+    });
+
+    it.each([
+      ["JPY", "10"],
+      ["JPY", "10.0"],
+      ["JPY", "10.00"],
+      ["HUF", "10.0"],
+      ["TWD", "10.0"],
+    ])(
+      "boundary: %s %s, a whole amount, is refunded",
+      async (currency_code, value) => {
+        const [id, captureId] = await captured("1000", currency_code);
+        const res = await refund(captureId, { currency_code, value });
+        expect(res.status).toBe(201);
+        const amount = body(res).amount as Record<string, unknown>;
+        expect(key(amount, "currency_code")).toBe(currency_code);
+        expect(Number(key(amount, "value"))).toBe(10);
+        expect(await store.getOrderById(id)).toMatchObject({
+          status: "PARTIALLY_REFUNDED",
+          refundedAmount: 10,
+        });
+      },
+    );
+
+    it.each([
+      ["JPY", "10.5", "a fraction"],
+      ["JPY", "10.50", "two places, one non-zero"],
+      ["JPY", "0.5", "a fraction under one"],
+      ["JPY", "0.001", "three places, not DECIMAL_PRECISION"],
+      ["JPY", "10.005", "three places, not DECIMAL_PRECISION"],
+      ["JPY", "10.000", "three zero places"],
+      ["JPY", "10.0000", "four zero places"],
+      ["JPY", "5000.5", "over the remaining balance too"],
+      ["jpy", "10.5", "a lower-case code"],
+      ["HUF", "10.5", "a fraction"],
+      ["HUF", "10.000", "three zero places"],
+      ["TWD", "10.5", "a fraction"],
+      ["TWD", "10.000", "three zero places"],
+    ])(
+      "boundary: %s %s, %s, is refused DECIMALS_NOT_SUPPORTED, moving nothing and firing no webhook",
+      async (currency_code, value) => {
+        const currency = currency_code.toUpperCase();
+        const [id, captureId] = await captured("1000", currency);
+        const res = await refund(captureId, { currency_code, value });
+        expect(res.status).toBe(422);
+        expect(details(res)).toStrictEqual([
+          {
+            field: "/amount/value",
+            value,
+            location: "body",
+            issue: "DECIMALS_NOT_SUPPORTED",
+            description: DECIMALS_NOT_SUPPORTED_DESCRIPTION,
+          },
+        ]);
+        expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
+
+        const order = await store.getOrderById(id);
+        expect(order?.status).toBe("COMPLETED");
+        expect(order?.refundedAmount ?? 0).toBe(0);
+        await expectOnlyTheNextRefundFires(id, captureId, {
+          currency_code: currency,
+          value: "10",
+        });
+      },
+    );
+
+    it("boundary: JPY 10.5 sent as a JSON number is refused DECIMALS_NOT_SUPPORTED too, echoing its text", async () => {
+      const [id, captureId] = await captured("1000", "JPY");
+      const res = await refund(captureId, {
+        currency_code: "JPY",
+        value: 10.5,
+      });
+      expect(res.status).toBe(422);
+      expect(
+        details(res).map((detail) => [detail.issue, detail.value]),
+      ).toEqual([["DECIMALS_NOT_SUPPORTED", "10.5"]]);
+      expect((await store.getOrderById(id))?.refundedAmount ?? 0).toBe(0);
+    });
+
+    it.each([
+      [
+        "zero with three places is the floor's",
+        "JPY",
+        "1000",
+        "JPY",
+        "0.000",
+        "CANNOT_BE_ZERO_OR_NEGATIVE",
+      ],
+      [
+        "zero with one place is the floor's",
+        "JPY",
+        "1000",
+        "JPY",
+        "0.0",
+        "CANNOT_BE_ZERO_OR_NEGATIVE",
+      ],
+      [
+        "a negative fraction is the floor's",
+        "JPY",
+        "1000",
+        "JPY",
+        "-0.5",
+        "CANNOT_BE_ZERO_OR_NEGATIVE",
+      ],
+      [
+        "JPY decimals on a USD capture are the currency's, not the mismatch's",
+        "USD",
+        "25.00",
+        "JPY",
+        "10.5",
+        "DECIMALS_NOT_SUPPORTED",
+      ],
+      [
+        "whole yen on a USD capture is the mismatch's",
+        "USD",
+        "25.00",
+        "JPY",
+        "10",
+        "REFUND_CAPTURE_CURRENCY_MISMATCH",
+      ],
+      [
+        "USD decimals on a JPY capture are the mismatch's",
+        "JPY",
+        "1000",
+        "USD",
+        "10.5",
+        "REFUND_CAPTURE_CURRENCY_MISMATCH",
+      ],
+      [
+        "three USD places on a JPY capture are precision's",
+        "JPY",
+        "1000",
+        "USD",
+        "10.000",
+        "DECIMAL_PRECISION",
+      ],
+      [
+        "three EUR places on a USD capture are precision's",
+        "USD",
+        "25.00",
+        "EUR",
+        "10.000",
+        "DECIMAL_PRECISION",
+      ],
+    ])(
+      "boundary: %s, in sandbox's order",
+      async (
+        _boundary,
+        captureCurrency,
+        captureValue,
+        currency_code,
+        value,
+        expected,
+      ) => {
+        const [id, captureId] = await captured(captureValue, captureCurrency);
+        const res = await refund(captureId, { currency_code, value });
+        expect(res.status).toBe(422);
+        expect(details(res).map((detail) => key(detail, "issue"))).toEqual([
+          expected,
+        ]);
+        expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
+      },
+    );
+
+    it.each([
+      "10.000",
+      "1.230",
+      "10.050",
+      "1.000",
+      "0.010",
+      "0.100",
+      "12.3400",
+      "200.000",
+    ])(
+      "boundary: USD %s, places ending in zero, is DECIMAL_PRECISION on a refund, not Orders v2's DECIMALS_NOT_SUPPORTED",
+      async (value) => {
+        const [id, captureId] = await captured("100.00");
+        const res = await refund(captureId, { currency_code: "USD", value });
+        expect(res.status).toBe(422);
+        expect(details(res)).toStrictEqual([
+          {
+            field: "/amount/value",
+            value,
+            location: "body",
+            issue: "DECIMAL_PRECISION",
+            description: DECIMAL_PRECISION_DESCRIPTION,
+          },
+        ]);
+        expect((await store.getOrderById(id))?.refundedAmount ?? 0).toBe(0);
       },
     );
   });

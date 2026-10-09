@@ -958,9 +958,11 @@ Sandbox has no headless buyer approval, but a CAPTURE order that names a card
 `payment_source` captures in its create call and answers `201 COMPLETED` with
 the capture inside. The Orders v2 scenario follows that capture: it reads the
 order and the capture back, refuses a second capture
-(`422 ORDER_ALREADY_CAPTURED`), adds a tracker, patches and cancels it, refunds
-a part of the capture and then the rest, reads the refund, and refuses a
-second refund (`422 CAPTURE_FULLY_REFUNDED`).
+(`422 ORDER_ALREADY_CAPTURED`), adds a tracker, patches and cancels it,
+refuses two refunds on their decimals (JPY `"10.5"` is
+`422 DECIMALS_NOT_SUPPORTED`, USD `"10.000"` is `422 DECIMAL_PRECISION`),
+refunds a part of the capture and then the rest, reads the refund, and
+refuses a second refund (`422 CAPTURE_FULLY_REFUNDED`).
 
 An AUTHORIZE order that names a card authorizes in its create call the same
 way, answering `201 COMPLETED` with a `CREATED` authorization inside. The
