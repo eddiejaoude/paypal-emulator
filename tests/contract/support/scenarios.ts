@@ -1159,6 +1159,164 @@ const orderSteps: ScenarioStep[] = [
     },
     knownDrift: knownDriftFor("capture the authorization"),
   },
+  // ── An authorization captured in parts (#848) ───────────────────────────
+  //
+  // PayPal captures the amount sent and keeps the authorization open while
+  // `final_capture` is false, up to its 115% overage limit: 11.50 on this
+  // 10.00 authorization. A first 4.00 leaves it PARTIALLY_CAPTURED; the
+  // wrong currency and a total of 11.51 are refused; a final 6.00 closes it
+  // under a capture id of its own, and nothing captures after that.
+  cardAuthorizeCreate(
+    "create a third AUTHORIZE order paid with a card, to capture in parts",
+    "cardPartsOrderId",
+    "cardPartsAuthorizationId",
+  ),
+  {
+    name: "capture part of the authorization",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardPartsAuthorizationId")}/capture`,
+      json: {
+        amount: { currency_code: "USD", value: "4.00" },
+        final_capture: false,
+      },
+      requestId: context.requestId("order-card-authorization-capture-part"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      expect(object(exchange).amount).toEqual({
+        currency_code: "USD",
+        value: "4.00",
+      });
+      expect(object(exchange).final_capture).toBe(false);
+    },
+    capture: (exchange, context) => {
+      const captureId = text(exchange, "id");
+      context.set("cardFirstPartCaptureId", captureId);
+      context.cleanup.push({
+        description: "refund the first part of the authorization",
+        request: {
+          method: "POST",
+          path: `/v2/payments/captures/${captureId}/refund`,
+          json: {},
+          requestId: context.requestId("cleanup-authorization-part-refund"),
+        },
+        tolerate: [422],
+      });
+    },
+    knownDrift: knownDriftFor("capture part of the authorization"),
+  },
+  {
+    name: "read a partially captured authorization",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/authorizations/${context.get("cardPartsAuthorizationId")}`,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("PARTIALLY_CAPTURED");
+      // Still open: the next capture and the void are both offered.
+      expect(linkRels(exchange)).toContain("capture");
+      expect(linkRels(exchange)).toContain("void");
+    },
+    knownDrift: knownDriftFor("read a partially captured authorization"),
+  },
+  {
+    name: "capture the authorization in another currency",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardPartsAuthorizationId")}/capture`,
+      json: { amount: { currency_code: "EUR", value: "1.00" } },
+      requestId: context.requestId("order-card-authorization-capture-eur"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toEqual([
+        "AUTH_CAPTURE_CURRENCY_MISMATCH",
+      ]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "capture past the authorization's overage limit",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardPartsAuthorizationId")}/capture`,
+      // 4.00 + 7.51 = 11.51, one cent over 115% of 10.00.
+      json: { amount: { currency_code: "USD", value: "7.51" } },
+      requestId: context.requestId("order-card-authorization-capture-over"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toEqual([
+        "MAX_CAPTURE_AMOUNT_EXCEEDED",
+      ]);
+      expectDebugId(exchange);
+    },
+  },
+  {
+    name: "capture the rest of the authorization as the final capture",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardPartsAuthorizationId")}/capture`,
+      json: {
+        amount: { currency_code: "USD", value: "6.00" },
+        final_capture: true,
+      },
+      requestId: context.requestId("order-card-authorization-capture-final"),
+      headers: REPRESENTATION,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(201);
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      expect(object(exchange).amount).toEqual({
+        currency_code: "USD",
+        value: "6.00",
+      });
+      expect(object(exchange).final_capture).toBe(true);
+      // A capture of its own, not the first one again.
+      expect(text(exchange, "id")).not.toBe(
+        context.get("cardFirstPartCaptureId"),
+      );
+    },
+    capture: (exchange, context) => {
+      const captureId = text(exchange, "id");
+      context.cleanup.push({
+        description: "refund the final part of the authorization",
+        request: {
+          method: "POST",
+          path: `/v2/payments/captures/${captureId}/refund`,
+          json: {},
+          requestId: context.requestId("cleanup-authorization-final-refund"),
+        },
+        tolerate: [422],
+      });
+    },
+    knownDrift: knownDriftFor(
+      "capture the rest of the authorization as the final capture",
+    ),
+  },
+  {
+    name: "capture an authorization after its final capture",
+    request: (context) => ({
+      method: "POST",
+      path: `/v2/payments/authorizations/${context.get("cardPartsAuthorizationId")}/capture`,
+      json: { amount: { currency_code: "USD", value: "1.00" } },
+      requestId: context.requestId("order-card-authorization-capture-after"),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange).map((detail) => detail.issue)).toEqual([
+        "AUTHORIZATION_ALREADY_CAPTURED",
+      ]);
+      expectDebugId(exchange);
+    },
+  },
   cardAuthorizeCreate(
     "create a second AUTHORIZE order paid with a card, to void",
     "cardVoidOrderId",

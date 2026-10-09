@@ -86,6 +86,60 @@ const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
   },
 ];
 
+/**
+ * What a read of a card authorization adds or lacks, open or partially
+ * captured: the same two lines on both reads.
+ */
+const AUTHORIZATION_READ_DRIFT: readonly KnownDrift[] = [
+  {
+    field: "links",
+    sandbox: "only sandbox: reauthorize POST",
+    emulator: "only emulator: (nothing extra)",
+    note:
+      "Deliberate: Studio does not serve " +
+      "`POST /v2/payments/authorizations/{id}/reauthorize` (listed as " +
+      "not served on /docs/emulator), and `buildAuthorization` in " +
+      "lib/emulator/wire.ts offers only links to calls the emulator " +
+      "answers. Measured in the credentialed runs of 2026-10-02 (#691), " +
+      "and on a PARTIALLY_CAPTURED authorization on 2026-10-09 (#848). " +
+      "What would close it: serving reauthorize.",
+  },
+  {
+    field: "keyPaths",
+    sandbox:
+      "only sandbox: network_transaction_reference, " +
+      "network_transaction_reference.id, " +
+      "network_transaction_reference.network, payee, " +
+      "payee.email_address, payee.merchant_id, processor_response, " +
+      "processor_response.avs_code, processor_response.cvv_code, " +
+      "processor_response.response_code",
+    emulator:
+      "only emulator: seller_protection.dispute_categories, " +
+      "seller_protection.dispute_categories[]",
+    note:
+      "The capture read's differences on the authorization read: " +
+      "sandbox carries `network_transaction_reference`, `payee` and " +
+      "`processor_response`, and answers seller protection " +
+      "NOT_ELIGIBLE with no `dispute_categories` where " +
+      "`buildAuthorization` answers PARTIALLY_ELIGIBLE with them " +
+      "(credentialed runs of 2026-10-02, #691; the same on a " +
+      "PARTIALLY_CAPTURED authorization on 2026-10-09, #848). Not " +
+      "deliberate. What would close it: #791.",
+  },
+];
+
+/** Every successful capture of a card authorization, whole or in parts. */
+const AUTHORIZATION_CAPTURE_EXCHANGE_RATE: KnownDrift = {
+  field: "keyPaths",
+  sandbox: "only sandbox: seller_receivable_breakdown.exchange_rate",
+  emulator: "only emulator: (nothing extra)",
+  note:
+    "Sandbox's capture of a card authorization carries an empty " +
+    "`seller_receivable_breakdown.exchange_rate` (credentialed runs " +
+    "of 2026-10-02, #691; on each partial and final capture on " +
+    "2026-10-09, #848). Not deliberate. What would close it: #791.",
+};
+
 export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   {
     scenario: ORDERS,
@@ -253,58 +307,37 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     scenario: ORDERS,
     step: "read the authorization",
     operation: "GET /v2/payments/authorizations/{id}",
-    entries: [
-      {
-        field: "links",
-        sandbox: "only sandbox: reauthorize POST",
-        emulator: "only emulator: (nothing extra)",
-        note:
-          "Deliberate: Studio does not serve " +
-          "`POST /v2/payments/authorizations/{id}/reauthorize` (listed as " +
-          "not served on /docs/emulator), and `buildAuthorization` in " +
-          "lib/emulator/wire.ts offers only links to calls the emulator " +
-          "answers. Measured in the credentialed runs of 2026-10-02 (#691). " +
-          "What would close it: serving reauthorize.",
-      },
-      {
-        field: "keyPaths",
-        sandbox:
-          "only sandbox: network_transaction_reference, " +
-          "network_transaction_reference.id, " +
-          "network_transaction_reference.network, payee, " +
-          "payee.email_address, payee.merchant_id, processor_response, " +
-          "processor_response.avs_code, processor_response.cvv_code, " +
-          "processor_response.response_code",
-        emulator:
-          "only emulator: seller_protection.dispute_categories, " +
-          "seller_protection.dispute_categories[]",
-        note:
-          "The capture read's differences on the authorization read: " +
-          "sandbox carries `network_transaction_reference`, `payee` and " +
-          "`processor_response`, and answers seller protection " +
-          "NOT_ELIGIBLE with no `dispute_categories` where " +
-          "`buildAuthorization` answers PARTIALLY_ELIGIBLE with them " +
-          "(credentialed runs of 2026-10-02, #691). Not deliberate. What " +
-          "would close it: #791.",
-      },
-    ],
+    entries: AUTHORIZATION_READ_DRIFT,
   },
   {
     scenario: ORDERS,
     step: "capture the authorization",
     operation: "POST /v2/payments/authorizations/{id}/capture",
-    entries: [
-      {
-        field: "keyPaths",
-        sandbox: "only sandbox: seller_receivable_breakdown.exchange_rate",
-        emulator: "only emulator: (nothing extra)",
-        note:
-          "Sandbox's capture of a card authorization carries an empty " +
-          "`seller_receivable_breakdown.exchange_rate` (credentialed runs " +
-          "of 2026-10-02, #691). Not deliberate. What would close it: " +
-          "#791.",
-      },
-    ],
+    entries: [AUTHORIZATION_CAPTURE_EXCHANGE_RATE],
+  },
+  {
+    scenario: ORDERS,
+    step: "create a third AUTHORIZE order paid with a card, to capture in parts",
+    operation: "POST /v2/checkout/orders",
+    entries: CARD_AUTHORIZE_CREATE_DRIFT,
+  },
+  {
+    scenario: ORDERS,
+    step: "capture part of the authorization",
+    operation: "POST /v2/payments/authorizations/{id}/capture",
+    entries: [AUTHORIZATION_CAPTURE_EXCHANGE_RATE],
+  },
+  {
+    scenario: ORDERS,
+    step: "read a partially captured authorization",
+    operation: "GET /v2/payments/authorizations/{id}",
+    entries: AUTHORIZATION_READ_DRIFT,
+  },
+  {
+    scenario: ORDERS,
+    step: "capture the rest of the authorization as the final capture",
+    operation: "POST /v2/payments/authorizations/{id}/capture",
+    entries: [AUTHORIZATION_CAPTURE_EXCHANGE_RATE],
   },
   {
     scenario: ORDERS,
