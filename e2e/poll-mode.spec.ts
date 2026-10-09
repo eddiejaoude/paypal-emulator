@@ -255,14 +255,13 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
       .catch(() => false);
   }
 
+  const modeMenuTrigger = (page: Page) =>
+    page.getByRole("button", { name: "Choose webhook relay mode" });
+
+  /** Start the relay from the mode menu of the dashboard already open. */
   async function startPolling(page: Page): Promise<void> {
-    await page.goto(`${CREDENTIALED}/dashboard`);
-    await expect(
-      page.getByRole("button", { name: "Choose webhook relay mode" }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Choose webhook relay mode" })
-      .click();
+    await expect(modeMenuTrigger(page)).toBeVisible();
+    await modeMenuTrigger(page).click();
     await page
       .getByRole("menu", { name: "Webhook relay mode" })
       .getByRole("menuitem", { name: /Poll PayPal/ })
@@ -270,10 +269,22 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     await expect(runningChip(page)).toBeVisible({ timeout: 30_000 });
   }
 
+  /**
+   * Stop the relay and wait until the poller itself reports it stopped.
+   *
+   * Waiting for the running chip to go proved only that the click landed:
+   * the chip relabels itself "Stopping…" the moment the stop is pressed,
+   * before stopPollingAction has answered (relay-chip.tsx), so that wait
+   * could pass while the stop was still in flight and the restart clock
+   * started against a relay nobody had confirmed stopped (#787). The split
+   * mode picker comes back only when the action has answered with the
+   * poller's own state, idle, and nothing is pending (`idle` in
+   * tunnel-toggle.tsx).
+   */
   async function stopPolling(page: Page): Promise<void> {
     await runningChip(page).click();
     await page.getByRole("button", { name: "Stop polling" }).click();
-    await expect(runningChip(page)).toHaveCount(0);
+    await expect(modeMenuTrigger(page)).toBeVisible();
   }
 
   // A relay left running would keep polling behind every later spec.
@@ -301,6 +312,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     }));
     await queueEvents(request, events);
 
+    await page.goto(`${CREDENTIALED}/dashboard`);
     await startPolling(page);
 
     // Every event reaches the app — the whole point: at one page the relay
@@ -349,6 +361,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
       },
     ]);
 
+    await page.goto(`${CREDENTIALED}/dashboard`);
     await startPolling(page);
     await expect
       .poll(async () => (await polledIds(request, run)).length, {
@@ -362,6 +375,13 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // the cursor is distinguishable from restarting at "now".
     await queueEvents(request, []);
     await page.waitForTimeout(6_000);
+    // Restarted from the page that stopped it, with no reload in between.
+    // The cursor lives on the server, so a reload proved nothing about it,
+    // and it was the one fresh page load inside this test: after this idle
+    // it also fires the tab's automatic resume sync (STUDIO_RESUME_SYNC_DUE_MS
+    // is 2000 on this server) into the window the chip has to appear in, and
+    // the first click on a freshly loaded dashboard is where the browser was
+    // caught no longer running the page at all (#787, #958).
     await startPolling(page);
     await expect
       .poll(async () => (await pollsReceived(request)).length, {
@@ -388,6 +408,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // included, exactly as PayPal does it.
     await queueEvents(request, [], { status: 429, retryAfter: 1 });
 
+    await page.goto(`${CREDENTIALED}/dashboard`);
     await startPolling(page);
 
     // The chip stops implying the configured interval still applies and
