@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { buildSyncStatus } from "@/lib/sync-status";
-import type { SyncStatus } from "@/lib/sync-status";
+import { buildSyncStatus, type SyncStatus } from "@/lib/sync-status";
+import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
  * GET /api/studio/sync-status
@@ -13,6 +13,9 @@ import type { SyncStatus } from "@/lib/sync-status";
  * Stays as an API Route (not a Server Action) because it's called from a
  * client-side setInterval — same reason as the health check endpoint.
  */
-export async function GET(): Promise<NextResponse<SyncStatus>> {
-  return NextResponse.json(await buildSyncStatus());
+export async function GET(req: Request): Promise<Response> {
+  const forbidden = forbiddenTunnel(req, "sync status endpoint");
+  if (forbidden) return forbidden;
+
+  return NextResponse.json<SyncStatus>(await buildSyncStatus());
 }

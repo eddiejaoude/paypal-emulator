@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { markActivitySeen } from "@/lib/activity-store";
-import { forbiddenOrigin } from "@/lib/request-origin";
+import { forbiddenLocalControl } from "@/lib/request-origin";
 
 /**
  * POST /api/studio/activity/seen — move the activity watermark to now.
@@ -16,13 +16,14 @@ import { forbiddenOrigin } from "@/lib/request-origin";
  * round trip — the client dispatches `paypal:activity-seen` and the rail
  * re-reads the feed it already listens for.
  *
- * Origin-gated like every other unauthenticated mutating surface: CORS does
- * not stop a cross-origin `fetch(..., { mode: "no-cors" })` from ARRIVING, so
- * without this a page the developer happened to visit could clear their badge
- * (#174).
+ * Behind both local gates (`forbiddenLocalControl`): CORS does not stop a
+ * cross-origin `fetch(..., { mode: "no-cors" })` from ARRIVING, so without
+ * the Origin half a page the developer happened to visit could clear their
+ * badge (#174), and without the Host half this write would rest on proxy.ts
+ * alone to stay off the tunnel (#858).
  */
 export async function POST(req: Request): Promise<Response> {
-  const forbidden = forbiddenOrigin(req, "activity feed");
+  const forbidden = forbiddenLocalControl(req, "activity feed");
   if (forbidden) return forbidden;
 
   try {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api-error";
+import { forbiddenTunnel } from "@/lib/request-origin";
 import {
   summarizeHealthChecks,
   type HealthSummary,
@@ -15,7 +16,10 @@ import { getHealthChecks } from "@/lib/paypal";
  * Route Handlers are uncached by default in Next 16.3; the browser also asks
  * with `cache: "no-store"`, so an environment change never reuses a response.
  */
-export async function GET(): Promise<NextResponse> {
+export async function GET(req: Request): Promise<Response> {
+  const forbidden = forbiddenTunnel(req, "health summary");
+  if (forbidden) return forbidden;
+
   try {
     const summary: HealthSummary = summarizeHealthChecks(
       await getHealthChecks(),
