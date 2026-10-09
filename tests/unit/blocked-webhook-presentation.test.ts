@@ -74,7 +74,7 @@ beforeAll(async () => {
 describe("a blocked delivery in the customer timeline", () => {
   it("is shown as blocked by Studio, not as pending or delivered", async () => {
     const { getCustomerTimeline } = await import("@/lib/paypal");
-    const timeline = await getCustomerTimeline(customer);
+    const { events: timeline } = await getCustomerTimeline(customer);
 
     const entry = timeline.find((e) => e.id === "webhook-WH-TUNNEL-BLOCKED-1");
     expect(entry).toBeDefined();
