@@ -19,6 +19,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
+import type { Client } from "@libsql/client";
 import type * as DbModule from "@/lib/db";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type {
@@ -748,6 +749,140 @@ describe("created_at is written in one fixed-width UTC form (#862)", () => {
       "not a date",
     );
     expect(await storedCreatedAt("subscribers", "I-BAD")).toBe("not a date");
+  });
+});
+
+describe("ensureSchema rewrites created_at an older build stored (#862)", () => {
+  /**
+   * A file an older build wrote: each row goes through today's writer and is
+   * then put back to the value the old writer stored, in SQL, because that
+   * is the only way to hold such a row now. Returns the client.
+   */
+  async function seedOlderBuildRows(): Promise<Client> {
+    const db = await dbModule.getDb();
+    await store.insertPayment(order({ id: "ORD-OLD" }), "emulator");
+    await store.insertPayment(reportingRow({ id: "TXN-OLD" }), "reporting");
+    await store.insertPayment(order({ id: "ORD-JUNK" }), "emulator");
+    await store.upsertSubscriber(subscriber({ id: "I-OLD" }));
+    await store.insertPlan(plan({ id: "P-OLD" }));
+    await db.batch(
+      [
+        {
+          sql: `UPDATE synced_transactions SET created_at = ? WHERE row_key = ?`,
+          args: ["2026-08-01T10:00:37Z", "ORD-OLD"],
+        },
+        {
+          sql: `UPDATE synced_transactions SET created_at = ? WHERE row_key = ?`,
+          args: ["not a date", "ORD-JUNK"],
+        },
+        {
+          sql: `UPDATE subscribers SET created_at = ? WHERE id = ?`,
+          args: ["2026-08-01T15:30:37+05:30", "I-OLD"],
+        },
+        {
+          sql: `UPDATE synced_plans SET created_at = ? WHERE id = ?`,
+          args: ["2026-08-01T10:00:37Z", "P-OLD"],
+        },
+      ],
+      "write",
+    );
+    return db;
+  }
+
+  /**
+   * Run `fn` with every rewrite of a created_at logged, by SQLite itself, so
+   * "untouched" means no UPDATE reached the row, not merely that its value
+   * came out the same. The log is dropped again afterwards so the reset
+   * between cases never meets it.
+   */
+  async function withRewriteLog(
+    db: Client,
+    fn: (rewrites: () => Promise<string[]>) => Promise<void>,
+  ) {
+    const tables = Object.entries(CREATED_AT_TABLES);
+    await db.batch(
+      [
+        `CREATE TABLE created_at_rewrites (row_id TEXT NOT NULL)`,
+        ...tables.map(
+          ([table, key]) =>
+            `CREATE TRIGGER log_${table} AFTER UPDATE OF created_at ON ${table}
+             BEGIN INSERT INTO created_at_rewrites VALUES (NEW.${key}); END`,
+        ),
+      ],
+      "write",
+    );
+    try {
+      await fn(async () => {
+        const result = await db.execute(
+          `SELECT row_id FROM created_at_rewrites ORDER BY row_id`,
+        );
+        return result.rows.map((row) => String(row.row_id));
+      });
+    } finally {
+      await db.batch(
+        [
+          ...tables.map(([table]) => `DROP TRIGGER log_${table}`),
+          `DROP TABLE created_at_rewrites`,
+        ],
+        "write",
+      );
+    }
+  }
+
+  it("happy path: rows in the old form are rewritten and list in instant order", async () => {
+    const db = await seedOlderBuildRows();
+    // Before: the old form lists the older order above the reporting row
+    // (the unparseable value sorts above both either way).
+    expect((await store.getSyncedPayments()).map((p) => p.id)).toEqual([
+      "ORD-JUNK",
+      "ORD-OLD",
+      "TXN-OLD",
+    ]);
+
+    await dbModule.ensureSchema(db);
+
+    expect(await storedCreatedAt("synced_transactions", "ORD-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect(await storedCreatedAt("subscribers", "I-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect(await storedCreatedAt("synced_plans", "P-OLD")).toBe(
+      "2026-08-01T10:00:37.000Z",
+    );
+    expect((await store.getSyncedPayments()).map((p) => p.id)).toEqual([
+      "ORD-JUNK",
+      "TXN-OLD",
+      "ORD-OLD",
+    ]);
+  });
+
+  it("boundary, already normalized: those rows are never rewritten", async () => {
+    const db = await seedOlderBuildRows();
+    await withRewriteLog(db, async (rewrites) => {
+      await dbModule.ensureSchema(db);
+      expect(await rewrites()).toEqual(["I-OLD", "ORD-OLD", "P-OLD"]);
+    });
+    expect(await storedCreatedAt("synced_transactions", "TXN-OLD")).toBe(
+      "2026-08-01T10:00:37.500Z",
+    );
+  });
+
+  it("boundary, unparseable: the value is left exactly as stored", async () => {
+    const db = await seedOlderBuildRows();
+    await dbModule.ensureSchema(db);
+    expect(await storedCreatedAt("synced_transactions", "ORD-JUNK")).toBe(
+      "not a date",
+    );
+  });
+
+  it("boundary, second run: nothing is rewritten again", async () => {
+    const db = await seedOlderBuildRows();
+    await dbModule.ensureSchema(db);
+    await withRewriteLog(db, async (rewrites) => {
+      await dbModule.ensureSchema(db);
+      expect(await rewrites()).toEqual([]);
+    });
   });
 });
 
