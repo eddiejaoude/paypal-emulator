@@ -157,27 +157,41 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
 
       {/* Load sample data */}
       <div className="px-4 py-4">
-        {mockState === "done" ? (
-          <div className="flex items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-3 py-2.5">
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden
-            >
-              <circle cx="8" cy="8" r="7" stroke="#4ade80" strokeWidth="1.5" />
-              <path
-                d="M5 8l2 2 4-4"
-                stroke="#4ade80"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <p className="text-xs text-green-400">Sample data restored.</p>
-          </div>
-        ) : mockState === "confirming" ? (
+        {/* A polite live region that is on the page BEFORE the confirmation
+            fills it, so the result is announced and not only painted: a
+            region mounted together with its text is not reliably read out.
+            Empty, it takes no space. The confirm strip and the button stay
+            outside it, so pressing them announces nothing. */}
+        <div role="status">
+          {mockState === "done" && (
+            <div className="flex items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-3 py-2.5">
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden
+              >
+                <circle
+                  cx="8"
+                  cy="8"
+                  r="7"
+                  stroke="#4ade80"
+                  strokeWidth="1.5"
+                />
+                <path
+                  d="M5 8l2 2 4-4"
+                  stroke="#4ade80"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <p className="text-xs text-green-400">Sample data restored.</p>
+            </div>
+          )}
+        </div>
+        {mockState === "done" ? null : mockState === "confirming" ? (
           <div className="rounded-md border border-amber-900/40 bg-amber-950/20 px-3 py-3">
             {/* Nothing is cleared. `loadMockData()` points the data source at
                 `offline.db` and seeds it only if it is empty (app/actions/
