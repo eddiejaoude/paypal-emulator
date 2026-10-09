@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { checkForwardTarget } from "@/lib/forward-target";
+import {
+  checkForwardTarget,
+  type ForwardTargetHealth,
+} from "@/lib/forward-target";
 import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
@@ -15,5 +18,5 @@ export async function GET(req: Request): Promise<Response> {
   const forbidden = forbiddenTunnel(req, "forward target check");
   if (forbidden) return forbidden;
 
-  return NextResponse.json(await checkForwardTarget());
+  return NextResponse.json<ForwardTargetHealth>(await checkForwardTarget());
 }

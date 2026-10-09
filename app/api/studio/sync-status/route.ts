@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { buildSyncStatus } from "@/lib/sync-status";
+import { buildSyncStatus, type SyncStatus } from "@/lib/sync-status";
 import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
@@ -17,5 +17,5 @@ export async function GET(req: Request): Promise<Response> {
   const forbidden = forbiddenTunnel(req, "sync status endpoint");
   if (forbidden) return forbidden;
 
-  return NextResponse.json(await buildSyncStatus());
+  return NextResponse.json<SyncStatus>(await buildSyncStatus());
 }
