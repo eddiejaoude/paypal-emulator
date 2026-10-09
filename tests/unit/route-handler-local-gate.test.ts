@@ -102,13 +102,6 @@ const NOT_HOST_GATED: Readonly<Record<string, string>> = {
     "proxy.ts); the route refuses a tunnel delivery with no registered " +
     "webhook itself",
   ...forVerbs(
-    ["PUT", "PATCH"],
-    "/api/webhooks/paypal",
-    "the route's own refuseTunnelOrigin answers a non-loopback Host with an " +
-      "empty 404, matching proxy.ts; it does not read the Cloudflare edge " +
-      "headers yet (#936)",
-  ),
-  ...forVerbs(
     [...EVERY_EMULATOR_VERB, "OPTIONS"],
     "/api/mock/[...path]",
     `the emulator: ${PROXY_ONLY_UNTIL_944}`,
