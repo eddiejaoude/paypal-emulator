@@ -677,10 +677,11 @@ const AUTHORIZATION_READ_RUN_848: SandboxComparison = {
 };
 
 /**
- * The void row still cites #691's run, which compared its one contract
- * step. #848's run passed that step too, and measured by hand that a void
- * after a 25.00 capture of 100.00 answers 204 with the authorization
- * VOIDED (lib/emulator/handlers/payments.ts, handleVoidAuthorization).
+ * What #691's run compared on the void, which the void row carries under
+ * #847's record below. #848's run passed that step too, and measured by
+ * hand that a void after a 25.00 capture of 100.00 answers 204 with the
+ * authorization VOIDED (lib/emulator/handlers/payments.ts,
+ * handleVoidAuthorization).
  */
 const AUTHORIZATION_VOID_RUN_691: SandboxComparison = {
   kind: "compared",
@@ -693,6 +694,144 @@ const AUTHORIZATION_VOID_RUN_691: SandboxComparison = {
     "legacy envelope, which the emulator answers with empty `details` and " +
     "`links` where sandbox omits both keys",
 };
+
+/**
+ * The credentialed runs that measured `Prefer` (#847), all on 2026-10-09 on
+ * #847's branch, cut from 0a663b9:
+ *
+ *   • three probe rounds by hand on the contract app, before any step
+ *     existed: every operation below asked with no header, with each return
+ *     and with the malformed values lib/emulator/prefer.ts lists, plus a
+ *     `/capture` and an `/authorize` after `confirm-payment-source` named a
+ *     card, the one successful order capture and authorize sandbox reaches
+ *     without a buyer;
+ *   • the whole contract suite with the new steps: every Orders v2 and
+ *     billing step green but two, whose differences the run printed and
+ *     lib/emulator/known-drift.ts now records, and Invoicing v2 refused 403
+ *     for the app's missing scope (#416);
+ *   • the Orders v2 scenario again with those entries, every step green.
+ *
+ * Cited at 0a663b9 for the reason ORDERS_RUN_624 gives. Each row below
+ * keeps the record it cited before, after what this run adds, because the
+ * run re-ran those steps unchanged rather than replacing what they compared.
+ */
+const PREFER_RUN_847 = {
+  commit: "0a663b9",
+  date: "2026-10-09",
+  run:
+    "credentialed contract runs for #847 (executed on that issue's branch " +
+    "and cited at 0a663b9, the main commit it was cut from): the whole " +
+    "suite once and the Orders v2 scenario again, every Orders v2 and " +
+    "billing step green, with the remaining differences printed as known " +
+    "drift, and three probe rounds by hand the same day",
+} as const;
+
+/** A row's comparison under #847's run: what it adds, then what stood. */
+function preferRun847(
+  adds: string,
+  before: SandboxComparison,
+): SandboxComparison {
+  return {
+    kind: "compared",
+    commit: PREFER_RUN_847.commit,
+    date: PREFER_RUN_847.date,
+    what: `${PREFER_RUN_847.run}. ${adds} Before it, ${before.what}`,
+  };
+}
+
+const ORDERS_CREATE_RUN_847 = preferRun847(
+  "A create with no Prefer answers 201 with id, status and links alone; " +
+    "its replay asking for return=representation answers 200 with the " +
+    "whole order; RETURN=REPRESENTATION is refused 400 INVALID_REQUEST " +
+    "`prefer` INVALID_PARAMETER_VALUE: all three exact. A card AUTHORIZE " +
+    "create with no Prefer answers the order with its payment source and " +
+    "its units cut to reference_id and payments, the authorization inside " +
+    "differing on the key paths recorded as known drift (#791). By hand: " +
+    "the rest of Orders v2's grammar (lib/emulator/prefer.ts), the 200 " +
+    "wallet create's minimal answer (`payment_source.paypal` and nothing " +
+    "of the order), and a replay answering the shape the replay asks for " +
+    "in both directions.",
+  ORDERS_CREATE_RUN_838,
+);
+
+const ORDERS_CAPTURE_RUN_847 = preferRun847(
+  "Measured by hand: a capture after `confirm-payment-source` named a card " +
+    "answers, with no Prefer, the order's id, status, payment source, " +
+    "links and units cut to reference_id and payments, and with " +
+    "return=representation `intent`, the times and each unit's amount and " +
+    "payee besides; a value Orders v2 refuses is 400 before the capture. " +
+    "Not compared, because the emulator serves no confirm-payment-source.",
+  ORDERS_CAPTURE_RUN_838,
+);
+
+const ORDER_AUTHORIZE_RUN_847 = preferRun847(
+  "Measured by hand: an authorize after `confirm-payment-source` named a " +
+    "card answers, with no Prefer, the order's id, status, payment source, " +
+    "links and units cut to reference_id and payments, and " +
+    "RETURN=REPRESENTATION is refused 400 as on the create. Not compared, " +
+    "because the emulator serves no confirm-payment-source.",
+  ORDER_AUTHORIZE_RUN_691,
+);
+
+const REFUND_RUN_847 = preferRun847(
+  "A part of a card capture refunded with no Prefer answers 201 with id, " +
+    "status and links alone, exact, and the rest refunded asking for the " +
+    "representation compared as before. By hand: RETURN=REPRESENTATION is " +
+    "read in any case, and a list naming it, return=bogus or spaces around " +
+    "`=` answer minimal and are never refused.",
+  MONEY_PATH_RUN_693,
+);
+
+const AUTHORIZATION_CAPTURE_RUN_847 = preferRun847(
+  "A whole capture with no Prefer answers 201 with id, status and links " +
+    "(self, refund, up) alone, exact; the captures in parts ask for the " +
+    "representation. By hand: an empty header is the default, either " +
+    "return is read in any case, and a list, return=bogus or spaces " +
+    "around `=` are refused 400 INVALID_REQUEST `prefer` " +
+    "INVALID_PARAMETER_VALUE with an encType link.",
+  AUTHORIZATION_CAPTURE_RUN_848,
+);
+
+const AUTHORIZATION_VOID_RUN_847 = preferRun847(
+  "A void asking for the representation answers 200 with the VOIDED " +
+    "authorization and its self link alone, exact but for the seller " +
+    "protection recorded as known drift (#791). By hand: " +
+    "RETURN=REPRESENTATION is read in any case, and a list naming it or " +
+    "return=bogus answer 204 and are never refused.",
+  AUTHORIZATION_VOID_RUN_691,
+);
+
+const SUBSCRIPTION_CREATE_RUN_847 = preferRun847(
+  "A create with no Prefer answers 201 with id, status, create_time and " +
+    "links alone, exact, as #218 B.1 first saw. By hand: " +
+    "RETURN=REPRESENTATION is read in any case, and a list naming it, " +
+    "return=bogus or spaces around `=` answer minimal and are never refused.",
+  CONTRACT_RUN_FIVE,
+);
+
+const PLAN_LIST_RUN_847 = preferRun847(
+  "The list with no Prefer answers this run's plan with id, product_id, " +
+    "name, description, status, usage_type, create_time and links alone, " +
+    "exact. By hand: the same grammar as the subscription create.",
+  CONTRACT_RUN_FIVE,
+);
+
+const PLAN_CREATE_RUN_847 = preferRun847(
+  "Measured by hand, not by a step: a create with no Prefer answers the " +
+    "plan's id, product_id, name, description, status, usage_type, " +
+    "create_time and links alone, and a list naming the representation " +
+    "answers the same.",
+  CONTRACT_RUN_FIVE,
+);
+
+const PRODUCT_CREATE_RUN_847 = preferRun847(
+  "Measured by hand, not by a step: a create with no Prefer answers id, " +
+    "name, description when the create sent one, create_time and links; " +
+    "RETURN=REPRESENTATION is read in any case and a list naming it " +
+    "answers minimal. The emulator answers an empty description for a " +
+    "create that sent none (#970).",
+  CONTRACT_RUN_FIVE,
+);
 
 /** Nothing recorded, and no reason recorded either. */
 const UNVERIFIED: SandboxUnverified = { kind: "not-verified", why: null };
@@ -1040,6 +1179,18 @@ const PLAN_LIST_PRODUCT_FILTER =
   "plans all bill for the seeded sample product (#390), so a fresh offline " +
   "Studio answers the filter for that product with its whole sample catalog.";
 
+const PREFER_WALLET_MINIMAL =
+  "With no Prefer, a capture or authorize keeps payer and each unit's " +
+  "shipping beside its payments, from PayPal's documented capture example " +
+  "rather than a measurement: sandbox captures only a card without a buyer, " +
+  "and a card order carries neither (#847).";
+
+const PREFER_REFUSED_BEFORE_REPLAY =
+  "A Prefer value this operation refuses is refused on an idempotent " +
+  "replay too, before the cached answer is looked up and without caching " +
+  "the refusal; whether sandbox checks the header before its replay is not " +
+  "measured (#847).";
+
 const ELIGIBILITY_PAYPAL_ONLY =
   "PayPal is the only eligible method offline: Venmo, Pay Later, PayPal " +
   "Credit, cards, Apple Pay and Google Pay depend on a buyer, a device or a " +
@@ -1199,10 +1350,14 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/checkout/orders",
     ungated: null,
-    differences: [ORDERS_ONE_UNIT, ORDERS_FREE_TEXT_STRUCTURE],
+    differences: [
+      ORDERS_ONE_UNIT,
+      ORDERS_FREE_TEXT_STRUCTURE,
+      PREFER_REFUSED_BEFORE_REPLAY,
+    ],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: ORDERS_CREATE_RUN_838,
+    sandbox: ORDERS_CREATE_RUN_847,
   }),
   row({
     operation: "GET /v2/checkout/orders/{id}",
@@ -1215,18 +1370,26 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v2/checkout/orders/{id}/capture",
     ungated: null,
-    differences: [STUDIO_APPROVAL],
+    differences: [
+      STUDIO_APPROVAL,
+      PREFER_WALLET_MINIMAL,
+      PREFER_REFUSED_BEFORE_REPLAY,
+    ],
     scenarios: [ORDERS],
     driftFields: [],
-    sandbox: ORDERS_CAPTURE_RUN_838,
+    sandbox: ORDERS_CAPTURE_RUN_847,
   }),
   row({
     operation: "POST /v2/checkout/orders/{id}/authorize",
     ungated: null,
-    differences: [STUDIO_APPROVAL],
+    differences: [
+      STUDIO_APPROVAL,
+      PREFER_WALLET_MINIMAL,
+      PREFER_REFUSED_BEFORE_REPLAY,
+    ],
     scenarios: [ORDERS],
     driftFields: [],
-    sandbox: ORDER_AUTHORIZE_RUN_691,
+    sandbox: ORDER_AUTHORIZE_RUN_847,
   }),
   row({
     operation: "PATCH /v2/checkout/orders/{id}",
@@ -1265,7 +1428,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [],
     scenarios: [ORDERS],
     driftFields: [],
-    sandbox: MONEY_PATH_RUN_693,
+    sandbox: REFUND_RUN_847,
   }),
   row({
     operation: "POST /v2/payments/authorizations/{id}/capture",
@@ -1273,18 +1436,19 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [
       AUTHORIZATION_CAPTURE_LIMITS,
       AUTHORIZATION_CAPTURES_IN_MEMORY,
+      PREFER_REFUSED_BEFORE_REPLAY,
     ],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: AUTHORIZATION_CAPTURE_RUN_848,
+    sandbox: AUTHORIZATION_CAPTURE_RUN_847,
   }),
   row({
     operation: "POST /v2/payments/authorizations/{id}/void",
     ungated: null,
     differences: [],
     scenarios: [ORDERS],
-    driftFields: [],
-    sandbox: AUTHORIZATION_VOID_RUN_691,
+    driftFields: ["keyPaths"],
+    sandbox: AUTHORIZATION_VOID_RUN_847,
   }),
   row({
     operation: "GET /v2/payments/captures/{id}",
@@ -1332,7 +1496,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [SUBSCRIPTION_APPROVAL, SUBSCRIPTION_CLOCK],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FIVE,
+    sandbox: SUBSCRIPTION_CREATE_RUN_847,
   }),
   row({
     operation: "GET /v1/billing/subscriptions/{id}",
@@ -1404,7 +1568,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS, PLAN_LIST_PRODUCT_FILTER],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FIVE,
+    sandbox: PLAN_LIST_RUN_847,
   }),
   row({
     operation: "POST /v1/billing/plans",
@@ -1412,7 +1576,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FIVE,
+    sandbox: PLAN_CREATE_RUN_847,
   }),
   row({
     operation: "GET /v1/billing/plans/{id}",
@@ -1462,7 +1626,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [PLAN_PROVIDER_FIELDS],
     scenarios: [BILLING],
     driftFields: [],
-    sandbox: CONTRACT_RUN_FIVE,
+    sandbox: PRODUCT_CREATE_RUN_847,
   }),
   row({
     operation: "GET /v1/catalogs/products",
