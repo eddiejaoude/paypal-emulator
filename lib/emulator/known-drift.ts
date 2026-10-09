@@ -47,8 +47,9 @@ const CARD_ORDER_ACCOUNT_OUTPUT =
   "purchase_units[].supplementary_data.risk.risk_level_indicator";
 
 /**
- * One card AUTHORIZE create, sent by two steps (one authorization is
- * captured, the other voided), so one copy of what it measured.
+ * One card AUTHORIZE create asking for the representation, sent by three
+ * steps (one authorization is captured whole, one in parts, one voided), so
+ * one copy of what it measured.
  */
 const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
   {
@@ -83,6 +84,61 @@ const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
       "of the credentialed runs of 2026-10-02 (#691); `intent` and the " +
       "amount, which those runs also found missing, are on the order since " +
       "#693. Not deliberate. What would close it: #791.",
+  },
+];
+
+/**
+ * The same card AUTHORIZE create with no `Prefer` (#847). The minimal order
+ * keeps each unit's payments, so the authorization's differences above come
+ * with it; `soft_descriptor` goes, because sandbox's minimal unit carries
+ * only its reference and its payments.
+ */
+const CARD_AUTHORIZE_MINIMAL_CREATE_DRIFT: readonly KnownDrift[] = [
+  {
+    field: "keyPaths",
+    sandbox:
+      "only sandbox: payment_source.card.bin_details, " +
+      "purchase_units[].payments.authorizations[].network_transaction_reference, " +
+      "purchase_units[].payments.authorizations[].network_transaction_reference.id, " +
+      "purchase_units[].payments.authorizations[].network_transaction_reference.network, " +
+      "purchase_units[].payments.authorizations[].processor_response, " +
+      "purchase_units[].payments.authorizations[].processor_response.avs_code, " +
+      "purchase_units[].payments.authorizations[].processor_response.cvv_code, " +
+      "purchase_units[].payments.authorizations[].processor_response.response_code",
+    emulator:
+      "only emulator: " +
+      "purchase_units[].payments.authorizations[].seller_protection.dispute_categories, " +
+      "purchase_units[].payments.authorizations[].seller_protection.dispute_categories[], " +
+      "purchase_units[].payments.authorizations[].supplementary_data, " +
+      "purchase_units[].payments.authorizations[].supplementary_data.related_ids, " +
+      "purchase_units[].payments.authorizations[].supplementary_data.related_ids.order_id",
+    note:
+      "The representation's differences on the authorization, carried " +
+      "into the minimal order with the payments that hold it, and nothing " +
+      "else: the order around them compared exact in the credentialed run " +
+      "of 2026-10-09 (#847). `bin_details` is account output. Not " +
+      "deliberate. What would close it: #791.",
+  },
+];
+
+/**
+ * The void asking for the representation (#847): the VOIDED authorization,
+ * which sandbox answers without the read's `network_transaction_reference`,
+ * `payee` and `processor_response`, and with seller protection NOT_ELIGIBLE.
+ */
+const AUTHORIZATION_VOID_REPRESENTATION_DRIFT: readonly KnownDrift[] = [
+  {
+    field: "keyPaths",
+    sandbox: "only sandbox: (nothing extra)",
+    emulator:
+      "only emulator: seller_protection.dispute_categories, " +
+      "seller_protection.dispute_categories[]",
+    note:
+      "`buildAuthorization` in lib/emulator/wire.ts answers seller " +
+      "protection PARTIALLY_ELIGIBLE with `dispute_categories` where " +
+      "sandbox answers NOT_ELIGIBLE, as on the authorization read; every " +
+      "other key path compared exact in the credentialed run of " +
+      "2026-10-09 (#847). Not deliberate. What would close it: #791.",
   },
 ];
 
@@ -322,12 +378,6 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   },
   {
     scenario: ORDERS,
-    step: "capture the authorization",
-    operation: "POST /v2/payments/authorizations/{id}/capture",
-    entries: [AUTHORIZATION_CAPTURE_EXCHANGE_RATE],
-  },
-  {
-    scenario: ORDERS,
     step: "create an AUTHORIZE order paid with a card, to capture in parts",
     operation: "POST /v2/checkout/orders",
     entries: CARD_AUTHORIZE_CREATE_DRIFT,
@@ -355,6 +405,18 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     step: "create a second AUTHORIZE order paid with a card, to void",
     operation: "POST /v2/checkout/orders",
     entries: CARD_AUTHORIZE_CREATE_DRIFT,
+  },
+  {
+    scenario: ORDERS,
+    step: "create an AUTHORIZE order paid with a card with no Prefer header, to void",
+    operation: "POST /v2/checkout/orders",
+    entries: CARD_AUTHORIZE_MINIMAL_CREATE_DRIFT,
+  },
+  {
+    scenario: ORDERS,
+    step: "void an authorization asking for the representation",
+    operation: "POST /v2/payments/authorizations/{id}/void",
+    entries: AUTHORIZATION_VOID_REPRESENTATION_DRIFT,
   },
   {
     scenario: BILLING,
