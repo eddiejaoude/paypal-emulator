@@ -984,10 +984,16 @@ describe("dashes an architecture diagram renders", () => {
  * environment's files (`offline.db`, `sandbox.<profileId>.db` and their
  * `-wal` and `-shm` sidecars), so a path INSIDE the directory is fine. So is
  * `.studio-e2e/`, which is the suite's disposable data and a different
- * directory. `$STUDIO_DATA_DIR` is the same directory moved, so it counts.
+ * directory. What counts as the directory: `.studio` itself, its contents
+ * (`.studio/*`, `.studio/.`), and `state.json` inside it, alone or in a
+ * brace list, because that file IS the credentials. `$STUDIO_DATA_DIR` is
+ * the same directory moved, so it counts in every shell spelling, the
+ * `${STUDIO_DATA_DIR:-.studio}` default included. Flags are optional and may
+ * be long (`--recursive`); the operands before the directory may not cross
+ * a shell separator, so `rm -rf .next && cd .studio` is not a removal.
  */
 const DATA_DIR_REMOVAL =
-  /\brm\s+(?:-[a-zA-Z]+\s+)+(?:\S+\s+)*?["']?(?:(?:\.\/)?\.studio|\$\{?STUDIO_DATA_DIR\}?)\/?["']?(?=$|[\s;&|)`])/;
+  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.studio|\$\{?STUDIO_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*|\.|state\.json|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
 
 function dataDirRemovals(
   source: string,
@@ -1000,7 +1006,7 @@ function dataDirRemovals(
 }
 
 describe("commands that delete the whole data directory", () => {
-  it("finds the directory itself and not a file inside it", () => {
+  it("finds the directory, its contents and state.json, and not one environment's files", () => {
     const CASES: Array<[string, boolean]> = [
       ["rm -rf .studio", true],
       ["rm -rf .studio/", true],
@@ -1008,12 +1014,20 @@ describe("commands that delete the whole data directory", () => {
       ["rm -rf .next .studio", true],
       ['rm -rf "$STUDIO_DATA_DIR"', true],
       ["rm -rf ${STUDIO_DATA_DIR}/", true],
+      ['rm -rf "${STUDIO_DATA_DIR:-.studio}"', true],
+      ["rm -rf .studio/*", true],
+      ["rm -rf .studio/.", true],
+      ["rm --recursive --force .studio", true],
+      ["rm .studio/state.json", true],
+      ["rm -f .studio/{offline.db,state.json}", true],
       ["To reset: `rm -rf .studio`, then sync.", true],
       [
         "rm .studio/offline.db .studio/offline.db-wal .studio/offline.db-shm",
         false,
       ],
       ["rm -f .studio/sandbox.<profileId>.db*", false],
+      ["rm -f .studio/{offline.db,offline.db-wal,offline.db-shm}", false],
+      ["rm -rf .next && cd .studio", false],
       ["rm -rf .studio-e2e/offline", false],
       ["rm -rf .studio-e2e", false],
       ["Do not delete the whole data directory (`.studio/`).", false],
