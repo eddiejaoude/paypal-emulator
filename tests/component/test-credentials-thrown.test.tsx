@@ -1,7 +1,7 @@
 /**
  * The Test credentials panel's THROWN path (#415 review, comment 4013229255).
  *
- * A returned refusal carries the status and the explainer, so it deliberately
+ * A returned refusal carries the explainer, so it deliberately
  * bypasses the hook's handlers and is rendered from `setResult`. But a THROWN
  * `testCredentials` (the #397 class: `assertLocalRequest` refusing a
  * non-loopback Host, a dropped connection, a stale action id) never reaches
@@ -59,12 +59,11 @@ describe("the Test credentials panel", () => {
     );
   });
 
-  it("still renders a returned refusal with its status and explainer", async () => {
+  it("still renders a returned refusal as an alert, with its explainer", async () => {
     // The boundary the thrown path must not regress: a returned failure keeps
     // the rich payload rather than being flattened to the fallback sentence.
     testCredentials.mockResolvedValue({
       success: false,
-      status: 401,
       error: "PayPal refused those credentials.",
       explanation: {
         meaning: "The client id and secret are for a different environment.",
@@ -76,7 +75,13 @@ describe("the Test credentials panel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Test credentials" }));
 
-    await waitFor(() => screen.getByText(/PayPal refused those credentials/));
+    // The action's sentence alone, announced: it carries the status in
+    // words, so the card adds no bare `401: ` ahead of it (#914).
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "PayPal refused those credentials.",
+      ),
+    );
     // The explainer is unique to the returned path's rich payload, so its
     // presence proves the result was not flattened to the fallback sentence.
     screen.getByText(/different environment/);
