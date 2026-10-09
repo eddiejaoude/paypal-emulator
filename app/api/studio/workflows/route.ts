@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import { listWorkflows } from "@/lib/workflow-store";
+import { forbiddenTunnel } from "@/lib/request-origin";
 
 /** A saved workflow, as the "Add to workflow" picker lists it. */
 export interface WorkflowChoice {
@@ -24,7 +25,12 @@ export interface WorkflowChoice {
  * An API Route rather than a Server Action because it is a read the client
  * makes when the picker opens, the same reason as the search index.
  */
-export function GET(): NextResponse<WorkflowChoice[]> {
+export function GET(req: Request): Response {
+  const forbidden = forbiddenTunnel(req, "saved workflows list");
+  if (forbidden) return forbidden;
+
   const { workflows } = listWorkflows({ eventTypes: TRACKED_EVENT_TYPES });
-  return NextResponse.json(workflows.map(({ id, name }) => ({ id, name })));
+  return NextResponse.json(
+    workflows.map(({ id, name }): WorkflowChoice => ({ id, name })),
+  );
 }

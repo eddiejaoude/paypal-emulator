@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkForwardTarget } from "@/lib/forward-target";
-import type { ForwardTargetHealth } from "@/lib/forward-target";
+import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
  * Whether STUDIO_FORWARD_URL is configured and the server at that address is
@@ -11,6 +11,9 @@ import type { ForwardTargetHealth } from "@/lib/forward-target";
  * that needs the network: `reachable`. The header's AppIndicator calls it on
  * mount only when there is a target to dial, and every 30s after that.
  */
-export async function GET(): Promise<NextResponse<ForwardTargetHealth>> {
+export async function GET(req: Request): Promise<Response> {
+  const forbidden = forbiddenTunnel(req, "forward target check");
+  if (forbidden) return forbidden;
+
   return NextResponse.json(await checkForwardTarget());
 }

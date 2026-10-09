@@ -23,10 +23,11 @@ import {
   WEBHOOK_RECEIVED,
 } from "@/lib/event-bus";
 import { GET } from "@/app/api/studio/stream/route";
+import { loopbackRequest } from "../support/loopback-request";
 
 /** Connect and hand back a decoded frame reader plus the closer. */
 async function connect() {
-  const res = await GET();
+  const res = await GET(loopbackRequest("/api/studio/stream"));
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   const frame = async () => decoder.decode((await reader.read()).value);

@@ -5,6 +5,7 @@ import {
   STUDIO_TRANSFER,
 } from "@/lib/event-bus";
 import { transferFrame, type StudioTransferEvent } from "@/lib/studio-stream";
+import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
  * GET /api/studio/stream
@@ -25,8 +26,14 @@ import { transferFrame, type StudioTransferEvent } from "@/lib/studio-stream";
  * producer that knows what moved, in which direction, and whether it worked.
  * Direction is never inferred from a generic frame: REFRESH_UI and
  * WEBHOOK_RECEIVED map to refresh frames and nothing else.
+ *
+ * The tunnel gate runs before the stream is built, so a refused request
+ * registers no bus listener and arms no heartbeat.
  */
-export async function GET(): Promise<Response> {
+export async function GET(req: Request): Promise<Response> {
+  const forbidden = forbiddenTunnel(req, "live update stream");
+  if (forbidden) return forbidden;
+
   const encoder = new TextEncoder();
   const subscriptions: Array<[string, (...args: unknown[]) => void]> = [];
   let heartbeat: ReturnType<typeof setInterval> | undefined;
