@@ -86,6 +86,27 @@ const CARD_AUTHORIZE_CREATE_DRIFT: readonly KnownDrift[] = [
   },
 ];
 
+/**
+ * The keys of one Orders v2 amount 422 detail, the same on every
+ * DECIMALS_NOT_SUPPORTED step #811 added: sandbox echoes `value` and sends no
+ * `location`, the emulator the reverse.
+ */
+const ORDER_DECIMALS_DETAIL_DRIFT: readonly KnownDrift[] = [
+  {
+    field: "keyPaths",
+    sandbox: "only sandbox: details[].value",
+    emulator: "only emulator: details[].location",
+    note:
+      "Both surfaces answer 422 UNPROCESSABLE_ENTITY with one " +
+      "DECIMALS_NOT_SUPPORTED detail on the same field, and sandbox's detail " +
+      "echoes the `value` as sent and carries no `location` (credentialed " +
+      "runs on 2026-10-09, #811), as on every Orders v2 amount 422 measured " +
+      "for #748. `amountIssues` in lib/emulator/order-amount.ts writes " +
+      '`location: "body"` and `unprocessableAll` in lib/emulator/wire.ts ' +
+      "carries no `value`. Not deliberate. What would close it: #810.",
+  },
+];
+
 export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   {
     scenario: ORDERS,
@@ -160,6 +181,17 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
       },
     ],
   },
+  ...[
+    "create an order with a decimal JPY amount",
+    "create an order with a three-decimal JPY amount",
+    "create an order with three USD places ending in zero",
+    "create an order whose item_total has three places ending in zero",
+  ].map((step): KnownDriftRecord => ({
+    scenario: ORDERS,
+    step,
+    operation: "POST /v2/checkout/orders",
+    entries: ORDER_DECIMALS_DETAIL_DRIFT,
+  })),
   {
     scenario: ORDERS,
     step: "create a CAPTURE order paid with a card",

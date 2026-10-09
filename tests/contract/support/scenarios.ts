@@ -691,6 +691,104 @@ const orderSteps: ScenarioStep[] = [
     },
     knownDrift: knownDriftFor("create an order with a three-decimal amount"),
   },
+  // ── Decimals a currency does not take (#811) ─────────────────────────────
+  //
+  // HUF, JPY and TWD take no decimals
+  // (https://developer.paypal.com/api/rest/reference/currency-codes/), and
+  // sandbox refuses three places ending in zero on every other currency with
+  // the same issue. Credentialed on 2026-10-02 and 2026-10-09: each answered
+  // 422 with this one detail. Refusals, so nothing is left in the account.
+  ...(
+    [
+      [
+        "create an order with a decimal JPY amount",
+        "JPY",
+        "12.3",
+        "jpy-decimal",
+      ],
+      [
+        "create an order with a three-decimal JPY amount",
+        "JPY",
+        "12.345",
+        "jpy-three-decimals",
+      ],
+      [
+        "create an order with three USD places ending in zero",
+        "USD",
+        "12.340",
+        "usd-trailing-zero",
+      ],
+    ] as const
+  ).map(([name, currency, value, key]): ScenarioStep => ({
+    name,
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: currency, value },
+          },
+        ],
+      },
+      requestId: context.requestId(`order-${key}`),
+    }),
+    expect: (exchange) => {
+      // DECIMALS_NOT_SUPPORTED, never DECIMAL_PRECISION beside it, even
+      // for JPY "12.345", which has the three places that rule names.
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toEqual([
+        {
+          field: "/purchase_units/@reference_id=='default'/amount/value",
+          issue: "DECIMALS_NOT_SUPPORTED",
+        },
+      ]);
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor(name),
+  })),
+  {
+    name: "create an order whose item_total has three places ending in zero",
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: {
+              currency_code: "USD",
+              value: "12.34",
+              breakdown: {
+                item_total: { currency_code: "USD", value: "12.340" },
+              },
+            },
+          },
+        ],
+      },
+      requestId: context.requestId("order-item-total-trailing-zero"),
+    }),
+    expect: (exchange) => {
+      // The rule holds on a breakdown part as on the total, and the part
+      // still adds up (12.340 is 12.34), so it is the only detail.
+      expect(exchange.status).toBe(422);
+      expect(issues(exchange)).toEqual([
+        {
+          field:
+            "/purchase_units/@reference_id=='default'/amount/breakdown/item_total/value",
+          issue: "DECIMALS_NOT_SUPPORTED",
+        },
+      ]);
+      expectDebugId(exchange);
+    },
+    knownDrift: knownDriftFor(
+      "create an order whose item_total has three places ending in zero",
+    ),
+  },
   {
     name: "create an order with a lower-case currency code",
     request: (context) => ({
