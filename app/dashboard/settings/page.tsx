@@ -318,9 +318,8 @@ export default async function SettingsPage({
         <div className="flex min-w-0 items-baseline gap-2">
           <span className="text-xs text-zinc-400">Selected sandbox app</span>
           {/* `title` on every truncation, as the profile rows do
-              (credential-profile-identity.tsx, subscriber-actions.tsx:188):
-              a cut label that cannot be read anywhere answers half the
-              question it exists for. */}
+              (credential-profile-identity.tsx): a cut label that cannot be
+              read anywhere answers half the question it exists for. */}
           <span
             className="truncate text-sm font-semibold text-zinc-100"
             title={activeProfile?.maskedClientId ?? undefined}

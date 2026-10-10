@@ -167,11 +167,11 @@ export function CredentialProfileIdentity({
 
   return (
     <>
-      {/* Every `truncate` here carries a `title`, the way the Simulate menu
-          does (subscriber-actions.tsx:188). Without it a 52-character sandbox
-          account email was cut in the 320px menu row AND in the Settings card,
-          so the value could not be read anywhere in the product — the field
-          existed to answer "which app is this" and answered half of it. */}
+      {/* Every `truncate` here carries a `title`. Without it a 52-character
+          sandbox account email was cut in the 320px menu row AND in the
+          Settings card, so the value could not be read anywhere in the
+          product — the field existed to answer "which app is this" and
+          answered half of it. */}
       <p
         className="mt-0.5 truncate font-mono text-xs text-zinc-400"
         title={profile.maskedClientId}

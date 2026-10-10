@@ -330,17 +330,72 @@ test.describe("Subscriptions page actions", () => {
     // Collapsed, the row shows only what a real PayPal account can do.
     await expect(row.getByRole("button", { name: "Renew now" })).toHaveCount(0);
 
+    // Opening the menu must not move the table (#966): it used to open
+    // inline, grow the row from 90px to 223px and re-flow every column.
+    const layout = () =>
+      row.evaluate((tr) => ({
+        height: Math.round(tr.getBoundingClientRect().height),
+        columns: [...(tr.closest("table")?.querySelectorAll("th") ?? [])].map(
+          (th) => Math.round(th.getBoundingClientRect().width),
+        ),
+      }));
+    const closed = await layout();
+
     const menu = await openSimulateMenu(row);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(await layout()).toEqual(closed);
+
+    // And it sits where place() put it, against the viewport, with every
+    // item reachable: an ancestor that gained a transform, filter or
+    // `contain` would become the panel's containing block and clip it inside
+    // the table's horizontal scroller, and only these checks would notice.
+    // Measured once `overlay-enter`'s 4px slide has finished.
+    expect(
+      await menu.evaluate(async (m) => {
+        const panel = m.parentElement;
+        if (!panel) return "no panel";
+        await Promise.all(panel.getAnimations().map((a) => a.finished));
+        const r = panel.getBoundingClientRect();
+        const { left, top, bottom } = panel.style;
+        return {
+          left: Math.abs(r.left - parseFloat(left)) < 1,
+          vertical: top
+            ? Math.abs(r.top - parseFloat(top)) < 1
+            : Math.abs(innerHeight - r.bottom - parseFloat(bottom)) < 1,
+          reachable: [...m.querySelectorAll('[role="menuitem"]')].every(
+            (item) => {
+              const b = item.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                b.left + b.width / 2,
+                b.top + b.height / 2,
+              );
+              return hit !== null && item.contains(hit);
+            },
+          ),
+        };
+      }),
+    ).toEqual({ left: true, vertical: true, reachable: true });
+
     const items = menu.getByRole("menuitem");
-    await expect(items).toHaveText([
+    const names = [
       "Renew now",
       "Renew ×3",
       "Fail payment",
       "Refund last payment",
       "Reverse last payment",
       "Expire term",
-    ]);
+    ];
+    await expect(items).toHaveCount(names.length);
+    for (const [i, name] of names.entries()) {
+      await expect(items.nth(i)).toHaveAccessibleName(name);
+    }
+    // What each one fires is on screen and announced, not in a hover title.
+    await expect(items.nth(0)).toHaveAccessibleDescription(
+      /PAYMENT\.SALE\.COMPLETED/,
+    );
+    await expect(items.nth(5)).toHaveAccessibleDescription(
+      /BILLING\.SUBSCRIPTION\.EXPIRED/,
+    );
 
     // Opening hands focus to the menu, and the arrows walk it — including
     // the wrap that makes the last item one key away from the first.
@@ -366,6 +421,44 @@ test.describe("Subscriptions page actions", () => {
     await expect(
       row.getByRole("button", { name: "Cancel subscription" }),
     ).toBeVisible();
+
+    // The panel floats over the page, so it must not outlive its trigger:
+    // scrolling the row out of sight closes it and returns focus (#966).
+    // Scrolled by however far takes the trigger past an edge of the
+    // scroller, in whichever direction has the room, so the precondition
+    // does not depend on where the viewport left the row.
+    await page.keyboard.press("ArrowUp");
+    await expect(items.nth(5)).toBeFocused();
+    expect(
+      await trigger.evaluate((button) => {
+        const main = document.getElementById("main");
+        const scroller =
+          main && main.scrollHeight > main.clientHeight
+            ? main
+            : document.scrollingElement;
+        if (!scroller) return "no scroller";
+        const view =
+          scroller === document.scrollingElement
+            ? { top: 0, bottom: innerHeight }
+            : scroller.getBoundingClientRect();
+        const r = button.getBoundingClientRect();
+        const down = Math.ceil(r.bottom - view.top) + 1;
+        const up = Math.ceil(view.bottom - r.top) + 1;
+        const roomDown =
+          scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+        if (roomDown >= down) {
+          scroller.scrollBy({ top: down, behavior: "instant" });
+          return "scrolled";
+        }
+        if (scroller.scrollTop >= up) {
+          scroller.scrollBy({ top: -up, behavior: "instant" });
+          return "scrolled";
+        }
+        return `no room to scroll the trigger out of sight: needs ${down} down (has ${roomDown}) or ${up} up (has ${scroller.scrollTop})`;
+      }),
+    ).toBe("scrolled");
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
   });
 
   test("plan change announces its question and returns focus on Escape and Keep", async ({

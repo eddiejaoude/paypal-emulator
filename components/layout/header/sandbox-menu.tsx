@@ -11,7 +11,7 @@
  * primitive for "one of these is the current one", so the active profile is
  * announced as chosen rather than merely painted green. Roving `tabIndex` and
  * the arrow keys follow the pattern the Simulate menu already sets
- * (components/dashboard/subscriber-actions.tsx) — one tab stop for the whole
+ * (components/dashboard/simulate-menu.tsx) — one tab stop for the whole
  * menu, arrows inside it.
  *
  * Each row's name is short on purpose ("Use sandbox Marketplace"). The identity

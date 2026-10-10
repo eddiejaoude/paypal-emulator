@@ -26,6 +26,7 @@ import {
   SAMPLE_SUBSCRIBERS,
 } from "@/lib/sample-ids";
 import { appPageRoutes } from "./support/routes";
+import { openSimulateMenu } from "./support/simulate";
 import { TEST_LAB_TABS } from "@/lib/test-lab";
 
 /**
@@ -469,7 +470,7 @@ test.describe("Accessibility", () => {
     await expect(payoutStatus).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("subscriber cancel and plan-change confirmations have no serious violations", async ({
+  test("subscriber cancel, plan-change and Simulate menus have no serious violations", async ({
     page,
   }) => {
     await page.goto("/dashboard/subscriptions");
@@ -493,6 +494,12 @@ test.describe("Accessibility", () => {
       page,
       "the subscriber plan-change confirmation",
     );
+
+    // The Simulate menu floats over the page (#966): its note, groups and
+    // described items are audited open, where they exist.
+    await page.keyboard.press("Escape");
+    await openSimulateMenu(row);
+    await expectNoSeriousA11yViolations(page, "the subscriber Simulate menu");
   });
 
   test("dispute forms have no serious violations", async ({ page }) => {
