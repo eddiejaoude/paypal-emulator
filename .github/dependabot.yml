@@ -14,9 +14,9 @@ updates:
     # The checkout demo has its own package.json and lockfile, and a developer
     # following README "Run the independent Next.js checkout demo" installs
     # them, so it is watched like Studio itself (#833). One entry rather than
-    # two so the groups below span both directories: a next or react bump
-    # lands in Studio and the demo in the same PR, and the demo cannot fall
-    # behind the versions Studio runs.
+    # two so the groups and exclusions below span both directories: a next or
+    # react bump lands in Studio and the demo in the same PR, and the demo
+    # cannot fall behind the versions Studio runs.
     directories:
       - "/"
       - "/examples/nextjs-checkout"
@@ -42,14 +42,47 @@ updates:
           - next
           - "@next/*"
           - eslint-config-next
+      # The two groups below sort the rest by dependency type, and each
+      # excludes every pattern of the react and next groups above. Without
+      # that, a package two groups match can go to the more specific one
+      # rather than the first: Dependabot scores a group with no patterns
+      # (these two) 500 and a wildcard such as "@next/*" about 90, so
+      # @next/mdx left the next group for production-dependencies and #829
+      # split it from the next bump in #827 (#851). Exact names score 1000
+      # and stay put today, and only because the next and react groups are
+      # listed first: the engine lets a name sit in several groups and a
+      # later group skips what an earlier one already handled, which is the
+      # first-match rule GitHub's reference describes. An exclusion is
+      # checked before anything else, so it removes the type group from the
+      # contest whatever the scoring or the group order. Source:
+      # dependabot-core common/lib/dependabot/dependency_group.rb and
+      # updater/lib/dependabot/updater/pattern_specificity_calculator.rb.
+      # Both groups carry the full list, so a package moving between
+      # dependencies and devDependencies cannot reopen the split;
+      # tests/unit/dependabot-groups.test.ts holds them to it.
+      #
       # Everything the product does not ship: one PR a week.
       dev-dependencies:
         dependency-type: development
         exclude-patterns:
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
+          - next
+          - "@next/*"
           - eslint-config-next
       # And one for the rest of the runtime dependencies.
       production-dependencies:
         dependency-type: production
+        exclude-patterns:
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
+          - next
+          - "@next/*"
+          - eslint-config-next
     ignore:
       - dependency-name: "@vitest/coverage-v8"
         update-types:
