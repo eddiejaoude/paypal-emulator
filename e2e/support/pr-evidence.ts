@@ -21,9 +21,11 @@ import type { Page, PlaywrightTestProject } from "@playwright/test";
 export const PR_EVIDENCE = process.env.PW_PR_EVIDENCE === "1";
 
 /**
- * The one instant both halves of an evidence render believe it is: every
+ * The one instant both halves of an evidence render START at: every
  * Studio server's `Date` (through e2e/support/frozen-clock.cjs) and the
- * browser's (page.clock.setFixedTime in the coverage fixture).
+ * browser's (page.clock.setFixedTime in the coverage fixture). A test that
+ * needs time to pass moves both forward together with advanceEvidenceClock
+ * below, so the two still agree afterwards, just no longer on this instant.
  *
  * One instant, not the visual project's two (FROZEN_NOW in
  * playwright.config.ts has that story), because this one is AFTER the seed's
