@@ -14,6 +14,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { request as httpRequest } from "node:http";
 import { resolve } from "node:path";
 import { FROZEN_CLOCK_ADVANCE_PATH } from "@/e2e/support/pr-evidence";
 
@@ -45,7 +46,16 @@ beforeAll(async () => {
     },
   );
   if (!child.stdout) throw new Error("frozen-clock child has no stdout pipe");
-  const [chunk] = (await once(child.stdout, "data")) as [Buffer];
+  // Raced against exit, so a preload that throws on boot fails here with its
+  // exit code instead of as a hook timeout (its reason is on stderr above).
+  const [chunk] = (await Promise.race([
+    once(child.stdout, "data"),
+    once(child, "exit").then(([code]) => {
+      throw new Error(
+        `frozen-clock child exited with ${String(code)} before listening`,
+      );
+    }),
+  ])) as [Buffer];
   origin = `http://127.0.0.1:${chunk.toString().trim()}`;
 });
 
@@ -72,6 +82,29 @@ async function serverClock(): Promise<{ now: number; date: string }> {
 
 function advance(ms: string, method = "POST"): Promise<Response> {
   return fetch(`${origin}${FROZEN_CLOCK_ADVANCE_PATH}?ms=${ms}`, { method });
+}
+
+/**
+ * A one-second advance carrying `headers`, through node:http rather than
+ * fetch so Host is sent exactly as given. Resolves with the status code.
+ */
+function advanceWith(headers: Record<string, string>): Promise<number> {
+  const {
+    promise,
+    resolve: answered,
+    reject,
+  } = Promise.withResolvers<number>();
+  const request = httpRequest(
+    `${origin}${FROZEN_CLOCK_ADVANCE_PATH}?ms=1000`,
+    { method: "POST", headers },
+    (response) => {
+      response.resume();
+      answered(response.statusCode ?? 0);
+    },
+  );
+  request.on("error", reject);
+  request.end();
+  return promise;
 }
 
 describe("frozen-clock advance", () => {
@@ -122,6 +155,32 @@ describe("frozen-clock advance", () => {
     expect(response.status).toBe(405);
     expect(response.headers.get("allow")).toBe("POST");
     expect(await serverClock()).toEqual(before);
+  });
+
+  it.each([
+    ["a cross-origin page", { origin: "https://evil.example" }],
+    ["an unparseable Origin", { origin: "not a url" }],
+    ["a non-loopback Host", { host: "studio.example" }],
+    ["a Cloudflare edge request", { "cf-ray": "8f00000000000000-LHR" }],
+    [
+      "a tunnel request with a spoofed loopback Host",
+      { host: "localhost", "cf-connecting-ip": "203.0.113.7" },
+    ],
+  ])("refuses %s with 403 and leaves the instant", async (_, headers) => {
+    const before = await serverClock();
+    expect(await advanceWith(headers)).toBe(403);
+    expect(await serverClock()).toEqual(before);
+  });
+
+  it("accepts a loopback Origin and Host, the way a local page or test sends them", async () => {
+    const before = await serverClock();
+    expect(
+      await advanceWith({
+        host: "localhost:3000",
+        origin: "http://localhost:3000",
+      }),
+    ).toBe(200);
+    expect((await serverClock()).now).toBe(before.now + 1_000);
   });
 
   it("passes every other path to the server untouched", async () => {

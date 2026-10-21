@@ -20,8 +20,10 @@
  * frozen instant, the re-base sees a dataset that is already current and does
  * nothing, and every formatter prints the same characters forever.
  *
- * Only `Date` is touched. Timers stay real, so nothing in the server hangs
- * waiting for a clock that never advances.
+ * Of the globals that tell time, only `Date` is touched. Timers stay real, so
+ * nothing in the server hangs waiting for a clock that never advances. The
+ * one other patch is the request hook below (`http.Server.prototype.emit`),
+ * which answers one test-only path and touches no time of its own.
  *
  * The instant moves in exactly one way: forward, when a test asks (#990).
  * A frozen clock makes every write share one timestamp, so a claim of the
@@ -34,7 +36,9 @@
  * makes afterwards sees the moved clock. Forward only, like a real clock: a
  * watermark the product keeps monotonic (markActivitySeen) must never be
  * left ahead of "now". The route is answered here, before Next sees the
- * request, so it exists only on a server started with this file preloaded.
+ * request, so it exists only on a server started with this file preloaded,
+ * and it is a local control write like any other: refused with 403 unless
+ * it came from this machine (see `refusal` below).
  * e2e/support/pr-evidence.ts (advanceEvidenceClock) is the one caller.
  */
 const http = require("node:http");
@@ -60,13 +64,63 @@ const ADVANCE_PATH = "/__frozen-clock/advance";
 const WHOLE_MS = /^[1-9]\d*$/;
 
 /**
- * Answer one advance request. A 400 or 405 leaves the instant where it was,
- * so a malformed call fails the test that made it instead of moving the
+ * The loopback names, the same set lib/request-origin.ts allows. Repeated
+ * rather than imported: this file is plain CommonJS preloaded before Next
+ * starts, and cannot load a TypeScript module.
+ */
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** The hostname of `value` parsed as a URL, or null when it does not parse. */
+function hostnameOf(value) {
+  try {
+    return new URL(value).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why this request may not move the clock, or null when it may: the two
+ * rules of `forbiddenLocalControl` in lib/request-origin.ts, which every
+ * other local control write goes through. The servers start with no `-H`
+ * (playwright.config.ts), so they listen on every interface for a whole run.
+ *
+ * 1. Host must be loopback and no Cloudflare edge header present
+ *    (`forbiddenTunnel`), so the write stays off the LAN and the tunnel.
+ * 2. Origin, when sent, must be loopback (`forbiddenOrigin`): a page the
+ *    developer has open can send a cross-origin POST, and CORS only stops it
+ *    reading the answer, never the request arriving.
+ */
+function refusal(headers) {
+  if (
+    headers["cf-ray"] !== undefined ||
+    headers["cf-connecting-ip"] !== undefined ||
+    !LOCAL_HOSTNAMES.has(hostnameOf(`http://${headers.host ?? ""}`) ?? "")
+  ) {
+    return "frozen-clock: only requests addressed to localhost may move the clock";
+  }
+  if (
+    headers.origin !== undefined &&
+    !LOCAL_HOSTNAMES.has(hostnameOf(headers.origin) ?? "")
+  ) {
+    return "frozen-clock: cross-origin requests may not move the clock";
+  }
+  return null;
+}
+
+/**
+ * Answer one advance request. A 403, 405 or 400 leaves the instant where it
+ * was, so a malformed call fails the test that made it instead of moving the
  * clock by something nobody asked for.
  */
 function answerAdvance(request, response, url) {
   // Nothing is read from the body; drain it so the connection stays usable.
   request.resume();
+  const refused = refusal(request.headers);
+  if (refused !== null) {
+    response.writeHead(403, { "content-type": "text/plain" }).end(refused);
+    return;
+  }
   if (request.method !== "POST") {
     response.writeHead(405, { allow: "POST" }).end();
     return;
