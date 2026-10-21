@@ -9,7 +9,8 @@
  *
  * The first block drives the pure grouping with hand-built feeds; the second
  * runs the real reader over the offline sample dataset, which is what a
- * developer sees before connecting anything.
+ * developer sees before connecting anything. The last pins the flat feed's
+ * payment line to the payment's own currency (#987).
  */
 import { describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
@@ -38,7 +39,7 @@ function payment(
       id: `payment-${rowKey}`,
       kind: "payment",
       label: paypalId,
-      sub: "buyer · $10",
+      sub: "buyer · $10.00",
       href: "/dashboard/payments",
       timestamp: at(minute),
       status: "ok",
@@ -449,5 +450,24 @@ describe("getActivityGroups over the offline sample data", () => {
         (c) => c.kind === "webhook" && c.eventType === "PAYMENT.SALE.COMPLETED",
       ),
     ).toBe(true);
+  });
+});
+
+describe("the flat feed's payment detail line", () => {
+  // The sidebar and the Overview panel print `item.sub` as is, so this line
+  // is what a developer reads about a payment there (#987).
+  async function subOf(orderId: string): Promise<string | undefined> {
+    const items = await getActivityItems(ACTIVITY_FEED_MAX);
+    return items.find((item) => item.id === `payment-${orderId}`)?.sub;
+  }
+
+  it("formats a USD payment's amount in dollars with its cents", async () => {
+    expect(await subOf(SAMPLE_ORDERS.chenCaptured)).toBe(
+      "sarah.chen · $149.99",
+    );
+  });
+
+  it("boundary, a non-USD payment shows its own currency, never a dollar sign", async () => {
+    expect(await subOf(SAMPLE_ORDERS.euro)).toBe("lena.fischer · €129.50");
   });
 });

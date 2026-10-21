@@ -20,6 +20,7 @@ import {
   getActivitySeenAt,
 } from "@/lib/activity-store";
 import { groupActivity, type ActivityEntry } from "@/lib/activity-groups";
+import { fmtCurrency } from "@/lib/format";
 import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { subscriberHref } from "@/lib/subscriber-href";
@@ -91,7 +92,8 @@ async function readActivityEntries(limit: number): Promise<ActivityEntry[]> {
         // The row key keys the feed item, but it is not what a developer
         // recognises at a glance.
         label: paypalIdFor(p),
-        sub: `${p.customer.split("@")[0]} · $${p.amount}`,
+        // The payment's own currency (#987): a EUR order read "$31" here.
+        sub: `${p.customer.split("@")[0]} · ${fmtCurrency(p.amount, p.currency)}`,
         href: "/dashboard/payments",
         timestamp: p.createdAt,
         status:
