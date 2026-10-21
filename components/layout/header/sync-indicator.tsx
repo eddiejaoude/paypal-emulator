@@ -25,6 +25,7 @@ import {
   RELOAD_SAMPLES_ACTION,
   SNAPSHOT_LABEL,
   SWITCH_AND_SYNC_ACTION,
+  SYNC_CHIP_LABEL,
   SYNC_JOINED_NOTICE,
   SYNC_SANDBOX_ACTION,
   snapshotRefusal,
@@ -363,13 +364,13 @@ export function SyncIndicator({
 
   const chipLabel =
     syncing === "all"
-      ? "Syncing…"
+      ? SYNC_CHIP_LABEL.syncing
       : offline
-        ? "Sample data"
+        ? SYNC_CHIP_LABEL.offline
         : snapshot
-          ? "Snapshot"
+          ? SYNC_CHIP_LABEL.snapshot
           : globalStatus === "never"
-            ? "Sync"
+            ? SYNC_CHIP_LABEL.never
             : fmtRelativeTime(mostRecent);
 
   // ── Dot colours for per-type rows ──────────────────────────────────────────

@@ -52,6 +52,19 @@ export const SYNC_SANDBOX_ACTION = "Sync sandbox data";
 export const RELOAD_SAMPLES_ACTION = "Reload samples";
 
 /**
+ * The header sync chip's fixed labels, one per state that is not a relative
+ * time; otherwise the chip reads `fmtRelativeTime` of the newest sync
+ * (lib/format.ts). Named here so e2e/support/sync-chip.ts finds the chip by
+ * the words it renders rather than by its own copy of them (#995).
+ */
+export const SYNC_CHIP_LABEL = {
+  syncing: "Syncing…",
+  offline: "Sample data",
+  snapshot: "Snapshot",
+  never: "Sync",
+} as const;
+
+/**
  * The pin, stated with the thing that has to change. Shared by the sidebar's
  * locked control, the sandbox menu, the sync menu, Settings, Health and
  * `switchToSandbox`'s refusal, so none of them can offer a click that the pin
