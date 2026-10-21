@@ -48,7 +48,7 @@ export type TestSelection = {
 
 /**
  * The `playwright test` options that consume a value, by every spelling the
- * CLI accepts, read from @playwright/test 1.63's option table
+ * CLI accepts, read from @playwright/test 1.64's option table
  * (node_modules/playwright/lib/program.js, `testOptions`).
  *
  *   one       `<value>`: always takes the next argument (or `=value`)
@@ -84,6 +84,7 @@ export const TEST_OPTION_ARITY: Readonly<
   "--retries": "one",
   "--run-agents": "one",
   "--shard": "one",
+  "--shuffle": "optional",
   "--test-list": "one",
   "--test-list-invert": "one",
   "--timeout": "one",

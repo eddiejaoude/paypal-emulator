@@ -85,8 +85,9 @@ export function JourneysSection() {
                   disabled={running !== null}
                   // Five buttons all named "Run" are indistinguishable in a
                   // screen reader's control list; the journey name is the
-                  // only thing that tells them apart.
-                  aria-label={`Run journey: ${journey.name}`}
+                  // only thing that tells them apart. The name opens with
+                  // the visible word, "Running" included (WCAG 2.5.3).
+                  aria-label={`${isRunning ? "Running" : "Run"} journey: ${journey.name}`}
                   className="flex-shrink-0 font-medium"
                 >
                   {isRunning ? "Running…" : "Run"}

@@ -193,22 +193,54 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
- * A row's accessible name: the recorded facts in the order the row draws
- * them. The pill paints a summary rather than the facts (a truncated path, a
- * "via Studio" suffix it drops when a status label needs the room), so the
- * name has always carried the whole of each one.
+ * What a pill paints on its second line. A long path keeps its method and its
+ * last segment ("POST /.../capture") because the full one needs 330px at 12px
+ * mono and a two-lane span is 290px wide at 1440. The whole path is on the
+ * pill's accessible name and in the evidence panel.
+ */
+function pillSummary(event: JourneyEvent): string | undefined {
+  if (!event.request) return event.detail ?? event.note;
+  const { method, path } = event.request;
+  const segments = path.split("/").filter(Boolean);
+  return `${method} ${segments.length > 3 ? `/.../${segments.at(-1)}` : path}`;
+}
+
+/**
+ * Whether a pill paints its "via Studio" suffix. A failed call spends its row
+ * on the status label instead: 144px of "UNPROCESSABLE_ENTITY" out of the
+ * 351px the app lane has leaves 20px of the pill for the suffix, which renders
+ * as a bare ellipsis, measured.
+ */
+function pillShowsViaStudio(event: JourneyEvent): boolean {
+  return (
+    Boolean(event.viaStudio) &&
+    !(event.outcome === "error" && event.statusLabel)
+  );
+}
+
+/**
+ * A row's accessible name: the recorded facts the pill paints, then the ones
+ * it paints only a summary of. It opens with the pill's text in its DOM order
+ * (title, summary line, then "via Studio") so a speech-input user can say
+ * what they see (WCAG 2.5.3, Label in Name). The suffix is last in the DOM
+ * because it is the part that disappears: on a narrow lane the title takes
+ * the whole first line and the suffix truncates to nothing (measured: 0px of
+ * a 131px pill), and a hidden word between two visible ones breaks the
+ * match where a hidden word at the end does not. The full path follows.
  *
  * One function rather than one per presentation: the lane row and the table
  * row below name the same recorded call, and two names for one call is two
  * things to keep in agreement (#356).
  */
 function eventLabel(event: JourneyEvent): string {
+  const summary = pillSummary(event);
   return [
     event.title,
+    summary ?? "",
     event.viaStudio ? "via Studio" : "",
-    event.request
-      ? `${event.request.method} ${event.request.path}`
-      : event.detail,
+    event.request && summary !== `${event.request.method} ${event.request.path}`
+      ? `path ${event.request.path}`
+      : "",
     event.status ? `status ${event.status} ${event.statusLabel ?? ""}` : "",
     event.sharesRequestId
       ? `${retryNote(event.sharesRequestId)}, PayPal-Request-Id ${event.sharesRequestId.requestId}`
@@ -484,18 +516,7 @@ function EventRow({
   const tone = eventTone(event);
   const absent = event.outcome === "missing";
   const failed = event.outcome === "error";
-  /* The pill is a summary: a long path keeps its method and its last segment
-     ("POST /.../capture") because the full one needs 330px at 12px mono and a
-     two-lane span is 290px wide at 1440. The whole path is on the pill's
-     accessible name and in the evidence panel. */
-  const segments = event.request?.path.split("/").filter(Boolean) ?? [];
-  const shortPath =
-    segments.length > 3
-      ? `/.../${segments.at(-1)}`
-      : (event.request?.path ?? "");
-  const secondLine = event.request
-    ? `${event.request.method} ${shortPath}`
-    : (event.detail ?? event.note);
+  const secondLine = pillSummary(event);
   /* Anchored on the source lane and grown toward the destination, exactly as
      far as its own content needs: at least the span between the two lane
      centres, at most the lane area it has left, and `fit-content` in between.
@@ -615,56 +636,63 @@ function EventRow({
                  row's ", selected". */
               {...(selected ? { "aria-current": "true" } : {})}
               aria-label={eventLabel(event)}
+              /* A grid, so the DOM can carry the text in the order the name
+                 says it (title, summary line, "via Studio") while the suffix
+                 is still drawn beside the title: see eventLabel. The title's
+                 track is `auto`, so it takes the first line before the
+                 suffix's `minmax(0,1fr)` gets anything, the same priority
+                 the old shrink-0 title had over the truncating suffix. */
               className={cn(
-                "flex h-10 min-w-0 max-w-72 flex-1 flex-col items-start justify-center gap-0 rounded-md border bg-zinc-950 px-2 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500",
+                "grid h-10 min-w-0 max-w-72 flex-1 grid-cols-[auto_auto_minmax(0,1fr)] content-center items-center gap-x-1.5 gap-y-0 rounded-md border bg-zinc-950 px-2 py-1 text-left text-xs leading-[15px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500",
                 absent ? "border-dashed" : "",
                 selected
                   ? "border-blue-500"
                   : cn(PILL_BORDER_CLASSES[tone], "hover:border-zinc-600"),
               )}
             >
-              <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-semibold leading-[15px]">
-                <span className={cn("shrink-0", ICON_CLASSES[tone])}>
-                  {failed ? (
-                    <CrossIcon />
-                  ) : absent ? (
-                    tone === "blue" ? (
-                      <ClockIcon />
-                    ) : (
-                      <AbsentIcon />
-                    )
+              <span
+                className={cn("col-start-1 row-start-1", ICON_CLASSES[tone])}
+              >
+                {failed ? (
+                  <CrossIcon />
+                ) : absent ? (
+                  tone === "blue" ? (
+                    <ClockIcon />
                   ) : (
-                    <CheckIcon />
-                  )}
-                </span>
-                {/* The title never shrinks. */}
-                <span
-                  className={cn(
-                    "max-w-full shrink-0 truncate",
-                    PILL_TITLE_CLASSES[tone],
-                  )}
-                >
-                  {event.title}
-                </span>
-                {/* A failed call spends its row on the status label: 144px of
-                    "UNPROCESSABLE_ENTITY" out of the 351px the app lane has,
-                    which leaves 20px of the pill for this suffix and renders
-                    it as a bare ellipsis, measured. The Studio hop is still
-                    in the row's accessible name, in the step panel and in the
-                    lanes the row visibly crosses, and a clipped status label
-                    is the defect this review item was about. */}
-                {/* zinc-400, not zinc-500: the hop through Studio carries
-                    meaning, and zinc-500 on this card measures about 4:1,
-                    which axe reports as a serious contrast failure. */}
-                {event.viaStudio && !(failed && event.statusLabel) ? (
-                  <span className="min-w-0 truncate font-normal text-zinc-400">
-                    via Studio
-                  </span>
-                ) : null}
+                    <AbsentIcon />
+                  )
+                ) : (
+                  <CheckIcon />
+                )}
               </span>
+              <span
+                className={cn(
+                  "col-start-2 row-start-1 min-w-0 truncate font-semibold",
+                  PILL_TITLE_CLASSES[tone],
+                )}
+              >
+                {event.title}
+              </span>{" "}
+              {/* The spaces are for the label-in-name check, not the layout: a
+                  whitespace-only text node between grid items is discarded by
+                  the layout and kept as the pill's visible text, which
+                  otherwise runs "Create orderPOST" together. */}
               {secondLine ? (
-                <span className="w-full truncate font-mono text-xs leading-[15px] text-zinc-400">
+                <span className="col-span-3 row-start-2 min-w-0 truncate font-mono text-zinc-400">
                   {secondLine}
+                </span>
+              ) : null}{" "}
+              {/* Dropped on a failed call (pillShowsViaStudio). The Studio
+                  hop is still in the row's accessible name, in the step
+                  panel and in the lanes the row visibly crosses, and a
+                  clipped status label is the defect this review item was
+                  about. */}
+              {/* zinc-400, not zinc-500: the hop through Studio carries
+                  meaning, and zinc-500 on this card measures about 4:1,
+                  which axe reports as a serious contrast failure. */}
+              {pillShowsViaStudio(event) ? (
+                <span className="col-start-3 row-start-1 min-w-0 truncate text-zinc-400">
+                  via Studio
                 </span>
               ) : null}
             </Button>

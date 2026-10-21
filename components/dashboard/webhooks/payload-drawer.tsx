@@ -430,7 +430,7 @@ export function EventDrawer({
                 <CopyButton
                   text={payloadTypes}
                   label="Copy TS type"
-                  ariaLabel="Copy TypeScript type"
+                  ariaLabel="Copy TS type: TypeScript interfaces for this payload"
                 />
                 <Button
                   size="sm"

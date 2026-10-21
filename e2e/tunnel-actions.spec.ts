@@ -55,25 +55,23 @@ async function callTool(
  */
 async function withMcp<T>(page: Page, fn: () => Promise<T>): Promise<T> {
   await page.goto("/dashboard");
-  await page
-    .getByRole("button", { name: "MCP endpoint", pressed: false })
-    .click();
+  await page.getByRole("button", { name: "MCP off", pressed: false }).click();
   await expect(
-    page.getByRole("button", { name: "MCP endpoint", pressed: true }),
+    page.getByRole("button", { name: "MCP on", pressed: true }),
   ).toBeVisible();
   try {
     return await fn();
   } finally {
     await page.goto("/dashboard");
     const on = page.getByRole("button", {
-      name: "MCP endpoint",
+      name: "MCP on",
       pressed: true,
     });
     await on.waitFor();
     await on.click();
     await page.getByRole("button", { name: "Disable MCP endpoint" }).click();
     await expect(
-      page.getByRole("button", { name: "MCP endpoint", pressed: false }),
+      page.getByRole("button", { name: "MCP off", pressed: false }),
     ).toBeVisible();
   }
 }

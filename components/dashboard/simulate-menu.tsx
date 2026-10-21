@@ -318,44 +318,70 @@ export function SimulateMenu({
                 aria-label={group}
                 className="block border-t border-zinc-800 py-1 last:pb-0"
               >
-                {items.map(({ sim, index }) => (
-                  <Button
-                    key={sim.label}
-                    ref={(el) => {
-                      itemRefs.current[index] = el;
-                    }}
-                    role="menuitem"
-                    tabIndex={index === activeIndex ? 0 : -1}
-                    onClick={() => {
-                      closeToTrigger();
-                      sim.onSelect();
-                    }}
-                    disabled={disabled}
-                    aria-labelledby={`${idBase}-${index}-label`}
-                    aria-describedby={`${idBase}-${index}-description`}
-                    variant="ghost"
-                    size="none"
-                    // The ring is drawn inside the box: the panel scrolls
-                    // when the viewport is short, and a scroller clips an
-                    // outline drawn outside its children.
-                    className="w-full flex-col items-start gap-0.5 rounded-md px-3 py-1.5 text-left hover:bg-zinc-800 focus-visible:-outline-offset-2"
-                  >
+                {items.map(({ sim, index }) => {
+                  const select = () => {
+                    closeToTrigger();
+                    sim.onSelect();
+                  };
+                  const descriptionId = `${idBase}-${index}-description`;
+                  return (
+                    // The row is the box, the button its label: the split the
+                    // header's sandbox-menu.tsx uses. With the description
+                    // inside the button, axe 4.14 measured it as part of the
+                    // item's visible label, which the short name then failed
+                    // (label-content-name-mismatch, WCAG 2.5.3). The tint and
+                    // the ring move out here with the hit area. The ring is
+                    // drawn inside the box: the panel scrolls when the
+                    // viewport is short, and a scroller clips an outline
+                    // drawn outside its children.
                     <span
-                      id={`${idBase}-${index}-label`}
-                      className={`text-xs font-medium ${
-                        sim.destructive ? "text-red-400" : "text-zinc-200"
-                      }`}
+                      key={sim.label}
+                      role="none"
+                      className="block rounded-md hover:bg-zinc-800 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-blue-500"
                     >
-                      {sim.label}
+                      <Button
+                        ref={(el) => {
+                          itemRefs.current[index] = el;
+                        }}
+                        role="menuitem"
+                        tabIndex={index === activeIndex ? 0 : -1}
+                        onClick={select}
+                        disabled={disabled}
+                        aria-describedby={descriptionId}
+                        variant="ghost"
+                        size="none"
+                        className="flex w-full justify-start rounded-md px-3 pt-1.5 text-left focus-visible:outline-none"
+                      >
+                        <span
+                          className={`text-xs font-medium ${
+                            sim.destructive ? "text-red-400" : "text-zinc-200"
+                          }`}
+                        >
+                          {sim.label}
+                        </span>
+                      </Button>
+                      <span
+                        id={descriptionId}
+                        // Visible, and read out as the item's DESCRIPTION,
+                        // but not a member of the menu's own tree: a screen
+                        // reader that met it there as well would announce it
+                        // twice. `aria-describedby` reads a directly
+                        // referenced hidden element by design.
+                        aria-hidden
+                        // The rest of the hit area, forwarded rather than
+                        // left to bubble so one press is one simulation.
+                        // Keyboard users never need it: the button is still
+                        // the only focusable thing in the row.
+                        onClick={disabled ? undefined : select}
+                        className={`block px-3 pb-1.5 pt-0.5 text-[11px] text-zinc-400 [overflow-wrap:anywhere] ${
+                          disabled ? "cursor-wait opacity-50" : "cursor-pointer"
+                        }`}
+                      >
+                        {sim.description}
+                      </span>
                     </span>
-                    <span
-                      id={`${idBase}-${index}-description`}
-                      className="text-[11px] text-zinc-400 [overflow-wrap:anywhere]"
-                    >
-                      {sim.description}
-                    </span>
-                  </Button>
-                ))}
+                  );
+                })}
               </span>
             ))}
           </span>

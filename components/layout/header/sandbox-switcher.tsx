@@ -325,16 +325,22 @@ export function SandboxSwitcher({
             active
               ? // The mode belongs in the NAME, not only in the panel a click
                 // opens: without it a screen-reader user is told the app and
-                // never that nothing it does reaches PayPal.
-                `${SANDBOX_APP_LABEL}: ${active.label}, ${presentation.word}.${
+                // never that nothing it does reaches PayPal. The name opens
+                // with the face's visible words in their visible order (the
+                // label, the app, the "not in use" pill) so a speech-input
+                // user can say what they see (WCAG 2.5.3, Label in Name).
+                `${SANDBOX_APP_LABEL}: ${active.label}${
+                  offline ? ", not in use" : ""
+                }, ${presentation.word}.${
                   offline
-                    ? ` Not in use: Studio is using the ${MODE_LABEL.offline.toLowerCase()}, and this choice is saved for ${MODE_LABEL.sandbox} mode.`
+                    ? ` Studio is using the ${MODE_LABEL.offline.toLowerCase()}, and this choice is saved for ${MODE_LABEL.sandbox} mode.`
                     : ""
                 } Choose a sandbox app.`
               : // Nothing to choose between: the menu this opens offers the
                 // "+" and nothing else, so the name says what the control
-                // does rather than what it usually does.
-                `No ${SANDBOX_APP_LABEL.toLowerCase()} stored. Add one.`
+                // does rather than what it usually does, after the words the
+                // face shows.
+                `${SANDBOX_APP_LABEL}: None stored. Add one.`
           }
           // The face carries the house "this thing is broken" treatment for a
           // refused pair — the triple the forward-target chip uses for an
@@ -366,14 +372,19 @@ export function SandboxSwitcher({
               className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 sm:text-xs sm:font-medium sm:normal-case sm:tracking-normal"
             >
               {SANDBOX_APP_LABEL}
-            </span>
+            </span>{" "}
             <span
               title={active?.label}
               className="max-w-[8rem] truncate text-zinc-200 sm:max-w-[9rem]"
             >
               {active ? active.label : "None stored"}
             </span>
-          </span>
+          </span>{" "}
+          {/* The spaces are for the label-in-name check, not the layout: a
+              whitespace-only text node between flex items is discarded by the
+              layout and kept as the face's visible text, which otherwise
+              reads "Sandbox appCheckout sandboxnot in use", run-together
+              words the accessible name never says. */}
           {/* SELECTED, not in use. A green ✓ beside an app name was the whole
               visible story and read as "connected as this app". Violet — the
               hue the API-target badge and the data-source strip already use

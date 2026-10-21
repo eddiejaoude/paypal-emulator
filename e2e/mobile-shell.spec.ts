@@ -368,7 +368,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     await expect(
       page.locator('[data-testid="sandbox-switcher"] button[aria-haspopup]'),
     ).toHaveAccessibleName(
-      /Checkout sandbox, credentials not verified yet\. Not in use/,
+      /Checkout sandbox, not in use, credentials not verified yet\. Studio is using/,
       { timeout: 15_000 },
     );
     await expect(menu).toHaveCount(0);

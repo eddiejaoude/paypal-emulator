@@ -85,8 +85,7 @@ const ALL = [
   }),
 ];
 
-const face = () =>
-  screen.getByRole("button", { name: /^Sandbox app:|^No sandbox app/ });
+const face = () => screen.getByRole("button", { name: /^Sandbox app:/ });
 const menu = () => screen.getByRole("menu", { name: "Sandbox apps" });
 const closedMenu = () => screen.queryByRole("menu", { name: "Sandbox apps" });
 const row = (name: RegExp) => screen.getByRole("menuitemradio", { name });
@@ -476,7 +475,7 @@ describe("SandboxSwitcher", () => {
     // Nothing to choose between, so the name says what the control does: the
     // menu it opens offers the "+" and nothing else.
     expect(face().getAttribute("aria-label")).toBe(
-      "No sandbox app stored. Add one.",
+      "Sandbox app: None stored. Add one.",
     );
     await user.click(face());
 
@@ -849,9 +848,9 @@ describe("SandboxSwitcher", () => {
       // A screen-reader user was told which app Studio is authenticated as
       // and never that nothing it does reaches PayPal.
       expect(face().getAttribute("aria-label")).toBe(
-        "Sandbox app: Marketplace sandbox, credentials verified with PayPal. " +
-          "Not in use: Studio is using the local emulator, and this choice is " +
-          "saved for PayPal sandbox mode. Choose a sandbox app.",
+        "Sandbox app: Marketplace sandbox, not in use, credentials verified " +
+          "with PayPal. Studio is using the local emulator, and this choice " +
+          "is saved for PayPal sandbox mode. Choose a sandbox app.",
       );
     });
 

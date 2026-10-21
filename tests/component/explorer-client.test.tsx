@@ -161,7 +161,9 @@ describe("choosing an operation", () => {
     expect(screen.getByText(/90e8041/)).toBeDefined();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Build List products request" }),
+      screen.getByRole("button", {
+        name: "GET List products /v1/catalogs/products: build request",
+      }),
     );
     expect(window.history.pushState).toHaveBeenCalledWith(
       null,
