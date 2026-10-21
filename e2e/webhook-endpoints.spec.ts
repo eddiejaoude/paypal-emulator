@@ -113,7 +113,7 @@ test.describe("Webhook endpoint management", () => {
     const card = page.locator(`[data-endpoint-id="${id}"]`);
     await expect(card.getByText(DROPPED_EVENT, { exact: true })).toBeVisible();
 
-    await card.getByRole("button", { name: /Edit event types/ }).click();
+    await card.getByRole("button", { name: /^Edit events for / }).click();
     await card.getByRole("checkbox", { name: DROPPED_EVENT }).uncheck();
     await card.getByRole("button", { name: /^Save \d+ events$/ }).click();
 
@@ -121,7 +121,7 @@ test.describe("Webhook endpoint management", () => {
     // chip view to come back is what keeps the reload below from cancelling
     // the Server Action mid-flight.
     await expect(
-      card.getByRole("button", { name: /Edit event types/ }),
+      card.getByRole("button", { name: /^Edit events for / }),
     ).toBeVisible({ timeout: 30_000 });
 
     // Reloaded, so this is the emulator's state and not the page's memory of

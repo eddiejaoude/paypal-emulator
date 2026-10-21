@@ -22,10 +22,11 @@ async function gotoScenarios(page: Page): Promise<void> {
 
 async function runJourney(page: Page, journeyId: string): Promise<void> {
   const card = page.locator(`[data-journey="${journeyId}"]`);
-  // Each Run button is named after its journey, so this matches through the
-  // "Running…" label too — hence isEnabled, not isVisible, as the guard
-  // against clicking a run that is already in flight.
-  const runButton = card.getByRole("button", { name: /^Run journey:/ });
+  // Each Run button is named after its journey, and the name follows the
+  // label to "Running journey:" while a run is in flight, so this matches
+  // both — hence isEnabled, not isVisible, as the guard against clicking a
+  // run that is already in flight.
+  const runButton = card.getByRole("button", { name: /^Run(ning)? journey:/ });
   await expect(runButton).toBeVisible();
   await expect(async () => {
     if (await runButton.isEnabled()) await runButton.click();

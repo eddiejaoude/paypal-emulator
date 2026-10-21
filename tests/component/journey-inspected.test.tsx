@@ -169,7 +169,7 @@ describe("an inspected journey with no checkout guide (#356)", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /^Activate subscription, via Studio, POST .*status 204/,
+        name: /^Activate subscription, POST .*, via Studio, .*status 204/,
       }),
     );
 

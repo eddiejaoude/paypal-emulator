@@ -48,13 +48,17 @@ test.describe("API Explorer", () => {
       page.getByRole("heading", { name: "Quick requests" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Build List products request" }),
+      page.getByRole("button", {
+        name: "GET List products /v1/catalogs/products: build request",
+      }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Search all operations" }).click();
     await expect(page.getByRole("combobox")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(
-      page.getByRole("button", { name: "Build List products request" }),
+      page.getByRole("button", {
+        name: "GET List products /v1/catalogs/products: build request",
+      }),
     ).toBeFocused();
   });
 
@@ -64,7 +68,9 @@ test.describe("API Explorer", () => {
     await page.goto("/dashboard/explorer");
 
     await page
-      .getByRole("button", { name: "Build List products request" })
+      .getByRole("button", {
+        name: "GET List products /v1/catalogs/products: build request",
+      })
       .click();
     await expect(page).toHaveURL(/\?op=GET\+%2Fv1%2Fcatalogs%2Fproducts/);
     await expect(
@@ -489,7 +495,7 @@ test.describe("API Explorer", () => {
       .click();
     await page
       .getByRole("link", {
-        name: "Open the test scenario Insufficient funds in the API Explorer",
+        name: "Open the scenario Insufficient funds in the API Explorer",
       })
       .click();
     await expect(page).toHaveURL(/scenario=decline-CCREJECT-IF/);

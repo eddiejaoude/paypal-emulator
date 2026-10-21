@@ -62,10 +62,11 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
         variant={enabled ? "ok" : "default"}
         pill
         onClick={() => (enabled ? setOpen((o) => !o) : flip(true))}
-        // A toggle names the thing it toggles, not its state: the label used
-        // to BE the state ("MCP on" / "MCP off"), so a screen-reader user
-        // heard the name change and never heard a state at all.
-        aria-label="MCP endpoint"
+        // Named by its visible text ("MCP on" / "MCP off"), so a speech-input
+        // user can say what they see (WCAG 2.5.3, Label in Name): a fixed
+        // "MCP endpoint" name over that text was a word they could not say.
+        // aria-pressed carries the state, so a screen-reader user hears one
+        // as well as the changed name.
         aria-pressed={enabled}
         disabled={isPending}
         title={

@@ -132,10 +132,14 @@ test.describe("Inspecting a journey from a recorded id", () => {
     // The create that minted the order, reached from a seed that named only
     // the capture: the widening in journeyEvidenceForResource, observable.
     await expect(
-      page.getByRole("button", { name: /^Create order, via Studio/ }),
+      page.getByRole("button", {
+        name: /^Create order, POST \/v2\/checkout\/orders, via Studio/,
+      }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /^Capture order, via Studio/ }),
+      page.getByRole("button", {
+        name: /^Capture order, POST \/\.\.\.\/capture, via Studio/,
+      }),
     ).toBeVisible();
     await expect(page.getByText(orderId).first()).toBeVisible();
 
@@ -173,7 +177,7 @@ test.describe("Inspecting a journey from a recorded id", () => {
     // prints: what the call was, that it crossed Studio, and its request line.
     await expect(
       page.getByRole("button", {
-        name: /^POST subscriptions, via Studio, POST \/v1\/billing\/subscriptions/,
+        name: /^POST subscriptions, POST \/v1\/billing\/subscriptions, via Studio/,
       }),
     ).toBeVisible();
 
@@ -249,7 +253,9 @@ test.describe("Inspecting a journey from a recorded id", () => {
       .click();
     await expect(page).toHaveURL(new RegExp(`/dashboard/journeys/${orderId}$`));
     await expect(
-      page.getByRole("button", { name: /^Create order, via Studio/ }),
+      page.getByRole("button", {
+        name: /^Create order, POST \/v2\/checkout\/orders, via Studio/,
+      }),
     ).toBeVisible();
 
     /* From the webhook payload drawer. The delivery named the capture, so the

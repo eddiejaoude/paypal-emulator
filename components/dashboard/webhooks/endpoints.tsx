@@ -259,7 +259,7 @@ function EndpointCard({
             variant="ghost"
             size="sm"
             onClick={() => setEditing(true)}
-            aria-label={`Edit event types for ${endpoint.url}`}
+            aria-label={`Edit events for ${endpoint.url}`}
             className="border border-zinc-800"
           >
             Edit events

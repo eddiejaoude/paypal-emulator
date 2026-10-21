@@ -95,7 +95,11 @@ export function RecordingChip({
     >
       <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden />
       <span>Recording</span>
-      <span className="font-mono text-[10px] text-red-400/90">{elapsed}</span>
+      {/* red-200, not red-400/90: the arrival flash (recording-flash in
+          globals.css) paints the chip red-600 at 72%, and red-400/90 on that
+          measured 2.7 to 4.1:1 at 10px. red-200 holds about 5.3:1 at the
+          flash's peak and 9:1 on the resting chip. */}
+      <span className="font-mono text-[10px] text-red-200">{elapsed}</span>
     </Link>
   );
 }

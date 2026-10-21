@@ -99,7 +99,7 @@ function SnippetLine({ snippet }: { snippet: Snippet }) {
         <CopyButton
           text={snippet.text}
           label="Copy"
-          ariaLabel={snippet.label}
+          ariaLabel={`Copy: ${snippet.label}`}
         />
       </div>
     </div>

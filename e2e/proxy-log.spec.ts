@@ -448,7 +448,7 @@ test.describe("Correlating calls with a resource", () => {
 
     // Request row → timeline.
     await page
-      .getByRole("link", { name: `Open the timeline for ${id}` })
+      .getByRole("link", { name: `Open timeline for ${id}` })
       .first()
       .click();
     await page.waitForURL(new RegExp(`/dashboard/payments/${id}$`));
@@ -586,7 +586,7 @@ test.describe("Correlating calls with a resource", () => {
         .first()
         .click();
       await expect(
-        page.getByRole("link", { name: `Open the timeline for ${id}` }),
+        page.getByRole("link", { name: `Open timeline for ${id}` }),
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
       // A SOFT navigation: the panel above only opens once the page has
@@ -649,11 +649,11 @@ test.describe("Correlating calls with a resource", () => {
         .first()
         .click();
       await expect(
-        page.getByRole("link", { name: `Open the timeline for ${id}` }),
+        page.getByRole("link", { name: `Open timeline for ${id}` }),
       ).toHaveCount(0);
       await expect(page.getByText(NO_TIMELINE_SHORT)).toBeVisible();
       await expect(
-        page.getByRole("link", { name: `Find the payment records for ${id}` }),
+        page.getByRole("link", { name: `${PAYMENT_SEARCH_LABEL}: ${id}` }),
       ).toHaveAttribute("href", `/dashboard/payments?q=${id}`);
     } finally {
       db.close();

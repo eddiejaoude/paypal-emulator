@@ -41,14 +41,12 @@ async function rpc(
  */
 async function enableMcp(page: Page): Promise<void> {
   await page.goto("/dashboard");
-  // Enabling auto-opens the details popover. The chip keeps one name and
-  // carries its state in aria-pressed, so the click target and the
-  // post-condition are the same control.
-  await page
-    .getByRole("button", { name: "MCP endpoint", pressed: false })
-    .click();
+  // Enabling auto-opens the details popover. The chip is named by its
+  // visible text and carries its state in aria-pressed as well, so the click
+  // target and the post-condition are the same control.
+  await page.getByRole("button", { name: "MCP off", pressed: false }).click();
   await expect(
-    page.getByRole("button", { name: "MCP endpoint", pressed: true }),
+    page.getByRole("button", { name: "MCP on", pressed: true }),
   ).toBeVisible();
 }
 
@@ -102,9 +100,10 @@ test.afterEach(async ({ page, request }) => {
   await page.goto("/dashboard");
   // waitFor, not count(): the chip appears only after hydration, and count()
   // doesn't retry — racing it here is what silently skips the reset. The chip
-  // keeps one name ("MCP endpoint") and carries its state in aria-pressed.
+  // is named by its visible text ("MCP on") and carries its state in
+  // aria-pressed.
   const onChip = page.getByRole("button", {
-    name: "MCP endpoint",
+    name: "MCP on",
     pressed: true,
   });
   await onChip.waitFor();
@@ -112,7 +111,7 @@ test.afterEach(async ({ page, request }) => {
   await onChip.click();
   await page.getByRole("button", { name: "Disable MCP endpoint" }).click();
   await expect(
-    page.getByRole("button", { name: "MCP endpoint", pressed: false }),
+    page.getByRole("button", { name: "MCP off", pressed: false }),
   ).toBeVisible();
 });
 
@@ -387,7 +386,7 @@ test.describe("MCP endpoint", () => {
     test("the enabled chip's dot does not ping forever", async ({ page }) => {
       await enableMcp(page);
       const chip = page.getByRole("button", {
-        name: "MCP endpoint",
+        name: "MCP on",
         pressed: true,
       });
 

@@ -133,7 +133,7 @@ function renderChip(summary: CredentialProfileSummary | null) {
       />
     </ToastProvider>,
   );
-  return screen.getByRole("button", { name: /^Sandbox app:|^No sandbox app/ });
+  return screen.getByRole("button", { name: /^Sandbox app:/ });
 }
 
 /** One profile per state, plus the state the table calls `none`. */

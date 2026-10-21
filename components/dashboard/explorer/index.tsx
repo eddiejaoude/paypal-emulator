@@ -635,12 +635,15 @@ export function ExplorerClient({
                 <Button
                   key={quickOperation.id}
                   size="none"
-                  aria-label={`Build ${quickOperation.summary} request`}
+                  // Opens with the face's own words in its order (method,
+                  // summary, path) so a speech-input user can say what they
+                  // see (WCAG 2.5.3, Label in Name); the verb follows.
+                  aria-label={`${quickOperation.method} ${quickOperation.summary} ${quickOperation.path}: build request`}
                   onClick={() => selectOperation(quickOperation.id)}
                   className="min-h-16 w-full flex-col items-start gap-1 p-3 text-left"
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <MethodChip method={quickOperation.method} />
+                    <MethodChip method={quickOperation.method} />{" "}
                     <span className="text-xs font-medium text-zinc-200">
                       {quickOperation.summary}
                     </span>

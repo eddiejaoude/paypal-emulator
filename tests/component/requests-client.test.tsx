@@ -342,7 +342,7 @@ describe("the test scenario a call was sent under (#351)", () => {
     expand("ORD-7");
 
     const link = screen.getByRole("link", {
-      name: "Open the test scenario INVALID_RESOURCE_ID in the API Explorer",
+      name: "Open the scenario INVALID_RESOURCE_ID in the API Explorer",
     });
     expect(link.getAttribute("href")).toBe(
       "/dashboard/explorer?op=GET%20%2Fv2%2Fcheckout%2Forders%2F%7Bid%7D&scenario=mock-INVALID_RESOURCE_ID",
@@ -357,7 +357,7 @@ describe("the test scenario a call was sent under (#351)", () => {
       screen.getByText(/which this version of Studio no longer lists/),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("link", { name: /Open the test scenario/ }),
+      screen.queryByRole("link", { name: /Open the scenario/ }),
     ).toBeNull();
   });
 

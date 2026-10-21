@@ -240,7 +240,7 @@ function Correlation({
                   href={`/dashboard/explorer?op=${encodeURIComponent(scenarioOperation)}&scenario=${encodeURIComponent(scenario.id)}`}
                   variant="link"
                   className="text-blue-400 hover:text-blue-300"
-                  aria-label={`Open the test scenario ${scenario.label} in the API Explorer`}
+                  aria-label={`Open the scenario ${scenario.label} in the API Explorer`}
                 >
                   Open the scenario
                 </ButtonLink>
@@ -287,14 +287,15 @@ function Correlation({
                   <span>({RESOURCE_SOURCE_LABELS[ref.source]})</span>{" "}
                   {/* Each label repeats down the list, so each carries the id
                       it acts on: "Open timeline" three times in a row says
-                      nothing to a screen reader. */}
+                      nothing to a screen reader. Each name opens with its
+                      visible words (WCAG 2.5.3, Label in Name). */}
                   {rowKey && (
                     <>
                       <ButtonLink
                         href={`/dashboard/payments/${encodeURIComponent(rowKey)}`}
                         variant="link"
                         className="text-blue-400 hover:text-blue-300"
-                        aria-label={`Open the timeline for ${ref.id}`}
+                        aria-label={`Open timeline for ${ref.id}`}
                       >
                         Open timeline
                       </ButtonLink>{" "}
@@ -312,7 +313,7 @@ function Correlation({
                         href={paymentSearchHref(ref.id)}
                         variant="link"
                         className="text-blue-400 hover:text-blue-300"
-                        aria-label={`Find the payment records for ${ref.id}`}
+                        aria-label={`${PAYMENT_SEARCH_LABEL}: ${ref.id}`}
                       >
                         {PAYMENT_SEARCH_LABEL}
                       </ButtonLink>{" "}
@@ -322,7 +323,7 @@ function Correlation({
                     href={`/dashboard/requests?resource=${encodeURIComponent(ref.id)}`}
                     variant="link"
                     className="text-blue-400 hover:text-blue-300"
-                    aria-label={`Show all calls that named ${ref.id}`}
+                    aria-label={`All calls for this id: ${ref.id}`}
                   >
                     All calls for this id
                   </ButtonLink>{" "}
