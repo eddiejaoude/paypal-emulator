@@ -208,6 +208,14 @@ describe("an inspected journey with no checkout guide (#356)", () => {
     renderInspected();
 
     expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+  });
+
+  // Wider than the status segment on purpose: any empty part of a joined
+  // name leaves the same space before a comma, and the same pause, whichever
+  // segment it is (#993).
+  it("leaves no space before a comma in any trace name", () => {
+    renderInspected();
+
     expect(screen.queryAllByRole("button", { name: / ,/ })).toHaveLength(0);
   });
 
