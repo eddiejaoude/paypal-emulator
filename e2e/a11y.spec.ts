@@ -706,6 +706,29 @@ test.describe("Accessibility", () => {
     );
   });
 
+  test("an expanded Activity group has no serious violations", async ({
+    page,
+  }) => {
+    // The route loop audits /dashboard/activity collapsed; the timeline a
+    // group opens into is only on screen after a click (#984). The first
+    // group is opened from the keyboard, the way the audit's user would.
+    await page.goto("/dashboard/activity");
+    const expander = page
+      .getByRole("button", { name: /^Expand activity for / })
+      .first();
+    await expect(async () => {
+      await expander.focus();
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("list", { name: /^Activity for .+, oldest first$/ }),
+      ).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/activity with a group expanded",
+    );
+  });
+
   test("the payment and customer detail routes have no serious violations", async ({
     page,
   }) => {

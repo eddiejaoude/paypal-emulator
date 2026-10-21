@@ -7,6 +7,7 @@ import type {
 import type { PaymentStatus } from "@/types";
 import {
   RESOURCE_KIND_LABELS,
+  paymentIdsNamedBy,
   type ResourceKind,
   type ResourceRefSource,
 } from "./request-correlation";
@@ -933,8 +934,10 @@ function findApproval(
   const approvalEvent = evidence.deliveries.find(
     (delivery) =>
       delivery.type === "CHECKOUT.ORDER.APPROVED" &&
-      (deliveryResourceId(delivery) === orderId ||
-        delivery.relatedOrderId === orderId),
+      paymentIdsNamedBy({
+        resourceId: deliveryResourceId(delivery),
+        relatedOrderId: delivery.relatedOrderId,
+      }).includes(orderId),
   );
   if (approvalEvent) return { by: "delivery", delivery: approvalEvent };
   /* Dated evidence first: the capture request has a recorded instant, and
@@ -1055,8 +1058,10 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
     const resourceId = deliveryResourceId(delivery);
     return (
       (focusOrderId !== undefined &&
-        (resourceId === focusOrderId ||
-          delivery.relatedOrderId === focusOrderId)) ||
+        paymentIdsNamedBy({
+          resourceId,
+          relatedOrderId: delivery.relatedOrderId,
+        }).includes(focusOrderId)) ||
       (captureId !== undefined && resourceId === captureId)
     );
   });
