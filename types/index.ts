@@ -702,7 +702,15 @@ export interface ActivityItem {
   id: string;
   kind: ActivityKind;
   label: string;
+  /** The detail line: a customer, a resource id, a plan name. */
   sub: string;
+  /**
+   * A payment's money, printed after `sub` (#987). Carried as amount and
+   * currency and formatted at the edge, so the line never assumes dollars,
+   * and kept apart from `sub` so a narrow row truncates the customer rather
+   * than the amount (components/layout/activity-sub.tsx).
+   */
+  amount?: Money;
   /** Hover explanation — used where two words can't carry the whole story. */
   title?: string;
   href: string;

@@ -9,7 +9,8 @@
  *
  * The first block drives the pure grouping with hand-built feeds; the second
  * runs the real reader over the offline sample dataset, which is what a
- * developer sees before connecting anything.
+ * developer sees before connecting anything. The last pins the flat feed's
+ * payment line to the payment's own money (#987).
  */
 import { describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
@@ -38,7 +39,8 @@ function payment(
       id: `payment-${rowKey}`,
       kind: "payment",
       label: paypalId,
-      sub: "buyer · $10",
+      sub: "buyer",
+      amount: { amount: 10, currency: "USD" },
       href: "/dashboard/payments",
       timestamp: at(minute),
       status: "ok",
@@ -449,5 +451,30 @@ describe("getActivityGroups over the offline sample data", () => {
         (c) => c.kind === "webhook" && c.eventType === "PAYMENT.SALE.COMPLETED",
       ),
     ).toBe(true);
+  });
+});
+
+describe("the flat feed's payment line", () => {
+  // The sidebar and the Overview panel draw `sub` and `amount` side by side
+  // (components/layout/activity-sub.tsx), so these two fields are what a
+  // developer reads about a payment there (#987).
+  async function lineOf(orderId: string) {
+    const items = await getActivityItems(ACTIVITY_FEED_MAX);
+    const item = items.find((i) => i.id === `payment-${orderId}`);
+    return { sub: item?.sub, amount: item?.amount };
+  }
+
+  it("carries a USD payment's money with its currency, apart from the customer", async () => {
+    expect(await lineOf(SAMPLE_ORDERS.chenCaptured)).toEqual({
+      sub: "sarah.chen",
+      amount: { amount: 149.99, currency: "USD" },
+    });
+  });
+
+  it("boundary, a non-USD payment carries its own currency, never an assumed dollar", async () => {
+    expect(await lineOf(SAMPLE_ORDERS.euro)).toEqual({
+      sub: "lena.fischer",
+      amount: { amount: 129.5, currency: "EUR" },
+    });
   });
 });
