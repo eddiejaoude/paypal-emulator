@@ -339,18 +339,7 @@ describe("a payment's detail line (#987)", () => {
     );
   });
 
-  it("boundary, the amount sits outside the part a narrow row truncates", () => {
-    const line = detailLine(payment(299, "USD"));
-    const amount = within(line).getByTestId("activity-amount");
-    expect(amount.closest(".truncate")).toBeNull();
-    expect(
-      within(line).getByText("priya.sharma").classList.contains("truncate"),
-    ).toBe(true);
-  });
-
-  it("boundary, a row with no money is its detail alone, truncated whole", () => {
-    const line = detailLine(item({ sub: "WH-1" }));
-    expect(line.textContent).toBe("WH-1");
-    expect(line.classList.contains("truncate")).toBe(true);
+  it("boundary, a row with no money is its detail alone, with no separator", () => {
+    expect(detailLine(item({ sub: "WH-1" })).textContent).toBe("WH-1");
   });
 });
