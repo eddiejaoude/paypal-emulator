@@ -4,11 +4,12 @@
  * `.github/dependabot.yml` groups `next` with `@next/*` and its eslint
  * config, and `react` with `react-dom` and their types. On 2026-10-05
  * Dependabot still opened `@next/mdx` in the production group (#829) apart
- * from the next bump (#827), because dependabot-core hands a package two
+ * from the next bump (#827), because dependabot-core can hand a package two
  * groups match to the more specific one, and a group with no patterns
- * outscores a wildcard. So the config is read here and every dependency of
- * both manifests it watches is asked which groups claim it, with the same
- * rules dependabot-core applies: one, always.
+ * outscores a wildcard. Otherwise only group order keeps a name out of a
+ * second PR. So the config is read here and every dependency of both
+ * manifests it watches is asked which groups claim it, with the same rules
+ * dependabot-core applies: one, always, whatever the order or the scoring.
  *
  * The second half is the pins themselves. Studio and the checkout demo both
  * pin `react` and `react-dom` exact, to one version. A grouped PR that moves

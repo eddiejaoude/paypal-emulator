@@ -44,13 +44,18 @@ updates:
           - eslint-config-next
       # The two groups below sort the rest by dependency type, and each
       # excludes every pattern of the react and next groups above. Without
-      # that, a package two groups match goes to the more specific one, not
-      # the first: Dependabot scores a group with no patterns (these two)
-      # 500 and a wildcard such as "@next/*" about 90, so @next/mdx left the
-      # next group for production-dependencies and #829 split it from the
-      # next bump in #827 (#851). Exact names score 1000 and stay put today,
-      # but an exclusion removes the type group from the contest whatever
-      # the scoring does. Source: dependabot-core
+      # that, a package two groups match can go to the more specific one
+      # rather than the first: Dependabot scores a group with no patterns
+      # (these two) 500 and a wildcard such as "@next/*" about 90, so
+      # @next/mdx left the next group for production-dependencies and #829
+      # split it from the next bump in #827 (#851). Exact names score 1000
+      # and stay put today, and only because the next and react groups are
+      # listed first: the engine lets a name sit in several groups and a
+      # later group skips what an earlier one already handled, which is the
+      # first-match rule GitHub's reference describes. An exclusion is
+      # checked before anything else, so it removes the type group from the
+      # contest whatever the scoring or the group order. Source:
+      # dependabot-core common/lib/dependabot/dependency_group.rb and
       # updater/lib/dependabot/updater/pattern_specificity_calculator.rb.
       # Both groups carry the full list, so a package moving between
       # dependencies and devDependencies cannot reopen the split;
