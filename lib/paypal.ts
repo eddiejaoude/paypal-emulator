@@ -21,7 +21,11 @@ import { cache } from "react";
 
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { subscriberHref } from "@/lib/subscriber-href";
-import { resourceRefKey } from "@/lib/request-correlation";
+import {
+  paymentIdsNamedBy,
+  resourceRefKey,
+  subscriptionIdsNamedBy,
+} from "@/lib/request-correlation";
 import type { PaymentRecordRef } from "@/lib/request-correlation";
 import { isOrder, isPaymentTransaction, paypalIdFor } from "@/types";
 import type {
@@ -102,11 +106,7 @@ import {
   EVENT_CATCH_ALL,
   missingEventTypes,
 } from "@/lib/webhook-subscriptions";
-import {
-  paymentIdsNamedBy,
-  subscriptionIdsNamedBy,
-  toWebhookEventSummary,
-} from "@/lib/event-mapping";
+import { toWebhookEventSummary } from "@/lib/event-mapping";
 import { parseJson } from "@/lib/row-parse";
 import { roundMinorUnits } from "@/lib/money";
 import {

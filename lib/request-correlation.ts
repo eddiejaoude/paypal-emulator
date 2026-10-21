@@ -511,3 +511,44 @@ export function extractResourceRefs(input: {
 
   return refs;
 }
+
+// ─── Deliveries ──────────────────────────────────────────────────────────────
+//
+// The same rule as a recorded call's, for a webhook delivery: it names a
+// payment or a subscription only by an id it carries, as stored at insert
+// time (EventRefs in lib/event-mapping.ts). Here rather than there because
+// the journey model is rendered by client components and must not import
+// event-mapping's emulator dependencies to apply it.
+
+/**
+ * The ids a delivery can name a PAYMENT by, the explicit link first: the
+ * order a capture, authorization or refund ties back to, then what the
+ * delivery is about (an order event's own order id). One rule for the payment
+ * timeline (buildTimeline in lib/paypal.ts), the customer timeline, the
+ * journey model's approval and webhook steps (lib/journey-model.ts) and the
+ * Activity groups (lib/activity-groups.ts, #984), so they can never disagree
+ * about which deliveries belong to a payment. An empty id names nothing.
+ */
+export function paymentIdsNamedBy(refs: {
+  resourceId?: string;
+  relatedOrderId?: string;
+}): string[] {
+  return [refs.relatedOrderId, refs.resourceId].filter(
+    (id): id is string => !!id,
+  );
+}
+
+/**
+ * The ids a delivery can name a SUBSCRIPTION by, the explicit link first:
+ * the subscription a sale's `billing_agreement_id` names, then what the
+ * delivery is about (a BILLING.SUBSCRIPTION.* event's own id). Shared by the
+ * customer timeline and the Activity groups.
+ */
+export function subscriptionIdsNamedBy(refs: {
+  resourceId?: string;
+  relatedSubscriptionId?: string;
+}): string[] {
+  return [refs.relatedSubscriptionId, refs.resourceId].filter(
+    (id): id is string => !!id,
+  );
+}

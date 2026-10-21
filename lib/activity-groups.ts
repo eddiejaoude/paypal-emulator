@@ -9,7 +9,7 @@
  *
  * The correlation is explicit ids only, and the same ids every other surface
  * matches on (paymentIdsNamedBy and subscriptionIdsNamedBy in
- * lib/event-mapping.ts):
+ * lib/request-correlation.ts):
  *
  *   • a payment is keyed by Studio's row key. For an order that IS the order
  *     id a capture, authorization or refund delivery names in
@@ -32,11 +32,14 @@
  * checkouts running at once interleave, and a guessed edge between two
  * payment records reads exactly like a true one.
  *
- * Pure and free of "server-only", like lib/event-mapping.ts, so the unit
+ * Pure and free of "server-only", like lib/request-correlation.ts, so the unit
  * tests exercise it without a database.
  */
 
-import { paymentIdsNamedBy, subscriptionIdsNamedBy } from "@/lib/event-mapping";
+import {
+  paymentIdsNamedBy,
+  subscriptionIdsNamedBy,
+} from "@/lib/request-correlation";
 import type {
   ActivityGroup,
   ActivityGroupChild,
