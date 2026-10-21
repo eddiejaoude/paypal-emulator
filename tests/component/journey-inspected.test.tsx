@@ -178,7 +178,7 @@ describe("an inspected journey with no checkout guide (#356)", () => {
     // carries the full path after the visible words.
     await user.click(
       screen.getByRole("button", {
-        name: /^Activate subscription, POST \/\.\.\.\/activate, via Studio, path \/v1\/billing\/subscriptions\/activate, status 204 , Attempt 2 of 2 of one idempotent request, PayPal-Request-Id REQ-9F2K, at 900 ms$/,
+        name: /^Activate subscription, POST \/\.\.\.\/activate, via Studio, path \/v1\/billing\/subscriptions\/activate, status 204, Attempt 2 of 2 of one idempotent request, PayPal-Request-Id REQ-9F2K, at 900 ms$/,
       }),
     );
 
@@ -192,6 +192,23 @@ describe("an inspected journey with no checkout guide (#356)", () => {
     // 204: nothing came back, and the drawer says so by having no response
     // part rather than by showing an empty one.
     expect(screen.queryByText("Response")).toBeNull();
+  });
+
+  // The status segment joins only the parts a call recorded, so a status
+  // with no reason phrase (a 204) ends at its code rather than leaving a
+  // space before the comma for a screen reader to pause on (#993).
+  it.each([
+    ["a labelled status", /, status 201 CREATED, at 0 ms$/],
+    [
+      "a labelled error status",
+      /, status 500 INTERNAL_SERVER_ERROR, Attempt 1 of 2 /,
+    ],
+    ["an unlabelled status", /, status 204, Attempt 2 of 2 /],
+  ])("names %s with no space before the comma", (_case, name) => {
+    renderInspected();
+
+    expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+    expect(screen.queryAllByRole("button", { name: / ,/ })).toHaveLength(0);
   });
 
   it("drives the evidence panel from the keyboard alone", async () => {
