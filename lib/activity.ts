@@ -91,7 +91,10 @@ async function readActivityEntries(limit: number): Promise<ActivityEntry[]> {
         // The row key keys the feed item, but it is not what a developer
         // recognises at a glance.
         label: paypalIdFor(p),
-        sub: `${p.customer.split("@")[0]} · $${p.amount}`,
+        sub: p.customer.split("@")[0] ?? p.customer,
+        // The money travels with its currency and is formatted where it is
+        // drawn (#987): a hand-built "$" read a EUR order as "$31".
+        amount: { amount: p.amount, currency: p.currency },
         href: "/dashboard/payments",
         timestamp: p.createdAt,
         status:

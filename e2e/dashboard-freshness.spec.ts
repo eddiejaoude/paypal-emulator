@@ -131,9 +131,15 @@ test.describe("Keeping the dashboard fresh", () => {
 
     // The developer syncs once, by hand.
     await page.goto("/dashboard");
-    // The chip's label is a relative time once anything has synced, so it is
-    // found by the promise in its title instead.
-    await page.getByTitle(/click to (sync|manage)/).click();
+    // Only the labels this server shows while idle: "Sync" before anything
+    // has synced, a relative time after (chipLabel, sync-indicator.tsx). It
+    // is never offline or in the snapshot, and "Syncing…" is left out
+    // because the chip is disabled while it shows and the test starts idle.
+    // Its title is copy, not a contract: the never-synced and stale titles
+    // say "Click to" with a capital, so a title match missed them (#992).
+    await page
+      .getByRole("button", { name: /^(Sync|Just now|\d+[mhd] ago)$/ })
+      .click();
     await page.getByRole("button", { name: "Sync sandbox data" }).click();
     await expect(
       page.getByRole("button", { name: "Sync sandbox data" }),

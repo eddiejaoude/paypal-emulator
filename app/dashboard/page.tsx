@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { FreshRow, FreshRowsProvider } from "@/components/dashboard/fresh-rows";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
 import { ActivityIcon } from "@/components/layout/activity-icon";
+import { ActivitySub } from "@/components/layout/activity-sub";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
 import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
@@ -537,9 +538,10 @@ export default async function OverviewPage() {
                         <p className="truncate font-mono text-xs font-medium text-zinc-300">
                           {item.label}
                         </p>
-                        <p className="mt-0.5 truncate text-xs text-zinc-400">
-                          {item.sub}
-                        </p>
+                        <ActivitySub
+                          item={item}
+                          className="mt-0.5 text-xs text-zinc-400"
+                        />
                       </div>
                     </div>
                     {/* The instant, never "3m ago": this panel is server

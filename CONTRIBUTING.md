@@ -620,6 +620,14 @@ rather than by the spec:
   browser (through the coverage fixture every spec imports). The `visual`
   server and spec keep the pins their baselines were taken under.
 
+A frozen clock gives every write the same timestamp, so a test whose claim is
+about order in time ("an item ingested after the feed was seen is unseen")
+cannot hold under it, however correct the product is. Such a test calls
+`advanceEvidenceClock(page, ms)` from `e2e/support/pr-evidence.ts` between
+the two writes: in evidence mode it moves the page's Studio server forward by
+`ms` (and only forward) and pins the browser to the same new instant; in a
+normal run it does nothing, because both clocks are real (#990).
+
 Write the scenario as a throwaway spec, for example
 `e2e/pr-evidence.spec.ts`, that imports `test` from the coverage fixture as
 every spec does and calls `captureEvidence` at the state that shows the

@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { advanceEvidenceClock } from "./support/pr-evidence";
 import { capturedOrder } from "./support/api";
 import { navItems } from "@/components/layout/nav-items";
 import type { Page } from "@playwright/test";
@@ -219,6 +220,46 @@ test.describe("Activity page and the unseen badge", () => {
     ).toHaveCount(1, { timeout: 15_000 });
   });
 
+  test("a payment's line shows its own currency, and a narrow row never cuts the amount (#987)", async ({
+    page,
+  }) => {
+    const orderId = await capturedOrder(page.request, {
+      amount: "31.00",
+      currency: "EUR",
+    });
+    await page.goto("/dashboard");
+
+    const rail = page.locator('aside ul[aria-label="Recent activity"]');
+    const panel = page.locator(
+      '[data-testid="overview-panel"][data-label="Activity"]',
+    );
+    for (const surface of [rail, panel]) {
+      await expect(
+        surface.getByRole("listitem").filter({ hasText: orderId }),
+      ).toContainText("buyer · €31.00");
+    }
+
+    // The rail is 224px wide, so a customer name and a three-digit amount
+    // with its cents do not both fit: the customer is what gives way. Every
+    // amount on both surfaces must end inside its line, unclipped.
+    const amounts = page.getByTestId("activity-amount");
+    expect(await amounts.count()).toBeGreaterThan(0);
+    const clipped = await amounts.evaluateAll((spans) =>
+      spans
+        .filter((span) => {
+          const line = span.parentElement;
+          if (!line) return true;
+          return (
+            span.scrollWidth > span.clientWidth ||
+            span.getBoundingClientRect().right >
+              line.getBoundingClientRect().right + 0.5
+          );
+        })
+        .map((span) => span.parentElement?.textContent ?? ""),
+    );
+    expect(clipped, "these amounts are cut off in their row").toEqual([]);
+  });
+
   test("the badge counts new items, clears on the visit, and stays clear while the page is open", async ({
     page,
     request,
@@ -226,6 +267,11 @@ test.describe("Activity page and the unseen badge", () => {
     // Start from "seen": whatever earlier specs left in the feed is history.
     await page.goto("/dashboard/activity");
     await expect(activityRow(page)).toHaveText("Activity");
+
+    // The badge counts what was ingested strictly AFTER that visit, which
+    // needs a clock that moves. PW_PR_EVIDENCE=1 freezes every server's, so
+    // time is let pass explicitly; in a normal run this does nothing (#990).
+    await advanceEvidenceClock(page, 1_000);
 
     // A Test Lab order, fired from somewhere else — a payment row and the
     // webhook deliveries its capture emits, all ingested now.
@@ -241,7 +287,9 @@ test.describe("Activity page and the unseen badge", () => {
     await expect(activityRow(page)).toHaveText("Activity");
 
     // …and a further order lands in the feed WITHOUT badging it, because the
-    // developer is looking at the rows as they arrive.
+    // developer is looking at the rows as they arrive. Ingested after the
+    // visit's mark in evidence mode too, so the open page has to re-mark it.
+    await advanceEvidenceClock(page, 1_000);
     const second = await capturedOrder(request);
     await expect(page.getByRole("main")).toContainText(second.slice(0, 8), {
       timeout: 15_000,
