@@ -102,7 +102,11 @@ import {
   EVENT_CATCH_ALL,
   missingEventTypes,
 } from "@/lib/webhook-subscriptions";
-import { toWebhookEventSummary } from "@/lib/event-mapping";
+import {
+  paymentIdsNamedBy,
+  subscriptionIdsNamedBy,
+  toWebhookEventSummary,
+} from "@/lib/event-mapping";
 import { parseJson } from "@/lib/row-parse";
 import { roundMinorUnits } from "@/lib/money";
 import {
@@ -824,13 +828,8 @@ export async function getCustomerTimeline(
   ]);
 
   for (const we of deliveries) {
-    const matchesOrder =
-      orderIds.has(we.resourceId) ||
-      (we.relatedOrderId !== undefined && orderIds.has(we.relatedOrderId));
-    const matchesSub =
-      subIds.has(we.resourceId) ||
-      (we.relatedSubscriptionId !== undefined &&
-        subIds.has(we.relatedSubscriptionId));
+    const matchesOrder = paymentIdsNamedBy(we).some((id) => orderIds.has(id));
+    const matchesSub = subscriptionIdsNamedBy(we).some((id) => subIds.has(id));
     if (!matchesOrder && !matchesSub) continue;
 
     // BLOCKED is its own outcome, never folded into "pending": Studio refused
@@ -1346,8 +1345,8 @@ function buildTimeline(
 
   // 3. Enrich with matching webhook events received via the tunnel.
   // Capture events reference the order via relatedOrderId, not resourceId.
-  const related = allWebhookEvents.filter(
-    (e) => e.resourceId === payment.id || e.relatedOrderId === payment.id,
+  const related = allWebhookEvents.filter((e) =>
+    paymentIdsNamedBy(e).includes(payment.id),
   );
   for (const we of related) {
     const latency = we.attempts[0]?.latencyMs;

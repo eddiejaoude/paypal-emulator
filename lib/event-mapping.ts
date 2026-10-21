@@ -87,6 +87,37 @@ export function extractEventRefs(rawBody: string): EventRefs {
 }
 
 /**
+ * The ids a delivery can name a PAYMENT by, the explicit link first: the
+ * order a capture, authorization or refund ties back to, then what the
+ * delivery is about (an order event's own order id). One rule for the payment
+ * timeline (buildTimeline in lib/paypal.ts), the customer timeline and the
+ * Activity groups (lib/activity-groups.ts, #984), so the three can never
+ * disagree about which deliveries belong to a payment. An empty id names
+ * nothing.
+ */
+export function paymentIdsNamedBy(
+  refs: Pick<EventRefs, "resourceId" | "relatedOrderId">,
+): string[] {
+  return [refs.relatedOrderId, refs.resourceId].filter(
+    (id): id is string => !!id,
+  );
+}
+
+/**
+ * The ids a delivery can name a SUBSCRIPTION by, the explicit link first:
+ * the subscription a sale's `billing_agreement_id` names, then what the
+ * delivery is about (a BILLING.SUBSCRIPTION.* event's own id). Shared the
+ * same way as paymentIdsNamedBy.
+ */
+export function subscriptionIdsNamedBy(
+  refs: Pick<EventRefs, "resourceId" | "relatedSubscriptionId">,
+): string[] {
+  return [refs.relatedSubscriptionId, refs.resourceId].filter(
+    (id): id is string => !!id,
+  );
+}
+
+/**
  * How many attempts were Studio's Retry forward re-sending the delivery.
  *
  * A PayPal redelivery is not counted: since #345 it reaches the handler as
