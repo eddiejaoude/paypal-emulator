@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { SYNC_CHIP_LABEL } from "@/lib/mode-copy";
+import { SYNC_STATE_LABEL } from "@/lib/mode-copy";
 import { expect } from "./coverage-fixture";
 
 /**
@@ -8,19 +8,24 @@ import { expect } from "./coverage-fixture";
  * e2e/sandbox-snapshot.spec.ts and e2e/dashboard-freshness.spec.ts (#995).
  *
  * The label set is the chip's own `chipLabel`: the fixed words in
- * `SYNC_CHIP_LABEL` (lib/mode-copy.ts), or else `fmtRelativeTime` of the
- * newest sync (lib/format.ts), whose outputs are "Never", "Just now" and
- * "<n>m ago" / "<n>h ago" / "<n>d ago". Every state is included, so one
- * locator holds whatever state an earlier test left the chip in.
+ * `SYNC_STATE_LABEL` (lib/mode-copy.ts), or else `fmtRelativeTime` of the
+ * newest sync (lib/format.ts), whose outputs are "Just now" and
+ * "<n>m ago" / "<n>h ago" / "<n>d ago". Its "Never" is left out because the
+ * chip cannot reach it: `chipLabel` calls `fmtRelativeTime` only when
+ * `globalStatus` is not "never", and `computeGlobalStatus`
+ * (lib/sync-status.ts) returns "never" whenever no type has a
+ * `lastSynced`, so the newest sync is never null there. Every reachable
+ * state is included, so one locator holds whatever state an earlier test
+ * left the chip in.
  *
  * The label, not the title: the title is copy, and the never-synced and stale
  * titles say "Click to" with a capital, so a title match missed them (#992).
  */
-const RELATIVE_TIME = String.raw`Never|Just now|\d+[mhd] ago`;
+const RELATIVE_TIME = String.raw`Just now|\d+[mhd] ago`;
 
 const CHIP_NAME = new RegExp(
   `^(${[
-    ...Object.values(SYNC_CHIP_LABEL).map((label) =>
+    ...Object.values(SYNC_STATE_LABEL).map((label) =>
       label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
     ),
     RELATIVE_TIME,

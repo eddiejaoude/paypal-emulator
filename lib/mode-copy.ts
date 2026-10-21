@@ -52,12 +52,15 @@ export const SYNC_SANDBOX_ACTION = "Sync sandbox data";
 export const RELOAD_SAMPLES_ACTION = "Reload samples";
 
 /**
- * The header sync chip's fixed labels, one per state that is not a relative
- * time; otherwise the chip reads `fmtRelativeTime` of the newest sync
- * (lib/format.ts). Named here so e2e/support/sync-chip.ts finds the chip by
- * the words it renders rather than by its own copy of them (#995).
+ * The sync menu's words for the states it can be in. The header chip shows
+ * one of these, or else `fmtRelativeTime` of the newest sync
+ * (lib/format.ts). Its panel reuses two of them for the same meaning:
+ * `syncing` on the sync-all button while the run is in flight, and `offline`
+ * as each row's source line on the emulator. Named here so
+ * e2e/support/sync-chip.ts finds the chip by the words it renders rather
+ * than by its own copy of them (#995).
  */
-export const SYNC_CHIP_LABEL = {
+export const SYNC_STATE_LABEL = {
   syncing: "Syncing…",
   offline: "Sample data",
   snapshot: "Snapshot",
