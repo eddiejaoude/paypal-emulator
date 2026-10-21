@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-dev-studio",
-      "revision": "879e35db11671cb8bcd82b465ecd3866cdcd9142"
+      "revision": "9d8ec6db8cca5fb29b43951c3ca1a2d63753d104"
     },
     "viewBox": [1600, 680]
   },
@@ -205,7 +205,7 @@
         },
         {
           "path": "app/dashboard/page.tsx",
-          "line": 268,
+          "line": 269,
           "label": "Dashboard entry"
         }
       ]
