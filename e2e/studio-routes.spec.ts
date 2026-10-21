@@ -23,6 +23,7 @@ interface ActivityItem {
   id: string;
   label: string;
   sub: string;
+  amount?: { amount: number; currency: string };
   href: string;
   timestamp: string;
 }
@@ -79,11 +80,12 @@ test.describe("/api/studio/activity", () => {
     }
   });
 
-  test("words a non-USD capture in its own currency (#987)", async ({
+  test("carries a non-USD capture's money with its own currency (#987)", async ({
     request,
   }) => {
-    // The sidebar and the Overview panel print `sub` as is, so a EUR order
-    // reading "$31" here read "$31" on both surfaces.
+    // The sidebar and the Overview panel format `amount` where they draw it,
+    // so the answer must carry the currency rather than a string that has
+    // already assumed one: a EUR order once read "$31" on both surfaces.
     const orderId = await capturedOrder(request, {
       amount: "31.00",
       currency: "EUR",
@@ -95,11 +97,12 @@ test.describe("/api/studio/activity", () => {
           const res = await request.get("/api/studio/activity");
           const { items } = (await res.json()) as { items: ActivityItem[] };
           // A payment item's label is its PayPal id: the order id here.
-          return items.find((i) => i.label === orderId)?.sub;
+          const item = items.find((i) => i.label === orderId);
+          return item && { sub: item.sub, amount: item.amount };
         },
         { timeout: 10_000 },
       )
-      .toMatch(/ · €31\.00$/);
+      .toEqual({ sub: "buyer", amount: { amount: 31, currency: "EUR" } });
   });
 
   test("answers the exact feed shape and nothing else", async ({ request }) => {

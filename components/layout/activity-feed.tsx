@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ActivityIcon } from "@/components/layout/activity-icon";
+import { ActivitySub } from "@/components/layout/activity-sub";
 import { SEEN_SURFACES } from "@/components/dashboard/seen-marker";
 import { SectionLabel } from "@/components/ui/section-label";
 import { fmtDateTimeShort, fmtRelativeTime } from "@/lib/format";
@@ -176,7 +177,7 @@ export function ActivityFeed({
                   <p className="truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100">
                     {item.label}
                   </p>
-                  <p className="truncate text-xs text-zinc-400">{item.sub}</p>
+                  <ActivitySub item={item} className="text-xs text-zinc-400" />
                 </div>
                 <time
                   dateTime={item.timestamp}

@@ -20,7 +20,13 @@
  * and the element is what a reader sees.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { ActivityFeed, useActivity } from "@/components/layout/activity-feed";
 import type { ActivityItem } from "@/types";
 
@@ -297,5 +303,54 @@ describe("how long ago each row was", () => {
     const time = screen.getByText("5m ago");
     expect(time.tagName).toBe("TIME");
     expect(time.getAttribute("dateTime")).toBe(stamp);
+  });
+});
+
+describe("a payment's detail line (#987)", () => {
+  /** The row's second paragraph: the one under the label. */
+  function detailLine(feedItem: ActivityItem): HTMLElement {
+    render(<ActivityFeed items={[feedItem]} />);
+    const row = within(
+      screen.getByRole("list", { name: "Recent activity" }),
+    ).getByRole("link");
+    const line = row.querySelectorAll("p")[1];
+    if (!(line instanceof HTMLElement)) throw new Error("no detail line");
+    return line;
+  }
+
+  const payment = (amount: number, currency: string) =>
+    item({
+      kind: "payment",
+      label: "ORD-1",
+      sub: "priya.sharma",
+      amount: { amount, currency },
+      href: "/dashboard/payments",
+    });
+
+  it("reads as one line in dollars, with the cents", () => {
+    expect(detailLine(payment(299, "USD")).textContent).toBe(
+      "priya.sharma · $299.00",
+    );
+  });
+
+  it("boundary, a non-USD payment reads in its own currency, never a dollar sign", () => {
+    expect(detailLine(payment(129.5, "EUR")).textContent).toBe(
+      "priya.sharma · €129.50",
+    );
+  });
+
+  it("boundary, the amount sits outside the part a narrow row truncates", () => {
+    const line = detailLine(payment(299, "USD"));
+    const amount = within(line).getByTestId("activity-amount");
+    expect(amount.closest(".truncate")).toBeNull();
+    expect(
+      within(line).getByText("priya.sharma").classList.contains("truncate"),
+    ).toBe(true);
+  });
+
+  it("boundary, a row with no money is its detail alone, truncated whole", () => {
+    const line = detailLine(item({ sub: "WH-1" }));
+    expect(line.textContent).toBe("WH-1");
+    expect(line.classList.contains("truncate")).toBe(true);
   });
 });
