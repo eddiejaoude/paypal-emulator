@@ -44,7 +44,7 @@
     "catalog:plan": "node scripts/catalog.mjs plan",
     "catalog:apply": "node scripts/catalog.mjs apply"
   },
-  "//version-policy": "Ranges: react + react-dom are EXACT and move in lockstep — an RSC app runs one React, and the pair must never resolve to two different versions on a fresh install; bumping them is a deliberate reviewed commit, not a range widening (dependabot groups both into one PR). Everything else floats on ^: package-lock.json is committed, so `npm ci` is byte-deterministic anyway and the caret only decides what a lockfile refresh is allowed to pick up — patch/minor security fixes for next/eslint-config-next without a code change. Exceptions pinned exact on purpose: prettier, monocart-coverage-reports, vitest-monocart-coverage and @vitest/coverage-v8, whose patch releases move formatting output and coverage numbers that CI gates on; and buffer-crc32, whose own .d.ts is wrong for its ESM build, so types/buffer-crc32.d.ts declares the module by hand — a hand-written declaration is only true of the version it was written against, and a range would let the package move while the declaration kept asserting 1.0.0's shape.",
+  "//version-policy": "Ranges: react + react-dom are EXACT and move in lockstep — an RSC app runs one React, and the pair must never resolve to two different versions on a fresh install; bumping them is a deliberate reviewed commit, not a range widening (dependabot groups both into one PR). Everything else floats on ^: package-lock.json is committed, so `npm ci` is byte-deterministic anyway and the caret only decides what a lockfile refresh is allowed to pick up — patch/minor security fixes for next/eslint-config-next without a code change. Exceptions pinned exact on purpose: prettier, monocart-coverage-reports, vitest-monocart-coverage and @vitest/coverage-v8, whose patch releases move formatting output and coverage numbers that CI gates on; and buffer-crc32, whose own .d.ts is wrong for its ESM build, so types/buffer-crc32.d.ts declares the module by hand — a hand-written declaration is only true of the version it was written against, and a range would let the package move while the declaration kept asserting 1.0.0's shape. The `overrides` entry pins the SECOND monocart-coverage-reports, the 2.x copy nested under vitest-monocart-coverage@4 (its own range is ^2.12.9) that writes the unit half's raw dumps while the e2e half and the merge run the top-level 3.x: without it that copy floats on the lockfile alone, outside the exact-pin rule above. It goes when #1002 moves vitest, @vitest/coverage-v8 and vitest-monocart-coverage to 5 together, leaving one monocart in the lockfile.",
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "@mdx-js/loader": "^3.1.1",
@@ -76,13 +76,18 @@
     "jsdom": "^30.1.3",
     "jsqr": "^1.4.0",
     "lint-staged": "^17.6.0",
-    "monocart-coverage-reports": "2.13.2",
+    "monocart-coverage-reports": "3.0.0",
     "prettier": "3.9.10",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.11",
     "vitest-monocart-coverage": "4.0.2",
     "yaml": "^2.9.0"
+  },
+  "overrides": {
+    "vitest-monocart-coverage": {
+      "monocart-coverage-reports": "2.13.2"
+    }
   },
   "lint-staged": {
     "*.{ts,tsx,mts,mjs,cjs,js,jsx}": [
