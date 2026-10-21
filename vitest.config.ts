@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
-import type { CoverageReportOptions } from "monocart-coverage-reports";
+import type { CoverageReportOptions } from "vitest-monocart-coverage";
 import {
   enforceUnitFloor,
   isMeasuredSource,
