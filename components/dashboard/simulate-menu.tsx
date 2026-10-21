@@ -350,7 +350,7 @@ export function SimulateMenu({
                         aria-describedby={descriptionId}
                         variant="ghost"
                         size="none"
-                        className="w-full justify-start rounded-md px-3 pt-1.5 text-left focus-visible:outline-none"
+                        className="flex w-full justify-start rounded-md px-3 pt-1.5 text-left focus-visible:outline-none"
                       >
                         <span
                           className={`text-xs font-medium ${
