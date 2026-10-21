@@ -131,8 +131,10 @@ test.describe("Keeping the dashboard fresh", () => {
 
     // The developer syncs once, by hand.
     await page.goto("/dashboard");
-    // The chip is found by role and accessible name, as sandbox-mode.spec.ts
-    // finds it: "Sync" before anything has synced, a relative time after.
+    // Only the labels this server shows while idle: "Sync" before anything
+    // has synced, a relative time after (chipLabel, sync-indicator.tsx). It
+    // is never offline or in the snapshot, and "Syncing…" is left out
+    // because the chip is disabled while it shows and the test starts idle.
     // Its title is copy, not a contract: the never-synced and stale titles
     // say "Click to" with a capital, so a title match missed them (#992).
     await page
