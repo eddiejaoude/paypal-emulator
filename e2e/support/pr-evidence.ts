@@ -21,9 +21,11 @@ import type { Page, PlaywrightTestProject } from "@playwright/test";
 export const PR_EVIDENCE = process.env.PW_PR_EVIDENCE === "1";
 
 /**
- * The one instant both halves of an evidence render believe it is: every
+ * The one instant both halves of an evidence render START at: every
  * Studio server's `Date` (through e2e/support/frozen-clock.cjs) and the
- * browser's (page.clock.setFixedTime in the coverage fixture).
+ * browser's (page.clock.setFixedTime in the coverage fixture). A test that
+ * needs time to pass moves both forward together with advanceEvidenceClock
+ * below, so the two still agree afterwards, just no longer on this instant.
  *
  * One instant, not the visual project's two (FROZEN_NOW in
  * playwright.config.ts has that story), because this one is AFTER the seed's
@@ -83,6 +85,55 @@ export function evidenceUse(
     trace: "on",
     video: { mode: "on", size: viewport },
   } satisfies PlaywrightTestProject["use"];
+}
+
+/**
+ * Where e2e/support/frozen-clock.cjs answers a request for time to pass. That
+ * file spells it too, because it cannot be imported here: loading it freezes
+ * `Date` in whichever process loads it, the test runner included.
+ */
+export const FROZEN_CLOCK_ADVANCE_PATH = "/__frozen-clock/advance";
+
+/**
+ * Let `ms` pass on both halves of the evidence clock (#990): first the
+ * page's Studio server, through the hook in e2e/support/frozen-clock.cjs,
+ * then the browser, pinned to the instant the server answers with so the
+ * two still agree on what time it is.
+ *
+ * For a test whose claim is about ORDER in time, such as "an item ingested
+ * after the feed was seen is unseen". Under one frozen instant every write
+ * shares a timestamp and that claim cannot hold, however correct the product
+ * is; calling this between the two writes is what a moving clock does on
+ * its own. Outside evidence mode it does nothing, because both clocks are
+ * real and the round trips between two awaited requests already take time.
+ * The visual server's frozen clock is never moved: it is its baselines'
+ * contract, and no visual spec makes a claim this would serve.
+ */
+export async function advanceEvidenceClock(
+  page: Pick<Page, "clock" | "request">,
+  ms: number,
+): Promise<void> {
+  if (!PR_EVIDENCE) return;
+  const response = await page.request.post(
+    `${FROZEN_CLOCK_ADVANCE_PATH}?ms=${ms}`,
+  );
+  if (!response.ok()) {
+    throw new Error(
+      `advanceEvidenceClock(${ms}): the server answered ${response.status()} ${await response.text()}`,
+    );
+  }
+  const body: unknown = await response.json();
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("now" in body) ||
+    typeof body.now !== "string"
+  ) {
+    throw new Error(
+      `advanceEvidenceClock(${ms}): expected { now: <ISO instant> }, got ${JSON.stringify(body)}`,
+    );
+  }
+  await page.clock.setFixedTime(body.now);
 }
 
 /**
