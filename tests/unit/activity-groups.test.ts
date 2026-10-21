@@ -55,7 +55,13 @@ function payment(
 function delivery(
   id: string,
   minute: number,
-  refs: { resourceId: string; orderId?: string; subscriptionId?: string },
+  refs: {
+    resourceId: string;
+    orderId?: string;
+    subscriptionId?: string;
+    /** PayPal's `resource_type`; a capture unless the case needs another. */
+    type?: string;
+  },
 ): ActivityEntry {
   return {
     item: {
@@ -73,7 +79,11 @@ function delivery(
       deliveryId: id,
       eventType: "PAYMENT.CAPTURE.COMPLETED",
     },
-    related: { orderId: refs.orderId, subscriptionId: refs.subscriptionId },
+    refs: {
+      resourceType: refs.type ?? "capture",
+      relatedOrderId: refs.orderId,
+      relatedSubscriptionId: refs.subscriptionId,
+    },
   };
 }
 
@@ -116,7 +126,7 @@ describe("groupActivity", () => {
       kind: "payment",
       id: "ORD-1",
       rowKey: "ORD-1",
-      href: "/dashboard/payments",
+      href: "/dashboard/payments/ORD-1",
     });
     expect(childIds(group)).toEqual(["payment-ORD-1"]);
     expect(group?.latest.id).toBe("payment-ORD-1");
@@ -148,8 +158,9 @@ describe("groupActivity", () => {
   it("never correlates by an empty resource id", () => {
     const groups = groupActivity(
       feed(
-        delivery("WH-A", 1, { resourceId: "" }),
-        delivery("WH-B", 2, { resourceId: "" }),
+        // Typed as an order, but with no id to name one by.
+        delivery("WH-A", 1, { resourceId: "", type: "checkout-order" }),
+        delivery("WH-B", 2, { resourceId: "", type: "subscription" }),
       ),
       200,
     );
@@ -167,7 +178,10 @@ describe("groupActivity", () => {
         payment("ORD-1", 1),
         // Approval names the order as its own resource; capture and refund
         // name it through relatedOrderId.
-        delivery("WH-APPROVED", 2, { resourceId: "ORD-1" }),
+        delivery("WH-APPROVED", 2, {
+          resourceId: "ORD-1",
+          type: "checkout-order",
+        }),
         delivery("WH-CAPTURED", 3, { resourceId: "CAP-1", orderId: "ORD-1" }),
         delivery("WH-REFUNDED", 5, { resourceId: "REF-1", orderId: "ORD-1" }),
       ),
@@ -272,6 +286,64 @@ describe("groupActivity", () => {
     });
     // The window is not full, so every source was read to its end.
     expect(groups[0]?.truncated).toBe(false);
+  });
+
+  it("keeps an order's approval with the capture naming it when the order was not read", () => {
+    const groups = groupActivity(
+      feed(
+        // CHECKOUT.ORDER.APPROVED names the order as its own resource; the
+        // capture names it through relatedOrderId.
+        delivery("WH-APPROVED", 2, {
+          resourceId: "ORD-9",
+          type: "checkout-order",
+        }),
+        delivery("WH-CAPTURED", 3, { resourceId: "CAP-9", orderId: "ORD-9" }),
+      ),
+      200,
+    );
+    expect(groups.map((group) => group.id)).toEqual(["payment:ORD-9"]);
+    expect(childIds(groups[0])).toEqual([
+      "webhook-WH-APPROVED",
+      "webhook-WH-CAPTURED",
+    ]);
+  });
+
+  it("keeps a subscription's own events with its sales when the subscription was not read", () => {
+    const groups = groupActivity(
+      feed(
+        delivery("WH-ACTIVATED", 2, {
+          resourceId: "I-SUB9",
+          type: "subscription",
+        }),
+        delivery("WH-SALE", 3, {
+          resourceId: "SALE-9",
+          subscriptionId: "I-SUB9",
+          type: "sale",
+        }),
+      ),
+      200,
+    );
+    expect(groups.map((group) => group.id)).toEqual(["subscription:I-SUB9"]);
+    expect(groups[0]?.subject).toEqual({
+      kind: "subscription",
+      id: "I-SUB9",
+      href: "/dashboard/subscriptions",
+    });
+    expect(groups[0]?.children).toHaveLength(2);
+  });
+
+  it("does not treat a resource PayPal typed as neither as an order or a subscription", () => {
+    const groups = groupActivity(
+      feed(
+        delivery("WH-INVOICE-1", 2, { resourceId: "INV-1", type: "invoices" }),
+        delivery("WH-INVOICE-2", 3, { resourceId: "INV-1", type: "invoices" }),
+      ),
+      200,
+    );
+    expect(groups.map((group) => group.id)).toEqual([
+      "item:webhook-WH-INVOICE-2",
+      "item:webhook-WH-INVOICE-1",
+    ]);
   });
 
   it("keeps a payment and its delivery at one instant in feed order", () => {

@@ -145,9 +145,10 @@ async function readActivityEntries(limit: number): Promise<ActivityEntry[]> {
         deliveryId: e.id,
         eventType: e.type,
       },
-      related: {
-        orderId: e.relatedOrderId,
-        subscriptionId: e.relatedSubscriptionId,
+      refs: {
+        resourceType: e.resourceType,
+        relatedOrderId: e.relatedOrderId,
+        relatedSubscriptionId: e.relatedSubscriptionId,
       },
     })),
     ...subscribers.map((s): ActivityEntry => ({

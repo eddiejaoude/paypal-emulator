@@ -76,7 +76,7 @@ export default async function ActivityPage({
           hint={
             full
               ? `grouped from the newest ${ACTIVITY_FEED_MAX} items: Payments, Webhooks and Subscriptions hold the full history`
-              : "click a row to expand it"
+              : undefined
           }
         />
       </div>

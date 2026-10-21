@@ -23,10 +23,12 @@
  *     deliveries carry as their resource and sale deliveries as
  *     `relatedSubscriptionId`.
  *   • a delivery joins a payment or subscription in the same read that it
- *     names. When none is there, a delivery that names an order or a
- *     subscription explicitly still groups with the other deliveries naming
- *     it (the link journey inspection follows from a delivery to its order).
- *     Anything else is a group of one.
+ *     names. When none is there, a delivery still groups with the other
+ *     deliveries naming the same order or subscription: the one it links
+ *     back to (`relatedOrderId`, the link journey inspection follows from a
+ *     delivery to its order, or `relatedSubscriptionId`), else its own
+ *     resource when PayPal's `resource_type` says that is an order or a
+ *     subscription. Anything else is a group of one.
  *
  * Nothing is inferred from timestamps, amounts or the shape of an id: two
  * checkouts running at once interleave, and a guessed edge between two
@@ -36,6 +38,7 @@
  * tests exercise it without a database.
  */
 
+import type { EventRefs } from "@/lib/event-mapping";
 import {
   paymentIdsNamedBy,
   subscriptionIdsNamedBy,
@@ -50,14 +53,23 @@ import type {
 
 /**
  * One feed item and the facts its group needs, as lib/activity.ts reads them.
- * A delivery also carries the ids it ties back to, which are what correlate
- * it; they are never shown.
+ * A delivery also carries its cross-references beyond its resource id, which
+ * are what correlate it; they are never shown.
  */
 export interface ActivityEntry {
   item: ActivityItem;
   detail: ActivityItemDetail;
-  related?: { orderId?: string; subscriptionId?: string };
+  refs?: Omit<EventRefs, "resourceId">;
 }
+
+/**
+ * PayPal's `resource_type` for an Orders v2 order and for a Subscriptions v1
+ * subscription: the delivery's own statement of what its resource IS, so
+ * CHECKOUT.ORDER.APPROVED names its order and BILLING.SUBSCRIPTION.* its
+ * subscription without anything being read off the id.
+ */
+const ORDER_RESOURCE_TYPE = "checkout-order";
+const SUBSCRIPTION_RESOURCE_TYPE = "subscription";
 
 const paymentKey = (rowKey: string) => `payment:${rowKey}`;
 const subscriptionKey = (id: string) => `subscription:${id}`;
@@ -80,7 +92,9 @@ function placeEntry(
         kind: "payment",
         id: detail.resourceId,
         rowKey: detail.rowKey,
-        href: item.href,
+        // The record's own page, addressed by row key as the Payments
+        // table's id link is (components/dashboard/payments-client.tsx).
+        href: `/dashboard/payments/${encodeURIComponent(detail.rowKey)}`,
       },
     };
   }
@@ -93,8 +107,8 @@ function placeEntry(
 
   const refs = {
     resourceId: detail.resourceId,
-    relatedOrderId: entry.related?.orderId,
-    relatedSubscriptionId: entry.related?.subscriptionId,
+    relatedOrderId: entry.refs?.relatedOrderId,
+    relatedSubscriptionId: entry.refs?.relatedSubscriptionId,
   };
   const named = [
     ...paymentIdsNamedBy(refs).map(paymentKey),
@@ -102,26 +116,35 @@ function placeEntry(
   ].find((key) => records.has(key));
   if (named) return { key: named, subject: null };
 
-  // No record in the read, but an explicit link: group with the other
-  // deliveries naming the same order or subscription. The order id IS the
+  // No record in the read, but an explicit order or subscription: the one a
+  // capture, refund or sale links back to, else the delivery's own resource
+  // when PayPal typed it as one. Grouping with the other deliveries naming it
+  // keeps an approval and the capture after it together. The order id IS the
   // order's row key, so the subject addresses it the way a record would.
-  if (refs.relatedOrderId) {
+  const resourceType = entry.refs?.resourceType;
+  const orderId =
+    refs.relatedOrderId ||
+    (resourceType === ORDER_RESOURCE_TYPE ? refs.resourceId : "");
+  if (orderId) {
     return {
-      key: paymentKey(refs.relatedOrderId),
+      key: paymentKey(orderId),
       subject: {
         kind: "payment",
-        id: refs.relatedOrderId,
-        rowKey: refs.relatedOrderId,
+        id: orderId,
+        rowKey: orderId,
         href: "/dashboard/payments",
       },
     };
   }
-  if (refs.relatedSubscriptionId) {
+  const subscriptionId =
+    refs.relatedSubscriptionId ||
+    (resourceType === SUBSCRIPTION_RESOURCE_TYPE ? refs.resourceId : "");
+  if (subscriptionId) {
     return {
-      key: subscriptionKey(refs.relatedSubscriptionId),
+      key: subscriptionKey(subscriptionId),
       subject: {
         kind: "subscription",
-        id: refs.relatedSubscriptionId,
+        id: subscriptionId,
         href: "/dashboard/subscriptions",
       },
     };
