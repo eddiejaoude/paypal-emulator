@@ -241,7 +241,9 @@ function eventLabel(event: JourneyEvent): string {
     event.request && summary !== `${event.request.method} ${event.request.path}`
       ? `path ${event.request.path}`
       : "",
-    event.status ? `status ${event.status} ${event.statusLabel ?? ""}` : "",
+    event.status
+      ? ["status", event.status, event.statusLabel].filter(Boolean).join(" ")
+      : "",
     event.sharesRequestId
       ? `${retryNote(event.sharesRequestId)}, PayPal-Request-Id ${event.sharesRequestId.requestId}`
       : "",
