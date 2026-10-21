@@ -79,6 +79,29 @@ test.describe("/api/studio/activity", () => {
     }
   });
 
+  test("words a non-USD capture in its own currency (#987)", async ({
+    request,
+  }) => {
+    // The sidebar and the Overview panel print `sub` as is, so a EUR order
+    // reading "$31" here read "$31" on both surfaces.
+    const orderId = await capturedOrder(request, {
+      amount: "31.00",
+      currency: "EUR",
+    });
+
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get("/api/studio/activity");
+          const { items } = (await res.json()) as { items: ActivityItem[] };
+          // A payment item's label is its PayPal id: the order id here.
+          return items.find((i) => i.label === orderId)?.sub;
+        },
+        { timeout: 10_000 },
+      )
+      .toMatch(/ · €31\.00$/);
+  });
+
   test("answers the exact feed shape and nothing else", async ({ request }) => {
     // The 200 body is the whole contract now that a failure is a 500
     // `{ name: "STUDIO_STORE_UNAVAILABLE", message }` rather than this same

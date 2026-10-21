@@ -89,6 +89,8 @@ export interface CreatedResource {
 export interface CreateOrderOptions {
   /** Purchase-unit amount; magic cents (`.19`, `.79`, …) drive simulation. */
   amount?: string;
+  /** ISO 4217 code of the purchase unit; USD unless a spec needs another. */
+  currency?: string;
   intent?: "CAPTURE" | "AUTHORIZE";
   /** `application_context` (return_url / cancel_url) for buyer-facing flows. */
   applicationContext?: Record<string, string>;
@@ -102,6 +104,7 @@ export async function createOrder(
 ): Promise<CreatedResource> {
   const {
     amount = "25.00",
+    currency = "USD",
     intent = "CAPTURE",
     applicationContext,
     base = MOCK,
@@ -110,7 +113,7 @@ export async function createOrder(
     headers: await authed(request),
     data: {
       intent,
-      purchase_units: [{ amount: { currency_code: "USD", value: amount } }],
+      purchase_units: [{ amount: { currency_code: currency, value: amount } }],
       ...(applicationContext && { application_context: applicationContext }),
     },
   });
