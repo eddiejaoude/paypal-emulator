@@ -22,7 +22,23 @@
  *
  * Only `Date` is touched. Timers stay real, so nothing in the server hangs
  * waiting for a clock that never advances.
+ *
+ * The instant moves in exactly one way: forward, when a test asks (#990).
+ * A frozen clock makes every write share one timestamp, so a claim of the
+ * form "this happened AFTER that" cannot hold, however the product compares
+ * them: the Activity badge counts rows ingested strictly after the instant
+ * the feed was last seen (lib/activity-store.ts), and under one frozen
+ * instant the two are always equal. `POST /__frozen-clock/advance?ms=<n>`
+ * moves this server's instant forward by `n` whole milliseconds and answers
+ * with the new instant; the test awaits that answer, so every request it
+ * makes afterwards sees the moved clock. Forward only, like a real clock: a
+ * watermark the product keeps monotonic (markActivitySeen) must never be
+ * left ahead of "now". The route is answered here, before Next sees the
+ * request, so it exists only on a server started with this file preloaded.
+ * e2e/support/pr-evidence.ts (advanceEvidenceClock) is the one caller.
  */
+const http = require("node:http");
+
 const FROZEN_AT = Date.parse(process.env.STUDIO_FROZEN_NOW ?? "");
 
 if (Number.isNaN(FROZEN_AT)) {
@@ -33,6 +49,63 @@ if (Number.isNaN(FROZEN_AT)) {
 }
 
 const RealDate = Date;
+
+/** The instant this server believes it is. Only ever moves forward. */
+let frozenAt = FROZEN_AT;
+
+/** Where a test asks for time to pass. Spelled again in pr-evidence.ts. */
+const ADVANCE_PATH = "/__frozen-clock/advance";
+
+/** A positive whole number of milliseconds, with no sign, point or exponent. */
+const WHOLE_MS = /^[1-9]\d*$/;
+
+/**
+ * Answer one advance request. A 400 or 405 leaves the instant where it was,
+ * so a malformed call fails the test that made it instead of moving the
+ * clock by something nobody asked for.
+ */
+function answerAdvance(request, response, url) {
+  // Nothing is read from the body; drain it so the connection stays usable.
+  request.resume();
+  if (request.method !== "POST") {
+    response.writeHead(405, { allow: "POST" }).end();
+    return;
+  }
+  const raw = url.searchParams.get("ms") ?? "";
+  const ms = Number(raw);
+  const next = frozenAt + ms;
+  if (
+    !WHOLE_MS.test(raw) ||
+    !Number.isSafeInteger(ms) ||
+    Number.isNaN(new RealDate(next).getTime())
+  ) {
+    response
+      .writeHead(400, { "content-type": "text/plain" })
+      .end(
+        `frozen-clock: ms must be a positive whole number of milliseconds, got ${JSON.stringify(raw)}`,
+      );
+    return;
+  }
+  frozenAt = next;
+  response
+    .writeHead(200, { "content-type": "application/json" })
+    .end(JSON.stringify({ now: new RealDate(frozenAt).toISOString() }));
+}
+
+const emit = http.Server.prototype.emit;
+http.Server.prototype.emit = function (event, ...args) {
+  if (event === "request") {
+    const [request, response] = args;
+    if (request.url?.startsWith(ADVANCE_PATH)) {
+      const url = new URL(request.url, "http://frozen-clock.invalid");
+      if (url.pathname === ADVANCE_PATH) {
+        answerAdvance(request, response, url);
+        return true;
+      }
+    }
+  }
+  return emit.call(this, event, ...args);
+};
 
 /**
  * A Proxy, not a subclass. A `class FrozenDate extends Date` inherits
@@ -50,12 +123,12 @@ globalThis.Date = new Proxy(RealDate, {
     // left exactly as it is.
     return Reflect.construct(
       target,
-      args.length === 0 ? [FROZEN_AT] : args,
+      args.length === 0 ? [frozenAt] : args,
       newTarget === globalThis.Date ? target : newTarget,
     );
   },
   get(target, property, receiver) {
-    if (property === "now") return () => FROZEN_AT;
+    if (property === "now") return () => frozenAt;
     return Reflect.get(target, property, receiver);
   },
 });
