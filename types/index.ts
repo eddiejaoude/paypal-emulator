@@ -710,6 +710,70 @@ export interface ActivityItem {
   status: ActivityStatus;
 }
 
+/**
+ * The source-specific facts an expanded Activity group shows for one item
+ * (#984), beside the feed item itself. Typed per source, so a payment always
+ * carries its money with its currency and a delivery never carries a payload:
+ * raw webhook bodies stay on the Webhooks page.
+ */
+export type ActivityItemDetail =
+  | {
+      kind: "payment";
+      /** PayPal's id: the order id, or a reporting row's transaction_id. */
+      resourceId: string;
+      /** Studio's row key, which is what tells two reporting rows apart. */
+      rowKey: string;
+      amount: Money;
+    }
+  | {
+      kind: "webhook";
+      /** The id of the resource the delivery is about. */
+      resourceId: string;
+      /** The delivery's own id, unique where two name the same resource. */
+      deliveryId: string;
+      eventType: string;
+    }
+  | {
+      kind: "subscriber";
+      /** The subscription id. */
+      resourceId: string;
+      plan: string;
+    };
+
+/** One child row of an Activity group: the feed item and its facts. */
+export type ActivityGroupChild = ActivityItem & ActivityItemDetail;
+
+/**
+ * What an Activity group is about, and the id a developer recognizes it by.
+ * A `webhook` subject is a delivery nothing else could safely be correlated
+ * with, so its group is that one delivery.
+ */
+export type ActivityGroupSubject =
+  | { kind: "payment"; id: string; rowKey: string; href: string }
+  | { kind: "subscription"; id: string; href: string }
+  | { kind: "webhook"; id: string; deliveryId: string; href: string };
+
+/**
+ * Correlated activity, one top-level row of the Activity page (#984): a
+ * payment or a subscription and the deliveries that name it, or one delivery
+ * on its own. Built by lib/activity-groups.ts.
+ */
+export interface ActivityGroup {
+  /** Stable across renders and pages: the correlation it was built from. */
+  id: string;
+  subject: ActivityGroupSubject;
+  /** Oldest first, so an expanded group reads as a timeline. Never empty. */
+  children: ActivityGroupChild[];
+  /** The newest child: what the collapsed row reports and groups sort by. */
+  latest: ActivityGroupChild;
+  /**
+   * Activity older than the bounded read may belong to this group and is
+   * not among its children. The page says so rather than letting a short
+   * group read as the whole story.
+   */
+  truncated: boolean;
+}
+
 // ─── Webhook event types ─────────────────────────────────────────────────────
 //
 // The event names Studio handles, as one shared constant so a typo in a new

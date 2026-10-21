@@ -22,8 +22,8 @@ interface Props {
  * component.
  *
  * That is the whole of the difference, and it is why #188 could not simply
- * delete this in favour of `RovingRow`. The four tables that render these
- * rows — activity, customers, invoices, payouts — are all server components,
+ * delete this in favour of `RovingRow`. The three tables that render these
+ * rows — customers, invoices, payouts — are all server components,
  * and `onOpen` is an event handler. Measured, by handing `RovingRow` an
  * `onOpen` from `app/dashboard/invoices/page.tsx`: `next build` passes,
  * `tsc` passes, the request still answers 200, and every row silently

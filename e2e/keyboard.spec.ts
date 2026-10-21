@@ -92,9 +92,9 @@ test.describe("Row cursor", () => {
 /**
  * The cursor on a SERVER-rendered table. The test above walks the Webhooks
  * event feed, which is a client component using `RovingRow` directly; the
- * four tables built from `ClickableTr` (activity, customers, invoices,
- * payouts) reach the same hook through a wrapper, because a server component
- * cannot pass `onOpen` across the boundary.
+ * three tables built from `ClickableTr` (customers, invoices, payouts)
+ * reach the same hook through a wrapper, because a server component cannot
+ * pass `onOpen` across the boundary.
  *
  * #188 rebuilt that wrapper on top of `RovingRow` instead of repeating its
  * `<tr>`, and neither typecheck nor a screenshot can see whether the row

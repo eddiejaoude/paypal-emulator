@@ -43,9 +43,10 @@ export const ACTIVITY_STATUS_COLOUR: Record<ActivityStatus, string> = {
 /**
  * The status half of what the icon says out loud ("webhook, failed"). The
  * kind half is the `ActivityKind` value itself, which already reads as a
- * word.
+ * word. The Activity page's groups print the same word beside the icon, so
+ * the outcome a screen reader hears is the one a sighted reader sees.
  */
-const STATUS_NAME: Record<ActivityStatus, string> = {
+export const ACTIVITY_STATUS_NAME: Record<ActivityStatus, string> = {
   ok: "completed",
   pending: "pending",
   failed: "failed",
@@ -75,7 +76,7 @@ export function ActivityIcon({
   return (
     <span
       role="img"
-      aria-label={`${kind}, ${STATUS_NAME[status]}`}
+      aria-label={`${kind}, ${ACTIVITY_STATUS_NAME[status]}`}
       className={`flex h-4 w-4 flex-shrink-0 items-center justify-center ${ACTIVITY_STATUS_COLOUR[status]}`}
     >
       {ACTIVITY_ICONS[kind]}

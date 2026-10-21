@@ -4,29 +4,32 @@
  *
  * One builder, four consumers:
  *   • app/dashboard/layout.tsx      — server render for first paint
- *   • app/dashboard/activity/page   — the full, paginated feed
+ *   • app/dashboard/page.tsx        — the Overview's compact panel
+ *   • app/dashboard/activity/page   — the full feed, grouped (#984)
  *   • app/api/studio/activity/route — client re-fetch after a sync / mock load
  *
  * Keeping the shaping logic here (rather than copy-pasted in each consumer)
  * means the feed can never drift between the server-rendered version, the
  * version the client re-fetches on a `paypal:synced` event, and the page: the
- * page asks the same function for more rows, never for different ones.
+ * page asks the same reader for more entries and groups them, never for
+ * different ones.
  */
 
 import {
   countActivityIngestedSince,
   getActivitySeenAt,
 } from "@/lib/activity-store";
+import { groupActivity, type ActivityEntry } from "@/lib/activity-groups";
 import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { subscriberHref } from "@/lib/subscriber-href";
 import { paypalIdFor } from "@/types";
-import type { ActivityItem, ActivityStatus } from "@/types";
+import type { ActivityGroup, ActivityItem, ActivityStatus } from "@/types";
 
 /** Max items shown in the sidebar feed. */
 export const ACTIVITY_LIMIT = 6;
 
-/** Rows per page on the Activity page. */
+/** Groups per page on the Activity page. A page never splits a group. */
 export const ACTIVITY_PAGE_SIZE = 25;
 
 /**
@@ -36,7 +39,9 @@ export const ACTIVITY_PAGE_SIZE = 25;
  * their own page, so this is a recent-activity view, not an archive: a cap
  * keeps one render bounded (three capped reads, not three table scans) and
  * the page says so beside the pager. Payments, Webhooks and Subscriptions
- * remain the places where everything is.
+ * remain the places where everything is. The page groups these items, so it
+ * shows at most this many items in fewer groups, and marks a group the cap
+ * may have cut (lib/activity-groups.ts).
  */
 export const ACTIVITY_FEED_MAX = 200;
 
@@ -58,19 +63,17 @@ const SUBSCRIBER_STATUS: Record<
 };
 
 /**
- * Build the most-recent activity items across payments (orders and reporting
- * transactions alike), received webhook events, and subscribers. Reads through
- * lib/paypal, so it transparently reflects synced data when present and sample
- * data otherwise.
+ * Read the most-recent activity entries across payments (orders and reporting
+ * transactions alike), received webhook events, and subscribers. Reads
+ * through lib/paypal, so it transparently reflects synced data when present
+ * and sample data otherwise.
  *
  * `limit` is the number of items the CALLER can show — the sidebar's six, or
  * the page's window. Each source is read to that same cap and the merge keeps
  * the newest `limit` overall, so no source can contribute an item the cap
  * would have included had more been read.
  */
-export async function getActivityItems(
-  limit: number = ACTIVITY_LIMIT,
-): Promise<ActivityItem[]> {
+async function readActivityEntries(limit: number): Promise<ActivityEntry[]> {
   // Errors propagate: a broken store should surface via error.tsx, not
   // silently render an empty (or sample) feed as if nothing were wrong.
   const [payments, webhookEvents, subscribers] = await Promise.all([
@@ -80,68 +83,118 @@ export async function getActivityItems(
   ]);
 
   return [
-    ...payments.map((p): ActivityItem => ({
-      id: `payment-${p.id}`,
-      kind: "payment",
-      // PayPal's id — an order id, or a reporting row's transaction_id.
-      // The row key keys the feed item, but it is not what a developer
-      // recognises at a glance.
-      label: paypalIdFor(p),
-      sub: `${p.customer.split("@")[0]} · $${p.amount}`,
-      href: "/dashboard/payments",
-      timestamp: p.createdAt,
-      status:
-        p.status === "COMPLETED"
-          ? "ok"
-          : p.status === "DECLINED"
-            ? "failed"
-            : // Money that came back, an authorization released, a payment
-              // that will never complete: over, and nothing went wrong.
-              p.status === "REFUNDED" ||
-                p.status === "PARTIALLY_REFUNDED" ||
-                p.status === "VOIDED"
-              ? "neutral"
-              : // APPROVED, AUTHORIZED, PENDING — money not settled yet.
-                "pending",
+    ...payments.map((p): ActivityEntry => ({
+      item: {
+        id: `payment-${p.id}`,
+        kind: "payment",
+        // PayPal's id — an order id, or a reporting row's transaction_id.
+        // The row key keys the feed item, but it is not what a developer
+        // recognises at a glance.
+        label: paypalIdFor(p),
+        sub: `${p.customer.split("@")[0]} · $${p.amount}`,
+        href: "/dashboard/payments",
+        timestamp: p.createdAt,
+        status:
+          p.status === "COMPLETED"
+            ? "ok"
+            : p.status === "DECLINED"
+              ? "failed"
+              : // Money that came back, an authorization released, a payment
+                // that will never complete: over, and nothing went wrong.
+                p.status === "REFUNDED" ||
+                  p.status === "PARTIALLY_REFUNDED" ||
+                  p.status === "VOIDED"
+                ? "neutral"
+                : // APPROVED, AUTHORIZED, PENDING — money not settled yet.
+                  "pending",
+      },
+      detail: {
+        kind: "payment",
+        resourceId: paypalIdFor(p),
+        rowKey: p.id,
+        amount: { amount: p.amount, currency: p.currency },
+      },
     })),
-    ...webhookEvents.map((e): ActivityItem => ({
-      id: `webhook-${e.id}`,
-      kind: "webhook",
-      label: e.type.split(".").slice(1).join(".").toLowerCase(),
-      // A refused delivery says so in the feed rather than sitting in the
-      // amber "pending" pile, where it would read as "still on its way".
-      sub: e.status === "BLOCKED" ? `blocked · ${e.resourceId}` : e.resourceId,
-      title:
-        e.status === "BLOCKED"
-          ? "Studio refused to forward this delivery: its signature did not verify. It was never sent to your app."
-          : undefined,
-      href: "/dashboard/webhooks",
-      timestamp: e.timestamp,
-      status:
-        e.status === "DELIVERED"
-          ? "ok"
-          : e.status === "FAILED"
-            ? "failed"
-            : e.status === "BLOCKED"
-              ? "blocked"
-              : "pending",
+    ...webhookEvents.map((e): ActivityEntry => ({
+      item: {
+        id: `webhook-${e.id}`,
+        kind: "webhook",
+        label: e.type.split(".").slice(1).join(".").toLowerCase(),
+        // A refused delivery says so in the feed rather than sitting in the
+        // amber "pending" pile, where it would read as "still on its way".
+        sub:
+          e.status === "BLOCKED" ? `blocked · ${e.resourceId}` : e.resourceId,
+        title:
+          e.status === "BLOCKED"
+            ? "Studio refused to forward this delivery: its signature did not verify. It was never sent to your app."
+            : undefined,
+        href: "/dashboard/webhooks",
+        timestamp: e.timestamp,
+        status:
+          e.status === "DELIVERED"
+            ? "ok"
+            : e.status === "FAILED"
+              ? "failed"
+              : e.status === "BLOCKED"
+                ? "blocked"
+                : "pending",
+      },
+      detail: {
+        kind: "webhook",
+        resourceId: e.resourceId,
+        deliveryId: e.id,
+        eventType: e.type,
+      },
+      related: {
+        orderId: e.relatedOrderId,
+        subscriptionId: e.relatedSubscriptionId,
+      },
     })),
-    ...subscribers.map((s): ActivityItem => ({
-      id: `sub-${s.id}`,
-      kind: "subscriber",
-      label: s.email.split("@")[0] ?? s.email,
-      sub: s.planName,
-      href: subscriberHref(s.id),
-      timestamp: s.createdAt,
-      status:
-        SUBSCRIBER_STATUS[SUBSCRIPTION_STATUS_PRESENTATION[s.status].color],
+    ...subscribers.map((s): ActivityEntry => ({
+      item: {
+        id: `sub-${s.id}`,
+        kind: "subscriber",
+        label: s.email.split("@")[0] ?? s.email,
+        sub: s.planName,
+        href: subscriberHref(s.id),
+        timestamp: s.createdAt,
+        status:
+          SUBSCRIBER_STATUS[SUBSCRIPTION_STATUS_PRESENTATION[s.status].color],
+      },
+      detail: { kind: "subscriber", resourceId: s.id, plan: s.planName },
     })),
   ]
     .sort(
       (a, b) =>
-        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+        new Date(b.item.timestamp).getTime() -
+        new Date(a.item.timestamp).getTime(),
     )
     .slice(0, limit);
+}
+
+/** The flat feed: the sidebar, the Overview panel and the re-fetch route. */
+export async function getActivityItems(
+  limit: number = ACTIVITY_LIMIT,
+): Promise<ActivityItem[]> {
+  return (await readActivityEntries(limit)).map(({ item }) => item);
+}
+
+/**
+ * The same feed, correlated into groups (#984) for the Activity page.
+ *
+ * The window is read and cut exactly as getActivityItems reads it, then
+ * grouped whole, so pagination counts groups and never splits one. `full`
+ * says the window reached `limit`, which is when older activity exists that
+ * the page does not show.
+ */
+export async function getActivityGroups(
+  limit: number = ACTIVITY_FEED_MAX,
+): Promise<{ groups: ActivityGroup[]; full: boolean }> {
+  const entries = await readActivityEntries(limit);
+  return {
+    groups: groupActivity(entries, limit),
+    full: entries.length >= limit,
+  };
 }
 
 /**

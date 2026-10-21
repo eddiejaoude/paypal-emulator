@@ -412,7 +412,7 @@ studio/
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
 │       ├── @modal/              # Parallel slot: /approve intercepted as a dialog
-│       ├── activity/            # Full activity feed, paginated
+│       ├── activity/            # Full activity feed, grouped by payment or subscription, paginated
 │       ├── connect/             # Point your app at Studio; offline → sandbox
 │       ├── payments/            # Payments list + timeline (+ detail pages)
 │       ├── subscriptions/       # Billing plans + subscribers
@@ -471,6 +471,7 @@ studio/
 │   ├── webhook-store.ts         # Received-event persistence + forward attempts
 │   ├── tunnel.ts                # cloudflared process manager
 │   ├── activity.ts              # Activity feed builder — sidebar panel and page
+│   ├── activity-groups.ts       # Correlates the feed into the Activity page's expandable groups
 │   ├── activity-store.ts        # Ingest-time unseen count + the seen watermark
 │   ├── event-bus.ts             # In-process events → SSE stream
 │   ├── format.ts                # Date, currency, duration formatters

@@ -4,18 +4,28 @@ import { navItems } from "@/components/layout/nav-items";
 import type { Page } from "@playwright/test";
 
 /**
- * The Activity page and the rail's unseen badge (#146).
+ * The Activity page and the rail's unseen badge (#146), and the page's
+ * expandable groups (#984).
  *
- * Three claims, none of which a unit test can make: the page and the sidebar
- * panel show the SAME feed, the badge counts what Studio ingests and clears
- * when the page is looked at, and no resource page grows an unseen count.
- * Health's persistent pass/warn/fail status (#452) is deliberately not an
- * unseen badge and is excluded from that last claim.
+ * Four claims, none of which a unit test can make: the page groups the SAME
+ * feed the sidebar panel shows, a group opens and closes the way a Payments
+ * row does, the badge counts what Studio ingests and clears when the page is
+ * looked at, and no resource page grows an unseen count. Health's persistent
+ * pass/warn/fail status (#452) is deliberately not an unseen badge and is
+ * excluded from that last claim.
  */
 
 /** The Activity nav row: the only row in the rail with an unseen count. */
 const activityRow = (page: Page) =>
   page.locator("aside nav").getByRole("link", { name: /^Activity/ });
+
+/** The top-level group rows, collapsed or not, in page order. */
+const groupRows = (page: Page) =>
+  page.locator("tbody tr[aria-label^='Activity for ']");
+
+/** The one open group's timeline. */
+const openTimeline = (page: Page) =>
+  page.getByRole("list", { name: /^Activity for .+, oldest first$/ });
 
 /** The feed labels the sidebar panel is showing, top to bottom. */
 async function railFeedLabels(page: Page): Promise<string[]> {
@@ -28,7 +38,7 @@ async function railFeedLabels(page: Page): Promise<string[]> {
 }
 
 test.describe("Activity page and the unseen badge", () => {
-  test("the page lists what the sidebar lists, in the same order", async ({
+  test("the page groups what the sidebar lists, newest first", async ({
     page,
   }) => {
     await page.goto("/dashboard/activity");
@@ -39,29 +49,123 @@ test.describe("Activity page and the unseen badge", () => {
     const railLabels = await railFeedLabels(page);
     expect(railLabels.length).toBeGreaterThan(0);
 
-    // The same items, from the same builder: the page just asks for more of
-    // them, so its first rows ARE the rail's rows.
-    const pageLabels = await page
-      .locator("tbody tr td:nth-child(2) a")
-      .evaluateAll((links) =>
-        links.map((link) => link.textContent?.trim() ?? ""),
-      );
-    expect(pageLabels.slice(0, railLabels.length)).toEqual(railLabels);
-
-    // Every row says what kind of thing it is and how it went, in words —
-    // the icon is not a colour-only signal.
+    // Every group says how its latest item went, in words — the icon is not
+    // a colour-only signal.
+    const rows = groupRows(page);
+    const rowCount = await rows.count();
+    expect(rowCount).toBeGreaterThan(0);
     const kinds = await page
       .getByRole("main")
       .getByRole("img")
       .evaluateAll((icons) =>
         icons.map((icon) => icon.getAttribute("aria-label") ?? ""),
       );
-    expect(kinds.length).toBe(pageLabels.length);
+    expect(kinds.length).toBe(rowCount);
     for (const name of kinds) {
       expect(name).toMatch(
         /^(payment|webhook|subscriber), (completed|pending|failed|blocked|closed)$/,
       );
     }
+
+    // The same items, from the same reader, folded into groups ordered by
+    // their newest item: the rail's N newest items therefore sit in the
+    // page's first N groups. Open each in turn and read what it holds.
+    const held: string[] = [];
+    for (let i = 0; i < Math.min(rowCount, railLabels.length); i++) {
+      const expander = rows
+        .nth(i)
+        .getByRole("button", { name: /^Expand activity for / });
+      await expect(async () => {
+        await expander.click();
+        await expect(openTimeline(page)).toHaveCount(1, { timeout: 1_000 });
+      }).toPass({ timeout: 10_000 });
+      held.push(
+        ...(await openTimeline(page).getByRole("link").allTextContents()),
+      );
+    }
+    for (const label of railLabels) expect(held).toContain(label);
+  });
+
+  test("a group opens with pointer, Enter and Space, one at a time", async ({
+    page,
+    request,
+  }) => {
+    // Two checkouts of this test's own: each order's payment and the
+    // deliveries its capture emits form one group.
+    const first = await capturedOrder(request);
+    const second = await capturedOrder(request);
+    await page.goto("/dashboard/activity");
+
+    const rowFor = (orderId: string) =>
+      page.locator(`tbody tr[aria-label="Activity for payment ${orderId}"]`);
+    const expanderFor = (orderId: string) =>
+      rowFor(orderId).getByRole("button", {
+        name: new RegExp(`^(Expand|Collapse) activity for payment ${orderId}$`),
+      });
+    const row = rowFor(first);
+    const expander = expanderFor(first);
+    await expect(row).toHaveCount(1);
+    await expect(expander).toHaveAttribute("aria-expanded", "false");
+
+    // Pointer, on the chevron. Retried until React has hydrated: a click
+    // before then does nothing.
+    await expect(async () => {
+      await expander.click();
+      await expect(expander).toHaveAttribute("aria-expanded", "true", {
+        timeout: 1_000,
+      });
+    }).toPass({ timeout: 10_000 });
+    await expect(expander).toHaveAccessibleName(
+      `Collapse activity for payment ${first}`,
+    );
+
+    // The payment and its deliveries, oldest first, each linking out.
+    const timeline = page.getByRole("list", {
+      name: `Activity for payment ${first}, oldest first`,
+    });
+    const entries = timeline.getByRole("listitem");
+    expect(await entries.count()).toBeGreaterThanOrEqual(2);
+    await expect(entries.first()).toContainText(`Payment ${first}`);
+    await expect(entries.filter({ hasText: /^Webhook/ })).not.toHaveCount(0);
+    const times = await timeline
+      .locator("time")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => Date.parse(node.getAttribute("datetime") ?? "")),
+      );
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    await expect(timeline.getByRole("link", { name: first })).toHaveAttribute(
+      "href",
+      "/dashboard/payments",
+    );
+
+    // Pointer, on the row itself (not its link), closes it again.
+    await row.getByRole("cell").nth(2).click();
+    await expect(expander).toHaveAttribute("aria-expanded", "false");
+    await expect(openTimeline(page)).toHaveCount(0);
+
+    // Keyboard, on the row: Enter opens, Space closes.
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await expect(expander).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press(" ");
+    await expect(expander).toHaveAttribute("aria-expanded", "false");
+
+    // Keyboard, on the chevron: Space opens, Enter closes, and the focus
+    // ring is visible while it does.
+    await expander.focus();
+    await page.keyboard.press(" ");
+    await expect(expander).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Enter");
+    await expect(expander).toHaveAttribute("aria-expanded", "false");
+    await expect(expander).toHaveCSS("outline-style", "solid");
+
+    // One at a time: opening the second closes the first.
+    await expander.click();
+    await expect(expander).toHaveAttribute("aria-expanded", "true");
+    await expanderFor(second).click();
+    await expect(expanderFor(second)).toHaveAttribute("aria-expanded", "true");
+    await expect(expander).toHaveAttribute("aria-expanded", "false");
+    await expect(openTimeline(page)).toHaveCount(1);
   });
 
   test("the sidebar feed rows carry a type icon with an accessible name", async ({
@@ -176,22 +280,28 @@ test.describe("Activity page and the unseen badge", () => {
     ).toBeVisible();
   });
 
-  test("the page pages, and its rows link out to the record", async ({
+  test("the page pages groups, and its rows link out to the record", async ({
     page,
   }) => {
     await page.goto("/dashboard/activity");
 
     // The pager names the total it is paging through, whether or not there
-    // is a second page to go to.
+    // is a second page to go to. It counts groups: a page never splits one.
     await expect(
-      page.getByRole("navigation", { name: "items pagination" }),
+      page.getByRole("navigation", { name: "groups pagination" }),
     ).toBeVisible();
 
     // The first row's link is the real, middle-clickable way out.
-    const firstLink = page.locator("tbody tr td:nth-child(2) a").first();
+    const firstLink = groupRows(page)
+      .first()
+      .getByRole("cell")
+      .nth(1)
+      .getByRole("link");
     const href = await firstLink.getAttribute("href");
-    expect(href).toMatch(/^\/dashboard\/(payments|webhooks|subscriptions)$/);
+    expect(href).toMatch(/^\/dashboard\/(payments|webhooks|subscriptions)\b/);
     await firstLink.click();
-    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page).toHaveURL(
+      (url) => `${url.pathname}${url.search}` === href,
+    );
   });
 });
