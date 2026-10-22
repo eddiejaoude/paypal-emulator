@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-dev-studio",
-      "revision": "9fb0e7c6de28698b6db268d61503b60dca783c06"
+      "revision": "1b1702fb7e0c8f89edd3f7d0139d4b0073d293e8"
     },
     "viewBox": [1600, 680]
   },
@@ -199,8 +199,8 @@
       "sources": [
         {
           "path": "app/api/studio/stream/route.ts",
-          "line": 9,
-          "end_line": 19,
+          "line": 14,
+          "end_line": 24,
           "label": "SSE refresh contract"
         },
         {
