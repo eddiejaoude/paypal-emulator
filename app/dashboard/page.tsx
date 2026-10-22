@@ -10,22 +10,13 @@ import {
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { FreshRow, FreshRowsProvider } from "@/components/dashboard/fresh-rows";
-import {
-  PaymentProvenanceChip,
-  ProvenanceChip,
-} from "@/components/dashboard/payment-provenance";
+import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
+import { SeededSampleChip } from "@/components/dashboard/webhooks/sample-chip";
 import { ActivityIcon } from "@/components/layout/activity-icon";
 import { ActivitySub } from "@/components/layout/activity-sub";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
-import {
-  NO_REAL_DELIVERIES,
-  SAMPLE_ATTEMPT_EXPLANATION,
-  SAMPLE_EXPLANATION,
-  SAMPLE_LABEL,
-  isMockEvent,
-  isUntouchedSample,
-} from "@/lib/webhook-health";
+import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
 import { ACTIVITY_EMPTY_HINT } from "@/lib/sync-status";
 import {
   METRIC_DEFINITIONS,
@@ -488,29 +479,19 @@ export default async function OverviewPage() {
                       <p className="truncate font-mono text-xs font-medium text-zinc-300">
                         {event.type}
                       </p>
-                      {/* The Webhooks feed's marker, in this panel's chip:
-                          offline these rows are the seed, and without it a
-                          fixture reads as a delivery your handler took.
-                          Its sentence is the one the feed puts on the
-                          status, since this panel's badge has none. On the
-                          resource line, so the event type keeps the width
-                          it needs to stay readable. */}
+                      {/* The Webhooks feed's marker: offline these rows are
+                          the seed, and without it a fixture reads as a
+                          delivery your handler took. On the resource line,
+                          so the event type keeps the width it needs to stay
+                          readable. */}
                       <div className="mt-0.5 flex min-w-0 items-center gap-2">
                         <p className="truncate font-mono text-xs text-zinc-400">
                           {event.resourceId}
                         </p>
-                        {isMockEvent(event) && (
-                          <ProvenanceChip
-                            label={SAMPLE_LABEL}
-                            hue="inert"
-                            tooltip={
-                              isUntouchedSample(event)
-                                ? SAMPLE_ATTEMPT_EXPLANATION
-                                : SAMPLE_EXPLANATION
-                            }
-                            className="flex-shrink-0"
-                          />
-                        )}
+                        <SeededSampleChip
+                          event={event}
+                          className="flex-shrink-0"
+                        />
                       </div>
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-4">

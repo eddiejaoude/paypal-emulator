@@ -1,5 +1,5 @@
 /**
- * The seeded-sample marker on the Webhooks page (#1018).
+ * The seeded-sample marker on the Webhooks page and the Overview (#1018).
  *
  * A fresh offline start lists the seed's MOCK-RCV-* deliveries, whose
  * attempts are fixtures, as DELIVERED with the sentence "Studio forwarded the
@@ -12,13 +12,20 @@
  *   - a developer-triggered WH-MOCK-* delivery is real and gets neither;
  *   - a seeded row a real Retry forward reached keeps the marker but loses
  *     the "nothing was sent" sentence, which is no longer true of it;
+ *   - the Overview's link rows carry the same word in a focusable chip, with
+ *     the sentence that is true of that row, and nothing on a real delivery;
  *   - the Delivered tile names how many of its count are samples, and says
  *     nothing when none are.
+ *
+ * The Overview chip is tested here rather than end to end because the
+ * Overview lists the five newest deliveries, and on the shared e2e server
+ * those are rarely the seed's days-old rows.
  */
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { EventFeed } from "@/components/dashboard/webhooks/event-feed";
 import { CoverageStrip } from "@/components/dashboard/webhooks/coverage-strip";
+import { SeededSampleChip } from "@/components/dashboard/webhooks/sample-chip";
 import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
 import {
   SAMPLE_ATTEMPT_EXPLANATION,
@@ -127,6 +134,36 @@ describe("the seeded-sample marker in the event feed", () => {
     expect(
       description(within(retried).getByRole("button", { name: "DELIVERED" })),
     ).toBe(DELIVERED_SENTENCE);
+  });
+});
+
+describe("the seeded-sample chip on the Overview's link rows", () => {
+  /** The chip's one tab stop: the word, then its visually hidden sentence. */
+  function focusableChip(container: HTMLElement): HTMLElement {
+    const chip = container.querySelector<HTMLElement>('[tabindex="0"]');
+    if (!chip) throw new Error("the chip has no tab stop");
+    return chip;
+  }
+
+  it("marks an untouched seeded row with the fixture sentence, reachable by keyboard", () => {
+    const { container } = render(<SeededSampleChip event={SEEDED} />);
+
+    expect(focusableChip(container).textContent).toBe(
+      `sample ${SAMPLE_ATTEMPT_EXPLANATION}`,
+    );
+  });
+
+  it("falls back to the general sentence once a real retry reached the row", () => {
+    const { container } = render(<SeededSampleChip event={RETRIED} />);
+
+    expect(focusableChip(container).textContent).toBe(
+      `sample ${SAMPLE_EXPLANATION}`,
+    );
+  });
+
+  it("renders nothing for a developer-triggered WH-MOCK delivery", () => {
+    const { container } = render(<SeededSampleChip event={SIMULATED} />);
+    expect(container.textContent).toBe("");
   });
 });
 

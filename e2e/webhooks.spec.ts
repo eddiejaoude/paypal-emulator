@@ -94,20 +94,28 @@ test.describe("Webhooks page", () => {
         .getByText("Webhook Simulator", { exact: true }),
     ).toBeVisible();
 
+    // The simulated delivery is the newest row, so it is on the first page.
     await page.goto("/dashboard/webhooks");
+    const simulated = page.getByRole("row", { name: /event WH-MOCK-/ }).first();
+    await expect(simulated).toBeVisible();
+    await expect(
+      simulated.getByRole("button", { name: "sample", exact: true }),
+    ).toHaveCount(0);
+
+    // The seed is days old, so on this shared server it sits on a later
+    // page: walk forward until its row is listed.
     const seeded = page.getByRole("row", {
       name: new RegExp(`event ${SAMPLE_EVENTS.captureCompleted}$`),
     });
-    const simulated = page.getByRole("row", { name: /event WH-MOCK-/ }).first();
+    for (let p = 2; (await seeded.count()) === 0 && p <= 100; p += 1) {
+      await page.goto(`/dashboard/webhooks?page=${p}`);
+      await expect(page.locator("tbody tr").first()).toBeVisible();
+    }
     await expect(seeded).toBeVisible();
-    await expect(simulated).toBeVisible();
 
     // The marker is a word in its own button, so the status keeps its name.
     const marker = seeded.getByRole("button", { name: "sample", exact: true });
     await expect(marker).toBeVisible();
-    await expect(
-      simulated.getByRole("button", { name: "sample", exact: true }),
-    ).toHaveCount(0);
 
     // Keyboard only: Tab to the seeded row's status, and its explanation
     // says the attempt is a fixture instead of claiming a 2xx.
@@ -133,24 +141,21 @@ test.describe("Webhooks page", () => {
       SAMPLE_EXPLANATION,
     );
 
-    // The Overview's recent deliveries carry the same word on seeded rows,
-    // with the fixture sentence inside the focusable chip for a screen
-    // reader (textContent: the visible word, then the visually hidden text).
+    // The Overview lists the five newest deliveries, which on this shared
+    // server may hold no seeded row (tests/component/webhook-sample-marker
+    // covers the chip itself): whatever it lists, a seeded row carries the
+    // word and its sentence, and the simulated delivery does not.
     await page.goto("/dashboard");
     const overview = page.locator(
       '[data-testid="overview-panel"][data-label="Webhook Events"]',
     );
-    const seededLinks = overview.locator(
-      `a[href*="event=${MOCK_EVENT_ID_PREFIX}"]`,
-    );
-    await expect(seededLinks.first()).toBeVisible();
-    for (const link of await seededLinks.all()) {
-      await expect(link).toContainText(`sample ${SAMPLE_ATTEMPT_EXPLANATION}`);
-    }
+    const simulatedLink = overview.locator('a[href*="event=WH-MOCK-"]').first();
+    await expect(simulatedLink).toBeVisible();
+    await expect(simulatedLink).not.toContainText("Seeded sample");
     for (const link of await overview
-      .locator('a[href*="event=WH-MOCK-"]')
+      .locator(`a[href*="event=${MOCK_EVENT_ID_PREFIX}"]`)
       .all()) {
-      await expect(link).not.toContainText(SAMPLE_ATTEMPT_EXPLANATION);
+      await expect(link).toContainText(`sample ${SAMPLE_ATTEMPT_EXPLANATION}`);
     }
   });
 
