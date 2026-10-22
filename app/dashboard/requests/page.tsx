@@ -28,7 +28,7 @@ import {
   FAILURE_CLASS_LABELS,
   type ErrorGroup,
 } from "@/lib/error-groups";
-import { getMode } from "@/lib/env";
+import { getMode, getProxyBaseUrl } from "@/lib/env";
 import {
   COMPARE_WITH_EMULATOR_HREF,
   isPaymentRecordKind,
@@ -216,7 +216,7 @@ export default async function RequestsPage({
     ? timelineRowKeys[resourceRefKey(headerRef[0].kind, headerRef[0].id)]
     : undefined;
 
-  const envSnippet = "PAYPAL_API_BASE=http://localhost:2999/api/paypal";
+  const envSnippet = `PAYPAL_API_BASE=${getProxyBaseUrl()}`;
 
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">

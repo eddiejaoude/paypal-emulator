@@ -12,6 +12,8 @@ import type { MockInstance } from "vitest";
 
 const DEFAULT_INTERNAL = "http://127.0.0.1:2999/api/mock";
 const DEFAULT_PUBLIC = "http://localhost:2999/api/mock";
+/** The one-URL config API Requests and Connect hand the developer (#1020). */
+const DEFAULT_PROXY = "http://localhost:2999/api/paypal";
 
 /**
  * env.ts warns once per process, so each case needs a fresh module instance
@@ -40,17 +42,20 @@ describe("STUDIO_MOCK_URL", () => {
     const env = await loadEnv();
     expect(env.getMockBaseUrl()).toBe(DEFAULT_INTERNAL);
     expect(env.getMockPublicUrl()).toBe(DEFAULT_PUBLIC);
+    expect(env.getProxyBaseUrl()).toBe(DEFAULT_PROXY);
     expect(warn).not.toHaveBeenCalled();
   });
 
   it.each([
-    "http://127.0.0.1:4000/api/mock",
-    "http://localhost:4000/api/mock",
-    "http://[::1]:4000/api/mock",
-  ])("accepts the loopback address %s", async (url) => {
+    ["http://127.0.0.1:4000/api/mock", "http://127.0.0.1:4000/api/paypal"],
+    ["http://localhost:4000/api/mock", "http://localhost:4000/api/paypal"],
+    ["http://[::1]:4000/api/mock", "http://[::1]:4000/api/paypal"],
+  ])("accepts the loopback address %s", async (url, proxy) => {
     const env = await loadEnv(url);
     expect(env.getMockBaseUrl()).toBe(url);
     expect(env.getMockPublicUrl()).toBe(url);
+    // The proxy follows the port Studio is served on, not the 2999 default.
+    expect(env.getProxyBaseUrl()).toBe(proxy);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -65,6 +70,7 @@ describe("STUDIO_MOCK_URL", () => {
     const env = await loadEnv(url);
     expect(env.getMockBaseUrl()).toBe(DEFAULT_INTERNAL);
     expect(env.getMockPublicUrl()).toBe(DEFAULT_PUBLIC);
+    expect(env.getProxyBaseUrl()).toBe(DEFAULT_PROXY);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining("Ignoring STUDIO_MOCK_URL"),
     );
