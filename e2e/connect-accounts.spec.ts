@@ -2,7 +2,10 @@ import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { authed, createOrder } from "./support/api";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectNoViolationsOfRule,
+} from "./support/axe";
 import { snippetCard } from "./support/snippet-card";
 
 /**
@@ -268,6 +271,31 @@ test.describe("Connect wizard", () => {
       page.getByRole("tabpanel", { name, exact: true });
     const panel = stepPanel("1. Connect your app");
 
+    // The page's h1, then the step's heading at level two (#1045). axe rates
+    // heading-order moderate, so the severity-gated audit only logged the h3
+    // that used to sit here; this pins it, and the step heading has to be
+    // among the nodes the rule passed, or it checked nothing that matters.
+    const expectStepOutline = async (
+      label: string,
+      current: Locator,
+      heading: string,
+    ) => {
+      await expect(
+        current.getByRole("heading", { level: 2, name: heading }),
+      ).toBeVisible();
+      const { passes } = await expectNoViolationsOfRule(
+        page,
+        label,
+        "heading-order",
+      );
+      expect(
+        passes
+          .flatMap((result) => result.nodes)
+          .some((node) => node.html.includes(heading)),
+        `${label}: heading-order checked "${heading}"`,
+      ).toBe(true);
+    };
+
     // Step 1, one flavor at a time: arrow to the flavor, then Tab through.
     const flavours = page.getByRole("tablist", { name: "Client flavor" });
     const flavourTabs = flavours.getByRole("tab");
@@ -283,16 +311,15 @@ test.describe("Connect wizard", () => {
         .count();
       expect(copyButtons).toBeGreaterThan(0);
       expect(await copyButtonsReachedByTab(page, panel)).toBe(copyButtons);
-      await expectNoSeriousA11yViolations(
-        page,
-        `/dashboard/connect step 1, ${await flavourTabs.nth(i).innerText()}`,
-      );
+      const label = `/dashboard/connect step 1, ${await flavourTabs.nth(i).innerText()}`;
+      await expectNoSeriousA11yViolations(page, label);
+      await expectStepOutline(label, panel, "Set up your PayPal client");
     }
 
     // Steps 2 and 3, reached by arrow from the step tabs.
-    for (const [n, name] of [
-      [2, "2. Receive webhooks"],
-      [3, "3. Switch to sandbox"],
+    for (const [n, name, heading] of [
+      [2, "2. Receive webhooks", "Receive webhooks locally"],
+      [3, "3. Switch to sandbox", "Switch to PayPal's sandbox"],
     ] as const) {
       const previous = steps.getByRole("tab").nth(n - 2);
       await previous.focus();
@@ -306,7 +333,9 @@ test.describe("Connect wizard", () => {
         .count();
       expect(copyButtons).toBeGreaterThan(0);
       expect(await copyButtonsReachedByTab(page, current)).toBe(copyButtons);
-      await expectNoSeriousA11yViolations(page, `/dashboard/connect step ${n}`);
+      const label = `/dashboard/connect step ${n}`;
+      await expectNoSeriousA11yViolations(page, label);
+      await expectStepOutline(label, current, heading);
     }
 
     // A copy button works from the keyboard, not only on click.
