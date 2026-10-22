@@ -25,7 +25,8 @@
  * Refreshing is a deliberate, reviewed commit: bump SPEC_COMMIT, run this,
  * read the diff. `--check` in CI would need the network, so it is a local
  * tool — `tests/unit/emulator-openapi.test.ts` is what guards the vendored
- * files' shape offline.
+ * files' shape offline, and `tests/unit/vendor-openapi.test.ts` is what holds
+ * the generated slices README to its template (`readmeOf`).
  */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
