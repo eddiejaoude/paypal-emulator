@@ -30,16 +30,17 @@ import path from "node:path";
 import CoverageInputsReset from "@/e2e/support/coverage-inputs-reset";
 import {
   E2E_BROWSER_LEDGER_DIR,
+  E2E_COVERAGE_CACHE_DIR,
+  E2E_COVERAGE_INPUT_DIRS,
   E2E_V8_COVERAGE_ROOT,
+  resetE2eCoverageInputs,
   serverCoverageDir,
 } from "@/e2e/support/data-dirs.mjs";
 import { webServersOf } from "@/e2e/support/server-selection";
 import {
-  E2E_COVERAGE_INPUT_DIRS,
   EXPECTED_SERVERS,
   browserFlushProblems,
   isNextServerDump,
-  resetE2eCoverageInputs,
   serverDumpProblems,
 } from "../../scripts/coverage-e2e.mjs";
 import type {
@@ -222,7 +223,7 @@ describe("the servers the check expects", () => {
 });
 
 const LEDGER = E2E_BROWSER_LEDGER_DIR;
-const CACHE = "coverage/e2e/.cache";
+const CACHE = E2E_COVERAGE_CACHE_DIR;
 
 const TITLE = "dashboard.spec.ts › Dashboard › renders";
 

@@ -36,8 +36,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   E2E_BROWSER_LEDGER_DIR,
+  E2E_COVERAGE_CACHE_DIR,
+  E2E_COVERAGE_INPUT_DIRS,
   E2E_DATA_DIRS,
-  E2E_V8_COVERAGE_ROOT,
   serverCoverageDir,
 } from "../e2e/support/data-dirs.mjs";
 import coverageOptions from "../mcr.config.mjs";
@@ -55,42 +56,6 @@ import coverageOptions from "../mcr.config.mjs";
 export const EXPECTED_SERVERS = Object.freeze(
   /** @type {(keyof typeof E2E_DATA_DIRS)[]} */ (Object.keys(E2E_DATA_DIRS)),
 );
-
-/**
- * The cache directory monocart keeps under its `outputDir`, where `add()`
- * writes `coverage-<id>.json` and `generate()` reads it back
- * (`cacheDirName` in node_modules/monocart-coverage-reports/lib/index.js).
- */
-const MONOCART_CACHE_DIR = path.join(coverageOptions.outputDir, ".cache");
-
-/**
- * Everything this script reads that a run writes, relative to the
- * repository root. Each one only ever gains files during a run (a dump per
- * process, a ledger record per page, a cache entry per page), so a run that
- * starts with the previous run's still in place reads both populations as
- * one: a focused run would pass the server check on the last full run's
- * dumps. `resetE2eCoverageInputs` empties them before any server boots.
- */
-export const E2E_COVERAGE_INPUT_DIRS = Object.freeze([
-  E2E_V8_COVERAGE_ROOT,
-  E2E_BROWSER_LEDGER_DIR,
-  MONOCART_CACHE_DIR,
-]);
-
-/**
- * Removes every input directory under `root`, so a COVERAGE=1 run reads only
- * what it wrote itself (#1007). Called from
- * e2e/support/coverage-inputs-reset.ts, the reporter that runs before any
- * webServer starts and after the orphan reaper has let a previous run's
- * servers finish writing their dumps.
- *
- * @param {string} root the repository root
- */
-export const resetE2eCoverageInputs = (root) => {
-  for (const dir of E2E_COVERAGE_INPUT_DIRS) {
-    fs.rmSync(path.join(root, dir), { recursive: true, force: true });
-  }
-};
 
 /**
  * A script only `next start` loads: the build's own server output. None of
@@ -401,7 +366,7 @@ async function main() {
   const servers = serverDumpProblems(EXPECTED_SERVERS, serverCoverageDir);
   const browser = browserFlushProblems(
     E2E_BROWSER_LEDGER_DIR,
-    MONOCART_CACHE_DIR,
+    E2E_COVERAGE_CACHE_DIR,
   );
   const problems = [...servers.problems, ...browser.problems];
   if (problems.length > 0) {

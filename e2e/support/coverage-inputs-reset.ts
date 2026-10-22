@@ -1,5 +1,5 @@
 import type { Reporter } from "@playwright/test/reporter";
-import { resetE2eCoverageInputs } from "../../scripts/coverage-e2e.mjs";
+import { resetE2eCoverageInputs } from "./data-dirs.mjs";
 
 /**
  * Starts every COVERAGE=1 run without the previous run's coverage inputs
