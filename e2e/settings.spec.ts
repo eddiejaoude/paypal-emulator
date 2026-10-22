@@ -422,6 +422,11 @@ test.describe("Webhook forward target", () => {
     const save = page.getByRole("button", { name: "Save target" });
     const clear = page.getByRole("button", { name: "Clear target" });
 
+    // The pass starts where a keyboard user arriving on this tab is: on the
+    // selected tab itself. Everything after it is Tab, Enter and Space.
+    const tab = page.getByRole("tab", { name: "Webhooks & sync" });
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await tab.focus();
     await focusByTab(page, field);
     await page.keyboard.type(hookUrl);
     await page.keyboard.press("Tab");
