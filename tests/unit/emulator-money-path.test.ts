@@ -745,16 +745,16 @@ describe("POST /v2/checkout/orders — request validation", () => {
     ]);
   });
 
-  // The order between the layers. Two orderings are measured: a 400 answers
-  // before any 422 (the emulator's existing layers), and the decimals rule
-  // answers before CURRENCY_NOT_SUPPORTED (sandbox's XAU "10" answer).
-  // Every row below generalises one of them and is inferred: an unknown
+  // The order between the layers. One ordering is measured: the decimals
+  // rule answers before CURRENCY_NOT_SUPPORTED (sandbox's XAU "10" answer).
+  // Every row below is inferred. A 400 before a 422 is the emulator's own
+  // layering, and no body breaking both was sent to sandbox. An unknown
   // code answers before the value's rules because a value's decimals are
   // its currency's, and the floor and the sums are read the same way as the
   // decimals against CURRENCY_NOT_SUPPORTED. The contract steps `create an
   // order in an unknown currency with three decimals` and `... in an
   // unsupported currency with three decimals` measure two of these rows on
-  // the next credentialed run; the floor and sums rows stay unmeasured.
+  // the next credentialed run; the others stay unmeasured.
   it.each([
     [
       "an unknown code beside a value that is not money",
