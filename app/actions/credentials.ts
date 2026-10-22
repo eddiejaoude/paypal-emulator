@@ -15,19 +15,13 @@
  * while every call it made came back 401.
  */
 
-import { randomUUID } from "node:crypto";
-
 import {
   type ActionResult,
   assertLocalRequest,
   fail,
   refreshDashboard,
-  thrownMessage,
   refuseInSnapshot,
 } from "@/app/actions/result";
-import { addApiLog } from "@/lib/api-log-store";
-import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
-import { redactForStorage } from "@/lib/redact";
 import {
   addCredentialProfile,
   deleteCredentialProfile,
@@ -47,11 +41,16 @@ import { reanchorPolling } from "@/lib/poller";
 import { getApiBase, getApiBaseOverride, getMode, isOffline } from "@/lib/env";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import {
+  type CredentialExchange,
+  exchangeCredentials,
+  pairRefused,
+} from "@/lib/credential-exchange";
+import {
   clearPayPalToken,
   OFFLINE_CLIENT_ID,
   OFFLINE_CLIENT_SECRET,
 } from "@/lib/paypal-api";
-import { logRefusal, PayPalApiError, paypalRequest } from "@/lib/paypal-http";
+import { logRefusal } from "@/lib/paypal-http";
 import {
   readCredentialProfilesForWrite,
   setDataSource,
@@ -96,50 +95,6 @@ export type RevealedCredentialsResult = ActionResult<{
   secret?: string;
 }>;
 
-/** The token response, as far as these actions read it. */
-interface TokenResponse {
-  access_token?: unknown;
-  app_id?: unknown;
-  scope?: unknown;
-  expires_in?: unknown;
-}
-
-/** The outcome of one token exchange, already recorded in the API log. */
-interface ExchangeOutcome {
-  status: number;
-  /** The response body as text, redacted only on its way to storage. */
-  rawBody: string;
-  /** The parsed body when PayPal answered 2xx, otherwise null. */
-  data: TokenResponse | null;
-  /**
-   * The failure, or null when PayPal answered with a token. For a
-   * PayPalApiError this is its `message` through `thrownMessage`: method,
-   * path, status and PayPal's body, verbatim. The add-sandbox form's
-   * non-pair branch still shows it (#964); the Test credentials card reads
-   * `apiError` instead.
-   */
-  error: string | null;
-  /**
-   * The same failure kept as the PayPalApiError it was, or null when the
-   * exchange succeeded or the throw came from elsewhere. For a caller that
-   * composes its own sentence: `testCredentials` logs a refusal's detail
-   * once, under the reference its sentence names, and says a missing answer
-   * in words (#914).
-   */
-  apiError: PayPalApiError | null;
-}
-
-/**
- * Whether PayPal refused the PAIR itself: a 401, or PayPal naming
- * `invalid_client` under any status. Overwhelmingly a Live pair pasted into a
- * sandbox-only tool. One rule for the save-time proof and the Test
- * credentials card, so the two cannot disagree about which refusal is the
- * credentials' fault.
- */
-function pairRefused(exchange: ExchangeOutcome): boolean {
-  return exchange.status === 401 || exchange.rawBody.includes("invalid_client");
-}
-
 /**
  * The Test credentials card's error line (#914), or null when the test
  * passed.
@@ -158,7 +113,7 @@ function pairRefused(exchange: ExchangeOutcome): boolean {
 async function failedTestMessage(
   profile: string,
   offline: boolean,
-  exchange: ExchangeOutcome,
+  exchange: CredentialExchange,
 ): Promise<string | null> {
   const failure = exchange.apiError;
   // Not PayPal's client: a pass, a 200 with no token, or a messageless
@@ -213,102 +168,6 @@ async function failedTestMessage(
  * (lib/env.ts `getApiBaseOverride`).
  */
 const SANDBOX_API_BASE = "https://api-m.sandbox.paypal.com";
-
-/**
- * Exchange one credential pair for a token and record the attempt in the API
- * log, redacted by the same rule as any other request (lib/api-log-store),
- * which is what puts it in front of the token inspector on the Settings page.
- *
- * Shared by the "Test credentials" button and the save-time proof so the two
- * cannot drift: one exchange, one redaction, one log shape. Recording is
- * best-effort — a log write that fails must not turn a successful exchange
- * into an error.
- *
- * One attempt, always: an exchange that quietly retries hides how the
- * credentials behave, and a wrong secret is not a transient failure.
- */
-async function exchangeCredentials(args: {
-  clientId: string;
-  secret: string;
-  /** Absolute base, when the exchange must not follow the current mode. */
-  baseUrl?: string;
-  /** The API log's `target` column: emulator | sandbox. */
-  target: string;
-}): Promise<ExchangeOutcome> {
-  const startedAt = Date.now();
-  const outcome: ExchangeOutcome = {
-    status: 0,
-    rawBody: "",
-    data: null,
-    error: null,
-    apiError: null,
-  };
-
-  try {
-    const res = await paypalRequest<TokenResponse>("/v1/oauth2/token", {
-      method: "POST",
-      ...(args.baseUrl && { baseUrl: args.baseUrl }),
-      basicAuth: Buffer.from(`${args.clientId}:${args.secret}`).toString(
-        "base64",
-      ),
-      formBody: "grant_type=client_credentials",
-      retries: 0,
-      // Never re-authenticate. This call proves a pair with basic auth and
-      // carries no bearer, and the HTTP client already skips its 401 retry
-      // for the token path, so a 401 here is the pair's own answer; stating
-      // it here keeps the intent on the page.
-      retryOn401: false,
-    });
-    outcome.status = res.status;
-    outcome.rawBody = res.rawText;
-    outcome.data = res.data;
-    if (typeof res.data.access_token !== "string") {
-      outcome.error = "PayPal answered 200 without an access token.";
-    }
-  } catch (err) {
-    const apiError = err instanceof PayPalApiError ? err : null;
-    outcome.status = apiError?.status ?? 0;
-    outcome.rawBody = apiError?.rawBody() ?? "";
-    // `thrownMessage` keeps a non-empty `err.message` ahead of the sentence
-    // below (#431), so for PayPal's client `error` is PayPalApiError.message
-    // verbatim, PayPal's `invalid_client` body included. Only a messageless
-    // throw reaches the sentence, which names the pair as the next step
-    // because the pair is the one thing the developer controls here.
-    outcome.apiError = apiError;
-    outcome.error = thrownMessage(
-      "complete the token exchange",
-      err,
-      "Check the client id and secret, then test the app again.",
-    );
-  }
-
-  const redacted = redactForStorage({
-    path: "/v1/oauth2/token",
-    requestBody: "grant_type=client_credentials",
-    responseBody: outcome.rawBody,
-  });
-  await addApiLog({
-    // The prefix is how the recurring-error inbox says Studio's own check
-    // made this call rather than the developer's app (lib/error-groups.ts).
-    id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
-    method: "POST",
-    path: "/v1/oauth2/token",
-    status: outcome.status,
-    durationMs: Date.now() - startedAt,
-    target: args.target,
-    requestHeaders: {
-      // The Basic header carries the pair itself, so it is never stored — not
-      // even truncated, since the client id half is recoverable from a prefix.
-      authorization: "Basic ••••••••",
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    requestBody: redacted.requestBody,
-    responseBody: redacted.responseBody,
-    createdAt: nowIso(),
-  }).catch(() => undefined);
-
-  return outcome;
-}
 
 /**
  * Exchange the ACTIVE profile's credentials for a token, right now, and say
