@@ -50,10 +50,10 @@ function buildResourceOptions(
 ): ResourceOption[] {
   if (category === "order") {
     return payments.map((p): ResourceOption => {
-      const customer = customerLabelFor(p);
+      const customerLabel = customerLabelFor(p);
       return {
         value: p.id,
-        label: `…${p.id.slice(-10)}  ·  ${customer.length > 28 ? customer.slice(0, 28) + "…" : customer}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
+        label: `…${p.id.slice(-10)}  ·  ${customerLabel.length > 28 ? customerLabel.slice(0, 28) + "…" : customerLabel}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
         data: {
           id: p.id,
           type: "order",
@@ -62,6 +62,10 @@ function buildResourceOptions(
           intent: orderIntent(p),
           amount: p.amount,
           currency: p.currency,
+          // The raw email, not the label: a handler looks the customer up
+          // by it, so "unknown" must never reach the payload. An empty one
+          // stays empty, and the console's chips drop it
+          // (app/actions/sandbox.ts, resourceMeta).
           customer: p.customer,
           status: p.status,
         },
