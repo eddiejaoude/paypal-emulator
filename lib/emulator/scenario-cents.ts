@@ -53,3 +53,48 @@ export const SCENARIO_BY_CENTS: Record<number, FailureScenario> = {
  * the emulator does not have.
  */
 export const FAILURE_SCENARIO_COUNT = Object.keys(SCENARIO_BY_CENTS).length;
+
+/**
+ * What each scenario is called wherever Studio names one: the Test Lab's
+ * magic amount chips and its Reference table. Keyed by the scenario rather
+ * than the cents, so a ninth amount that reuses a scenario needs no copy, and
+ * a new scenario fails the type check until it has a name.
+ */
+export const SCENARIO_LABEL: Readonly<Record<FailureScenario, string>> = {
+  instrument_declined: "Instrument declined",
+  capture_denied: "Capture denied (async)",
+  rate_limit: "Rate limited",
+  server_error: "Server error",
+  slow: "Slow response",
+  dispute: "Disputed",
+  echeck: "eCheck (pending settlement)",
+};
+
+/** One amount the Test Lab offers beside its Amount field. */
+export interface MagicAmount {
+  /** A two-decimal value, `<whole>.<cents>`. */
+  value: string;
+  /** The scenario its cents select, or null for the plain success value. */
+  scenario: FailureScenario | null;
+  label: string;
+}
+
+/**
+ * The plain success value first, then one example per `SCENARIO_BY_CENTS`
+ * entry in ascending cents, all on the same whole amount so only the cents
+ * differ. Derived from the table the emulator dispatches on, the way the
+ * landing page's count is, so a new magic amount is offered by itself.
+ */
+export function magicAmountExamples(whole = 10): MagicAmount[] {
+  const scenarios = Object.entries(SCENARIO_BY_CENTS).map(
+    ([cents, scenario]): MagicAmount => ({
+      value: `${whole}.${cents.padStart(2, "0")}`,
+      scenario,
+      label: SCENARIO_LABEL[scenario],
+    }),
+  );
+  return [
+    { value: `${whole}.00`, scenario: null, label: "Success" },
+    ...scenarios,
+  ];
+}

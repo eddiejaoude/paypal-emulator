@@ -1,6 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
+import {
+  useContext,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
+import { InRouteModal } from "@/components/ui/route-modal";
+import { isLocalOrigin } from "@/lib/request-origin";
 import {
   approveOrderAction,
   type ApproveOrderResult,
@@ -37,6 +44,19 @@ function withQuery(url: string, params: Record<string, string>): string {
 const noSubscribe = () => () => {};
 
 /**
+ * Whether `url` is Studio's approval page, the path the browser shows now,
+ * on a loopback origin. Not this origin exactly: Studio names its own origin
+ * from STUDIO_MOCK_URL or its default port (lib/env.ts getStudioOrigin),
+ * which need not be the host or port the developer typed.
+ */
+function isStudioApprovePage(url: string): boolean {
+  const target = new URL(url, window.location.href);
+  return (
+    isLocalOrigin(target.origin) && target.pathname === window.location.pathname
+  );
+}
+
+/**
  * The buyer's two real choices. Approve drives the emulator's approve
  * endpoint and then follows the order's return_url (with ?token=&PayerID=
  * appended, like production); Cancel follows cancel_url with ?token= — the
@@ -58,6 +78,16 @@ export function ApproveButtons({
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  // In the dashboard overlay the URL already is /approve. A return_url or
+  // cancel_url naming that same page (Studio's own, sent by the Test Lab's
+  // subscriptions) would hard-navigate there and drop the page beneath the
+  // overlay, only to show this consent again, so the choice settles here.
+  // The standalone page still follows it: a workflow run reads the
+  // PayerID that return leg carries (e2e/workflows.spec.ts).
+  const inOverlay = useContext(InRouteModal);
+  function follows(url: string): boolean {
+    return !(inOverlay && isStudioApprovePage(url));
+  }
   // Whether a window opened this one. A shim URL pasted into a tab carries
   // the opener origin but has no opener, so it falls back to the ordinary
   // redirect or end state, and the return_url hint below must say so. Read
@@ -134,7 +164,7 @@ export function ApproveButtons({
         setState("approved");
         return;
       }
-      if (result.returnUrl) {
+      if (result.returnUrl && follows(result.returnUrl)) {
         window.location.assign(result.returnUrl);
         return;
       }
@@ -149,7 +179,7 @@ export function ApproveButtons({
       setState("cancelled");
       return;
     }
-    if (cancelUrl) {
+    if (cancelUrl && follows(cancelUrl)) {
       window.location.assign(withQuery(cancelUrl, { token }));
       return;
     }
