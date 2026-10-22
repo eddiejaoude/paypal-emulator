@@ -47,13 +47,14 @@
  * slices and catalog READMEs checked against the templates they are
  * generated from, offline (#1004, #1083).
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isRecord } from "@/lib/type-guards";
 import {
   catalogReadmeOf,
   catalogRequestBodyOf,
+  catalogRowOf,
   readmeOf,
   requestBodyOf,
   sliceOf,
@@ -550,44 +551,86 @@ describe("readmeOf", () => {
 describe("catalogReadmeOf", () => {
   // The catalog README has the same exposure the slices README had (#1083):
   // generated from `CATALOG_README`, compared with it only by the networked
-  // `npm run paypal:check`. Its network-derived parts are the table rows
-  // (catalog byte counts) and the totals line, which counts the operations
-  // `catalog/index.json` lists. Both are committed, so the rows come from the
-  // committed README and the operations from the committed index; every
-  // other byte is template.
+  // `npm run paypal:check`. Unlike the slices README, none of it needs the
+  // network: every table cell and the totals line come from the committed
+  // `catalog/index.json` and the sizes of the committed catalog files. So
+  // the rows are rendered from those through `catalogRowOf`, never read back
+  // out of the README under test, and a hand edit to any byte of it fails.
   const CATALOG_DIR = "lib/explorer/catalog";
   const committed = readFileSync(join(CATALOG_DIR, "README.md"), "utf8");
-  const rows = committed
-    .split("\n")
-    .filter((line) => /^\| `[a-z0-9_]+` +\| /.test(line));
   const index: unknown = JSON.parse(
     readFileSync(join(CATALOG_DIR, "index.json"), "utf8"),
   );
-  const summaries =
+  const operations =
     isRecord(index) && Array.isArray(index.operations)
-      ? index.operations
-          .filter(isRecord)
-          .map((one) => ({ emulated: one.emulated === true }))
+      ? index.operations.filter(isRecord).map((one) => ({
+          family: one.family,
+          emulated: one.emulated === true,
+        }))
       : [];
   const families =
     isRecord(index) && Array.isArray(index.families)
-      ? index.families.filter(isRecord).map((one) => one.key)
+      ? index.families
+          .filter(isRecord)
+          .flatMap(({ key, title, version }) =>
+            typeof key === "string" &&
+            typeof title === "string" &&
+            typeof version === "string"
+              ? [{ key, title, version }]
+              : [],
+          )
       : [];
+  const rows = families.map((family) =>
+    catalogRowOf(
+      family,
+      operations.filter((one) => one.family === family.key),
+      statSync(join(CATALOG_DIR, `${family.key}.json`)).size,
+    ),
+  );
 
   it("renders the committed catalog README byte for byte from its template", async () => {
-    expect(await catalogReadmeOf(rows, summaries)).toBe(committed);
+    expect(await catalogReadmeOf(rows, operations)).toBe(committed);
   });
 
-  it("boundary, takes exactly one table row per catalog family, in index.json order, so the comparison covers the whole template", () => {
-    // Same guard as the slices case: an empty match renders an empty table,
-    // and a matcher that caught prose would feed template text back into the
-    // template. `main()` pushes one row and one family per vendored document
-    // in the same loop, so the two lists agree in order as well as content.
-    // Not empty, or an index that failed to parse would agree with a matcher
-    // that found nothing.
-    expect(families).not.toHaveLength(0);
-    expect(rows.map((row) => /^\| `([a-z0-9_]+)`/.exec(row)?.[1])).toEqual(
-      families,
-    );
+  it("boundary, renders one row per committed catalog file and places every operation in one of them", () => {
+    // A family missing from index.json, or one whose fields failed to parse,
+    // would drop its row from both sides of the comparison above and still
+    // pass. The catalog files on disk are the independent list. Not empty,
+    // or an unreadable index would agree with an empty directory listing.
+    const files = readdirSync(CATALOG_DIR)
+      .filter((name) => name.endsWith(".json") && name !== "index.json")
+      .map((name) => name.slice(0, -".json".length));
+    const keys = families.map((family) => family.key);
+    expect(keys).not.toHaveLength(0);
+    expect([...keys].sort()).toEqual(files.sort());
+    expect(new Set(operations.map((one) => one.family))).toEqual(new Set(keys));
+  });
+});
+
+describe("catalogRowOf", () => {
+  const family = { key: "orders_v2", title: "Orders", version: "2.32" };
+
+  it.each([
+    { label: "no operations", emulated: [], bytes: 0, cells: "0 | 0 | 0" },
+    {
+      label: "one emulated of two",
+      emulated: [true, false],
+      bytes: 999,
+      cells: "2 | 1 | 999",
+    },
+    {
+      label: "a thousands separator from 1,000 bytes",
+      emulated: [true],
+      bytes: 1000,
+      cells: "1 | 1 | 1,000",
+    },
+  ])("boundary, renders $label", ({ emulated, bytes, cells }) => {
+    expect(
+      catalogRowOf(
+        family,
+        emulated.map((one) => ({ emulated: one })),
+        bytes,
+      ),
+    ).toBe(`| \`orders_v2\` | Orders | 2.32 | ${cells} |`);
   });
 });

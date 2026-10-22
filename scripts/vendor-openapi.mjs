@@ -1615,14 +1615,37 @@ than an example value fails the refresh rather than shipping.
 `;
 
 /**
- * The catalog README byte for byte as this script writes it, from the
- * catalog table's rows (one string per vendored document) and the operation
- * summaries `catalog/index.json` lists.
+ * One row of the catalog README's table, as this script writes it, for one
+ * vendored document.
  *
- * Exported for the same reason as `readmeOf`: both inputs are committed, so
- * `tests/unit/vendor-openapi.test.ts` renders this offline and a hand edit to
- * the generated file that never reached `CATALOG_README` fails the unit suite
- * instead of being reverted by the next re-vendor (#1083).
+ * Every cell comes from something committed: the family's `key`, `title` and
+ * `version` are in `catalog/index.json` `families`, the two counts are its
+ * `operations` for that family, and `bytes` is the size of the committed
+ * `catalog/<key>.json`, which is exactly the text `main()` measures and
+ * writes. So `tests/unit/vendor-openapi.test.ts` builds the rows from those
+ * files rather than reading them back out of the README it is checking.
+ *
+ * @param {{ key: string, title: string, version: string }} family
+ * @param {ReadonlyArray<{ emulated: boolean }>} operations that family's operations
+ * @param {number} bytes UTF-8 byte length of the family's catalog file
+ * @returns {string}
+ */
+export function catalogRowOf(family, operations, bytes) {
+  const emulated = operations.filter((one) => one.emulated).length;
+  return `| \`${family.key}\` | ${family.title} | ${family.version} | ${operations.length} | ${emulated} | ${bytes.toLocaleString("en-US")} |`;
+}
+
+/**
+ * The catalog README byte for byte as this script writes it, from the
+ * catalog table's rows (one `catalogRowOf` string per vendored document) and
+ * the operation summaries `catalog/index.json` lists.
+ *
+ * Exported for the same reason as `readmeOf`, with one difference: nothing in
+ * this README needs the network, so `tests/unit/vendor-openapi.test.ts`
+ * renders all of it, table included, from the committed catalog files, and a
+ * hand edit anywhere in the generated file that never reached
+ * `CATALOG_README` or `catalogRowOf` fails the unit suite instead of being
+ * reverted by the next re-vendor (#1083).
  *
  * @param {string[]} rows
  * @param {ReadonlyArray<{ emulated: boolean }>} summaries
@@ -1748,10 +1771,14 @@ export async function main(argv = process.argv) {
     rows.push(
       `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendoredBytes} | \`${sha.slice(0, 16)}…\` |`,
     );
-    const emulated = catalog.operations.filter((one) => one.emulated).length;
     catalogRows.push(
-      `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogBytes} |`,
+      catalogRowOf(
+        catalog,
+        catalog.operations,
+        Buffer.byteLength(catalogText, "utf8"),
+      ),
     );
+    const emulated = catalog.operations.filter((one) => one.emulated).length;
     console.log(
       `${check ? "checked" : "wrote"} ${slice.out}.json (${vendoredBytes} bytes, ${slice.operations.length} operations) ` +
         `and catalog/${slice.out}.json (${catalogBytes} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
