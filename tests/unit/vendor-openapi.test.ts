@@ -49,6 +49,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { isRecord } from "@/lib/type-guards";
 import {
   catalogRequestBodyOf,
   readmeOf,
@@ -525,11 +526,7 @@ describe("readmeOf", () => {
     readFileSync(join(SPEC_DIR, "upstream.json"), "utf8"),
   );
   const documents =
-    record !== null &&
-    typeof record === "object" &&
-    "documents" in record &&
-    record.documents !== null &&
-    typeof record.documents === "object"
+    isRecord(record) && isRecord(record.documents)
       ? Object.keys(record.documents)
       : [];
 
