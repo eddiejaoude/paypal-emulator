@@ -4,7 +4,7 @@ import {
   listPayments,
   listSubscribers,
 } from "@/lib/paypal";
-import { getForwardUrl, isOffline, getMockPublicUrl } from "@/lib/env";
+import { getForwardUrl, getProxyBaseUrl, isOffline } from "@/lib/env";
 import { hasStoredCredentials } from "@/lib/state-store";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { TRACKED_EVENTS } from "@/lib/coverage";
@@ -312,7 +312,6 @@ export default async function SandboxPage({
   // Where the forms point. Resolved HERE, on the server: the client is handed
   // the answer and never recomputes it (lib/test-lab.ts).
   const { target } = resolveTestLabMode({ offline });
-  const mockUrl = getMockPublicUrl();
   const forwardUrl = getForwardUrl();
 
   const [plans, endpoints, payments, subscribers] = await Promise.all([
@@ -348,7 +347,7 @@ export default async function SandboxPage({
       {/* Where the calls land — before any control that makes one. */}
       <TargetIndicator
         target={target}
-        mockUrl={mockUrl}
+        proxyUrl={getProxyBaseUrl()}
         testId="test-lab-target"
       />
 
