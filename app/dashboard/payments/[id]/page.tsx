@@ -312,7 +312,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
               ? (payment.customer.split("@")[0] ?? payment.customer)
               : customerLabelFor(payment)
           }
-          {...(payment.customer ? { sub: payment.customer } : {})}
+          sub={payment.customer || undefined}
         />
       </div>
 
