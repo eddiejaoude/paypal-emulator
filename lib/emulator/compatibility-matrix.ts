@@ -1076,6 +1076,17 @@ const ORDERS_FREE_TEXT_STRUCTURE =
   "amount MISSING_REQUIRED_PARAMETER, measured for #662), which names a " +
   "field the request did send.";
 
+const ORDERS_ACCOUNT_CURRENCIES =
+  "The currencies an order takes are the contract app's sandbox account's, " +
+  "measured on 2026-10-02 (#763): the codes PayPal's currency codes page " +
+  "lists except CNY. Every other code PayPal knows answers 422 " +
+  "CURRENCY_NOT_SUPPORTED, as INR, ZAR, AED, KRW, DEM and CNY did there, " +
+  "while PayPal decides that set per merchant account and the emulator has " +
+  "one merchant. An amount.currency_code of three blanks is refused 400 " +
+  "INVALID_PARAMETER_SYNTAX, where sandbox answers 500 " +
+  "INTERNAL_SERVICE_ERROR with no details: a 500 tells a client to retry a " +
+  "request that can never succeed.";
+
 export const STUDIO_APPROVAL =
   "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
@@ -1258,8 +1269,9 @@ const ELIGIBILITY_NULL_UNIT =
 
 const ELIGIBILITY_SUPPORTED_CURRENCY =
   "A well-formed currency code PayPal does not support (`XYZ`) answers 200, " +
-  "where sandbox answers 422 INVALID_CURRENCY_CODE: Studio holds no list of " +
-  "supported currencies (#703).";
+  "where sandbox answers 422 INVALID_CURRENCY_CODE: this handler does not " +
+  "check the code against the ISO-4217 list Orders v2 create checks it " +
+  "against (#703).";
 
 // ─── The rows ────────────────────────────────────────────────────────────────
 
@@ -1395,6 +1407,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [
       ORDERS_ONE_UNIT,
       ORDERS_FREE_TEXT_STRUCTURE,
+      ORDERS_ACCOUNT_CURRENCIES,
       PREFER_REFUSED_BEFORE_REPLAY,
     ],
     scenarios: [ORDERS],
@@ -1436,7 +1449,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "PATCH /v2/checkout/orders/{id}",
     ungated: null,
-    differences: [ORDERS_ONE_UNIT],
+    differences: [ORDERS_ONE_UNIT, ORDERS_ACCOUNT_CURRENCIES],
     scenarios: [ORDERS],
     driftFields: ["error.details", "keyPaths"],
     sandbox: ORDERS_PATCH_RUN_612,
