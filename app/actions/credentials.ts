@@ -51,11 +51,10 @@ import {
   endActivePayPalToken,
   OFFLINE_CLIENT_ID,
   OFFLINE_CLIENT_SECRET,
-  TOKEN_TERMINATE_PATH,
   type TokenTermination,
 } from "@/lib/paypal-api";
 import { MINT_TOKEN_ACTION } from "@/lib/mode-copy";
-import { REPORTING_SCOPE } from "@/lib/token-exchange";
+import { REPORTING_SCOPE, TOKEN_TERMINATE_PATH } from "@/lib/token-exchange";
 import { logRefusal, PayPalApiError, paypalRequest } from "@/lib/paypal-http";
 import {
   readCredentialProfilesForWrite,
@@ -495,6 +494,21 @@ export async function mintNewToken(): Promise<MintTokenResult> {
       `${what}, so it keeps handing out the old token until it expires, up ` +
         "to nine hours after it was issued. The call is on API Requests. " +
         logRefusal(ended.error, what),
+    );
+  }
+
+  if (ended.mintError) {
+    const what = `PayPal ended the old token for ${profile}, but Studio could not mint a new one`;
+    // A PayPalApiError is PayPal's raw answer: the terminal keeps it under
+    // the reference the sentence names. Anything else (the 401 sentence
+    // mintToken writes for a refused pair) is already the reader's words.
+    const detail =
+      ended.mintError instanceof PayPalApiError
+        ? logRefusal(ended.mintError, what)
+        : ended.mintError.message;
+    return fail(
+      `${what}. The next sync asks PayPal for one again on its own, so ` +
+        `sync again in a moment. ${detail}`,
     );
   }
 

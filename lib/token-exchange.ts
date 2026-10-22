@@ -116,6 +116,14 @@ export const REPORTING_SCOPE =
   "https://uri.paypal.com/services/reporting/search/read";
 
 /**
+ * PayPal's endpoint for ending an access token before it expires: what
+ * "Mint a new token" calls (lib/paypal-api.ts `endActivePayPalToken`), what
+ * the replay editor refuses (lib/replay.ts), and what redaction masks the
+ * `token` field of (lib/redact.ts). Here because this module is client-safe.
+ */
+export const TOKEN_TERMINATE_PATH = "/v1/oauth2/token/terminate";
+
+/**
  * The `scope` field of a token response, as a list: PayPal sends one
  * space-separated string. Anything else (absent, a number) is no scopes.
  */

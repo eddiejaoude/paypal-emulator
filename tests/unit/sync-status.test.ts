@@ -32,7 +32,7 @@ const h = vi.hoisted(() => ({
   storeFails: { value: false },
   profileCount: 0,
   mode: "offline" as "offline" | "sandbox",
-  reportingScopeRefused: false,
+  reportingScopeRefused: false as boolean | Error,
 }));
 
 // The two reads sync-status makes outside the sync store. Mocked rather than
@@ -62,8 +62,12 @@ vi.mock("@/lib/sync-store", () => ({
 // Spread, because lib/dashboard-metrics reads the module's constants.
 vi.mock("@/lib/paypal-api", async (importOriginal) => ({
   ...(await importOriginal<typeof PayPalApi>()),
-  activeReportingScopeRefused: async (): Promise<boolean> =>
-    h.reportingScopeRefused,
+  activeReportingScopeRefused: async (): Promise<boolean> => {
+    if (h.reportingScopeRefused instanceof Error) {
+      throw h.reportingScopeRefused;
+    }
+    return h.reportingScopeRefused;
+  },
 }));
 
 /** Clock the ages below are measured from — frozen so the edges are exact. */
@@ -228,12 +232,21 @@ describe("whether a sandbox profile is saved", () => {
 });
 
 describe("a reporting read refused for want of its scope (#1024)", () => {
-  it("carries the token cache's verdict onto the status", async () => {
+  it("hides the offer, and only the offer, when the credentials read throws", async () => {
+    // The flag reads the stored credentials. A failure there must not
+    // collapse the status into the never-synced defaults below.
     h.mode = "sandbox";
-    h.reportingScopeRefused = true;
-    await expect(buildSyncStatus()).resolves.toMatchObject({
-      reportingScopeRefused: true,
-    });
+    h.profileCount = 1;
+    h.meta = allAged(MINUTE);
+    h.reportingScopeRefused = new Error("state.json unreadable");
+
+    const status = await buildSyncStatus();
+
+    expect(status.reportingScopeRefused).toBe(false);
+    expect(status.mode).toBe("sandbox");
+    expect(status.hasProfiles).toBe(true);
+    expect(status.meta).toEqual(h.meta);
+    expect(status.globalStatus).toBe("recent");
   });
 });
 

@@ -162,6 +162,42 @@ describe("mintNewToken", () => {
     ).toHaveLength(1);
   });
 
+  it("still records the terminate, and says the old token is gone, when minting the new one fails", async () => {
+    const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+    let ended = false;
+    recordFetch(
+      (call) => {
+        if (call.path === "/v1/oauth2/token/terminate") {
+          ended = true;
+          return new Response(null, { status: 200 });
+        }
+        if (call.path === "/v1/oauth2/token" && ended) {
+          return json(500, { name: "INTERNAL_SERVER_ERROR" });
+        }
+        return json(200, {
+          access_token: OLD_TOKEN,
+          expires_in: 32_400,
+          scope: PAYMENTS_SCOPE,
+        });
+      },
+      { base: await getApiBase() },
+    );
+
+    const result = await mintNewToken();
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(
+      /^PayPal ended the old token for "[^"]+", but Studio could not mint a new one\. The next sync asks PayPal for one again/,
+    );
+    expect(result.error).not.toContain("INTERNAL_SERVER_ERROR");
+    expect(result.error).toMatch(/under reference [0-9a-f]{8}\.$/);
+    expect(reported).toHaveBeenCalledTimes(1);
+    const logs = await getApiLogs(50);
+    expect(
+      logs.filter((log) => log.path === "/v1/oauth2/token/terminate"),
+    ).not.toHaveLength(0);
+  });
+
   it("refuses on the local emulator before anything is sent", async () => {
     const calls = await stubPayPal({ scopedAfter: true });
     await setDataSource("mock");

@@ -281,6 +281,47 @@ describe("the refusal says which case applies", () => {
   });
 });
 
+describe("a 403 on the replay after a 401 re-authentication", () => {
+  it("drops the fresh token the caller never saw, sets the flag, and names its scopes", async () => {
+    // PayPal ended the cached token (a developer's own terminate, or its
+    // real expiry): 401, the HTTP client re-exchanges and replays, and the
+    // fresh token is refused 403 for want of the scope.
+    let minted = 0;
+    const calls = recordFetch(
+      (call) => {
+        if (call.path === "/v1/oauth2/token") {
+          minted += 1;
+          return json(200, {
+            access_token: `TOKEN-${minted}`,
+            expires_in: 32_400,
+            scope: PAYMENTS_SCOPE,
+          });
+        }
+        return call.headers.Authorization === "Bearer TOKEN-1"
+          ? json(401, { name: "AUTHENTICATION_FAILURE" })
+          : json(403, { name: "NOT_AUTHORIZED" });
+      },
+      { base: env.API_BASE },
+    );
+    const token = await getPayPalToken();
+    expect(token).toBe("TOKEN-1");
+
+    const failure = await fetchPayPalTransactions(token, 7).catch(
+      (err: unknown) => err as Error,
+    );
+
+    expect((failure as Error).message).toContain(
+      "does not carry the reporting scope",
+    );
+    expect(await activeReportingScopeRefused()).toBe(true);
+    // The refused TOKEN-2 is not served again: the next call exchanges.
+    expect(await getPayPalToken()).toBe("TOKEN-3");
+    expect(
+      calls.filter((call) => call.path === "/v1/oauth2/token"),
+    ).toHaveLength(3);
+  });
+});
+
 describe("the sync menu's flag", () => {
   it("survives a re-exchange that hands back a scopeless token, and clears on a scoped one", async () => {
     const fake = fakePayPal(false);

@@ -54,7 +54,11 @@ import {
   MODE_CONTROL_LABEL,
   MODE_LABEL,
 } from "@/lib/mode-copy";
-import { parseScopes, REPORTING_SCOPE } from "@/lib/token-exchange";
+import {
+  parseScopes,
+  REPORTING_SCOPE,
+  TOKEN_TERMINATE_PATH,
+} from "@/lib/token-exchange";
 import { formatWireValue, parseWireMoney, type Money } from "@/lib/money";
 
 export interface SandboxRequestOptions {
@@ -390,6 +394,11 @@ type ReportingRead = "transactions" | "balances";
  * same per-pair rule `refreshPayPalToken` keeps for a 401 (#837). Dropping
  * it is what makes the NEXT call exchange again instead of serving a token
  * Studio already knows PayPal refuses, for the rest of its nine hours.
+ *
+ * `token` is the one the caller was handed, so an entry that REPLACED it
+ * matches too: after a 401 the HTTP client re-authenticates and replays
+ * with the fresh token (lib/paypal-http.ts), and the 403 that answers the
+ * replay is about the entry's current token, which the caller never saw.
  */
 function dropRefusedReportingToken(token: string): {
   scopes: readonly string[];
@@ -397,7 +406,7 @@ function dropRefusedReportingToken(token: string): {
   paypalExpiresAt: number | null;
 } | null {
   for (const entry of globalForToken.__studioTokenCache?.values() ?? []) {
-    if (entry.token !== token) continue;
+    if (entry.token !== token && entry.replaced !== token) continue;
     entry.expiresAt = 0;
     if (!entry.scopes.includes(REPORTING_SCOPE)) entry.reportingRefused = true;
     return {
@@ -497,9 +506,6 @@ export async function activeReportingScopeRefused(): Promise<boolean> {
   return globalForToken.__studioTokenCache?.get(key)?.reportingRefused === true;
 }
 
-/** PayPal's endpoint for ending an access token before it expires. */
-export const TOKEN_TERMINATE_PATH = "/v1/oauth2/token/terminate";
-
 /** What `endActivePayPalToken` did, for the caller to record and report. */
 export interface TokenTermination {
   /** The active profile's label. */
@@ -520,9 +526,14 @@ export interface TokenTermination {
   error: PayPalApiError | null;
   /**
    * The scopes of the token minted after the old one ended, or null when
-   * PayPal did not end it and nothing new was minted.
+   * PayPal did not end it, or ended it and the new exchange then failed.
    */
   scopes: readonly string[] | null;
+  /**
+   * Why the exchange after a successful terminate failed, or null. The old
+   * token is gone either way, and the next call exchanges on its own.
+   */
+  mintError: Error | null;
 }
 
 /** Why `endActivePayPalToken` refuses offline. */
@@ -595,16 +606,26 @@ export async function endActivePayPalToken(): Promise<TokenTermination> {
     responseBody,
     error,
   };
-  if (error) return { ...termination, scopes: null };
+  if (error) return { ...termination, scopes: null, mintError: null };
 
   // PayPal ended it, so Studio's copy is dead too: drop it and mint the
   // replacement now, so the answer can say whether it carries the scope.
   const key = tokenCacheKey(apiBase, active.clientId, active.secret);
   const ended = globalForToken.__studioTokenCache?.get(key);
   if (ended) ended.expiresAt = 0;
-  await exchangeToken(active.clientId, active.secret, active.label, apiBase);
+  // A failure here must not lose the terminate: the caller still records it
+  // and says the old token was ended.
+  try {
+    await exchangeToken(active.clientId, active.secret, active.label, apiBase);
+  } catch (err) {
+    return {
+      ...termination,
+      scopes: null,
+      mintError: err instanceof Error ? err : new Error(String(err)),
+    };
+  }
   const scopes = globalForToken.__studioTokenCache?.get(key)?.scopes ?? [];
-  return { ...termination, scopes };
+  return { ...termination, scopes, mintError: null };
 }
 
 // ─── Transaction Search ───────────────────────────────────────────────────────
