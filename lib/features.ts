@@ -311,7 +311,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Real signature verification",
     summary:
-      "Every emulator delivery is signed the way PayPal signs, SHA256withRSA with a per-install certificate, so PayPal's official Node verification snippet verifies it unchanged, and the emulator's verify endpoint recomputes the signature rather than answering SUCCESS blindly: a tampered payload gets FAILURE.",
+      "Every emulator delivery is signed the way PayPal signs, SHA256withRSA with a per-install certificate, so PayPal's official Node verification snippet verifies it unchanged, and the emulator's verify endpoint recomputes the signature rather than answering SUCCESS blindly: a tampered payload gets FAILURE. Poll-mode forwards and replayed samples, which PayPal never signed, carry Studio's documented HMAC and verify the same way.",
     href: "/docs/webhooks",
     area: "Webhooks",
     landing: {
