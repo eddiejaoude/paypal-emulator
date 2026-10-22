@@ -60,8 +60,8 @@ export async function getMode(): Promise<StudioMode> {
  *
  * Same fence, and for the same reason, as STUDIO_PAYPAL_API_BASE (see
  * `getApiBaseOverride` below): this value is where Studio's own PayPal client
- * points in offline mode, and it is also the URL the Connect wizard tells the
- * developer to configure in their app. A non-loopback value would redirect
+ * points in offline mode, and its origin is the one Connect hands out as the
+ * recording proxy for the developer's app. A non-loopback value would send
  * both off this machine, so it is ignored with a warning and the loopback
  * default is used instead.
  */
@@ -99,7 +99,7 @@ export function getMockBaseUrl(): string {
   );
 }
 
-/** Human-friendly emulator URL; unrecorded, so Connect shows the proxy (#1016). */
+/** Emulator URL for its HATEOAS links and the target card; Connect hands out the proxy (#1016). */
 export function getMockPublicUrl(): string {
   return getMockUrlOverride() ?? `http://localhost:${DEFAULT_PORT}/api/mock`;
 }
