@@ -84,10 +84,17 @@ function state(): StudioState {
   }
 }
 
+/** A profile as stored on disk: the fields these cases read. */
+interface StoredProfile {
+  id: string;
+  label: string;
+  accountEmail: string | null;
+}
+
 /** The profiles actually on disk — the only place a saved credential lives. */
-function storedProfiles(): Array<{ id: string; label: string }> {
+function storedProfiles(): StoredProfile[] {
   const raw = state().config.credential_profiles;
-  return raw ? (JSON.parse(raw) as Array<{ id: string; label: string }>) : [];
+  return raw ? (JSON.parse(raw) as StoredProfile[]) : [];
 }
 
 /**
@@ -95,7 +102,7 @@ function storedProfiles(): Array<{ id: string; label: string }> {
  * caller naming its database file cannot end up with "sandbox.undefined.db"
  * and an assertion that quietly proves nothing.
  */
-function soleStoredProfile(): { id: string; label: string } {
+function soleStoredProfile(): StoredProfile {
   const [only] = storedProfiles();
   if (!only) throw new Error("no credential profile is stored");
   return only;
@@ -458,6 +465,8 @@ test.describe("First-run onboarding", () => {
     expect(storedProfiles().map((p) => p.label)).toEqual([
       "Marketplace sandbox",
     ]);
+    // The optional account email was left empty, so none is stored (#1029).
+    expect(soleStoredProfile().accountEmail).toBeNull();
     expect(state().dataSource).toBe("real");
 
     // The secret was typed into a Client Component and sent as a Server
@@ -739,9 +748,21 @@ test.describe("Setup wizard accessibility", () => {
     await expectStep(page, 4);
     await expectNoSeriousA11yViolations(page, "/setup step 4 (connected)");
 
+    // Which sandbox account approves an order (#1029): the "What next" link
+    // to the Accounts page is the stop just before "Go to dashboard", which
+    // stays the last one, and Enter on it navigates. Enter on "Go to
+    // dashboard" is proven by the success-path case above.
+    const accounts = page.getByRole("link", { name: "Accounts page" });
     const dashboard = page.getByRole("link", { name: "Go to dashboard" });
-    await focusByTab(page, dashboard);
+    await focusByTab(page, accounts);
+    await page.keyboard.press("Tab");
+    await expect(dashboard).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(accounts).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/dashboard\/accounts$/, { timeout: 30_000 });
+    await expect(
+      page.getByRole("heading", { name: "Sandbox Accounts", level: 1 }),
+    ).toBeVisible();
   });
 });

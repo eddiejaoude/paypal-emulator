@@ -232,7 +232,7 @@ On a freshly-switched sandbox the pages are empty until the first sync, and each
 ## Getting your PayPal credentials
 
 1. Go to [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard)
-2. Click **Apps & Credentials** in the top nav
+2. Select **Apps & Credentials**. New accounts already have a **Default Application** under **REST API apps**
 3. Make sure you're on the **Sandbox** tab
 4. Click your app (or create one if you don't have one yet)
 5. Copy the **Client ID** and **Secret**
