@@ -31,6 +31,10 @@ import {
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { EXAMPLE_STORE_URL } from "@/lib/journey-model";
 import {
+  useExampleStoreStatus,
+  type ExampleStoreState,
+} from "@/components/layout/example-store-status";
+import {
   LEAVE_SNAPSHOT_ACTION,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
@@ -401,16 +405,22 @@ function SidebarPanel({
   envTargetNeverSynced = false,
   envSnapshot = false,
   healthStatus,
+  exampleStore,
   openGroups,
   onToggleGroup,
   touch = false,
 }: Omit<SidebarProps, "healthContextKey" | "initialOpenNavGroups"> &
-  NavFold & { healthStatus: HealthNavState; touch?: boolean }) {
+  NavFold & {
+    healthStatus: HealthNavState;
+    exampleStore: ExampleStoreState;
+    touch?: boolean;
+  }) {
   const pathname = usePathname();
   const navRef = useRef<HTMLElement | null>(null);
   // aria-controls needs an id per list, and this panel renders twice (rail
   // and drawer), so the ids are scoped to the panel instance.
   const listIdBase = useId();
+  const storeStatusId = `${listIdBase}-store-status`;
   // Where the active row sits inside the nav, for the marker that slides to
   // it. Measured rather than derived from the item index: the section
   // labels between groups take vertical room no index knows about.
@@ -642,20 +652,41 @@ function SidebarPanel({
           snapshot={envSnapshot}
         />
 
-        <a
-          href={EXAMPLE_STORE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
-            touch ? "py-3" : "py-2"
-          }`}
-        >
-          Open example store
-          <span className="sr-only"> in a new tab</span>
-          <span className="ml-auto text-zinc-500">
-            <IconExternal size={12} />
-          </span>
-        </a>
+        {/* The link is offered on every install, and opened a dead tab
+            whenever the store had not been started (#1030). The status is
+            the link's description, so a screen reader hears it on the link
+            itself. Not a live region on purpose: the probe is not something
+            the developer asked for, and announcing it would interrupt every
+            dashboard load with news about a demo they may never open. */}
+        <div>
+          <a
+            href={EXAMPLE_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-describedby={
+              exampleStore === "stopped" ? storeStatusId : undefined
+            }
+            className={`flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 hover:text-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 ${
+              touch ? "py-3" : "py-2"
+            }`}
+          >
+            Open example store
+            <span className="sr-only"> in a new tab</span>
+            <span className="ml-auto text-zinc-500">
+              <IconExternal size={12} />
+            </span>
+          </a>
+          {exampleStore === "stopped" && (
+            <p
+              id={storeStatusId}
+              className="mt-1 px-2 text-[11px] leading-snug text-zinc-400"
+            >
+              Not running. Stop Studio, then run{" "}
+              <code className="font-mono text-zinc-300">npm run demo</code> to
+              start both.
+            </p>
+          )}
+        </div>
 
         {/* Docs */}
         <Link
@@ -718,6 +749,8 @@ export function Sidebar({ initialOpenNavGroups = [], ...props }: SidebarProps) {
   // mobile drawer. Keeping the hook here prevents opening the drawer from
   // running the emulator or PayPal health probes a second time.
   const healthStatus = useHealthNavStatus(props.healthContextKey);
+  // Same reason: one store poll feeds both panels.
+  const exampleStore = useExampleStoreStatus();
 
   // Which foldable sections are open: one state for both panels, so the
   // drawer opens the way the rail was left. The section holding the current
@@ -778,6 +811,7 @@ export function Sidebar({ initialOpenNavGroups = [], ...props }: SidebarProps) {
         <SidebarPanel
           {...props}
           healthStatus={healthStatus}
+          exampleStore={exampleStore}
           openGroups={openGroups}
           onToggleGroup={toggleGroup}
         />
@@ -786,6 +820,7 @@ export function Sidebar({ initialOpenNavGroups = [], ...props }: SidebarProps) {
         <SidebarPanel
           {...props}
           healthStatus={healthStatus}
+          exampleStore={exampleStore}
           openGroups={openGroups}
           onToggleGroup={toggleGroup}
           touch

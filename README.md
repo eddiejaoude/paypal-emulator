@@ -116,7 +116,15 @@ Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best prac
 
 `examples/nextjs-checkout` is a separate customer storefront that exercises Studio across a real application boundary. It has its own package, lockfile, configuration, and source. It imports nothing from Studio.
 
-Start Studio from the repository root:
+Start both from the repository root with one command:
+
+```bash
+npm run demo
+```
+
+It runs `npm ci` in `examples/nextjs-checkout` the first time (when its `node_modules` is missing), then starts Studio with `STUDIO_OFFLINE=1` and `STUDIO_FORWARD_URL` aimed at the storefront's webhook handler, and the storefront beside it. Each server's output is prefixed with its name, and both URLs print once both answer. Ctrl+C stops both. If either one stops on its own, for example because its port is already in use, the other is stopped too and the command exits non-zero with that server's error above it. Because `STUDIO_OFFLINE=1` pins the API target to the local emulator, switching to a PayPal sandbox app means stopping it and starting Studio with `npm run dev`.
+
+To run them in two terminals instead, start Studio from the repository root:
 
 ```bash
 STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev
@@ -129,6 +137,8 @@ cd examples/nextjs-checkout
 npm ci
 npm run dev
 ```
+
+While the storefront is not running, the dashboard sidebar says so under **Open example store**.
 
 Open [127.0.0.1:2998](http://127.0.0.1:2998). Create the fixed-price order, approve it on Studio's local buyer page, and capture it back in the storefront. Studio records the API calls, payment, and signed webhook throughout the flow.
 
@@ -404,7 +414,7 @@ studio/
 │   │   ├── catalog/[action]/    # What the `npm run catalog:*` CLI talks to (STUDIO_URL)
 │   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to your app
 │   │   ├── studio/              # sync-status, search, activity (+ seen), health, and the SSE stream
-│   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
+│   │   └── health/              # forward-target and example-store: is your app, or the bundled store, up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
 │   ├── docs/                    # The MDX docs served at /docs — an index plus 23 pages
@@ -491,6 +501,7 @@ studio/
 │   ├── openapi-drift.mjs        # npm run paypal:drift, is the pin still what upstream main serves?
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
 │   ├── clean.mjs                # npm run clean: removes build, test and coverage output, never .studio
+│   ├── demo.mjs                 # npm run demo: Studio and the checkout demo together, offline
 │   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
 │   └── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
 ├── tests/

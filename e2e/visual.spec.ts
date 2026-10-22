@@ -436,6 +436,13 @@ test.describe("Visual regression", () => {
   // before any navigation, so the first hydrated render sees the fixed clock.
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(await visualBrowserNow());
+    // The rail's example store line depends on whether anything holds port
+    // 2998 on the machine taking the shot (#1030), so the probe is answered
+    // here. "Running" keeps the rail as the committed baselines drew it;
+    // the "not running" line is asserted in e2e/dashboard.spec.ts instead.
+    await page.route("**/api/health/example-store", async (route) => {
+      await route.fulfill({ json: { reachable: true } });
+    });
   });
 
   // The one project option no screenshot can vouch for: whether the context

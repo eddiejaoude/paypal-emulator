@@ -2,6 +2,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
 import { unfoldNavGroup } from "./support/nav-groups";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import {
   collapsibleNavGroups,
   NAV_GROUPS_COOKIE,
@@ -330,6 +331,49 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(store).toHaveURL("http://127.0.0.1:2998/");
     await expect(page).toHaveURL(studioUrl);
     await store.close();
+  });
+
+  test("says when the example store is not running, and drops it once it answers", async ({
+    page,
+  }) => {
+    // The probe is answered here rather than by whatever happens to hold
+    // port 2998 on this machine, so both states are deterministic. The
+    // route's own verdicts are pinned in tests/unit/example-store.test.ts.
+    let reachable = false;
+    await page.route("**/api/health/example-store", async (route) => {
+      await route.fulfill({ json: { reachable } });
+    });
+    await page.goto("/dashboard");
+
+    const rail = page.locator("aside");
+    const notRunning =
+      "Not running. Stop Studio, then run npm run demo to start both.";
+    const status = rail.getByText(notRunning);
+    const storeLink = rail.getByRole("link", {
+      name: "Open example store in a new tab",
+    });
+    await expect(status).toBeVisible();
+    await expect(storeLink).toHaveAccessibleDescription(notRunning);
+    await expectNoSeriousA11yViolations(page, "store not running");
+
+    // Keyboard only: Tab reaches the link, which carries the status as its
+    // description, so the status is heard where the link is.
+    let reached = false;
+    for (let tab = 0; tab < 40 && !reached; tab += 1) {
+      await page.keyboard.press("Tab");
+      reached = await storeLink.evaluate(
+        (link) => link === document.activeElement,
+      );
+    }
+    expect(reached).toBe(true);
+    await expect(storeLink).toBeFocused();
+
+    reachable = true;
+    await page.reload();
+    await expect(storeLink).toBeVisible();
+    await expect(status).toHaveCount(0);
+    await expect(storeLink).toHaveAccessibleDescription("");
+    await expectNoSeriousA11yViolations(page, "store running");
   });
 
   test("the activity feed's times are server-stable, then relative", async ({
