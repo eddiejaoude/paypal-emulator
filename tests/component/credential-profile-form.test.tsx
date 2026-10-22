@@ -49,10 +49,14 @@ const CLIENT_ID_SHORT =
   "That looks too short: a PayPal Client ID is around 80 characters.";
 const SECRET_SPACE =
   "That contains a space: a PayPal Client Secret is one unbroken string, so the paste probably picked up extra text.";
+const EMAIL_HINT =
+  "The business sandbox account this app belongs to, shown on the comparison page. Buyers approve orders with the personal sandbox account, not this one.";
 
 const nameField = () => screen.getByLabelText<HTMLInputElement>("Name");
 const clientIdField = () => screen.getByLabelText("Client ID");
 const secretField = () => screen.getByLabelText("Secret");
+const emailField = () =>
+  screen.getByLabelText<HTMLInputElement>("Sandbox account email (optional)");
 const submitButton = () =>
   screen.getByRole<HTMLButtonElement>("button", { name: "Add sandbox app" });
 
@@ -113,6 +117,39 @@ describe("CredentialProfileForm", () => {
       }),
     );
   });
+
+  it.each([
+    ["empty", "", undefined],
+    ["whitespace only", "   ", undefined],
+    [
+      "filled in",
+      "  sb-47ktz@business.example.com ",
+      "sb-47ktz@business.example.com",
+    ],
+  ])(
+    "the optional account email, %s: the save goes through, and only a real address is sent",
+    async (_case, typed, sent) => {
+      // Studio only stores and shows this address (#1029), so no value of it
+      // may stop a save. Blank and whitespace are absent, not "", as for
+      // notes: the identity card renders it whenever it is non-null.
+      const user = userEvent.setup();
+      const onSaved = vi.fn();
+      render(<CredentialProfileForm onSaved={onSaved} />);
+      await fill(user, {
+        name: "Marketplace sandbox",
+        clientId: CLIENT_ID,
+        secret: SECRET,
+      });
+      if (typed) await user.type(emailField(), typed);
+      await user.click(submitButton());
+
+      expect(actions.saveCredentialProfile).toHaveBeenCalledTimes(1);
+      expect(actions.saveCredentialProfile.mock.calls[0]![0]).toMatchObject({
+        accountEmail: sent,
+      });
+      await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    },
+  );
 
   it.each([
     ["an empty name", ""],
@@ -258,6 +295,17 @@ describe("CredentialProfileForm", () => {
     expect(descriptionOf(nameField())).toBe(NAME_HINT);
     expect(descriptionOf(clientIdField())).toBe(CLIENT_ID_HINT);
     expect(descriptionOf(secretField())).toBe(SECRET_HINT);
+    // The optional email has help but no refusal: it is never invalid here.
+    expect(descriptionOf(emailField())).toBe(EMAIL_HINT);
+    expect(screen.getByText(EMAIL_HINT).tagName).toBe("P");
+    expect(
+      screen.getByRole("textbox", {
+        name: "Sandbox account email (optional)",
+        description: EMAIL_HINT,
+      }),
+    ).toBe(emailField());
+    // A business-shaped example, not a mix of buyer and business.
+    expect(emailField().placeholder).toBe("sb-xxxxx@business.example.com");
     for (const field of [nameField(), clientIdField(), secretField()]) {
       expect(field.getAttribute("aria-invalid")).toBeNull();
     }

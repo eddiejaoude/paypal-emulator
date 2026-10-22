@@ -464,9 +464,20 @@ export function CredentialProfileForm({
           type="email"
           value={accountEmail}
           onChange={(e) => setAccountEmail(e.target.value)}
-          placeholder="sb-buyer@business.example.com"
+          placeholder="sb-xxxxx@business.example.com"
           autoComplete="off"
+          aria-describedby={fieldId("account-email-hint")}
         />
+        {/* Studio only stores and shows this address; nothing logs in with
+            it. The second sentence is there because PayPal gives every
+            developer two sandbox accounts, and approving an order as the
+            business one fails on PayPal's side with nothing in Studio to
+            say why (#1029). */}
+        <FieldHint id={fieldId("account-email-hint")}>
+          The business sandbox account this app belongs to, shown on the
+          comparison page. Buyers approve orders with the personal sandbox
+          account, not this one.
+        </FieldHint>
       </div>
 
       <div>

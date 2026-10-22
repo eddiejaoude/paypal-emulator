@@ -68,6 +68,8 @@ const SEEDED_SECRET = "test-secret";
 const ADDED_LABEL = "Second sandbox app";
 const ADDED_CLIENT_ID = `AeSecondApp${"0".repeat(65)}4242`;
 const ADDED_SECRET = `ESecondSecretMustNotRender${"0".repeat(50)}9999`;
+/** The business sandbox account the added app belongs to, in PayPal's shape. */
+const ADDED_ACCOUNT_EMAIL = "sb-47ktz29@business.example.com";
 const HEADER_LABEL = "Header sandbox app";
 const HEADER_CLIENT_ID = `AeHeaderApp${"0".repeat(65)}7777`;
 const HEADER_SECRET = `EHeaderSecretMustNotRender${"0".repeat(50)}8888`;
@@ -106,6 +108,7 @@ interface StoredProfile {
   id: string;
   label: string;
   secret: string;
+  accountEmail: string | null;
 }
 
 function storedProfiles(): StoredProfile[] {
@@ -220,6 +223,9 @@ test.describe("Sandbox apps", () => {
     await form.getByLabel("Name").fill(ADDED_LABEL);
     await form.getByLabel("Client ID").fill(ADDED_CLIENT_ID);
     await form.getByLabel("Secret").fill(ADDED_SECRET);
+    await form
+      .getByLabel("Sandbox account email (optional)")
+      .fill(ADDED_ACCOUNT_EMAIL);
     await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     // PayPal accepted it, so it is stored — masked on screen, and carrying
@@ -232,6 +238,11 @@ test.describe("Sandbox apps", () => {
     await expect(added).toContainText("APP-FAKE80W287665Y");
     // Proven, not merely stored: the save only happens after a token.
     await expect(added).toContainText("yes,");
+    // The optional account email is stored and shown on the row's identity
+    // card, beside the app it belongs to (#1029).
+    await expect(added.getByTitle(ADDED_ACCOUNT_EMAIL)).toHaveText(
+      ADDED_ACCOUNT_EMAIL,
+    );
 
     // A profile added from Settings becomes ACTIVE (the developer just typed
     // it) without moving the offline/sandbox choice, which is already theirs.
@@ -277,6 +288,9 @@ test.describe("Sandbox apps", () => {
     await form.getByLabel("Name").fill(ADDED_LABEL);
     await form.getByLabel("Client ID").fill(ADDED_CLIENT_ID);
     await form.getByLabel("Secret").fill(ADDED_SECRET);
+    // Whitespace only in the optional email: the save still goes through,
+    // and no email is stored (#1029).
+    await form.getByLabel("Sandbox account email (optional)").fill("   ");
     await form.getByRole("button", { name: "Add sandbox app" }).click();
     await expect(
       profiles.locator("[data-profile-id]").filter({ hasText: ADDED_LABEL }),
@@ -286,6 +300,7 @@ test.describe("Sandbox apps", () => {
     // why none of it may travel.
     const onDisk = storedProfiles().find((p) => p.label === ADDED_LABEL);
     expect(onDisk?.secret).toBe(ADDED_SECRET);
+    expect(onDisk?.accountEmail).toBeNull();
     expect(statSync(STATE_FILE).mode & 0o777).toBe(0o600);
 
     // The server-rendered HTML of the page that lists profiles. Checked at
