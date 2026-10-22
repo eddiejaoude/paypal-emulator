@@ -632,6 +632,9 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(page.getByText("PayPal API emulator")).toBeVisible();
     // The emulator reachability check makes a real request and passes
     await expect(page.getByText(/Token endpoint responded in/)).toBeVisible();
+    // Connect hands an app the recording proxy, so no Health copy may name
+    // the emulator's unrecorded direct route as the URL the app calls (#1078).
+    await expect(page.getByRole("main")).not.toContainText("/api/mock");
 
     // The delivery check reports what it measured over REAL deliveries and
     // nothing else. Seeded samples arrive pre-marked delivered/failed, and
