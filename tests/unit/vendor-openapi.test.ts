@@ -43,9 +43,10 @@
  * break naive resolution code, and a test that needed the network would run
  * nowhere.
  *
- * `readmeOf` and `catalogReadmeOf` are the last two describes: the generated
- * slices and catalog READMEs checked against the templates they are
- * generated from, offline (#1004, #1083).
+ * `readmeOf`, `catalogReadmeOf` and `catalogRowOf` are the last three
+ * describes: the generated slices and catalog READMEs checked against the
+ * templates they are generated from, offline, and the catalog table's row
+ * format at its boundaries (#1004, #1083).
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -580,13 +581,14 @@ describe("catalogReadmeOf", () => {
               : [],
           )
       : [];
-  const rows = families.map((family) =>
-    catalogRowOf(
-      family,
-      operations.filter((one) => one.family === family.key),
-      statSync(join(CATALOG_DIR, `${family.key}.json`)).size,
-    ),
-  );
+  const rows = families.map((family) => {
+    const own = operations.filter((one) => one.family === family.key);
+    return catalogRowOf(family, {
+      operations: own.length,
+      emulated: own.filter((one) => one.emulated).length,
+      bytes: statSync(join(CATALOG_DIR, `${family.key}.json`)).size,
+    });
+  });
 
   it("renders the committed catalog README byte for byte from its template", async () => {
     expect(await catalogReadmeOf(rows, operations)).toBe(committed);
@@ -611,26 +613,24 @@ describe("catalogRowOf", () => {
   const family = { key: "orders_v2", title: "Orders", version: "2.32" };
 
   it.each([
-    { label: "no operations", emulated: [], bytes: 0, cells: "0 | 0 | 0" },
     {
-      label: "one emulated of two",
-      emulated: [true, false],
-      bytes: 999,
+      label: "zero counts as 0",
+      counts: { operations: 0, emulated: 0, bytes: 0 },
+      cells: "0 | 0 | 0",
+    },
+    {
+      label: "999 bytes without a separator",
+      counts: { operations: 2, emulated: 1, bytes: 999 },
       cells: "2 | 1 | 999",
     },
     {
-      label: "a thousands separator from 1,000 bytes",
-      emulated: [true],
-      bytes: 1000,
+      label: "1,000 bytes with a thousands separator",
+      counts: { operations: 1, emulated: 1, bytes: 1000 },
       cells: "1 | 1 | 1,000",
     },
-  ])("boundary, renders $label", ({ emulated, bytes, cells }) => {
-    expect(
-      catalogRowOf(
-        family,
-        emulated.map((one) => ({ emulated: one })),
-        bytes,
-      ),
-    ).toBe(`| \`orders_v2\` | Orders | 2.32 | ${cells} |`);
+  ])("boundary, renders $label", ({ counts, cells }) => {
+    expect(catalogRowOf(family, counts)).toBe(
+      `| \`orders_v2\` | Orders | 2.32 | ${cells} |`,
+    );
   });
 });

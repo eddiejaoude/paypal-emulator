@@ -1619,20 +1619,23 @@ than an example value fails the refresh rather than shipping.
  * vendored document.
  *
  * Every cell comes from something committed: the family's `key`, `title` and
- * `version` are in `catalog/index.json` `families`, the two counts are its
- * `operations` for that family, and `bytes` is the size of the committed
- * `catalog/<key>.json`, which is exactly the text `main()` measures and
- * writes. So `tests/unit/vendor-openapi.test.ts` builds the rows from those
- * files rather than reading them back out of the README it is checking.
+ * `version` are in `catalog/index.json` `families`, `operations` and
+ * `emulated` count its `operations` for that family, and `bytes` is the size
+ * of the committed `catalog/<key>.json`, which is exactly the text `main()`
+ * measures and writes. So `tests/unit/vendor-openapi.test.ts` builds the rows
+ * from those files rather than reading them back out of the README it is
+ * checking.
+ *
+ * Takes counts rather than the operations themselves so `main()` measures
+ * each once and its log line reports the same numbers the row does.
  *
  * @param {{ key: string, title: string, version: string }} family
- * @param {ReadonlyArray<{ emulated: boolean }>} operations that family's operations
- * @param {number} bytes UTF-8 byte length of the family's catalog file
+ * @param {{ operations: number, emulated: number, bytes: number }} counts
+ *   `bytes` is the UTF-8 byte length of the family's catalog file
  * @returns {string}
  */
-export function catalogRowOf(family, operations, bytes) {
-  const emulated = operations.filter((one) => one.emulated).length;
-  return `| \`${family.key}\` | ${family.title} | ${family.version} | ${operations.length} | ${emulated} | ${bytes.toLocaleString("en-US")} |`;
+export function catalogRowOf(family, { operations, emulated, bytes }) {
+  return `| \`${family.key}\` | ${family.title} | ${family.version} | ${operations} | ${emulated} | ${bytes.toLocaleString("en-US")} |`;
 }
 
 /**
@@ -1765,20 +1768,19 @@ export async function main(argv = process.argv) {
     const vendoredBytes = Buffer.byteLength(vendored, "utf8").toLocaleString(
       "en-US",
     );
-    const catalogBytes = Buffer.byteLength(catalogText, "utf8").toLocaleString(
-      "en-US",
-    );
+    const catalogByteCount = Buffer.byteLength(catalogText, "utf8");
+    const catalogBytes = catalogByteCount.toLocaleString("en-US");
     rows.push(
       `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendoredBytes} | \`${sha.slice(0, 16)}…\` |`,
     );
-    catalogRows.push(
-      catalogRowOf(
-        catalog,
-        catalog.operations,
-        Buffer.byteLength(catalogText, "utf8"),
-      ),
-    );
     const emulated = catalog.operations.filter((one) => one.emulated).length;
+    catalogRows.push(
+      catalogRowOf(catalog, {
+        operations: catalog.operations.length,
+        emulated,
+        bytes: catalogByteCount,
+      }),
+    );
     console.log(
       `${check ? "checked" : "wrote"} ${slice.out}.json (${vendoredBytes} bytes, ${slice.operations.length} operations) ` +
         `and catalog/${slice.out}.json (${catalogBytes} bytes, ${catalog.operations.length} operations, ${emulated} emulated)`,
