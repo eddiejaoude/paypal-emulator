@@ -97,6 +97,11 @@ describe("the shared feature list", () => {
    * feature's name. The scripted scenarios card was titled "Journeys" while
    * linking /docs/scenarios, and "Recorded journeys" is a different feature
    * with its own page (#1019).
+   *
+   * One direction only: the card title inside another feature's title. An
+   * equality check would not have caught "Journeys" against "Recorded
+   * journeys", and the reverse direction would flag the legitimate
+   * "Idempotency, disputes & more" card against the "Disputes" feature.
    */
   it("never titles a card with another feature's name", () => {
     for (const source of FEATURES) {
