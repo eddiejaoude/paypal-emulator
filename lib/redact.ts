@@ -163,7 +163,9 @@ function maskBody(body: string, tokenResponse: boolean): string {
       for (const [key, child] of Object.entries(
         parsed as Record<string, unknown>,
       )) {
-        out[key] = TOKEN_RESPONSE_VISIBLE_KEYS[key.toLowerCase()]
+        // Own keys only, as in isSecretKey: a bare index found Object's
+        // `constructor` and let that field through unmasked.
+        out[key] = Object.hasOwn(TOKEN_RESPONSE_VISIBLE_KEYS, key.toLowerCase())
           ? maskJsonValue(child, key)
           : MASK;
       }
