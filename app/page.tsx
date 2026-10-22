@@ -224,8 +224,8 @@ export default function Home() {
               install{"\n"}
               <span className="text-zinc-500">$</span> npm run dev{"\n"}
               <span className="text-zinc-400">
-                # the first run asks for a PayPal sandbox app{"\n"}# Start
-                offline instead skips it: no account needed
+                # the first run asks for a PayPal sandbox app{"\n"}
+                {'# "Start offline instead" skips it: no account needed'}
               </span>
             </code>
           </pre>
