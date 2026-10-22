@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { render, within } from "@testing-library/react";
 import { TunnelDetails } from "@/components/layout/header/tunnel-popovers";
 
-function forwardingTo(target: string): string {
+function renderDetails(target: string) {
   const { container } = render(
     <TunnelDetails
       url="https://e2e-sample.trycloudflare.com"
@@ -24,20 +24,19 @@ function forwardingTo(target: string): string {
       onStop={() => {}}
     />,
   );
-  const label = within(container).getByText("Forwarding to");
-  return label.nextElementSibling?.textContent ?? "";
+  return within(container);
 }
 
 describe("TunnelDetails forwarding target", () => {
-  it("names the default target and the webhook route", () => {
-    expect(forwardingTo("http://127.0.0.1:2999")).toBe(
-      "http://127.0.0.1:2999/api/webhooks/paypal",
-    );
-  });
-
-  it("names a target on another port, never the 2999 default", () => {
-    const shown = forwardingTo("http://127.0.0.1:3999");
-    expect(shown).toBe("http://127.0.0.1:3999/api/webhooks/paypal");
-    expect(shown).not.toContain("2999");
-  });
+  it.each([
+    ["http://127.0.0.1:2999", "http://127.0.0.1:3999"],
+    ["http://127.0.0.1:3999", "http://127.0.0.1:2999"],
+  ])(
+    "names the target it is given (%s), never another port (%s)",
+    (target, other) => {
+      const view = renderDetails(target);
+      expect(view.getByText(`${target}/api/webhooks/paypal`)).toBeTruthy();
+      expect(view.queryByText(`${other}/api/webhooks/paypal`)).toBeNull();
+    },
+  );
 });
