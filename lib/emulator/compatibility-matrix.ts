@@ -1087,12 +1087,22 @@ const ORDERS_ACCOUNT_CURRENCIES =
   "INTERNAL_SERVICE_ERROR with no details: a 500 tells a client to retry a " +
   "request that can never succeed.";
 
+const ORDERS_PART_CURRENCIES =
+  "A currency code on a breakdown part or an item's unit_amount meets the " +
+  "400 syntax rule and the one-currency rule, not the rules #763 measured " +
+  "on a unit's own amount. Beside a unit amount in USD, us1 is refused 400 " +
+  "INVALID_PARAMETER_SYNTAX at that field, and XYZ or INR 422 " +
+  "MULTI_CURRENCY_ORDER at that field. Sandbox's answer to each is not " +
+  "measured (#1005); the Orders v2 contract steps send all six, so the " +
+  "next credentialed run measures them.";
+
 const ORDERS_PATCH_CURRENCIES =
   "A patched amount meets create's currency rules: 422 " +
-  "INVALID_CURRENCY_CODE for a code PayPal does not know, 422 " +
+  "INVALID_CURRENCY_CODE for a code PayPal does not know (us1 and XYZ), 422 " +
   "CURRENCY_NOT_SUPPORTED for one the contract app's account does not " +
-  "take, and 400 INVALID_PARAMETER_SYNTAX for three blanks. Sandbox's " +
-  "answer to each on PATCH is not measured (#1005).";
+  "take (INR), and 400 INVALID_PARAMETER_SYNTAX for three blanks. Sandbox's " +
+  "answer to each on PATCH is not measured (#1005); the Orders v2 contract " +
+  "steps send us1, XYZ and INR, so the next credentialed run measures them.";
 
 export const STUDIO_APPROVAL =
   "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
@@ -1415,6 +1425,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       ORDERS_ONE_UNIT,
       ORDERS_FREE_TEXT_STRUCTURE,
       ORDERS_ACCOUNT_CURRENCIES,
+      ORDERS_PART_CURRENCIES,
       PREFER_REFUSED_BEFORE_REPLAY,
     ],
     scenarios: [ORDERS],

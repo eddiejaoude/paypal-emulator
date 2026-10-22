@@ -818,26 +818,48 @@ describe("POST /v2/checkout/orders — request validation", () => {
     ]);
   });
 
-  it("boundary: an unknown code on a breakdown part alone is the second currency it is", async () => {
-    const res = await create({
-      intent: "CAPTURE",
-      purchase_units: [
-        {
-          amount: {
-            currency_code: "USD",
-            value: "10.00",
-            breakdown: { item_total: { currency_code: "XYZ", value: "10.00" } },
+  // Unmeasured (#1005): the answers ORDERS_PART_CURRENCIES records in
+  // lib/emulator/compatibility-matrix.ts, held here until a credentialed run
+  // of the contract steps that send the same bodies measures sandbox's.
+  it.each([
+    ["item_total", "us1", 400, "INVALID_PARAMETER_SYNTAX"],
+    ["item_total", "XYZ", 422, "MULTI_CURRENCY_ORDER"],
+    ["item_total", "INR", 422, "MULTI_CURRENCY_ORDER"],
+    ["unit_amount", "us1", 400, "INVALID_PARAMETER_SYNTAX"],
+    ["unit_amount", "XYZ", 422, "MULTI_CURRENCY_ORDER"],
+    ["unit_amount", "INR", 422, "MULTI_CURRENCY_ORDER"],
+  ] as const)(
+    "boundary: %s in %s beside a USD amount answers the part's own rule, not the unit amount's",
+    async (where, code, status, expected) => {
+      const part = { currency_code: code, value: "10.00" };
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            amount: {
+              currency_code: "USD",
+              value: "10.00",
+              breakdown: {
+                item_total: where === "item_total" ? part : usd("10.00"),
+              },
+            },
+            ...(where === "unit_amount"
+              ? { items: [{ name: "Item", quantity: "1", unit_amount: part }] }
+              : {}),
           },
-        },
-      ],
-    });
-    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
-      [
-        `${UNIT}/amount/breakdown/item_total/currency_code`,
-        "MULTI_CURRENCY_ORDER",
-      ],
-    ]);
-  });
+        ],
+      });
+      expect(res.status).toBe(status);
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+        [
+          where === "item_total"
+            ? `${UNIT}/amount/breakdown/item_total/currency_code`
+            : `${UNIT}/items/0/unit_amount/currency_code`,
+          expected,
+        ],
+      ]);
+    },
+  );
 
   it("answers a structure on either money field as the parser's refusal, by index", async () => {
     // An object or array where the document says string fails PayPal's
@@ -3288,6 +3310,7 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
   // Create and PATCH share the currency rules too (#763): unmeasured on
   // PATCH, which shares create's 400 and case rules as measured in #741.
   it.each([
+    ["us1", [`${AT}/amount/currency_code`, "INVALID_CURRENCY_CODE"]],
     ["xyz", [`${AT}/amount/currency_code`, "INVALID_CURRENCY_CODE"]],
     ["INR", [undefined, "CURRENCY_NOT_SUPPORTED"]],
   ] as const)(
