@@ -39,6 +39,7 @@ import {
 import {
   CURRENCY_CODE_ANY_CASE,
   currencyExponent,
+  hasMinorUnit,
   isIsoCurrencyCode,
 } from "@/lib/money";
 import {
@@ -90,32 +91,18 @@ const MAX_MINOR_UNITS = 99_999_999_999_999_999;
 /**
  * The codes Orders v2 create TAKES, where sandbox's other ISO-4217 codes
  * answer 422 CURRENCY_NOT_SUPPORTED. Measured credentialed on 2026-10-02
- * with the contract app's account (#763): every code PayPal's currency
- * codes page lists was created except `CNY`, which the page marks as for
- * in-country PayPal accounts only, and `INR`, `ZAR`, `AED`, `KRW`, `DEM` and
- * `CNY` were refused. The set is that account's, not every account's:
- * PayPal decides it per merchant, and the emulator has one merchant.
+ * with the contract app's account (#763): these 24 were created, and
+ * `CNY`, `INR`, `ZAR`, `AED`, `KRW` and `DEM` were refused. They are every
+ * code PayPal's currency codes page lists but `CNY`; why `CNY` is refused
+ * where `MYR` and `BRL`, which carry similar notes on that page, are taken
+ * is not known. The set is that account's, not every account's: PayPal
+ * decides it per merchant, and the emulator has one merchant.
  * https://developer.paypal.com/api/rest/reference/currency-codes/
  */
 const ORDERS_CURRENCIES: Readonly<Record<string, true>> = Object.fromEntries(
   `AUD BRL CAD CHF CZK DKK EUR GBP HKD HUF ILS JPY MXN MYR NOK NZD PHP PLN RUB
   SEK SGD THB TWD USD`
     .split(/\s+/)
-    .map((code) => [code, true]),
-);
-
-/**
- * The ISO-4217 codes with no minor unit at all (`java.util.Currency`'s
- * `getDefaultFractionDigits()` is -1 for exactly these): precious metals,
- * bond units, SDRs, the testing code and "no currency". Sandbox refuses
- * `XAU` and `XXX` `"10"` with DECIMALS_NOT_SUPPORTED (#763, credentialed,
- * 2026-10-02), a value with no decimals at all, so no value is one these
- * codes take. The rest are read the same way because sandbox's ISO list is
- * `java.util.Currency`'s (ISO_CURRENCY_CODES in lib/money.ts).
- */
-const NO_MINOR_UNIT: Readonly<Record<string, true>> = Object.fromEntries(
-  "XAG XAU XBA XBB XBC XBD XDR XFO XFU XPD XPT XSU XTS XUA XXX"
-    .split(" ")
     .map((code) => [code, true]),
 );
 
@@ -182,7 +169,8 @@ export function zeroExponentDecimals(money: unknown): boolean {
  * credentialed on Orders v2 create on 2026-10-02 and 2026-10-09 (#811,
  * #763):
  *
- *   - A currency with no minor unit (NO_MINOR_UNIT above): every value.
+ *   - A currency with no minor unit (`hasMinorUnit` in lib/money.ts): every
+ *     value. Measured for `XAU` and `XXX` `"10"`.
  *   - A currency that takes no decimals: `zeroExponentDecimals` above.
  *   - Every other currency: exactly three places, the last one zero, with a
  *     non-zero whole part. USD "12.340", "1.000", "9.990", "10.050",
@@ -194,7 +182,7 @@ export function zeroExponentDecimals(money: unknown): boolean {
 function decimalsNotSupported(money: unknown): boolean {
   const { value, currency_code: code } = asObject(money);
   if (typeof value !== "string" || typeof code !== "string") return false;
-  if (NO_MINOR_UNIT[code.toUpperCase()] === true) return true;
+  if (!hasMinorUnit(code)) return true;
   if (currencyExponent(code) === 0) return zeroExponentDecimals(money);
   const [whole = "", fraction = ""] = value.replace(/^-/, "").split(".");
   return fraction.length === 3 && fraction.endsWith("0") && /[1-9]/.test(whole);

@@ -58,10 +58,37 @@ const DEFAULT_CURRENCY_EXPONENT = 2;
  * the catalog diff's price comparison and the emulator's
  * DECIMALS_NOT_SUPPORTED rule on Orders v2 and the capture refund
  * (`zeroExponentDecimals` in lib/emulator/order-amount.ts) all read it,
- * and so should any other site that needs a currency's precision.
+ * and so should any other site that needs a currency's precision. A code
+ * with no minor unit at all (`XAU`) answers the default here, because
+ * there is no exponent to give it; {@link hasMinorUnit} says which those
+ * are, and no amount in one is valid.
  */
 export function currencyExponent(currency: string): number {
   return CURRENCY_EXPONENT[currency.toUpperCase()] ?? DEFAULT_CURRENCY_EXPONENT;
+}
+
+/**
+ * The ISO-4217 codes with no minor unit at all: precious metals, bond
+ * units, SDRs, the testing code and "no currency". Exactly the codes whose
+ * `java.util.Currency.getDefaultFractionDigits()` is -1 on OpenJDK, whose
+ * code list is sandbox's (ISO_CURRENCY_CODES below).
+ */
+const NO_MINOR_UNIT: Readonly<Record<string, true>> = Object.fromEntries(
+  "XAG XAU XBA XBB XBC XBD XDR XFO XFU XPD XPT XSU XTS XUA XXX"
+    .split(" ")
+    .map((code) => [code, true]),
+);
+
+/**
+ * False for a code with no minor unit (NO_MINOR_UNIT above), which PayPal
+ * takes no amount in: sandbox refuses `XAU` and `XXX` `"10"`, a value with
+ * no decimals at all, with DECIMALS_NOT_SUPPORTED on Orders v2 create (#763,
+ * credentialed, 2026-10-02). The other 13 are read the same way by
+ * inference from the `java.util.Currency` set, not measured. Case blind,
+ * like {@link currencyExponent}.
+ */
+export function hasMinorUnit(currency: string): boolean {
+  return NO_MINOR_UNIT[currency.toUpperCase()] !== true;
 }
 
 /**
@@ -158,8 +185,9 @@ export const CURRENCY_CODE_ANY_TEXT = /^(?!\s{3}$)[\s\S]{3}$/;
  * (#763). Whether PayPal TAKES a code in it is a separate, per-account
  * question (`ORDERS_CURRENCIES` in lib/emulator/order-amount.ts).
  */
-const ISO_CURRENCY_CODES: Readonly<Record<string, true>> = Object.fromEntries(
-  `ADP AED AFA AFN ALL AMD ANG AOA ARS ATS AUD AWG AYM AZM AZN BAM BBD BDT BEF
+export const ISO_CURRENCY_CODES: Readonly<Record<string, true>> =
+  Object.fromEntries(
+    `ADP AED AFA AFN ALL AMD ANG AOA ARS ATS AUD AWG AYM AZM AZN BAM BBD BDT BEF
   BGL BGN BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYB BYN BYR BZD CAD CDF CHE
   CHF CHW CLF CLP CNY COP COU CRC CSD CUC CUP CVE CYP CZK DEM DJF DKK DOP DZD
   EEK EGP ERN ESP ETB EUR FIM FJD FKP FRF GBP GEL GHC GHS GIP GMD GNF GRD GTQ
@@ -172,9 +200,9 @@ const ISO_CURRENCY_CODES: Readonly<Record<string, true>> = Object.fromEntries(
   USN USS UYI UYU UZS VEB VED VEF VES VND VUV WST XAF XAG XAU XBA XBB XBC XBD
   XCD XCG XDR XFO XFU XOF XPD XPF XPT XSU XTS XUA XXX YER YUM ZAR ZMK ZMW ZWD
   ZWG ZWL ZWN ZWR`
-    .split(/\s+/)
-    .map((code) => [code, true]),
-);
+      .split(/\s+/)
+      .map((code) => [code, true]),
+  );
 
 /**
  * True when PayPal knows this ISO-4217 code (ISO_CURRENCY_CODES above). Case
