@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink, type ButtonProps } from "@/components/ui/button";
 import { IconStudioMark } from "@/components/ui/icons";
 import { loadMockData } from "@/app/actions/sync";
 import { Step0 } from "@/app/setup/steps/step-0";
@@ -52,31 +52,45 @@ function StepIndicator({ current }: { current: number }) {
  * `loadMockData` is the existing offline switch (it also seeds the sample set
  * when offline.db is empty, which is what makes the dashboard it lands on
  * populated rather than fourteen empty tables).
+ *
+ * The weight is the call site's: a bordered secondary button beside Continue
+ * on the Welcome and Create-an-app steps, where it is an equal first choice
+ * (#1017), and a link under the form's submit on the add-sandbox step, where
+ * the form is the action.
  */
-function StartOffline() {
+function StartOffline({
+  variant,
+  size,
+  className,
+}: Pick<ButtonProps, "variant" | "size" | "className">) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
   return (
-    <div className="flex flex-col items-center gap-1">
-      <Button
-        variant="link"
-        size="none"
-        disabled={pending}
-        onClick={() =>
-          startTransition(async () => {
-            await loadMockData();
-            router.push("/dashboard");
-          })
-        }
-      >
-        {pending ? "Loading sample data…" : "Start offline instead"}
-      </Button>
-      <p className="text-center text-xs text-zinc-400">
-        No PayPal account needed. The dashboard runs against Studio&apos;s
-        built-in emulator with sample data.
-      </p>
-    </div>
+    <Button
+      variant={variant}
+      size={size}
+      className={className}
+      disabled={pending}
+      onClick={() =>
+        startTransition(async () => {
+          await loadMockData();
+          router.push("/dashboard");
+        })
+      }
+    >
+      {pending ? "Loading sample data…" : "Start offline instead"}
+    </Button>
+  );
+}
+
+/** What "Start offline instead" costs: nothing, and that is the reassurance. */
+function OfflineNote({ className }: { className: string }) {
+  return (
+    <p className={className}>
+      No PayPal account needed. The dashboard runs against Studio&apos;s
+      built-in emulator with sample data.
+    </p>
   );
 }
 
@@ -154,8 +168,9 @@ export default function SetupPage() {
                 setStep(3);
               }}
               footer={
-                <div className="border-t border-zinc-800 pt-4">
-                  <StartOffline />
+                <div className="flex flex-col items-center gap-1 border-t border-zinc-800 pt-4">
+                  <StartOffline variant="link" size="none" />
+                  <OfflineNote className="text-center text-xs text-zinc-400" />
                 </div>
               }
             />
@@ -163,7 +178,7 @@ export default function SetupPage() {
           {step === 3 && <Step3 headingRef={headingRef} appId={appId} />}
 
           {/* Navigation */}
-          <div className="mt-8 flex items-center justify-between">
+          <div className="mt-8 flex items-center justify-between gap-3">
             <Button
               variant="ghost"
               size="lg"
@@ -176,20 +191,41 @@ export default function SetupPage() {
               Back
             </Button>
 
-            {/* The wizard's one CTA keeps its solid light treatment — the only
-                one in Studio, and the whole point of the page. `!` because it
-                must beat the ghost variant's own text colour. Step 2 has no
-                CTA here: its form's own submit is the action. */}
+            {/* The Welcome and Create-an-app steps offer two first choices
+                side by side, stacked on a phone: go offline now, or carry on
+                towards a sandbox app. The offline door used to sit under the
+                card as a link, below the fold at 1440x900, while the landing
+                page promised a boot with no credentials (#1017). It comes
+                first in the row, so Tab reaches it before Continue in the
+                order it is drawn.
+
+                Continue keeps the solid light treatment, the only one in
+                Studio: it is still the path the wizard is about. `!`
+                because it must beat the ghost variant's own text colour.
+                The add-sandbox step has neither here: its form's own submit
+                is the action and its footer carries the offline door. The
+                success step does not carry it either: a sandbox is connected
+                by then, the dashboard gate is already satisfied, and
+                pressing it would quietly point Studio back at the emulator
+                (#835). The success step already says how to switch later,
+                from the API target control in the sidebar. */}
             {step < 2 && (
-              <Button
-                variant="ghost"
-                size="none"
-                onClick={() => setStep((s) => s + 1)}
-                data-hydrated={hydrated ? "true" : "false"}
-                className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950! hover:bg-zinc-200"
-              >
-                Continue
-              </Button>
+              <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-3">
+                <StartOffline
+                  variant="default"
+                  size="lg"
+                  className="rounded-md"
+                />
+                <Button
+                  variant="ghost"
+                  size="none"
+                  onClick={() => setStep((s) => s + 1)}
+                  data-hydrated={hydrated ? "true" : "false"}
+                  className="rounded-md bg-zinc-50 px-5 py-2 text-sm font-medium text-zinc-950! hover:bg-zinc-200"
+                >
+                  Continue
+                </Button>
+              </div>
             )}
             {step === TOTAL_STEPS - 1 && (
               <ButtonLink
@@ -202,20 +238,12 @@ export default function SetupPage() {
               </ButtonLink>
             )}
           </div>
+          {/* The Welcome step's callout already says this above the
+              buttons; the Create-an-app step has nothing else that does. */}
+          {step === 1 && (
+            <OfflineNote className="mt-3 text-xs text-zinc-400 sm:text-right" />
+          )}
         </div>
-
-        {/* The offline escape lives INSIDE the card on step 2, under the
-            form's submit row, so it is the visible alternative to the button
-            the developer is stuck on. Steps 0 and 1 carry it below the card.
-            The success step does not: a sandbox is connected by then, the
-            dashboard gate is already satisfied, and pressing it would quietly
-            point Studio back at the emulator (#835). Step 3 already says how
-            to switch later, from the API target control in the sidebar. */}
-        {step < 2 && (
-          <div className="mt-5">
-            <StartOffline />
-          </div>
-        )}
       </div>
     </main>
   );

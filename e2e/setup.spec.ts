@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
@@ -129,6 +129,26 @@ async function fillSandboxForm(page: Page, label: string): Promise<void> {
   await form.getByLabel("Secret").fill(SECRET);
 }
 
+/**
+ * "Start offline instead" as an equal first choice (#1017): fully on screen
+ * with no scroll, in the same row as Continue and drawn before it, which is
+ * also the order Tab reaches them in. Same row means the two boxes share
+ * their vertical centre; the bordered button is a pixel or two taller than
+ * Continue, so the centres are compared rather than the tops.
+ */
+async function expectBesideContinue(
+  offline: Locator,
+  cont: Locator,
+): Promise<void> {
+  await expect(offline).toBeInViewport({ ratio: 1 });
+  await expect(cont).toBeInViewport({ ratio: 1 });
+  const a = await offline.boundingBox();
+  const b = await cont.boundingBox();
+  if (!a || !b) throw new Error("Start offline instead or Continue has no box");
+  expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(2);
+  expect(a.x + a.width).toBeLessThanOrEqual(b.x);
+}
+
 test.describe.configure({ mode: "serial" });
 
 test.describe("First-run onboarding", () => {
@@ -155,23 +175,31 @@ test.describe("First-run onboarding", () => {
     page,
   }) => {
     // The boundary of #835: the escape stays until a sandbox is connected.
-    // Exactly one per step, so step 2 carrying it inside the form does not
-    // also grow a second copy below the card.
+    // Exactly one per step, so step 3 carrying it inside the form does not
+    // also grow a second copy beside Continue.
+    //
+    // On steps 1 and 2 it is an equal first choice (#1017): in the card, in
+    // the same row as Continue, and on screen without scrolling at the
+    // 1440x900 the issue measured it below the fold at.
+    await page.setViewportSize({ width: 1440, height: 900 });
     const offline = page.getByRole("button", { name: "Start offline instead" });
+    const cont = page.getByRole("button", { name: "Continue" });
 
     await page.goto("/setup");
     await expect(
       page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
     ).toBeVisible();
     await expect(offline).toHaveCount(1);
+    await expectBesideContinue(offline, cont);
 
-    await page.getByRole("button", { name: "Continue" }).click();
+    await cont.click();
     await expect(
       page.getByRole("heading", { name: "Create a PayPal app" }),
     ).toBeVisible();
     await expect(offline).toHaveCount(1);
+    await expectBesideContinue(offline, cont);
 
-    await page.getByRole("button", { name: "Continue" }).click();
+    await cont.click();
     await expect(
       page.getByRole("heading", { name: "Add your sandbox" }),
     ).toBeVisible();
@@ -310,10 +338,7 @@ test.describe("First-run onboarding", () => {
     page,
   }) => {
     await page.goto("/setup");
-    await page
-      .getByRole("button", { name: "Start offline instead" })
-      .first()
-      .click();
+    await page.getByRole("button", { name: "Start offline instead" }).click();
 
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
     // The choice is on record — that is what the button is for. A plain link
@@ -638,12 +663,19 @@ test.describe("Setup wizard accessibility", () => {
     await fakeMode(request, "SUCCESS");
     await page.goto("/setup");
     const cont = page.getByRole("button", { name: "Continue" });
+    const offline = page.getByRole("button", { name: "Start offline instead" });
     await expect(cont).toHaveAttribute("data-hydrated", "true");
 
     await expectStep(page, 1);
     await expectNoSeriousA11yViolations(page, "/setup step 1 (welcome)");
 
-    await focusByTab(page, cont);
+    // The two first choices in the order they are drawn (#1017): the first
+    // Tab of the page is the offline door, the next is Continue. Back is
+    // disabled on this step, so it is no stop at all.
+    await page.keyboard.press("Tab");
+    await expect(offline).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(cont).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(
       page.getByRole("heading", { name: "Create a PayPal app", level: 1 }),
@@ -655,8 +687,13 @@ test.describe("Setup wizard accessibility", () => {
     await expectNoSeriousA11yViolations(page, "/setup step 2 (create an app)");
 
     // Focus is on the heading now, not on Continue, so this Tab is a real
-    // walk forward through the step.
-    await focusByTab(page, cont);
+    // walk forward through the step: the dashboard link in the list, then
+    // Back, Start offline instead and Continue, left to right.
+    await focusByTab(page, page.getByRole("button", { name: "Back" }));
+    await page.keyboard.press("Tab");
+    await expect(offline).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(cont).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(
       page.getByRole("heading", { name: "Add your sandbox", level: 1 }),
@@ -673,10 +710,13 @@ test.describe("Setup wizard accessibility", () => {
     await page.keyboard.type(CLIENT_ID);
     await focusByTab(page, form.getByLabel("Secret"));
     await page.keyboard.type(SECRET);
-    await focusByTab(
-      page,
-      form.getByRole("button", { name: "Add sandbox app" }),
-    );
+    const submit = form.getByRole("button", { name: "Add sandbox app" });
+    await focusByTab(page, submit);
+    // The offline door is still the next stop after the form's own action.
+    await page.keyboard.press("Tab");
+    await expect(offline).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(submit).toBeFocused();
     await page.keyboard.press("Enter");
 
     // The save unmounts the form and the button that had focus. Focus lands
