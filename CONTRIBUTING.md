@@ -1154,9 +1154,12 @@ bytes differ, wrote nothing either, and its output matched the file under
 carries the one pixel row #549 added to the top of the table: the
 `.bg-zinc-900` hairline in `app/globals.css`, which on its own sits under that
 `threshold` and so never failed the shot. `payments-table-visual-darwin.png`
-still predates #549: it was last written at #493, and its row 1 is the plain
-card background, `srgb(24,24,27)`, where the Linux file has the hairline's
-`srgb(33,33,35)` (#1099). The Linux set is still not a measured match for the
+missed it the same way: written at #493, two days before #549, its row 1 was
+the plain card background, `srgb(24,24,27)`, until #1099 rewrote it on macOS
+with `--update-snapshots=all`. Row 1 is now the hairline's `srgb(33,33,35)`, as
+in the Linux file, and the 1000 pixels that rewrite changed all sit in rows 1
+to 7: the hairline and the rounded corners it follows, each one lighter by at
+most 9 per channel. The Linux set is still not a measured match for the
 runner this repository would compare it on.
 `.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
 installs browsers with `npx playwright install --with-deps chromium webkit`, so
