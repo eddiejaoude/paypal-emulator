@@ -299,6 +299,7 @@ export async function listCompletedOrderChoices(
       .map((p) => ({
         id: p.id,
         customer: p.customer,
+        customerName: p.customerName,
         amount: p.amount,
         currency: p.currency,
       }));

@@ -456,6 +456,59 @@ describe("the dispute simulator's order picker", () => {
     expect((await listCompletedOrderChoices(2)).length).toBe(2);
     expect(await listCompletedOrderChoices(0)).toEqual([]);
   });
+
+  // The picker names a customer the way the Payments list does, so the
+  // payer's name has to reach it from both datasets, not just the email
+  // (#1090). The label itself is held in
+  // tests/component/simulate-dispute-picker.test.tsx.
+  it("carries the payer's name before a sync, and none where the sample has none", async () => {
+    const choices = await listCompletedOrderChoices(50);
+    const byId = new Map(choices.map((choice) => [choice.id, choice]));
+
+    expect(byId.get(SAMPLE_ORDERS.euro)).toMatchObject({
+      customer: SAMPLE_EMAILS.fischer,
+      customerName: SAMPLE_NAMES.fischer,
+    });
+    expect(byId.get(SAMPLE_ORDERS.chenCaptured)).toMatchObject({
+      customer: SAMPLE_EMAILS.chen,
+    });
+    expect(byId.get(SAMPLE_ORDERS.chenCaptured)?.customerName).toBeUndefined();
+  });
+
+  it("carries the stored payer's name, and an empty stored name as none", async () => {
+    await afterSync(
+      [
+        storedOrder("ORD-CHOICE-NAMED", "COMPLETED", {
+          customer: "ada@example.com",
+          customerName: "Ada Lovelace",
+        }),
+        storedOrder("ORD-CHOICE-EMAIL", "COMPLETED", {
+          customer: "grace@example.com",
+        }),
+        // Boundary: observed before a payer approved it, so neither field.
+        storedOrder("ORD-CHOICE-NOBODY", "COMPLETED", {
+          customer: "",
+          customerName: "",
+        }),
+      ],
+      "emulator",
+    );
+
+    const choices = await listCompletedOrderChoices(50);
+
+    expect(
+      Object.fromEntries(
+        choices.map((choice) => [
+          choice.id,
+          [choice.customer, choice.customerName],
+        ]),
+      ),
+    ).toEqual({
+      "ORD-CHOICE-NAMED": ["ada@example.com", "Ada Lovelace"],
+      "ORD-CHOICE-EMAIL": ["grace@example.com", undefined],
+      "ORD-CHOICE-NOBODY": ["", undefined],
+    });
+  });
 });
 
 describe("the timeline a payment page shows", () => {
