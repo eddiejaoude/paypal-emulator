@@ -281,3 +281,31 @@ Your app's integration code doesn't change between targets. If you point it at t
 Step 3 is the one that reroutes `/api/paypal`. Adding an app on its own never does; that is the whole reason the two controls are separate. (The first-run wizard is the exception: its add both stores the app and switches, because that is what you opened it for.)
 
 The **Connect** page in Studio has copy-paste snippets for each step, and the **Health** page runs honest per-target checks (emulator: is it answering? sandbox: do your credentials exchange for a token, are critical webhook events subscribed?).
+
+## Troubleshooting
+
+Each entry names the symptom and links to the section that already explains it.
+
+### Saving a sandbox app answers `invalid_client`
+
+PayPal refused the pair when Studio exchanged it for a token, so nothing was stored. Either the pair came from the **Live** tab of your app, or one half was mistyped. Copy both halves again from the **Sandbox** tab, as [where credentials come from](#where-credentials-come-from) describes.
+
+### My app's calls do not appear on API Requests
+
+Only the recording proxy records. A `PAYPAL_API_BASE` of `http://localhost:2999/api/mock` reaches the emulator without recording anything, and PayPal's own host bypasses Studio entirely. Point your app at `http://localhost:2999/api/paypal`, as [where your app's calls go](#where-your-apps-calls-go) shows.
+
+### Payments is empty after enabling Transaction Search
+
+The token Studio minted before you enabled the feature does not carry its scope, and Studio keeps that token in memory until it expires or you choose another sandbox app; restarting Studio drops it. PayPal can also keep issuing a token without the new scope for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785). Once the scope is live, a payment takes up to three hours to appear in Transaction Search ([PayPal's reporting API reference](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/reporting_transactions_v1.json)), so a sync that finds nothing is not a failure. [Syncing](#syncing) covers what a sync fetches.
+
+### Webhook verification says FAILURE
+
+PayPal checked the signature and rejected it, so Studio stores the delivery for inspection and never forwards it. That is a different state from Studio failing to reach PayPal to ask, which holds the delivery and lets PayPal retry. ["PayPal said no" is not "Studio could not ask"](/docs/webhooks#paypal-said-no-is-not-studio-could-not-ask) tells the two apart.
+
+### Forwarding attempts show no answer
+
+Studio has nowhere to deliver, or cannot reach where it delivers. The header chip reads **Webhooks: off** when no forward target is set, and names the host followed by **unreachable** when your app is not answering there. Start your app, or set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target). [Acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery) lists what PayPal is told in each case.
+
+### Which sandbox account approves an order
+
+The **personal** sandbox account: it is the buyer, and the business account is the one being paid. Sign in with it on PayPal's sandbox checkout. [Accounts](/dashboard/accounts) links to the developer portal page that lists your sandbox accounts and sets their passwords.

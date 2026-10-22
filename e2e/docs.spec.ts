@@ -92,6 +92,27 @@ test.describe("Docs", () => {
     await expect(first).toHaveAttribute("aria-current", "page");
   });
 
+  // What to do when stuck lives in one place a reader can find before the
+  // failure (#1028): one h3 per symptom, each pointing at the surface that
+  // already explains it rather than restating it.
+  test("the modes page has a troubleshooting entry per symptom, each linked", async ({
+    page,
+  }) => {
+    await page.goto("/docs/modes");
+    const article = page.getByRole("article");
+    await expect(
+      article.getByRole("heading", { level: 2, name: "Troubleshooting" }),
+    ).toHaveId("troubleshooting");
+    // Troubleshooting is the page's last h2, so every h3 after it is an entry.
+    const entries = article.locator("h2#troubleshooting ~ h3");
+    await expect(entries).toHaveCount(6);
+    for (const entry of await entries.all()) {
+      await expect(
+        entry.locator("xpath=following-sibling::*[1]").getByRole("link"),
+      ).not.toHaveCount(0);
+    }
+  });
+
   test("MDX pipe tables render as real tables", async ({ page }) => {
     // Every endpoints/reference table across the docs depends on remark-gfm;
     // without it the markdown degrades to paragraphs of pipe characters.
