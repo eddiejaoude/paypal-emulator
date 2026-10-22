@@ -228,12 +228,6 @@ describe("the snapshot's file", () => {
 
   it("takes no row from the recording proxy, which forwards nothing", async () => {
     await setSource("snapshot");
-    const { withDbEnv } = await import("@/lib/db");
-    const { getApiLogs } = await import("@/lib/api-log-store");
-    // Compared with what the file already held rather than with an empty
-    // list: Health's online run above records its own token exchange here
-    // (#1023), and what is under test is that the proxy adds nothing.
-    const logged = await withDbEnv(SANDBOX, () => getApiLogs(10));
     const proxy = await import("@/app/api/paypal/[...path]/route");
     const res = await proxy.POST(
       new Request("http://localhost:2999/api/paypal/v2/checkout/orders", {
@@ -245,7 +239,9 @@ describe("the snapshot's file", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ name: "STUDIO_SANDBOX_SNAPSHOT" });
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(await withDbEnv(SANDBOX, () => getApiLogs(10))).toEqual(logged);
+    const { withDbEnv } = await import("@/lib/db");
+    const { getApiLogs } = await import("@/lib/api-log-store");
+    expect(await withDbEnv(SANDBOX, () => getApiLogs(10))).toEqual([]);
   });
 });
 

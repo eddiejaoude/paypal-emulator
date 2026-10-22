@@ -44,6 +44,7 @@ import {
   type CredentialExchange,
   exchangeCredentials,
   pairRefused,
+  refusedPairMessage,
 } from "@/lib/credential-exchange";
 import {
   clearPayPalToken,
@@ -56,7 +57,6 @@ import {
   setDataSource,
 } from "@/lib/state-store";
 import {
-  ADD_SANDBOX_HINT,
   credentialLooksPlausible,
   credentialShapeHint,
 } from "@/lib/setup-credentials";
@@ -137,16 +137,7 @@ async function failedTestMessage(
           "Check this machine's connection to PayPal, then test again.";
   }
 
-  if (pairRefused(exchange)) {
-    const what = `PayPal refused the credentials in "${profile}"`;
-    return (
-      `${what} (${failure.status}), so Studio cannot read from or send to ` +
-      "that sandbox with them. Studio only accepts the pair from the Sandbox " +
-      "tab of your PayPal app, not the Live tab. Add the sandbox again " +
-      `${ADD_SANDBOX_HINT}. ` +
-      logRefusal(failure, what)
-    );
-  }
+  if (pairRefused(exchange)) return refusedPairMessage(profile, exchange);
   const what = `PayPal answered the credential test for "${profile}" with ${failure.status}`;
   return (
     `${what} instead of a token, so Studio could not confirm those ` +

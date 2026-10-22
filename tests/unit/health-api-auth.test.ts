@@ -42,6 +42,8 @@ const { getHealthChecks } = await import("@/lib/paypal");
 const { getPayPalToken, clearPayPalToken } = await import("@/lib/paypal-api");
 const { CREDENTIAL_PROFILES_KEY, readCredentialProfiles, setConfig } =
   await import("@/lib/state-store");
+const { getApiLogs, getUnseenRequestCount } =
+  await import("@/lib/api-log-store");
 
 const STATUS_PAGE = "https://www.paypal-status.com/product/sandbox";
 const ADD_SANDBOX_FIX = "/dashboard/settings?tab=sandbox#sandbox-profiles";
@@ -241,4 +243,67 @@ describe("Health never records a verdict on the profile", () => {
       }
     },
   );
+});
+
+describe("Health leaves the API log to the developer's app", () => {
+  it.each([
+    { outcome: "a pass", fetch: () => respond(200, TOKEN_OK) },
+    {
+      outcome: "a 401",
+      fetch: () => respond(401, { error: "invalid_client" }),
+    },
+    { outcome: "no answer", fetch: () => unreachable(dnsFailure()) },
+  ])(
+    "writes no row and moves no unseen-request count after $outcome",
+    async (c) => {
+      // Health runs on every page load and every rail badge refresh. A row
+      // per run pushed the app's own exchanges off the token inspector's
+      // five and counted as "new" on the API Requests badge with nobody
+      // having sent a request (#1085 review).
+      const logged = await getApiLogs(50);
+      const unseen = await getUnseenRequestCount();
+      vi.stubGlobal("fetch", c.fetch());
+
+      await apiAuth();
+
+      expect(await getApiLogs(50)).toEqual(logged);
+      expect(await getUnseenRequestCount()).toBe(unseen);
+    },
+  );
+});
+
+describe("Health does not wait out PayPal's client default", () => {
+  it("warns after five seconds when the token endpoint never answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { promise: requested, resolve: markRequested } =
+        Promise.withResolvers<void>();
+      // A black-holed host: the request is accepted and nothing ever comes
+      // back, so only the client's own deadline ends it.
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((_url: string, init: RequestInit) => {
+          const answer = Promise.withResolvers<Response>();
+          markRequested();
+          init.signal?.addEventListener("abort", () =>
+            answer.reject(timeout()),
+          );
+          return answer.promise;
+        }),
+      );
+
+      const pending = apiAuth();
+      await requested;
+      // Five seconds, not the client's fifteen: if the bound were missing,
+      // `pending` would never settle and the test would time out.
+      await vi.advanceTimersByTimeAsync(5_000);
+      const check = await pending;
+
+      expect(check.status).toBe("warn");
+      expect(check.detail).toMatch(/^PayPal did not answer the token request/);
+      expect(check.fixUrl).toBe(STATUS_PAGE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

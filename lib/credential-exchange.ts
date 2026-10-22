@@ -5,21 +5,21 @@
  * exactly what it said.
  *
  * Kept apart from lib/paypal-api.ts, whose token cache serves every other
- * caller: this module records each attempt in the API log, so it depends on
- * the log store and the action helpers, and the PayPal client every sync
- * and webhook path imports should not carry those along.
+ * caller: this module records attempts in the API log, so it depends on the
+ * log store, and the PayPal client every sync and webhook path imports
+ * should not carry that along.
  */
 
 import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { thrownMessage } from "@/app/actions/result";
 import { addApiLog } from "@/lib/api-log-store";
 import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
 import { nowIso } from "@/lib/now";
-import { PayPalApiError, paypalRequest } from "@/lib/paypal-http";
+import { logRefusal, PayPalApiError, paypalRequest } from "@/lib/paypal-http";
 import { redactForStorage } from "@/lib/redact";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
 /** The token response, as far as a credential exchange reads it. */
 interface TokenResponse {
@@ -29,7 +29,7 @@ interface TokenResponse {
   expires_in?: unknown;
 }
 
-/** The outcome of one credential exchange, already recorded in the API log. */
+/** The outcome of one credential exchange. */
 export interface CredentialExchange {
   /** PayPal's HTTP status, or 0 when no answer arrived at all. */
   status: number;
@@ -40,9 +40,9 @@ export interface CredentialExchange {
   /** The parsed body when PayPal answered 2xx, otherwise null. */
   data: TokenResponse | null;
   /**
-   * The failure, or null when PayPal answered with a token. For a
-   * PayPalApiError this is its `message` through `thrownMessage`: method,
-   * path, status and PayPal's body, verbatim. The add-sandbox form's
+   * The failure, or null when PayPal answered with a token. For a thrown
+   * error with a message this is that message: for a PayPalApiError the
+   * method, path, status and PayPal's body, verbatim. The add-sandbox form's
    * non-pair branch still shows it (#964); the Test credentials card and
    * Health read `apiError` instead.
    */
@@ -69,8 +69,28 @@ export function pairRefused(exchange: CredentialExchange): boolean {
 }
 
 /**
- * Exchange one credential pair for a token, right now, and record the attempt
- * in the API log, redacted by the same rule as any other request
+ * The sentence for a refused pair, in Studio's words, for the Test
+ * credentials card and Health alike so the two cannot drift. PayPal's own
+ * answer is logged under the reference the last sentence names
+ * (`logRefusal`, #914), never shown.
+ */
+export function refusedPairMessage(
+  profile: string,
+  exchange: CredentialExchange,
+): string {
+  const what = `PayPal refused the credentials in "${profile}"`;
+  return (
+    `${what} (${exchange.status}), so Studio cannot read from or send to ` +
+    "that sandbox with them. Studio only accepts the pair from the Sandbox " +
+    "tab of your PayPal app, not the Live tab. Add the sandbox again " +
+    `${ADD_SANDBOX_HINT}.` +
+    (exchange.apiError ? ` ${logRefusal(exchange.apiError, what)}` : "")
+  );
+}
+
+/**
+ * Exchange one credential pair for a token, right now, and by default record
+ * the attempt in the API log, redacted by the same rule as any other request
  * (lib/api-log-store), which is what puts it in front of the token inspector
  * on the Settings page.
  *
@@ -82,11 +102,12 @@ export function pairRefused(exchange: CredentialExchange): boolean {
  *
  * Shared by the "Test credentials" button, the save-time proof and Health's
  * "PayPal API authentication" check so they cannot drift: one exchange, one
- * redaction, one log shape. The log row carries the connection-test prefix,
- * which keeps it out of Health's own API history (lib/api-log-store
- * `healthMemberIds`) and labels it as Studio's check in the inbox.
- * Recording is best-effort: a log write that fails must not turn a
- * successful exchange into an error.
+ * redaction, one log shape. The two the developer starts by hand are
+ * recorded; Health passes `record: false`, because it runs on every Health
+ * page load and every rail badge refresh, and a row per run would push the
+ * developer's own app's exchanges off the token inspector and count as new
+ * requests in the API Requests badge. Recording is best-effort: a log write
+ * that fails must not turn a successful exchange into an error.
  *
  * One attempt, always: an exchange that quietly retries hides how the
  * credentials behave, and a wrong secret is not a transient failure.
@@ -98,6 +119,10 @@ export async function exchangeCredentials(args: {
   baseUrl?: string;
   /** The API log's `target` column: emulator | sandbox. */
   target: string;
+  /** Whether to write the attempt to the API log. Defaults to true. */
+  record?: boolean;
+  /** The HTTP client's deadline, when its default is too long to wait. */
+  timeoutMs?: number;
 }): Promise<CredentialExchange> {
   const startedAt = Date.now();
   const outcome: CredentialExchange = {
@@ -113,6 +138,7 @@ export async function exchangeCredentials(args: {
     const res = await paypalRequest<TokenResponse>("/v1/oauth2/token", {
       method: "POST",
       ...(args.baseUrl && { baseUrl: args.baseUrl }),
+      ...(args.timeoutMs !== undefined && { timeoutMs: args.timeoutMs }),
       basicAuth: Buffer.from(`${args.clientId}:${args.secret}`).toString(
         "base64",
       ),
@@ -134,19 +160,27 @@ export async function exchangeCredentials(args: {
     const apiError = err instanceof PayPalApiError ? err : null;
     outcome.status = apiError?.status ?? 0;
     outcome.rawBody = apiError?.rawBody() ?? "";
-    // `thrownMessage` keeps a non-empty `err.message` ahead of the sentence
-    // below (#431), so for PayPal's client `error` is PayPalApiError.message
-    // verbatim, PayPal's `invalid_client` body included. Only a messageless
-    // throw reaches the sentence, which names the pair as the next step
-    // because the pair is the one thing the developer controls here.
     outcome.apiError = apiError;
-    outcome.error = thrownMessage(
-      "complete the token exchange",
-      err,
-      "Check the client id and secret, then test the app again.",
-    );
+    // `thrownMessage`'s rule (app/actions/result.ts, #431), which a lib
+    // module cannot import (lib/mode-copy.ts records why): a non-empty
+    // message wins, so for PayPal's client `error` is PayPalApiError.message
+    // verbatim, PayPal's `invalid_client` body included. Only a messageless
+    // throw gets the sentence, which names the pair as the next step because
+    // the pair is the one thing the developer controls here.
+    if (err instanceof Error && err.message !== "") {
+      outcome.error = err.message;
+    } else {
+      console.error(
+        "[studio] could not complete the token exchange: the failure carried no message.",
+        err,
+      );
+      outcome.error =
+        "Studio could not complete the token exchange. Check the client id " +
+        "and secret, then test the app again.";
+    }
   }
   outcome.durationMs = Date.now() - startedAt;
+  if (args.record === false) return outcome;
 
   const redacted = redactForStorage({
     path: "/v1/oauth2/token",

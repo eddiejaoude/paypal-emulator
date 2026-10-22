@@ -114,14 +114,18 @@ import {
   parseSyncDays,
   type PaymentDataScope,
 } from "@/lib/dashboard-metrics";
-import { exchangeCredentials, pairRefused } from "@/lib/credential-exchange";
+import {
+  exchangeCredentials,
+  pairRefused,
+  refusedPairMessage,
+} from "@/lib/credential-exchange";
 import {
   fetchPayPalBalances,
   getPayPalToken,
   type AccountBalance,
 } from "@/lib/paypal-api";
 import { logRefusal } from "@/lib/paypal-http";
-import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
+import { PAYPAL_SANDBOX_STATUS_URL } from "@/lib/paypal-errors";
 import {
   forwardUrlSetting,
   getMockBaseUrl,
@@ -1594,12 +1598,12 @@ function forwardUrlCheck(): HealthCheck {
 }
 
 /**
- * PayPal's own status page for the sandbox: where Health sends a developer
- * whose token request got no answer or a 5xx, since that is the network's or
- * PayPal's side and nothing about the stored credentials can fix it.
+ * How long Health waits for PayPal's token endpoint. The Health page and the
+ * rail badge both await this check, so PayPal's 15-second client default
+ * would hold both for that long on a black-holed host; the balances card and
+ * the emulator probe in this file are bounded the same way.
  */
-const PAYPAL_SANDBOX_STATUS_URL =
-  "https://www.paypal-status.com/product/sandbox";
+const AUTH_CHECK_TIMEOUT_MS = 5_000;
 
 /** The Settings section holding "Add sandbox app" and the profile list. */
 const SANDBOX_PROFILES_HREF =
@@ -1627,7 +1631,8 @@ const SANDBOX_PROFILES_HREF =
  *
  * Never writes `lastTestOk`: recording a verdict on the profile stays
  * `testCredentials`' job, and Health runs on page loads, the rail badge, MCP
- * and the diagnostics export.
+ * and the diagnostics export. For the same reason it writes no API log row
+ * (see `exchangeCredentials`).
  */
 async function apiAuthCheck(): Promise<HealthCheck> {
   const check = {
@@ -1655,6 +1660,8 @@ async function apiAuthCheck(): Promise<HealthCheck> {
     clientId: credentials.clientId,
     secret: credentials.secret,
     target: mode,
+    record: false,
+    timeoutMs: AUTH_CHECK_TIMEOUT_MS,
   });
   if (exchange.error === null) {
     return {
@@ -1702,16 +1709,10 @@ async function apiAuthCheck(): Promise<HealthCheck> {
   }
 
   if (pairRefused(exchange)) {
-    const what = `PayPal refused the credentials in ${app}`;
     return {
       ...check,
       status: "fail",
-      detail:
-        `${what} (${exchange.status}), so Studio cannot read from or send to ` +
-        "that sandbox with them. Studio only accepts the pair from the " +
-        "Sandbox tab of your PayPal app, not the Live tab. Add the sandbox " +
-        `again ${ADD_SANDBOX_HINT}.` +
-        (failure ? ` ${logRefusal(failure, what)}` : ""),
+      detail: refusedPairMessage(credentials.label, exchange),
       fixUrl: SANDBOX_PROFILES_HREF,
       fixLabel: "Open sandbox profiles",
     };
@@ -1852,8 +1853,9 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
 
   // 2. Environment. The sandbox snapshot (#292) is the sandbox's own file,
   // read with no network, so it says which of the two it is, and the token
-  // check below is not run at all: a pass would be a cached token and a fail
-  // would be the snapshot's own refusal, and neither is about credentials.
+  // check below is not run at all: the snapshot makes no PayPal calls, so the
+  // exchange is not made rather than made, refused by the snapshot's own
+  // fence and reported as if it said something about the credentials.
   const snapshot = sandboxSnapshotActive();
   checks.push(
     snapshot
