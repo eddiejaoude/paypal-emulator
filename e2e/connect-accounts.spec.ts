@@ -262,9 +262,11 @@ test.describe("Connect wizard", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/dashboard/connect");
     const steps = page.getByRole("tablist", { name: "Connect steps" });
-    const panel = page
-      .getByRole("tabpanel")
-      .filter({ has: page.getByRole("heading", { level: 3 }) });
+    // Each step's panel by the name its tab gives it (aria-labelledby), so
+    // the panel is found whatever its heading level is (#1045).
+    const stepPanel = (name: string) =>
+      page.getByRole("tabpanel", { name, exact: true });
+    const panel = stepPanel("1. Connect your app");
 
     // Step 1, one flavor at a time: arrow to the flavor, then Tab through.
     const flavours = page.getByRole("tablist", { name: "Client flavor" });
@@ -288,26 +290,31 @@ test.describe("Connect wizard", () => {
     }
 
     // Steps 2 and 3, reached by arrow from the step tabs.
-    for (const n of [2, 3]) {
+    for (const [n, name] of [
+      [2, "2. Receive webhooks"],
+      [3, "3. Switch to sandbox"],
+    ] as const) {
       const previous = steps.getByRole("tab").nth(n - 2);
       await previous.focus();
       await previous.press("ArrowRight");
       const tab = steps.getByRole("tab").nth(n - 1);
       await expect(tab).toHaveAttribute("aria-selected", "true");
       await expect(tab).toBeFocused();
-      const copyButtons = await panel
+      const current = stepPanel(name);
+      const copyButtons = await current
         .getByRole("button", { name: "Copy" })
         .count();
       expect(copyButtons).toBeGreaterThan(0);
-      expect(await copyButtonsReachedByTab(page, panel)).toBe(copyButtons);
+      expect(await copyButtonsReachedByTab(page, current)).toBe(copyButtons);
       await expectNoSeriousA11yViolations(page, `/dashboard/connect step ${n}`);
     }
 
     // A copy button works from the keyboard, not only on click.
-    const step3Copy = panel.getByRole("button", { name: "Copy" }).first();
+    const step3 = stepPanel("3. Switch to sandbox");
+    const step3Copy = step3.getByRole("button", { name: "Copy" }).first();
     await step3Copy.focus();
     await page.keyboard.press("Enter");
-    await expect(panel.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(step3.getByRole("button", { name: "Copied" })).toBeVisible();
   });
 });
 
