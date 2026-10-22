@@ -639,7 +639,7 @@ const LOOKS_LIKE_LABEL = /^[A-Z][A-Za-z0-9&/'’→…\s-]{0,23}$/;
  */
 const LABEL_ALLOWLIST: Record<string, string> = {
   "Apps & Credentials":
-    "the top nav of developer.paypal.com, which this repo does not render",
+    "a page of PayPal's developer dashboard, which this repo does not render",
 };
 
 function controlLabels(source: string): Array<{ line: number; text: string }> {
@@ -750,7 +750,7 @@ describe("UI labels the docs quote in bold", () => {
       },
       {
         file: "external.md",
-        source: "Click **Apps & Credentials** in the top nav",
+        source: "Select **Apps & Credentials** in PayPal's dashboard",
       },
     ]);
 

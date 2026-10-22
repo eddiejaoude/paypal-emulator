@@ -2,6 +2,8 @@
 
 A local developer dashboard for your PayPal integration: think Prisma Studio, but for PayPal. Run it alongside your app to inspect orders, subscriptions, webhooks, customers, and disputes; fire real API calls; and test your webhook handler end-to-end without deploying anything.
 
+> **Not affiliated with PayPal.** PayPal and the PayPal logo are trademarks of PayPal, Inc. This is an independent developer tool that integrates with PayPal's public APIs and is not endorsed by, sponsored by, or associated with PayPal, Inc.
+
 > **Runs on your machine.** Studio's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox (simulated money, never real). Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: Studio never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
 
 ## Zero-setup quick start

@@ -1,9 +1,44 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { approveOrder, authed, createOrder } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { focusByTab } from "./support/focus";
 import { envBase } from "./support/snippet-card";
 import { MODE_LABEL } from "@/lib/mode-copy";
+import {
+  FAILURE_SCENARIO_COUNT,
+  SCENARIO_LABEL,
+} from "@/lib/emulator/scenario-cents";
+
+const approvalDialog = (page: Page) =>
+  page.getByRole("dialog", { name: "Simulated buyer approval" });
+
+/** Create an order from Step 1 and wait for its 201. */
+async function createFromForm(page: Page): Promise<void> {
+  await page
+    .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
+    .click();
+  await expect(page.getByText("201 Created").first()).toBeVisible();
+}
+
+/**
+ * Approve in the overlay a Test Lab approve control opened, then close it
+ * with Escape. Retried because the click can land before the card's buttons
+ * hydrate, like e2e/approval-modal.spec.ts does.
+ */
+async function approveInOverlay(page: Page, approved: string): Promise<void> {
+  await expect(approvalDialog(page)).toBeVisible();
+  await expect(async () => {
+    await approvalDialog(page)
+      .getByRole("button", { name: "Approve payment" })
+      .click();
+    await expect(approvalDialog(page).getByText(approved)).toBeVisible({
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 10_000 });
+  await page.keyboard.press("Escape");
+  await expect(approvalDialog(page)).toHaveCount(0);
+}
 
 /**
  * The Test Lab's API tester driven through the UI — create, fail an unapproved
@@ -299,37 +334,147 @@ test.describe("Test Lab", () => {
     await expect(page.getByText("A subscriber's first quarter")).toBeVisible();
   });
 
-  test("create → capture(422) → approve → capture(201) flow via the form", async ({
+  test("create → approve in the overlay → capture(201) without leaving the Test Lab", async ({
     page,
-    request,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    await page.getByLabel("Amount").fill("12.35");
+    await createFromForm(page);
+    const orderId = await page.getByLabel("Order ID").inputValue();
+    expect(orderId).toMatch(/^ORD-/);
+
+    // Offline there is no sandbox buyer to send them to: the hint names the
+    // step and carries the control that takes it, in place.
+    await expect(page.getByText(/sandbox buyer/)).toHaveCount(0);
+    const approve = page.getByRole("button", { name: "Approve as the buyer" });
+    await expect(approve).toHaveCount(1);
+    const pages = page.context().pages().length;
+    await approve.click();
+
+    // The consent opens over the Test Lab, not in a new tab, URL masked.
+    await expect(approvalDialog(page).getByText("$12.35")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/approve\\?token=${orderId}$`));
+    await expect(
+      page.getByRole("main").getByRole("heading", { level: 1 }),
+    ).toHaveText("Test Lab");
+    await approveInOverlay(page, "Order approved");
+
+    // Closed: back on the Test Lab, focus on the control that opened it, and
+    // the order id still in step 2.
+    await expect(page).toHaveURL(/\/dashboard\/sandbox$/);
+    await expect(approve).toBeFocused();
+    await expect(page.getByLabel("Order ID")).toHaveValue(orderId);
+    await page.getByRole("button", { name: /orders\/\{id\}\/capture/ }).click();
+    await expect(page.getByText("201 Created").first()).toBeVisible();
+    await expect(
+      page.locator("pre").filter({ hasText: `CAP-${orderId.slice(4)}` }),
+    ).toBeVisible();
+    expect(page.context().pages()).toHaveLength(pages);
+  });
+
+  test("create → capture(422) → approve from the hint → capture(201) flow via the form", async ({
+    page,
   }) => {
     await page.goto("/dashboard/sandbox");
 
     // Step 1: create an order
     await page.getByLabel("Amount").fill("12.34");
-    await page
-      .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
-      .click();
-    await expect(page.getByText("201 Created").first()).toBeVisible();
+    await createFromForm(page);
 
     // The capture field auto-fills with the created order id
     const orderId = await page.getByLabel("Order ID").inputValue();
     expect(orderId).toMatch(/^ORD-/);
 
-    // Step 2: capture before approval — the emulator teaches the real 422
+    // Step 2: capture before approval — the emulator teaches the real 422,
+    // and the hint carries the approve control that answers it.
     await page.getByRole("button", { name: /orders\/\{id\}\/capture/ }).click();
-    await expect(
-      page.getByText(/The order must be in APPROVED status/),
-    ).toBeVisible();
+    const hint = page
+      .getByText(/The order must be in APPROVED status/)
+      .locator("..");
+    await expect(hint).toContainText("Approve it as the buyer first.");
+    const approve = hint.getByRole("button", { name: "Approve as the buyer" });
+    await approve.click();
+    await expect(approvalDialog(page).getByText("$12.34")).toBeVisible();
+    await approveInOverlay(page, "Order approved");
+    await expect(approve).toBeFocused();
 
-    // Approve (offline approval is instant) and capture again
-    await approveOrder(request, orderId);
+    // Capture again, now approved
     await page.getByRole("button", { name: /orders\/\{id\}\/capture/ }).click();
     await expect(page.getByText("201 Created").first()).toBeVisible();
     // Scope to the response viewer — the capture id also appears in the
     // sidebar activity feed now that emulator events are always recorded.
     await expect(
       page.locator("pre").filter({ hasText: `CAP-${orderId.slice(4)}` }),
+    ).toBeVisible();
+  });
+
+  test("a subscription approves in the overlay and leaves the Subscriptions task on screen", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox?tab=subscriptions");
+    await page
+      .getByLabel("Subscriber email")
+      .fill("test-lab-overlay@personal.example.com");
+    await page
+      .getByRole("button", { name: "POST /v1/billing/subscriptions" })
+      .click();
+    await expect(page.getByText("201 Created").first()).toBeVisible();
+    await expect(page.getByText(/sandbox buyer/)).toHaveCount(0);
+
+    const approve = page.getByRole("button", { name: "Approve as the buyer" });
+    await approve.click();
+    await expect(approvalDialog(page)).toContainText(
+      "test-lab-overlay@personal.example.com",
+    );
+    // The panel stays the one the reader was on while the URL is masked.
+    await expect(page.getByLabel("Billing plan")).toBeVisible();
+    // Studio's own /approve is the create call's return_url; following it
+    // would be a hard navigation out of the overlay, so approval settles in
+    // place instead.
+    await approveInOverlay(page, "Subscription approved");
+
+    await expect(page).toHaveURL(/\/dashboard\/sandbox\?tab=subscriptions$/);
+    await expect(
+      page.getByRole("tab", { name: "Subscriptions", selected: true }),
+    ).toBeVisible();
+    await expect(approve).toBeFocused();
+  });
+
+  test("magic amount chips fill the Amount field, one per scenario plus success", async ({
+    page,
+    request,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    const chips = page
+      .getByRole("group", { name: "Emulator scenarios" })
+      .getByRole("button");
+    await expect(chips).toHaveCount(FAILURE_SCENARIO_COUNT + 1);
+    await expect(chips.first()).toHaveText("10.00 Success");
+
+    const amount = page.getByLabel("Amount");
+    await page
+      .getByRole("button", {
+        name: `10.19 ${SCENARIO_LABEL.instrument_declined}`,
+      })
+      .click();
+    await expect(amount).toHaveValue("10.19");
+    expect(
+      await amount.evaluate((el) => (el as HTMLInputElement).checkValidity()),
+    ).toBe(true);
+
+    // Creating with it selects the scenario: once approved, the capture is
+    // the documented decline, and the hint does not mistake that 422 for a
+    // missing approval.
+    await createFromForm(page);
+    const orderId = await page.getByLabel("Order ID").inputValue();
+    await approveOrder(request, orderId);
+    await page.getByRole("button", { name: /orders\/\{id\}\/capture/ }).click();
+    await expect(page.getByText(/INSTRUMENT_DECLINED/).first()).toBeVisible();
+    await expect(
+      page.getByText(/The order must be in APPROVED status/),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("The call failed. See the response for details."),
     ).toBeVisible();
   });
 

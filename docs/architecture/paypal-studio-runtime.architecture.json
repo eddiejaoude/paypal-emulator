@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-dev-studio",
-      "revision": "1b1702fb7e0c8f89edd3f7d0139d4b0073d293e8"
+      "revision": "624e91b2b15de86c5a533f54eab8b8e953a49e13"
     },
     "viewBox": [1600, 680]
   },
@@ -26,8 +26,8 @@
         },
         {
           "path": "README.md",
-          "line": 280,
-          "end_line": 299,
+          "line": 302,
+          "end_line": 321,
           "label": "Webhook modes"
         }
       ]
@@ -162,8 +162,8 @@
         },
         {
           "path": "README.md",
-          "line": 222,
-          "end_line": 225,
+          "line": 233,
+          "end_line": 236,
           "label": "Handler configuration"
         }
       ]
