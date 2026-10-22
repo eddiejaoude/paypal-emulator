@@ -1,6 +1,8 @@
 import type { APIRequestContext, Page } from "@playwright/test";
+import { SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL } from "./support/ports";
+import { openSyncPanel } from "./support/sync-chip";
 import type { SyncStatus } from "@/lib/sync-status";
 
 /**
@@ -131,18 +133,10 @@ test.describe("Keeping the dashboard fresh", () => {
 
     // The developer syncs once, by hand.
     await page.goto("/dashboard");
-    // Only the labels this server shows while idle: "Sync" before anything
-    // has synced, a relative time after (chipLabel, sync-indicator.tsx). It
-    // is never offline or in the snapshot, and "Syncing…" is left out
-    // because the chip is disabled while it shows and the test starts idle.
-    // Its title is copy, not a contract: the never-synced and stale titles
-    // say "Click to" with a capital, so a title match missed them (#992).
-    await page
-      .getByRole("button", { name: /^(Sync|Just now|\d+[mhd] ago)$/ })
-      .click();
-    await page.getByRole("button", { name: "Sync sandbox data" }).click();
+    await openSyncPanel(page);
+    await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
     await expect(
-      page.getByRole("button", { name: "Sync sandbox data" }),
+      page.getByRole("button", { name: SYNC_SANDBOX_ACTION }),
     ).toBeEnabled({ timeout: 30_000 });
     const manual = await lastSynced(request, "plans");
     const transactions = await lastSynced(request, "transactions");

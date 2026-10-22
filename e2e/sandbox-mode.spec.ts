@@ -6,6 +6,7 @@ import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { settingsUrl } from "./support/settings";
+import { openSyncPanel } from "./support/sync-chip";
 import { at } from "@/tests/support/at";
 
 /**
@@ -79,23 +80,6 @@ async function fakeMode(
     data: { mode },
   });
   expect(res.ok()).toBe(true);
-}
-
-/** Open the sync chip's panel, whatever state its label is in. */
-async function openSyncPanel(page: Page): Promise<void> {
-  await page.goto("/dashboard");
-  // Every label the chip can carry: idle, mid-sync, offline, or a relative
-  // time once something has synced.
-  const chip = page
-    .getByRole("button", {
-      name: /^(Sync|Syncing…|Sample data|Never|Just now|\d+[mhd] ago)$/,
-    })
-    .first();
-  await expect(chip).toBeVisible();
-  if ((await chip.getAttribute("aria-expanded")) !== "true") await chip.click();
-  await expect(
-    page.getByText("Data source & sync", { exact: true }),
-  ).toBeVisible();
 }
 
 /**
@@ -174,6 +158,7 @@ test.describe("Sandbox mode", () => {
     request,
   }) => {
     test.slow();
+    await page.goto("/dashboard");
     await openSyncPanel(page);
 
     // With credentials present, the offline-mode wording ("Reload samples")
@@ -229,6 +214,7 @@ test.describe("Sandbox mode", () => {
       status.meta.find((m) => m.dataType === type)?.lastSynced ?? null;
     expect(stampFor(before, "plans")).not.toBeNull();
 
+    await page.goto("/dashboard");
     await openSyncPanel(page);
     // The panel renders one row per entry of status.meta, in order, so the
     // plans row's button is at that entry's index. Per-type sync is ENABLED
@@ -269,6 +255,7 @@ test.describe("Sandbox mode", () => {
     // PayPal refuses the token exchange: the failure a wrong secret produces.
     await fakeMode(request, "TOKEN_ERROR");
     try {
+      await page.goto("/dashboard");
       await openSyncPanel(page);
       await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
 
@@ -613,6 +600,7 @@ test.describe("Sandbox mode", () => {
       timeout: 15_000,
     });
 
+    await page.goto("/dashboard");
     await openSyncPanel(page);
     await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
 
@@ -846,6 +834,7 @@ test.describe("Sandbox mode", () => {
     );
     expect(reported.ok()).toBe(true);
 
+    await page.goto("/dashboard");
     await openSyncPanel(page);
     await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
     await expect

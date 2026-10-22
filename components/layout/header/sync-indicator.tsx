@@ -27,6 +27,7 @@ import {
   SWITCH_AND_SYNC_ACTION,
   SYNC_JOINED_NOTICE,
   SYNC_SANDBOX_ACTION,
+  SYNC_STATE_LABEL,
   snapshotRefusal,
   syncFailureNotice,
 } from "@/lib/mode-copy";
@@ -363,13 +364,13 @@ export function SyncIndicator({
 
   const chipLabel =
     syncing === "all"
-      ? "Syncing…"
+      ? SYNC_STATE_LABEL.syncing
       : offline
-        ? "Sample data"
+        ? SYNC_STATE_LABEL.offline
         : snapshot
-          ? "Snapshot"
+          ? SYNC_STATE_LABEL.snapshot
           : globalStatus === "never"
-            ? "Sync"
+            ? SYNC_STATE_LABEL.never
             : fmtRelativeTime(mostRecent);
 
   // ── Dot colours for per-type rows ──────────────────────────────────────────
@@ -502,7 +503,7 @@ export function SyncIndicator({
                       className={syncing === "all" ? "animate-spin" : undefined}
                     />
                     {syncing === "all"
-                      ? "Syncing…"
+                      ? SYNC_STATE_LABEL.syncing
                       : offline
                         ? offlineActionLabel
                         : SYNC_SANDBOX_ACTION}
@@ -578,7 +579,7 @@ export function SyncIndicator({
                             : `${m.recordCount} records · `
                           : ""}
                         {offline
-                          ? "Sample data"
+                          ? SYNC_STATE_LABEL.offline
                           : fmtRelativeTime(m.lastSynced)}
                       </p>
                     </div>

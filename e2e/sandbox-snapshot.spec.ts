@@ -14,6 +14,7 @@ import {
   expectPageOutline,
 } from "./support/axe";
 import { SEEDED_PROFILE_LABEL } from "./support/seeded-profile.mjs";
+import { openSyncPanel } from "./support/sync-chip";
 
 /**
  * The sandbox snapshot (#292), end to end on a Studio that is genuinely on
@@ -56,20 +57,6 @@ async function paypalCalls(request: APIRequestContext): Promise<number> {
 async function searchCount(request: APIRequestContext): Promise<number> {
   const res = await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_searches`);
   return ((await res.json()) as unknown[]).length;
-}
-
-/** Open the sync chip's panel, whatever its label says. */
-async function openSyncPanel(page: Page): Promise<void> {
-  const chip = page
-    .getByRole("button", {
-      name: /^(Sync|Syncing…|Snapshot|Never|Just now|\d+[mhd] ago)$/,
-    })
-    .first();
-  await expect(chip).toBeVisible();
-  if ((await chip.getAttribute("aria-expanded")) !== "true") await chip.click();
-  await expect(
-    page.getByText("Data source & sync", { exact: true }),
-  ).toBeVisible();
 }
 
 /** The strip every dashboard page shows while the snapshot is on. */
