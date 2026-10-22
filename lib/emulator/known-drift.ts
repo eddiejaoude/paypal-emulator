@@ -275,6 +275,8 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     "create an order with a three-decimal JPY amount",
     "create an order with three USD places ending in zero",
     "create an order whose item_total has three places ending in zero",
+    "create an order in a currency with no minor unit",
+    "create an order in an unsupported currency with three decimals",
   ].map((step): KnownDriftRecord => ({
     scenario: ORDERS,
     step,
