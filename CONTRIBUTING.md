@@ -1358,13 +1358,22 @@ merged report counted about unit plus e2e branches: 21742 against 12477 and
 13391 on one real run, and a branch floor that moved with what the e2e half
 happened to hit. `coverage:merge` therefore rebuilds the `BRDA:` records of
 `coverage/merged/lcov.info` with `unionBranches` in
-`scripts/coverage-common.mjs`: the population comes from each file's own
+`scripts/coverage-common.mjs`. The population comes from each file's own
 syntax tree (if/else, ternaries, logical operands, switch cases, default
-values, as monocart counts them), so one tree always has the same count, and
-an outcome is taken when either half reported a taken branch inside it. On
-that run's data the union is 14177 outcomes and every scope's branch figure
-rose (`total` 77.50 to 85.33); `DA:` records are untouched. monocart's own
-HTML report still shows its double count.
+values), so one tree always has the same count. It is close to monocart's
+count but not identical: `branchConstructs` names the two shapes where they
+differ. An outcome is taken when either half reported a taken branch inside
+it, or, for an `if` whose body always leaves, a taken branch at the statement
+after it. Reported locations that fit no outcome are dropped, and the merge
+step prints how many of those had a positive count. On that run's data the
+union is 14177 outcomes and every scope's branch figure rose (`total` 77.50
+to 85.69); `DA:` records are untouched. monocart's own HTML report still
+shows its double count.
+
+The branch floors in `coverage-floors.json` were set against monocart's
+double-counted population and were not changed with it, so they sit well
+below what the union measures. Whether to re-base them is Eddie's decision,
+recorded on #976 with the options.
 
 Functions are **not** gated. They were 89% when #309 measured them, and a third
 metric per scope is three more numbers to maintain without a failure named that

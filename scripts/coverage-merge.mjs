@@ -94,10 +94,13 @@ if (!results) {
 
 // The branch population is rebuilt from each file's own source, so it is the
 // same on every run of one tree, and the halves only decide which outcomes
-// were taken. `unplaced` counts the reported locations that fell on no source
-// construct, which monocart would have added as branches of their own.
+// were taken. `unplaced` counts the reported locations that credited no
+// source outcome, which monocart would have added as branches of their own,
+// split by count: a positive one is a hit the union discarded, so a rise in
+// that number is the merged figure under-counting and has to be visible on
+// its own rather than inside one total (#976 review).
 const unioned = new Map();
-let unplaced = 0;
+const unplaced = { taken: 0, missed: 0 };
 for (const file of results.files) {
   const union = unionBranches({
     sourcePath: file.sourcePath,
@@ -106,7 +109,8 @@ for (const file of results.files) {
     ignores: file.data?.ignores ?? [],
   });
   unioned.set(file.sourcePath, union.branches);
-  unplaced += union.unplaced;
+  unplaced.taken += union.unplaced.taken;
+  unplaced.missed += union.unplaced.missed;
 }
 const lcovPath = `${OUTPUT_DIR}/lcov.info`;
 fs.writeFileSync(
@@ -129,8 +133,9 @@ console.log(
   `\u2713 Merged coverage, by monocart's own count: ` +
     `${results.summary.lines.pct}% lines \u2192 ${results.reportPath}\n` +
     `  Branches unioned per source construct (#976): ${outcomes} outcomes in ` +
-    `${lcovPath}; ${unplaced} reported location(s) matched no construct and ` +
-    `were not counted.\n` +
+    `${lcovPath}. Reported locations that matched no outcome and were not ` +
+    `counted: ${unplaced.taken} with a positive count (hits discarded), ` +
+    `${unplaced.missed} with a count of 0.\n` +
     `  The floors are enforced against ${lcovPath} by ` +
     `\`npm run coverage:gate\`, whose percentages are the authoritative ones.`,
 );

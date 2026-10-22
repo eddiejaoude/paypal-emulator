@@ -55,7 +55,7 @@ const offset = (source: string, snippet: string, from = 0) => {
 };
 
 describe("branchConstructs", () => {
-  it("counts the outcomes monocart gives each construct", () => {
+  it("counts one outcome per arm, case, default value and chain operand", () => {
     const source = [
       "export function f(a: boolean, b: boolean, c = 1) {",
       "  if (a) return 1;",
@@ -67,10 +67,39 @@ describe("branchConstructs", () => {
     ].join("\n");
 
     // The default value, both ifs (the first with its implicit else), the
-    // ternary, three cases, and one logical chain of four operands: monocart
-    // links a chain into one group across operators and parentheses.
+    // ternary, three cases, and one logical chain of four operands: a chain
+    // is one group across its operators and parentheses.
     expect(outcomes("lib/f.ts", source)).toEqual([1, 2, 2, 2, 3, 4]);
     expect(at(branchConstructs("lib/f.ts", source), 1).arms[1]).toBeNull();
+  });
+
+  it("counts a ternary arm that starts a chain as two groups, unlike monocart", () => {
+    // monocart links the `??` chain into the ternary's group because both have
+    // a location at `b`, and reports three outcomes. The source has two
+    // decisions, so the population here is two plus two (#976 review).
+    const source =
+      'export const t = (x: boolean, a: string, b: string | null) => x ? a : b ?? "c";\n';
+    expect(outcomes("lib/t.ts", source)).toEqual([2, 2]);
+  });
+
+  it("marks an elseless if as exiting only when its body always leaves", () => {
+    const source = [
+      "export function e(a: boolean, b: boolean, n: number) {",
+      "  if (a) return 1;",
+      "  if (b) { n += 1; throw new Error('x'); }",
+      "  if (n > 2) { n += 1; }",
+      "  if (n > 3) {}",
+      "  if (n > 4) return 2; else n = 0;",
+      "  return n;",
+      "}",
+    ].join("\n");
+    expect(branchConstructs("lib/e.ts", source).map((c) => c.exits)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("reports the line each construct starts on", () => {
@@ -133,7 +162,7 @@ describe("unionBranches", () => {
     });
 
     expect(branches).toEqual([{ line: 2, counts: [1, 6] }]);
-    expect(unplaced).toBe(0);
+    expect(unplaced).toEqual({ taken: 0, missed: 0 });
   });
 
   it("takes an outcome when either half took it, and only then", () => {
@@ -161,23 +190,62 @@ describe("unionBranches", () => {
         source: SOURCE,
         locations: [],
       }),
-    ).toEqual({ branches: [{ line: 2, counts: [0, 0] }], unplaced: 0 });
-  });
-
-  it("drops a location that lands on no construct instead of adding a branch", () => {
-    // A minifier's ternary whose alternate maps to the code after the `if`:
-    // that code is in no outcome's span, so it says nothing about one.
-    const { branches, unplaced } = unionBranches({
-      sourcePath: "lib/guard.ts",
-      source: SOURCE,
-      locations: [{ start: REST, end: REST + 11, count: 2 }],
+    ).toEqual({
+      branches: [{ line: 2, counts: [0, 0] }],
+      unplaced: { taken: 0, missed: 0 },
     });
-
-    expect(branches).toEqual([{ line: 2, counts: [0, 0] }]);
-    expect(unplaced).toBe(1);
   });
 
-  it("credits the innermost outcome when constructs nest", () => {
+  it("credits the skipped body of an exiting if with the statement after it", () => {
+    // A minifier's ternary whose alternate maps to the code after the `if`:
+    // that code runs only when the guard did not return, so it is the
+    // implicit else, comments and blank lines between them or not.
+    const commented = SOURCE.replace(
+      "\n  return 'ok'",
+      "\n\n  // why\n  return 'ok'",
+    );
+    for (const source of [SOURCE, commented]) {
+      const rest = offset(source, "return 'ok'");
+      expect(
+        unionBranches({
+          sourcePath: "lib/guard.ts",
+          source,
+          locations: [{ start: rest, end: rest + 11, count: 2 }],
+        }),
+      ).toEqual({
+        branches: [{ line: 2, counts: [0, 2] }],
+        unplaced: { taken: 0, missed: 0 },
+      });
+    }
+  });
+
+  it.each([
+    { count: 2, unplaced: { taken: 1, missed: 0 } },
+    { count: 0, unplaced: { taken: 0, missed: 1 } },
+  ])(
+    "drops a location on no outcome, after an if whose body can fall through (count $count)",
+    ({ count, unplaced }) => {
+      // `n += 1` does not leave, so `return n` running says nothing about
+      // which way the `if` went: it is counted as unplaced, by its count.
+      const source = [
+        "export function m(a: boolean) {",
+        "  let n = 0;",
+        "  if (a) { n += 1; }",
+        "  return n;",
+        "}",
+      ].join("\n");
+      const rest = offset(source, "return n");
+      expect(
+        unionBranches({
+          sourcePath: "lib/m.ts",
+          source,
+          locations: [{ start: rest, end: rest + 9, count }],
+        }),
+      ).toEqual({ branches: [{ line: 3, counts: [0, 0] }], unplaced });
+    },
+  );
+
+  it("credits every outcome that holds the location, not only the innermost", () => {
     const source =
       "export const h = (a: boolean, b: boolean) => (a ? (b ? 1 : 2) : 3);\n";
     const inner = offset(source, "2");
@@ -187,12 +255,32 @@ describe("unionBranches", () => {
       locations: [{ start: inner, end: inner + 1, count: 1 }],
     });
 
-    // The inner ternary's alternate, not the outer ternary's consequent that
-    // holds it, is the outcome a location starting at `2` reports.
+    // `2` ran, so the inner ternary's alternate was taken, and so was the
+    // outer ternary's consequent that holds it.
     expect(branches.map((b) => b.counts)).toEqual([
-      [0, 0],
+      [1, 0],
       [0, 1],
     ]);
+  });
+
+  it("credits an arm that starts at a parenthesis monocart's location skips", () => {
+    // lib/subscription-status.ts:51 in miniature. acorn drops the paren, so
+    // monocart's alternate starts one character inside the source's arm, on
+    // the `??` operand. Both the arm and the operand ran.
+    const source =
+      'export const s = (value: unknown) => typeof value === "string" ? value : (JSON.stringify(value) ?? "");\n';
+    const json = offset(source, "JSON");
+    const { branches, unplaced } = unionBranches({
+      sourcePath: "lib/s.ts",
+      source,
+      locations: [{ start: json, end: json + 28, count: 7 }],
+    });
+
+    expect(branches.map((b) => b.counts)).toEqual([
+      [0, 7],
+      [7, 0],
+    ]);
+    expect(unplaced).toEqual({ taken: 0, missed: 0 });
   });
 
   it("places a none location on the innermost if with no else around it", () => {
@@ -226,7 +314,7 @@ describe("unionBranches", () => {
     });
 
     expect(branches).toEqual([]);
-    expect(unplaced).toBe(0);
+    expect(unplaced).toEqual({ taken: 0, missed: 0 });
   });
 });
 
@@ -415,13 +503,15 @@ describe("scripts/coverage-merge.mjs", () => {
       ];
     });
 
+    // The runtime running this suite, not whichever `node` is first on PATH,
+    // and no claim on stderr: a runtime warning is not a failed merge, and the
+    // status and the lcov below are what prove the run.
     const run = spawnSync(
-      "node",
+      process.execPath,
       [join(ROOT, "scripts", "coverage-merge.mjs")],
       { cwd: sandbox, encoding: "utf8" },
     );
-    expect(run.stderr).toBe("");
-    expect(run.status).toBe(0);
+    expect(run.status, run.stderr).toBe(0);
 
     const lcov = readFileSync(
       join(sandbox, "coverage", "merged", "lcov.info"),

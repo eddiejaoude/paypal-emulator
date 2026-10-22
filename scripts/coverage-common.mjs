@@ -337,13 +337,21 @@ export const branchesPct = (files, predicate = () => true) => {
 // of their union, and the e2e half's share of hits decided a merged figure it
 // should only have added to.
 //
-// So the population comes from the source file's own syntax tree, the same
-// constructs monocart counts (if/else, ternary, a logical chain's operands,
-// switch cases, default values), and is the same whatever either half did.
-// The halves only answer which of those outcomes ran: an outcome is taken
-// when any reported branch location with a positive count starts inside it.
-// That is sound for a rewritten construct too, because code inside an
-// outcome's span only runs once the outcome has been taken.
+// So the population comes from the source file's own syntax tree (if/else,
+// ternary, a logical chain's operands, switch cases, default values), and is
+// the same whatever either half did. It is close to monocart's own count
+// but not identical: `branchConstructs` names the two shapes where they
+// differ. The halves only answer which of those outcomes ran: an outcome is
+// taken when any reported branch location with a positive count starts
+// inside it, and every outcome holding that start is credited, because code
+// inside an outcome's span only runs once the outcome has been taken. That is
+// sound for a rewritten construct too. The one location that starts outside
+// every outcome and still says something is the minifier's: an
+// `if (x) return a; b();` turned into a ternary whose alternate maps to
+// `b()`, which is the fall-through of the `if`, and is credited as such.
+
+/** Skips what may sit between an `if` and the statement after it. */
+const BETWEEN_STATEMENTS = /(?:[\s;]|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/y;
 
 /** The operators monocart reads as one LogicalExpression branch group. */
 const LOGICAL_OPERATORS = new Set([
@@ -365,10 +373,13 @@ const unwrapParens = (node) =>
 
 /**
  * @typedef {{start: number, end: number}} SourceSpan
- * @typedef {{line: number, start: number, end: number, arms: (SourceSpan | null)[]}} BranchConstruct
+ * @typedef {{line: number, start: number, end: number, arms: (SourceSpan | null)[], exits: boolean}} BranchConstruct
  *   One branch point and its outcomes, in source offsets. A `null` arm is the
  *   outcome with no code of its own: the skipped body of an `if` with no
- *   `else`, which monocart reports as a `none` location.
+ *   `else`, which monocart reports as a `none` location. `exits` is true for
+ *   such an `if` whose body always leaves (its last statement is a return,
+ *   throw, break or continue), so the statement after it runs only when the
+ *   condition was false.
  * @typedef {{start: number, end: number, count: number, none?: boolean, ignored?: boolean}} BranchLocation
  *   One outcome as monocart reports it (`CoverageFile.data.branches`).
  * @typedef {{line: number, counts: number[]}} UnionedBranch
@@ -376,12 +387,21 @@ const unwrapParens = (node) =>
  */
 
 /**
- * The branch points of one source file, read from its syntax tree with the
- * outcomes monocart's own visitor gives each (`collectNodes` in
- * node_modules/monocart-coverage-reports/lib/converter/ast-visitor.js): two
- * for an `if` and a ternary, one per case, one for a default value, and one
- * per operand of a logical chain, which monocart links into a single group
- * whatever the operators and parentheses inside it.
+ * The branch points of one source file, read from its own syntax tree: two
+ * outcomes for an `if` and a ternary, one per case, one per default value,
+ * and one per operand of a logical chain, a chain being one group across its
+ * operators and parentheses.
+ *
+ * That is the population monocart's visitor (`collectNodes` in
+ * node_modules/monocart-coverage-reports/lib/converter/ast-visitor.js) gives
+ * too, except in two shapes where its count follows acorn's tree rather than
+ * the source: a logical chain that starts where another group already has a
+ * location is linked into that group (`x ? a : b ?? c` is three outcomes
+ * there, two plus two here), and a parenthesised first operand of a chain is
+ * a group of its own plus a location for the paren. Measured in review of
+ * #976 over one run's 376 sources, 346 files agree and the totals are 14177
+ * here against 14134 there. Those shapes are one reason `unionBranches` has
+ * to tolerate a location that fits no outcome.
  *
  * @param {string} sourcePath decides TSX parsing
  * @param {string} source
@@ -432,7 +452,18 @@ export const branchConstructs = (sourcePath, source) => {
     if (arms) {
       const { start, end } = span(node);
       const line = file.getLineAndCharacterOfPosition(start).line + 1;
-      constructs.push({ line, start, end, arms });
+      let exits = false;
+      if (ts.isIfStatement(node) && !node.elseStatement) {
+        const body = node.thenStatement;
+        const last = ts.isBlock(body) ? body.statements.at(-1) : body;
+        exits =
+          last !== undefined &&
+          (ts.isReturnStatement(last) ||
+            ts.isThrowStatement(last) ||
+            ts.isBreakStatement(last) ||
+            ts.isContinueStatement(last));
+      }
+      constructs.push({ line, start, end, arms, exits });
     }
     const chain =
       isLogical(node) || (inChain && ts.isParenthesizedExpression(node));
@@ -445,10 +476,17 @@ export const branchConstructs = (sourcePath, source) => {
 /**
  * The merged branch outcomes of one file: the population from
  * `branchConstructs`, each outcome's count the largest any location reported
- * inside it. A location is placed on the innermost outcome whose span holds
- * its start; a `none` location, on the skipped body of the innermost `if`
- * with no `else` around it. A location that lands on no outcome is counted
- * in `unplaced` and adds nothing, where monocart would have added a branch.
+ * inside it. A location credits every outcome whose span holds its start,
+ * not only the innermost: the source's arm can start at a parenthesis acorn
+ * drops, so a narrower operand inside it would otherwise take the location
+ * and leave the arm missed. A `none` location credits the skipped body of
+ * the innermost `if` with no `else` around it. A location that starts the
+ * statement right after an `exits` `if` (comments and `;` aside) also
+ * credits that `if`'s skipped body: it is the fall-through.
+ *
+ * A location that credits nothing adds nothing, where monocart would have
+ * added a branch. `unplaced` counts those apart by count: a `taken` one is a
+ * hit the union discarded, a `missed` one said nothing either way.
  *
  * The count is a floor on how often the outcome ran, not a sum: two halves'
  * copies of one outcome and a rewritten construct's locations inside it would
@@ -459,7 +497,7 @@ export const branchConstructs = (sourcePath, source) => {
  * them out of its own lcov.
  *
  * @param {{sourcePath: string, source: string, locations: BranchLocation[], ignores?: SourceSpan[]}} file
- * @returns {{branches: UnionedBranch[], unplaced: number}}
+ * @returns {{branches: UnionedBranch[], unplaced: {taken: number, missed: number}}}
  */
 export const unionBranches = ({
   sourcePath,
@@ -479,40 +517,53 @@ export const unionBranches = ({
   const elseless = constructs.filter((construct) =>
     construct.arms.includes(null),
   );
+  // Keyed by the offset of the statement after each `exits` if.
+  const fallThrough = new Map();
+  for (const construct of elseless) {
+    if (!construct.exits) continue;
+    BETWEEN_STATEMENTS.lastIndex = construct.end;
+    BETWEEN_STATEMENTS.exec(source);
+    fallThrough.set(BETWEEN_STATEMENTS.lastIndex, construct);
+  }
 
-  let unplaced = 0;
+  const unplaced = { taken: 0, missed: 0 };
   for (const location of locations) {
     if (location.ignored) continue;
-    /** @type {{construct: (typeof constructs)[number], index: number} | undefined} */
-    let target;
+    /** @type {{construct: (typeof constructs)[number], index: number}[]} */
+    const targets = [];
     if (location.none) {
+      let innermost;
       for (const construct of elseless) {
         if (location.start < construct.start || location.start >= construct.end)
           continue;
-        if (!target || construct.start > target.construct.start)
-          target = { construct, index: construct.arms.indexOf(null) };
+        if (!innermost || construct.start > innermost.start)
+          innermost = construct;
       }
+      if (innermost)
+        targets.push({
+          construct: innermost,
+          index: innermost.arms.indexOf(null),
+        });
     } else {
-      let size = Infinity;
-      for (const candidate of spans) {
-        const { arm } = candidate;
-        if (location.start < arm.start || location.start >= arm.end) continue;
-        const width = arm.end - arm.start;
-        if (width < size) {
-          size = width;
-          target = candidate;
-        }
+      for (const { construct, index, arm } of spans) {
+        if (location.start >= arm.start && location.start < arm.end)
+          targets.push({ construct, index });
       }
+      const skipped = fallThrough.get(location.start);
+      if (skipped)
+        targets.push({ construct: skipped, index: skipped.arms.indexOf(null) });
     }
-    if (!target) {
-      unplaced += 1;
+    if (targets.length === 0) {
+      if (location.count > 0) unplaced.taken += 1;
+      else unplaced.missed += 1;
       continue;
     }
-    const { construct, index } = target;
-    construct.counts[index] = Math.max(
-      construct.counts[index] ?? 0,
-      location.count,
-    );
+    for (const { construct, index } of targets) {
+      construct.counts[index] = Math.max(
+        construct.counts[index] ?? 0,
+        location.count,
+      );
+    }
   }
 
   const branches = constructs.flatMap(({ line, arms, counts, ...whole }) => {
