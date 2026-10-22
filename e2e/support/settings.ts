@@ -38,15 +38,18 @@ export function settingsUrl(tab: SettingsTabId): string {
 }
 
 /**
- * Set global chaos (#40) through its own form on the Testing tab, every
- * value the caller does not name back at 0, so `setChaos(page, {})` turns it
- * off. Shared by e2e/settings.spec.ts and e2e/settings-tabs.spec.ts.
+ * Set global chaos (#40) through its own form on the Testing tab. It fills
+ * the three knobs that can turn chaos on (latency, error rate and 429 rate)
+ * and puts any the caller does not name back at 0, so `setChaos(page, {})`
+ * turns chaos off. Retry-After is never filled: its floor is 1, and
+ * `chaosEnabled` (lib/chaos.ts) ignores `retryAfterSeconds`, so it cannot
+ * keep chaos on. Shared by e2e/settings.spec.ts and e2e/settings-tabs.spec.ts.
  *
  * Idempotent on purpose. Chaos is stored by the Studio, which outlives the
  * test and is shared with the rest of the suite, and a test that timed out
- * never ran its own cleanup. So a retry can start with chaos already at the
- * values it wants, and an unconditional click on Apply would hang on a
- * disabled button (#1057).
+ * can fail its own cleanup on a page already torn down. So a retry can start
+ * with chaos already at the values it wants, and an unconditional click on
+ * Apply would hang on a disabled button (#1057).
  */
 export async function setChaos(
   page: Page,

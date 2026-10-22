@@ -343,10 +343,13 @@ test.describe("Settings tabs", () => {
     // this Studio is shared with the rest of the suite, and a stray error
     // rate would fail every spec that runs after it.
     //
-    // Set, not assumed: an attempt that timed out never reached its
-    // `finally`, so its retry found chaos already at 7%, the field already
+    // Set, not assumed: an attempt that timed out did reach its `finally`,
+    // but on a page already torn down, so the cleanup's first navigation
+    // threw and chaos stayed at 7%. Its retry found the field already
     // holding 7 and "Apply chaos" disabled, and hung on the click (#1057).
-    // setChaos names every value and only applies a change.
+    // A hook would meet the same closed page; setting the state here is what
+    // survives. setChaos sets every knob that can turn chaos on, and only
+    // applies a change.
     await setChaos(page, { throttle: 7 });
     await expect(page.getByTestId("chaos-status")).toContainText(
       "Chaos on: 7% 429s",
