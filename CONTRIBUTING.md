@@ -1191,6 +1191,7 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
     mkdir /work && tar -C /work -xf - && cd /work &&
     ! find . \( -name ".env*" -o -name ".studio*" -o -name "*.key" -o -name node_modules -o \
       \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \) \) -print | grep . &&
+    ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc &&
     apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends lsof &&
     git init -q && git add -A &&
     git -c user.email=b@l -c user.name=baseline commit -qm copied &&
@@ -1222,26 +1223,29 @@ others, and why the container gets a copy rather than the working tree itself.
   second thought here. There is no `.gitmodules` today.
 - **What the gate proves, in its own terms**: that nothing in the copy is named
   `.env*`, `.studio*` or `*.key`, that no `.npmrc` is in it other than the two
-  tracked ones, and that no directory in it is called `node_modules`. That is
-  the `! find ... | grep .` line, and it runs inside the chain before the
-  install and exits 1 printing every offender, rather than being a check
-  somebody might remember to run. It is narrower than "no credential can
-  enter", and the difference is `--others`: every untracked file that no
-  ignore rule covers travels, and `git check-ignore` answers NOT ignored for
-  `.npmrc`, `service-account.json`, `id_rsa` and `*.key` in this tree.
-  `.npmrc` and `*.key` are named in the gate for the same reason: a stray
-  `.npmrc` carrying an `_authToken` would be copied AND then read by the
-  `npm ci` inside the copy, which is what makes it worth a clause rather than
-  a footnote. No `*.key` exists in this tree today. Two `.npmrc` files are
-  tracked since #898, `./.npmrc` and `./examples/nextjs-checkout/.npmrc`, and
-  each sets only `engine-strict=true` (#836). The gate exempts those two exact
-  paths with `! -path` rather than dropping the clause, because without the
-  exemption it refused every run on a clean `main` (#1040) and without the
-  clause the untracked `.npmrc` it exists for would travel. The exemption is
-  by path, not by content, so a token written into either tracked file passes
-  it; that is a modification `git status --short` shows, and it and the rest
-  of that uncovered set are why the **precondition** is that
-  `git status --short` is empty, or that you know what is in it.
+  tracked ones, that neither of those two carries a credential key, and that
+  no directory in it is called `node_modules`. That is the
+  `! find ... | grep .` line and the `! grep -lE` line after it, and they run
+  inside the chain before the install and exit 1 printing every offender,
+  rather than being a check somebody might remember to run. It is narrower
+  than "no credential can enter", and the difference is `--others`: every
+  untracked file that no ignore rule covers travels, and `git check-ignore`
+  answers NOT ignored for `.npmrc`, `service-account.json`, `id_rsa` and
+  `*.key` in this tree. `.npmrc` and `*.key` are named in the gate for the
+  same reason: a stray `.npmrc` carrying an `_authToken` would be copied AND
+  then read by the `npm ci` inside the copy, which is what makes it worth a
+  clause rather than a footnote. No `*.key` exists in this tree today. Two
+  `.npmrc` files are tracked since #898, `./.npmrc` and
+  `./examples/nextjs-checkout/.npmrc`, and each sets only `engine-strict=true`
+  (#836). The name test exempts those two exact paths with `! -path` rather
+  than dropping the clause, because without the exemption it refused every
+  run on a clean `main` (#1040) and without the clause the untracked `.npmrc`
+  it exists for would travel. The two exempt files are checked by content
+  instead, for `_auth` (which `_authToken` contains) and `_password`, because
+  they are exactly where a project-scoped `npm login` or
+  `npm config set ... --location=project` writes. The rest of that uncovered
+  set is why the **precondition** is that `git status --short` is empty, or
+  that you know what is in it.
 - **Why those names in particular.** `.gitignore` covers `.env*` (with
   `!.env.example` negated back), `.studio/`, `.studio-*/` and `node_modules`,
   and each of those has already bitten: this tree has a second application
