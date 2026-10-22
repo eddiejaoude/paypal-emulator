@@ -109,7 +109,7 @@ function snapshotRefusalResponse(what: string): NextResponse | null {
 }
 
 /**
- * Retry endpoint — re-sends a stored event's payload to STUDIO_FORWARD_URL.
+ * Retry endpoint — re-sends a stored event's payload to the forward target.
  * Called from the Webhooks UI retry button. Does not involve PayPal at all.
  * The forward policy it obeys travels with the pipeline — see `retryForward`.
  *

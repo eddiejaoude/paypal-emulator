@@ -467,8 +467,8 @@ export async function setConfig(key: string, value: string): Promise<void> {
 /**
  * The state-store key holding the forward target set from Settings (#1015).
  * Cleared by storing "", the way a removed active profile is. STUDIO_FORWARD_URL
- * outranks it whenever that is set: `getForwardUrl` (lib/env.ts) is the one
- * place that chooses between the two.
+ * outranks it whenever that is set: `forwardUrlSetting` (lib/env.ts) is the
+ * one place that chooses between the two.
  */
 export const FORWARD_URL_KEY = "forward_url";
 

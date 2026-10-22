@@ -135,7 +135,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
       <Link
         href={FORWARD_TARGET_HREF}
         {...transferAttrs}
-        title={`Webhook forwarding is off. Set your app's handler as ${FORWARD_TARGET_LOCATION} to deliver incoming PayPal webhook events to it. Click to set it.`}
+        title={`Webhook forwarding is off. To deliver incoming PayPal webhook events to your app, set its handler as ${FORWARD_TARGET_LOCATION}. Click to set it.`}
         className="toolbar-chip flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-300"
       >
         {glyph}

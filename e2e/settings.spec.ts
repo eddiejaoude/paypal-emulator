@@ -119,7 +119,18 @@ test.describe("Settings & subscriptions pages", () => {
     await expect(
       page.getByText("Not configured: events are stored but not forwarded"),
     ).toBeVisible();
-    await expect(page.locator("[data-credential]")).toHaveCount(0);
+    // Credentials are never environment-sourced: they live in a stored
+    // profile, so no variable that used to carry them is named on this tab.
+    // A page still echoing them would send a developer to edit a file
+    // nothing reads.
+    const panel = page.getByRole("tabpanel");
+    for (const name of [
+      "PAYPAL_CLIENT_ID",
+      "PAYPAL_CLIENT_SECRET",
+      "PAYPAL_ENVIRONMENT",
+    ]) {
+      await expect(panel).not.toContainText(name);
+    }
 
     // And no paste-me-back-into-.env.local snapshot of any of it: the one
     // snippet on this page is the cURL on the Sandbox tab that proves a pair
