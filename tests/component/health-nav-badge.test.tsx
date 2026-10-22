@@ -78,6 +78,10 @@ function healthRequestCount(): number {
   ).length;
 }
 
+/**
+ * Observe open, so the Health row itself is on screen. What a folded Observe
+ * heading repeats is tests/component/nav-fold.test.tsx's subject.
+ */
 function RailFixture({ contextKey }: { contextKey: string }) {
   return (
     <ToastProvider>
@@ -88,6 +92,7 @@ function RailFixture({ contextKey }: { contextKey: string }) {
           credentialState="none"
           healthContextKey={contextKey}
           activityItems={[]}
+          initialOpenNavGroups={["Observe"]}
         />
       </NavDrawerProvider>
     </ToastProvider>

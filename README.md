@@ -435,7 +435,7 @@ studio/
 ├── components/
 │   ├── landing/                 # The landing page's flow diagram (@xyflow/react)
 │   ├── layout/
-│   │   ├── sidebar.tsx          # Grouped nav + activity feed + unseen badges
+│   │   ├── sidebar.tsx          # Grouped nav with foldable sections + activity feed + unseen badges
 │   │   ├── activity-icon.tsx    # One icon + color map per feed item type
 │   │   ├── nav-items.ts         # The nav pages, labels and groups — one definition
 │   │   ├── header/              # The top bar: search, sync chip, relay + MCP toggles

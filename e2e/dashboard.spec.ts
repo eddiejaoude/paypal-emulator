@@ -1,7 +1,14 @@
 import { test, expect } from "./support/coverage-fixture";
 import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
-import { navGroups, navItems } from "@/components/layout/nav-items";
+import { unfoldNavGroup } from "./support/nav-groups";
+import {
+  collapsibleNavGroups,
+  NAV_GROUPS_COOKIE,
+  navGroups,
+  navItems,
+  serializeOpenNavGroups,
+} from "@/components/layout/nav-items";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MODE_LABEL, OFFLINE_PIN_HINT } from "@/lib/mode-copy";
 import type { HealthSummary } from "@/lib/health-summary";
@@ -193,8 +200,16 @@ test.describe("Dashboard shell & offline mode", () => {
     await page.goto("/dashboard");
     const rail = page.locator("aside");
 
+    // #1021: Overview, Journeys and Activity always shown, Build & test
+    // open, Resources and Observe folded behind their headings until the
+    // developer opens them.
+    for (const group of collapsibleNavGroups) {
+      await expect(rail.getByRole("list", { name: group })).toBeHidden();
+      await unfoldNavGroup(rail, group);
+    }
+
     // #445: three labelled sections, each holding its pages in nav order, with
-    // Overview and Journeys above them. The labels come from the list's
+    // the top-level rows above them. The labels come from the list's
     // accessible name, so the grouping is real for a screen reader too.
     //
     // DERIVED from the shared nav list rather than repeated as a literal:
@@ -216,16 +231,13 @@ test.describe("Dashboard shell & offline mode", () => {
         rail.getByRole("list", { name: group }).getByRole("link"),
       ).toHaveText(
         links.map((label) => {
-          // Three rows can append live status text to their label. Activity
-          // appends an unseen count, API Requests appends a new count, and
-          // Health appends its status chip and screen-reader summary (#452).
-          // Those values have their own behavioral coverage; this assertion
-          // is about the rows remaining in the declared group and order.
+          // Two rows can append live status text to their label. API
+          // Requests appends a new count, and Health appends its status chip
+          // and screen-reader summary (#452). Those values have their own
+          // behavioral coverage; this assertion is about the rows remaining
+          // in the declared group and order.
           if (label === "Health") {
             return /^Health.+\. Health status: .+$/;
-          }
-          if (label === "Activity") {
-            return /^Activity(?:\d+\+? unseen)?$/;
           }
           if (label === "API Requests") {
             return /^API Requests(?:\d+\+? new)?$/;
@@ -261,6 +273,41 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),
     ).toHaveText("Sandbox Accounts");
+  });
+
+  test("the rail fits a laptop-height window, with the feed showing and the footer on screen", async ({
+    page,
+  }) => {
+    // #1014: below 944px tall the rail used to outgrow the window. The feed
+    // got 0px, the logo bar was squeezed to 25px, and Settings ended up
+    // below the bottom edge. 800px is a common laptop browser window; every
+    // section unfolded is the tallest the nav can get.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/dashboard");
+    const rail = page.locator("aside");
+    for (const group of collapsibleNavGroups) {
+      await unfoldNavGroup(rail, group);
+    }
+
+    const settings = rail.getByRole("link", { name: /^Settings/ });
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    const logoBar = rail.locator(":scope > div").first();
+    expect((await logoBar.boundingBox())?.height).toBe(56);
+    await expect(
+      rail.getByRole("list", { name: "Recent activity" }).getByRole("link"),
+    ).not.toHaveCount(0);
+    await expect(
+      rail
+        .getByRole("list", { name: "Recent activity" })
+        .getByRole("link")
+        .first(),
+    ).toBeInViewport({ ratio: 1 });
+
+    // The nav scrolls inside itself to reach its last row instead.
+    const last = rail.getByRole("link", { name: "Sync History" });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(settings).toBeInViewport({ ratio: 1 });
   });
 
   test("opens the example store in a new tab", async ({ page }) => {
@@ -367,6 +414,7 @@ test.describe("Dashboard shell & offline mode", () => {
 
   test("a dashboard navigation paints the skeleton at the size of the content", async ({
     page,
+    baseURL,
   }) => {
     // app/dashboard/layout.tsx is force-dynamic, so every child page reads
     // SQLite before it renders anything; app/dashboard/loading.tsx is what
@@ -462,7 +510,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // landed before it. A dynamic route is prefetched as "layout to first
     // loading boundary" (node_modules/next/dist/docs/01-app/02-guides/
     // prefetching.md, "Prefetching static vs. dynamic routes"), and that
-    // shell IS this skeleton. Next prefetches the rail's 19 in-viewport links
+    // shell IS this skeleton. Next prefetches the rail's in-viewport links
     // through one small task queue (same doc, "Prefetch scheduling"), so on a
     // loaded machine Payments' turn can come after the click — and a click
     // that beats it has nothing to stream: the navigation waits out the hold
@@ -503,6 +551,16 @@ test.describe("Dashboard shell & offline mode", () => {
       { timeout: 15_000 },
     );
 
+    // Resources open from the first paint, so the Payments row is on screen
+    // and Next prefetches it the way it does in an open rail (#1021).
+    if (!baseURL) throw new Error("playwright.config.ts sets a baseURL");
+    await page.context().addCookies([
+      {
+        name: NAV_GROUPS_COOKIE,
+        value: serializeOpenNavGroups(new Set(["Resources"])),
+        url: baseURL,
+      },
+    ]);
     await page.goto("/dashboard");
     await expect(overviewTitle).toBeVisible();
     // Headers, deliberately, not the body. Waiting for the body as well —
