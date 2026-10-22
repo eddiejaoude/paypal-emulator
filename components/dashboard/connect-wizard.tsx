@@ -516,10 +516,12 @@ export function ConnectWizard({
                   {MODE_CONTROL_LABEL}
                 </span>{" "}
                 in the sidebar. Adding an app stores and selects it, and does
-                not move Studio off the emulator by itself. The proxy follows
-                that target, so the same base URL now reaches PayPal&apos;s
-                sandbox, every call stays recorded, and this dashboard shows
-                your sandbox data. The proxy relays your{" "}
+                not move Studio off the emulator by itself. Until you switch,
+                your app&apos;s calls, real credentials and all, still reach the
+                emulator. The proxy follows that target, so the same base URL
+                now reaches PayPal&apos;s sandbox, every call stays recorded,
+                and this dashboard shows your sandbox data. The proxy relays
+                your{" "}
                 <code className="font-mono text-zinc-300">Authorization</code>{" "}
                 header unchanged; it never signs a call with the sandbox app
                 selected in the header.
