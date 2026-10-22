@@ -8,6 +8,7 @@ import {
 } from "../../scripts/coverage-common.mjs";
 import type { V8Entry } from "../../scripts/coverage-common.mjs";
 import { EVIDENCE_NOW, PR_EVIDENCE } from "./pr-evidence";
+import { settleWithin } from "./settle-within";
 
 /**
  * The `test` every e2e spec imports. It collects client-side V8 coverage, so
@@ -58,11 +59,27 @@ const collecting = process.env.COVERAGE === "1";
  * which keeps its scripts and needs no flush.
  */
 
+/**
+ * How long teardown waits for the page to hand over its final coverage
+ * (#1074). A healthy stopJSCoverage plus the add() below takes tens of
+ * milliseconds, even on a loaded machine. The cap exists for the page that
+ * has stopped answering CDP altogether: the gate's failure had a keypress
+ * that never returned for 29s and then a stopJSCoverage that never returned
+ * in teardown's own fresh 30s slot (Playwright 1.64 gives test-fixture
+ * teardown a new slot, so the body had not used it up). Waiting that whole
+ * slot saved nothing: it lost the snapshots already taken and stacked a
+ * second "Tearing down \"page\"" failure on top of the body's real one.
+ * 10s is far above a healthy stop and leaves most of the slot for add().
+ * The same page does not answer a session detach either, so teardown skips
+ * it and lets the context close take the session.
+ */
+const STOP_COVERAGE_TIMEOUT_MS = 10_000;
+
 export const test = base.extend({
   // Playwright's second argument is conventionally called `use`; named
   // `provide` here because eslint-plugin-react-hooks reads any `use*(…)` call
   // inside a function called `page` as a React hook in a non-component.
-  page: async ({ page, browserName }, provide) => {
+  page: async ({ page, browserName }, provide, testInfo) => {
     // PW_PR_EVIDENCE=1: the browser half of the evidence clock, the same
     // instant the servers are frozen at (e2e/support/pr-evidence.ts, #498).
     // Here because there is no `use.clock` in @playwright/test 1.63 and this
@@ -124,16 +141,38 @@ export const test = base.extend({
 
     await provide(page);
 
-    const final = await page.coverage.stopJSCoverage();
-    await session.detach().catch(() => {});
+    const final = await settleWithin(
+      page.coverage.stopJSCoverage(),
+      STOP_COVERAGE_TIMEOUT_MS,
+    );
+    if (final !== null) {
+      await session.detach().catch(() => {});
+    } else {
+      // No detach: it waits on the same page and hung for the rest of the
+      // slot when measured. The context closes straight after this fixture
+      // and takes the session with it.
+      testInfo.annotations.push({
+        type: "coverage",
+        description:
+          `The page stopped answering: stopJSCoverage did not return within ` +
+          `${STOP_COVERAGE_TIMEOUT_MS}ms of teardown. Kept the ` +
+          `${snapshots.length} snapshot(s) taken before its navigations; the ` +
+          `rest of its browser coverage is lost.`,
+      });
+    }
 
+    const merged = mergeV8Coverage(
+      final === null ? snapshots : [...snapshots, final],
+      (url) => readIfExists(diskPathFor(url)),
+    );
+    // Empty when the page never ran a script with a source to map, which a
+    // cut-short teardown makes likely (one snapshot of about:blank), and
+    // monocart answers an empty array with "The added coverage data must be
+    // Array(V8)" rather than a no-op.
+    if (merged.length === 0) return;
     // Every instance shares the same outputDir, so add() appends to one
     // on-disk cache that coverage-e2e.mjs reads at generate() time.
-    await new CoverageReport(coverageOptions).add(
-      mergeV8Coverage([...snapshots, final], (url) =>
-        readIfExists(diskPathFor(url)),
-      ),
-    );
+    await new CoverageReport(coverageOptions).add(merged);
   },
 });
 
