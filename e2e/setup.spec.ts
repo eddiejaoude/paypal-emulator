@@ -26,7 +26,8 @@ import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form
  * the developer is left in:
  *
  *   1. the gate fires
- *   2. every step before the sandbox offers "Start offline instead"
+ *   2. every step before the sandbox offers "Start offline instead", and
+ *      every step says Studio is not affiliated with PayPal (#1026)
  *   3. the gate is dashboard-only: the emulator, the proxy, the webhook
  *      receiver and the MCP endpoint all still answer mid-onboarding
  *   4. a pair PayPal refuses persists NOTHING and the gate still fires
@@ -220,6 +221,46 @@ test.describe("First-run onboarding", () => {
     // Walking the wizard is not a choice: nothing was recorded.
     expect(storedProfiles()).toEqual([]);
     expect(state().dataSource).toBeNull();
+  });
+
+  test("the Welcome step names the simulator's limits, and every step says Studio is not affiliated with PayPal", async ({
+    page,
+  }) => {
+    // #1026: the wizard is the first screen a cloned-and-running developer
+    // reads, so it says why PayPal's own sandbox is not enough and carries
+    // the trademark line under the card. The success step is checked where
+    // it is reached, in the accepted-pair case below.
+    const disclaimer = page.getByText("Not affiliated with PayPal.");
+    const cont = page.getByRole("button", { name: "Continue" });
+
+    await page.goto("/setup");
+    await expect(
+      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("only posts to a listener it can reach on HTTPS port 443"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "webhook simulator" }),
+    ).toHaveAttribute(
+      "href",
+      "https://developer.paypal.com/api/rest/webhooks/simulator",
+    );
+    await expect(disclaimer).toHaveCount(1);
+    await expect(disclaimer).toBeVisible();
+    await expect(disclaimer).not.toContainText(/open.source/i);
+
+    await cont.click();
+    await expect(
+      page.getByRole("heading", { name: "Create a PayPal app" }),
+    ).toBeVisible();
+    await expect(disclaimer).toBeVisible();
+
+    await cont.click();
+    await expect(
+      page.getByRole("heading", { name: "Add your sandbox" }),
+    ).toBeVisible();
+    await expect(disclaimer).toBeVisible();
   });
 
   test("a deep dashboard link is gated too, not just the overview", async ({
@@ -480,6 +521,7 @@ test.describe("First-run onboarding", () => {
     await expect(
       page.getByRole("button", { name: "Start offline instead" }),
     ).toHaveCount(0);
+    await expect(page.getByText("Not affiliated with PayPal.")).toBeVisible();
     await expectNoSeriousA11yViolations(page, "/setup success step");
 
     // Keyboard only: "Go to dashboard" is reachable, and it is the last stop
@@ -678,9 +720,14 @@ test.describe("Setup wizard accessibility", () => {
     await expectStep(page, 1);
     await expectNoSeriousA11yViolations(page, "/setup step 1 (welcome)");
 
-    // The two first choices in the order they are drawn (#1017): the first
-    // Tab of the page is the offline door, the next is Continue. Back is
-    // disabled on this step, so it is no stop at all.
+    // The two first choices in the order they are drawn (#1017), after the
+    // one link in the Welcome copy, PayPal's simulator page (#1026): the
+    // first Tab of the page is that link, then the offline door, then
+    // Continue. Back is disabled on this step, so it is no stop at all.
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "webhook simulator" }),
+    ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(offline).toBeFocused();
     await page.keyboard.press("Tab");
