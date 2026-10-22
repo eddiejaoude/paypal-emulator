@@ -479,25 +479,19 @@ export default async function OverviewPage() {
                       <p className="truncate font-mono text-xs font-medium text-zinc-300">
                         {event.type}
                       </p>
-                      {/* The Webhooks feed's marker: offline these rows are
-                          the seed, and without it a fixture reads as a
-                          delivery your handler took. On the resource line,
-                          so the event type keeps the width it needs to stay
-                          readable. */}
-                      <div className="mt-0.5 flex min-w-0 items-center gap-2">
-                        <p className="truncate font-mono text-xs text-zinc-400">
-                          {event.resourceId}
-                        </p>
-                        <SeededSampleChip
-                          event={event}
-                          className="flex-shrink-0"
-                        />
-                      </div>
+                      <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
+                        {event.resourceId}
+                      </p>
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-4">
                       <span className="text-xs text-zinc-400">
                         {fmtDateTimeShort(event.timestamp)}
                       </span>
+                      {/* The Webhooks feed's marker, where the payments
+                          panel above puts its provenance chip: offline these
+                          rows are the seed, and without it a fixture reads
+                          as a delivery your handler took. */}
+                      <SeededSampleChip event={event} />
                       <Badge status={event.status} />
                     </div>
                   </Link>

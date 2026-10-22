@@ -1679,8 +1679,6 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
         : pinnedOfflineByEnv()
           ? OFFLINE_PIN_HINT
           : `Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”, to start using it.`,
-      fixUrl: credOk ? undefined : "/dashboard/settings",
-      fixLabel: credOk ? undefined : "Open Settings",
     });
 
     // 4–6. Local checks shared with online mode
