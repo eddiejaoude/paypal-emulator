@@ -93,6 +93,25 @@ describe("the shared feature list", () => {
   });
 
   /**
+   * A card may retitle its feature for the homepage, but never with another
+   * feature's name. The scripted scenarios card was titled "Journeys" while
+   * linking /docs/scenarios, and "Recorded journeys" is a different feature
+   * with its own page (#1019).
+   */
+  it("never titles a card with another feature's name", () => {
+    for (const source of FEATURES) {
+      if (source.landing === undefined) continue;
+      const cardTitle = source.landing.title.toLowerCase();
+      for (const other of FEATURES) {
+        if (other === source) continue;
+        expect(other.title.toLowerCase(), source.landing.title).not.toContain(
+          cardTitle,
+        );
+      }
+    }
+  });
+
+  /**
    * The two surfaces that describe the grid — the homepage and the matrix
    * page — must COUNT the cards, never remember the number. "The landing page
    * shows nine cards" was written when there were nine and would have stayed
