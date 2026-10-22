@@ -1139,18 +1139,25 @@ const WEBHOOK_NO_DELIVERY =
 const WEBHOOK_PATCH_FAULTS_NOT_COPIED =
   "A webhook patch that sandbox answers with a fault gets an answer a " +
   "client can act on instead: " +
-  "removing /url or /event_types (a move off either included) is 400 " +
-  "INVALID_PATCH_OPERATION where sandbox answers 500 " +
-  "INTERNAL_SERVICE_ERROR, an event type list holding null is 400 " +
-  "INVALID_WEBHOOK_PATCH_REQUEST where sandbox answers a plain-text 500, a " +
-  "javascript: url is 400 VALIDATION_ERROR where sandbox's gateway answers " +
-  "406 with an empty body, and an /id replace beside a real change is a " +
-  "200 where sandbox stores the change and then answers 404 " +
-  "INVALID_RESOURCE_ID (#692, measured; #760 records each).";
+  "removing /url or /event_types is 400 INVALID_PATCH_OPERATION where " +
+  "sandbox answers 500 INTERNAL_SERVICE_ERROR, an event type list holding " +
+  "null is 400 INVALID_WEBHOOK_PATCH_REQUEST where sandbox answers a " +
+  "plain-text 500, a javascript: url is 400 VALIDATION_ERROR where " +
+  "sandbox's gateway answers 406 with an empty body, and an /id replace " +
+  "beside a real change is a 200 where sandbox stores the change and then " +
+  "answers 404 INVALID_RESOURCE_ID (#692, measured; #760 records each). A " +
+  "move off /url or /event_types is refused the same way as removing it, " +
+  "inferred from RFC 6902's remove-then-add rather than measured.";
 
 const WEBHOOK_PATCH_HTTP_LOCALHOST =
   "A webhook patch accepts an http:// url, as the create does for " +
   "localhost work, where sandbox answers 400 VALIDATION_ERROR url " +
+  '"Not a valid webhook URL" (#692, measured; #760 records it).';
+
+const WEBHOOK_CREATE_HTTP_LOCALHOST =
+  "A webhook create accepts an http:// url for localhost work. Sandbox's " +
+  "create answer for one has not been measured; it is inferred to be a " +
+  "refusal from the patch, which sandbox answers 400 VALIDATION_ERROR url " +
   '"Not a valid webhook URL" (#692, measured; #760 records it).';
 
 const WEBHOOK_FORGED_TEST_UNKNOWN =
@@ -1709,7 +1716,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v1/notifications/webhooks",
     ungated: null,
-    differences: [WEBHOOK_NO_DELIVERY],
+    differences: [WEBHOOK_NO_DELIVERY, WEBHOOK_CREATE_HTTP_LOCALHOST],
     scenarios: [WEBHOOKS],
     driftFields: [],
     sandbox: CONTRACT_RUN_FIVE,

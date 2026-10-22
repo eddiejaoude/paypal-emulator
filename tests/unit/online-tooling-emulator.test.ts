@@ -594,6 +594,12 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         ],
         [approved, approved],
       ],
+      // A `copy` of an entry onto its own index is an `add` there, which
+      // inserts a second copy rather than changing nothing.
+      [
+        [{ op: "copy", from: "/event_types/0", path: "/event_types/0" }],
+        [completed, completed, approved],
+      ],
     ] as const) {
       expect(await names(operations), JSON.stringify(operations)).toEqual(
         expected,
@@ -649,6 +655,11 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
             value: "https://patch-me.example.com/hooks",
           },
         ],
+        noChange,
+      ],
+      // Inferred: a `move` of any pointer onto itself changes nothing.
+      [
+        [{ op: "move", from: "/event_types/0", path: "/event_types/0" }],
         noChange,
       ],
       // Inferred from RFC 6902: indexes past the end, an index that is not
@@ -730,8 +741,8 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         [{ op: "move", from: "/event_types", path: "/event_types/0" }],
         malformed,
       ],
-      // NOT what sandbox answers: a move off /url removes it, the fault the
-      // remove rows in the case above answer.
+      // Inferred: a move off /url removes it, so it answers the fault the
+      // measured remove rows in the case above answer.
       [[{ op: "move", from: "/url", path: "/nope" }], fault],
       // A JSON Patch is atomic: a failed `test` after a real change writes
       // nothing.
@@ -762,10 +773,10 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
   });
 
   it("boundary, keeps the differences it records instead of copying sandbox's faults", async () => {
-    // Each of these is MEASURED at sandbox (#692's probe, recorded on #760)
+    // Each patch row is MEASURED at sandbox (#692's probe, recorded on #760)
     // and deliberately not copied: WEBHOOK_PATCH_FAULTS_NOT_COPIED and
     // WEBHOOK_PATCH_HTTP_LOCALHOST in lib/emulator/compatibility-matrix.ts
-    // say why, one row each.
+    // say why. The create row at the end is inferred from the patch's.
     const created = await endpoint();
     const path = ["v1", "notifications", "webhooks", created.id];
 
@@ -806,6 +817,17 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     ]);
     expect(plain.status).toBe(200);
     expect(plain.body).toMatchObject({ url: "http://localhost:4000/hooks" });
+
+    // The create, whose sandbox answer is inferred from the patch's
+    // (WEBHOOK_CREATE_HTTP_LOCALHOST).
+    const httpCreate = await call("POST", ["v1", "notifications", "webhooks"], {
+      url: "http://localhost:4000/created",
+      event_types: [{ name: "PAYMENT.CAPTURE.COMPLETED" }],
+    });
+    expect(httpCreate.status).toBe(201);
+    expect(httpCreate.body).toMatchObject({
+      url: "http://localhost:4000/created",
+    });
   });
 
   it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {

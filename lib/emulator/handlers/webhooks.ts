@@ -259,8 +259,10 @@ function targetOf(pointer: string): PatchTarget | null {
 
 /**
  * The endpoint as the patch is applied to it, still unvalidated: `url` may
- * hold a number until rule 3 refuses it. Entries are replaced, never
- * mutated, so a `copy` cannot alias one.
+ * hold a number until rule 3 refuses it. A `copy` of an entry leaves the
+ * same object in the list twice. That is harmless only because entries are
+ * replaced, never mutated in place (`addAt` and `removeAt` build a new
+ * object for a `name` change), so keep it that way.
  */
 interface PatchDraft {
   readonly id: string;
@@ -386,7 +388,8 @@ function replaceAt(
  * the nearest 4xx, as `handlePatchTracker` does for its own sandbox 500
  * (lib/emulator/handlers/tracking.ts), and WEBHOOK_PATCH_FAULTS_NOT_COPIED
  * in lib/emulator/compatibility-matrix.ts records it. `op` is the member's
- * own: a `move` off `/url` removes it too.
+ * own: a `move` off `/url` removes it too, which is inferred from RFC
+ * 6902's remove-then-add rather than measured.
  */
 function removeAt(
   draft: PatchDraft,
@@ -415,7 +418,10 @@ function removeAt(
       draft.eventTypes[target.index] = entry;
       return null;
     }
-    default:
+    // The id is dropped, like a replace of it. `unknown` never reaches
+    // here, because `valueAt` answered ABSENT for it above.
+    case "id":
+    case "unknown":
       return null;
   }
 }
