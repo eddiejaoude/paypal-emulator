@@ -378,9 +378,10 @@ export default async function OverviewPage() {
       </div>
 
       {/* Three panels: what was paid, what PayPal sent, and what Studio
-          ingested from either. Three across from xl, which is where the
-          payments row's id, figure, mark and status still fit on one line;
-          two below that, with activity wrapping under them. */}
+          ingested from either. Three across from xl, two below that, with
+          activity wrapping under them. xl's narrowest panel (1280 px) is the
+          tightest the payments row ever gets on a desktop, which is why that
+          row is two lines rather than one (#1071). */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3">
         {/* Recent Payments. The three panels below carry the same hook the
             stat cards do, so a suite selects one by the name on screen
@@ -410,25 +411,32 @@ export default async function OverviewPage() {
               )}
               {recentPayments.map((payment) => (
                 <FreshRow key={payment.id} id={payment.id}>
+                  {/* Two lines with their own split: the id shares its line
+                      with the figure alone, and the customer shares the
+                      second with the mark and status. On one line all four
+                      came out of the id's width, so the proxied mark cut it
+                      to `OR…` at 1280 px (#1071). A grid rather than two flex
+                      rows so the DOM, and the name a screen reader reads,
+                      keeps the id with its customer straight after it. The
+                      customer keeps at least 4rem; past that the mark and
+                      status wrap under each other instead of cutting it. */}
                   <Link
                     href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
-                    className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
-                    title={`Studio row ${payment.id}`}
+                    className="grid grid-cols-[minmax(4rem,1fr)_auto_auto] items-center gap-x-3 gap-y-0.5 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
+                    title={`${paypalIdFor(payment)} · Studio row ${payment.id}`}
                   >
-                    <div className="min-w-0">
-                      {/* PayPal's id — an order id, or a reporting row's
-                          transaction_id. The row key is in the href. */}
-                      <p className="truncate font-mono text-xs font-medium text-zinc-300">
-                        {paypalIdFor(payment)}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-zinc-400">
-                        {customerLabelFor(payment)}
-                      </p>
-                    </div>
-                    <div className="flex flex-shrink-0 items-center gap-4">
-                      <span className="font-mono text-sm font-medium text-zinc-200">
-                        {fmtCurrency(payment.amount, payment.currency)}
-                      </span>
+                    {/* PayPal's id — an order id, or a reporting row's
+                        transaction_id. The row key is in the href. */}
+                    <p className="col-span-2 col-start-1 row-start-1 min-w-0 truncate font-mono text-xs font-medium text-zinc-300">
+                      {paypalIdFor(payment)}
+                    </p>
+                    <p className="col-start-1 row-start-2 min-w-0 truncate text-xs text-zinc-400">
+                      {customerLabelFor(payment)}
+                    </p>
+                    <span className="col-start-3 row-start-1 justify-self-end font-mono text-sm font-medium text-zinc-200">
+                      {fmtCurrency(payment.amount, payment.currency)}
+                    </span>
+                    <div className="col-span-2 col-start-2 row-start-2 flex flex-wrap items-center justify-end gap-1.5">
                       {/* The same mark the Payments table and the customer
                           profile carry. Without it this panel is the one
                           place an observation reads as settled money, and it
