@@ -21,7 +21,6 @@ export function FirstSessionCard({ steps }: { steps: FirstSessionStep[] }) {
   return (
     <section
       aria-labelledby="first-session-title"
-      data-testid="first-session-card"
       className={cn(CARD, "flex flex-col gap-4")}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -51,8 +50,12 @@ export function FirstSessionCard({ steps }: { steps: FirstSessionStep[] }) {
           >
             <StepMark done={step.done} />
             <div className="min-w-0">
+              {/* The detail is the reason a row is or is not ticked, so it
+                  is the link's description: a screen-reader user Tabbing
+                  through hears why, not only "To do". */}
               <Link
                 href={step.href}
+                aria-describedby={`first-session-${step.id}-detail`}
                 className="rounded-sm text-sm font-medium text-blue-400 underline-offset-2 hover:text-blue-300 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
               >
                 <span className="sr-only">
@@ -60,7 +63,12 @@ export function FirstSessionCard({ steps }: { steps: FirstSessionStep[] }) {
                 </span>
                 {step.label}
               </Link>
-              <p className="mt-0.5 text-xs text-zinc-400">{step.detail}</p>
+              <p
+                id={`first-session-${step.id}-detail`}
+                className="mt-0.5 text-xs text-zinc-400"
+              >
+                {step.detail}
+              </p>
             </div>
           </li>
         ))}

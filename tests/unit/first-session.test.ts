@@ -134,8 +134,8 @@ describe("the first session card", () => {
 
     await saveJourneyFrom("testlab");
     expect(await doneSteps()).toEqual([]);
-    expect(await stepDetail("record")).toMatch(
-      /^Only (example store and Test Lab|Test Lab and example store) recordings are saved so far\./,
+    expect(await stepDetail("record")).toBe(
+      "Only example store and Test Lab recordings are saved so far. They prove Studio and PayPal, not your app, so record one from your application.",
     );
   });
 

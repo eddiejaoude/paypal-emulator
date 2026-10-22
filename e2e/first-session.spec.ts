@@ -102,6 +102,10 @@ test.describe("First session card", () => {
     await expect(connect.getByRole("link")).toHaveAccessibleName(
       "Done: Connect your app",
     );
+    // The reason travels with the link (aria-describedby on the detail).
+    await expect(connect.getByRole("link")).toHaveAccessibleDescription(
+      "Studio's proxy has recorded a call from your app.",
+    );
   });
 
   test("is operable from the keyboard alone, and stays dismissed", async ({

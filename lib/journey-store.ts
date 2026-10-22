@@ -36,6 +36,7 @@ import {
   type JourneyMode,
   type JourneySourceId,
   type JourneyStatus,
+  type SelectableSourceId,
 } from "./journey-model";
 
 /**
@@ -233,7 +234,7 @@ export async function listJourneyRows(
  * still answers the question. A source this build does not know is dropped,
  * as rowToJourney drops it.
  */
-export async function savedJourneySources(): Promise<JourneySourceId[]> {
+export async function savedJourneySources(): Promise<SelectableSourceId[]> {
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT DISTINCT source FROM journeys WHERE status = 'saved'`,

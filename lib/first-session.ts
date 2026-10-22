@@ -2,7 +2,10 @@ import "server-only";
 
 import { hasDeveloperProxyCall } from "@/lib/api-log-store";
 import { hasForwardUrl } from "@/lib/env";
-import type { JourneySourceId } from "@/lib/journey-model";
+import {
+  JOURNEY_SOURCE_IDS,
+  type SelectableSourceId,
+} from "@/lib/journey-model";
 import { savedJourneySources } from "@/lib/journey-store";
 import {
   FORWARD_TARGET_HREF,
@@ -53,7 +56,7 @@ export async function dismissFirstSession(): Promise<void> {
 export interface FirstSessionFacts {
   developerCall: boolean;
   /** The sources of every saved journey, each named once. */
-  journeySources: readonly JourneySourceId[];
+  journeySources: readonly SelectableSourceId[];
   forwardTarget: boolean;
   sandboxApp: boolean;
 }
@@ -92,7 +95,7 @@ export const ADD_SANDBOX_APP_HREF =
   "/dashboard/settings?tab=sandbox#sandbox-profiles";
 
 /** How a non-application journey source is named in the record row. */
-const OTHER_SOURCE_NAMES: Partial<Record<JourneySourceId, string>> = {
+const OTHER_SOURCE_NAMES: Record<Exclude<SelectableSourceId, "app">, string> = {
   example: "example store",
   testlab: "Test Lab",
 };
@@ -102,12 +105,17 @@ const OTHER_SOURCE_NAMES: Partial<Record<JourneySourceId, string>> = {
  * application: say which sources they came from rather than tick, because an
  * example-store or Test Lab journey proves Studio and PayPal, not the
  * developer's app (SOURCES in lib/journey-model.ts).
+ *
+ * Named in JOURNEY_SOURCE_IDS order, not in the order the store returned
+ * them: a DISTINCT has no order of its own, and copy must not depend on one.
  */
-function otherSourcesDetail(sources: readonly JourneySourceId[]): string {
-  const names = sources.flatMap((source) => {
-    const name = OTHER_SOURCE_NAMES[source];
-    return name ? [name] : [];
-  });
+function otherSourcesDetail(sources: readonly SelectableSourceId[]): string {
+  const names: string[] = [];
+  for (const id of JOURNEY_SOURCE_IDS) {
+    if (id !== "app" && sources.includes(id)) {
+      names.push(OTHER_SOURCE_NAMES[id]);
+    }
+  }
   return `Only ${names.join(" and ")} recordings are saved so far. They prove Studio and PayPal, not your app, so record one from your application.`;
 }
 
