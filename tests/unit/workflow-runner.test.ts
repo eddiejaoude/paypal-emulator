@@ -1190,4 +1190,73 @@ describe("headless runs (#352)", () => {
     expect(run.status).toBe("paused");
     expect(headlessResult(run, "").status).toBe("failed");
   });
+
+  const listStep: WorkflowStep = {
+    kind: "request",
+    name: "List products",
+    method: "GET",
+    path: "/v1/catalogs/products",
+    headers: {},
+    extract: [],
+    assert: [],
+    continueOnFailure: false,
+  };
+
+  /** What advanceAndSave (app/actions/workflow.ts) records when the runner throws. */
+  function stoppedByStudio(run: WorkflowRun, index: number): void {
+    run.status = "failed";
+    run.firstFailure = {
+      index,
+      stepName: run.steps[index]?.name ?? `Step ${index + 1}`,
+      check: "Studio",
+      observed: "Studio could not save the run.",
+    };
+  }
+
+  it("reports the step a run Studio stopped was on as failed, with the check and what was observed", async () => {
+    const { ports } = fake({
+      answer: (request) => {
+        if (request.path !== "/v2/checkout/orders") {
+          throw new Error("the store went away");
+        }
+        return json(201, { id: "ORD-1" });
+      },
+    });
+    const run = start(oneStep({}, [listStep]));
+    await expect(advanceRun(run, ports)).rejects.toThrow("the store went away");
+    stoppedByStudio(run, run.nextStep);
+    // The stored record of the step in flight is still not run.
+    expect(run.steps[1]?.status).toBe("not-run");
+
+    const result = headlessResult(run, "");
+    expect(result.status).toBe("failed");
+    expect(result.steps.map((step) => step.status)).toEqual([
+      "passed",
+      "failed",
+    ]);
+    expect(result.steps[1]?.error).toBe(
+      "Studio: Studio could not save the run.",
+    );
+  });
+
+  it("marks nothing for a failure past the last step, or when a step already failed", async () => {
+    const passed = await advanceRun(start(oneStep({})), fake().ports);
+    expect(passed.status).toBe("passed");
+    stoppedByStudio(passed, 1);
+    expect(headlessResult(passed, "").steps.map((step) => step.status)).toEqual(
+      ["passed"],
+    );
+
+    const { ports } = fake({ answer: () => json(422, {}) });
+    const failed = await advanceRun(
+      start(oneStep({ assert: [{ kind: "status", equals: 201 }] }, [listStep])),
+      ports,
+    );
+    const result = headlessResult(failed, "");
+    expect(result.steps.map((step) => step.status)).toEqual([
+      "failed",
+      "not-run",
+    ]);
+    expect(result.steps[0]?.error).toBeUndefined();
+  });
 });

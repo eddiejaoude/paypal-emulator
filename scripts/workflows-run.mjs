@@ -384,9 +384,17 @@ export function seedDataDir(dir, { sources, profile, cassettes }) {
  * file or a port points into the run's own directory and port, so nothing
  * reaches the developer's Studio: STUDIO_MOCK_URL above all, or the proxy
  * would forward offline calls to the emulator on port 2999.
- * PAYPAL_ENVIRONMENT is blanked rather than removed, because `next start`
- * loads .env.local and never overwrites a variable already set (the same
- * guard playwright.config.ts gives every e2e server).
+ *
+ * The child reads no `.env` file itself. `run` has already loaded them with
+ * @next/env in production mode, as `next start` would, and that sets
+ * `__NEXT_PROCESSED_ENV`, which reaches the child through the spread below;
+ * `next start` calls `loadEnvConfig` without `forceReload`
+ * (node_modules/next/dist/server/config.js), and @next/env returns early on
+ * that marker. So `base` is everything the child sees, `.env.local`
+ * included. PAYPAL_ENVIRONMENT is still blanked: the live refusal has
+ * already read it, and a non-live value from `.env.local` would otherwise
+ * reach the child, whose boot check warns that the variable is no longer
+ * read (lib/env-flags.ts `assertNoLiveIntent`).
  *
  * @param {Record<string, string | undefined>} base
  * @param {{ port: number; dataDir: string; sandbox: boolean }} input
@@ -460,50 +468,6 @@ function bounded(text) {
 }
 
 /**
- * A failed run as every view below reads it: with the step it failed on
- * marked failed. A run Studio itself stopped (the runner threw, or Studio
- * restarted mid-step) records `firstFailure` but leaves that step not run
- * (`advanceAndSave` in app/actions/workflow.ts, `settleStaleRun` in
- * lib/workflow-runner.ts), and JUnit would then report a failed run as
- * nothing failed and everything skipped. Null when the failure names no
- * step the run has, which the caller reports as a run that could not
- * finish.
- *
- * @template {{
- *   status: unknown;
- *   steps: Array<{ number: number; status: string }>;
- *   firstFailure?: { index: number; check: string; observed: string };
- * }} R
- * @param {R} result the route's answer for a finished run
- * @returns {R | null}
- */
-export function withFailedStep(result) {
-  const failure = result.firstFailure;
-  if (
-    result.status !== "failed" ||
-    !failure ||
-    result.steps.some((step) => step.status === "failed")
-  ) {
-    return result;
-  }
-  if (!result.steps.some((step) => step.number === failure.index + 1)) {
-    return null;
-  }
-  return {
-    ...result,
-    steps: result.steps.map((step) =>
-      step.number === failure.index + 1
-        ? {
-            ...step,
-            status: "failed",
-            error: bounded(`${failure.check}: ${failure.observed}`),
-          }
-        : step,
-    ),
-  };
-}
-
-/**
  * One workflow's entry from the route's answer. 200 is a finished run,
  * passed or failed; 422 STUDIO_WORKFLOW_NOT_HEADLESS is a workflow that
  * needs a person; anything else could not run.
@@ -520,19 +484,31 @@ export function entryFor(named, status, body) {
     Array.isArray(record.steps) &&
     "status" in record
   ) {
-    const result = withFailedStep(record);
-    if (result) {
+    // `headlessResult` marks the step a stopped run failed on, so a failed
+    // run with no failed step is one whose failure came after its last step
+    // (`advanceAndSave` can leave `nextStep` at the step count when the
+    // runner throws after its loop). JUnit would read that run as green, so
+    // it is reported as a run that could not finish instead.
+    const steps = /** @type {unknown[]} */ (record.steps);
+    const namesFailedStep = steps.some(
+      (step) =>
+        typeof step === "object" &&
+        step !== null &&
+        "status" in step &&
+        step.status === "failed",
+    );
+    if (record.status === "passed" || namesFailedStep) {
       return {
         ...named,
-        status: result.status === "passed" ? "passed" : "failed",
-        result,
+        status: record.status === "passed" ? "passed" : "failed",
+        result: record,
       };
     }
     return {
       ...named,
       status: "error",
       message: bounded(
-        `The run failed on a step it does not have: ${JSON.stringify(
+        `The run failed after its last step: ${JSON.stringify(
           "firstFailure" in record ? record.firstFailure : null,
         )}`,
       ),

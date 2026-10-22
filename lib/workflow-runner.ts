@@ -1020,18 +1020,34 @@ export interface HeadlessResult {
  * `MAX_HEADLESS_TEXT`. What stays is what a CI log needs to act on a
  * failure: each step's outcome, its assertions in the words the run page
  * uses, its duration, and the ids that find the call again.
+ *
+ * A run Studio itself stopped (the runner threw: `advanceAndSave` in
+ * app/actions/workflow.ts) records `firstFailure` but leaves the step in
+ * flight `not-run`. That step is reported failed here, with the check and
+ * what was observed, so a failed run always names a failed step and a JUnit
+ * reader never sees it as nothing failed and everything skipped. A
+ * `firstFailure` past the last step marks nothing; the command reports
+ * that run as one it could not finish.
  */
 export function headlessResult(
   run: WorkflowRun,
   parity: string,
 ): HeadlessResult {
   const finished = Date.parse(run.finishedAt ?? run.updatedAt);
+  const failure = run.firstFailure;
+  const stoppedAt =
+    run.status === "failed" &&
+    failure &&
+    !run.steps.some((record) => record.status === "failed")
+      ? failure.index
+      : undefined;
   const steps = run.steps.map((record, index): HeadlessStep => {
+    const stopped = index === stoppedAt && failure !== undefined;
     const step: HeadlessStep = {
       number: index + 1,
       name: record.name,
       kind: record.kind,
-      status: record.status,
+      status: stopped ? "failed" : record.status,
       assertions: record.assertions.map((result) => ({
         label: bounded(result.label),
         passed: result.passed,
@@ -1050,7 +1066,11 @@ export function headlessResult(
     }
     if (record.requestId) step.requestId = record.requestId;
     if (record.logId) step.logId = record.logId;
-    if (record.error) step.error = bounded(record.error);
+    if (stopped) {
+      step.error = bounded(`${failure.check}: ${failure.observed}`);
+    } else if (record.error) {
+      step.error = bounded(record.error);
+    }
     return step;
   });
   return {

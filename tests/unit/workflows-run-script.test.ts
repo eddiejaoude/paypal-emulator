@@ -616,8 +616,15 @@ describe("results", () => {
     expect(xml).not.toContain("\u0007");
   });
 
-  /** A run Studio stopped mid-step: failed, with no step marked failed. */
-  function stoppedRun() {
+  const STOPPED =
+    "Studio stopped (it was restarted or closed) while this step was running.";
+
+  /**
+   * A run Studio stopped mid-step, as `headlessResult` reports it: the step
+   * in flight failed with no assertion, carrying the check and observation
+   * (held in tests/unit/workflow-runner.test.ts).
+   */
+  function stoppedRun(stepInFlight: "marked" | "not marked") {
     const run = result("failed");
     return {
       ...run,
@@ -627,8 +634,11 @@ describe("results", () => {
               number: 2,
               name: "Read one",
               kind: "request",
-              status: "not-run",
+              status: stepInFlight === "marked" ? "failed" : "not-run",
               assertions: [],
+              ...(stepInFlight === "marked"
+                ? { error: `Studio: ${STOPPED}` }
+                : {}),
             }
           : step,
       ),
@@ -636,14 +646,13 @@ describe("results", () => {
         index: 1,
         stepName: "Read one",
         check: "Studio",
-        observed:
-          "Studio stopped (it was restarted or closed) while this step was running.",
+        observed: STOPPED,
       },
     };
   }
 
-  it("reports a run Studio stopped as a failure on the step in flight, in JUnit and progress", () => {
-    const entry = entryFor(NAMED, 200, stoppedRun());
+  it("writes a stopped run's step as a JUnit failure and a progress failure", () => {
+    const entry = entryFor(NAMED, 200, stoppedRun("marked"));
     expect(entry.status).toBe("failed");
     const xml = renderJunit(
       buildReport({
@@ -658,29 +667,28 @@ describe("results", () => {
     );
     expect(xml).toContain('tests="3" failures="1" errors="0" skipped="1"');
     expect(xml).toContain(
-      '<failure type="Studio" message="Studio: Studio stopped (it was restarted or closed) while this step was running.">',
+      `<failure type="Studio" message="Studio: ${STOPPED}">`,
     );
     expect(progressLines(entry)[1]).toBe(
-      "  ✗ 2. Read one\n      Studio: Studio stopped (it was restarted or closed) while this step was running.",
+      `  ✗ 2. Read one\n      Studio: ${STOPPED}`,
     );
   });
 
-  it("leaves a run with a failed step as it is, and reads a failure on no step as could not run", () => {
+  it("reads a failed run that names no failed step as could not run, never as a pass-shaped result", () => {
+    // headlessResult marks the step a stopped run failed on, so the route
+    // only answers this shape when firstFailure is past the last step; the
+    // command judges the shape, whatever the index says.
+    expect(entryFor(NAMED, 200, stoppedRun("not marked"))).toMatchObject({
+      status: "error",
+      message: expect.stringMatching(
+        /^The run failed after its last step: \{"index":1/,
+      ),
+    });
     const run = result("failed");
     expect(entryFor(NAMED, 200, run)).toEqual({
       ...NAMED,
       status: "failed",
       result: run,
-    });
-    const nowhere = {
-      ...stoppedRun(),
-      firstFailure: { ...stoppedRun().firstFailure, index: 7 },
-    };
-    expect(entryFor(NAMED, 200, nowhere)).toMatchObject({
-      status: "error",
-      message: expect.stringMatching(
-        /^The run failed on a step it does not have/,
-      ),
     });
   });
 
