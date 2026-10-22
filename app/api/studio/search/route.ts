@@ -44,9 +44,10 @@ export async function GET(req: Request): Promise<Response> {
 
   try {
     // Rows are capped in SQL (LIMIT) — never load whole tables to slice them.
-    // Each source is the reader its page uses, so the sample set stands in
-    // under the one rule lib/paypal applies (samplesStandIn: offline AND
-    // unsynced), never on "unsynced" alone (#1061).
+    // Each source reads through lib/paypal, so the sample set stands in under
+    // the one rule its pages apply (samplesStandIn: offline AND unsynced),
+    // never on "unsynced" alone (#1061). The pages call the paged readers;
+    // what they share with these is that rule, not the function.
     const [payments, allEvents, subscribers] = await Promise.all([
       listPayments(MAX_INDEX_ROWS_PER_SOURCE).catch(() => []),
       listWebhookEvents().catch(() => []),
