@@ -625,8 +625,11 @@ function SidebarPanel({
       </nav>
 
       {/* Activity feed: whatever height the nav leaves, never less than
-          its heading and two rows (#1014). */}
-      <div className="min-h-32 flex-1 overflow-y-auto">
+          its heading and one row (#1014). One, not more: on a 720px window
+          the nav with both sections folded and the footer already need all
+          but ~96px, and every pixel the floor takes beyond that pushes the
+          folded headings, and the counts they repeat, out of sight. */}
+      <div className="min-h-24 flex-1 overflow-y-auto">
         <ActivityFeed items={items} unavailable={unavailable} touch={touch} />
       </div>
 
