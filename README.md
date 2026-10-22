@@ -551,7 +551,7 @@ It covers the dashboard pages, the stateful emulator lifecycle (create → appro
 A saved workflow (see [Workflows](http://localhost:2999/docs/workflows)) also runs without the dashboard, so a PayPal lifecycle your integration depends on fails a local CI step when it regresses:
 
 ```bash
-npm run build                                   # once: the command starts Studio from this build
+npm run build                                   # after each Studio update: the command starts Studio from this build
 npm run workflows:run -- wf-0123456789ab flows/refund.json
 npm run workflows:run -- --format junit --output workflow-results.xml flows/refund.json
 npm run workflows:run -- --cassettes fixtures/cassettes flows/refund.json
@@ -560,10 +560,10 @@ npm run workflows:run -- --sandbox --profile "Checkout app" flows/refund.json
 
 Each argument is a saved workflow id, read from `.studio/workflows/` (or `--data-dir`), or the path of an exported definition file. Every invocation starts its own Studio from the existing build, on a free loopback port with a fresh temporary data directory, so two runs at once share no database, port, idempotency key or cassette, and your own Studio and `.studio/` are never touched. The run goes through the same runner as the **Run workflow** button (a thin route, `POST /api/studio/workflows/run`, calls the same Server Action), so it reports the assertions the run page would show.
 
-- **Target.** The Local emulator by default. `--cassettes <dir>` replays a copy of those cassettes in strict mode instead, and a call with no recording fails its step. `--sandbox --profile <id or label>` runs against the PayPal sandbox with that one stored sandbox app; both flags are required. Nothing can target live PayPal: the command refuses to start when `PAYPAL_ENVIRONMENT=live` or `STUDIO_ALLOW_LIVE` is set.
+- **Target.** The Local emulator by default. `--cassettes <dir>` replays a copy of those cassettes in strict mode instead, and a call with no recording fails its step. `--sandbox --profile <id or label>` runs against the PayPal sandbox with that one stored sandbox app; both flags are required. Nothing can target live PayPal: the command loads the `.env` files `next start` would (`.env.local` among them) and refuses to start when `PAYPAL_ENVIRONMENT=live` or `STUDIO_ALLOW_LIVE` is set in the shell or in one of them.
 - **Buyer approval is not headless.** A workflow with an approval step (the checkout example has one) is reported as `unsupported` and nothing is sent. Run it from the Workflows page, where the run pauses for the buyer.
 - **Output.** Progress goes to stderr. Results go to stdout, or to `--output <file>`: JSON by default (`"format": "paypal-studio-workflow-results"`), or JUnit XML with `--format junit`. Each step carries its outcome, its assertions, its duration and HTTP status, and its `PayPal-Request-Id`, recorded request id and debug id. No credential, token, header, or request or response body is written, and free text is cut at 500 characters.
-- **Exit status.** `0` when every workflow passed. `1` when any failed (a request error, a failed assertion, a cassette miss, or an operation the emulator does not serve), was unsupported, or could not run; the first failure is named in the progress and the results. `2` when the command could not start: bad arguments, no build, or a Studio that did not boot.
+- **Exit status.** `0` when every workflow passed. `1` when any failed (a request error, a failed assertion, a cassette miss, or an operation the emulator does not serve), was unsupported, or could not run, including a workflow still running after 300 seconds, the most one workflow may take; the first failure is named in the progress and the results. `2` when the command itself failed: bad arguments, no build, a Studio that did not boot, or results it could not write. `130` when you interrupt it; no results are written then.
 
 The run's data directory is deleted when the command ends. `--keep-data-dir` keeps it for inspection; after a sandbox run it holds that app's credentials, so delete it when you are done.
 
