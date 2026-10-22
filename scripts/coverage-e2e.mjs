@@ -184,6 +184,8 @@ export const serverDumpProblems = (servers, dirOf, io = disk) => {
  *   started    written when coverage starts; still there means the page's
  *              teardown never finished (the worker died, or the teardown
  *              timed out). A plain test failure or timeout still runs it.
+ *              Like any attempt with a problem, it is forgiven when a later
+ *              retry of the same test finished (`browserFlushProblems`).
  *   no-script  the page ran no script at all, so there was nothing to hand
  *              over: a test that asked for `page` and never navigated it
  *              (mcp.spec.ts's afterEach answers over the API and returns).
@@ -265,11 +267,15 @@ const asLedgerRecord = (value) => {
  * fixture, so a full run that measured none lost the browser half before it
  * started.
  *
- * A `started` attempt is a loss only when no later attempt of the same test
- * in the same project finished. With retries on (CI runs 2), an attempt whose
- * worker died is retried on a fresh one, and the retry measured the same
- * test, so the population is whole; that attempt counts as neither a page
- * nor a problem.
+ * An attempt's problems count only when no later attempt of the same test in
+ * the same project finished, meaning reached `cached` or `no-script`. With
+ * retries on (CI runs 2), a failing attempt is retried, and its coverage can
+ * be short in any of the ways above: its worker died before teardown
+ * (`started`), or its page crashed mid-navigation and took an interim
+ * snapshot with it (`lostFlushes`). The retry measured the same test, so the
+ * population is whole, and that attempt counts as neither a page nor a
+ * problem. A superseded attempt with no problem of its own still counts as a
+ * page, because its coverage is in the cache and in the report.
  *
  * @param {string} ledgerDir
  * @param {string} cacheDir
@@ -307,12 +313,13 @@ export const browserFlushProblems = (ledgerDir, cacheDir, io = disk) => {
     );
   }
 
-  // The highest attempt of each project and test whose teardown finished.
-  // JSON of the pair as the key, so no separator can collide with a title.
+  // The highest attempt of each project and test that finished: reached
+  // `cached` or `no-script`, whatever problems it has of its own. JSON of the
+  // pair as the key, so no separator can collide with a title.
   /** @type {Map<string, number>} */
   const lastFinished = new Map();
   for (const record of records) {
-    if (record.status === "started") continue;
+    if (record.status !== "cached" && record.status !== "no-script") continue;
     const key = JSON.stringify([record.project, record.test]);
     lastFinished.set(key, Math.max(lastFinished.get(key) ?? -1, record.retry));
   }
@@ -325,37 +332,36 @@ export const browserFlushProblems = (ledgerDir, cacheDir, io = disk) => {
     // path, then the attempt when it was a retry.
     const attempt = record.retry > 0 ? ` (retry #${record.retry})` : "";
     const label = `"[${record.project}] ${record.test}${attempt}"`;
-    if (record.status === "started") {
-      const finished =
-        lastFinished.get(JSON.stringify([record.project, record.test])) ?? -1;
-      if (finished > record.retry) {
-        superseded += 1;
-        continue;
-      }
-    }
-    const before = problems.length;
+    /** @type {string[]} */
+    const own = [];
     if (record.lostFlushes.length > 0) {
-      problems.push(
+      own.push(
         `${label}: ${record.lostFlushes.length} snapshot(s) taken before a navigation failed, so what the page ran before it was lost (${record.lostFlushes.join("; ")}).`,
       );
     }
     if (record.status === "started") {
-      problems.push(
-        `${label}: coverage started but the page's teardown never finished, and no later retry of it did, so none of it reached monocart.`,
+      own.push(
+        `${label}: coverage started but the page's teardown never finished, so none of it reached monocart.`,
       );
     } else if (record.status === "refused") {
-      problems.push(
+      own.push(
         `${label}: monocart's add() answered nothing for the page's coverage, so none of it reached the cache.`,
       );
     } else if (
       record.status === "cached" &&
       !cached.has(`coverage-${record.cacheId}.json`)
     ) {
-      problems.push(
+      own.push(
         `${label}: handed to monocart as ${record.cacheId}, but ${cacheDir} holds no coverage-${record.cacheId}.json.`,
       );
     }
-    if (problems.length > before) continue;
+    if (own.length > 0) {
+      const finished =
+        lastFinished.get(JSON.stringify([record.project, record.test])) ?? -1;
+      if (finished > record.retry) superseded += 1;
+      else problems.push(...own);
+      continue;
+    }
     if (record.status === "no-script") noScript += 1;
     else pages += 1;
   }

@@ -26,12 +26,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { CoverageReport } from "monocart-coverage-reports";
 import path from "node:path";
 import CoverageInputsReset from "@/e2e/support/coverage-inputs-reset";
 import {
   E2E_BROWSER_LEDGER_DIR,
   E2E_COVERAGE_CACHE_DIR,
   E2E_COVERAGE_INPUT_DIRS,
+  E2E_COVERAGE_REPORT_DIR,
   E2E_V8_COVERAGE_ROOT,
   resetE2eCoverageInputs,
   serverCoverageDir,
@@ -43,6 +45,7 @@ import {
   isNextServerDump,
   serverDumpProblems,
 } from "../../scripts/coverage-e2e.mjs";
+import coverageOptions from "../../mcr.config.mjs";
 import type {
   LedgerOutcome,
   LedgerRecord,
@@ -316,30 +319,106 @@ describe("browserFlushProblems", () => {
   });
 
   describe("with retries", () => {
-    // CI runs retries: 2. An attempt whose worker died leaves `started`, and
-    // Playwright retries the test on a fresh worker; the retry measured the
-    // same test, so the population is whole and the run must pass.
+    // CI runs retries: 2. A failing attempt is retried, and its coverage can
+    // be short in any of the ways the check reports: its worker died before
+    // teardown, or its page crashed mid-navigation and took an interim
+    // snapshot with it. The retry measured the same test, so the population
+    // is whole and the run must pass.
     it.each([
-      ["cached", cachedAs("abc"), { pages: 1, noScript: 0 }],
+      ["never finished", record({ status: "started" })],
       [
-        "no-script",
-        { status: "no-script" } as const,
-        { pages: 0, noScript: 1 },
+        "lost a snapshot before a navigation",
+        record(cachedAs("abc"), {
+          lostFlushes: ["Target page, context or browser has been closed"],
+        }),
       ],
+      ["is missing from the cache", record(cachedAs("gone"))],
+      ["was refused by monocart", record({ status: "refused" })],
     ])(
-      "passes an attempt that never finished when a later retry reached %s",
-      (_label, outcome, counts) => {
+      "passes an attempt that %s when a later retry finished cleanly",
+      (_label, first) => {
         const result = checkBrowser({
           [LEDGER]: {
-            "a.json": record({ status: "started" }, { retry: 0 }),
-            "b.json": record(outcome, { retry: 1 }),
+            "a.json": first,
+            "b.json": record(cachedAs("def"), { retry: 1 }),
           },
-          [CACHE]: { "coverage-abc.json": "{}" },
+          [CACHE]: { "coverage-abc.json": "{}", "coverage-def.json": "{}" },
         });
 
-        expect(result).toEqual({ problems: [], ...counts, superseded: 1 });
+        expect(result).toEqual({
+          problems: [],
+          pages: 1,
+          noScript: 0,
+          superseded: 1,
+        });
       },
     );
+
+    it("passes an attempt that never finished when a later retry ran no script", () => {
+      const result = checkBrowser({
+        [LEDGER]: {
+          "a.json": record({ status: "started" }),
+          "b.json": record({ status: "no-script" }, { retry: 1 }),
+        },
+      });
+
+      expect(result).toEqual({
+        problems: [],
+        pages: 0,
+        noScript: 1,
+        superseded: 1,
+      });
+    });
+
+    it("still counts a clean earlier attempt as a page, since its coverage is in the cache", () => {
+      const result = checkBrowser({
+        [LEDGER]: {
+          "a.json": record(cachedAs("abc")),
+          "b.json": record(cachedAs("def"), { retry: 1 }),
+        },
+        [CACHE]: { "coverage-abc.json": "{}", "coverage-def.json": "{}" },
+      });
+
+      expect(result).toEqual({
+        problems: [],
+        pages: 2,
+        noScript: 0,
+        superseded: 0,
+      });
+    });
+
+    it("does not count a later attempt monocart refused as finished", () => {
+      const result = checkBrowser({
+        [LEDGER]: {
+          "a.json": record({ status: "started" }),
+          "b.json": record({ status: "refused" }, { retry: 1 }),
+        },
+      });
+
+      expect(result.problems).toEqual([
+        expect.stringMatching(/^"\[chromium\] [^"]*renders": coverage started/),
+        expect.stringMatching(/\(retry #1\)": monocart's add\(\) answered/),
+      ]);
+      expect(result.superseded).toBe(0);
+    });
+
+    it("reports the later attempt's own problem while forgiving the earlier one", () => {
+      const result = checkBrowser({
+        [LEDGER]: {
+          "a.json": record({ status: "started" }),
+          "b.json": record(cachedAs("abc"), {
+            retry: 1,
+            lostFlushes: ["Session closed"],
+          }),
+        },
+        [CACHE]: { "coverage-abc.json": "{}" },
+      });
+
+      expect(result.problems).toEqual([
+        expect.stringMatching(/\(retry #1\)": 1 snapshot\(s\).*Session closed/),
+      ]);
+      expect(result.superseded).toBe(1);
+    });
 
     it("reports the last attempt when it is the one that never finished", () => {
       const result = checkBrowser({
@@ -601,6 +680,34 @@ describe("a previous run's inputs", () => {
   it("make the reporter refuse a config that gives it no root", () => {
     vi.stubEnv("COVERAGE", "1");
     expect(() => new CoverageInputsReset({})).toThrow(/needs `\{ root \}`/);
+  });
+});
+
+describe("the cache directory the reset removes", () => {
+  // monocart names its cache from its own `cacheDirName`, not from this
+  // repository's E2E_COVERAGE_CACHE_DIR. A monocart that renamed it would
+  // leave the real cache in place for the next run to mix in, and the ledger
+  // check would look for every page in a directory monocart never wrote.
+  let root = "";
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "studio-coverage-cache-"));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("is the one monocart keeps under the e2e report directory", () => {
+    expect(coverageOptions.outputDir).toBe(E2E_COVERAGE_REPORT_DIR);
+    const report = new CoverageReport({
+      ...coverageOptions,
+      outputDir: path.join(root, E2E_COVERAGE_REPORT_DIR),
+    });
+
+    expect(report.hasCache()).toBe(false);
+    mkdirSync(path.join(root, E2E_COVERAGE_CACHE_DIR), { recursive: true });
+    expect(report.hasCache()).toBe(true);
   });
 });
 
