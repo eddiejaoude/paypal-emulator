@@ -1,10 +1,28 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 
 import type { StudioTransferEvent } from "@/lib/studio-stream";
 
+export const WEBHOOK_RECEIVED = "webhook:received";
+export const REFRESH_UI = "ui:refresh";
+
+/**
+ * How many refresh-worthy changes this server process has announced, and
+ * which process it is. See `liveVersion()`.
+ */
+interface LiveVersion {
+  boot: string;
+  changes: number;
+}
+
 // Survive Next.js hot-module reloads in development — store on global so the
-// same instance is reused when modules are re-evaluated.
-const g = global as typeof global & { __studioEventBus?: EventEmitter };
+// same instance is reused when modules are re-evaluated. It is also what makes
+// the proxy, every route handler and every page in one server process share
+// ONE bus and ONE live version, whichever bundle imported this file first.
+const g = global as typeof global & {
+  __studioEventBus?: EventEmitter;
+  __studioLiveVersion?: LiveVersion;
+};
 
 if (!g.__studioEventBus) {
   g.__studioEventBus = new EventEmitter();
@@ -13,8 +31,40 @@ if (!g.__studioEventBus) {
 
 export const eventBus = g.__studioEventBus;
 
-export const WEBHOOK_RECEIVED = "webhook:received";
-export const REFRESH_UI = "ui:refresh";
+if (!g.__studioLiveVersion) {
+  const fresh: LiveVersion = { boot: randomUUID(), changes: 0 };
+  const bump = (): void => {
+    fresh.changes += 1;
+  };
+  // Counted on the bus itself, so every producer that announces a change is
+  // counted without knowing this exists. Exactly the two events that send a
+  // tab the refresh frame: a transfer pulse changes nothing a page renders.
+  eventBus.on(WEBHOOK_RECEIVED, bump);
+  eventBus.on(REFRESH_UI, bump);
+  g.__studioLiveVersion = fresh;
+}
+
+const live = g.__studioLiveVersion;
+
+/**
+ * The version of what this server process has told its tabs to re-read: it
+ * moves on every WEBHOOK_RECEIVED and REFRESH_UI, and the boot id makes a
+ * restarted server a different version even at the same count (#1067).
+ *
+ * A tab's stream connects AFTER the page it belongs to was rendered, so an
+ * ingest that lands in between announces itself to nobody and the open page
+ * never shows it. The proxy stamps this on the request before anything
+ * renders (`LIVE_VERSION_HEADER`), the layout hands it to the header, and
+ * the stream route compares it on connect: different means the page may be
+ * missing something, and the stream sends the refresh frame it missed.
+ * Opaque: compared for equality only, never ordered.
+ */
+export function liveVersion(): string {
+  return `${live.boot}.${live.changes}`;
+}
+
+/** The request header the proxy stamps `liveVersion()` on (#1067). */
+export const LIVE_VERSION_HEADER = "x-studio-live-version";
 
 /**
  * Typed data movement for the transfer pulses (#523). Unlike REFRESH_UI —

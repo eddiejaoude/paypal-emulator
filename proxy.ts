@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { testRoutesEnabled } from "@/lib/e2e-only";
+import { LIVE_VERSION_HEADER, liveVersion } from "@/lib/event-bus";
 import { isTunnelRequest } from "@/lib/request-origin";
 
 /**
@@ -37,12 +38,30 @@ const TEST_ONLY_PATHS: Record<string, true> = {
   "/dashboard/studio-throw": true,
 };
 
+/**
+ * Local traffic continues to the route. A dashboard render also carries the
+ * live version as it stands BEFORE anything renders (#1067): layouts and
+ * pages render in parallel, so the layout cannot read it first itself, and a
+ * version read after a page's own reads would hide a change that landed
+ * between them. The layout hands it to the header's stream, which compares.
+ * `set` replaces any copy the browser sent, so the value is always ours.
+ */
+function continueLocal(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl;
+  if (pathname !== "/dashboard" && !pathname.startsWith("/dashboard/")) {
+    return NextResponse.next();
+  }
+  const headers = new Headers(request.headers);
+  headers.set(LIVE_VERSION_HEADER, liveVersion());
+  return NextResponse.next({ request: { headers } });
+}
+
 export function proxy(request: NextRequest): NextResponse {
   if (TEST_ONLY_PATHS[request.nextUrl.pathname] && !testRoutesEnabled()) {
     return new NextResponse(null, { status: 404 });
   }
 
-  if (!isTunnelRequest(request.headers)) return NextResponse.next();
+  if (!isTunnelRequest(request.headers)) return continueLocal(request);
 
   if (
     request.nextUrl.pathname === TUNNEL_ALLOWED_PATH &&

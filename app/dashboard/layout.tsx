@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Sidebar, type CredentialState } from "@/components/layout/sidebar";
 import {
   NAV_GROUPS_COOKIE,
@@ -45,6 +45,7 @@ import { getPollerState } from "@/lib/poller";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
+import { LIVE_VERSION_HEADER } from "@/lib/event-bus";
 import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
 import { getUnseenRequestCount } from "@/lib/api-log-store";
 import { getChaosSettings } from "@/lib/emulator/chaos";
@@ -516,6 +517,12 @@ export default async function DashboardLayout({
     (await cookies()).get(NAV_GROUPS_COOKIE)?.value,
   );
 
+  // The live version the proxy stamped before this render began (#1067), for
+  // the header's stream to compare on connect. Missing only if the proxy did
+  // not run; an empty baseline never matches, so the stream then refreshes
+  // once rather than trusting a render it cannot place.
+  const liveVersion = (await headers()).get(LIVE_VERSION_HEADER) ?? "";
+
   // The strip's subject is the TRANSACTIONS type, not "no type has ever
   // synced": Payments, Customers and the Activity feed are all fed by that
   // one type (lib/paypal.ts keys each reader on its own type), so a
@@ -621,6 +628,7 @@ export default async function DashboardLayout({
               profiles={profiles}
               offline={offline}
               offlinePinned={forcedOfflineEnv}
+              liveVersion={liveVersion}
             />
             {/* Above the data-source strip, and on the dashboard as well as
                 the wizard: STUDIO_OFFLINE=1 stands the first-run gate down,
