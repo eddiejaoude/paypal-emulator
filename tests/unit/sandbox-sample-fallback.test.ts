@@ -18,16 +18,21 @@
  * which is why this file exists separately: the mode is per data directory,
  * so one file cannot be in both.
  *
- * Every case here reads through a store with nothing in it. "Empty" is the
- * whole assertion, and the sample set is non-empty by construction (asserted
- * below), so a regression that restores the fallback fails every case.
+ * The first two groups read through a store with nothing in it. "Empty" is
+ * their whole assertion, and the sample set is non-empty by construction
+ * (asserted below), so a regression that restores the fallback fails every
+ * one of them. The search index group is different: it seeds the rows it
+ * asserts (an observed order, a synced row, a stored subscriber), because the
+ * claim there is that the index lists what the store holds, not only that it
+ * lists no samples.
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { loopbackRequest } from "../support/loopback-request";
 import { PAYMENT_SOURCES } from "@/types";
-import type { Order, PaymentTransaction } from "@/types";
+import type { Order, PaymentTransaction, Subscriber } from "@/types";
 import type { SearchItem } from "@/app/api/studio/search/route";
+import { subscriberHref } from "@/lib/subscriber-href";
 
 tempDataDir("sandbox-sample-fallback", {
   environment: "sandbox",
@@ -49,8 +54,13 @@ const {
 } = await import("@/lib/paypal");
 const { getMode } = await import("@/lib/env");
 const { emptySyncedDataHint } = await import("@/lib/sync-status");
-const { clearSyncMeta, insertPayment, replacePayments, setSyncMeta } =
-  await import("@/lib/sync-store");
+const {
+  insertPayment,
+  replacePayments,
+  resetAllStudioData,
+  setSyncMeta,
+  upsertSubscriber,
+} = await import("@/lib/sync-store");
 const { GET: searchGet } = await import("@/app/api/studio/search/route");
 const { SYNC_SANDBOX_ACTION } = await import("@/lib/mode-copy");
 const mock = await import("@/lib/mock");
@@ -189,9 +199,9 @@ describe("the search index on an unsynced sandbox app", () => {
   beforeEach(async () => {
     // The cases above leave sync stamps behind, and any stamp at all would
     // turn "never synced" into "synced and empty", passing for the wrong
-    // reason. Every source is cleared so each case states its own rows.
-    await clearSyncMeta();
-    await replacePayments([], "reporting", PAYMENT_SOURCES);
+    // reason. Every table is cleared so each case states its own rows:
+    // subscribers have no per-table clear, so this is the reset Settings runs.
+    await resetAllStudioData();
   });
 
   it("indexes the order the proxy observed and no sample payment or subscriber", async () => {
@@ -209,9 +219,12 @@ describe("the search index on an unsynced sandbox app", () => {
 
     const items = await searchIndex();
 
-    // The same rows the Payments list reads, which is the point.
+    // The Payments page reads the paged reader, a separate branch from the
+    // one the route calls, and #1061 was the two disagreeing.
     expect(paymentIds(items)).toEqual(["ORD-OBSERVED-1"]);
-    expect((await listPayments()).map((p) => p.id)).toEqual(["ORD-OBSERVED-1"]);
+    expect(
+      (await listPaymentsWithTimelinePage(1, 50)).payments.map((p) => p.id),
+    ).toEqual(["ORD-OBSERVED-1"]);
     expect(subscriberIds(items)).toEqual([]);
   });
 
@@ -227,6 +240,36 @@ describe("the search index on an unsynced sandbox app", () => {
     expect(items.filter((item) => sampleIds.has(item.id))).toEqual([]);
     expect(paymentIds(items)).toEqual([]);
     expect(subscriberIds(items)).toEqual([]);
+  });
+
+  it("indexes a stored subscriber before any sync", async () => {
+    // The positive half of the subscriber source: without it every `[]`
+    // above would also pass for a reader that threw, since the route turns a
+    // failing source into an empty one. A webhook stores a subscriber
+    // without any sync having run.
+    const stored: Subscriber = {
+      id: "I-STORED-1",
+      planId: "P-STORED",
+      planName: "Stored plan",
+      email: "stored.subscriber@example.com",
+      status: "ACTIVE",
+      nextBillingDate: "2026-04-01",
+      price: { amount: 29, currency: "USD" },
+      createdAt: "2026-03-01T00:00:00.000Z",
+    };
+    await upsertSubscriber(stored);
+
+    const items = await searchIndex();
+
+    expect(items.filter((item) => item.type === "subscriber")).toEqual([
+      {
+        type: "subscriber",
+        id: "I-STORED-1",
+        label: "stored.subscriber@example.com",
+        sub: "Stored plan · ACTIVE",
+        href: subscriberHref("I-STORED-1"),
+      },
+    ]);
   });
 
   it("indexes the synced rows once the first transactions sync has run", async () => {

@@ -277,6 +277,11 @@ describe("which dataset a read answers from", () => {
         .filter((i) => i.type === "order" || i.type === "transaction")
         .map((i) => i.id),
     ).toEqual(["ROW-1"]);
+    // Any sync turns the sample subscribers off too: listSubscribers asks
+    // samplesStandIn(hasSynced), not whether subscribers in particular synced.
+    expect(
+      items.filter((i) => i.type === "subscriber").map((i) => i.id),
+    ).toEqual([]);
   });
 });
 
