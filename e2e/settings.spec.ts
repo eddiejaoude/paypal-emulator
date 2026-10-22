@@ -9,7 +9,7 @@ import {
   SAMPLE_PLAN_NAMES,
 } from "@/lib/sample-ids";
 import { MOCK, authed } from "./support/api";
-import { settingsUrl } from "./support/settings";
+import { setChaos, settingsUrl } from "./support/settings";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { focusByTab } from "./support/focus";
 
@@ -484,20 +484,6 @@ test.describe("Webhook forward target", () => {
  */
 test.describe("Chaos settings", () => {
   const STATUS = "chaos-status";
-
-  async function setChaos(
-    page: Page,
-    values: { latency?: number; errors?: number; throttle?: number },
-  ) {
-    await page.goto(settingsUrl("testing"));
-    await page.getByLabel("Added latency").fill(String(values.latency ?? 0));
-    await page.getByLabel("Error rate").fill(String(values.errors ?? 0));
-    await page.getByLabel("429 rate").fill(String(values.throttle ?? 0));
-    // Apply is disabled when nothing changed — filling the values that are
-    // already stored is a no-op, and clicking a disabled button would hang.
-    const apply = page.getByRole("button", { name: "Apply chaos" });
-    if (await apply.isEnabled()) await apply.click();
-  }
 
   // Chaos outlives the tab, and this Studio is shared with the rest of the
   // suite — leave it off so no later spec inherits a flaky emulator.
