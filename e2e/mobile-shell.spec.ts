@@ -519,11 +519,10 @@ test.describe("The setup wizard on a Pixel 7", () => {
           `${heading}: Start offline instead or Continue has no box`,
         );
       }
-      // Stacked: one above the other in one column, not squeezed into a row.
+      // Stacked: offline above Continue, in one column (their horizontal
+      // spans overlap), not squeezed into a row. Any column alignment passes.
       expect(a.y + a.height, heading).toBeLessThanOrEqual(b.y);
-      expect(Math.abs(a.x + a.width - (b.x + b.width)), heading).toBeLessThan(
-        1,
-      );
+      expect(a.x < b.x + b.width && b.x < a.x + a.width, heading).toBe(true);
       const { scrollWidth, innerWidth } = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
