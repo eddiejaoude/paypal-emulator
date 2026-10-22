@@ -498,7 +498,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Connect wizard",
     summary:
-      "Copy-paste snippets for the official @paypal/paypal-server-sdk and for talking to the emulator, plus the one variable that moves you from offline to sandbox.",
+      "Copy-paste snippets for the official @paypal/paypal-server-sdk and for talking to the emulator, plus the two credential values that move you from the emulator to PayPal's sandbox with the same base URL.",
     href: "/dashboard/connect",
     area: "Tooling & automation",
   },
