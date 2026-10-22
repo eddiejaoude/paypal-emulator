@@ -961,9 +961,10 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "refusals. A sixth round (#706, 95 requests) measured that path: its " +
     "answer with and without a country and beside each constraint, every " +
     "field rule with its full path, location and description, the order " +
-    "between its layers, its payment_sources cap (100, found by bisection " +
-    "on both paths: #758), C2, and repeated bodies, whose detail order " +
-    "changes between requests on both paths. Every body it measured " +
+    "between its layers, its payment_sources cap (100 on both paths, found " +
+    "by bisection, where the document says 75: #758), C2, and repeated " +
+    "bodies, whose detail order changes between requests on both paths. " +
+    "Every body it measured " +
     "answered eligible_in_paypal_network and recommended false, and none " +
     "named a buyer's email or phone. Each refusal is pinned in " +
     "tests/unit/emulator-find-eligible-methods.test.ts. Not compared: the " +
