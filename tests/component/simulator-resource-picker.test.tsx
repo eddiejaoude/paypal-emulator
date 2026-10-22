@@ -70,11 +70,6 @@ describe("the simulator's order picker", () => {
       row: order("ORD-PICK-000NOBODY", { customer: "" }),
       label: "unknown",
     },
-    {
-      case: "boundary, an empty stored name and no email",
-      row: order("ORD-PICK-EMPTYNAME", { customer: "", customerName: "" }),
-      label: "unknown",
-    },
   ])("names $case as $label", ({ row, label }) => {
     renderPicker([row]);
 

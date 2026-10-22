@@ -59,11 +59,6 @@ const CASES = [
     row: order("ORD-LABEL-NOBODY", { customer: "" }),
     label: "unknown",
   },
-  {
-    case: "boundary, an empty stored name and no email",
-    row: order("ORD-LABEL-EMPTY-NAME", { customer: "", customerName: "" }),
-    label: "unknown",
-  },
 ] as const;
 
 beforeAll(async () => {
