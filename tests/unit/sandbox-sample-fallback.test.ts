@@ -22,8 +22,12 @@
  * whole assertion, and the sample set is non-empty by construction (asserted
  * below), so a regression that restores the fallback fails every case.
  */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
+import { PAYMENT_SOURCES } from "@/types";
+import type { Order, PaymentTransaction } from "@/types";
+import type { SearchItem } from "@/app/api/studio/search/route";
 
 tempDataDir("sandbox-sample-fallback", {
   environment: "sandbox",
@@ -45,7 +49,9 @@ const {
 } = await import("@/lib/paypal");
 const { getMode } = await import("@/lib/env");
 const { emptySyncedDataHint } = await import("@/lib/sync-status");
-const { setSyncMeta } = await import("@/lib/sync-store");
+const { clearSyncMeta, insertPayment, replacePayments, setSyncMeta } =
+  await import("@/lib/sync-store");
+const { GET: searchGet } = await import("@/app/api/studio/search/route");
 const { SYNC_SANDBOX_ACTION } = await import("@/lib/mode-copy");
 const mock = await import("@/lib/mock");
 
@@ -155,5 +161,93 @@ describe("why an empty page is empty", () => {
 
     expect(hint).toContain("returned nothing");
     expect(hint).not.toContain("Transaction Search");
+  });
+});
+
+/**
+ * The Cmd+K index (app/api/studio/search/route.ts) reads through the same
+ * rule as the pages above (#1061). It used to ask only "has this type
+ * synced", so an unsynced sandbox app was indexed as the sample set: an order
+ * the recording proxy observed was on the Payments list and missing from the
+ * palette, which offered the sample payments and subscribers instead.
+ */
+describe("the search index on an unsynced sandbox app", () => {
+  /** One fetch of the index, as the palette makes it on open. */
+  async function searchIndex(): Promise<SearchItem[]> {
+    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    expect(res.status).toBe(200);
+    return (await res.json()) as SearchItem[];
+  }
+
+  const paymentIds = (items: SearchItem[]) =>
+    items
+      .filter((item) => item.type === "order" || item.type === "transaction")
+      .map((item) => item.id);
+  const subscriberIds = (items: SearchItem[]) =>
+    items.filter((item) => item.type === "subscriber").map((item) => item.id);
+
+  beforeEach(async () => {
+    // The cases above leave sync stamps behind, and any stamp at all would
+    // turn "never synced" into "synced and empty", passing for the wrong
+    // reason. Every source is cleared so each case states its own rows.
+    await clearSyncMeta();
+    await replacePayments([], "reporting", PAYMENT_SOURCES);
+  });
+
+  it("indexes the order the proxy observed and no sample payment or subscriber", async () => {
+    const observed: Order = {
+      kind: "order",
+      id: "ORD-OBSERVED-1",
+      status: "COMPLETED",
+      intent: "CAPTURE",
+      amount: 25,
+      currency: "USD",
+      customer: "observed.buyer@example.com",
+      createdAt: "2026-03-01T00:00:00.000Z",
+    };
+    await insertPayment(observed, "proxy");
+
+    const items = await searchIndex();
+
+    // The same rows the Payments list reads, which is the point.
+    expect(paymentIds(items)).toEqual(["ORD-OBSERVED-1"]);
+    expect((await listPayments()).map((p) => p.id)).toEqual(["ORD-OBSERVED-1"]);
+    expect(subscriberIds(items)).toEqual([]);
+  });
+
+  it("indexes no payments or subscribers while the store is empty", async () => {
+    // The empty end of the same rule: nothing stored is nothing indexed, not
+    // the sample set standing in for it.
+    const items = await searchIndex();
+
+    const sampleIds = new Set([
+      ...mock.mockPayments.map((p) => p.id),
+      ...mock.mockSubscribers.map((s) => s.id),
+    ]);
+    expect(items.filter((item) => sampleIds.has(item.id))).toEqual([]);
+    expect(paymentIds(items)).toEqual([]);
+    expect(subscriberIds(items)).toEqual([]);
+  });
+
+  it("indexes the synced rows once the first transactions sync has run", async () => {
+    const synced: PaymentTransaction = {
+      kind: "transaction",
+      id: "ROW-SYNCED-1",
+      transactionId: "TXN-SYNCED-1",
+      status: "COMPLETED",
+      amount: 10,
+      currency: "USD",
+      customer: "synced.buyer@example.com",
+      createdAt: "2026-03-02T00:00:00.000Z",
+    };
+    await replacePayments([synced], "reporting", PAYMENT_SOURCES);
+    await setSyncMeta("transactions", 1);
+
+    const items = await searchIndex();
+
+    expect(paymentIds(items)).toEqual(["ROW-SYNCED-1"]);
+    expect(items.find((item) => item.id === "ROW-SYNCED-1")?.label).toBe(
+      "TXN-SYNCED-1",
+    );
   });
 });
