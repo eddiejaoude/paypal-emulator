@@ -79,6 +79,19 @@ test.describe("Docs", () => {
     await expect(page.getByText("x-studio-idempotent-replay: 1")).toBeVisible();
   });
 
+  // The nav labels where to start (#1028): the quick start is the docs index,
+  // so its entry is the first one and the only one marked current there.
+  test("the docs nav opens on the quick start", async ({ page }) => {
+    await page.goto("/docs/modes");
+    const nav = page.getByRole("navigation", { name: "Documentation" });
+    const first = nav.getByRole("link").first();
+    await expect(first).toHaveText("Quick start");
+    await first.click();
+    await expect(page).toHaveURL(/\/docs$/);
+    await expect(nav.locator("a[aria-current]")).toHaveCount(1);
+    await expect(first).toHaveAttribute("aria-current", "page");
+  });
+
   test("MDX pipe tables render as real tables", async ({ page }) => {
     // Every endpoints/reference table across the docs depends on remark-gfm;
     // without it the markdown degrades to paragraphs of pipe characters.
