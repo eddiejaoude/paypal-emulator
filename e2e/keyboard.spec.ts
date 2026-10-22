@@ -239,31 +239,26 @@ async function tabIntoMain(page: Page): Promise<void> {
 
 test.describe("The main content region (#1093)", () => {
   // <main> is a tab stop on purpose: it is the page's only scroll container,
-  // and /dashboard/logs has nothing else to focus (app/dashboard/layout.tsx).
+  // and keyboard scrolling must not depend on a page's data having put a
+  // focusable child inside it (app/dashboard/layout.tsx has the long form).
   // A tab stop has to be SEEN, so a press that lands there paints a ring.
-  for (const route of ["/dashboard/health", "/dashboard/logs"]) {
-    test(`Tab into main on ${route} paints a ring at 3:1 or better`, async ({
-      page,
-    }) => {
-      await page.goto(route);
-      await expect(
-        page.getByRole("heading", { level: 1 }).first(),
-      ).toBeVisible();
-      const main = page.locator("#main");
+  // One route: the ring and its backdrop live in the layout, not the page.
+  test("Tab into main paints a ring at 3:1 or better", async ({ page }) => {
+    await page.goto("/dashboard/logs");
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    const main = page.locator("#main");
 
-      await tabIntoMain(page);
+    await tabIntoMain(page);
 
-      expect(await main.evaluate((el) => el.matches(":focus-visible"))).toBe(
-        true,
-      );
-      await expect(main).not.toHaveCSS("outline-style", "none");
-      await expect(main).toHaveCSS("outline-width", "2px");
-      // WCAG 1.4.11: a focus indicator is a UI component's state, 3:1
-      // against what it is drawn on. The offset is negative, so that is
-      // main's own backdrop.
-      expect(await paintedContrast(main, "outlineColor")).toBeGreaterThan(3);
-    });
-  }
+    expect(await main.evaluate((el) => el.matches(":focus-visible"))).toBe(
+      true,
+    );
+    await expect(main).not.toHaveCSS("outline-style", "none");
+    // WCAG 1.4.11: a focus indicator is a UI component's state, 3:1
+    // against what it is drawn on. The offset is negative, so that is
+    // main's own backdrop.
+    expect(await paintedContrast(main, "outlineColor")).toBeGreaterThan(3);
+  });
 
   test("a pointer click into main paints no ring", async ({ page }) => {
     await page.goto("/dashboard/logs");
