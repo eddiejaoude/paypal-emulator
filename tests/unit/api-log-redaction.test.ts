@@ -62,6 +62,9 @@ describe("redactForStorage — OAuth token exchange", () => {
     // The allow-list is an object literal, so a bare index found Object's own
     // members and let a field named `constructor` through unmasked (#778).
     // The lookup lowercases first, so `Constructor` reaches the same member.
+    // `toString`, `hasOwnProperty` and `valueOf` were already masked before
+    // the fix: lowercased, they are no longer Object.prototype members. They
+    // stay as a guard in case the lowercasing ever changes.
     // `__proto__` is left out: the copy drops that field before the lookup
     // can be observed (#777).
     const inherited = {
