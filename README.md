@@ -1,6 +1,6 @@
 # PayPal Studio
 
-A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal: run it alongside your app to inspect payments, subscriptions, webhooks, and customers, fire real API calls, and test your webhook handler without a deploy. PayPal's [webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator) only posts to a listener it can reach on HTTPS port 443, and its events cannot be resent or verified through PayPal's verify-webhook-signature endpoint. Studio delivers signed events to your app on localhost, verifies them on its own copy of that endpoint, and resends them.
+A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal: run it alongside your app to inspect payments, subscriptions, webhooks, and customers, fire real API calls, and test your webhook handler without a deploy. PayPal's [webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator) only posts to a listener it can reach on HTTPS port 443, and its events cannot be resent, and cannot be verified through PayPal's verify-webhook-signature endpoint. Studio delivers signed events to your app on localhost, verifies them on its own copy of that endpoint, and resends them.
 
 > **Not affiliated with PayPal.** This is an independent, MIT-licensed developer tool. PayPal and the PayPal logo are trademarks of PayPal, Inc. This project is not endorsed by, sponsored by, or associated with PayPal, Inc.; it merely integrates with PayPal's public APIs.
 

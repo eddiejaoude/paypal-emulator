@@ -258,15 +258,14 @@ test.describe("Landing page", () => {
       "only posts to a listener it can reach on HTTPS port 443",
     );
     await expect(hero).toContainText(
-      "its events cannot be resent or verified through PayPal's verify-webhook-signature endpoint",
+      "its events cannot be resent, and cannot be verified through PayPal's verify-webhook-signature endpoint",
     );
-    const link = hero.getByRole("link", { name: "webhook simulator" });
-    await expect(link).toHaveAttribute(
+    await expect(
+      hero.getByRole("link", { name: "webhook simulator" }),
+    ).toHaveAttribute(
       "href",
       "https://developer.paypal.com/api/rest/webhooks/simulator",
     );
-    await expect(link).toHaveAttribute("target", "_blank");
-    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 });
 

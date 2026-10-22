@@ -1,3 +1,5 @@
+import { IconExternal } from "@/components/ui/icons";
+
 /**
  * What PayPal's own webhook simulator cannot do, and what Studio does instead
  * (#1026). One component for the two first surfaces that say it, the landing
@@ -19,7 +21,7 @@
  * verification: real, even offline"), and the webhook drawer's Retry forward
  * resends a delivery (components/dashboard/webhooks/payload-drawer.tsx).
  */
-export const PAYPAL_WEBHOOK_SIMULATOR_URL =
+const PAYPAL_WEBHOOK_SIMULATOR_URL =
   "https://developer.paypal.com/api/rest/webhooks/simulator";
 
 export function SandboxLimits({
@@ -32,16 +34,20 @@ export function SandboxLimits({
   return (
     <p className={className}>
       PayPal&apos;s{" "}
+      {/* A new tab, so the wizard is not lost, and the icon says so before
+          the link is followed, as the Developer Dashboard link on step 2
+          does. aria-hidden, so the name stays "webhook simulator". */}
       <a
         href={PAYPAL_WEBHOOK_SIMULATOR_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className={linkClassName}
+        className={`inline-flex items-center gap-1 ${linkClassName}`}
       >
         webhook simulator
+        <IconExternal />
       </a>{" "}
       only posts to a listener it can reach on HTTPS port 443, and its events
-      cannot be resent or verified through PayPal&apos;s
+      cannot be resent, and cannot be verified through PayPal&apos;s
       verify-webhook-signature endpoint. Studio delivers signed events to your
       app on localhost, verifies them on its own copy of that endpoint, and
       resends them.

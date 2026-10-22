@@ -156,7 +156,8 @@ export function IconX({ size = 14 }: { size?: number } = {}) {
 }
 
 // ─── IconExternal ─────────────────────────────────────────────────────────────
-// Consumers: health/page (size 10), logs-client (size 10), settings/page (size 11)
+// Consumers: health/page (size 10), logs-client (size 10), settings/page (size 11),
+// landing/sandbox-limits (size 10, the hero and the wizard's Welcome step)
 // NOTE: the setup wizard has a visually different external-link icon — it is a
 // single path in a different frame, so it stays its own glyph in
 // app/setup/steps/step-icons.tsx. Re-measured under #188: still true.
