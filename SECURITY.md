@@ -167,6 +167,20 @@ machine, by mode" below. Understanding both helps you judge what matters:
   emulator's resend route refuses them, and **Retry forward** stays disabled
   for them unless `STUDIO_FORWARD_UNVERIFIED` is on. A forged delivery Studio
   received from anyone else is still never forwarded.
+- **The forward target can be set from Settings, and only to this machine.**
+  Settings → Webhooks & sync → Forward target stores it in
+  `.studio/state.json` through a Server Action behind `assertLocalRequest`
+  (a loopback `Host`, no Cloudflare edge headers, and a loopback `Origin`
+  whenever one is sent), so neither the tunnel nor a page on the internet can
+  redirect deliveries. The value has to be an `http://` or `https://` URL
+  whose host is on the same fixed allowlist the `Origin` check uses
+  (`localhost`, `127.0.0.1`, `[::1]`). It is checked when it is saved and
+  again every time it is read, because a delivery can carry payer details and
+  a browser session must not be able to send them off the machine. A LAN or
+  container host stays possible only through `STUDIO_FORWARD_URL`, which only
+  whoever starts the process can set: it takes precedence over the stored
+  value, and while it is set the Settings field is locked and the Server
+  Action refuses to store anything.
 - **A signature that could not be CHECKED is not a signature that failed.**
   When PayPal cannot be reached (network error, token failure, outage,
   unreadable answer), Studio stores the delivery as `verification-pending`,

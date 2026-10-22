@@ -293,7 +293,7 @@ The **Webhooks** page can change which events a registered endpoint receives, in
 
 This is where Studio shines. The full flow:
 
-1. Set `STUDIO_FORWARD_URL` in `.env.local` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`)
+1. Set the **Forward target** in Settings → Webhooks & sync to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`). It applies to the next event with no restart. Settings accepts this machine only; for another host, set `STUDIO_FORWARD_URL` in `.env.local` instead, which takes precedence
 2. Click **Enable tunnel** in the header: Studio spins up a Cloudflare Quick Tunnel and registers it as a webhook endpoint with your PayPal app automatically
 3. Trigger a payment or subscription event in your integration
 4. PayPal sends the webhook to the tunnel → Studio verifies the signature with PayPal → Studio forwards it to your local handler → your handler's answer goes back to PayPal, so a handler that fails gets PayPal's own retries and every redelivery reaches it again ([details](http://localhost:2999/docs/webhooks#acknowledgment-and-redelivery))
