@@ -545,7 +545,12 @@ test.describe("Subscriptions page actions", () => {
     // (#1092). Cutting the stream is the only thing that keeps this page
     // stale: the refusal below revalidates nothing, and no other client
     // code refreshes a row on its own.
-    await page.route("**/api/studio/stream", (route) => route.abort());
+    // Matched by path, not by glob: the stream URL may carry a query (#1067),
+    // and a glob is anchored at the end, so it would silently stop matching.
+    await page.route(
+      (url) => url.pathname === "/api/studio/stream",
+      (route) => route.abort(),
+    );
 
     const id = await approvedSubscription(request, {
       email: "lifecycle@test.example.com",
