@@ -10,12 +10,22 @@ import {
 import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { FreshRow, FreshRowsProvider } from "@/components/dashboard/fresh-rows";
-import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
+import {
+  PaymentProvenanceChip,
+  ProvenanceChip,
+} from "@/components/dashboard/payment-provenance";
 import { ActivityIcon } from "@/components/layout/activity-icon";
 import { ActivitySub } from "@/components/layout/activity-sub";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
-import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
+import {
+  NO_REAL_DELIVERIES,
+  SAMPLE_ATTEMPT_EXPLANATION,
+  SAMPLE_EXPLANATION,
+  SAMPLE_LABEL,
+  isMockEvent,
+  isUntouchedSample,
+} from "@/lib/webhook-health";
 import { ACTIVITY_EMPTY_HINT } from "@/lib/sync-status";
 import {
   METRIC_DEFINITIONS,
@@ -486,6 +496,22 @@ export default async function OverviewPage() {
                       <span className="text-xs text-zinc-400">
                         {fmtDateTimeShort(event.timestamp)}
                       </span>
+                      {/* The Webhooks feed's marker, in this panel's chip:
+                          offline these rows are the seed, and without it a
+                          fixture reads as a delivery your handler took.
+                          Its sentence is the one the feed puts on the
+                          status, since this panel's badge has none. */}
+                      {isMockEvent(event) && (
+                        <ProvenanceChip
+                          label={SAMPLE_LABEL}
+                          hue="inert"
+                          tooltip={
+                            isUntouchedSample(event)
+                              ? SAMPLE_ATTEMPT_EXPLANATION
+                              : SAMPLE_EXPLANATION
+                          }
+                        />
+                      )}
                       <Badge status={event.status} />
                     </div>
                   </Link>
