@@ -1681,7 +1681,130 @@ const orderSteps: ScenarioStep[] = [
       "void an authorization asking for the representation",
     ),
   },
+  // ── Currency codes on money #763 did not measure (#1005) ─────────────────
+  //
+  // #763 measured a unit's own amount.currency_code on create. These steps
+  // send the same three codes (`us1`, which is not letters, `XYZ`, which
+  // PayPal does not know, and `INR`, which the contract app's account does
+  // not take) to the three places no run has compared: a breakdown part, an
+  // item's unit_amount, and a PATCH that replaces the amount. The emulator's
+  // answers are in the compatibility matrix as not measured, and the drift
+  // diff of the first credentialed run is the measurement: an agreeing step
+  // is green, and a differing one fails with both bodies printed.
+  //
+  // So `expect` asserts only what both surfaces must share whatever sandbox
+  // answers, a machine-readable 4xx refusal, and not the emulator's exact
+  // answer: a sandbox `expect` failure stops every later sandbox step in the
+  // scenario, and a drift failure stops nothing. They are the last steps for
+  // the same reason: if sandbox answers one with a 2xx or a 5xx, the steps
+  // it skips are only these. Refusals, so nothing is left in the account
+  // but the CREATED order the PATCH steps send to, which expires unapproved.
+  ...unmeasuredCurrencySteps(),
 ];
+
+/**
+ * The #1005 steps: each code on a breakdown part and on an item's
+ * unit_amount, beside a unit amount in USD, then a CREATED order whose
+ * amount each code replaces. See the comment where `orderSteps` spreads them.
+ */
+function unmeasuredCurrencySteps(): ScenarioStep[] {
+  // Inside the function: `orderSteps` calls it while the module is still
+  // evaluating, before a `const` declared below `orderSteps` exists.
+  const codes = [
+    ["us1", "malformed"],
+    ["XYZ", "unknown"],
+    ["INR", "unsupported"],
+  ] as const;
+  const refused = (exchange: ContractExchange): void => {
+    expectRefusal(exchange);
+    expectDebugId(exchange);
+  };
+  const creates = (
+    [
+      [
+        "item_total",
+        "item-total",
+        (code: string): Record<string, unknown> => ({
+          amount: {
+            currency_code: "USD",
+            value: "10.00",
+            breakdown: { item_total: { currency_code: code, value: "10.00" } },
+          },
+        }),
+      ],
+      [
+        "item unit_amount",
+        "item-unit-amount",
+        (code: string): Record<string, unknown> => ({
+          amount: {
+            currency_code: "USD",
+            value: "10.00",
+            breakdown: { item_total: { currency_code: "USD", value: "10.00" } },
+          },
+          items: [
+            {
+              name: "Contract item",
+              quantity: "1",
+              unit_amount: { currency_code: code, value: "10.00" },
+            },
+          ],
+        }),
+      ],
+    ] as const
+  ).flatMap(([where, whereKey, unit]) =>
+    codes.map(([code, key]): ScenarioStep => ({
+      name: `create an order whose ${where} currency is ${code}`,
+      request: (context) => ({
+        method: "POST",
+        path: "/v2/checkout/orders",
+        json: {
+          intent: "CAPTURE",
+          purchase_units: [{ reference_id: "default", ...unit(code) }],
+        },
+        requestId: context.requestId(`order-${whereKey}-currency-${key}`),
+      }),
+      expect: refused,
+    })),
+  );
+  const patches = codes.map(([code, key]): ScenarioStep => ({
+    name: `patch an order's amount to currency ${code}`,
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v2/checkout/orders/${context.get("currencyPatchOrderId")}`,
+      json: [
+        {
+          op: "replace",
+          path: "/purchase_units/@reference_id=='default'/amount",
+          value: { currency_code: code, value: "10.00" },
+        },
+      ],
+      requestId: context.requestId(`order-patch-currency-${key}`),
+    }),
+    expect: refused,
+  }));
+  return [
+    ...creates,
+    {
+      // Its own order, so a PATCH sandbox takes changes no order another
+      // step reads.
+      name: "create an order to patch with unmeasured currency codes",
+      request: (context) => ({
+        method: "POST",
+        path: "/v2/checkout/orders",
+        json: orderBody("CAPTURE"),
+        requestId: context.requestId("order-currency-patch-create"),
+      }),
+      expect: (exchange) => {
+        expect(exchange.status).toBe(201);
+        expect(text(exchange, "status")).toBe("CREATED");
+      },
+      capture: (exchange, context) => {
+        context.set("currencyPatchOrderId", text(exchange, "id"));
+      },
+    },
+    ...patches,
+  ];
+}
 
 /**
  * A card AUTHORIZE create, which sandbox authorizes in the call: `201
