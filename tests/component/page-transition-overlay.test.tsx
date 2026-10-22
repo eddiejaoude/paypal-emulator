@@ -1,11 +1,12 @@
 /**
  * `components/layout/page-transition` — which URL changes remount the page.
  *
- * The key is the pathname, so a navigation is an exit/enter pair. The one
- * URL change that is not a navigation away is an intercepted route filling
- * the dashboard's @modal slot: the URL becomes /approve while the page stays
- * beneath the overlay. Keyed on the raw pathname, that page remounted and
- * lost its client state, the Test Lab's created order id among it (#1022).
+ * The key is the children slot's active segments, so a navigation is an
+ * exit/enter pair. The one URL change that is not a navigation away is an
+ * intercepted route filling the dashboard's @modal slot: the URL becomes
+ * /approve while the children slot keeps the page beneath the overlay. Keyed
+ * on the pathname, that page remounted and lost its client state, the Test
+ * Lab's created order id among it (#1022).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
@@ -13,12 +14,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PageTransition } from "@/components/layout/page-transition";
 
-let pathname = "/dashboard/sandbox";
-let overlay: string | null = null;
+/** What the children slot shows, as Next reports it to the dashboard layout. */
+let childrenSegments = ["sandbox"];
 vi.mock("next/navigation", () => ({
-  usePathname: () => pathname,
-  useSelectedLayoutSegment: (slot: string) =>
-    slot === "modal" ? overlay : null,
+  useSelectedLayoutSegments: (slot = "children") =>
+    slot === "children" ? childrenSegments : [],
 }));
 
 /** Client state that survives only if its instance does. */
@@ -40,23 +40,17 @@ function page() {
 }
 
 beforeEach(() => {
-  pathname = "/dashboard/sandbox";
-  overlay = null;
+  childrenSegments = ["sandbox"];
 });
 
 describe("PageTransition", () => {
-  it("keeps the page mounted while an intercepted overlay masks the URL, and after it closes", async () => {
+  it("keeps the page mounted while an overlay fills the other slot", async () => {
     const { rerender } = render(page());
     await userEvent.click(screen.getByRole("button"));
-    expect(screen.getByRole("button").textContent).toBe("Pressed 1");
 
-    pathname = "/approve";
-    overlay = "(...)approve";
+    // Opening and closing the overlay: the URL moves to /approve and back,
+    // the children slot's segments do not.
     rerender(page());
-    expect(screen.getByRole("button").textContent).toBe("Pressed 1");
-
-    pathname = "/dashboard/sandbox";
-    overlay = null;
     rerender(page());
     expect(screen.getByRole("button").textContent).toBe("Pressed 1");
   });
@@ -65,7 +59,17 @@ describe("PageTransition", () => {
     const { rerender } = render(page());
     await userEvent.click(screen.getByRole("button"));
 
-    pathname = "/dashboard/payments";
+    childrenSegments = ["payments"];
+    rerender(page());
+    expect(screen.getByRole("button").textContent).toBe("Pressed 0");
+  });
+
+  it("boundary: a dynamic segment change is a navigation too", async () => {
+    childrenSegments = ["payments", "ORD-A"];
+    const { rerender } = render(page());
+    await userEvent.click(screen.getByRole("button"));
+
+    childrenSegments = ["payments", "ORD-B"];
     rerender(page());
     expect(screen.getByRole("button").textContent).toBe("Pressed 0");
   });

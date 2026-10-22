@@ -41,13 +41,4 @@ describe("magicAmountExamples", () => {
     expect(examples.map((e) => e.value)).toContain("10.09");
     expect(failureScenarioFor(10.09)).toBe("capture_denied");
   });
-
-  it("keeps the scenario on another whole amount, including zero", () => {
-    const zero = magicAmountExamples(0);
-    expect(zero[0]?.value).toBe("0.00");
-    for (const { value, scenario } of zero.slice(1)) {
-      expect(value).toMatch(/^0\.\d{2}$/);
-      expect(failureScenarioFor(Number(value))).toBe(scenario);
-    }
-  });
 });

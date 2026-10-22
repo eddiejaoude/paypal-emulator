@@ -72,7 +72,7 @@ export const SCENARIO_LABEL: Readonly<Record<FailureScenario, string>> = {
 
 /** One amount the Test Lab offers beside its Amount field. */
 export interface MagicAmount {
-  /** A two-decimal value, `<whole>.<cents>`. */
+  /** A two-decimal value, `10.<cents>`. */
   value: string;
   /** The scenario its cents select, or null for the plain success value. */
   scenario: FailureScenario | null;
@@ -81,20 +81,18 @@ export interface MagicAmount {
 
 /**
  * The plain success value first, then one example per `SCENARIO_BY_CENTS`
- * entry in ascending cents, all on the same whole amount so only the cents
- * differ. Derived from the table the emulator dispatches on, the way the
- * landing page's count is, so a new magic amount is offered by itself.
+ * entry in ascending cents, all on 10 so only the cents differ (the Test
+ * Lab's default amount is 10.00). Derived from the table the emulator
+ * dispatches on, the way the landing page's count is, so a new magic amount
+ * is offered by itself.
  */
-export function magicAmountExamples(whole = 10): MagicAmount[] {
+export function magicAmountExamples(): MagicAmount[] {
   const scenarios = Object.entries(SCENARIO_BY_CENTS).map(
     ([cents, scenario]): MagicAmount => ({
-      value: `${whole}.${cents.padStart(2, "0")}`,
+      value: `10.${cents.padStart(2, "0")}`,
       scenario,
       label: SCENARIO_LABEL[scenario],
     }),
   );
-  return [
-    { value: `${whole}.00`, scenario: null, label: "Success" },
-    ...scenarios,
-  ];
+  return [{ value: "10.00", scenario: null, label: "Success" }, ...scenarios];
 }

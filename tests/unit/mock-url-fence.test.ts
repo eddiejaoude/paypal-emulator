@@ -78,3 +78,33 @@ describe("STUDIO_MOCK_URL", () => {
     );
   });
 });
+
+describe("isStudioApprovalPage (#1022)", () => {
+  it.each([
+    ["the return leg Studio hands out", "http://localhost:2999/approve", true],
+    [
+      "with the PayerID query",
+      "http://localhost:2999/approve?token=I-1&PayerID=P",
+      true,
+    ],
+    ["the cancel leg", "http://localhost:2999/approve?cancelled=1", true],
+    ["an app on another loopback port", "http://localhost:3000/approve", false],
+    ["another host for the same port", "http://127.0.0.1:2999/approve", false],
+    ["another Studio path", "http://localhost:2999/approved", false],
+    ["an unparseable stored url", "not a url", false],
+    ["no url at all", undefined, false],
+  ])("%s", async (_, url, expected) => {
+    const env = await loadEnv();
+    expect(env.isStudioApprovalPage(url)).toBe(expected);
+  });
+
+  it("follows STUDIO_MOCK_URL's origin, as the return leg does", async () => {
+    const env = await loadEnv("http://127.0.0.1:4100/api/mock");
+    expect(env.isStudioApprovalPage("http://127.0.0.1:4100/approve")).toBe(
+      true,
+    );
+    expect(env.isStudioApprovalPage("http://localhost:2999/approve")).toBe(
+      false,
+    );
+  });
+});

@@ -6,8 +6,9 @@
  * Scoped, deliberately: a React <ViewTransition> around only <main>'s
  * contents, so a route change fades the page being swapped while the rail,
  * toolbar and strip hold still — those did not change, so they do not
- * move. The key is the pathname, which makes a navigation an exit/enter
- * pair (the old page leaves, the new one arrives) rather than an update.
+ * move. The key is the page the children slot shows, which makes a
+ * navigation an exit/enter pair (the old page leaves, the new one arrives)
+ * rather than an update.
  *
  * The inverse matters just as much: `default="none"` means a router.refresh
  * — which is most of what touches this subtree, one per SSE burst — mutates
@@ -24,28 +25,27 @@
  * aliases the app's React runtime to the canary build that exports it; the
  * bundled guide explicitly documents importing it from "react".
  */
-import { useState, ViewTransition, type ReactNode } from "react";
-import { usePathname, useSelectedLayoutSegment } from "next/navigation";
+import { ViewTransition, type ReactNode } from "react";
+import { useSelectedLayoutSegments } from "next/navigation";
 
 export function PageTransition({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-  // The dashboard layout's @modal slot: null unless an intercepted route
-  // (app/dashboard/@modal/(...)approve) fills it. Opening one moves the URL
-  // to /approve while the page it covers stays in the children slot, so a
-  // key read straight from the pathname remounted that page under the
-  // overlay and threw its client state away: the Test Lab's created order
-  // id, the control focus should return to (#1022). The key therefore holds
-  // the last pathname seen with no overlay open, adjusted during render
-  // rather than in an effect.
-  const overlay = useSelectedLayoutSegment("modal");
-  const [pagePath, setPagePath] = useState(pathname);
-  if (overlay === null && pagePath !== pathname) setPagePath(pathname);
+  // The children slot's segments, not usePathname(). The two agree on every
+  // ordinary navigation, but an intercepted route (the @modal approval
+  // overlay, app/dashboard/@modal/(...)approve) moves the URL to /approve
+  // while the children slot keeps the page it covers: a soft navigation
+  // "maintains the other slot's active subpages, even if they don't match
+  // the current URL" (next/dist/docs/.../parallel-routes.md). Keyed on the
+  // pathname, that page remounted under the overlay and lost its client
+  // state: the Test Lab's created order id, and the control focus returns
+  // to (#1022). The segments exclude the query, as the pathname did, so a
+  // ?tab= or ?page= change still updates in place.
+  const key = useSelectedLayoutSegments().join("/");
   return (
     // flex-1 + flex-col keeps the wrapper invisible to layout: children
     // were direct flex items of <main>'s column before and land in the
     // same context now.
     <ViewTransition
-      key={overlay === null ? pathname : pagePath}
+      key={key}
       default="none"
       enter="vt-page-in"
       exit="vt-page-out"
