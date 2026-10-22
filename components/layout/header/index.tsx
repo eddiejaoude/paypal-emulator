@@ -42,6 +42,7 @@ export function Header({
   initialMcpEnabled = false,
   initialTunnel,
   initialPolling,
+  tunnelTarget,
   initialSyncStatus,
   initialForwardTarget,
   initialChaos,
@@ -66,6 +67,11 @@ export function Header({
    */
   initialTunnel: TunnelState;
   initialPolling: PollerState;
+  /**
+   * The origin the tunnel forwards to (lib/tunnel.ts `getTunnelTarget`), so
+   * the popover names what cloudflared dials rather than a literal (#1020).
+   */
+  tunnelTarget: string;
   initialSyncStatus: SyncStatus;
   initialForwardTarget: ForwardTargetHealth;
   /**
@@ -214,6 +220,7 @@ export function Header({
           <TunnelToggle
             initialTunnel={initialTunnel}
             initialPolling={initialPolling}
+            tunnelTarget={tunnelTarget}
           />
 
           {/* MCP endpoint toggle */}

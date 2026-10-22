@@ -40,7 +40,7 @@ import type { SyncDataType } from "@/lib/sync-data-types";
 import { hasSynced } from "@/lib/sync-store";
 import { buildSyncStatus } from "@/lib/sync-status";
 import { forwardTargetConfig } from "@/lib/forward-target";
-import { getTunnelState } from "@/lib/tunnel";
+import { getTunnelState, getTunnelTarget } from "@/lib/tunnel";
 import { getPollerState } from "@/lib/poller";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
@@ -610,6 +610,7 @@ export default async function DashboardLayout({
               initialMcpEnabled={mcpEnabled}
               initialTunnel={getTunnelState()}
               initialPolling={getPollerState()}
+              tunnelTarget={getTunnelTarget()}
               initialSyncStatus={syncStatus}
               initialForwardTarget={forwardTargetConfig()}
               initialChaos={chaos}
