@@ -18,9 +18,16 @@ import type { Locator } from "@playwright/test";
  * Measured in the page rather than from the class name: Tailwind v4 emits
  * oklch, so the numbers only exist once the engine has resolved and painted
  * them. tests/support/contrast.ts is the class-name half of the evidence.
+ *
+ * `property` "outlineColor" measures a focus ring drawn INSIDE the element
+ * (a negative outline-offset), whose backdrop is the same element tree the
+ * text's is (#1093).
  */
-export async function paintedContrast(text: Locator): Promise<number> {
-  return text.evaluate((el) => {
+export async function paintedContrast(
+  text: Locator,
+  property: "color" | "outlineColor" = "color",
+): Promise<number> {
+  return text.evaluate((el, paintedProperty) => {
     const canvas = document
       .createElement("canvas")
       .getContext("2d", { willReadFrequently: true });
@@ -69,11 +76,11 @@ export async function paintedContrast(text: Locator): Promise<number> {
       return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
     }
 
-    const declared = getComputedStyle(el).color;
+    const declared = getComputedStyle(el)[paintedProperty];
     const [tr, tg, tb, ta] = toRgba(declared);
     if (ta === 0) throw new Error(`canvas could not paint colour ${declared}`);
     const bg = backdrop(el);
-    // Text alpha composites over the same backdrop.
+    // The colour's alpha composites over the same backdrop.
     const painted: [number, number, number] = [
       tr * ta + bg[0] * (1 - ta),
       tg * ta + bg[1] * (1 - ta),
@@ -83,5 +90,5 @@ export async function paintedContrast(text: Locator): Promise<number> {
     const b = luminance(bg);
     const [hi, lo] = a > b ? [a, b] : [b, a];
     return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
-  });
+  }, property);
 }
