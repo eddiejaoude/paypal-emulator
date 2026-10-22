@@ -28,7 +28,10 @@ import {
   isNextServerDump,
   serverDumpProblems,
 } from "../../scripts/coverage-e2e.mjs";
-import type { LedgerRecord } from "../../scripts/coverage-e2e.mjs";
+import type {
+  LedgerOutcome,
+  LedgerRecord,
+} from "../../scripts/coverage-e2e.mjs";
 
 /** A V8 dump listing scripts at these urls. */
 const dump = (...urls: string[]) =>
@@ -205,14 +208,23 @@ describe("the servers the check expects", () => {
 const LEDGER = E2E_BROWSER_LEDGER_DIR;
 const CACHE = "coverage/e2e/.cache";
 
-/** A ledger record as the fixture writes it, with `overrides` applied. */
-const record = (overrides: Partial<LedgerRecord> = {}) =>
+const TITLE = "dashboard.spec.ts › Dashboard › renders";
+
+/** A ledger record as the fixture writes it: `outcome`, under one test. */
+const record = (
+  outcome: LedgerOutcome,
+  extra: { test?: string; lostFlushes?: string[] } = {},
+) =>
   JSON.stringify({
-    test: "dashboard.spec.ts › Dashboard › renders",
-    cacheId: "abc",
-    lostFlushes: [],
-    ...overrides,
+    test: extra.test ?? TITLE,
+    lostFlushes: extra.lostFlushes ?? [],
+    ...outcome,
   } satisfies LedgerRecord);
+
+const cachedAs = (cacheId: string): LedgerOutcome => ({
+  status: "cached",
+  cacheId,
+});
 
 const checkBrowser = (tree: Record<string, Record<string, string>>) =>
   browserFlushProblems(LEDGER, CACHE, reader(tree));
@@ -221,8 +233,8 @@ describe("browserFlushProblems", () => {
   it("passes a run in which every page reached monocart's cache", () => {
     const result = checkBrowser({
       [LEDGER]: {
-        "a.json": record({ cacheId: "abc" }),
-        "b.json": record({ cacheId: "def" }),
+        "a.json": record(cachedAs("abc")),
+        "b.json": record(cachedAs("def")),
       },
       [CACHE]: {
         "coverage-abc.json": "{}",
@@ -231,30 +243,59 @@ describe("browserFlushProblems", () => {
       },
     });
 
-    expect(result).toEqual({ problems: [], pages: 2 });
+    expect(result).toEqual({ problems: [], pages: 2, noScript: 0 });
   });
 
-  it("reports a page whose teardown never handed its coverage over", () => {
+  // The case the first full gate run of this branch met: mcp.spec.ts's
+  // afterEach asks for `page`, probes over the API and returns, so the page
+  // runs no script and monocart's add() refuses the empty list.
+  it("passes a page that ran no script, counted apart from the measured ones", () => {
     const result = checkBrowser({
       [LEDGER]: {
-        "a.json": record({ cacheId: "abc" }),
-        "b.json": record({ test: "approve.spec.ts › approves", cacheId: null }),
+        "a.json": record(cachedAs("abc")),
+        "b.json": record({ status: "no-script" }),
+      },
+      [CACHE]: { "coverage-abc.json": "{}" },
+    });
+
+    expect(result).toEqual({ problems: [], pages: 1, noScript: 1 });
+  });
+
+  it("reports a page whose teardown never finished", () => {
+    const result = checkBrowser({
+      [LEDGER]: {
+        "a.json": record(cachedAs("abc")),
+        "b.json": record(
+          { status: "started" },
+          { test: "approve.spec.ts › approves" },
+        ),
       },
       [CACHE]: { "coverage-abc.json": "{}" },
     });
 
     expect(result.problems).toEqual([
       expect.stringMatching(
-        /^"approve\.spec\.ts › approves": coverage started but .* never handed it to monocart/,
+        /^"approve\.spec\.ts › approves": coverage started but the page's teardown never finished/,
       ),
     ]);
     expect(result.pages).toBe(1);
   });
 
+  it("reports a page whose coverage monocart refused", () => {
+    const result = checkBrowser({
+      [LEDGER]: { "a.json": record({ status: "refused" }) },
+      [CACHE]: {},
+    });
+
+    expect(result.problems).toEqual([
+      expect.stringMatching(/monocart's add\(\) answered nothing/),
+    ]);
+  });
+
   it("reports a snapshot lost before a navigation, even when the rest arrived", () => {
     const result = checkBrowser({
       [LEDGER]: {
-        "a.json": record({
+        "a.json": record(cachedAs("abc"), {
           lostFlushes: ["Target page, context or browser has been closed"],
         }),
       },
@@ -269,9 +310,26 @@ describe("browserFlushProblems", () => {
     expect(result.pages).toBe(0);
   });
 
+  it("reports a lost snapshot on a page that otherwise ran no script", () => {
+    const result = checkBrowser({
+      [LEDGER]: {
+        "a.json": record(
+          { status: "no-script" },
+          { lostFlushes: ["Session closed"] },
+        ),
+      },
+    });
+
+    expect(result).toEqual({
+      problems: [expect.stringMatching(/1 snapshot\(s\).*Session closed/)],
+      pages: 0,
+      noScript: 0,
+    });
+  });
+
   it("reports coverage handed over but missing from the cache", () => {
     const result = checkBrowser({
-      [LEDGER]: { "a.json": record({ cacheId: "gone" }) },
+      [LEDGER]: { "a.json": record(cachedAs("gone")) },
       [CACHE]: { "coverage-abc.json": "{}" },
     });
 
@@ -295,15 +353,32 @@ describe("browserFlushProblems", () => {
   );
 
   it.each([
-    ["cut short mid-write", '{"test":"x","cach'],
-    ["missing a field", JSON.stringify({ test: "x", cacheId: "abc" })],
+    ["cut short mid-write", '{"test":"x","stat'],
+    ["missing its status", JSON.stringify({ test: "x", lostFlushes: [] })],
     [
-      "holding a field of the wrong type",
-      JSON.stringify({ test: "x", cacheId: 7, lostFlushes: [] }),
+      "holding a status the fixture never writes",
+      JSON.stringify({ test: "x", lostFlushes: [], status: "done" }),
+    ],
+    [
+      "cached with no cache id",
+      JSON.stringify({ test: "x", lostFlushes: [], status: "cached" }),
+    ],
+    [
+      "cached with an empty cache id",
+      JSON.stringify({
+        test: "x",
+        lostFlushes: [],
+        status: "cached",
+        cacheId: "",
+      }),
     ],
     [
       "holding a lost flush that is not a message",
-      JSON.stringify({ test: "x", cacheId: "abc", lostFlushes: [1] }),
+      JSON.stringify({ test: "x", lostFlushes: [1], status: "no-script" }),
+    ],
+    [
+      "with a title that is not a string",
+      JSON.stringify({ test: 7, lostFlushes: [], status: "no-script" }),
     ],
   ])("reports a record %s as one it cannot account for", (_label, text) => {
     const result = checkBrowser({

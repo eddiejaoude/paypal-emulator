@@ -10,7 +10,10 @@ import {
   readIfExists,
 } from "../../scripts/coverage-common.mjs";
 import type { V8Entry } from "../../scripts/coverage-common.mjs";
-import type { LedgerRecord } from "../../scripts/coverage-e2e.mjs";
+import type {
+  LedgerOutcome,
+  LedgerRecord,
+} from "../../scripts/coverage-e2e.mjs";
 import { E2E_BROWSER_LEDGER_DIR } from "./data-dirs.mjs";
 import { EVIDENCE_NOW, PR_EVIDENCE } from "./pr-evidence";
 
@@ -111,12 +114,13 @@ export const test = base.extend({
       E2E_BROWSER_LEDGER_DIR,
       `${randomUUID()}.json`,
     );
-    const ledger: LedgerRecord = {
-      test: testInfo.titlePath.join(" › "),
-      cacheId: null,
-      lostFlushes: [],
+    const title = testInfo.titlePath.join(" › ");
+    const lostFlushes: string[] = [];
+    let outcome: LedgerOutcome = { status: "started" };
+    const writeLedger = () => {
+      const record: LedgerRecord = { test: title, lostFlushes, ...outcome };
+      writeFileSync(ledgerFile, JSON.stringify(record));
     };
-    const writeLedger = () => writeFileSync(ledgerFile, JSON.stringify(ledger));
     writeLedger();
 
     const snapshots: V8Entry[][] = [];
@@ -128,7 +132,7 @@ export const test = base.extend({
         // A coverage detail must never fail somebody's test, so the test goes
         // on; the ledger is what makes the loss loud, by failing the report
         // step that would otherwise measure a page short of what it ran.
-        ledger.lostFlushes.push(
+        lostFlushes.push(
           error instanceof Error ? error.message : String(error),
         );
         writeLedger();
@@ -154,14 +158,22 @@ export const test = base.extend({
     const final = await page.coverage.stopJSCoverage();
     await session.detach().catch(() => {});
 
-    // Every instance shares the same outputDir, so add() appends to one
-    // on-disk cache that coverage-e2e.mjs reads at generate() time.
-    const added = await new CoverageReport(coverageOptions).add(
-      mergeV8Coverage([...snapshots, final], (url) =>
-        readIfExists(diskPathFor(url)),
-      ),
+    const merged = mergeV8Coverage([...snapshots, final], (url) =>
+      readIfExists(diskPathFor(url)),
     );
-    ledger.cacheId = added?.id ?? null;
+    if (merged.length === 0) {
+      // A page the test asked for and never navigated ran no script, and
+      // monocart's add() refuses an empty list, so there is nothing to hand
+      // over and nothing was lost.
+      outcome = { status: "no-script" };
+    } else {
+      // Every instance shares the same outputDir, so add() appends to one
+      // on-disk cache that coverage-e2e.mjs reads at generate() time.
+      const added = await new CoverageReport(coverageOptions).add(merged);
+      outcome = added
+        ? { status: "cached", cacheId: added.id }
+        : { status: "refused" };
+    }
     writeLedger();
   },
 });

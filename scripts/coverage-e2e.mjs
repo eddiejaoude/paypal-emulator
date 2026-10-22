@@ -185,16 +185,32 @@ export const serverDumpProblems = (servers, dirOf, io = disk) => {
 };
 
 /**
- * What e2e/support/coverage-fixture.ts writes for every page it measures.
- * Written once with `cacheId: null` when coverage starts, and again once the
- * page's coverage is in monocart's cache, so a record still holding null is a
- * page whose teardown never got that far.
+ * Where a measured page's coverage ended up, as the fixture last wrote it.
  *
- * @typedef {{
- *   test: string,
- *   cacheId: string | null,
- *   lostFlushes: string[],
- * }} LedgerRecord
+ *   started    written when coverage starts; still there means the page's
+ *              teardown never finished
+ *   no-script  the page ran no script at all, so there was nothing to hand
+ *              over: a test that asked for `page` and never navigated it
+ *              (mcp.spec.ts's afterEach answers over the API and returns).
+ *              monocart's add() refuses an empty list, so it is told apart
+ *              here rather than read as a loss.
+ *   refused    add() answered nothing for a non-empty list
+ *   cached     add() wrote `coverage-<cacheId>.json` into monocart's cache
+ *
+ * @typedef {(
+ *   | { status: "started" }
+ *   | { status: "no-script" }
+ *   | { status: "refused" }
+ *   | { status: "cached", cacheId: string }
+ * )} LedgerOutcome
+ */
+
+/**
+ * What e2e/support/coverage-fixture.ts writes for every page it measures:
+ * once when coverage starts, again on each failed interim snapshot, and last
+ * with the outcome.
+ *
+ * @typedef {{ test: string, lostFlushes: string[] } & LedgerOutcome} LedgerRecord
  */
 
 /**
@@ -205,20 +221,25 @@ export const serverDumpProblems = (servers, dirOf, io = disk) => {
  */
 const asLedgerRecord = (value) => {
   if (typeof value !== "object" || value === null) return null;
-  if (!("test" in value && "cacheId" in value && "lostFlushes" in value)) {
+  if (!("test" in value && "lostFlushes" in value && "status" in value)) {
     return null;
   }
-  const { test, cacheId, lostFlushes } = value;
+  const { test, lostFlushes, status } = value;
   if (typeof test !== "string") return null;
-  if (cacheId !== null && typeof cacheId !== "string") return null;
   if (!Array.isArray(lostFlushes)) return null;
   if (!lostFlushes.every((reason) => typeof reason === "string")) return null;
-  return { test, cacheId, lostFlushes };
+  if (status === "started" || status === "no-script" || status === "refused") {
+    return { test, lostFlushes, status };
+  }
+  if (status !== "cached" || !("cacheId" in value)) return null;
+  const { cacheId } = value;
+  if (typeof cacheId !== "string" || cacheId === "") return null;
+  return { test, lostFlushes, status, cacheId };
 };
 
 /**
  * One problem per page whose browser coverage did not reach monocart's cache
- * whole, and how many pages did.
+ * whole, how many pages did, and how many ran no script to hand over.
  *
  * Read before `generate()`, which deletes the cache. No record at all is a
  * problem too: every Chromium page of a COVERAGE=1 run goes through the
@@ -228,7 +249,7 @@ const asLedgerRecord = (value) => {
  * @param {string} ledgerDir
  * @param {string} cacheDir
  * @param {InputReader} [io]
- * @returns {{ problems: string[], pages: number }}
+ * @returns {{ problems: string[], pages: number, noScript: number }}
  */
 export const browserFlushProblems = (ledgerDir, cacheDir, io = disk) => {
   const names = (io.list(ledgerDir) ?? []).filter((name) =>
@@ -241,11 +262,13 @@ export const browserFlushProblems = (ledgerDir, cacheDir, io = disk) => {
         `no page recorded browser coverage in ${ledgerDir}: every Chromium page of a COVERAGE=1 run goes through e2e/support/coverage-fixture.ts, so the browser half is missing.`,
       ],
       pages: 0,
+      noScript: 0,
     };
   }
   /** @type {string[]} */
   const problems = [];
   let pages = 0;
+  let noScript = 0;
   for (const name of names.sort()) {
     const parsed = parseJson(io.read(path.join(ledgerDir, name)));
     const record = parsed.ok ? asLedgerRecord(parsed.value) : null;
@@ -261,18 +284,27 @@ export const browserFlushProblems = (ledgerDir, cacheDir, io = disk) => {
         `"${record.test}": ${record.lostFlushes.length} snapshot(s) taken before a navigation failed, so what the page ran before it was lost (${record.lostFlushes.join("; ")}).`,
       );
     }
-    if (record.cacheId === null) {
+    if (record.status === "started") {
       problems.push(
-        `"${record.test}": coverage started but the page's teardown never handed it to monocart.`,
+        `"${record.test}": coverage started but the page's teardown never finished, so none of it reached monocart.`,
       );
-    } else if (!cached.has(`coverage-${record.cacheId}.json`)) {
+    } else if (record.status === "refused") {
+      problems.push(
+        `"${record.test}": monocart's add() answered nothing for the page's coverage, so none of it reached the cache.`,
+      );
+    } else if (
+      record.status === "cached" &&
+      !cached.has(`coverage-${record.cacheId}.json`)
+    ) {
       problems.push(
         `"${record.test}": handed to monocart as ${record.cacheId}, but ${cacheDir} holds no coverage-${record.cacheId}.json.`,
       );
     }
-    if (problems.length === before) pages += 1;
+    if (problems.length > before) continue;
+    if (record.status === "no-script") noScript += 1;
+    else pages += 1;
   }
-  return { problems, pages };
+  return { problems, pages, noScript };
 };
 
 async function main() {
@@ -314,7 +346,8 @@ async function main() {
   console.log(
     `\u2713 E2E coverage, by monocart's own count: ${results.summary.lines.pct}% lines, ` +
       `${results.summary.branches.pct}% branches ` +
-      `(from ${servers.dumps.length} server dumps and ${browser.pages} browser pages) \u2192 ${results.reportPath}`,
+      `(from ${servers.dumps.length} server dumps and ${browser.pages} browser pages; ` +
+      `${browser.noScript} more pages ran no script) \u2192 ${results.reportPath}`,
   );
 }
 
