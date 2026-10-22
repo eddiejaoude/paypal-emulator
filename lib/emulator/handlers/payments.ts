@@ -110,8 +110,12 @@ function overageLimitMinor(authorized: number): number {
  *   • a running total over 115% → 422 MAX_CAPTURE_AMOUNT_EXCEEDED, no
  *     `field`.
  *
- * Which of these wins when one request breaks two was not measured; they
- * are checked in the order sandbox checks the same rules on a refund
+ * On a JPY authorization, decimals the currency does not take → 422
+ * DECIMALS_NOT_SUPPORTED, winning over DECIMAL_PRECISION and over the
+ * currency mismatch (measured 2026-10-09, #968).
+ *
+ * Which of the others wins when one request breaks two was not measured;
+ * they are checked in the order sandbox checks the same rules on a refund
  * (handleRefundCapture below). `final_capture` defaults to false, and a
  * capture that brings the total to the authorized amount reads
  * `final_capture: true` and closes the authorization whatever was sent:
@@ -142,6 +146,28 @@ function readCaptureRequest(
         refusal: unprocessable(
           "CANNOT_BE_ZERO_OR_NEGATIVE",
           "Must be greater than zero. If the currency supports decimals, only two decimal place precision is supported.",
+          { field: "/amount/value", value: sent, location: "body" },
+          "encType",
+        ),
+      };
+    }
+    // Decimals the authorization's currency does not take (HUF, JPY, TWD),
+    // before precision and the currency check. Measured credentialed on
+    // 2026-10-09 (#968) on a JPY 1000 card authorization: JPY "10.5",
+    // "10.000" and "0.001", and USD "10.000", each answered 422
+    // DECIMALS_NOT_SUPPORTED with `field`, the `value` as sent, `location`
+    // and Orders v2's description, full stop included. The USD row is why
+    // the authorization's currency is read rather than the amount's own,
+    // as the refund reads it: on a JPY capture the refund answered USD
+    // "10.000" DECIMAL_PRECISION (#912). Orders v2's trailing-zero rule
+    // (`decimalsNotSupported` in lib/emulator/order-amount.ts) would fit
+    // that row too; it was not measured on a USD authorization, so a
+    // two-decimal authorization keeps the rules it had.
+    if (zeroExponentDecimals({ value: sent, currency_code: order.currency })) {
+      return {
+        refusal: unprocessable(
+          "DECIMALS_NOT_SUPPORTED",
+          "Currency does not support decimals. Please refer to https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ for more information.",
           { field: "/amount/value", value: sent, location: "body" },
           "encType",
         ),
