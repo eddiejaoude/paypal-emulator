@@ -38,8 +38,10 @@ That is what `npm run paypal:drift` compares against `main`, so
 "the slices match the pin" (`npm run paypal:check`) and "the pin matches
 upstream" (`npm run paypal:drift`) stay two separate claims. Both need the
 network: `paypal:check` downloads the documents at the pinned commit, so it
-is deterministic but not offline. The offline guard is the unit suite, where
-`tests/unit/emulator-openapi.test.ts` checks the shape of these slices.
+is deterministic but not offline. The offline guard is the unit suite:
+`tests/unit/emulator-openapi.test.ts` checks the shape of these slices, and
+`tests/unit/vendor-openapi.test.ts` holds this README to its template
+(`readmeOf`).
 
 ## What a slice contains
 

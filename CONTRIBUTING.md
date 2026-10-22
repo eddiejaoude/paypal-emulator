@@ -414,7 +414,8 @@ about that pin, by two different checks, and keeping them apart is the point:
   reads the pin, never upstream `main`, so the answer is deterministic, but it
   needs the network. The offline guard is the unit suite:
   `tests/unit/emulator-openapi.test.ts` checks the shape of the committed
-  slices.
+  slices, and `tests/unit/vendor-openapi.test.ts` holds the generated slices
+  README to its template (`readmeOf`).
 - **The pin matches upstream.** `npm run paypal:drift` resolves
   PayPal's `main` to an immutable SHA and compares the git blob id of the ten
   documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
