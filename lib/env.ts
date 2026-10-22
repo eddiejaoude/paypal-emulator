@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { StudioMode } from "@/lib/mode-copy";
-import { resolveDbEnv } from "@/lib/state-store";
+import { resolveDbEnv, storedForwardUrlSync } from "@/lib/state-store";
 import { isLocalOrigin } from "@/lib/request-origin";
 import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
 
@@ -233,18 +233,100 @@ export function warnOnce(key: string, message: string): void {
   console.warn(message);
 }
 
+/** Where the forward target in effect came from. */
+export type ForwardUrlSource = "env" | "settings";
+
+/** Longest forward target Settings stores. */
+export const MAX_FORWARD_URL_LENGTH = 2048;
+
 /**
- * Returns the URL Studio forwards received PayPal webhooks to.
- * Optional — if unset, Studio still receives and logs events but doesn't forward.
+ * Why `value` cannot be stored as the forward target from Settings, or null
+ * when it can (#1015). The sentence is the refusal the field shows, so each
+ * one says what to do instead.
+ *
+ * LOOPBACK ONLY, on the fixed allowlist `isLocalOrigin` keeps: the same fence
+ * STUDIO_MOCK_URL and STUDIO_PAYPAL_API_BASE sit behind above. A browser
+ * session must not be able to send Studio's deliveries, which can carry payer
+ * details, off this machine. A LAN or container host stays possible through
+ * STUDIO_FORWARD_URL, which only whoever starts the process can set.
+ *
+ * "" is not judged here: it is how a caller asks to clear the target. Only
+ * a value with something in it is a URL to check, and whitespace is refused
+ * rather than trimmed, so a field holding only spaces can never clear the
+ * target by accident.
+ */
+export function forwardTargetProblem(value: string): string | null {
+  if (value.trim() === "") {
+    return "That field holds only spaces. Enter your handler's URL, or use Clear target to stop forwarding.";
+  }
+  if (/\s/.test(value)) {
+    return "A URL cannot contain spaces. Remove them and save again.";
+  }
+  if (value.length > MAX_FORWARD_URL_LENGTH) {
+    return `Keep the URL to ${MAX_FORWARD_URL_LENGTH} characters or fewer.`;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "Studio cannot read that as a URL. Enter the full address, for example http://localhost:3000/api/webhooks/paypal.";
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return "Studio delivers webhooks over HTTP, so the URL has to start with http:// or https://.";
+  }
+  if (!isLocalOrigin(value)) {
+    return `Settings only forwards to this machine: localhost, 127.0.0.1 or [::1]. To forward to ${url.hostname}, set STUDIO_FORWARD_URL in Studio's environment and restart Studio.`;
+  }
+  return null;
+}
+
+/**
+ * The forward target in effect and where it came from, or null when none is.
+ *
+ * STUDIO_FORWARD_URL wins whenever it is set: whoever starts the process has
+ * the last word, the way STUDIO_OFFLINE=1 outranks the sidebar's API target.
+ * Set but empty counts as unset, as it always has (`hasForwardUrl` read it
+ * with `!!`), which is what lets the e2e servers write `STUDIO_FORWARD_URL:
+ * ""` to mean "no target". Otherwise the target saved in Settings, read from
+ * .studio/state.json on every call, so a save reaches the next delivery with
+ * no restart.
+ *
+ * The stored value is checked again on the way out. Settings only ever
+ * writes a loopback URL, but state.json is a file, and a value that did not
+ * come through that check must not become a delivery target either.
+ */
+export function forwardUrlSetting(): {
+  url: string;
+  source: ForwardUrlSource;
+} | null {
+  const fromEnv = process.env.STUDIO_FORWARD_URL;
+  if (fromEnv) return { url: fromEnv, source: "env" };
+  const stored = storedForwardUrlSync();
+  if (!stored) return null;
+  const problem = forwardTargetProblem(stored);
+  if (problem) {
+    warnOnce(
+      "stored-forward-url-refused",
+      `[studio] Ignoring the forward target stored in state.json: ${problem}`,
+    );
+    return null;
+  }
+  return { url: stored, source: "settings" };
+}
+
+/**
+ * Returns the URL Studio forwards received PayPal webhooks to, or "" when
+ * none is set. Optional: with no target, Studio still receives and logs
+ * events but doesn't forward them.
  * Example: http://localhost:3000/api/webhooks/paypal (your app on the default port)
  */
 export function getForwardUrl(): string {
-  return process.env.STUDIO_FORWARD_URL ?? "";
+  return forwardUrlSetting()?.url ?? "";
 }
 
 /** Returns whether a forward target is configured. */
 export function hasForwardUrl(): boolean {
-  return !!process.env.STUDIO_FORWARD_URL;
+  return forwardUrlSetting() !== null;
 }
 
 /**

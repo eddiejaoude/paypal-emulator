@@ -155,6 +155,47 @@ export const INVOICE_OFFLINE_ONLY =
 export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
+// ─── Webhook forward target ───────────────────────────────────────────────────
+
+/**
+ * What the Settings control that sets the webhook forward target IS, as its
+ * own visible heading (#1015). Every sentence that sends a developer to set
+ * the target names this control, not a file to edit: the target used to be
+ * environment-only, and the header chip, Health, handler coverage and the
+ * Test Lab all said to set STUDIO_FORWARD_URL in .env while linking to a
+ * read-only row.
+ */
+export const FORWARD_TARGET_LABEL = "Forward target";
+
+/** Where that control lives, for a sentence that has to send someone to it. */
+export const FORWARD_TARGET_LOCATION =
+  "the forward target in Settings, under Webhooks & sync";
+
+/** The link every "nowhere to deliver" surface offers, as its visible label. */
+export const SET_FORWARD_TARGET_ACTION = "Set the forward target";
+
+/**
+ * Where a link to that control lands: the tab that mounts it, and the section
+ * on that tab. `?tab=` because Settings mounts one tab's sections at a time
+ * (app/dashboard/settings/tabs.ts); the fragment because the control is the
+ * second section on that tab, and a link that promises the control should
+ * land on it.
+ */
+export const FORWARD_TARGET_HREF =
+  "/dashboard/settings?tab=webhooks#forward-target";
+
+/** The next step every "nowhere to deliver" refusal ends with. */
+export const SET_FORWARD_TARGET_NEXT_STEP = `Set your handler's URL as ${FORWARD_TARGET_LOCATION}.`;
+
+/**
+ * Why the Settings field is locked while STUDIO_FORWARD_URL is set: shown
+ * beside the disabled field, and returned by the Server Action that refuses
+ * a save in that state, so the reason a developer reads is the same either
+ * way (the STUDIO_OFFLINE=1 lock on the API target is the precedent).
+ */
+export const FORWARD_TARGET_ENV_LOCKED =
+  "STUDIO_FORWARD_URL in Studio's environment sets the forward target, and it takes precedence over this field. Unset it and restart Studio to set the target here.";
+
 // ─── Test Lab scenarios ───────────────────────────────────────────────────────
 
 /**

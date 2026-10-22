@@ -462,6 +462,27 @@ export async function setConfig(key: string, value: string): Promise<void> {
   writeState(state);
 }
 
+// ─── Webhook forward target ────────────────────────────────────────────────
+
+/**
+ * The state-store key holding the forward target set from Settings (#1015).
+ * Cleared by storing "", the way a removed active profile is. STUDIO_FORWARD_URL
+ * outranks it whenever that is set: `getForwardUrl` (lib/env.ts) is the one
+ * place that chooses between the two.
+ */
+export const FORWARD_URL_KEY = "forward_url";
+
+/**
+ * The forward target stored from Settings, or "" when there is none.
+ * Synchronous because `getForwardUrl` is: it is asked per delivery and per
+ * render, and readState() already skips the parse while the file's mtime is
+ * unchanged, so a value saved in Settings is read by the very next delivery
+ * with no restart.
+ */
+export function storedForwardUrlSync(): string {
+  return readState().config[FORWARD_URL_KEY] ?? "";
+}
+
 // ─── Credential profiles ───────────────────────────────────────────────────
 //
 // Adding, deleting, masking and resolving profiles is lib/credential-profiles.ts's

@@ -5,6 +5,7 @@ import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
 import { SAMPLE_EMAILS } from "@/lib/sample-ids";
+import { FORWARD_TARGET_ENV_LOCKED } from "@/lib/mode-copy";
 import { at } from "@/tests/support/at";
 
 /**
@@ -73,6 +74,55 @@ test.describe("Forward target that is configured but down", () => {
       reachable: false,
       unverifiedBypass: false,
     });
+  });
+
+  // Precedence (#1015): this server's STUDIO_FORWARD_URL wins over a target
+  // stored from Settings, and the Settings field says so and stays locked.
+  // The stored value is written straight into state.json because the field
+  // that would store it is the thing under test being locked; a hand-written
+  // one is also exactly the case the precedence has to hold for.
+  test("the environment's target wins over a stored one, and locks the Settings field", async ({
+    page,
+  }) => {
+    const stored = "http://127.0.0.1:3000/api/webhooks/paypal";
+    const state = readState();
+    writeFileSync(
+      STATE_FILE,
+      `${JSON.stringify({ ...state, config: { ...state.config, forward_url: stored } }, null, 2)}\n`,
+    );
+    try {
+      const res = await page.request.get("/api/health/forward-target");
+      expect(await res.json()).toMatchObject({ url: DEAD_FORWARD_URL });
+
+      await page.goto(settingsUrl("webhooks"));
+      const field = page.getByLabel("Forward target URL");
+      await expect(field).toBeDisabled();
+      await expect(field).toHaveValue(DEAD_FORWARD_URL);
+      // The reason is on screen and is the field's description, so it is
+      // read with the field rather than left for a reader to find.
+      await expect(field).toHaveAccessibleDescription(
+        FORWARD_TARGET_ENV_LOCKED,
+      );
+      await expect(page.getByText(FORWARD_TARGET_ENV_LOCKED)).toBeVisible();
+      // Nothing to press: no value typed here could take effect.
+      await expect(
+        page.getByRole("button", { name: "Save target" }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Clear target" }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByText("STUDIO_FORWARD_URL in Studio's environment", {
+          exact: true,
+        }),
+      ).toBeVisible();
+    } finally {
+      const { forward_url: _stored, ...config } = readState().config;
+      writeFileSync(
+        STATE_FILE,
+        `${JSON.stringify({ ...readState(), config }, null, 2)}\n`,
+      );
+    }
   });
 });
 

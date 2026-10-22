@@ -120,8 +120,7 @@ import {
   type AccountBalance,
 } from "@/lib/paypal-api";
 import {
-  hasForwardUrl,
-  getForwardUrl,
+  forwardUrlSetting,
   getMockBaseUrl,
   getMockPublicUrl,
   getUnverifiedForwardOverride,
@@ -131,10 +130,13 @@ import {
 } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import {
+  FORWARD_TARGET_HREF,
   LEAVE_SNAPSHOT_ACTION,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
+  SET_FORWARD_TARGET_ACTION,
+  SET_FORWARD_TARGET_NEXT_STEP,
   SNAPSHOT_LABEL,
   SWITCH_AND_SYNC_ACTION,
   SYNC_SANDBOX_ACTION,
@@ -1569,20 +1571,19 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
 
 /** Forward-target configuration — local, applies in every mode. */
 function forwardUrlCheck(): HealthCheck {
-  const fwdConfigured = hasForwardUrl();
+  const forward = forwardUrlSetting();
   return {
     id: "forward-url",
     label: "Webhook forward target",
     description:
-      "STUDIO_FORWARD_URL tells Studio where to forward received PayPal webhooks.",
-    status: fwdConfigured ? "pass" : "warn",
-    detail: fwdConfigured
-      ? `Forwarding to: ${getForwardUrl()}`
-      : "Set STUDIO_FORWARD_URL to forward webhooks to your local dev server.",
-    // `?tab=webhooks`: Settings mounts one tab's sections at a time, and the
-    // STUDIO_FORWARD_URL row is on that one.
-    fixUrl: fwdConfigured ? undefined : "/dashboard/settings?tab=webhooks",
-    fixLabel: fwdConfigured ? undefined : "Open Settings",
+      "The forward target tells Studio where to forward received PayPal webhooks: your app's handler.",
+    status: forward ? "pass" : "warn",
+    detail: forward
+      ? `Forwarding to: ${forward.url} (${forward.source === "env" ? "set by STUDIO_FORWARD_URL" : "set in Settings"})`
+      : SET_FORWARD_TARGET_NEXT_STEP,
+    // Lands on the Settings field that sets it, not on the tab around it.
+    fixUrl: forward ? undefined : FORWARD_TARGET_HREF,
+    fixLabel: forward ? undefined : SET_FORWARD_TARGET_ACTION,
   };
 }
 

@@ -3,10 +3,11 @@
  *
  * Split in two on purpose (#94):
  *
- *   forwardTargetConfig()  — pure environment reads. The dashboard layout
- *                            calls it on every server render so the chip's
- *                            first paint is already correct: no mount fetch,
- *                            no pop-in, no request.
+ *   forwardTargetConfig()  — no network: the environment and the target
+ *                            stored from Settings (lib/env.ts). The dashboard
+ *                            layout calls it on every server render so the
+ *                            chip's first paint is already correct: no mount
+ *                            fetch, no pop-in, no request.
  *   checkForwardTarget()   — the same fields plus `reachable`, which can only
  *                            be learned by dialling the target. That is why it
  *                            stays behind GET /api/health/forward-target and
@@ -60,8 +61,8 @@ export function forwardTargetConfig(): ForwardTargetHealth {
   try {
     host = new URL(forwardUrl).host; // e.g. "localhost:3001"
   } catch {
-    // An unparseable STUDIO_FORWARD_URL can never be delivered to, and no
-    // probe is going to change that verdict.
+    // An unparseable forward target can never be delivered to, and no probe
+    // is going to change that verdict.
     return {
       configured: true,
       url: forwardUrl,

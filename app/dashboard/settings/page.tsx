@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { getMode, getApiBase, getForwardUrl, hasForwardUrl } from "@/lib/env";
+import { getMode, getApiBase, forwardUrlSetting } from "@/lib/env";
 import {
+  FORWARD_TARGET_LABEL,
   MODE_CONTROL_LABEL,
   MODE_CONTROL_LOCATION,
   MODE_LABEL,
@@ -10,6 +11,7 @@ import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import { CopyButton } from "@/components/ui/copy-button";
 import { ResetButton } from "@/components/dashboard/settings-reset";
 import { SyncSettingsForm } from "@/components/dashboard/settings-sync";
+import { ForwardTargetForm } from "@/components/dashboard/settings-forward-target";
 import { ChaosSettingsForm } from "@/components/dashboard/settings-chaos";
 import { CHAOS_OFF } from "@/lib/chaos";
 import { getChaosSettings } from "@/lib/emulator/chaos";
@@ -32,9 +34,9 @@ import {
   VERIFICATION_TONE,
 } from "@/components/dashboard/credential-profile-identity";
 import { recentTokenExchanges } from "@/lib/token-inspector";
-import { IconExternal, IconWarn } from "@/components/ui/icons";
+import { IconExternal } from "@/components/ui/icons";
 import { fmtDateTimeFull } from "@/lib/format";
-import { IconCheck, IconWizard } from "@/app/dashboard/settings/icons";
+import { IconWizard } from "@/app/dashboard/settings/icons";
 import { SettingsTabs } from "@/components/dashboard/settings-tabs";
 import { resolveSettingsTab } from "@/app/dashboard/settings/tabs";
 
@@ -60,57 +62,6 @@ function SectionLabel({
     <div className="mb-3">
       <h2 className="text-sm font-semibold text-zinc-200">{title}</h2>
       <p className="mt-0.5 text-xs text-zinc-400">{description}</p>
-    </div>
-  );
-}
-
-function CredentialRow({
-  label,
-  value,
-  configured,
-  note,
-  neutralWhenMissing = false,
-}: {
-  label: string;
-  /** Empty when unset: the chip beside it already says "Not set" or
-   *  "Missing" in words, so no placeholder stands in for the value (#578). */
-  value: string;
-  configured: boolean;
-  note?: string;
-  /** Absence is an expected state (offline mode, optional vars) — show a
-   *  neutral "Not set" chip instead of a red "Missing" warning. */
-  neutralWhenMissing?: boolean;
-}) {
-  return (
-    <div
-      data-credential={label}
-      className="flex items-center justify-between gap-4 border-b border-zinc-800 px-4 py-3.5 last:border-0"
-    >
-      <div className="min-w-0">
-        <p className="font-mono text-xs font-medium text-zinc-400">{label}</p>
-        {note && <p className="mt-0.5 text-xs text-zinc-400">{note}</p>}
-      </div>
-      <div className="flex flex-shrink-0 items-center gap-2.5">
-        {value && (
-          <span className="font-mono text-xs text-zinc-300">{value}</span>
-        )}
-        <span
-          className={`flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs ${
-            configured
-              ? "border-green-900/50 bg-green-950/40 text-green-400"
-              : neutralWhenMissing
-                ? "border-zinc-700 bg-zinc-800 text-zinc-400"
-                : "border-red-900/50 bg-red-950/40 text-red-400"
-          }`}
-        >
-          {configured ? (
-            <IconCheck />
-          ) : neutralWhenMissing ? null : (
-            <IconWarn size={12} />
-          )}
-          {configured ? "Set" : neutralWhenMissing ? "Not set" : "Missing"}
-        </span>
-      </div>
     </div>
   );
 }
@@ -171,8 +122,7 @@ export default async function SettingsPage({
   // under STUDIO_OFFLINE=1 that control is a locked badge.
   const offlinePinned = pinnedOfflineByEnv();
   const apiBase = await getApiBase();
-  const forwardUrl = getForwardUrl();
-  const forwardSet = hasForwardUrl();
+  const forward = forwardUrlSetting();
   const activeProfile = profiles.find((p) => p.active) ?? null;
   // The one table decides the word and the tone. This card used to derive
   // both from `lastTestOk` on the spot, which gave "Failed" the amber of
@@ -448,10 +398,10 @@ export default async function SettingsPage({
 
         {/* Everything about where an event goes is in the left column:
             Studio's own endpoint, the address it forwards to, and the
-            variable that sets that address. Environment used to be on the
-            Sandbox tab, which meant changing the forward URL took two tabs —
-            the tab a developer correctly guessed showed the target as "Not
-            configured" and had no control on it at all. */}
+            control that sets that address. The control used to be a
+            read-only row naming STUDIO_FORWARD_URL, so every "Open Settings"
+            in Studio landed on a page that could not do what it promised
+            (#1015). */}
         {tab === "webhooks" && (
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
             <div className="flex flex-col gap-6">
@@ -487,17 +437,19 @@ export default async function SettingsPage({
                         Studio forwards to
                       </p>
                       <p className="mt-0.5 text-xs text-zinc-400">
-                        {forwardSet
-                          ? "STUDIO_FORWARD_URL in .env.local"
-                          : "Not configured: events are stored but not forwarded"}
+                        {forward === null
+                          ? "Not configured: events are stored but not forwarded"
+                          : forward.source === "env"
+                            ? "STUDIO_FORWARD_URL in Studio's environment"
+                            : `${FORWARD_TARGET_LABEL}, set below`}
                       </p>
                     </div>
-                    {forwardSet ? (
+                    {forward ? (
                       <div className="flex flex-shrink-0 items-center gap-2">
                         <span className="font-mono text-xs text-zinc-300 break-all text-right max-w-[160px]">
-                          {forwardUrl}
+                          {forward.url}
                         </span>
-                        <CopyButton text={forwardUrl} label="Copy" />
+                        <CopyButton text={forward.url} label="Copy" />
                       </div>
                     ) : (
                       <span className="flex-shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-zinc-400">
@@ -523,25 +475,17 @@ export default async function SettingsPage({
                 </div>
               </section>
 
-              {/* Environment detail — the variable the row above reports */}
-              <section id="environment" className="scroll-mt-6">
+              {/* The control the "Open Settings" links across Studio land on
+                  (FORWARD_TARGET_HREF names this anchor). */}
+              <section id="forward-target" className="scroll-mt-6">
                 <SectionLabel
-                  title="Environment"
-                  description="What Studio still reads from the process environment. Credentials are not on this list any more: they live in Sandbox profiles."
+                  title={FORWARD_TARGET_LABEL}
+                  description="Where Studio forwards every webhook it receives or fires: your app's handler. Clear it and Studio still stores and shows every event."
                 />
-                <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-                  <CredentialRow
-                    label="STUDIO_FORWARD_URL"
-                    value={forwardUrl}
-                    configured={forwardSet}
-                    note={
-                      forwardSet
-                        ? "Studio proxies received webhooks to this address"
-                        : "Optional: set to forward webhooks to your local app"
-                    }
-                    neutralWhenMissing
-                  />
-                </div>
+                <ForwardTargetForm
+                  current={forward?.url ?? ""}
+                  source={forward?.source ?? null}
+                />
               </section>
             </div>
 
