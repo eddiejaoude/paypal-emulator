@@ -130,5 +130,22 @@ export async function register(): Promise<void> {
           `the next dashboard load.`,
       );
     }
+
+    // The wiring block (#1025): the URLs and credentials a developer points
+    // their app at, printed once so the terminal answers what Connect does.
+    // Last, so a refusal above has already exited and stays the last word,
+    // and after the seed, so the block is the final thing the boot says.
+    // Informational, so a failure is logged rather than fatal. Dynamic for
+    // the reason given above: it reaches lib/state-store and `node:fs`.
+    const { printStartupWiring } = await import("@/lib/startup-wiring");
+    try {
+      await printStartupWiring();
+    } catch (err) {
+      console.error(
+        `[studio] Could not print Studio's wiring at startup: ` +
+          `${err instanceof Error ? err.message : err}. The same values are ` +
+          `on the dashboard's Connect page.`,
+      );
+    }
   }
 }

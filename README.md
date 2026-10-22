@@ -30,7 +30,7 @@ Pick **Start offline instead** on the first run (or set `STUDIO_OFFLINE=1` to pi
 
 - The dashboard is populated with a complete sample dataset (orders, plans, subscribers, webhooks).
 - A local **PayPal API emulator** is served at `http://localhost:2999/api/mock`.
-- Point your own app's server-side integration at Studio and build a full create → capture → webhook flow with no account.
+- Point your own app's server-side integration at Studio and build a full create → capture → webhook flow with no account. `npm run dev` prints the values below once as Studio starts (under `[studio] Wire your app to Studio:`), with the API target, the webhook forward target and the MCP endpoint; on the sandbox target the credentials line names your sandbox app instead of printing a pair.
 
 ```env
 # .env in YOUR app — point it at Studio
@@ -342,7 +342,7 @@ There are no credential variables here, and none is consulted: PayPal sandbox cr
 | `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default                                                                                                                     |
 | `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only                                                                                                                                       |
 | `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id                                                                                                                                                                    |
-| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build                                                                                                     |
+| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary, and to leave out the wiring block Studio prints at startup (as `CI` does). Off in any normal build                          |
 | `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000 to 60000)                                                                                                                                                        |
 | `STUDIO_RESUME_SYNC_DUE_MS` | No       | How long after their last sync billing plans and webhook endpoints are refreshed when a tab comes back into view, in milliseconds (default 300000, five minutes). Testing seam: the e2e suite shortens it              |
 | `E2E_PORT`                  | No       | Base of the descending port window the e2e suite binds (default 3999). Read by `playwright.config.ts` and the specs, never by Studio                                                                                   |
