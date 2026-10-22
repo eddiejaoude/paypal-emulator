@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InlineError } from "@/components/ui/inline-error";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { navLabel } from "@/components/layout/nav-items";
 
 export interface CredentialProfileFormProps {
   /** Wizard sets dataSource = "real" on success; header "+" and Settings do not. */
@@ -472,11 +473,12 @@ export function CredentialProfileForm({
             it. The second sentence is there because PayPal gives every
             developer two sandbox accounts, and approving an order as the
             business one fails on PayPal's side with nothing in Studio to
-            say why (#1029). */}
+            say why (#1029). The page is named by its nav label, so a rename
+            of that page (#863) renames it here too. */}
         <FieldHint id={fieldId("account-email-hint")}>
-          The business sandbox account this app belongs to, shown on the
-          comparison page. Buyers approve orders with the personal sandbox
-          account, not this one.
+          The business sandbox account this app belongs to, shown on the{" "}
+          {navLabel("sandboxes")} page. Buyers approve orders with the personal
+          sandbox account, not this one.
         </FieldHint>
       </div>
 

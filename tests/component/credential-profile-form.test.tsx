@@ -50,7 +50,7 @@ const CLIENT_ID_SHORT =
 const SECRET_SPACE =
   "That contains a space: a PayPal Client Secret is one unbroken string, so the paste probably picked up extra text.";
 const EMAIL_HINT =
-  "The business sandbox account this app belongs to, shown on the comparison page. Buyers approve orders with the personal sandbox account, not this one.";
+  "The business sandbox account this app belongs to, shown on the Sandboxes page. Buyers approve orders with the personal sandbox account, not this one.";
 
 const nameField = () => screen.getByLabelText<HTMLInputElement>("Name");
 const clientIdField = () => screen.getByLabelText("Client ID");

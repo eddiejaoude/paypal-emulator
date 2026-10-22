@@ -24,7 +24,7 @@ const SHORT_CLIENT_ID_HINT =
 
 /** The optional email's help, which says which sandbox account it is (#1029). */
 const ACCOUNT_EMAIL_HINT =
-  "The business sandbox account this app belongs to, shown on the comparison page. Buyers approve orders with the personal sandbox account, not this one.";
+  "The business sandbox account this app belongs to, shown on the Sandboxes page. Buyers approve orders with the personal sandbox account, not this one.";
 
 /** 80 unbroken characters, so only the Client ID is wrong. */
 const SECRET = `EKeyboardSecret${"0".repeat(61)}1234`;
