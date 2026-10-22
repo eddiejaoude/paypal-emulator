@@ -27,14 +27,17 @@ import { EventFeed } from "@/components/dashboard/webhooks/event-feed";
 import { CoverageStrip } from "@/components/dashboard/webhooks/coverage-strip";
 import { SeededSampleChip } from "@/components/dashboard/webhooks/sample-chip";
 import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
-import {
-  SAMPLE_ATTEMPT_EXPLANATION,
-  SAMPLE_EXPLANATION,
-} from "@/lib/webhook-health";
+import userEvent from "@testing-library/user-event";
 import type { WebhookDeliveryAttempt, WebhookEventSummary } from "@/types";
 
+// Written out rather than imported from lib/webhook-health, so these pin
+// what a developer reads rather than the constant against itself.
 const DELIVERED_SENTENCE =
   "Studio forwarded the event and your endpoint returned 2xx.";
+const SAMPLE_EXPLANATION =
+  "Seeded sample from Studio's sample data. It never counts toward handler acceptance.";
+const SAMPLE_ATTEMPT_EXPLANATION =
+  "Seeded sample: this forwarding attempt is a fixture. Nothing was sent to your handler.";
 
 const FIXTURE_ATTEMPT: WebhookDeliveryAttempt = {
   timestamp: "2026-06-14T10:00:00.000Z",
@@ -138,25 +141,24 @@ describe("the seeded-sample marker in the event feed", () => {
 });
 
 describe("the seeded-sample chip on the Overview's link rows", () => {
-  /** The chip's one tab stop: the word, then its visually hidden sentence. */
-  function focusableChip(container: HTMLElement): HTMLElement {
-    const chip = container.querySelector<HTMLElement>('[tabindex="0"]');
-    if (!chip) throw new Error("the chip has no tab stop");
-    return chip;
+  /** Press Tab once, as a keyboard user would, and read what took focus. */
+  async function tabToChip(): Promise<Element | null> {
+    await userEvent.setup().tab();
+    return document.activeElement;
   }
 
-  it("marks an untouched seeded row with the fixture sentence, reachable by keyboard", () => {
-    const { container } = render(<SeededSampleChip event={SEEDED} />);
+  it("marks an untouched seeded row with the fixture sentence, reachable by keyboard", async () => {
+    render(<SeededSampleChip event={SEEDED} />);
 
-    expect(focusableChip(container).textContent).toBe(
+    expect((await tabToChip())?.textContent).toBe(
       `sample ${SAMPLE_ATTEMPT_EXPLANATION}`,
     );
   });
 
-  it("falls back to the general sentence once a real retry reached the row", () => {
-    const { container } = render(<SeededSampleChip event={RETRIED} />);
+  it("falls back to the general sentence once a real retry reached the row", async () => {
+    render(<SeededSampleChip event={RETRIED} />);
 
-    expect(focusableChip(container).textContent).toBe(
+    expect((await tabToChip())?.textContent).toBe(
       `sample ${SAMPLE_EXPLANATION}`,
     );
   });
