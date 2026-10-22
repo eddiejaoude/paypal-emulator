@@ -187,6 +187,9 @@ test.describe("/api/studio/sync-status", () => {
       // (#298). Kept as an exact key set on purpose: it is what caught the
       // field arriving with no spec change.
       "offlinePinned",
+      // PayPal refused a reporting read with a scopeless token, so the sync
+      // menu offers "Mint a new token" (#1024).
+      "reportingScopeRefused",
       // How old plans and webhook endpoints may get before a returning tab
       // re-syncs them, so the chip and the server read one number (#334).
       "resumeDueMs",
