@@ -1,6 +1,6 @@
 /**
- * The card that names where a page's calls land, shared by the two Build
- * pages that make them (the Test Lab and the API Explorer) — lifted out of
+ * The card that names where a page's calls land, shared by the pages that
+ * make them (the Test Lab, the API Explorer and Workflows) — lifted out of
  * app/dashboard/sandbox/page.tsx when the Explorer needed the same answer in
  * the same words rather than a second one of its own.
  *
@@ -43,17 +43,24 @@ export const TARGET_TONE: Record<
  * card per target instead of the three per-mode banners the Test Lab used to
  * stack, so there is exactly one place that answers "where does this go".
  *
+ * `proxyUrl` is the base URL the card hands the developer for their own app:
+ * getProxyBaseUrl(), the value Connect shows as PAYPAL_API_BASE. It used to be
+ * the emulator's direct route, which answers without recording, so an app
+ * pointed at it left API Requests and Journeys empty (#1044). The page's own
+ * calls are not given a URL: Studio dials the emulator on its loopback
+ * address, which is not one the developer should copy.
+ *
  * `testId` is the caller's, because each page's specs look for their own
  * indicator: `test-lab-target` on the Test Lab, `explorer-target` on the
  * Explorer.
  */
 export function TargetIndicator({
   target,
-  mockUrl,
+  proxyUrl,
   testId,
 }: {
   target: TestLabTarget;
-  mockUrl: string;
+  proxyUrl: string;
   testId: string;
 }) {
   const tone = TARGET_TONE[target];
@@ -73,17 +80,17 @@ export function TargetIndicator({
         <p className={`mt-0.5 text-xs ${tone.detail}`}>
           {target === "emulator" ? (
             <>
-              Every call on this page hits Studio&apos;s built-in emulator at{" "}
-              <code className="font-mono text-violet-300">{mockUrl}</code>. No
-              PayPal account or internet needed: point your own app at the same
-              URL from{" "}
+              Every call on this page hits Studio&apos;s built-in emulator. No
+              PayPal account or internet needed: point your own app at{" "}
+              <code className="font-mono text-violet-300">{proxyUrl}</code>, the
+              base URL from{" "}
               <Link
                 href="/dashboard/connect"
                 className="underline underline-offset-2 hover:text-violet-200"
               >
                 Connect
               </Link>
-              .
+              , and every call it makes is recorded on API Requests.
             </>
           ) : (
             <>

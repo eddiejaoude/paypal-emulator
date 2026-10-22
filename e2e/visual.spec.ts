@@ -991,14 +991,14 @@ test.describe("Visual regression", () => {
     ).toHaveText("Test Lab");
     await settled(page);
 
-    // The target card prints the emulator's own URL, port included, and the
-    // port is E2E_PORT-derived — so a baseline taken on one port fails on
+    // The target card prints the recording proxy's URL, port included, and
+    // the port is E2E_PORT-derived — so a baseline taken on one port fails on
     // another by exactly the digits that differ. Mask that one <code>: it is
     // monospace, so the mask covers the same box whatever the digits are and
     // nothing to its right moves.
     await shot("test-lab.png", page, {
       fullPage: true,
-      mask: [page.locator("code", { hasText: "/api/mock" })],
+      mask: [page.getByTestId("test-lab-target").locator("code")],
     });
   });
 

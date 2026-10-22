@@ -99,7 +99,7 @@ export function getMockBaseUrl(): string {
   );
 }
 
-/** Emulator URL for its HATEOAS links and the target card; Connect hands out the proxy (#1016). */
+/** Emulator URL for its HATEOAS links; Connect and the target card hand out the proxy (#1016, #1044). */
 export function getMockPublicUrl(): string {
   return getMockUrlOverride() ?? `http://localhost:${DEFAULT_PORT}/api/mock`;
 }

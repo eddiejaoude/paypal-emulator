@@ -1,5 +1,8 @@
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { approveOrder, createOrder } from "./support/api";
+import { approveOrder, authed, createOrder } from "./support/api";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { snippetCard } from "./support/snippet-card";
 import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
@@ -10,6 +13,21 @@ import { MODE_LABEL } from "@/lib/mode-copy";
  * @action sandboxCreateOrder
  * @action sandboxCaptureOrder
  */
+
+/**
+ * Press Tab from the top of a freshly loaded page until focus lands on
+ * `target`, and return how many presses it took. Throws when it never does, so
+ * a link the keyboard cannot reach fails here rather than as a timeout.
+ */
+async function tabTo(page: Page, target: Locator): Promise<number> {
+  for (let presses = 1; presses <= 120; presses++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((el) => el === document.activeElement)) {
+      return presses;
+    }
+  }
+  throw new Error("Tab never reached the target card's Connect link");
+}
 
 test.describe("Test Lab", () => {
   test("names the local emulator as its target, twice, and offers no card tables", async ({
@@ -55,7 +73,7 @@ test.describe("Test Lab", () => {
     await expect(page.getByText(new RegExp(MODE_LABEL.sandbox))).toHaveCount(0);
 
     // What the dashboard strip cannot say: where the calls actually go.
-    await expect(target).toContainText("built-in emulator at");
+    await expect(target).toContainText("hits Studio's built-in emulator");
 
     // PayPal's card guidance is sandbox-only — those cards are declined by
     // the emulator, which has its own mechanism (magic amounts).
@@ -76,6 +94,64 @@ test.describe("Test Lab", () => {
         exact: true,
       }),
     ).toBeEnabled();
+  });
+
+  test("the target card on Test Lab, API Explorer and Workflows hands out Connect's base URL, and a call made with it is recorded", async ({
+    page,
+    request,
+  }) => {
+    // Connect's PAYPAL_API_BASE, read off the block a developer copies.
+    await page.goto("/dashboard/connect");
+    const env = snippetCard(page, ".env (your app)");
+    await expect(env).toBeVisible();
+    const connectBase =
+      /^PAYPAL_API_BASE=(\S+)$/m.exec(await env.innerText())?.[1] ?? "";
+    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // (playwright.config.ts), so a card that composed its own URL on the
+    // default port would differ here. tests/unit/mock-url-fence.test.ts holds
+    // the 2999 default.
+    const port = new URL(page.url()).port;
+    expect(port).not.toBe("2999");
+    expect(new URL(connectBase).port).toBe(port);
+    expect(new URL(connectBase).pathname).toBe("/api/paypal");
+
+    for (const [path, testId] of [
+      ["/dashboard/sandbox", "test-lab-target"],
+      ["/dashboard/explorer", "explorer-target"],
+      ["/dashboard/workflows", "workflows-target"],
+    ] as const) {
+      await page.goto(path);
+      const card = page.getByTestId(testId);
+      // The one URL on the card, and it is Connect's: the emulator's direct
+      // route answered without recording (#1044).
+      await expect(card.locator("code")).toHaveText(connectBase);
+      await expect(card).not.toContainText("/api/mock");
+      await expectNoSeriousA11yViolations(page, `${path} target card`);
+
+      // The keyboard reaches the card's Connect link, and Enter follows it.
+      const connect = card.getByRole("link", { name: "Connect" });
+      expect(await tabTo(page, connect)).toBeGreaterThan(0);
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL("/dashboard/connect");
+    }
+
+    // Created, then read back by id, through the card's URL: the read names
+    // the order in its path, so its row can only be this call.
+    const { id } = await createOrder(request, {
+      base: connectBase,
+      amount: "10.44",
+    });
+    const read = await request.get(`${connectBase}/v2/checkout/orders/${id}`, {
+      headers: await authed(request),
+    });
+    expect(read.status()).toBe(200);
+    await page.goto("/dashboard/requests");
+    await expect(
+      page
+        .locator("tbody tr")
+        .filter({ hasText: `/v2/checkout/orders/${id}` })
+        .first(),
+    ).toBeVisible();
   });
 
   test("task tabs keep state in the URL, support the keyboard, and follow browser history", async ({
