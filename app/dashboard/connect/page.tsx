@@ -1,6 +1,5 @@
 import {
   getMode,
-  getMockPublicUrl,
   getForwardUrl,
   getProxyBaseUrl,
   getStudioOrigin,
@@ -32,7 +31,6 @@ export default async function ConnectPage() {
 
       <ConnectWizard
         mode={await getMode()}
-        mockUrl={getMockPublicUrl()}
         proxyUrl={getProxyBaseUrl()}
         sdkShimUrl={`${getStudioOrigin()}${SDK_SHIM_CORE_PATH}`}
         forwardUrl={getForwardUrl()}

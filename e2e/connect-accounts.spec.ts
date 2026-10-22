@@ -1,5 +1,8 @@
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { MODE_LABEL } from "@/lib/mode-copy";
+import { authed, createOrder } from "./support/api";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 
 /**
  * The two onboarding pages no spec ever opened (#73 §2.5): the Connect wizard
@@ -8,6 +11,64 @@ import { MODE_LABEL } from "@/lib/mode-copy";
  * which exists to say the honest thing (PayPal has no REST endpoint for test
  * accounts) rather than render an empty list.
  */
+
+/**
+ * Every `PAYPAL_API_BASE=` value the page currently shows a developer, from
+ * the snippets and the prose alike. The one commented-out line step 3 offers
+ * for going straight to PayPal is left out: it is the documented exception,
+ * asserted on its own.
+ */
+async function baseUrlsShown(page: Page): Promise<string[]> {
+  const text = await page.getByRole("main").innerText();
+  // Up to a space or a comma: step 3's prose runs a comma straight on.
+  return [...text.matchAll(/(?<!# )PAYPAL_API_BASE=(https?:\/\/[^\s,]+)/g)].map(
+    ([, url]) => url ?? "",
+  );
+}
+
+/**
+ * The `.env (your app)` snippet card on the selected step: the innermost
+ * element holding both its label and its code, not the label's own row.
+ */
+function envCard(page: Page): Locator {
+  return page
+    .locator("div")
+    .filter({ has: page.getByText(".env (your app)", { exact: true }) })
+    .filter({ has: page.locator("pre") })
+    .last();
+}
+
+/**
+ * Tab from wherever focus is until it has entered `panel` and left it again,
+ * and count the Copy buttons it landed on. Throws if focus never leaves, so a
+ * trap fails here rather than as a timeout.
+ */
+async function copyButtonsReachedByTab(
+  page: Page,
+  panel: Locator,
+): Promise<number> {
+  let entered = false;
+  let copies = 0;
+  for (let presses = 0; presses < 80; presses++) {
+    await page.keyboard.press("Tab");
+    const focus = await panel.evaluate((el) => {
+      const active = document.activeElement;
+      return {
+        inside: el.contains(active),
+        isCopy:
+          active instanceof HTMLButtonElement &&
+          active.textContent?.trim() === "Copy",
+      };
+    });
+    if (focus.inside) {
+      entered = true;
+      if (focus.isCopy) copies++;
+    } else if (entered) {
+      return copies;
+    }
+  }
+  throw new Error("Tab never left the Connect panel");
+}
 
 test.describe("Connect wizard", () => {
   test("every step tab selects its own panel", async ({ page }) => {
@@ -86,9 +147,14 @@ test.describe("Connect wizard", () => {
     await expect(
       page.getByText("lib/paypal-offline.ts", { exact: true }),
     ).toBeVisible();
-    // The offline flavour is the one that needs no account, so it is also the
-    // one that has to show the emulator base URL.
-    await expect(page.getByText(".env", { exact: true })).toBeVisible();
+    // The offline flavour is the one that needs no account, so the base URL
+    // it reads has to be on screen with it. That is the one .env above the
+    // tabs, and it names the recording proxy, which reaches the emulator and
+    // records the call (#1016); `/api/mock` answered the same calls unrecorded.
+    const env = envCard(page);
+    await expect(env).toBeVisible();
+    await expect(env).toContainText("/api/paypal");
+    await expect(env).not.toContainText("/api/mock");
 
     await flavours.getByRole("tab", { name: "Server Action" }).click();
     await expect(
@@ -119,6 +185,143 @@ test.describe("Connect wizard", () => {
 
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     expect(clip).toContain("STUDIO_FORWARD_URL=");
+  });
+
+  test("every tab and step hands out the recording proxy on Studio's own port, and a call made with it is recorded", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/connect");
+    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // (playwright.config.ts), the override README documents for that case.
+    const port = new URL(page.url()).port;
+    expect(port).not.toBe("2999");
+    const isProxyOnPort = (url: string) => {
+      const parsed = new URL(url);
+      return parsed.port === port && parsed.pathname === "/api/paypal";
+    };
+
+    const shown: string[] = [];
+    const flavours = page.getByRole("tablist", { name: "Client flavor" });
+    for (const flavour of [
+      "Official SDK",
+      "Fetch client (offline)",
+      "Server Action",
+    ]) {
+      const tab = flavours.getByRole("tab", { name: flavour });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      shown.push(...(await baseUrlsShown(page)));
+    }
+    await page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "3. Switch to sandbox" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Switch to PayPal's sandbox" }),
+    ).toBeVisible();
+    const step3 = envCard(page);
+    await expect(step3).toBeVisible();
+    shown.push(...(await baseUrlsShown(page)));
+
+    // Step 1's block on three tabs, the SDK start line, and step 3's prose and
+    // snippet: one value, the proxy on the port this Studio is served on.
+    expect(shown.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(shown).size).toBe(1);
+    expect(shown.every(isProxyOnPort), shown.join("\n")).toBe(true);
+
+    // Going straight to PayPal is still offered, second, and says what it
+    // costs.
+    await expect(step3).toContainText(
+      "# PAYPAL_API_BASE=https://api-m.sandbox.paypal.com",
+    );
+    await expect(step3).toContainText("Studio does not record calls made this");
+
+    // The value a developer copies from step 1, used as they would use it.
+    await page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "1. Connect your app" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Set up your PayPal client" }),
+    ).toBeVisible();
+    const env = envCard(page);
+    await env.getByRole("button", { name: "Copy" }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const base = /^PAYPAL_API_BASE=(\S+)$/m.exec(copied)?.[1] ?? "";
+    expect(base).toBe(shown[0]);
+
+    // Created, then read back by id, both through the copied base URL: the
+    // read names the order in its path, so its row can only be this call.
+    const { id } = await createOrder(request, { base, amount: "10.16" });
+    const read = await request.get(`${base}/v2/checkout/orders/${id}`, {
+      headers: await authed(request),
+    });
+    expect(read.status()).toBe(200);
+    await page.goto("/dashboard/requests");
+    await expect(
+      page
+        .locator("tbody tr")
+        .filter({ hasText: `/v2/checkout/orders/${id}` })
+        .first(),
+    ).toBeVisible();
+  });
+
+  test("the keyboard reaches every step, flavor and copy button, and axe passes on each", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/connect");
+    const steps = page.getByRole("tablist", { name: "Connect steps" });
+    const panel = page
+      .getByRole("tabpanel")
+      .filter({ has: page.getByRole("heading", { level: 3 }) });
+
+    // Step 1, one flavor at a time: arrow to the flavor, then Tab through.
+    const flavours = page.getByRole("tablist", { name: "Client flavor" });
+    const flavourTabs = flavours.getByRole("tab");
+    await expect(flavourTabs).toHaveCount(3);
+    for (let i = 0; i < 3; i++) {
+      if (i > 0) {
+        await flavourTabs.nth(i - 1).press("ArrowRight");
+      }
+      await expect(flavourTabs.nth(i)).toHaveAttribute("aria-selected", "true");
+      await steps.getByRole("tab", { selected: true }).focus();
+      const copyButtons = await panel
+        .getByRole("button", { name: "Copy" })
+        .count();
+      expect(copyButtons).toBeGreaterThan(0);
+      expect(await copyButtonsReachedByTab(page, panel)).toBe(copyButtons);
+      await expectNoSeriousA11yViolations(
+        page,
+        `/dashboard/connect step 1, ${await flavourTabs.nth(i).innerText()}`,
+      );
+    }
+
+    // Steps 2 and 3, reached by arrow from the step tabs.
+    for (const n of [2, 3]) {
+      const previous = steps.getByRole("tab").nth(n - 2);
+      await previous.focus();
+      await previous.press("ArrowRight");
+      const tab = steps.getByRole("tab").nth(n - 1);
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(tab).toBeFocused();
+      const copyButtons = await panel
+        .getByRole("button", { name: "Copy" })
+        .count();
+      expect(copyButtons).toBeGreaterThan(0);
+      expect(await copyButtonsReachedByTab(page, panel)).toBe(copyButtons);
+      await expectNoSeriousA11yViolations(page, `/dashboard/connect step ${n}`);
+    }
+
+    // A copy button works from the keyboard, not only on click.
+    const step3Copy = panel.getByRole("button", { name: "Copy" }).first();
+    await step3Copy.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByRole("button", { name: "Copied" })).toBeVisible();
   });
 });
 

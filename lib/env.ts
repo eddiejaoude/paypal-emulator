@@ -99,7 +99,7 @@ export function getMockBaseUrl(): string {
   );
 }
 
-/** Human-friendly emulator URL shown in the Connect wizard and docs. */
+/** Human-friendly emulator URL; unrecorded, so Connect shows the proxy (#1016). */
 export function getMockPublicUrl(): string {
   return getMockUrlOverride() ?? `http://localhost:${DEFAULT_PORT}/api/mock`;
 }

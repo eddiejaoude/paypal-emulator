@@ -415,6 +415,52 @@ test.describe("Sandbox mode", () => {
     await expect(page.getByText(/Magic Amounts/)).toHaveCount(0);
   });
 
+  test("Connect's step 3 keeps the step 1 base URL, and a call through it is still recorded", async ({
+    page,
+    request,
+  }) => {
+    // The first variant step 3 hands out is the recording proxy, unchanged
+    // from step 1, because the proxy follows Studio's API target: this
+    // server is on the sandbox, so a call through it reaches the fake PayPal
+    // and is recorded on the way (#1016).
+    await page.goto("/dashboard/connect");
+    const envBase = async () => {
+      const env = page
+        .locator("div")
+        .filter({ has: page.getByText(".env (your app)", { exact: true }) })
+        .filter({ has: page.locator("pre") })
+        .last();
+      const text = await env.locator("pre").innerText();
+      return /^PAYPAL_API_BASE=(\S+)$/m.exec(text)?.[1] ?? "";
+    };
+    const step1 = await envBase();
+    await page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "3. Switch to sandbox" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Switch to PayPal's sandbox" }),
+    ).toBeVisible();
+    const step3 = await envBase();
+    expect(new URL(step3).pathname).toBe("/api/paypal");
+    expect(step3).toBe(step1);
+
+    const res = await request.post(`${step3}/v1/oauth2/token?e2e-connect=1`, {
+      headers: {
+        authorization: `Basic ${Buffer.from("e2e-connect:e2e-connect").toString("base64")}`,
+      },
+      form: { grant_type: "client_credentials" },
+    });
+    expect(res.status()).toBe(200);
+    await page.goto("/dashboard/requests");
+    await expect(
+      page
+        .locator("tbody tr")
+        .filter({ hasText: "/v1/oauth2/token?e2e-connect=1" })
+        .first(),
+    ).toBeVisible();
+  });
+
   test("the mock-webhook simulator refuses with no forward URL", async ({
     page,
   }) => {
