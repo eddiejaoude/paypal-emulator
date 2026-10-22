@@ -93,13 +93,17 @@ test.describe("Sync indicator, offline", () => {
     await chip.click();
     await expect(chip).toHaveAttribute("aria-expanded", "true");
     // useOutsideClick: a mousedown anywhere that isn't the panel closes it.
-    // The rail's "Observe" group label, rather than the first <h1>: the
+    // The rail's "Build & test" group label, rather than the first <h1>: the
     // header's own truncated title is gone (#94), so that is now the page's
     // block-level <h1>, whose centre, where a click lands, sits under this
-    // right-aligned panel. The label is inert (no navigation) and outside
+    // right-aligned panel. The label is inert (no navigation, and unlike the
+    // Resources and Observe headings it folds nothing, #1021) and outside
     // <main>, so it is also immune to a refresh re-rendering the page under
     // the pointer.
-    await page.locator("aside").getByText("Observe", { exact: true }).click();
+    await page
+      .locator("aside")
+      .getByText("Build & test", { exact: true })
+      .click();
     await expect(chip).toHaveAttribute("aria-expanded", "false");
 
     await chip.click();
