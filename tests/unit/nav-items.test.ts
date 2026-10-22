@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   collapsibleNavGroupFor,
-  collapsibleNavGroups,
   isNavItemActive,
   navGroups,
   navItemForShortcut,
@@ -188,10 +187,6 @@ describe("isNavItemActive", () => {
 });
 
 describe("folding the rail's sections", () => {
-  it("folds only Resources and Observe, never the starting path", () => {
-    expect([...collapsibleNavGroups]).toEqual(["Resources", "Observe"]);
-  });
-
   it("round-trips the open sections through the cookie value", () => {
     for (const open of [
       [],

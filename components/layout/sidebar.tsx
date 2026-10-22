@@ -2,14 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EnvToggle } from "@/components/layout/env-toggle";
 import { NavDrawer } from "@/components/layout/nav-drawer";
 import {
@@ -128,28 +121,23 @@ interface FeedNavBadge {
 
 /**
  * The count chip a feed row wears, and the one a folded section's heading
- * repeats for it. `srLead` names the row on the heading copy, so the
- * heading's accessible name says which page the number belongs to.
+ * repeats for it. On the heading (`row` set) the chip names its row for a
+ * screen reader and prints its word, "6 new", because a bare number beside
+ * "OBSERVE" says nothing about what it counts.
  */
-function FeedCountChip({
-  badge,
-  srLead,
-}: {
-  badge: FeedNavBadge;
-  srLead?: string;
-}) {
+function FeedCountChip({ badge, row }: { badge: FeedNavBadge; row?: string }) {
   return (
     <span
       className="rounded border border-blue-900 bg-blue-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-300"
       title={badge.title}
     >
-      {srLead && <span className="sr-only">{srLead}</span>}
+      {row && <span className="sr-only">. {row} </span>}
       {/* Three digits would push the label out of a 14rem rail, and
           "how many exactly" past a hundred is not the question. */}
       {badge.count > 99 ? "99+" : badge.count}
       {/* The number alone is not a sentence to a screen reader; this
           makes the link's accessible name "Activity 3 unseen". */}
-      <span className="sr-only"> {badge.srText}</span>
+      <span className={row ? undefined : "sr-only"}> {badge.srText}</span>
     </span>
   );
 }
@@ -329,16 +317,15 @@ interface NavFold {
 }
 
 /**
- * Whether a folded Observe heading repeats the Health chip. Only a verdict
- * that asks something of the developer is repeated: a warning or a failure.
- * Checking, passing and unknown stay on the row, where they are visible as
- * soon as the section is open.
+ * Whether a folded Observe heading repeats the Health chip: for every
+ * verdict that asks something of the developer. A warning, a failure, and
+ * Unknown, whose sentence tells the developer the checks could not run.
+ * Only Checking and a passing verdict stay on the row alone.
  */
 function healthNeedsAttention(state: HealthNavState): boolean {
+  if (state.phase === "loading") return false;
   return (
-    state.phase === "ready" &&
-    (state.summary.overallStatus === "warn" ||
-      state.summary.overallStatus === "fail")
+    state.phase === "unavailable" || state.summary.overallStatus !== "pass"
   );
 }
 
@@ -501,11 +488,7 @@ function SidebarPanel({
         const badge = badges[item.key];
         if (badge && badge.count > 0) {
           return [
-            <FeedCountChip
-              key={item.key}
-              badge={badge}
-              srLead={`. ${item.label} `}
-            />,
+            <FeedCountChip key={item.key} badge={badge} row={item.label} />,
           ];
         }
         if (item.key === "health" && healthNeedsAttention(healthStatus)) {
@@ -551,10 +534,19 @@ function SidebarPanel({
           Resources and Observe fold behind their headings (#1021). Groups
           are announced by name through each list's aria-label.
 
-          The nav scrolls on its own when the window is too short for it,
-          and the feed below keeps a minimum height, so neither pushes the
-          footer off the screen nor squeezes the other to nothing (#1014). */}
-      <nav ref={navRef} className="relative min-h-0 overflow-y-auto px-2 py-2">
+          On the desktop rail the nav scrolls on its own when the window is
+          too short for it, and the feed below keeps a minimum height, so
+          neither pushes the footer off the screen nor squeezes the other to
+          nothing (#1014). The phone drawer is one scrolling column already
+          (nav-drawer.tsx), so there the layout stays as it was: a second
+          scroller inside it would only trap a swipe. */}
+      <nav
+        ref={navRef}
+        className={cn(
+          "relative px-2 py-2",
+          !touch && "min-h-0 overflow-y-auto",
+        )}
+      >
         {/* The sliding position marker (#523): a 2px bar at the active row's
             edge that travels with the route rather than appearing under it.
             transform-positioned, so the slide is one compositor move, and
@@ -624,12 +616,13 @@ function SidebarPanel({
         })}
       </nav>
 
-      {/* Activity feed: whatever height the nav leaves, never less than
-          its heading and one row (#1014). One, not more: on a 720px window
-          the nav with both sections folded and the footer already need all
-          but ~96px, and every pixel the floor takes beyond that pushes the
-          folded headings, and the counts they repeat, out of sight. */}
-      <div className="min-h-24 flex-1 overflow-y-auto">
+      {/* Activity feed: whatever height the nav leaves. On the desktop rail
+          never less than its heading and one row (#1014). One, not more: on
+          a 720px window the nav with both sections folded and the footer
+          already need all but ~96px, and every pixel the floor takes beyond
+          that pushes the folded headings, and the counts they repeat, out of
+          sight. */}
+      <div className={cn("flex-1 overflow-y-auto", !touch && "min-h-24")}>
         <ActivityFeed items={items} unavailable={unavailable} touch={touch} />
       </div>
 
@@ -738,6 +731,12 @@ export function Sidebar({ initialOpenNavGroups = [], ...props }: SidebarProps) {
       active ? [...initialOpenNavGroups, active] : initialOpenNavGroups,
     );
   });
+  // The sections the developer opened BY HAND, which is all the cookie
+  // keeps. A section that only opened because a page inside it was visited
+  // is not a choice, so a reload on Overview still shows the first view.
+  const [chosenGroups, setChosenGroups] = useState<
+    ReadonlySet<CollapsibleNavGroup>
+  >(() => new Set(initialOpenNavGroups));
   // Arriving on a page in a folded section (a click in the palette, a `g`
   // shortcut, a link in the page) opens that section. Adjusted during
   // render, React's documented way to reset state from a changed input,
@@ -751,19 +750,23 @@ export function Sidebar({ initialOpenNavGroups = [], ...props }: SidebarProps) {
     }
   }
 
-  const toggleGroup = useCallback((group: CollapsibleNavGroup) => {
-    setOpenGroups((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(group)) next.add(group);
+  function toggleGroup(group: CollapsibleNavGroup) {
+    const opening = !openGroups.has(group);
+    const flip = (groups: ReadonlySet<CollapsibleNavGroup>) => {
+      const next = new Set(groups);
+      if (opening) next.add(group);
+      else next.delete(group);
       return next;
-    });
-  }, []);
+    };
+    setOpenGroups(flip(openGroups));
+    setChosenGroups(flip(chosenGroups));
+  }
 
   // Remember the choice for the next server render. One year, the whole
   // site, and Lax: it is a display preference with nothing to protect.
   useEffect(() => {
-    document.cookie = `${NAV_GROUPS_COOKIE}=${serializeOpenNavGroups(openGroups)}; path=/; max-age=31536000; samesite=lax`;
-  }, [openGroups]);
+    document.cookie = `${NAV_GROUPS_COOKIE}=${serializeOpenNavGroups(chosenGroups)}; path=/; max-age=31536000; samesite=lax`;
+  }, [chosenGroups]);
 
   return (
     <>

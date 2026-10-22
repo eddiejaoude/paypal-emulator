@@ -1,24 +1,19 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import {
-  NAV_GROUPS_COOKIE,
-  type CollapsibleNavGroup,
-} from "@/components/layout/nav-items";
+import type { CollapsibleNavGroup } from "@/components/layout/nav-items";
 
 /**
- * Resolves once the rail has hydrated, so a click or key on a section
- * heading reaches its handler rather than server-rendered markup with none.
- * The observable signal is the fold cookie: the rail writes it from an
- * effect on mount (components/layout/sidebar.tsx), and a fresh Playwright
- * context starts without it.
+ * Resolves once the dashboard shell has hydrated, so a click or key on a
+ * rail section heading reaches its handler rather than server-rendered
+ * markup with none. `data-hydrated` on the header's search trigger is the
+ * shell's own report of that (#121, #135), the gate e2e/search.spec.ts and
+ * e2e/payment-actions.spec.ts already wait on; the rail hydrates in the same
+ * commit as the header.
  */
 export async function waitForRailHydrated(page: Page): Promise<void> {
-  await expect
-    .poll(async () =>
-      (await page.context().cookies()).some(
-        (c) => c.name === NAV_GROUPS_COOKIE,
-      ),
-    )
-    .toBe(true);
+  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
 }
 
 /**

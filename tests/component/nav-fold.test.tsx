@@ -21,7 +21,10 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { NAV_GROUPS_COOKIE } from "@/components/layout/nav-items";
 import { ToastProvider } from "@/components/ui/toast";
 import type { CollapsibleNavGroup } from "@/components/layout/nav-items";
-import type { HealthSummary } from "@/lib/health-summary";
+import {
+  HEALTH_UNAVAILABLE_SENTENCE,
+  type HealthSummary,
+} from "@/lib/health-summary";
 
 let currentPath = "/dashboard";
 
@@ -41,20 +44,22 @@ let health: HealthSummary = {
   fail: 0,
   overallStatus: "pass",
 };
+let healthHttpStatus = 200;
 
 beforeEach(() => {
   currentPath = "/dashboard";
   health = { pass: 8, warn: 0, fail: 0, overallStatus: "pass" };
+  healthHttpStatus = 200;
   document.cookie = `${NAV_GROUPS_COOKIE}=; path=/; max-age=0`;
   fetchMock.mockReset();
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
-    const body =
-      String(input) === "/api/studio/health"
-        ? health
-        : { items: [], unseen: 0, unseenRequests: 0 };
+    const isHealth = String(input) === "/api/studio/health";
+    const body = isHealth
+      ? health
+      : { items: [], unseen: 0, unseenRequests: 0 };
     return Promise.resolve(
       new Response(JSON.stringify(body), {
-        status: 200,
+        status: isHealth ? healthHttpStatus : 200,
         headers: { "content-type": "application/json" },
       }),
     );
@@ -163,7 +168,7 @@ describe("arriving on a page inside a folded section", () => {
     ).toBe("true");
   });
 
-  it("opens it on a client navigation too", () => {
+  it("opens it on a client navigation too, without keeping it as a choice", () => {
     const { rerender } = render(<Rail />);
     expect(heading("Observe").getAttribute("aria-expanded")).toBe("false");
 
@@ -171,7 +176,8 @@ describe("arriving on a page inside a folded section", () => {
     rerender(<Rail />);
 
     expect(heading("Observe").getAttribute("aria-expanded")).toBe("true");
-    expect(document.cookie).toContain(`${NAV_GROUPS_COOKIE}=observe`);
+    // Visiting is not choosing: a reload on Overview still starts folded.
+    expect(document.cookie).not.toContain("observe");
   });
 
   it("lets the developer fold the current page's section, and drops the marker", () => {
@@ -188,15 +194,17 @@ describe("arriving on a page inside a folded section", () => {
 });
 
 describe("what a folded Observe heading repeats", () => {
-  it("names the API Requests count it is hiding", () => {
+  it("names the API Requests count it is hiding, in words a sighted reader sees too", () => {
     render(<Rail requestsUnseen={6} />);
 
-    expect(heading("Observe").textContent).toContain("6");
     expect(
       aside().getByRole("button", {
         name: /^Observe\s*\.\s*API Requests\s*6\s*new$/,
       }),
     ).toBeTruthy();
+    // "6 new", not a bare "6": the word is painted, not screen-reader only.
+    const word = within(heading("Observe")).getByText("new", { exact: false });
+    expect(word.className).not.toContain("sr-only");
   });
 
   it("repeats a failing Health verdict, in full words", async () => {
@@ -227,6 +235,22 @@ describe("what a folded Observe heading repeats", () => {
       ).toBeTruthy(),
     );
     expect(aside().getByRole("button", { name: "Observe" })).toBeTruthy();
+  });
+
+  it("repeats Unknown when the checks could not run, since that asks for action", async () => {
+    healthHttpStatus = 500;
+    render(<Rail />);
+
+    await waitFor(() =>
+      expect(
+        aside().getByRole("button", {
+          name: new RegExp(
+            `^Observe\\s*\\.\\s*${HEALTH_UNAVAILABLE_SENTENCE}$`,
+          ),
+        }),
+      ).toBeTruthy(),
+    );
+    expect(heading("Observe").textContent).toContain("Unknown");
   });
 
   it("hands the chips back to the rows once it is open", () => {
