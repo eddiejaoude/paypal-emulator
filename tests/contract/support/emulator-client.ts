@@ -14,9 +14,9 @@
  *      sandbox would report "no drift" on an idempotency bug a real client
  *      would hit.
  *   2. The route module, invoked with a real `Request` (this file). Identical
- *      code path to an HTTP call — origin gate, content-type gate, offline
- *      gate, idempotency cache, chaos hook, error envelopes — with the HTTP
- *      transport and a `next build` removed. This is what a developer's SDK
+ *      code path to an HTTP call — host gate, origin gate, content-type gate,
+ *      offline gate, idempotency cache, chaos hook, error envelopes — with the
+ *      HTTP transport and a `next build` removed. This is what a developer's SDK
  *      reaches when it POSTs to `localhost:2999/api/mock`, and it is the
  *      precedent the repo already sets for exactly these contracts
  *      (tests/unit/emulator-idempotent-replay.test.ts,
@@ -44,13 +44,7 @@ import {
   type ContractRequest,
 } from "./exchange";
 import { redactHeaders } from "./redact";
-
-/**
- * The emulator's public origin. `localhost:2999` is Studio's own dev origin,
- * which the route's origin gate treats as same-origin and the emulator's
- * HATEOAS links are minted against (lib/env.ts → getMockPublicUrl).
- */
-const EMULATOR_ORIGIN = "http://localhost:2999";
+import { loopbackRequest } from "../../support/loopback-request";
 
 /** The five methods app/api/mock/[...path]/route.ts exports. */
 interface MockRouteModule {
@@ -133,15 +127,15 @@ export class EmulatorClient implements ContractClient {
       await this.authorization(request.auth),
     );
 
-    // No Origin header: a server-side client sends none, and that is what the
-    // route's first gate distinguishes from a browser drive-by.
-    const httpRequest = new Request(
-      `${EMULATOR_ORIGIN}/api/mock${request.path}`,
-      {
-        method: request.method,
-        headers,
-        ...(body === undefined ? {} : { body }),
-      },
+    // Addressed to `localhost:2999`, Studio's own dev origin, which the
+    // route's Host gate accepts and the emulator's HATEOAS links are minted
+    // against (lib/env.ts → getMockPublicUrl). No Origin header: a
+    // server-side client sends none, and that is what the route's Origin gate
+    // distinguishes from a browser drive-by.
+    const httpRequest = loopbackRequest(
+      `/api/mock${request.path}`,
+      request.method,
+      { headers, ...(body === undefined ? {} : { body }) },
     );
 
     const response = await this.route[request.method](httpRequest);
