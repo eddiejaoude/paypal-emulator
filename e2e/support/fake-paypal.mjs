@@ -16,6 +16,11 @@
  *   POST /_mode  {"mode":"SUCCESS"}                  → set the answer
  *   POST /_events {"events":[…]}                     → queue polled events
  *                 {"failWith":{"status":429,…}}      → make the list fail
+ *                 {"holdNextPage":true}              → park every next-page
+ *                                                      request until a list
+ *                                                      request with no
+ *                                                      start_time arrives
+ *                                                      (#1042)
  *   GET  /_polls                                     → the webhooks-events
  *                                                      requests received, in
  *                                                      order, with their query
@@ -102,6 +107,17 @@ let pollEvents = [];
 let pollFailure = null;
 /** Every webhooks-events request, so specs can assert the window and paging. */
 let pollRequests = [];
+/**
+ * Whether a next-page request waits for a list request with no start_time,
+ * and the parked answers. It lets a spec put Studio's auto-sync, which lists
+ * this endpoint with no window, in the middle of the relay's paging on every
+ * run instead of only when the machine is slow enough (#1042).
+ */
+let holdNextPage = false;
+let parkedPages = [];
+/** How long a next page is held when no windowless request ever comes. */
+const HOLD_CAP_MS = 10_000;
+
 /** Every verification request received, so specs can assert Studio asked. */
 const verifications = [];
 /** Every simulate-event request, so specs can assert what Studio asked for. */
@@ -361,6 +377,16 @@ function subscriptionById(id) {
   };
 }
 
+/** Answer every next page the hold parked, ending their cap timers. */
+function releaseParkedPages() {
+  const parked = parkedPages;
+  parkedPages = [];
+  for (const page of parked) {
+    clearTimeout(page.timer);
+    page.answer();
+  }
+}
+
 /**
  * One page of webhooks-events. PayPal paginates this list by HATEOAS only —
  * no page/total_pages — so the next page is reachable solely through an
@@ -493,7 +519,21 @@ createServer((req, res) => {
         JSON.stringify({ name: "RATE_LIMIT_REACHED", message: "Too many" }),
       );
     }
-    return json(res, 200, webhookEventsPage(query));
+    if (!query.get("start_time")) {
+      holdNextPage = false;
+      releaseParkedPages();
+    }
+    const answer = () => json(res, 200, webhookEventsPage(query));
+    if (holdNextPage && query.get("move_to") === "next") {
+      const page = { answer, timer: null };
+      page.timer = setTimeout(() => {
+        parkedPages = parkedPages.filter((p) => p !== page);
+        answer();
+      }, HOLD_CAP_MS);
+      parkedPages.push(page);
+      return;
+    }
+    return answer();
   }
   // ── Single-resource reads (the buyer-approval real-return flow, #68) ───────
   if (req.method === "GET" && /^\/v2\/checkout\/orders\/[^/]+$/.test(url)) {
@@ -602,8 +642,10 @@ createServer((req, res) => {
       pollEvents = Array.isArray(next.events) ? next.events : [];
       pollFailure = next.failWith ?? null;
       // Each queue-up starts a fresh recording, so a spec reads only its own
-      // requests.
+      // requests, and answers anything the previous queue still had parked.
       pollRequests = [];
+      holdNextPage = next.holdNextPage === true;
+      releaseParkedPages();
       return json(res, 200, { events: pollEvents.length });
     }
 
