@@ -35,8 +35,11 @@ lockfile refresh.
 `upstream.json` beside these slices is the same snapshot addressed the way
 GitHub addresses it: the git blob id of each document at the pinned commit.
 That is what `npm run paypal:drift` compares against `main`, so
-"the slices match the pin" (`npm run paypal:check`,
-offline) and "the pin matches upstream" (online) stay two separate claims.
+"the slices match the pin" (`npm run paypal:check`) and "the pin matches
+upstream" (`npm run paypal:drift`) stay two separate claims. Both need the
+network: `paypal:check` downloads the documents at the pinned commit, so it
+is deterministic but not offline. The offline guard is the unit suite, where
+`tests/unit/emulator-openapi.test.ts` checks the shape of these slices.
 
 ## What a slice contains
 

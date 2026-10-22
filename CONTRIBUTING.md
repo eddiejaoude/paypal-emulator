@@ -408,10 +408,13 @@ documents, pinned to one commit in `scripts/vendor-openapi.mjs` (`SPEC_COMMIT`)
 and vendored under `lib/emulator/openapi/specs/`. Two different claims are made
 about that pin, by two different checks, and keeping them apart is the point:
 
-- **The slices match the pin.** `npm run paypal:check` is
-  offline, byte-exact, and runs nowhere near a network. It proves the committed
-  slices, the Explorer catalog and `upstream.json` are what the pinned commit
-  generates.
+- **The slices match the pin.** `npm run paypal:check` downloads the documents
+  at the pinned commit and compares, byte for byte, the committed slices, the
+  Explorer catalog and `upstream.json` with what that commit generates. It
+  reads the pin, never upstream `main`, so the answer is deterministic, but it
+  needs the network. The offline guard is the unit suite:
+  `tests/unit/emulator-openapi.test.ts` checks the shape of the committed
+  slices.
 - **The pin matches upstream.** `npm run paypal:drift` resolves
   PayPal's `main` to an immutable SHA and compares the git blob id of the ten
   documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.

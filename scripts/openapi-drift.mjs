@@ -9,8 +9,10 @@
  * paypal:check` proves the committed slices are what the
  * pinned commit generates; it cannot notice that PayPal has published a new
  * required field since. This script answers the other half, and the two claims
- * stay separate on purpose: one is offline and byte-exact, the other needs the
- * network and can only ever speak for the moment it ran (#338).
+ * stay separate on purpose: one is byte-exact against the pin (it downloads the
+ * pinned documents, so it needs the network too, but its answer never
+ * changes), the other reads upstream `main` and can only ever speak for the
+ * moment it ran (#338, #1082).
  *
  * It never writes a slice, never bumps the pin, and never regenerates
  * anything. A refresh is a reviewed product change — a newly `required` field
