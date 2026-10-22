@@ -146,6 +146,8 @@ export const test = base.extend({
       STOP_COVERAGE_TIMEOUT_MS,
     );
     if (final !== null) {
+      // The session can already be gone when the page closed itself, and a
+      // coverage detail must never fail somebody's test.
       await session.detach().catch(() => {});
     } else {
       // No detach: it waits on the same page and hung for the rest of the
@@ -170,9 +172,10 @@ export const test = base.extend({
       (url) => readIfExists(diskPathFor(url)),
     );
     // Empty when the page never ran a script with a source to map, which a
-    // cut-short teardown makes likely (one snapshot of about:blank), and
-    // monocart answers an empty array with "The added coverage data must be
-    // Array(V8)" rather than a no-op.
+    // cut-short teardown makes likely (one snapshot of about:blank). monocart
+    // does not throw on an empty array: it logs "The added coverage data must
+    // be Array(V8)" as an error and adds nothing, which reads as a failure in
+    // the gate log.
     if (merged.length === 0) return;
     // Every instance shares the same outputDir, so add() appends to one
     // on-disk cache that coverage-e2e.mjs reads at generate() time.
