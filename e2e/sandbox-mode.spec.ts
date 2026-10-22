@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
+import { envBase } from "./support/snippet-card";
 import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
@@ -424,16 +425,7 @@ test.describe("Sandbox mode", () => {
     // server is on the sandbox, so a call through it reaches the fake PayPal
     // and is recorded on the way (#1016).
     await page.goto("/dashboard/connect");
-    const envBase = async () => {
-      const env = page
-        .locator("div")
-        .filter({ has: page.getByText(".env (your app)", { exact: true }) })
-        .filter({ has: page.locator("pre") })
-        .last();
-      const text = await env.locator("pre").innerText();
-      return /^PAYPAL_API_BASE=(\S+)$/m.exec(text)?.[1] ?? "";
-    };
-    const step1 = await envBase();
+    const step1 = await envBase(page, ".env (your app)");
     await page
       .getByRole("tablist", { name: "Connect steps" })
       .getByRole("tab", { name: "3. Switch to sandbox" })
@@ -441,7 +433,7 @@ test.describe("Sandbox mode", () => {
     await expect(
       page.getByRole("heading", { name: "Switch to PayPal's sandbox" }),
     ).toBeVisible();
-    const step3 = await envBase();
+    const step3 = await envBase(page, ".env (your app)");
     expect(new URL(step3).pathname).toBe("/api/paypal");
     expect(step3).toBe(step1);
 

@@ -3,6 +3,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { authed, createOrder } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { snippetCard } from "./support/snippet-card";
 
 /**
  * The two onboarding pages no spec ever opened (#73 §2.5): the Connect wizard
@@ -24,18 +25,6 @@ async function baseUrlsShown(page: Page): Promise<string[]> {
   return [...text.matchAll(/(?<!# )PAYPAL_API_BASE=(https?:\/\/[^\s,]+)/g)].map(
     ([, url]) => url ?? "",
   );
-}
-
-/**
- * The `.env (your app)` snippet card on the selected step: the innermost
- * element holding both its label and its code, not the label's own row.
- */
-function envCard(page: Page): Locator {
-  return page
-    .locator("div")
-    .filter({ has: page.getByText(".env (your app)", { exact: true }) })
-    .filter({ has: page.locator("pre") })
-    .last();
 }
 
 /**
@@ -151,7 +140,7 @@ test.describe("Connect wizard", () => {
     // it reads has to be on screen with it. That is the one .env above the
     // tabs, and it names the recording proxy, which reaches the emulator and
     // records the call (#1016); `/api/mock` answered the same calls unrecorded.
-    const env = envCard(page);
+    const env = snippetCard(page, ".env (your app)");
     await expect(env).toBeVisible();
     await expect(env).toContainText("/api/paypal");
     await expect(env).not.toContainText("/api/mock");
@@ -176,10 +165,7 @@ test.describe("Connect wizard", () => {
       .getByRole("tab", { name: "2. Receive webhooks" })
       .click();
 
-    const block = page
-      .locator("div")
-      .filter({ has: page.getByText(".env (Studio)", { exact: true }) })
-      .last();
+    const block = snippetCard(page, ".env (Studio)");
     await block.getByRole("button", { name: "Copy" }).click();
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
 
@@ -222,7 +208,7 @@ test.describe("Connect wizard", () => {
     await expect(
       page.getByRole("heading", { name: "Switch to PayPal's sandbox" }),
     ).toBeVisible();
-    const step3 = envCard(page);
+    const step3 = snippetCard(page, ".env (your app)");
     await expect(step3).toBeVisible();
     shown.push(...(await baseUrlsShown(page)));
 
@@ -247,7 +233,7 @@ test.describe("Connect wizard", () => {
     await expect(
       page.getByRole("heading", { name: "Set up your PayPal client" }),
     ).toBeVisible();
-    const env = envCard(page);
+    const env = snippetCard(page, ".env (your app)");
     await env.getByRole("button", { name: "Copy" }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     const base = /^PAYPAL_API_BASE=(\S+)$/m.exec(copied)?.[1] ?? "";
