@@ -1078,14 +1078,21 @@ const ORDERS_FREE_TEXT_STRUCTURE =
 
 const ORDERS_ACCOUNT_CURRENCIES =
   "The currencies an order takes are the contract app's sandbox account's, " +
-  "measured on 2026-10-02 (#763): the codes PayPal's currency codes page " +
-  "lists except CNY. Every other code PayPal knows answers 422 " +
+  "measured on 2026-10-02 (#763): every code PayPal's currency codes page " +
+  "lists but CNY. Every other code PayPal knows answers 422 " +
   "CURRENCY_NOT_SUPPORTED, as INR, ZAR, AED, KRW, DEM and CNY did there, " +
   "while PayPal decides that set per merchant account and the emulator has " +
   "one merchant. An amount.currency_code of three blanks is refused 400 " +
   "INVALID_PARAMETER_SYNTAX, where sandbox answers 500 " +
   "INTERNAL_SERVICE_ERROR with no details: a 500 tells a client to retry a " +
   "request that can never succeed.";
+
+const ORDERS_PATCH_CURRENCIES =
+  "A patched amount meets create's currency rules: 422 " +
+  "INVALID_CURRENCY_CODE for a code PayPal does not know, 422 " +
+  "CURRENCY_NOT_SUPPORTED for one the contract app's account does not " +
+  "take, and 400 INVALID_PARAMETER_SYNTAX for three blanks. Sandbox's " +
+  "answer to each on PATCH is not measured (#1005).";
 
 export const STUDIO_APPROVAL =
   "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
@@ -1449,7 +1456,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "PATCH /v2/checkout/orders/{id}",
     ungated: null,
-    differences: [ORDERS_ONE_UNIT, ORDERS_ACCOUNT_CURRENCIES],
+    differences: [ORDERS_ONE_UNIT, ORDERS_PATCH_CURRENCIES],
     scenarios: [ORDERS],
     driftFields: ["error.details", "keyPaths"],
     sandbox: ORDERS_PATCH_RUN_612,
