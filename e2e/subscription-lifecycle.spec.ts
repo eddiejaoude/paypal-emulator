@@ -945,6 +945,12 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
+    // A menu item only starts its Server Action, and the click can return
+    // before the request does. The success toast is raised after the action
+    // has recorded its webhook, so the steps below wait for it before
+    // leaving the page: a goto that wins the race abandons the request and
+    // the event never happens (#1094).
+    const announced = page.getByRole("status", { name: "Action updates" });
 
     // A refund needs a payment to refund: nothing has been billed yet.
     await simulate(row, "Refund last payment");
@@ -952,6 +958,7 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
 
     await simulate(row, "Renew now");
     await simulate(row, "Refund last payment");
+    await expect(announced).toContainText("PAYMENT.SALE.REFUNDED sent");
     await page.goto("/dashboard/webhooks");
     await expect(
       page
@@ -974,6 +981,7 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     const again = page.locator(`tr[id="${id}"]`);
     await simulate(again, "Renew now");
     await simulate(again, "Reverse last payment");
+    await expect(announced).toContainText("PAYMENT.SALE.REVERSED sent");
     await page.goto("/dashboard/webhooks");
     await expect(
       page
