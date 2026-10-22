@@ -14,9 +14,10 @@
  *   3. The storefront's `npm run dev`, in its own directory.
  *
  * Each child's output is prefixed with its name. Both URLs print once, when
- * both servers answer. Ctrl+C stops both; so does either one exiting, and
- * then the exit code is that child's, so a port already in use ends the run
- * non-zero with the child's own error above it.
+ * both servers answer. Ctrl+C stops both, and a second Ctrl+C kills them at
+ * once instead of waiting out the grace period; either one exiting stops the
+ * other too, and then the exit code is that child's, so a port already in use
+ * ends the run non-zero with the child's own error above it.
  *
  * STUDIO_OFFLINE=1 is pinned on purpose (the decision on #1030): the command
  * promises the offline loop README, the docs page and e2e/docs.spec.ts
@@ -40,11 +41,16 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-/** Both ports are pinned by each project's own `dev` script. */
-export const STUDIO_ORIGIN = "http://127.0.0.1:2999";
-export const STORE_ORIGIN = "http://127.0.0.1:2998";
+/**
+ * Both ports are pinned by each project's own `dev` script (package.json and
+ * examples/nextjs-checkout/package.json). The store's origin has a third
+ * home, EXAMPLE_STORE_URL in lib/journey-model.ts, which the sidebar link and
+ * its probe dial and which this script cannot import: the three move together.
+ */
+const STUDIO_ORIGIN = "http://127.0.0.1:2999";
+const STORE_ORIGIN = "http://127.0.0.1:2998";
 /** The handler path, not the site root: see DEMO.md "Before you present". */
-export const STORE_WEBHOOK_URL = `${STORE_ORIGIN}/api/webhooks/paypal`;
+const STORE_WEBHOOK_URL = `${STORE_ORIGIN}/api/webhooks/paypal`;
 
 /** How long a child gets to exit after SIGTERM before its group is killed. */
 const STOP_GRACE_MS = 5_000;
@@ -83,11 +89,6 @@ export function demoChildren(root, env) {
       env: { ...env },
     },
   ];
-}
-
-/** Whether the demo has never been installed in `demoDir`. */
-export function needsInstall(demoDir) {
-  return !existsSync(join(demoDir, "node_modules"));
 }
 
 /**
@@ -139,6 +140,9 @@ function pipeLines(stream, out, prefix) {
  * the run should end with: 0 after `stop()`, otherwise the code of the child
  * that exited first, and 1 when that code was 0 or a signal from outside: a
  * dev server that ends on its own has failed whatever its code says.
+ *
+ * `stop()` again while the children are still stopping (a second Ctrl+C)
+ * kills every group left at once rather than waiting out `graceMs`.
  *
  * @param {ChildSpec[]} specs
  * @param {{ stdout?: NodeJS.WritableStream, stderr?: NodeJS.WritableStream, graceMs?: number }} [options]
@@ -228,7 +232,13 @@ export function supervise(specs, options = {}) {
 
   return {
     done,
-    stop: () => stopAll(0),
+    stop: () => {
+      if (exitCode === null) {
+        stopAll(0);
+        return;
+      }
+      for (const child of running) killTree(child, "SIGKILL");
+    },
     pids: children.flatMap((child) =>
       child.pid === undefined ? [] : [child.pid],
     ),
@@ -271,7 +281,7 @@ function announceWhenReady(done, out) {
           "Studio and the checkout demo are running:",
           `  Studio:         ${STUDIO_ORIGIN}/dashboard`,
           `  Checkout demo:  ${STORE_ORIGIN}`,
-          "Press Ctrl+C to stop both.",
+          "Press Ctrl+C to stop both, and again to stop them at once.",
           "",
         ].join("\n") + "\n",
       );
@@ -286,7 +296,8 @@ async function main() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const demoDir = join(root, "examples", "nextjs-checkout");
 
-  if (needsInstall(demoDir)) {
+  // Only a demo that was never installed: a second run starts at once.
+  if (!existsSync(join(demoDir, "node_modules"))) {
     console.log(
       "Installing the checkout demo's dependencies (first run only): npm ci in examples/nextjs-checkout",
     );

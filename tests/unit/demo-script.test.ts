@@ -9,24 +9,15 @@
  * and bind no port.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  demoChildren,
-  needsInstall,
-  STORE_WEBHOOK_URL,
-  supervise,
-} from "../../scripts/demo.mjs";
+import { demoChildren, supervise } from "../../scripts/demo.mjs";
 
-const dirs: string[] = [];
 const pidsToReap: number[] = [];
 
 afterEach(() => {
-  for (const dir of dirs.splice(0))
-    rmSync(dir, { recursive: true, force: true });
   // A failed assertion must not leave a test process running.
   for (const pid of pidsToReap.splice(0)) {
     if (alive(pid)) process.kill(pid, "SIGKILL");
@@ -124,7 +115,6 @@ describe("demoChildren", () => {
         STUDIO_FORWARD_URL: "http://127.0.0.1:2998/api/webhooks/paypal",
       },
     });
-    expect(STORE_WEBHOOK_URL).toBe("http://127.0.0.1:2998/api/webhooks/paypal");
     expect(store).toMatchObject({
       name: "store",
       args: ["run", "dev"],
@@ -139,18 +129,6 @@ describe("demoChildren", () => {
     });
   });
 });
-
-describe("needsInstall", () => {
-  it("installs when node_modules is missing and skips it once it exists", () => {
-    const dir = mkdtempSync(join(tmpdir(), "studio-demo-"));
-    dirs.push(dir);
-    expect(needsInstall(dir)).toBe(true);
-
-    mkdirSync(join(dir, "node_modules"));
-    expect(needsInstall(dir)).toBe(false);
-  });
-});
-
 // Real processes: each case starts two or three Node runtimes, which under
 // the full parallel suite takes seconds rather than the milliseconds it
 // takes alone, so the default 5s budget is too tight to mean anything.
@@ -235,6 +213,29 @@ describe("supervise", { timeout: 30_000 }, () => {
     // Stop only once the handler is installed, or SIGTERM would land first.
     await quiet.waitFor(/ready/);
 
+    run.stop();
+
+    expect(await run.done).toBe(0);
+    for (const pid of run.pids) expect(alive(pid)).toBe(false);
+  });
+
+  it("kills at once on a second stop instead of waiting out the grace", async () => {
+    const quiet = capture();
+    const run = supervise(
+      [
+        node(
+          "stubborn",
+          `process.on("SIGTERM", () => {}); console.log("ready"); ${FOREVER}`,
+        ),
+      ],
+      // A grace longer than this describe's timeout: only the second stop
+      // can end the run in time.
+      { stdout: quiet.stream, stderr: quiet.stream, graceMs: 60_000 },
+    );
+    pidsToReap.push(...run.pids);
+    await quiet.waitFor(/ready/);
+
+    run.stop();
     run.stop();
 
     expect(await run.done).toBe(0);
