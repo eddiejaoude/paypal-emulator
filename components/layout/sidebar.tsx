@@ -2,13 +2,26 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { EnvToggle } from "@/components/layout/env-toggle";
 import { NavDrawer } from "@/components/layout/nav-drawer";
 import {
+  collapsibleNavGroupFor,
+  isCollapsibleNavGroup,
   isNavItemActive,
+  NAV_GROUPS_COOKIE,
   navGroups,
   navItems,
+  serializeOpenNavGroups,
+  type CollapsibleNavGroup,
+  type NavGroup,
   type NavItem,
   type NavKey,
 } from "@/components/layout/nav-items";
@@ -55,6 +68,7 @@ import {
   IconWorkflows,
 } from "@/components/layout/nav-icons";
 import {
+  IconChevron,
   IconExternal,
   IconPayments,
   IconStudioMark,
@@ -62,7 +76,9 @@ import {
   IconWebhooks,
 } from "@/components/ui/icons";
 import type { ActivityItem } from "@/types";
-import { SectionLabel } from "@/components/ui/section-label";
+import { SECTION_LABEL, SectionLabel } from "@/components/ui/section-label";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
 
 // ─── Nav config ──────────────────────────────────────────────────────────────
 
@@ -108,6 +124,34 @@ interface FeedNavBadge {
   title: string;
   /** Appended to the accessible name, e.g. "API Requests 5 new". */
   srText: string;
+}
+
+/**
+ * The count chip a feed row wears, and the one a folded section's heading
+ * repeats for it. `srLead` names the row on the heading copy, so the
+ * heading's accessible name says which page the number belongs to.
+ */
+function FeedCountChip({
+  badge,
+  srLead,
+}: {
+  badge: FeedNavBadge;
+  srLead?: string;
+}) {
+  return (
+    <span
+      className="rounded border border-blue-900 bg-blue-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-300"
+      title={badge.title}
+    >
+      {srLead && <span className="sr-only">{srLead}</span>}
+      {/* Three digits would push the label out of a 14rem rail, and
+          "how many exactly" past a hundred is not the question. */}
+      {badge.count > 99 ? "99+" : badge.count}
+      {/* The number alone is not a sentence to a screen reader; this
+          makes the link's accessible name "Activity 3 unseen". */}
+      <span className="sr-only"> {badge.srText}</span>
+    </span>
+  );
 }
 
 /**
@@ -159,16 +203,8 @@ function NavRow({
         </span>
         {item.label}
         {feedBadge !== undefined && feedBadge.count > 0 && (
-          <span
-            className="ml-auto rounded border border-blue-900 bg-blue-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-300"
-            title={feedBadge.title}
-          >
-            {/* Three digits would push the label out of a 14rem rail, and
-                "how many exactly" past a hundred is not the question. */}
-            {feedBadge.count > 99 ? "99+" : feedBadge.count}
-            {/* The number alone is not a sentence to a screen reader; this
-                makes the link's accessible name "Activity 3 unseen". */}
-            <span className="sr-only"> {feedBadge.srText}</span>
+          <span className="ml-auto flex">
+            <FeedCountChip badge={feedBadge} />
           </span>
         )}
         {healthStatus !== undefined && <HealthNavBadge state={healthStatus} />}
@@ -278,6 +314,83 @@ interface SidebarProps {
    * strip above the page, the one control that leaves without syncing.
    */
   envSnapshot?: boolean;
+  /**
+   * The foldable sections the developer left open, read from the
+   * `NAV_GROUPS_COOKIE` on the server so the first paint matches (#1021).
+   * The section holding the current page opens regardless.
+   */
+  initialOpenNavGroups?: readonly CollapsibleNavGroup[];
+}
+
+/** The panel's share of the rail's fold state, owned by `Sidebar`. */
+interface NavFold {
+  openGroups: ReadonlySet<CollapsibleNavGroup>;
+  onToggleGroup: (group: CollapsibleNavGroup) => void;
+}
+
+/**
+ * Whether a folded Observe heading repeats the Health chip. Only a verdict
+ * that asks something of the developer is repeated: a warning or a failure.
+ * Checking, passing and unknown stay on the row, where they are visible as
+ * soon as the section is open.
+ */
+function healthNeedsAttention(state: HealthNavState): boolean {
+  return (
+    state.phase === "ready" &&
+    (state.summary.overallStatus === "warn" ||
+      state.summary.overallStatus === "fail")
+  );
+}
+
+/**
+ * A section's heading. Build & test keeps a plain label; a foldable
+ * section's heading is the disclosure button for its list (#1021). While
+ * folded it carries `attention`, the chips its rows would have shown, so
+ * folding a section never hides a count or a failing check.
+ */
+function NavGroupHeading({
+  group,
+  listId,
+  open,
+  onToggle,
+  touch,
+  attention,
+}: {
+  group: NavGroup;
+  listId: string;
+  open: boolean;
+  onToggle: (group: CollapsibleNavGroup) => void;
+  touch: boolean;
+  attention: ReactNode;
+}) {
+  if (!isCollapsibleNavGroup(group)) {
+    return (
+      <SectionLabel as="p" className="mb-1 px-3 text-[11px] leading-4">
+        {group}
+      </SectionLabel>
+    );
+  }
+  return (
+    <Button
+      variant="ghost"
+      size="none"
+      aria-expanded={open}
+      aria-controls={listId}
+      onClick={() => onToggle(group)}
+      className={cn(
+        SECTION_LABEL,
+        // 24px tall on the desktop rail and 44px in the drawer, with or
+        // without chips: the label is 16px, so the padding is the target.
+        "flex w-full justify-start rounded-md px-3 text-left text-[11px] leading-4",
+        touch ? "min-h-11 py-3.5" : "min-h-6 py-1",
+        open && "mb-1",
+      )}
+    >
+      {group}
+      <IconChevron open={open} />
+      {!open && attention}
+    </Button>
+  );
 }
 
 /**
@@ -300,10 +413,16 @@ function SidebarPanel({
   envTargetNeverSynced = false,
   envSnapshot = false,
   healthStatus,
+  openGroups,
+  onToggleGroup,
   touch = false,
-}: SidebarProps & { healthStatus: HealthNavState; touch?: boolean }) {
+}: Omit<SidebarProps, "healthContextKey" | "initialOpenNavGroups"> &
+  NavFold & { healthStatus: HealthNavState; touch?: boolean }) {
   const pathname = usePathname();
   const navRef = useRef<HTMLElement | null>(null);
+  // aria-controls needs an id per list, and this panel renders twice (rail
+  // and drawer), so the ids are scoped to the panel instance.
+  const listIdBase = useId();
   // Where the active row sits inside the nav, for the marker that slides to
   // it. Measured rather than derived from the item index: the section
   // labels between groups take vertical room no index knows about.
@@ -311,24 +430,42 @@ function SidebarPanel({
     top: number;
     height: number;
   } | null>(null);
+  // The route the nav last scrolled its active row into view for, so the
+  // developer's own scrolling is left alone until the route changes.
+  const revealedFor = useRef<string | null>(null);
 
   useEffect(() => {
     const nav = navRef.current;
     if (!nav) return;
     const active = nav.querySelector<HTMLElement>('a[data-nav-active="true"]');
-    if (!active) {
+    // No active row, or one inside a section the developer folded: there is
+    // no row on screen for the marker to sit beside.
+    if (!active || active.closest("[hidden]")) {
       setMarker(null);
       return;
     }
-    const navRect = nav.getBoundingClientRect();
     const rowRect = active.getBoundingClientRect();
+    const navRect = nav.getBoundingClientRect();
     setMarker({
-      top: rowRect.top - navRect.top + 4,
+      // The nav scrolls on a short window (#1014) and the marker scrolls
+      // with the rows, so it is placed in content coordinates.
+      top: rowRect.top - navRect.top + nav.scrollTop + 4,
       height: Math.max(0, rowRect.height - 8),
     });
+    // On arrival, bring the active row into the nav's visible part: Sync
+    // History, last in an open Observe, sits below the fold of a scrolled
+    // nav on a short window. Only the nav scrolls, never the page.
+    if (revealedFor.current !== pathname) {
+      revealedFor.current = pathname;
+      const below = rowRect.bottom - navRect.bottom;
+      const above = navRect.top - rowRect.top;
+      if (below > 0) nav.scrollTop += below;
+      else if (above > 0) nav.scrollTop -= above;
+    }
     // touch re-measures because the drawer's rows are taller than the
-    // rail's; pathname because it moves the active row.
-  }, [pathname, touch]);
+    // rail's; pathname because it moves the active row; openGroups because
+    // opening or folding a section above the row moves it too.
+  }, [pathname, touch, openGroups]);
 
   // One subscription per panel, feeding both nav badges and the feed further
   // down — the three can never show different data, and one sync costs the
@@ -339,9 +476,9 @@ function SidebarPanel({
     requestsUnseen,
   );
 
-  // The two unseen-feed rows and the words each number is owed. Both rows now
-  // sit in Observe, but this remains keyed by page so their meanings cannot
-  // drift when the navigation is regrouped again.
+  // The two unseen-feed rows and the words each number is owed. Activity is
+  // a top-level row and API Requests sits in Observe; this stays keyed by
+  // page so their meanings cannot drift when the navigation is regrouped.
   const badges: Partial<Record<NavKey, FeedNavBadge>> = {
     activity: {
       count: unseen,
@@ -355,10 +492,43 @@ function SidebarPanel({
     },
   };
 
+  // What a folded section's heading repeats for its rows: each nonzero feed
+  // count, named after its row, and a Health verdict that needs attention.
+  function attentionFor(group: NavGroup): ReactNode {
+    const chips = navItems
+      .filter((item) => item.group === group)
+      .flatMap((item) => {
+        const badge = badges[item.key];
+        if (badge && badge.count > 0) {
+          return [
+            <FeedCountChip
+              key={item.key}
+              badge={badge}
+              srLead={`. ${item.label} `}
+            />,
+          ];
+        }
+        if (item.key === "health" && healthNeedsAttention(healthStatus)) {
+          return [<HealthNavBadge key={item.key} state={healthStatus} />];
+        }
+        return [];
+      });
+    if (chips.length === 0) return null;
+    // The heading's label paint is uppercase and widely tracked; the chips
+    // keep the spelling and spacing they have on their rows. The negative
+    // margin lets a 22px chip sit in the 24px heading without growing it,
+    // so a count arriving does not shift every row below.
+    return (
+      <span className="-my-1 ml-auto flex items-center gap-1 normal-case tracking-normal">
+        {chips}
+      </span>
+    );
+  }
+
   return (
     <>
       {/* Logo */}
-      <div className="flex h-14 items-center gap-2.5 border-b border-zinc-800 px-4">
+      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-zinc-800 px-4">
         <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
           <IconStudioMark />
         </div>
@@ -376,11 +546,15 @@ function SidebarPanel({
         </span>
       </div>
 
-      {/* Navigation: one <nav>, four lists for the top-level Overview and
-          Journeys rows plus the three labelled sections (#445). Groups are
-          announced by name through each list's aria-label rather than an id
-          the panel would duplicate when it renders again inside the drawer. */}
-      <nav ref={navRef} className="relative px-2 py-2">
+      {/* Navigation: one <nav>, four lists for the always-shown Overview,
+          Journeys and Activity rows plus the three labelled sections (#445).
+          Resources and Observe fold behind their headings (#1021). Groups
+          are announced by name through each list's aria-label.
+
+          The nav scrolls on its own when the window is too short for it,
+          and the feed below keeps a minimum height, so neither pushes the
+          footer off the screen nor squeezes the other to nothing (#1014). */}
+      <nav ref={navRef} className="relative min-h-0 overflow-y-auto px-2 py-2">
         {/* The sliding position marker (#523): a 2px bar at the active row's
             edge that travels with the route rather than appearing under it.
             transform-positioned, so the slide is one compositor move, and
@@ -404,43 +578,60 @@ function SidebarPanel({
                 item={item}
                 pathname={pathname}
                 touch={touch}
+                // Activity is the one top-level row with an unseen count.
+                feedBadge={badges[item.key]}
               />
             ))}
         </ul>
-        {navGroups.map((group) => (
-          <div key={group} className="mt-2">
-            <SectionLabel as="p" className="mb-1 px-3 text-[11px] leading-4">
-              {group}
-            </SectionLabel>
-            <ul aria-label={group} className="space-y-0.5">
-              {navItems
-                .filter((item) => item.group === group)
-                .map((item) => (
-                  <NavRow
-                    key={item.key}
-                    item={item}
-                    pathname={pathname}
-                    touch={touch}
-                    // Activity and API Requests receive unseen-feed badges.
-                    // Health receives the current status loaded by the wrapper.
-                    feedBadge={badges[item.key]}
-                    healthStatus={
-                      item.key === "health" ? healthStatus : undefined
-                    }
-                  />
-                ))}
-            </ul>
-          </div>
-        ))}
+        {navGroups.map((group) => {
+          const open = !isCollapsibleNavGroup(group) || openGroups.has(group);
+          const listId = `${listIdBase}-${group.replace(/\W+/g, "-")}`;
+          return (
+            <div key={group} className="mt-2">
+              <NavGroupHeading
+                group={group}
+                listId={listId}
+                open={open}
+                onToggle={onToggleGroup}
+                touch={touch}
+                attention={attentionFor(group)}
+              />
+              <ul
+                id={listId}
+                aria-label={group}
+                hidden={!open}
+                className="space-y-0.5"
+              >
+                {navItems
+                  .filter((item) => item.group === group)
+                  .map((item) => (
+                    <NavRow
+                      key={item.key}
+                      item={item}
+                      pathname={pathname}
+                      touch={touch}
+                      // API Requests receives its unseen-feed badge. Health
+                      // receives the current status loaded by the wrapper.
+                      feedBadge={badges[item.key]}
+                      healthStatus={
+                        item.key === "health" ? healthStatus : undefined
+                      }
+                    />
+                  ))}
+              </ul>
+            </div>
+          );
+        })}
       </nav>
 
-      {/* Activity feed */}
-      <div className="flex-1 overflow-y-auto">
+      {/* Activity feed: whatever height the nav leaves, never less than
+          its heading and two rows (#1014). */}
+      <div className="min-h-32 flex-1 overflow-y-auto">
         <ActivityFeed items={items} unavailable={unavailable} touch={touch} />
       </div>
 
       {/* Footer */}
-      <div className="border-t border-zinc-800 px-3 py-3 space-y-2">
+      <div className="shrink-0 space-y-2 border-t border-zinc-800 px-3 py-3">
         {/* API target — flips Local emulator ⇄ PayPal sandbox, or a locked
             badge (plus the reason, on screen) when the target is pinned: no
             stored sandbox app, or STUDIO_OFFLINE=1. This is the MODE switch;
@@ -525,11 +716,51 @@ function SidebarPanel({
  * screen, so it is hidden and the same panel is reachable from the header's
  * menu button as a drawer (#3).
  */
-export function Sidebar(props: SidebarProps) {
+export function Sidebar({ initialOpenNavGroups = [], ...props }: SidebarProps) {
   // The wrapper renders once while SidebarPanel renders for desktop and the
   // mobile drawer. Keeping the hook here prevents opening the drawer from
   // running the emulator or PayPal health probes a second time.
   const healthStatus = useHealthNavStatus(props.healthContextKey);
+
+  // Which foldable sections are open: one state for both panels, so the
+  // drawer opens the way the rail was left. The section holding the current
+  // page is open from the first render, which the server renders too, so
+  // the active row is never folded away and hydration agrees.
+  const pathname = usePathname();
+  const [openGroups, setOpenGroups] = useState<
+    ReadonlySet<CollapsibleNavGroup>
+  >(() => {
+    const active = collapsibleNavGroupFor(pathname);
+    return new Set(
+      active ? [...initialOpenNavGroups, active] : initialOpenNavGroups,
+    );
+  });
+  // Arriving on a page in a folded section (a click in the palette, a `g`
+  // shortcut, a link in the page) opens that section. Adjusted during
+  // render, React's documented way to reset state from a changed input,
+  // rather than an effect that would paint the folded rail first.
+  const [shownPath, setShownPath] = useState(pathname);
+  if (pathname !== shownPath) {
+    setShownPath(pathname);
+    const active = collapsibleNavGroupFor(pathname);
+    if (active && !openGroups.has(active)) {
+      setOpenGroups(new Set(openGroups).add(active));
+    }
+  }
+
+  const toggleGroup = useCallback((group: CollapsibleNavGroup) => {
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(group)) next.add(group);
+      return next;
+    });
+  }, []);
+
+  // Remember the choice for the next server render. One year, the whole
+  // site, and Lax: it is a display preference with nothing to protect.
+  useEffect(() => {
+    document.cookie = `${NAV_GROUPS_COOKIE}=${serializeOpenNavGroups(openGroups)}; path=/; max-age=31536000; samesite=lax`;
+  }, [openGroups]);
 
   return (
     <>
@@ -537,10 +768,21 @@ export function Sidebar(props: SidebarProps) {
         aria-label="Dashboard navigation"
         className="hidden h-full w-56 flex-col border-r border-zinc-800 bg-zinc-950 md:flex"
       >
-        <SidebarPanel {...props} healthStatus={healthStatus} />
+        <SidebarPanel
+          {...props}
+          healthStatus={healthStatus}
+          openGroups={openGroups}
+          onToggleGroup={toggleGroup}
+        />
       </aside>
       <NavDrawer>
-        <SidebarPanel {...props} healthStatus={healthStatus} touch />
+        <SidebarPanel
+          {...props}
+          healthStatus={healthStatus}
+          openGroups={openGroups}
+          onToggleGroup={toggleGroup}
+          touch
+        />
       </NavDrawer>
     </>
   );

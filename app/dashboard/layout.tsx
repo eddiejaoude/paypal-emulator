@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { Sidebar, type CredentialState } from "@/components/layout/sidebar";
+import {
+  NAV_GROUPS_COOKIE,
+  parseOpenNavGroups,
+} from "@/components/layout/nav-items";
 import { Header } from "@/components/layout/header";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
@@ -504,6 +509,13 @@ export default async function DashboardLayout({
     activeProfile?.lastTestOk ?? null,
   ]);
 
+  // The rail's foldable sections as the developer left them (#1021). Read
+  // here so the first paint already matches; reading a request header costs
+  // nothing, so it does not need a slot in the Promise.all above.
+  const initialOpenNavGroups = parseOpenNavGroups(
+    (await cookies()).get(NAV_GROUPS_COOKIE)?.value,
+  );
+
   // The strip's subject is the TRANSACTIONS type, not "no type has ever
   // synced": Payments, Customers and the Activity feed are all fed by that
   // one type (lib/paypal.ts keys each reader on its own type), so a
@@ -579,6 +591,7 @@ export default async function DashboardLayout({
             envLockReason={envLockReason}
             envTargetNeverSynced={sandboxNeverSynced}
             envSnapshot={snapshot}
+            initialOpenNavGroups={initialOpenNavGroups}
           />
           {/* min-w-0 so a wide table inside <main> scrolls in its own wrapper
               instead of stretching this column past the viewport. */}

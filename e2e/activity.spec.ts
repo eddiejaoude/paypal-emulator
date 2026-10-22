@@ -1,7 +1,8 @@
 import { test, expect } from "./support/coverage-fixture";
 import { advanceEvidenceClock } from "./support/pr-evidence";
 import { capturedOrder } from "./support/api";
-import { navItems } from "@/components/layout/nav-items";
+import { unfoldNavGroup } from "./support/nav-groups";
+import { collapsibleNavGroups, navItems } from "@/components/layout/nav-items";
 import type { Page } from "@playwright/test";
 
 /**
@@ -302,6 +303,10 @@ test.describe("Activity page and the unseen badge", () => {
     // badge exists. Health may also contain a number, but its label names a
     // pass/warn/fail verdict rather than pretending a third feed arrived.
     await page.goto("/dashboard");
+    // Every row on screen, so a count hiding in a folded section is read too.
+    for (const group of collapsibleNavGroups) {
+      await unfoldNavGroup(page.locator("aside"), group);
+    }
 
     const rows = await page
       .locator("aside nav")

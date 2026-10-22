@@ -5,7 +5,9 @@ import {
   SETTINGS_TABS,
   settingsUrl,
 } from "./support/settings";
+import { unfoldNavGroup } from "./support/nav-groups";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
+import { collapsibleNavGroups, navGroups } from "@/components/layout/nav-items";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -171,12 +173,14 @@ test.describe("Dashboard on a phone", () => {
 
     await trigger(page).click();
     await expect(drawer(page)).toBeVisible();
-    await drawer(page).getByRole("link", { name: "Webhooks" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/webhooks/);
+    await drawer(page)
+      .getByRole("link", { name: /^Activity/ })
+      .click();
+    await expect(page).toHaveURL(/\/dashboard\/activity/);
     await expect(drawer(page)).toHaveCount(0);
   });
 
-  test("every drawer navigation row is a 44px touch target, under the same three group labels as the rail", async ({
+  test("every drawer navigation row and section heading is a 44px touch target, under the same three group labels as the rail", async ({
     page,
   }) => {
     await page.goto("/dashboard");
@@ -184,6 +188,16 @@ test.describe("Dashboard on a phone", () => {
       await trigger(page).click();
       await expect(drawer(page)).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 15_000 });
+
+    // The headings that fold Resources and Observe (#1021) are touch
+    // targets themselves, and opening them puts every row on screen.
+    for (const group of collapsibleNavGroups) {
+      await expectTouchTarget(
+        drawer(page).getByRole("button", { name: new RegExp(`^${group}`) }),
+        `drawer heading ${group}`,
+      );
+      await unfoldNavGroup(drawer(page), group);
+    }
 
     const links = drawer(page).locator("nav a");
     const count = await links.count();
@@ -195,7 +209,7 @@ test.describe("Dashboard on a phone", () => {
 
     // The drawer renders the same Sidebar panel, so #445's grouping arrives
     // here for free, while the denser desktop rows do not follow it.
-    for (const group of ["Build & test", "Resources", "Observe"]) {
+    for (const group of navGroups) {
       await expect(
         drawer(page).getByText(group, { exact: true }),
       ).toBeVisible();

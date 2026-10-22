@@ -34,8 +34,8 @@ test.describe("Go-to shortcuts", () => {
   }) => {
     await page.goto("/dashboard");
     await expect(
-      page.getByRole("link", { name: "Webhooks" }).first(),
-    ).toHaveAttribute("title", /press g then w/);
+      page.getByRole("link", { name: "Test Lab" }).first(),
+    ).toHaveAttribute("title", /press g then s/);
   });
 });
 
