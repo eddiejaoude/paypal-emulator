@@ -79,6 +79,9 @@ async function buyerApproves(id: string): Promise<void> {
 describe("GET core", () => {
   it("serves the shim as JavaScript, uncached, marked as Studio's, pointed at the origin that asked", async () => {
     const res = await core.GET(
+      // Built by hand, not with loopbackRequest: the script's studioOrigin
+      // comes from the requesting URL, and this case asserts that with a
+      // 127.0.0.1 address rather than the helper's localhost one.
       new Request("http://127.0.0.1:2999/api/sdk-shim/v6/1/core", {
         headers: { host: "127.0.0.1:2999" },
       }),
