@@ -5,7 +5,10 @@ import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
 import { SAMPLE_EMAILS } from "@/lib/sample-ids";
-import { FORWARD_TARGET_ENV_LOCKED } from "@/lib/mode-copy";
+import {
+  FORWARD_TARGET_ENV_LOCKED,
+  shadowedTargetNotice,
+} from "@/lib/mode-copy";
 import { at } from "@/tests/support/at";
 
 /**
@@ -100,8 +103,10 @@ test.describe("Forward target that is configured but down", () => {
       await expect(field).toHaveValue(DEAD_FORWARD_URL);
       // The reason is on screen and is the field's description, so it is
       // read with the field rather than left for a reader to find.
+      // The stored target is named too: it takes over again once the
+      // variable is unset, and the locked field is the one place to say so.
       await expect(field).toHaveAccessibleDescription(
-        FORWARD_TARGET_ENV_LOCKED,
+        `${FORWARD_TARGET_ENV_LOCKED} ${shadowedTargetNotice(stored)}`,
       );
       await expect(page.getByText(FORWARD_TARGET_ENV_LOCKED)).toBeVisible();
       // Nothing to press: no value typed here could take effect.

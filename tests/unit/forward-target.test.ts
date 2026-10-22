@@ -26,6 +26,7 @@ import {
   forwardUrlSetting,
   getForwardUrl,
   hasForwardUrl,
+  shadowedForwardUrl,
   MAX_FORWARD_URL_LENGTH,
 } from "@/lib/env";
 import {
@@ -223,6 +224,17 @@ describe("where the forward target comes from", () => {
     // Env-only values keep their old reach: a LAN host is fine from there.
     expect(forwardUrlSetting()).toEqual({ url: ENV_TARGET, source: "env" });
     expect(getForwardUrl()).toBe(ENV_TARGET);
+    // The stored one is reported as waiting behind it, for the locked field.
+    expect(shadowedForwardUrl()).toBe(SETTINGS_TARGET);
+  });
+
+  it("reports no shadowed target without the env var, or with nothing stored", async () => {
+    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    await setConfig(FORWARD_URL_KEY, SETTINGS_TARGET);
+    expect(shadowedForwardUrl()).toBeNull();
+    vi.stubEnv("STUDIO_FORWARD_URL", ENV_TARGET);
+    await setConfig(FORWARD_URL_KEY, "");
+    expect(shadowedForwardUrl()).toBeNull();
   });
 
   it("reports nothing when neither is set, and an empty stored value is none", async () => {

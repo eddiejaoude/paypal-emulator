@@ -330,6 +330,17 @@ export function hasForwardUrl(): boolean {
 }
 
 /**
+ * The target saved in Settings that STUDIO_FORWARD_URL is outranking, or
+ * null. The locked Settings field names it, because it takes over deliveries
+ * again the moment the variable is unset, and nothing else would say so.
+ */
+export function shadowedForwardUrl(): string | null {
+  if (!process.env.STUDIO_FORWARD_URL) return null;
+  const stored = storedForwardUrlSync();
+  return stored && forwardTargetProblem(stored) === null ? stored : null;
+}
+
+/**
  * Whether the development-only forward bypass is on.
  *
  * By default Studio does NOT relay a delivery it could not authenticate (see

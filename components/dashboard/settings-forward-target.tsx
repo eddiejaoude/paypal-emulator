@@ -27,7 +27,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InlineError } from "@/components/ui/inline-error";
 import { useServerAction } from "@/components/ui/use-server-action";
-import { FORWARD_TARGET_ENV_LOCKED } from "@/lib/mode-copy";
+import {
+  FORWARD_TARGET_ENV_LOCKED,
+  shadowedTargetNotice,
+} from "@/lib/mode-copy";
 // Type-only: lib/env is server-only, and an erased import pulls in nothing at
 // runtime.
 import type { ForwardUrlSource } from "@/lib/env";
@@ -38,11 +41,18 @@ const EXAMPLE_TARGET = "http://localhost:3000/api/webhooks/paypal";
 export function ForwardTargetForm({
   current,
   source,
+  shadowed,
 }: {
   /** The target in effect, or "" when there is none. */
   current: string;
   /** Where `current` came from, or null when nothing is set. */
   source: ForwardUrlSource | null;
+  /**
+   * A target saved here that STUDIO_FORWARD_URL is outranking, or null. It
+   * takes over deliveries again once the variable is unset, so the locked
+   * field says so rather than leaving it to surprise anyone.
+   */
+  shadowed: string | null;
 }) {
   const stored = source === "settings" ? current : "";
   const [draft, setDraft] = useState(stored);
@@ -114,7 +124,9 @@ export function ForwardTargetForm({
       </label>
       <p id={hintId} className="mt-0.5 text-xs text-zinc-400">
         {locked
-          ? FORWARD_TARGET_ENV_LOCKED
+          ? shadowed
+            ? `${FORWARD_TARGET_ENV_LOCKED} ${shadowedTargetNotice(shadowed)}`
+            : FORWARD_TARGET_ENV_LOCKED
           : "Your app's webhook handler on this machine: localhost, 127.0.0.1 or [::1]. The next event Studio receives or fires goes there, with no restart."}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">

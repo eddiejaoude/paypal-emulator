@@ -1,5 +1,10 @@
 import Link from "next/link";
-import { getMode, getApiBase, forwardUrlSetting } from "@/lib/env";
+import {
+  getMode,
+  getApiBase,
+  forwardUrlSetting,
+  shadowedForwardUrl,
+} from "@/lib/env";
 import {
   FORWARD_TARGET_LABEL,
   MODE_CONTROL_LABEL,
@@ -485,6 +490,7 @@ export default async function SettingsPage({
                 <ForwardTargetForm
                   current={forward?.url ?? ""}
                   source={forward?.source ?? null}
+                  shadowed={shadowedForwardUrl()}
                 />
               </section>
             </div>

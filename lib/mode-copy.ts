@@ -196,6 +196,15 @@ export const SET_FORWARD_TARGET_NEXT_STEP = `Set your handler's URL as ${FORWARD
 export const FORWARD_TARGET_ENV_LOCKED =
   "STUDIO_FORWARD_URL in Studio's environment sets the forward target, and it takes precedence over this field. Unset it and restart Studio to set the target here.";
 
+/**
+ * What the locked field adds when a target saved in Settings is waiting
+ * behind STUDIO_FORWARD_URL: it takes over deliveries again the moment the
+ * variable is unset, and nothing else on screen would say so.
+ */
+export function shadowedTargetNotice(url: string): string {
+  return `A target saved here earlier, ${url}, applies again once it is unset.`;
+}
+
 // ─── Test Lab scenarios ───────────────────────────────────────────────────────
 
 /**
