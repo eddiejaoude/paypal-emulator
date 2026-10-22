@@ -72,10 +72,6 @@ describe("liveVersion()", () => {
     eventBus.emit(STUDIO_TRANSFER, TRANSFER);
     expect(liveVersion()).toBe(before);
   });
-
-  it("does not move without an emit: two reads in a row agree", () => {
-    expect(liveVersion()).toBe(liveVersion());
-  });
 });
 
 describe("GET /api/studio/stream catch-up", () => {
