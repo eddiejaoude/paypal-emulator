@@ -239,8 +239,13 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
    * relay's paging, so it can land between two pages (#1042). The relay
    * bounds every request by start_time: pollTick builds the window and each
    * next link repeats it. Every other request must be exactly the sync's, so
-   * a relay request that lost its window fails here instead of dropping out
-   * of the sequence unnoticed.
+   * a relay `next` hop that lost its window fails here.
+   *
+   * A relay FIRST page that lost its window is `?page_size=50` and nothing
+   * else, the same request as the sync's, so this drops it. It is caught
+   * elsewhere: in the paging test its hops follow links with no window and
+   * fail here, and in the cursor test, where there is no hop, the 30 s wait
+   * for a relay request times out with a message naming this case.
    */
   async function relayPolls(
     request: APIRequestContext,
@@ -377,8 +382,14 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // relay's first page, which is the same hazard.
     const received = await pollsReceived(request);
     const syncAt = received.findIndex((poll) => poll.startTime === null);
-    expect(syncAt).toBeGreaterThanOrEqual(0);
-    expect(syncAt).toBeLessThan(3);
+    expect(
+      syncAt,
+      'syncAll("auto") never listed webhooks-events: the hold released on its 10 s cap',
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      syncAt,
+      "the sync's list arrived after the relay's last hop, so the hold did not force the interleave",
+    ).toBeLessThan(3);
 
     // Three relay requests: the built window, then two `next` hops carrying
     // PayPal's own paging cursor, undisturbed by the sync in between.
@@ -441,6 +452,9 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     await startPolling(page);
     await expect
       .poll(async () => (await relayPolls(request)).length, {
+        message:
+          "no relay request with a start_time: the relay did not restart, " +
+          "or it resumed with no window and was read as the auto-sync's list",
         timeout: 30_000,
       })
       .toBeGreaterThan(0);
