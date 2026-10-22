@@ -4,7 +4,7 @@ import { LIVE_VERSION_HEADER, liveVersion } from "@/lib/event-bus";
 import { isTunnelRequest } from "@/lib/request-origin";
 
 /**
- * Gate for tunnel traffic.
+ * Gate for tunnel traffic, and the live version stamp on dashboard renders.
  *
  * The Cloudflare Quick Tunnel forwards the whole app (cloudflared can't scope
  * to a path), and Studio has no auth — so without this gate the public tunnel
@@ -13,7 +13,9 @@ import { isTunnelRequest } from "@/lib/request-origin";
  *
  * A request is tunnelled when a Cloudflare edge header is present or its Host
  * is not localhost / 127.0.0.1 / [::1], so:
- *   • local requests with no Cloudflare edge header pass through untouched
+ *   • local requests with no Cloudflare edge header continue to the route; a
+ *     local /dashboard request continues with `x-studio-live-version` set on
+ *     it, every other local request untouched (`continueLocal`, #1067)
  *   • tunnelled requests may ONLY deliver webhooks: POST /api/webhooks/paypal
  *   • every other tunnelled request gets an empty 404
  *

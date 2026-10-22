@@ -16,9 +16,21 @@ interface LiveVersion {
 }
 
 // Survive Next.js hot-module reloads in development — store on global so the
-// same instance is reused when modules are re-evaluated. It is also what makes
-// the proxy, every route handler and every page in one server process share
-// ONE bus and ONE live version, whichever bundle imported this file first.
+// same instance is reused when modules are re-evaluated. In one server
+// process it also gives every route handler and page ONE bus and ONE live
+// version, whichever bundle imported this file first.
+//
+// The proxy reading the same version is true today, not promised. Next
+// 16.4.2 says proxy "is meant to be invoked separately of your render code
+// ... you should not attempt relying on shared modules or globals"
+// (node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/
+// proxy.md:19). It holds because the proxy runs on the Node.js runtime by
+// default (same page, line 255) and next-server.js loads it with a plain
+// `require` and calls it in process (node_modules/next/dist/server/
+// next-server.js:1105 and :1217). If a Next upgrade or a deployment ever runs
+// the proxy apart from the app, it gets its own global and its own boot id,
+// so every stamped version differs from the stream's: each connect then
+// sends one extra refresh, and a change is still never missed (#1067).
 const g = global as typeof global & {
   __studioEventBus?: EventEmitter;
   __studioLiveVersion?: LiveVersion;
