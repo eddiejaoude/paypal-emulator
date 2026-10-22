@@ -52,7 +52,8 @@ export const TARGET_TONE: Record<
  *
  * `testId` is the caller's, because each page's specs look for their own
  * indicator: `test-lab-target` on the Test Lab, `explorer-target` on the
- * Explorer.
+ * Explorer, `workflows-target` on the Workflows list and `workflow-target` on
+ * one workflow's page.
  */
 export function TargetIndicator({
   target,
