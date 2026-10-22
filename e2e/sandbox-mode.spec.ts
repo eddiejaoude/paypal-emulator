@@ -1,10 +1,17 @@
 import { readFileSync } from "node:fs";
-import { type APIRequestContext, type Page } from "@playwright/test";
+import {
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectNoViolationsOfRule,
+} from "./support/axe";
 import { settingsUrl } from "./support/settings";
 import { openSyncPanel } from "./support/sync-chip";
 import { at } from "@/tests/support/at";
@@ -110,6 +117,42 @@ async function statFigure(page: Page, label: string): Promise<number> {
     .getByTestId("stat-card-value");
   await expect(value).toBeVisible();
   return Number((await value.textContent())?.replace(/[^\d]/g, ""));
+}
+
+/**
+ * A keyboard-only walk: focus `start`, then press Tab until focus leaves
+ * `container`, and return what each stop gives a reader, in order. A stop
+ * with nothing to read comes back as "". Bounded, so a focus trap fails the
+ * assertions that follow rather than hanging the run.
+ */
+async function tabStops(
+  page: Page,
+  container: Locator,
+  start: Locator,
+): Promise<string[]> {
+  await start.focus();
+  await expect(start).toBeFocused();
+  const stops: string[] = [];
+  for (let press = 0; press < 40; press++) {
+    await page.keyboard.press("Tab");
+    const inside = await container.evaluate((node) =>
+      node.contains(document.activeElement),
+    );
+    if (!inside) break;
+    stops.push(
+      await page.evaluate(() => {
+        const focused = document.activeElement;
+        if (!focused) return "";
+        return (
+          focused.getAttribute("aria-label")?.trim() ||
+          focused.textContent?.trim() ||
+          focused.getAttribute("title")?.trim() ||
+          ""
+        );
+      }),
+    );
+  }
+  return stops;
 }
 
 test.beforeAll(async ({ request }) => {
@@ -777,13 +820,12 @@ test.describe("Sandbox mode", () => {
     await emulatorOnly.focus();
     await expect(emulatorOnly).toBeFocused();
     await expect(tooltip).toBeVisible();
-    // This is a whole-page audit except for the payer-less customer link,
-    // whose empty accessible name predates this change and is tracked in #552.
-    // The tooltip trigger and its focused state remain inside the scan.
+    // A whole-page audit: the tooltip trigger and its focused state are inside
+    // the scan, and so is the payer-less customer cell, which used to be a
+    // link with nothing to read (#552).
     await expectNoSeriousA11yViolations(
       page,
       "sandbox payment emulator-only tooltip",
-      'a[title=""]',
     );
     // …and the figures did not move. An observation carries no PayPal fee
     // and is not the account's ledger, so counting it here would count the
@@ -800,6 +842,55 @@ test.describe("Sandbox mode", () => {
         .filter({ hasText: observedOrderId })
         .filter({ hasText: "proxied" }),
     ).toHaveCount(1);
+  });
+
+  /**
+   * The order observed above was never approved by a payer, so PayPal's
+   * answer named no email and no name (lib/order-mapping.ts orderFromDetail).
+   * Both payments surfaces say so in a word rather than offering a link with
+   * nothing to read, which axe reports as `link-name` and a keyboard user
+   * meets as a silent tab stop (#552).
+   */
+  test("a payment with no customer reads unknown, with no empty link", async ({
+    page,
+  }) => {
+    expect(observedOrderId).not.toBe("");
+
+    await page.goto("/dashboard/payments");
+    const row = page.getByRole("row", { name: `Payment ${observedOrderId}` });
+    await expect(row.getByText("unknown", { exact: true })).toBeVisible();
+    await expect(row.getByRole("link", { name: "unknown" })).toHaveCount(0);
+    await expectNoViolationsOfRule(page, "payments list", "link-name");
+    // Keyboard only, through the row: every stop has something to read, and
+    // the walk still reaches the row's last control.
+    const listStops = await tabStops(
+      page,
+      row,
+      row.getByRole("button", { name: /^Expand timeline for payment/ }),
+    );
+    expect(listStops).not.toContain("");
+    expect(listStops).not.toContain("unknown");
+    expect(listStops).toContain("Remove");
+
+    await page.goto(
+      `/dashboard/payments/${encodeURIComponent(observedOrderId)}`,
+    );
+    const main = page.getByRole("main");
+    await expect(
+      page
+        .locator('[data-testid="stat-card"][data-label="Customer"]')
+        .getByTestId("stat-card-value"),
+    ).toHaveText("unknown");
+    await expect(main.getByRole("link", { name: "unknown" })).toHaveCount(0);
+    await expectNoViolationsOfRule(page, "payment detail", "link-name");
+    await expectNoSeriousA11yViolations(page, "payment detail, no customer");
+    const detailStops = await tabStops(
+      page,
+      main,
+      main.getByRole("button", { name: "Copy Studio row key" }),
+    );
+    expect(detailStops).not.toContain("");
+    expect(detailStops).not.toContain("unknown");
   });
 
   test("PayPal publishing the order supersedes the observation and counts it", async ({
