@@ -295,6 +295,47 @@ test.describe("Sandbox mode", () => {
     // creating a subscription does not activate it.
     await expect(page.getByText(/I-FAKE\d+/).first()).toBeVisible();
     await expect(page.getByText("APPROVAL_PENDING").first()).toBeVisible();
+
+    // The buyer is a real sandbox account on paypal.com, so approval stays
+    // PayPal's link in a new tab rather than Studio's emulator overlay.
+    await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
+    const approve = page.getByRole("link", { name: "approve it" });
+    await expect(approve).toHaveAttribute("target", "_blank");
+    await expect(approve).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/webapps\/billing\/subscriptions\?ba_token=I-FAKE\d+$/,
+    );
+    await expect(
+      page.getByRole("button", { name: "Approve as the buyer" }),
+    ).toHaveCount(0);
+  });
+
+  test("an order's approve step is PayPal's link in a new tab, and no magic amounts", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    // PayPal's sandbox ignores the cents, so the emulator's chips are absent.
+    await expect(
+      page.getByRole("group", { name: "Emulator scenarios" }),
+    ).toHaveCount(0);
+    await page.getByLabel("Amount").fill("10.19");
+    await page
+      .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
+      .click();
+    await expect(page.getByText("201 Created").first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
+    const approve = page.getByRole("link", { name: "approve it" });
+    await expect(approve).toHaveAttribute("target", "_blank");
+    await expect(approve).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=/,
+    );
+    await expect(
+      page.getByRole("button", { name: "Approve as the buyer" }),
+    ).toHaveCount(0);
   });
 
   test("an authorization can be voided, and only once", async ({ page }) => {

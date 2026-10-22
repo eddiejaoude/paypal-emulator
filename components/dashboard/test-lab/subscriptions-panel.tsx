@@ -21,13 +21,20 @@ import {
 } from "@/components/dashboard/test-lab/section";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
+import {
+  ApproveInPlaceButton,
+  SandboxApproveLink,
+} from "@/components/dashboard/test-lab/buyer-approval";
+import type { TestLabTarget } from "@/lib/test-lab";
 
 export function SubscriptionsSection({
   plans,
   report,
+  target,
 }: {
   plans: BillingPlan[];
   report: Report;
+  target: TestLabTarget;
 }) {
   const [result, setResult] = useState<SandboxResult | null>(null);
   const [planId, setPlanId] = useState(plans[0]?.id ?? "");
@@ -150,21 +157,24 @@ export function SubscriptionsSection({
             pendingLabel="Creating subscription…"
           />
           {result?.success &&
-            result.meta?.approveUrl &&
-            isSafeHttpUrl(result.meta.approveUrl) && (
-              <p className="mt-2 text-xs text-zinc-400">
-                Subscription created. Have your sandbox buyer{" "}
-                <a
-                  href={result.meta.approveUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
-                >
-                  approve it
-                </a>{" "}
-                to activate.
-              </p>
-            )}
+            result.meta?.subscriptionId &&
+            (target === "emulator" ? (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <p className="text-xs text-zinc-400">
+                  Subscription created. Approve it as the buyer to activate it.
+                </p>
+                <ApproveInPlaceButton token={result.meta.subscriptionId} />
+              </div>
+            ) : (
+              result.meta.approveUrl &&
+              isSafeHttpUrl(result.meta.approveUrl) && (
+                <p className="mt-2 text-xs text-zinc-400">
+                  Subscription created. Have your sandbox buyer{" "}
+                  <SandboxApproveLink href={result.meta.approveUrl} /> to
+                  activate.
+                </p>
+              )
+            ))}
         </div>
       </form>
     </SandboxSection>

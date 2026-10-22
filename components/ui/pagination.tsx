@@ -105,7 +105,8 @@ export function Pagination({
               only works because this node survives a ?page= change and only
               its text moves, and two things keep it alive: layout-router's
               segment key ignores search params, and PageTransition keys its
-              <ViewTransition> on usePathname(), which excludes the query.
+              <ViewTransition> on the children slot's segments, which exclude
+              the query.
               Key either on the search string (say, to animate a page change)
               and the node remounts, so the announcement silently stops.
               Atomic, because the text is four nodes and only the number
