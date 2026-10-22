@@ -6,6 +6,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { focusByTab } from "./support/focus";
 import { settingsUrl } from "./support/settings";
 import { openSyncPanel } from "./support/sync-chip";
 import { at } from "@/tests/support/at";
@@ -616,6 +617,63 @@ test.describe("Sandbox mode", () => {
         failure.getByText(/credentials from a production app/),
       ).toBeVisible();
       await expect(failure.getByText(/Sandbox tab selected/)).toBeVisible();
+    } finally {
+      await fakeMode(request, "SUCCESS");
+    }
+  });
+
+  test("Health asks PayPal on every run, and tells a refused pair from a missing answer", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // The pass first, then the same page as PayPal's answer changes (#1023).
+    // The fake's 60-second token is shorter than Studio's five-minute expiry
+    // margin, so nothing here is ever served from the token cache; the
+    // warm-cache case is tests/unit/health-api-auth.test.ts's.
+    await page.goto("/dashboard/health");
+    await expect(
+      page.getByText(/^Token exchange succeeded in \d+ms$/),
+    ).toBeVisible({ timeout: 30_000 });
+
+    await fakeMode(request, "TOKEN_ERROR");
+    try {
+      // PayPal failing on its side is not a verdict on the credentials: a
+      // warning, PayPal's status page, and no word about the Client ID.
+      await page.reload();
+      await expect(
+        page.getByText(
+          /^PayPal answered the token request on .+ with 500, an error on its side, so Studio could not check the credentials in "E2E sandbox"\./,
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(
+        page.getByRole("link", { name: "PayPal sandbox status" }),
+      ).toHaveAttribute(
+        "href",
+        "https://www.paypal-status.com/product/sandbox",
+      );
+      await expect(page.getByText(/Client ID and Secret/)).toHaveCount(0);
+
+      // A refused pair is the credentials' fault, and the fix is the place
+      // a sandbox app is added again.
+      await fakeMode(request, "BAD_CREDENTIALS");
+      await page.reload();
+      await expect(
+        page.getByText(
+          'PayPal refused the credentials in "E2E sandbox" (401), so Studio cannot read from or send to that sandbox with them.',
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      const fix = page.getByRole("link", { name: "Open sandbox profiles" });
+      await expect(fix).toHaveAttribute(
+        "href",
+        "/dashboard/settings?tab=sandbox#sandbox-profiles",
+      );
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/health with a refused sandbox pair",
+      );
+      await focusByTab(page, fix);
+      await expect(fix).toBeFocused();
     } finally {
       await fakeMode(request, "SUCCESS");
     }

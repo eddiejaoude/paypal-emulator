@@ -114,11 +114,14 @@ import {
   parseSyncDays,
   type PaymentDataScope,
 } from "@/lib/dashboard-metrics";
+import { exchangeCredentials, pairRefused } from "@/lib/credential-exchange";
 import {
   fetchPayPalBalances,
   getPayPalToken,
   type AccountBalance,
 } from "@/lib/paypal-api";
+import { logRefusal } from "@/lib/paypal-http";
+import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import {
   forwardUrlSetting,
   getMockBaseUrl,
@@ -142,7 +145,10 @@ import {
   SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
 import { hasStoredCredentials, sandboxSnapshotActive } from "@/lib/state-store";
-import { NO_SANDBOX_CREDENTIALS_MESSAGE } from "@/lib/credential-profiles";
+import {
+  NO_SANDBOX_CREDENTIALS_MESSAGE,
+  resolveCredentials,
+} from "@/lib/credential-profiles";
 import { fmtCurrency } from "@/lib/format";
 import { clampPage } from "@/lib/paging";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -1588,6 +1594,148 @@ function forwardUrlCheck(): HealthCheck {
 }
 
 /**
+ * PayPal's own status page for the sandbox: where Health sends a developer
+ * whose token request got no answer or a 5xx, since that is the network's or
+ * PayPal's side and nothing about the stored credentials can fix it.
+ */
+const PAYPAL_SANDBOX_STATUS_URL =
+  "https://www.paypal-status.com/product/sandbox";
+
+/** The Settings section holding "Add sandbox app" and the profile list. */
+const SANDBOX_PROFILES_HREF =
+  "/dashboard/settings?tab=sandbox#sandbox-profiles";
+
+/**
+ * "PayPal API authentication": a real token exchange for the active sandbox
+ * app every time Health runs, through the same uncached, single-attempt
+ * exchange the Test credentials button makes (lib/credential-exchange.ts
+ * `exchangeCredentials`).
+ *
+ * It used to call `getPayPalToken()`, which answers from the process cache
+ * for up to a token's lifetime, so after one success the check kept passing
+ * with the network down; and it blamed the Client ID and Secret for every
+ * failure, so a timeout sent a developer to re-add a working app (#1023). The
+ * verdict now follows what PayPal said:
+ *
+ * - a token: pass;
+ * - the pair refused (401 or `invalid_client`): fail, naming the app and
+ *   where it is added again;
+ * - no answer, or a 5xx: warn, because that is evidence about the network or
+ *   PayPal, not about the credentials, with PayPal's sandbox status page;
+ * - any other status instead of a token: fail, naming the status rather than
+ *   the credentials.
+ *
+ * Never writes `lastTestOk`: recording a verdict on the profile stays
+ * `testCredentials`' job, and Health runs on page loads, the rail badge, MCP
+ * and the diagnostics export.
+ */
+async function apiAuthCheck(): Promise<HealthCheck> {
+  const check = {
+    id: "api-auth",
+    label: "PayPal API authentication",
+    description:
+      "Exchanges the selected sandbox app's credentials for a new OAuth access token each time Health runs.",
+  };
+  const [credentials, mode, apiBase] = await Promise.all([
+    resolveCredentials(),
+    getMode(),
+    getApiBase(),
+  ]);
+  if (!credentials) {
+    return {
+      ...check,
+      status: "fail",
+      detail: NO_SANDBOX_CREDENTIALS_MESSAGE,
+      fixUrl: SANDBOX_PROFILES_HREF,
+      fixLabel: "Open sandbox profiles",
+    };
+  }
+
+  const exchange = await exchangeCredentials({
+    clientId: credentials.clientId,
+    secret: credentials.secret,
+    target: mode,
+  });
+  if (exchange.error === null) {
+    return {
+      ...check,
+      status: "pass",
+      detail: `Token exchange succeeded in ${exchange.durationMs}ms`,
+    };
+  }
+
+  const app = `"${credentials.label}"`;
+  const host = new URL(apiBase).host;
+  const failure = exchange.apiError;
+  // A refused redirect has no status either, but it names a misconfigured
+  // base rather than a missing answer, so it keeps its own diagnosis below.
+  const unanswered =
+    failure !== null &&
+    failure.status === null &&
+    failure.reason !== "redirect";
+
+  if (unanswered || exchange.status >= 500) {
+    const what = unanswered
+      ? `PayPal did not answer the token request on ${host}`
+      : `PayPal answered the token request on ${host} with ${exchange.status}, an error on its side`;
+    // Two audiences: no answer is logged with the transport's own words, as
+    // the credential test logs one; a 5xx body goes under a reference.
+    let reference = "";
+    if (unanswered) {
+      console.error(
+        `[studio] Health's token exchange for ${app} got no response.`,
+        failure,
+      );
+    } else if (failure) {
+      reference = ` ${logRefusal(failure, what)}`;
+    }
+    return {
+      ...check,
+      status: "warn",
+      detail:
+        `${what}, so Studio could not check the credentials in ${app}. ` +
+        "That is not a verdict on them: check this machine's connection " +
+        `and PayPal's sandbox status, then reload this page.${reference}`,
+      fixUrl: PAYPAL_SANDBOX_STATUS_URL,
+      fixLabel: "PayPal sandbox status",
+    };
+  }
+
+  if (pairRefused(exchange)) {
+    const what = `PayPal refused the credentials in ${app}`;
+    return {
+      ...check,
+      status: "fail",
+      detail:
+        `${what} (${exchange.status}), so Studio cannot read from or send to ` +
+        "that sandbox with them. Studio only accepts the pair from the " +
+        "Sandbox tab of your PayPal app, not the Live tab. Add the sandbox " +
+        `again ${ADD_SANDBOX_HINT}.` +
+        (failure ? ` ${logRefusal(failure, what)}` : ""),
+      fixUrl: SANDBOX_PROFILES_HREF,
+      fixLabel: "Open sandbox profiles",
+    };
+  }
+
+  // Anything else PayPal said instead of a token. Not a credential verdict
+  // either: the sentence names the status, and the body goes to the terminal.
+  const what =
+    failure?.status != null
+      ? `PayPal answered the token request for ${app} with ${failure.status}`
+      : null;
+  return {
+    ...check,
+    status: "fail",
+    detail:
+      failure && what
+        ? `${what} instead of a token, so Studio could not confirm this ` +
+          "sandbox app can authenticate. Reload this page to check again. " +
+          logRefusal(failure, what)
+        : (exchange.error ?? "PayPal answered without a token."),
+  };
+}
+
+/**
  * Run real integration health checks against the current mode.
  * Re-runs on every page load — refresh the page to re-check.
  *
@@ -1729,34 +1877,9 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
 
   if (!credOk) return checks; // nothing else can be verified without a profile
 
-  // 3. OAuth token / API reachability
-  if (!snapshot) {
-    let tokenOk = false;
-    let tokenLatency = 0;
-    try {
-      const start = Date.now();
-      await getPayPalToken();
-      tokenLatency = Date.now() - start;
-      tokenOk = true;
-    } catch {
-      // failed — detail below
-    }
-
-    checks.push({
-      id: "api-auth",
-      label: "PayPal API authentication",
-      description:
-        "Verifies that your credentials can obtain a valid OAuth access token.",
-      status: tokenOk ? "pass" : "fail",
-      detail: tokenOk
-        ? `Token exchange succeeded in ${tokenLatency}ms`
-        : "Token exchange failed. Check your Client ID and Secret are correct.",
-      fixUrl: tokenOk
-        ? undefined
-        : "https://developer.paypal.com/api/rest/#link-getclientidandclientsecret",
-      fixLabel: tokenOk ? undefined : "PayPal credentials guide",
-    });
-  }
+  // 3. OAuth token / API reachability: a real exchange on every run, never
+  // the cached token (see apiAuthCheck).
+  if (!snapshot) checks.push(await apiAuthCheck());
 
   // 4. Webhook endpoints (requires prior sync)
   const hasEndpoints = await hasSyncedWebhookEndpoints().catch(() => false);
