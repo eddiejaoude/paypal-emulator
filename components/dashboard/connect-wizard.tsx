@@ -199,6 +199,7 @@ export function ConnectWizard({
             code={envOffline(proxyUrl)}
             label=".env (your app)"
             lang="bash"
+            copyAriaLabel="Copy .env (your app)"
           />
 
           {/* Client-flavor sub-tabs */}
@@ -530,6 +531,7 @@ export function ConnectWizard({
             code={sandboxAppEnv(proxyUrl)}
             label=".env (your app)"
             lang="bash"
+            copyAriaLabel="Copy .env (your app)"
           />
 
           <p className="text-xs text-zinc-400">
