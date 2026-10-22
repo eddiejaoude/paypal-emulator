@@ -4,6 +4,7 @@ import {
   E2E_CATALOG_FILE,
   E2E_CATALOG_LOCKFILE,
   E2E_DATA_DIRS,
+  serverCoverageDir,
 } from "./e2e/support/data-dirs.mjs";
 import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
 import {
@@ -274,8 +275,10 @@ function studioServer({ name, port, profile, env }: StudioServerSpec) {
       // Ahead of `env`, so a server that pins its own (visual) keeps them.
       ...(PR_EVIDENCE ? EVIDENCE_SERVER_ENV : {}),
       ...env,
-      // Each server writes its dump to its own sub-dir so they don't clobber.
-      ...(COVERAGE ? { NODE_V8_COVERAGE: `.coverage/e2e-v8/${name}` } : {}),
+      // Each server writes its dump to its own sub-dir so they don't clobber,
+      // named in e2e/support/data-dirs.mjs because scripts/coverage-e2e.mjs
+      // checks that every one of them wrote a dump (#1007).
+      ...(COVERAGE ? { NODE_V8_COVERAGE: serverCoverageDir(name) } : {}),
     },
   };
 }

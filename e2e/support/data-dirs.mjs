@@ -68,3 +68,32 @@ export const E2E_DATA_DIRS = Object.freeze({
   "cassette-record": serverDataDir("cassette-record"),
   "cassette-replay": serverDataDir("cassette-replay"),
 });
+
+/**
+ * Where a COVERAGE=1 run leaves its raw inputs for scripts/coverage-e2e.mjs,
+ * relative to the repository root. Named here, beside the server list, because
+ * that script refuses a run in which any server of E2E_DATA_DIRS wrote no dump
+ * (#1007): a directory typed once in playwright.config.ts and again in the
+ * script could drift apart, and the check would then look in the wrong place
+ * and report every server missing, or worse, look nowhere. Both sit under
+ * `.coverage/`, which `pretest:e2e:coverage` deletes, so a run never reads
+ * what an earlier one left.
+ */
+export const E2E_V8_COVERAGE_ROOT = ".coverage/e2e-v8";
+
+/**
+ * The NODE_V8_COVERAGE directory of one Studio test server.
+ *
+ * @param {keyof typeof E2E_DATA_DIRS} server
+ * @returns {string}
+ */
+export function serverCoverageDir(server) {
+  return `${E2E_V8_COVERAGE_ROOT}/${server}`;
+}
+
+/**
+ * The browser half's ledger: one record per page e2e/support/coverage-fixture.ts
+ * measured, so the report script can tell a page whose coverage never reached
+ * monocart's cache from a page that was never opened (#1007).
+ */
+export const E2E_BROWSER_LEDGER_DIR = ".coverage/e2e-browser";

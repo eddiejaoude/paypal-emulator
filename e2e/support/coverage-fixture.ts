@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { test as base, expect } from "@playwright/test";
 import { CoverageReport } from "monocart-coverage-reports";
 import coverageOptions from "../../mcr.config.mjs";
@@ -7,6 +10,8 @@ import {
   readIfExists,
 } from "../../scripts/coverage-common.mjs";
 import type { V8Entry } from "../../scripts/coverage-common.mjs";
+import type { LedgerRecord } from "../../scripts/coverage-e2e.mjs";
+import { E2E_BROWSER_LEDGER_DIR } from "./data-dirs.mjs";
 import { EVIDENCE_NOW, PR_EVIDENCE } from "./pr-evidence";
 
 /**
@@ -62,7 +67,7 @@ export const test = base.extend({
   // Playwright's second argument is conventionally called `use`; named
   // `provide` here because eslint-plugin-react-hooks reads any `use*(…)` call
   // inside a function called `page` as a React hook in a non-component.
-  page: async ({ page, browserName }, provide) => {
+  page: async ({ page, browserName }, provide, testInfo) => {
     // PW_PR_EVIDENCE=1: the browser half of the evidence clock, the same
     // instant the servers are frozen at (e2e/support/pr-evidence.ts, #498).
     // Here because there is no `use.clock` in @playwright/test 1.63 and this
@@ -97,14 +102,36 @@ export const test = base.extend({
       detailed: true,
     });
 
+    // The page's line in the ledger scripts/coverage-e2e.mjs checks before it
+    // generates anything (#1007). Written now, while nothing can have gone
+    // wrong yet, so a teardown that never finishes leaves a record that says
+    // so instead of leaving nothing.
+    mkdirSync(E2E_BROWSER_LEDGER_DIR, { recursive: true });
+    const ledgerFile = path.join(
+      E2E_BROWSER_LEDGER_DIR,
+      `${randomUUID()}.json`,
+    );
+    const ledger: LedgerRecord = {
+      test: testInfo.titlePath.join(" › "),
+      cacheId: null,
+      lostFlushes: [],
+    };
+    const writeLedger = () => writeFileSync(ledgerFile, JSON.stringify(ledger));
+    writeLedger();
+
     const snapshots: V8Entry[][] = [];
     const flush = async () => {
       try {
         const { result } = await session.send("Profiler.takePreciseCoverage");
         snapshots.push(result);
-      } catch {
-        // The page or its session is already gone; there is nothing left to
-        // save, and a coverage detail must never fail somebody's test.
+      } catch (error) {
+        // A coverage detail must never fail somebody's test, so the test goes
+        // on; the ledger is what makes the loss loud, by failing the report
+        // step that would otherwise measure a page short of what it ran.
+        ledger.lostFlushes.push(
+          error instanceof Error ? error.message : String(error),
+        );
+        writeLedger();
       }
     };
 
@@ -129,11 +156,13 @@ export const test = base.extend({
 
     // Every instance shares the same outputDir, so add() appends to one
     // on-disk cache that coverage-e2e.mjs reads at generate() time.
-    await new CoverageReport(coverageOptions).add(
+    const added = await new CoverageReport(coverageOptions).add(
       mergeV8Coverage([...snapshots, final], (url) =>
         readIfExists(diskPathFor(url)),
       ),
     );
+    ledger.cacheId = added?.id ?? null;
+    writeLedger();
   },
 });
 
