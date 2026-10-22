@@ -1,9 +1,5 @@
 import { readFileSync } from "node:fs";
-import {
-  type APIRequestContext,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { type APIRequestContext, type Page } from "@playwright/test";
 import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
@@ -13,6 +9,7 @@ import {
   expectNoViolationsOfRule,
 } from "./support/axe";
 import { settingsUrl } from "./support/settings";
+import { tabStops } from "./support/focus";
 import { openSyncPanel } from "./support/sync-chip";
 import { at } from "@/tests/support/at";
 
@@ -117,42 +114,6 @@ async function statFigure(page: Page, label: string): Promise<number> {
     .getByTestId("stat-card-value");
   await expect(value).toBeVisible();
   return Number((await value.textContent())?.replace(/[^\d]/g, ""));
-}
-
-/**
- * A keyboard-only walk: focus `start`, then press Tab until focus leaves
- * `container`, and return what each stop gives a reader, in order. A stop
- * with nothing to read comes back as "". Bounded, so a focus trap fails the
- * assertions that follow rather than hanging the run.
- */
-async function tabStops(
-  page: Page,
-  container: Locator,
-  start: Locator,
-): Promise<string[]> {
-  await start.focus();
-  await expect(start).toBeFocused();
-  const stops: string[] = [];
-  for (let press = 0; press < 40; press++) {
-    await page.keyboard.press("Tab");
-    const inside = await container.evaluate((node) =>
-      node.contains(document.activeElement),
-    );
-    if (!inside) break;
-    stops.push(
-      await page.evaluate(() => {
-        const focused = document.activeElement;
-        if (!focused) return "";
-        return (
-          focused.getAttribute("aria-label")?.trim() ||
-          focused.textContent?.trim() ||
-          focused.getAttribute("title")?.trim() ||
-          ""
-        );
-      }),
-    );
-  }
-  return stops;
 }
 
 test.beforeAll(async ({ request }) => {
