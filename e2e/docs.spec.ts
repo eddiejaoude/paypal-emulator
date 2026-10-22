@@ -104,8 +104,17 @@ test.describe("Docs", () => {
       article.getByRole("heading", { level: 2, name: "Troubleshooting" }),
     ).toHaveId("troubleshooting");
     // Troubleshooting is the page's last h2, so every h3 after it is an entry.
+    // Named rather than counted, so a failure says which symptom went
+    // missing; this list mirrors the headings in app/docs/modes/page.mdx.
     const entries = article.locator("h2#troubleshooting ~ h3");
-    await expect(entries).toHaveCount(6);
+    await expect(entries).toHaveText([
+      "Saving a sandbox app says the credentials were refused",
+      "My app's calls do not appear on API Requests",
+      "Payments is empty after enabling Transaction Search",
+      "Webhook verification says FAILURE",
+      "Forwarding attempts show no answer",
+      "Which sandbox account approves an order",
+    ]);
     for (const entry of await entries.all()) {
       await expect(
         entry.locator("xpath=following-sibling::*[1]").getByRole("link"),
