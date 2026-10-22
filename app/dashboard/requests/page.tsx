@@ -293,9 +293,10 @@ export default async function RequestsPage({
               either way; Authorization values are never stored.
             </p>
           </div>
-          {/* min-w-0 + break-all: the env line is 48 characters and would
-              otherwise hold this box at its max-content width, pushing the
-              callout past a 390px viewport. */}
+          {/* min-w-0 + break-all: the env line is about 50 characters,
+              however getProxyBaseUrl composes the origin, and would otherwise
+              hold this box at its max-content width, pushing the callout
+              past a 390px viewport. */}
           <div className="flex min-w-0 items-center gap-2 rounded border border-zinc-700 bg-zinc-950 px-3 py-2">
             <code className="font-mono text-xs break-all text-zinc-300">
               {envSnippet}
