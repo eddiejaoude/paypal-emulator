@@ -673,11 +673,47 @@ describe("the token-exchange log query", () => {
       responseBody: JSON.stringify({ app_id: "APP-NEW", expires_in: 100 }),
       createdAt: "2026-03-17T10:30:00.000Z",
     });
+    // Ends a token rather than issuing one, though its path starts with the
+    // exchange's (#1024). PayPal's error answer would otherwise parse as an
+    // exchange row in the inspector.
+    await apiLog.addApiLog({
+      id: "req-terminate",
+      method: "POST",
+      path: "/v1/oauth2/token/terminate",
+      status: 400,
+      durationMs: 20,
+      target: "sandbox",
+      requestHeaders: {},
+      requestBody: "token=••••••••",
+      responseBody: JSON.stringify({ error: "invalid_request" }),
+      createdAt: "2026-03-17T11:00:00.000Z",
+    });
+    // An exchange a client sent with a query string still counts.
+    await apiLog.addApiLog({
+      id: "req-token-query",
+      method: "POST",
+      path: "/v1/oauth2/token?grant_type=client_credentials",
+      status: 200,
+      durationMs: 20,
+      target: "sandbox",
+      requestHeaders: {},
+      requestBody: "",
+      responseBody: JSON.stringify({ app_id: "APP-QUERY", expires_in: 100 }),
+      createdAt: "2026-03-17T08:30:00.000Z",
+    });
 
     const logs = await apiLog.getTokenExchangeLogs(10);
-    expect(logs.map((l) => l.id)).toEqual(["req-token-new", "req-token-old"]);
+    expect(logs.map((l) => l.id)).toEqual([
+      "req-token-new",
+      "req-token-old",
+      "req-token-query",
+    ]);
 
     const exchanges = await inspector.recentTokenExchanges(10);
-    expect(exchanges.map((e) => e.appId)).toEqual(["APP-NEW", "APP-OLD"]);
+    expect(exchanges.map((e) => e.appId)).toEqual([
+      "APP-NEW",
+      "APP-OLD",
+      "APP-QUERY",
+    ]);
   });
 });
