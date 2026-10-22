@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open [localhost:2999](http://localhost:2999). With no credentials configured, Studio's API target is the **local emulator**: the dashboard is populated with a complete sample dataset, and a stateful **PayPal API emulator** serves its documented PayPal-compatible API surface at `http://localhost:2999/api/mock`. You (and anyone who clones your repo) can build a full create → approve → capture → webhook flow with no PayPal account and no internet.
+Open [localhost:2999](http://localhost:2999). The first run asks for a PayPal sandbox app, and **Start offline instead** skips it: Studio's API target is then the **local emulator**, the dashboard is populated with a complete sample dataset, and a stateful **PayPal API emulator** serves its documented PayPal-compatible API surface. Your app's base URL is `http://localhost:2999/api/paypal`, the recording proxy in front of it, so every call is recorded; the emulator's direct route, `/api/mock`, answers the same calls without recording them. You (and anyone who clones your repo) can build a full create → approve → capture → webhook flow with no PayPal account and no internet.
 
 Point your own app at the emulator:
 
