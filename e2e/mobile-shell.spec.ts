@@ -489,3 +489,50 @@ test.describe("The Invoices pager on a Pixel 7", () => {
     expect(nextBox.x + nextBox.width).toBeLessThanOrEqual(contentRight + 0.5);
   });
 });
+
+/**
+ * The first-run wizard's two first choices on a phone (#1017). On a desktop
+ * "Start offline instead" sits beside Continue (e2e/setup.spec.ts); a Pixel
+ * 7's card is too narrow for both beside Back, so they stack, the offline
+ * door above Continue, which is the order Tab reaches them in.
+ *
+ * /setup is never gated, so this offline surfaces server renders it like a
+ * fresh clone would. Nothing here presses the offline door: that writes the
+ * data source, and this server is shared with the a11y and WebKit audits.
+ */
+test.describe("The setup wizard on a Pixel 7", () => {
+  test("stacks Start offline instead above Continue on the first two steps", async ({
+    page,
+  }) => {
+    await page.goto("/setup");
+    const offline = page.getByRole("button", { name: "Start offline instead" });
+    const cont = page.getByRole("button", { name: "Continue" });
+    await expect(cont).toHaveAttribute("data-hydrated", "true");
+
+    for (const heading of ["Welcome to PayPal Studio", "Create a PayPal app"]) {
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(offline, heading).toHaveCount(1);
+      const a = await offline.boundingBox();
+      const b = await cont.boundingBox();
+      if (!a || !b) {
+        throw new Error(
+          `${heading}: Start offline instead or Continue has no box`,
+        );
+      }
+      // Stacked: one above the other in one column, not squeezed into a row.
+      expect(a.y + a.height, heading).toBeLessThanOrEqual(b.y);
+      expect(Math.abs(a.x + a.width - (b.x + b.width)), heading).toBeLessThan(
+        1,
+      );
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(scrollWidth, heading).toBeLessThanOrEqual(innerWidth);
+      await cont.tap();
+    }
+    await expect(
+      page.getByRole("heading", { name: "Add your sandbox" }),
+    ).toBeVisible();
+  });
+});
