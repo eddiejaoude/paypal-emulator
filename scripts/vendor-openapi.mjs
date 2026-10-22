@@ -26,7 +26,8 @@
  * read the diff. `--check` in CI would need the network, so it is a local
  * tool — `tests/unit/emulator-openapi.test.ts` is what guards the vendored
  * files' shape offline, and `tests/unit/vendor-openapi.test.ts` is what holds
- * the generated slices README to its template (`readmeOf`).
+ * the generated slices and catalog READMEs to their templates (`readmeOf`,
+ * `catalogReadmeOf`).
  */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
@@ -1613,6 +1614,27 @@ is built it is scanned for a live authority, and one found anywhere other
 than an example value fails the refresh rather than shipping.
 `;
 
+/**
+ * The catalog README byte for byte as this script writes it, from the
+ * catalog table's rows (one string per vendored document) and the operation
+ * summaries `catalog/index.json` lists.
+ *
+ * Exported for the same reason as `readmeOf`: both inputs are committed, so
+ * `tests/unit/vendor-openapi.test.ts` renders this offline and a hand edit to
+ * the generated file that never reached `CATALOG_README` fails the unit suite
+ * instead of being reverted by the next re-vendor (#1083).
+ *
+ * @param {string[]} rows
+ * @param {ReadonlyArray<{ emulated: boolean }>} summaries
+ * @returns {Promise<string>}
+ */
+export async function catalogReadmeOf(rows, summaries) {
+  return await formatted(
+    CATALOG_README(rows.join("\n"), summaries),
+    join(CATALOG_DIR, "README.md"),
+  );
+}
+
 // ─── Run ────────────────────────────────────────────────────────────────────
 
 /**
@@ -1778,13 +1800,9 @@ export async function main(argv = process.argv) {
 
   emit(join(OUT_DIR, "README.md"), await readmeOf(rows), "README.md");
 
-  const catalogReadmeTarget = join(CATALOG_DIR, "README.md");
   emit(
-    catalogReadmeTarget,
-    await formatted(
-      CATALOG_README(catalogRows.join("\n"), summaries),
-      catalogReadmeTarget,
-    ),
+    join(CATALOG_DIR, "README.md"),
+    await catalogReadmeOf(catalogRows, summaries),
     "catalog/README.md",
   );
 

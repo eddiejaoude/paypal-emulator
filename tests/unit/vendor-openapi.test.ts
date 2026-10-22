@@ -43,14 +43,16 @@
  * break naive resolution code, and a test that needed the network would run
  * nowhere.
  *
- * `readmeOf` is the last describe: the generated slices README checked
- * against the template it is generated from, offline (#1004).
+ * `readmeOf` and `catalogReadmeOf` are the last two describes: the generated
+ * slices and catalog READMEs checked against the templates they are
+ * generated from, offline (#1004, #1083).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isRecord } from "@/lib/type-guards";
 import {
+  catalogReadmeOf,
   catalogRequestBodyOf,
   readmeOf,
   requestBodyOf,
@@ -542,5 +544,50 @@ describe("readmeOf", () => {
     expect(
       rows.map((row) => /`openapi\/([^`]+)`/.exec(row)?.[1]).sort(),
     ).toEqual(documents.sort());
+  });
+});
+
+describe("catalogReadmeOf", () => {
+  // The catalog README has the same exposure the slices README had (#1083):
+  // generated from `CATALOG_README`, compared with it only by the networked
+  // `npm run paypal:check`. Its network-derived parts are the table rows
+  // (catalog byte counts) and the totals line, which counts the operations
+  // `catalog/index.json` lists. Both are committed, so the rows come from the
+  // committed README and the operations from the committed index; every
+  // other byte is template.
+  const CATALOG_DIR = "lib/explorer/catalog";
+  const committed = readFileSync(join(CATALOG_DIR, "README.md"), "utf8");
+  const rows = committed
+    .split("\n")
+    .filter((line) => /^\| `[a-z0-9_]+` +\| /.test(line));
+  const index: unknown = JSON.parse(
+    readFileSync(join(CATALOG_DIR, "index.json"), "utf8"),
+  );
+  const summaries =
+    isRecord(index) && Array.isArray(index.operations)
+      ? index.operations
+          .filter(isRecord)
+          .map((one) => ({ emulated: one.emulated === true }))
+      : [];
+  const families =
+    isRecord(index) && Array.isArray(index.families)
+      ? index.families.filter(isRecord).map((one) => one.key)
+      : [];
+
+  it("renders the committed catalog README byte for byte from its template", async () => {
+    expect(await catalogReadmeOf(rows, summaries)).toBe(committed);
+  });
+
+  it("boundary, takes exactly one table row per catalog family, in index.json order, so the comparison covers the whole template", () => {
+    // Same guard as the slices case: an empty match renders an empty table,
+    // and a matcher that caught prose would feed template text back into the
+    // template. `main()` pushes one row and one family per vendored document
+    // in the same loop, so the two lists agree in order as well as content.
+    // Not empty, or an index that failed to parse would agree with a matcher
+    // that found nothing.
+    expect(families).not.toHaveLength(0);
+    expect(rows.map((row) => /^\| `([a-z0-9_]+)`/.exec(row)?.[1])).toEqual(
+      families,
+    );
   });
 });
