@@ -268,7 +268,7 @@ const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
   BLOCKED:
     "Studio refused to forward this delivery because it did not pass signature " +
     "verification. Stored here for inspection. Your app never received it.",
-  PENDING: "Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).",
+  PENDING: "Received by Studio but not forwarded (no forward target set).",
 };
 
 /** A dropped fault test is PENDING for its own reason, not a missing URL. */

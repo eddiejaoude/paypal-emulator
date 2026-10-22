@@ -260,7 +260,7 @@ test.describe("/api/studio/stream", () => {
 });
 
 test.describe("/api/health/forward-target", () => {
-  test("says not-configured, with no bypass, when STUDIO_FORWARD_URL is empty", async ({
+  test("says not-configured, with no bypass, when no forward target is set", async ({
     request,
   }) => {
     const res = await request.get("/api/health/forward-target");

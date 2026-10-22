@@ -6,6 +6,10 @@ import type {
 } from "./webhook-policy";
 import type { PaymentStatus } from "@/types";
 import {
+  FORWARD_TARGET_HREF,
+  SET_FORWARD_TARGET_ACTION,
+} from "@/lib/mode-copy";
+import {
   RESOURCE_KIND_LABELS,
   paymentIdsNamedBy,
   type ResourceKind,
@@ -2505,11 +2509,16 @@ function handlerStep(input: {
       pending: {
         state: "not-configured",
         summary:
-          "No forwarding target is configured, so Studio has nowhere to send a verified event.",
-        action: { label: "Open webhook settings", href: "/dashboard/settings" },
+          "No forward target is set, so Studio has nowhere to send a verified event.",
+        // The control that sets it, not the Settings page around it: the
+        // bare /dashboard/settings opens the Sandbox tab, which has no
+        // forward target on it at all.
+        action: { label: SET_FORWARD_TARGET_ACTION, href: FORWARD_TARGET_HREF },
+        // The URL a developer pastes into that field. It was an env line to
+        // copy into .env.local, back when that was the only way (#1015).
         snippet: {
-          label: "Set a forwarding target",
-          text: "STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal",
+          label: "Your handler's URL, for example",
+          text: "http://localhost:3000/api/webhooks/paypal",
         },
         steps: [
           "Studio stores and shows every event either way, so nothing is lost while this is unset.",
