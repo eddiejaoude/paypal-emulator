@@ -155,6 +155,14 @@ export const INVOICE_OFFLINE_ONLY =
 export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
+/**
+ * The path Studio's MCP endpoint answers on (app/api/mcp/route.ts). Shared by
+ * the toolbar toggle, which shows it under the browser's origin, and the
+ * startup wiring block (lib/startup-wiring.ts), which prints it under
+ * Studio's, so the two cannot name different endpoints.
+ */
+export const MCP_PATH = "/api/mcp";
+
 // ─── Webhook forward target ───────────────────────────────────────────────────
 
 /**

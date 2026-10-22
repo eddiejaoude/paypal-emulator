@@ -13,6 +13,7 @@ import { isMcpEnabled } from "@/lib/mcp/enabled";
 import {
   FORWARD_TARGET_LOCATION,
   LEAVE_SNAPSHOT_ACTION,
+  MCP_PATH,
   MODE_LABEL,
   SNAPSHOT_LABEL,
 } from "@/lib/mode-copy";
@@ -27,8 +28,8 @@ import { sandboxSnapshotActive } from "@/lib/state-store";
  * Each value comes from the one helper that already composes it for the UI
  * (lib/env.ts), so the terminal and Connect cannot disagree. Nothing here
  * binds or probes a port: the URLs follow STUDIO_MOCK_URL exactly as the
- * dashboard's do, which is also why the block can print under `next dev`
- * before the server listens.
+ * dashboard's do, so they are the same whether the block prints before the
+ * server listens or, under `next start`, on its first request.
  *
  * Split into a reader and a pure formatter so the wording is testable without
  * a data dir, and so the reader is the only half that touches state.
@@ -54,18 +55,17 @@ export interface StartupWiring {
  */
 const EMULATOR_CREDENTIAL = "studio-mock";
 
-/** Studio's MCP route handler (app/api/mcp/route.ts). */
-const MCP_PATH = "/api/mcp";
-
 /** Where the dashboard lives under Studio's origin. */
 const DASHBOARD_PATH = "/dashboard";
 
 /**
- * Whether the block stays unprinted: under the e2e suite (STUDIO_E2E=1) and
- * on any CI runner, so test and CI logs stay stable. `CI` is read the way
- * playwright.config.ts reads it: any non-empty value.
+ * Whether the block stays unprinted: on any CI runner, so CI logs stay
+ * stable, and on the one e2e server that sets STUDIO_E2E=1
+ * (playwright.config.ts). The suite's other servers do print it, into their
+ * webServer log. `CI` is read the way playwright.config.ts reads it: any
+ * non-empty value.
  */
-export function startupWiringSuppressed(): boolean {
+function startupWiringSuppressed(): boolean {
   return process.env.STUDIO_E2E === "1" || !!process.env.CI;
 }
 
@@ -117,7 +117,7 @@ export function formatStartupWiring(wiring: StartupWiring): string {
       "Credentials",
       onEmulator
         ? `PAYPAL_CLIENT_ID=${EMULATOR_CREDENTIAL} PAYPAL_CLIENT_SECRET=${EMULATOR_CREDENTIAL}`
-        : "your sandbox app's own client id and secret (the app selected in Studio)",
+        : "your sandbox app's client id and secret, from developer.paypal.com under Apps & Credentials",
     ],
     [
       "Emulator base",

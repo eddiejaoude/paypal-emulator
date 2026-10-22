@@ -19,7 +19,7 @@
  * from a process this hook has not cleared. Under `next start` that is
  * "before the first request is answered", not "before the port is bound".
  *
- * Three jobs. First the refusals, which share one `catch` because both end the
+ * Four jobs. First the refusals, which share one `catch` because both end the
  * process: live intent, because Studio targets PayPal's sandbox or its own
  * offline emulator and nothing else, so a process started with the variables
  * that used to select production must not run — reading them as "sandbox"
@@ -58,6 +58,18 @@
  * server answers a request, so no render can observe a half-seeded offline
  * database. The layout's call stays as the self-heal for a store emptied
  * while the process lives.
+ *
+ * Last, the wiring block (`printStartupWiring` in lib/startup-wiring.ts,
+ * #1025): the dashboard, the `PAYPAL_API_BASE` to point an app at, the
+ * credentials that target accepts, the emulator base, the API target, the
+ * forward target and the MCP endpoint, so a developer or a coding agent that
+ * only reads the terminal can wire an app without opening Connect. It comes
+ * last so a refused boot never prints it (the refusal stays the last word)
+ * and so it follows the seed. Its URLs come from STUDIO_MOCK_URL, never from
+ * a bound port, which is why the timing above does not change them: under
+ * `next start` it prints on the first request, after `✓ Ready`. It is
+ * information, so a failure to build it is logged and the boot carries on.
+ * Silent on CI runners and on the e2e server that sets STUDIO_E2E=1.
  *
  * The refusal's message is printed and the process exited rather than left to
  * the thrown error alone: Next wraps a register() rejection in its own

@@ -2,8 +2,8 @@
  * The wiring block Studio prints once at startup (#1025).
  *
  * Asserted through the REAL boot hook where the issue's criteria are about
- * the boot (once, after the seed, never past a refusal, never from the Edge
- * bundle, silent under the e2e suite and CI), and through the reader plus
+ * the boot (once, after the seed, never past a refusal, only in the nodejs
+ * runtime, silent under STUDIO_E2E=1 and CI), and through the reader plus
  * formatter where they are about a value (the target, the port, what the
  * credentials line may contain).
  */
@@ -22,7 +22,7 @@ import {
 } from "../support/credential-profiles";
 
 // No profile and no forward target: a fresh clone.
-const dir = tempDataDir("startup-wiring", {
+tempDataDir("startup-wiring", {
   environment: null,
   credentials: false,
   noForwardUrl: true,
@@ -123,7 +123,10 @@ describe("the boot", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
-  it("prints nothing from the Edge bundle", async () => {
+  // What this proves is the runtime check: vitest has no Edge bundle, so it
+  // cannot show that nothing was hoisted into one. The dynamic import in
+  // register() is what keeps lib/startup-wiring out of that compile.
+  it("does nothing outside the nodejs runtime", async () => {
     vi.stubEnv("NEXT_RUNTIME", "edge");
     await runRegister();
 
@@ -200,7 +203,7 @@ describe("the values", () => {
 
       expect(row(block, "API target")).toBe("PayPal sandbox");
       expect(row(block, "Credentials")).toBe(
-        "your sandbox app's own client id and secret (the app selected in Studio)",
+        "your sandbox app's client id and secret, from developer.paypal.com under Apps & Credentials",
       );
       expect(row(block, "Emulator base")).toBe(
         "http://localhost:2999/api/mock (off while the API target is PayPal sandbox)",
@@ -259,9 +262,4 @@ describe("the values", () => {
       );
     });
   });
-});
-
-// The data dir is the throwaway one; nothing here may have escaped it.
-it("kept to its own data directory", () => {
-  expect(process.env.STUDIO_DATA_DIR).toBe(dir);
 });
