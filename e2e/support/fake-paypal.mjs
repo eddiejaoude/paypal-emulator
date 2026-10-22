@@ -70,6 +70,18 @@
  *                                                    picked, not apply (#238)
  *   GET  /v1/billing/plans/{id}                    → one plan this fake made,
  *                                                    else 404 (#238)
+ *   POST /_stale-token {"stale":true}               → PayPal keeps handing
+ *                                                    out a token minted
+ *                                                    before Transaction
+ *                                                    Search was enabled
+ *                                                    (#1024): no reporting
+ *                                                    scope, and both
+ *                                                    reporting reads 403
+ *   POST /v1/oauth2/token/terminate                → ends that token, so the
+ *                                                    next exchange carries
+ *                                                    the scope (#1024)
+ *   GET  /_terminations                            → the terminate bodies
+ *                                                    received
  *
  * Modes: SUCCESS · FAILURE · ERROR (HTTP 500, i.e. an outage) ·
  *        GARBAGE (200 with an unreadable body) · TOKEN_ERROR (the token
@@ -135,6 +147,15 @@ let seq = 0;
 const catalogProducts = new Map();
 /** Plans created through POST /v1/billing/plans, by the id THIS end picked. */
 const catalogPlans = new Map();
+/**
+ * The token PayPal hands out while Transaction Search was enabled AFTER it
+ * was minted (#1024): it lacks the reporting scope until a terminate ends
+ * it. Off by default: every token is the scoped FAKE-TOKEN.
+ */
+const UNSCOPED_TOKEN = "FAKE-TOKEN-UNSCOPED";
+let staleToken = false;
+/** Every terminate body received, so a spec can assert what Studio sent. */
+let terminations = [];
 
 /**
  * The canned Transaction Search response. Dated relative to NOW so it always
@@ -444,6 +465,20 @@ createServer((req, res) => {
   if (req.method === "GET" && url === "/_requests") {
     return json(res, 200, { count: apiRequests });
   }
+  if (req.method === "GET" && url === "/_terminations") {
+    return json(res, 200, terminations);
+  }
+  // A reporting read with the scopeless token: PayPal's 403 (#1024).
+  if (
+    req.method === "GET" &&
+    url.startsWith("/v1/reporting/") &&
+    req.headers.authorization === `Bearer ${UNSCOPED_TOKEN}`
+  ) {
+    return json(res, 403, {
+      name: "NOT_AUTHORIZED",
+      message: "Authorization failed due to insufficient permissions.",
+    });
+  }
   // ── Canned sync answers (the "sandbox" project) ──────────────────────────
   if (req.method === "GET" && url === "/v1/reporting/transactions") {
     const query = new URLSearchParams((req.url ?? "").split("?")[1] ?? "");
@@ -543,6 +578,28 @@ createServer((req, res) => {
       return json(res, 200, { searches: 0 });
     }
 
+    // Hand out the scopeless token until it is terminated, or stop (#1024).
+    // Each call starts a fresh terminate recording.
+    if (req.method === "POST" && url === "/_stale-token") {
+      staleToken = JSON.parse(raw || "{}").stale === true;
+      terminations = [];
+      return json(res, 200, { stale: staleToken });
+    }
+
+    // POST /v1/oauth2/token/terminate (#1024): ending the scopeless token
+    // is what lets the next exchange carry the scope the app now has.
+    if (req.method === "POST" && url === "/v1/oauth2/token/terminate") {
+      terminations.push({
+        authorization: String(req.headers.authorization ?? "").split(" ")[0],
+        body: raw,
+      });
+      if (new URLSearchParams(raw).get("token") === UNSCOPED_TOKEN) {
+        staleToken = false;
+      }
+      res.writeHead(200);
+      return res.end();
+    }
+
     // Which orders Transaction Search now reports, replacing the previous
     // list — an empty array puts the fake back to its canned pair. Each entry
     // is `{ id, value, currency, transactionId }`; only `id` is required,
@@ -634,13 +691,14 @@ createServer((req, res) => {
       // `scope` and `app_id` are what the token inspector reads, and real
       // PayPal sends both on every exchange.
       return json(res, 200, {
-        access_token: "FAKE-TOKEN",
+        access_token: staleToken ? UNSCOPED_TOKEN : "FAKE-TOKEN",
         token_type: "Bearer",
         app_id: "APP-FAKE80W287665Y",
         expires_in: 60,
-        scope:
-          "https://uri.paypal.com/services/reporting/search/read " +
-          "https://uri.paypal.com/services/payments/payment",
+        scope: staleToken
+          ? "https://uri.paypal.com/services/payments/payment"
+          : "https://uri.paypal.com/services/reporting/search/read " +
+            "https://uri.paypal.com/services/payments/payment",
       });
     }
 

@@ -91,10 +91,7 @@ export function parseTokenExchange(entry: ApiLogEntry): TokenExchange | null {
     status: entry.status,
     target: entry.target,
     appId: typeof body.app_id === "string" ? body.app_id : null,
-    scopes:
-      typeof body.scope === "string"
-        ? body.scope.split(/\s+/).filter(Boolean)
-        : [],
+    scopes: parseScopes(body.scope),
     tokenType: typeof body.token_type === "string" ? body.token_type : null,
     expiresInSeconds: expiresIn,
     expiresAt:
@@ -106,6 +103,32 @@ export function parseTokenExchange(entry: ApiLogEntry): TokenExchange | null {
         ? `${errorName}: ${errorDescription}`
         : (errorName ?? errorDescription),
   };
+}
+
+/**
+ * The scope Transaction Search and the balances read are gated on. An app
+ * gets it when the "Transaction Search" feature is ticked at
+ * developer.paypal.com, but only in a token minted AFTER that: PayPal keeps
+ * handing out the token it already issued, without the new scope, until it
+ * expires (lib/paypal-api.ts `reportingRefusal`).
+ */
+export const REPORTING_SCOPE =
+  "https://uri.paypal.com/services/reporting/search/read";
+
+/**
+ * PayPal's endpoint for ending an access token before it expires: what
+ * "Mint a new token" calls (lib/paypal-api.ts `endActivePayPalToken`), what
+ * the replay editor refuses (lib/replay.ts), and what redaction masks the
+ * `token` field of (lib/redact.ts). Here because this module is client-safe.
+ */
+export const TOKEN_TERMINATE_PATH = "/v1/oauth2/token/terminate";
+
+/**
+ * The `scope` field of a token response, as a list: PayPal sends one
+ * space-separated string. Anything else (absent, a number) is no scopes.
+ */
+export function parseScopes(scope: unknown): string[] {
+  return typeof scope === "string" ? scope.split(/\s+/).filter(Boolean) : [];
 }
 
 /**
