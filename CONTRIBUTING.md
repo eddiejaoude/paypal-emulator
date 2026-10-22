@@ -1350,6 +1350,22 @@ line floors, at the integer below measured, and are compared against
 `branchesPct` in `scripts/coverage-common.mjs`, which counts one outcome per
 `BRDA:` record and treats an outcome the run never reached as missed.
 
+**How the two halves' branches are merged** (#976): by source construct, not
+by monocart. monocart keeps both halves' copy of a branch unless the offsets
+each half mapped back to the source match exactly, and the unit half (Vitest's
+transform) and the e2e half (a minified Turbopack build) rarely agree, so the
+merged report counted about unit plus e2e branches: 21742 against 12477 and
+13391 on one real run, and a branch floor that moved with what the e2e half
+happened to hit. `coverage:merge` therefore rebuilds the `BRDA:` records of
+`coverage/merged/lcov.info` with `unionBranches` in
+`scripts/coverage-common.mjs`: the population comes from each file's own
+syntax tree (if/else, ternaries, logical operands, switch cases, default
+values, as monocart counts them), so one tree always has the same count, and
+an outcome is taken when either half reported a taken branch inside it. On
+that run's data the union is 14177 outcomes and every scope's branch figure
+rose (`total` 77.50 to 85.33); `DA:` records are untouched. monocart's own
+HTML report still shows its double count.
+
 Functions are **not** gated. They were 89% when #309 measured them, and a third
 metric per scope is three more numbers to maintain without a failure named that
 it would have caught; branches are where the untested decisions were. Revisit
@@ -1415,10 +1431,11 @@ separate constants (`UNIT_HEADROOM_POINTS` and `MERGED_HEADROOM_POINTS`) so a
 later measurement can move one without the other.
 
 The gate's table names the metric per row and says which file it read, because
-`coverage:merge` prints monocart's own percentages in the same step and the two
-differ by over a point: monocart counts the lines its v8-to-source mapping
+`coverage:merge` prints monocart's own line percentage in the same step and the
+two differ by over a point: monocart counts the lines its v8-to-source mapping
 produced, the gate counts `DA:` records from `coverage/merged/lcov.info`. The
-gate's numbers are the authoritative ones.
+gate's numbers are the authoritative ones. monocart's branch percentage is not
+printed at all, because the lcov's branches are the union above, not monocart's.
 
 ### Patch gate
 
