@@ -6,7 +6,14 @@ This project is deliberately independent from the parent Studio application. It 
 
 ## Run the demo
 
-Use two terminals from a cold clone.
+From the repository root, one command installs this demo on its first run and starts it beside Studio, offline, with webhooks forwarded to this app's handler:
+
+```bash
+npm ci
+npm run demo
+```
+
+Ctrl+C stops both. To start them yourself, use two terminals from a cold clone.
 
 ### 1. Start Studio
 

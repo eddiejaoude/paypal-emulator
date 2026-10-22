@@ -223,11 +223,13 @@ test.describe("Docs", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/docs/examples/nextjs-checkout");
 
-    const block = page.locator("article pre").first();
+    // The second block: the first is the short `npm run demo` (#1030), and
+    // this test needs a command wider than its block.
+    const block = page.locator("article pre").nth(1);
     await expect(block).toBeVisible();
     await page
       .getByRole("button", { name: "Copy", exact: true })
-      .first()
+      .nth(1)
       .click();
     await expect(
       page.getByRole("button", { name: "Copied" }).first(),
