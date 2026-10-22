@@ -536,6 +536,22 @@ test.describe("Subscriptions page actions", () => {
     page,
     request,
   }) => {
+    // The stale button is the point, so the page must not hear about the
+    // cancel. It would: the cancel records a webhook, the header's SSE
+    // listener turns that into router.refresh() 300ms later, and the refresh
+    // re-renders the row CANCELLED with no Simulate menu at all. That is the
+    // right product behavior (a terminal row offers nothing PayPal would
+    // refuse), and it is what detached Renew now mid-click in 3 of 25 runs
+    // (#1092). Cutting the stream is the only thing that keeps this page
+    // stale: the refusal below revalidates nothing, and no other client
+    // code refreshes a row on its own.
+    // Matched by path, not by glob: the stream URL may carry a query (#1067),
+    // and a glob is anchored at the end, so it would silently stop matching.
+    await page.route(
+      (url) => url.pathname === "/api/studio/stream",
+      (route) => route.abort(),
+    );
+
     const id = await approvedSubscription(request, {
       email: "lifecycle@test.example.com",
     });
@@ -555,13 +571,14 @@ test.describe("Subscriptions page actions", () => {
     );
     expect(cancel.status()).toBe(204);
 
+    // One click: `simulate` already retries the pre-hydration open, and a
+    // menu that opened is a hydrated one, so Renew now lands the first time.
     const alerted = page.getByRole("alert", { name: "Action errors" });
-    await expect(async () => {
-      await simulate(row, "Renew now");
-      await expect(alerted).toContainText("Only ACTIVE subscriptions bill", {
-        timeout: 2_000,
-      });
-    }).toPass({ timeout: 10_000 });
+    await simulate(row, "Renew now");
+    await expect(alerted).toContainText("Only ACTIVE subscriptions bill");
+    // Still stale, so the alert really is the only feedback: nothing
+    // re-rendered the row behind the click.
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
 
     // Errors persist until dismissed: Escape from the toast's own button.
     const dismiss = alerted.getByRole("button", {
