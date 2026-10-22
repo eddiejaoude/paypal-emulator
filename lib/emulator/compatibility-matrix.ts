@@ -694,7 +694,11 @@ const AUTHORIZATION_CAPTURE_RUN_848: SandboxComparison = {
     "and DECIMAL_PRECISION, and each capture's `up` link names the " +
     "authorization where the emulator's names the order (#916). Measured " +
     "by hand on #691: capturing a DENIED card authorization is 422 " +
-    "AUTHORIZATION_DENIED, as the emulator answers",
+    "AUTHORIZATION_DENIED, as the emulator answers. Measured by hand on " +
+    "#968 (2026-10-09), on a JPY 1000 authorization: JPY 10.5, 10.000 and " +
+    "0.001, and USD 10.000, are each 422 DECIMALS_NOT_SUPPORTED on " +
+    "/amount/value, not DECIMAL_PRECISION or the currency mismatch, as the " +
+    "emulator answers",
 };
 
 const AUTHORIZATION_READ_RUN_848: SandboxComparison = {
