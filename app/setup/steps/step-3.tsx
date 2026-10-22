@@ -1,4 +1,5 @@
 import { useId } from "react";
+import Link from "next/link";
 import { IconCheck } from "@/app/setup/steps/step-icons";
 import { StepHeading } from "@/app/setup/steps/step-heading";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
@@ -101,6 +102,21 @@ export function Step3({
           <li>
             Add another sandbox app any time {ADD_SANDBOX_HINT}. That stores and
             selects it; it does not change where Studio sends requests.
+          </li>
+          {/* PayPal gives every developer two sandbox accounts, a personal
+              one for buying and a business one for selling, and approving as
+              the business one fails on PayPal's side with nothing in Studio
+              to say why (#1029). */}
+          <li>
+            Approve orders and subscriptions by logging in as the personal
+            sandbox account, not the business one. The{" "}
+            <Link
+              href="/dashboard/accounts"
+              className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+            >
+              Accounts page
+            </Link>{" "}
+            says where to find it.
           </li>
           <li>
             Switch back to the {MODE_LABEL.offline.toLowerCase()} from{" "}
