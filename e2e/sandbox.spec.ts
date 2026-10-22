@@ -1,8 +1,8 @@
-import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { approveOrder, authed, createOrder } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
-import { snippetCard } from "./support/snippet-card";
+import { focusByTab } from "./support/focus";
+import { envBase } from "./support/snippet-card";
 import { MODE_LABEL } from "@/lib/mode-copy";
 
 /**
@@ -13,21 +13,6 @@ import { MODE_LABEL } from "@/lib/mode-copy";
  * @action sandboxCreateOrder
  * @action sandboxCaptureOrder
  */
-
-/**
- * Press Tab from the top of a freshly loaded page until focus lands on
- * `target`, and return how many presses it took. Throws when it never does, so
- * a link the keyboard cannot reach fails here rather than as a timeout.
- */
-async function tabTo(page: Page, target: Locator): Promise<number> {
-  for (let presses = 1; presses <= 120; presses++) {
-    await page.keyboard.press("Tab");
-    if (await target.evaluate((el) => el === document.activeElement)) {
-      return presses;
-    }
-  }
-  throw new Error("Tab never reached the target card's Connect link");
-}
 
 test.describe("Test Lab", () => {
   test("names the local emulator as its target, twice, and offers no card tables", async ({
@@ -102,10 +87,8 @@ test.describe("Test Lab", () => {
   }) => {
     // Connect's PAYPAL_API_BASE, read off the block a developer copies.
     await page.goto("/dashboard/connect");
-    const env = snippetCard(page, ".env (your app)");
-    await expect(env).toBeVisible();
-    const connectBase =
-      /^PAYPAL_API_BASE=(\S+)$/m.exec(await env.innerText())?.[1] ?? "";
+    const connectBase = await envBase(page, ".env (your app)");
+    expect(connectBase).not.toBe("");
     // This server is not on 2999: STUDIO_MOCK_URL names its own port
     // (playwright.config.ts), so a card that composed its own URL on the
     // default port would differ here. tests/unit/mock-url-fence.test.ts holds
@@ -130,7 +113,8 @@ test.describe("Test Lab", () => {
 
       // The keyboard reaches the card's Connect link, and Enter follows it.
       const connect = card.getByRole("link", { name: "Connect" });
-      expect(await tabTo(page, connect)).toBeGreaterThan(0);
+      await focusByTab(page, connect);
+      await expect(connect).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL("/dashboard/connect");
     }
