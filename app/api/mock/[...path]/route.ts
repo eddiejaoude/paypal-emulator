@@ -2,12 +2,12 @@
  * PayPal API emulator endpoint — POST/GET to /api/mock/* behaves like PayPal's
  * REST API, backed by Studio's seeded SQLite store.
  *
- * Point a server-side integration here to build with no PayPal account and no
- * internet:
- *
- *   PAYPAL_API_BASE=http://localhost:2999/api/mock
- *
- * See the Connect wizard (/dashboard/connect) for copy-paste setup.
+ * This is the emulator's direct route: it answers like PayPal with no account
+ * and no internet, but records nothing. A developer's app should point at the
+ * recording proxy in front of it instead, which the Connect wizard
+ * (/dashboard/connect) hands out (#1016):
+ *   PAYPAL_API_BASE=http://localhost:2999/api/paypal
+ * Calls made straight here never appear on API Requests or Journeys.
  */
 
 import { NextResponse } from "next/server";

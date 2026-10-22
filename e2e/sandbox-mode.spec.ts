@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
+import { envBase } from "./support/snippet-card";
 import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
@@ -413,6 +414,43 @@ test.describe("Sandbox mode", () => {
     // Magic amounts are the emulator's mechanism — never claimed on real
     // sandbox, where those cents mean nothing.
     await expect(page.getByText(/Magic Amounts/)).toHaveCount(0);
+  });
+
+  test("Connect's step 3 keeps the step 1 base URL, and a call through it is still recorded", async ({
+    page,
+    request,
+  }) => {
+    // The first variant step 3 hands out is the recording proxy, unchanged
+    // from step 1, because the proxy follows Studio's API target: this
+    // server is on the sandbox, so a call through it reaches the fake PayPal
+    // and is recorded on the way (#1016).
+    await page.goto("/dashboard/connect");
+    const step1 = await envBase(page, ".env (your app)");
+    await page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "3. Switch to sandbox" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Switch to PayPal's sandbox" }),
+    ).toBeVisible();
+    const step3 = await envBase(page, ".env (your app)");
+    expect(new URL(step3).pathname).toBe("/api/paypal");
+    expect(step3).toBe(step1);
+
+    const res = await request.post(`${step3}/v1/oauth2/token?e2e-connect=1`, {
+      headers: {
+        authorization: `Basic ${Buffer.from("e2e-connect:e2e-connect").toString("base64")}`,
+      },
+      form: { grant_type: "client_credentials" },
+    });
+    expect(res.status()).toBe(200);
+    await page.goto("/dashboard/requests");
+    await expect(
+      page
+        .locator("tbody tr")
+        .filter({ hasText: "/v1/oauth2/token?e2e-connect=1" })
+        .first(),
+    ).toBeVisible();
   });
 
   test("the mock-webhook simulator refuses with no forward URL", async ({
