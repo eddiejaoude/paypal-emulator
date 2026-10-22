@@ -5,7 +5,7 @@
  *   • GET /v1/reporting/balances       — derived from stored payments, so it
  *                                        never disagrees with the rows on the
  *                                        Payments page
- *   • PATCH /v1/notifications/webhooks/{id} — replace and add, id-preserving
+ *   • PATCH /v1/notifications/webhooks/{id} — a JSON Patch, id-preserving
  *
  * The token inspector's log query rides along here because it reads the same
  * api_logs table the recording proxy writes.
@@ -470,10 +470,19 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         deserializer("/1/op"),
       ],
       [[{ op: 42, path: {}, value: url }], deserializer("/0/op")],
-      // NOT what sandbox answers (a 500 INTERNAL_SERVICE_ERROR); the refusal
-      // this route always gave, until #760 decides it.
+      // NOT what sandbox answers: removing `/url` or `/event_types` is a
+      // 500 INTERNAL_SERVICE_ERROR there, a fault this route answers with
+      // the nearest 4xx instead (#760, WEBHOOK_PATCH_FAULTS_NOT_COPIED in
+      // lib/emulator/compatibility-matrix.ts).
       [
         [{ op: "remove", path: "/url" }],
+        {
+          name: "INVALID_REQUEST",
+          details: [{ field: "op", issue: "INVALID_PATCH_OPERATION" }],
+        },
+      ],
+      [
+        [{ op: "remove", path: "/event_types" }],
         {
           name: "INVALID_REQUEST",
           details: [{ field: "op", issue: "INVALID_PATCH_OPERATION" }],
@@ -497,6 +506,306 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
       "PAYMENT.CAPTURE.COMPLETED",
       "CHECKOUT.ORDER.APPROVED",
     ]);
+  });
+
+  it("applies pointers into /event_types, and `test`, `move` and `copy`, as JSON Patch does", async () => {
+    // MEASURED credentialed on 2026-10-02 (#692's probe, recorded on #760):
+    // sandbox applies the patch to the endpoint's own JSON as RFC 6902, so
+    // `add /event_types/-` appends and `replace /event_types/0/name`
+    // renames, both 200. The other pointers and operations below follow
+    // from the same RFC rather than from their own probe row: inferred.
+    const names = async (
+      operations: readonly unknown[],
+    ): Promise<readonly string[]> => {
+      const created = await endpoint();
+      const res = await call(
+        "PATCH",
+        ["v1", "notifications", "webhooks", created.id],
+        operations,
+      );
+      expect(res.status, JSON.stringify(operations)).toBe(200);
+      const body = res.body as {
+        id: string;
+        event_types: Array<{ name: string }>;
+      };
+      expect(body.id).toBe(created.id);
+      const stored = (await store.getSyncedWebhookEndpoints()).find(
+        (e) => e.id === created.id,
+      );
+      const sent = body.event_types.map((entry) => entry.name);
+      // The caller's next list agrees with what it was just handed.
+      expect(stored?.events).toEqual(sent);
+      return sent;
+    };
+    const completed = "PAYMENT.CAPTURE.COMPLETED";
+    const approved = "CHECKOUT.ORDER.APPROVED";
+    const refunded = "PAYMENT.CAPTURE.REFUNDED";
+    const denied = "PAYMENT.CAPTURE.DENIED";
+
+    for (const [operations, expected] of [
+      // Measured.
+      [
+        [{ op: "add", path: "/event_types/-", value: { name: refunded } }],
+        [completed, approved, refunded],
+      ],
+      [
+        [{ op: "replace", path: "/event_types/0/name", value: denied }],
+        [denied, approved],
+      ],
+      // Inferred from RFC 6902: an index inserts, replaces or removes one
+      // entry, and the index one past the end is an append.
+      [
+        [{ op: "add", path: "/event_types/0", value: { name: refunded } }],
+        [refunded, completed, approved],
+      ],
+      [
+        [{ op: "add", path: "/event_types/2", value: { name: refunded } }],
+        [completed, approved, refunded],
+      ],
+      [
+        [{ op: "replace", path: "/event_types/1", value: { name: denied } }],
+        [completed, denied],
+      ],
+      [[{ op: "remove", path: "/event_types/0" }], [approved]],
+      [
+        [{ op: "add", path: "/event_types/1/name", value: denied }],
+        [completed, denied],
+      ],
+      // `test` passes on an equal value, and the patch goes on.
+      [
+        [
+          { op: "test", path: "/event_types/0/name", value: completed },
+          { op: "remove", path: "/event_types/1" },
+        ],
+        [completed],
+      ],
+      // `move` removes then adds, `copy` adds a copy.
+      [
+        [{ op: "move", from: "/event_types/0", path: "/event_types/-" }],
+        [approved, completed],
+      ],
+      [
+        [
+          {
+            op: "copy",
+            from: "/event_types/1/name",
+            path: "/event_types/0/name",
+          },
+        ],
+        [approved, approved],
+      ],
+    ] as const) {
+      expect(await names(operations), JSON.stringify(operations)).toEqual(
+        expected,
+      );
+    }
+  });
+
+  it("boundary, answers `remove`, `test`, `move`, `copy`, a missing `op` and bad sub-pointers as sandbox does", async () => {
+    // MEASURED credentialed on 2026-10-02 (#692's probe, one or two rounds a
+    // row, recorded on #760) unless the row says inferred. Each used to be
+    // the gate's `/0/op MISSING_REQUIRED_PARAMETER` (no `op`) or this
+    // route's `op INVALID_PATCH_OPERATION` (the four operations).
+    const created = await endpoint();
+    const url = "https://example.com/x";
+    const malformed = {
+      name: "INVALID_WEBHOOK_PATCH_REQUEST",
+      message: "The patch request is malformed",
+      details: [],
+      links: [],
+    };
+    const noChange = { name: "WEBHOOK_PATCH_REQUEST_NO_CHANGE", details: [] };
+    const fault = {
+      name: "INVALID_REQUEST",
+      details: [{ field: "op", issue: "INVALID_PATCH_OPERATION" }],
+    };
+    for (const [operations, expected] of [
+      // A member with no `op` reaches the handler, and is the legacy
+      // refusal rather than the gate's MISSING_REQUIRED_PARAMETER.
+      [[{ path: "/url", value: url }], malformed],
+      // Inferred: it is applied in member order like any other failure.
+      [
+        [
+          { op: "replace", path: "/url", value: url },
+          { path: "/url", value: url },
+        ],
+        malformed,
+      ],
+      // `remove`: the id is dropped like a replace of it, a pointer the
+      // endpoint does not have cannot be removed.
+      [[{ op: "remove", path: "/id" }], noChange],
+      [[{ op: "remove", path: "/nope" }], malformed],
+      // `test` of a value that is not the stored one fails the patch.
+      [[{ op: "test", path: "/url", value: url }], malformed],
+      // `move` and `copy` of /url onto itself change nothing.
+      [[{ op: "move", from: "/url", path: "/url" }], noChange],
+      [[{ op: "copy", from: "/url", path: "/url" }], noChange],
+      // Inferred, the same `test` on its own when it passes: nothing changed.
+      [
+        [
+          {
+            op: "test",
+            path: "/url",
+            value: "https://patch-me.example.com/hooks",
+          },
+        ],
+        noChange,
+      ],
+      // Inferred from RFC 6902: indexes past the end, an index that is not
+      // a plain number, `-` anywhere but an `add`, and a member of an
+      // entry other than `name` cannot be applied.
+      [
+        [{ op: "replace", path: "/event_types/2", value: { name: "X" } }],
+        malformed,
+      ],
+      [
+        [{ op: "add", path: "/event_types/3", value: { name: "X" } }],
+        malformed,
+      ],
+      [
+        [{ op: "add", path: "/event_types/01", value: { name: "X" } }],
+        malformed,
+      ],
+      [
+        [{ op: "add", path: "/event_types/-1", value: { name: "X" } }],
+        malformed,
+      ],
+      [
+        [{ op: "replace", path: "/event_types/-", value: { name: "X" } }],
+        malformed,
+      ],
+      [[{ op: "remove", path: "/event_types/2" }], malformed],
+      [[{ op: "replace", path: "/event_types/2/name", value: "X" }], malformed],
+      [
+        [{ op: "add", path: "/event_types/0/description", value: "X" }],
+        malformed,
+      ],
+      [[{ op: "add", path: "/event_types/0/name/x", value: "X" }], malformed],
+      // An entry or a name that cannot be read, as on `/event_types` itself.
+      [[{ op: "add", path: "/event_types/-", value: 42 }], malformed],
+      [
+        [{ op: "add", path: "/event_types/-", value: [{ name: "X" }] }],
+        malformed,
+      ],
+      [[{ op: "add", path: "/event_types/-", value: null }], malformed],
+      [[{ op: "replace", path: "/event_types/0/name", value: {} }], malformed],
+      // Inferred: values that are read, then refused by validation.
+      [
+        [{ op: "replace", path: "/event_types/0/name", value: 42 }],
+        {
+          name: "VALIDATION_ERROR",
+          details: [
+            {
+              field: "event_types[0].name",
+              location: "body",
+              issue: "Not a valid event name",
+            },
+          ],
+        },
+      ],
+      [
+        [
+          { op: "remove", path: "/event_types/1" },
+          { op: "remove", path: "/event_types/0" },
+        ],
+        {
+          name: "VALIDATION_ERROR",
+          details: [
+            {
+              field: "event_types",
+              location: "body",
+              issue: "Minimum one event is required",
+            },
+          ],
+        },
+      ],
+      // Inferred: `test` of a pointer that is not there, and `move` and
+      // `copy` with no readable `from`, or into their own child.
+      [[{ op: "test", path: "/nope", value: "x" }], malformed],
+      [[{ op: "test", path: "/url" }], malformed],
+      [[{ op: "move", path: "/url" }], malformed],
+      [[{ op: "copy", from: 42, path: "/url" }], malformed],
+      [[{ op: "copy", from: "/nope", path: "/url" }], malformed],
+      [
+        [{ op: "move", from: "/event_types", path: "/event_types/0" }],
+        malformed,
+      ],
+      // NOT what sandbox answers: a move off /url removes it, the fault the
+      // remove rows in the case above answer.
+      [[{ op: "move", from: "/url", path: "/nope" }], fault],
+      // A JSON Patch is atomic: a failed `test` after a real change writes
+      // nothing.
+      [
+        [
+          { op: "replace", path: "/url", value: url },
+          { op: "test", path: "/url", value: "https://other.example.com" },
+        ],
+        malformed,
+      ],
+    ] as const) {
+      const res = await call(
+        "PATCH",
+        ["v1", "notifications", "webhooks", created.id],
+        operations,
+      );
+      expect(res.status, JSON.stringify(operations)).toBe(400);
+      expect(res.body, JSON.stringify(operations)).toMatchObject(expected);
+    }
+    const stored = (await store.getSyncedWebhookEndpoints()).find(
+      (e) => e.id === created.id,
+    );
+    expect(stored?.url).toBe("https://patch-me.example.com/hooks");
+    expect(stored?.events).toEqual([
+      "PAYMENT.CAPTURE.COMPLETED",
+      "CHECKOUT.ORDER.APPROVED",
+    ]);
+  });
+
+  it("boundary, keeps the differences it records instead of copying sandbox's faults", async () => {
+    // Each of these is MEASURED at sandbox (#692's probe, recorded on #760)
+    // and deliberately not copied: WEBHOOK_PATCH_FAULTS_NOT_COPIED and
+    // WEBHOOK_PATCH_HTTP_LOCALHOST in lib/emulator/compatibility-matrix.ts
+    // say why, one row each.
+    const created = await endpoint();
+    const path = ["v1", "notifications", "webhooks", created.id];
+
+    // Sandbox: a plain-text 500 NullPointerException.
+    const nullEntry = await call("PATCH", path, [
+      { op: "replace", path: "/event_types", value: [null] },
+    ]);
+    expect(nullEntry.status).toBe(400);
+    expect(nullEntry.body).toMatchObject({
+      name: "INVALID_WEBHOOK_PATCH_REQUEST",
+    });
+
+    // Sandbox: a 406 with an empty body, from its gateway.
+    const script = await call("PATCH", path, [
+      { op: "replace", path: "/url", value: "javascript:alert(1)" },
+    ]);
+    expect(script.status).toBe(400);
+    expect(script.body).toMatchObject({
+      name: "VALIDATION_ERROR",
+      details: [{ field: "url", issue: "Not a valid webhook URL" }],
+    });
+
+    // Sandbox: stores the url and then answers 404 INVALID_RESOURCE_ID.
+    const withId = await call("PATCH", path, [
+      { op: "replace", path: "/url", value: "https://moved.example.com/x" },
+      { op: "replace", path: "/id", value: "WH-X" },
+    ]);
+    expect(withId.status).toBe(200);
+    expect(withId.body).toMatchObject({
+      id: created.id,
+      url: "https://moved.example.com/x",
+    });
+
+    // Sandbox: 400 VALIDATION_ERROR `url` "Not a valid webhook URL". The
+    // create route accepts http for localhost work, so the patch does too.
+    const plain = await call("PATCH", path, [
+      { op: "replace", path: "/url", value: "http://localhost:4000/hooks" },
+    ]);
+    expect(plain.status).toBe(200);
+    expect(plain.body).toMatchObject({ url: "http://localhost:4000/hooks" });
   });
 
   it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {
