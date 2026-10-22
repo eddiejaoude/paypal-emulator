@@ -1140,7 +1140,11 @@ Be exact about what the Linux set is. It is bytes that reproduce in
 wrote or matched them, one of those with no `--update-snapshots` at all and
 the last two under the #379 timezone pins, one of which had the container
 clock on `Asia/Tokyo`. That is why the Linux set needed no regeneration when
-the macOS one did. It is not yet a measured match for the runner this
+the macOS one did. It stopped being true for `payments-table-visual-linux.png`
+at #493, which gave the empty Actions cell the words `no actions` in place of
+a dash and regenerated only the darwin file: the recipe below re-generates the
+Linux one on every run, and #1065 carries that regeneration once #1055 lets
+the recipe finish. It is not yet a measured match for the runner this
 repository would compare it on.
 `.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
 installs browsers with `npx playwright install --with-deps chromium webkit`, so
