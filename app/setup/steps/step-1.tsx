@@ -33,8 +33,11 @@ export function Step1({
             linkLabel: "developer.paypal.com/dashboard",
           },
           {
+            // PayPal's own wording (developer.paypal.com/api/rest, "Get
+            // client ID and client secret"): it names the page, not where
+            // the link to it sits, because that moves between redesigns.
             step: "2",
-            text: "Select Apps & Credentials from the sidebar",
+            text: "Select Apps & Credentials. New accounts already have a Default Application under REST API apps.",
           },
           {
             step: "3",
