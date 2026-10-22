@@ -1140,7 +1140,11 @@ Be exact about what the Linux set is. It is bytes that reproduce in
 wrote or matched them, one of those with no `--update-snapshots` at all and
 the last two under the #379 timezone pins, one of which had the container
 clock on `Asia/Tokyo`. That is why the Linux set needed no regeneration when
-the macOS one did. It is not yet a measured match for the runner this
+the macOS one did. It stopped being true for `payments-table-visual-linux.png`
+at #493, which gave the empty Actions cell the words `no actions` in place of
+a dash and regenerated only the darwin file: the recipe below re-generates the
+Linux one on every run, and #1065 carries that regeneration once #1055 lets
+the recipe finish. It is not yet a measured match for the runner this
 repository would compare it on.
 `.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
 installs browsers with `npx playwright install --with-deps chromium webkit`, so
@@ -1185,7 +1189,11 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
   | docker run -i --rm --platform linux/amd64 --ipc=host \
       -v "$OUT":/out "mcr.microsoft.com/playwright:v$PW" bash -c '
     mkdir /work && tar -C /work -xf - && cd /work &&
-    ! find . \( -name ".env*" -o -name ".studio*" -o -name .npmrc -o -name "*.key" -o -name node_modules \) -print | grep . &&
+    ! find . \( -name ".env*" -o -name ".studio*" -o -name "*.key" -o -name node_modules -o \
+      \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \) \) -print | grep . &&
+    ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc &&
+    { command -v lsof >/dev/null ||
+      { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends lsof; }; } &&
     git init -q && git add -A &&
     git -c user.email=b@l -c user.name=baseline commit -qm copied &&
     npm ci --ignore-scripts && npx next build &&
@@ -1194,7 +1202,7 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
   && cp "$OUT"/*-linux.png e2e/visual.spec.ts-snapshots/
 ```
 
-Seven things in that command are load-bearing. The first four are about the
+Eight things in that command are load-bearing. The first four are about the
 copy: what goes into it, what is proven about it, why those names and not
 others, and why the container gets a copy rather than the working tree itself.
 
@@ -1215,19 +1223,30 @@ others, and why the container gets a copy rather than the working tree itself.
   while `tar` recurses into the directory, so a tree with submodules needs a
   second thought here. There is no `.gitmodules` today.
 - **What the gate proves, in its own terms**: that nothing in the copy is named
-  `.env*`, `.studio*`, `.npmrc` or `*.key`, and that no directory in it is
-  called `node_modules`. That is the `! find ... | grep .` line, and it runs
-  inside the chain before the install and exits 1 printing every offender,
-  rather than being a check somebody might remember to run. It is narrower than
-  "no credential can enter", and the difference is `--others`: every untracked
-  file that no ignore rule covers travels, and `git check-ignore` answers NOT
-  ignored for `.npmrc`, `service-account.json`, `id_rsa` and `*.key` in this
-  tree. `.npmrc` and `*.key` are named in the gate for the same reason: a
-  stray `.npmrc` carrying an `_authToken` would be copied AND then read by the
-  `npm ci` inside the copy, which is what makes it worth a clause rather than
-  a footnote. Neither file exists in this tree today, and the rest of that
-  uncovered set is why the **precondition** is that `git status --short` is
-  empty, or that you know what is in it.
+  `.env*`, `.studio*` or `*.key`, that no `.npmrc` is in it other than the two
+  tracked ones, that neither of those two carries a credential key, and that
+  no directory in it is called `node_modules`. That is the
+  `! find ... | grep .` line and the `! grep -lE` line after it, and they run
+  inside the chain before the install and exit 1 printing every offender,
+  rather than being a check somebody might remember to run. It is narrower
+  than "no credential can enter", and the difference is `--others`: every
+  untracked file that no ignore rule covers travels, and `git check-ignore`
+  answers NOT ignored for `.npmrc`, `service-account.json`, `id_rsa` and
+  `*.key` in this tree. `.npmrc` and `*.key` are named in the gate for the
+  same reason: a stray `.npmrc` carrying an `_authToken` would be copied AND
+  then read by the `npm ci` inside the copy, which is what makes it worth a
+  clause rather than a footnote. No `*.key` exists in this tree today. Two
+  `.npmrc` files are tracked since #898, `./.npmrc` and
+  `./examples/nextjs-checkout/.npmrc`, and each sets only `engine-strict=true`
+  (#836). The name test exempts those two exact paths with `! -path` rather
+  than dropping the clause, because without the exemption it refused every
+  run on a clean `main` (#1040) and without the clause the untracked `.npmrc`
+  it exists for would travel. The two exempt files are checked by content
+  instead, for `_auth` (which `_authToken` contains) and `_password`, because
+  they are exactly where a project-scoped `npm login` or
+  `npm config set ... --location=project` writes. The rest of that uncovered
+  set is why the **precondition** is that `git status --short` is empty, or
+  that you know what is in it.
 - **Why those names in particular.** `.gitignore` covers `.env*` (with
   `!.env.example` negated back), `.studio/`, `.studio-*/` and `node_modules`,
   and each of those has already bitten: this tree has a second application
@@ -1244,6 +1263,19 @@ others, and why the container gets a copy rather than the working tree itself.
   (`e2e/support/clean-tree-reporter.ts`), and a linked worktree's `.git` is a
   pointer to a path the container cannot see. `git init` in the copy answers
   that without the real repository being reachable at all.
+- **`lsof` is installed in the container when the image lacks it**, because
+  this one has none (`ps` is there, `lsof` is not) and the e2e preflight
+  refuses to start a run when it cannot ask `lsof` which processes hold the
+  suite's ports (`e2e/support/orphan-reaper.ts`, #450). A fresh container has
+  nothing on those ports, but the reaper is deliberately not taught to assume
+  so: telling a fresh container from one with a server still up would be a
+  guess, and a wrong guess turns its refusal into a silent skip (#1040). The
+  `command -v lsof` test skips the apt round trip on a future tag that ships
+  it. The image runs as root, so apt needs no `sudo`; an image that does not
+  run as root fails at this step. The step comes after `tar` has read the copy
+  off stdin, so nothing apt or dpkg starts can consume the piped tree, and
+  after the gate, so a refused copy stops before the container touches the
+  network.
 - `--ignore-scripts`, because the `cloudflared` package's own install script
   downloads an unverified binary (`scripts/postinstall.cjs` says why that is
   not wanted) and every server in the suite is pointed at a missing
