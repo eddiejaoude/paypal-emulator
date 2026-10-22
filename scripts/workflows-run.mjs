@@ -24,7 +24,8 @@
  * recording fails its step. `--sandbox --profile <id or label>` runs
  * against the PayPal sandbox with one stored sandbox app; both flags are
  * required, so a remote run is never the accident. Studio has no live mode,
- * and this command refuses to start when live intent is declared.
+ * and this command refuses to start when live intent is declared, in the
+ * shell or in a `.env` file `next start` would load.
  *
  * A workflow with a buyer approval step is refused (`unsupported`): nobody
  * is there to approve.
@@ -35,8 +36,10 @@
  * only outcomes, assertions, durations, and the ids that find a call again.
  *
  * Exit codes: 0 every workflow passed; 1 at least one failed, was refused as
- * unsupported, or could not run; 2 the command itself could not start (bad
- * arguments, no build, Studio did not boot).
+ * unsupported, or could not run (including one past RUN_TIMEOUT_MS); 2 the
+ * command itself failed (bad arguments, no build, Studio did not boot, a
+ * results file it could not write); 130 interrupted, with no results
+ * written.
  */
 
 import { spawn } from "node:child_process";
@@ -50,14 +53,19 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+// A default import: @next/env is a bundled CommonJS module whose exports
+// Node's ESM loader cannot see by name, so `import { loadEnvConfig }` fails.
+import nextEnv from "@next/env";
 
 /** The results document's `format`, so a consumer can refuse a stray file. */
 export const RESULTS_FORMAT = "paypal-studio-workflow-results";
@@ -98,7 +106,15 @@ Options:
   --keep-data-dir       keep the run's temporary data directory afterwards
   --help                show this message
 
-Needs an existing build: run npm run build first.`;
+Needs a current build: run npm run build after each Studio update.
+
+Exit codes:
+  0    every workflow passed
+  1    a workflow failed, was unsupported, or could not run (one workflow may
+       run for at most ${RUN_TIMEOUT_MS / 1000} s)
+  2    the command failed: bad arguments, no build, Studio did not boot, or
+       the results could not be written
+  130  interrupted; no results are written`;
 
 // ─── Arguments ───────────────────────────────────────────────────────────────
 
@@ -221,10 +237,10 @@ export function parseArgs(argv) {
  */
 export function liveIntentProblem(env) {
   if (env.STUDIO_ALLOW_LIVE !== undefined) {
-    return "STUDIO_ALLOW_LIVE is set. Studio has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Unset it, then run again.";
+    return "STUDIO_ALLOW_LIVE is set, in the shell or in a .env file Studio reads. Studio has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
   }
   if (env.PAYPAL_ENVIRONMENT?.trim().toLowerCase() === "live") {
-    return "PAYPAL_ENVIRONMENT is live. Studio has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Unset it, then run again.";
+    return "PAYPAL_ENVIRONMENT is live, in the shell or in a .env file Studio reads. Studio has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
   }
   return null;
 }
@@ -444,6 +460,50 @@ function bounded(text) {
 }
 
 /**
+ * A failed run as every view below reads it: with the step it failed on
+ * marked failed. A run Studio itself stopped (the runner threw, or Studio
+ * restarted mid-step) records `firstFailure` but leaves that step not run
+ * (`advanceAndSave` in app/actions/workflow.ts, `settleStaleRun` in
+ * lib/workflow-runner.ts), and JUnit would then report a failed run as
+ * nothing failed and everything skipped. Null when the failure names no
+ * step the run has, which the caller reports as a run that could not
+ * finish.
+ *
+ * @template {{
+ *   status: unknown;
+ *   steps: Array<{ number: number; status: string }>;
+ *   firstFailure?: { index: number; check: string; observed: string };
+ * }} R
+ * @param {R} result the route's answer for a finished run
+ * @returns {R | null}
+ */
+export function withFailedStep(result) {
+  const failure = result.firstFailure;
+  if (
+    result.status !== "failed" ||
+    !failure ||
+    result.steps.some((step) => step.status === "failed")
+  ) {
+    return result;
+  }
+  if (!result.steps.some((step) => step.number === failure.index + 1)) {
+    return null;
+  }
+  return {
+    ...result,
+    steps: result.steps.map((step) =>
+      step.number === failure.index + 1
+        ? {
+            ...step,
+            status: "failed",
+            error: bounded(`${failure.check}: ${failure.observed}`),
+          }
+        : step,
+    ),
+  };
+}
+
+/**
  * One workflow's entry from the route's answer. 200 is a finished run,
  * passed or failed; 422 STUDIO_WORKFLOW_NOT_HEADLESS is a workflow that
  * needs a person; anything else could not run.
@@ -454,11 +514,28 @@ function bounded(text) {
  */
 export function entryFor(named, status, body) {
   const record = body !== null && typeof body === "object" ? body : {};
-  if (status === 200 && "steps" in record && "status" in record) {
+  if (
+    status === 200 &&
+    "steps" in record &&
+    Array.isArray(record.steps) &&
+    "status" in record
+  ) {
+    const result = withFailedStep(record);
+    if (result) {
+      return {
+        ...named,
+        status: result.status === "passed" ? "passed" : "failed",
+        result,
+      };
+    }
     return {
       ...named,
-      status: record.status === "passed" ? "passed" : "failed",
-      result: record,
+      status: "error",
+      message: bounded(
+        `The run failed on a step it does not have: ${JSON.stringify(
+          "firstFailure" in record ? record.firstFailure : null,
+        )}`,
+      ),
     };
   }
   const message =
@@ -656,11 +733,36 @@ const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 /** @param {string} line */
 const say = (line) => process.stderr.write(`${line}\n`);
 
+/** The exit code of a run the developer interrupted, as a shell reports it. */
+const INTERRUPTED = 130;
+
 /**
+ * The command. Every failure of the command itself, thrown or refused,
+ * ends here as exit 2 with one line on stderr, so 1 always means "a
+ * workflow did not pass" and never "the command crashed".
+ *
  * @param {string[]} argv
+ * @param {{ root?: string }} [seam] the repository whose build and `.env`
+ *   files are used: a test seam, the script's own repository otherwise
  * @returns {Promise<number>} the exit code
  */
-export async function main(argv) {
+export async function main(argv, { root = ROOT } = {}) {
+  try {
+    return await run(argv, root);
+  } catch (err) {
+    say(
+      `The command stopped: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return 2;
+  }
+}
+
+/**
+ * @param {string[]} argv
+ * @param {string} root
+ * @returns {Promise<number>}
+ */
+async function run(argv, root) {
   const parsed = parseArgs(argv);
   if (parsed.ok && parsed.help) {
     say(USAGE);
@@ -671,15 +773,18 @@ export async function main(argv) {
     return 2;
   }
   const { options } = parsed;
+  // The .env files `next start` would load, loaded the way it loads them
+  // (production mode, the shell winning over a file), so the live refusal
+  // and the default data directory read what Studio itself would read. A
+  // PAYPAL_ENVIRONMENT=live in .env.local stops `npm run dev` at boot, and
+  // must stop this command too rather than be blanked for the child.
+  nextEnv.loadEnvConfig(root, false, {
+    info: () => {},
+    error: (...args) => say(args.map(String).join(" ")),
+  });
   const live = liveIntentProblem(process.env);
   if (live) {
     say(live);
-    return 2;
-  }
-  if (!existsSync(join(ROOT, ".next", "BUILD_ID"))) {
-    say(
-      "No Studio build found. Run npm run build, then run this command again.",
-    );
     return 2;
   }
 
@@ -689,7 +794,7 @@ export async function main(argv) {
   const typedFrom = process.env.INIT_CWD?.trim() || process.cwd();
   const developerDir = options.dataDir
     ? resolve(typedFrom, options.dataDir)
-    : resolve(ROOT, process.env.STUDIO_DATA_DIR?.trim() || ".studio");
+    : resolve(root, process.env.STUDIO_DATA_DIR?.trim() || ".studio");
   const cassettes = options.cassettes
     ? resolve(typedFrom, options.cassettes)
     : null;
@@ -717,22 +822,34 @@ export async function main(argv) {
     }
     profile = found.profile;
   }
-  if (cassettes && !existsSync(cassettes)) {
-    say(`The cassette directory ${cassettes} does not exist.`);
+  if (
+    cassettes &&
+    !statSync(cassettes, { throwIfNoEntry: false })?.isDirectory()
+  ) {
+    say(
+      `The cassette directory ${cassettes} does not exist or is not a directory.`,
+    );
+    return 2;
+  }
+  // Checked before anything runs, so a results path that cannot be written
+  // is not discovered after every workflow has run.
+  if (
+    output &&
+    !statSync(dirname(output), { throwIfNoEntry: false })?.isDirectory()
+  ) {
+    say(`The directory for --output, ${dirname(output)}, does not exist.`);
+    return 2;
+  }
+  if (!existsSync(join(root, ".next", "BUILD_ID"))) {
+    say(
+      "No Studio build found. Run npm run build, then run this command again.",
+    );
     return 2;
   }
 
-  const dataDir = mkdtempSync(join(tmpdir(), "studio-workflows-"));
-  const named = seedDataDir(dataDir, {
-    sources: read.sources,
-    profile,
-    cassettes,
-  });
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
   const mode = options.sandbox
     ? "sandbox"
-    : options.cassettes
+    : cassettes
       ? "cassette-replay"
       : "emulator";
   const where =
@@ -741,73 +858,99 @@ export async function main(argv) {
       : mode === "cassette-replay"
         ? "strict cassette replay"
         : "the Local emulator";
-  say(
-    `Running ${named.length} ${named.length === 1 ? "workflow" : "workflows"} on ${where}.` +
-      ` Isolated Studio on port ${port}, data directory ${dataDir}.`,
-  );
 
-  /** @type {string[]} */
-  const log = [];
+  /** Aborted once stopping starts: ends the boot wait and any run request. */
+  const stopped = new AbortController();
+  /** @type {string | null} */
+  let dataDir = null;
+  let child = null;
   let exited = false;
-  const child = spawn(
-    process.execPath,
-    [
-      join(ROOT, "node_modules", "next", "dist", "bin", "next"),
-      "start",
-      "-p",
-      String(port),
-      "-H",
-      "127.0.0.1",
-    ],
-    {
-      cwd: ROOT,
-      env: studioEnv(process.env, { port, dataDir, sandbox: options.sandbox }),
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  const keep = (chunk) => {
-    log.push(...String(chunk).split("\n").filter(Boolean));
-    log.splice(0, Math.max(0, log.length - LOG_LINES_KEPT));
-  };
-  child.stdout.on("data", keep);
-  child.stderr.on("data", keep);
   const { promise: closed, resolve: markClosed } = Promise.withResolvers();
-  child.once("exit", () => {
-    exited = true;
-    markClosed(undefined);
-  });
-  // A spawn that fails (no node_modules/next) emits `error` and never
-  // `exit`; the boot wait then reports it with this line.
-  child.once("error", (err) => {
-    log.push(`Studio could not start: ${err.message}`);
-    exited = true;
-    markClosed(undefined);
-  });
-
   /** @type {Promise<void> | undefined} */
   let stopping;
-  // Once, whether the run finishes or is interrupted first.
+  // Once, whether the run finishes, throws, or is interrupted first.
   const stop = () =>
     (stopping ??= (async () => {
-      if (!exited) {
+      stopped.abort();
+      if (child && !exited) {
         child.kill("SIGTERM");
-        const forced = setTimeout(() => child.kill("SIGKILL"), 10_000);
+        const forced = setTimeout(() => child?.kill("SIGKILL"), 10_000);
         await closed;
         clearTimeout(forced);
       }
+      if (dataDir === null) return;
       if (options.keepDataDir) say(`Kept the run's data directory: ${dataDir}`);
       else rmSync(dataDir, { recursive: true, force: true });
     })());
+  // `on`, not `once`: a second Ctrl-C while the first stop is still
+  // waiting for Studio to exit is a no-op, rather than Node's default exit
+  // with Studio still running and the data directory still on disk.
   const interrupted = () => {
-    void stop().then(() => process.exit(130));
+    if (stopping) return;
+    say("Interrupted: stopping Studio. No results are written.");
+    void stop().then(() => process.exit(INTERRUPTED));
   };
-  process.once("SIGINT", interrupted);
-  process.once("SIGTERM", interrupted);
+  process.on("SIGINT", interrupted);
+  process.on("SIGTERM", interrupted);
 
   const startedAt = new Date().toISOString();
   const started = Date.now();
   try {
+    dataDir = mkdtempSync(join(tmpdir(), "studio-workflows-"));
+    const named = seedDataDir(dataDir, {
+      sources: read.sources,
+      profile,
+      cassettes,
+    });
+    const port = await freePort();
+    const base = `http://127.0.0.1:${port}`;
+    say(
+      `Running ${named.length} ${named.length === 1 ? "workflow" : "workflows"} on ${where}.` +
+        ` Isolated Studio on port ${port}, data directory ${dataDir}.`,
+    );
+
+    /** @type {string[]} */
+    const log = [];
+    const keep = (chunk) => {
+      log.push(...String(chunk).split("\n").filter(Boolean));
+      log.splice(0, Math.max(0, log.length - LOG_LINES_KEPT));
+    };
+    child = spawn(
+      process.execPath,
+      [
+        join(root, "node_modules", "next", "dist", "bin", "next"),
+        "start",
+        "-p",
+        String(port),
+        "-H",
+        "127.0.0.1",
+      ],
+      {
+        cwd: root,
+        env: studioEnv(process.env, {
+          port,
+          dataDir,
+          sandbox: options.sandbox,
+        }),
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    child.stdout?.on("data", keep);
+    child.stderr?.on("data", keep);
+    child.once("exit", () => {
+      exited = true;
+      markClosed(undefined);
+    });
+    // A spawn that fails emits `error` and never `exit`; the boot wait
+    // then reports it with this line.
+    child.once("error", (err) => {
+      log.push(`Studio could not start: ${err.message}`);
+      exited = true;
+      markClosed(undefined);
+    });
+
     const problem = await waitForStudio(base, { exited: () => exited });
+    if (stopped.signal.aborted) return INTERRUPTED;
     if (problem) {
       say(`${problem} Last lines of its output:`);
       for (const line of log.slice(-LOG_LINES_SHOWN)) say(`  ${line}`);
@@ -816,6 +959,7 @@ export async function main(argv) {
 
     const entries = [];
     for (const [i, workflow] of named.entries()) {
+      if (stopped.signal.aborted) return INTERRUPTED;
       say(`[${i + 1}/${named.length}] ${workflow.source}`);
       let entry;
       try {
@@ -823,7 +967,10 @@ export async function main(argv) {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ workflowId: workflow.workflowId }),
-          signal: AbortSignal.timeout(RUN_TIMEOUT_MS),
+          signal: AbortSignal.any([
+            stopped.signal,
+            AbortSignal.timeout(RUN_TIMEOUT_MS),
+          ]),
         });
         const raw = await res.text();
         let body;
@@ -836,10 +983,11 @@ export async function main(argv) {
         }
         entry = entryFor(workflow, res.status, body);
       } catch (err) {
+        if (stopped.signal.aborted) return INTERRUPTED;
         entry = entryFor(workflow, 0, {
           message:
             err instanceof Error && err.name === "TimeoutError"
-              ? `The run did not finish within ${RUN_TIMEOUT_MS / 1000} s.`
+              ? `The run did not finish within ${RUN_TIMEOUT_MS / 1000} s, the most one workflow may take.`
               : `Studio did not answer: ${err instanceof Error ? err.message : String(err)}.`,
         });
       }
@@ -863,6 +1011,9 @@ export async function main(argv) {
       options.format === "junit"
         ? renderJunit(report)
         : `${JSON.stringify(report, null, 2)}\n`;
+    // An interrupt that landed after the last workflow still leaves the
+    // previous results file alone, as the interrupt message promised.
+    if (stopped.signal.aborted) return INTERRUPTED;
     if (output) {
       writeFileSync(output, text);
       say(`Results written to ${output}.`);
@@ -871,15 +1022,19 @@ export async function main(argv) {
     }
     return exitCodeFor(report);
   } finally {
+    await stop();
     process.removeListener("SIGINT", interrupted);
     process.removeListener("SIGTERM", interrupted);
-    await stop();
   }
 }
 
+// realpath, as scripts/check-node-version.mjs explains: Node resolves
+// symlinks in `import.meta.url` and not in argv, so from a checkout under a
+// symlinked path the plain compare is false, nothing runs, and a CI step
+// that asked for workflows exits 0 having run none.
 if (
   process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   process.exitCode = await main(process.argv.slice(2));
 }

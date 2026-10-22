@@ -20,6 +20,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -41,6 +42,10 @@ import {
   seedDataDir,
   studioEnv,
 } from "../../scripts/workflows-run.mjs";
+import { tempDataDir } from "../support/temp-data-dir";
+
+/** The data directory this file's children are given (tests/setup.ts). */
+const childDataDir = tempDataDir("workflows-run-script");
 
 const dirs: string[] = [];
 
@@ -54,6 +59,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const DEFINITION = JSON.stringify({
@@ -610,6 +616,74 @@ describe("results", () => {
     expect(xml).not.toContain("\u0007");
   });
 
+  /** A run Studio stopped mid-step: failed, with no step marked failed. */
+  function stoppedRun() {
+    const run = result("failed");
+    return {
+      ...run,
+      steps: run.steps.map((step) =>
+        step.number === 2
+          ? {
+              number: 2,
+              name: "Read one",
+              kind: "request",
+              status: "not-run",
+              assertions: [],
+            }
+          : step,
+      ),
+      firstFailure: {
+        index: 1,
+        stepName: "Read one",
+        check: "Studio",
+        observed:
+          "Studio stopped (it was restarted or closed) while this step was running.",
+      },
+    };
+  }
+
+  it("reports a run Studio stopped as a failure on the step in flight, in JUnit and progress", () => {
+    const entry = entryFor(NAMED, 200, stoppedRun());
+    expect(entry.status).toBe("failed");
+    const xml = renderJunit(
+      buildReport({
+        mode: "emulator",
+        startedAt: "t",
+        durationMs: 1,
+        entries: [entry],
+      }),
+    );
+    expect(xml).toContain(
+      '<testsuites name="PayPal Studio workflows" tests="3" failures="1" errors="0"',
+    );
+    expect(xml).toContain('tests="3" failures="1" errors="0" skipped="1"');
+    expect(xml).toContain(
+      '<failure type="Studio" message="Studio: Studio stopped (it was restarted or closed) while this step was running.">',
+    );
+    expect(progressLines(entry)[1]).toBe(
+      "  ✗ 2. Read one\n      Studio: Studio stopped (it was restarted or closed) while this step was running.",
+    );
+  });
+
+  it("leaves a run with a failed step as it is, and reads a failure on no step as could not run", () => {
+    const run = result("failed");
+    expect(entryFor(NAMED, 200, run)).toEqual({
+      ...NAMED,
+      status: "failed",
+      result: run,
+    });
+    const nowhere = {
+      ...stoppedRun(),
+      firstFailure: { ...stoppedRun().firstFailure, index: 7 },
+    };
+    expect(entryFor(NAMED, 200, nowhere)).toMatchObject({
+      status: "error",
+      message: expect.stringMatching(
+        /^The run failed on a step it does not have/,
+      ),
+    });
+  });
+
   it("prints a failed step with what was expected, what came back, and its ids", () => {
     expect(progressLines(entryFor(NAMED, 200, result("failed")))).toEqual([
       "  ✓ 1. List products  200  12 ms",
@@ -629,5 +703,159 @@ describe("results", () => {
         }),
       ),
     ).toEqual(["  Unsupported: m"]);
+  });
+});
+
+describe("the command's own failures exit 2 and leave nothing behind", () => {
+  /** A repository root with a build marker and no Next to start. */
+  function fakeRoot(withBuild: boolean): string {
+    const root = scratch();
+    if (withBuild) {
+      mkdirSync(join(root, ".next"));
+      writeFileSync(join(root, ".next", "BUILD_ID"), "test");
+    }
+    return root;
+  }
+
+  function workflowFile(): string {
+    const file = join(scratch(), "flow.json");
+    writeFileSync(file, DEFINITION);
+    return file;
+  }
+
+  /** Run `main` with temporary directories created under `tmp`. */
+  async function mainIn(tmp: string, argv: string[], root: string) {
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    vi.stubEnv("TMPDIR", tmp);
+    const code = await main(argv, { root });
+    vi.unstubAllEnvs();
+    return {
+      code,
+      said: stderr.mock.calls.map(([line]) => String(line)).join(""),
+    };
+  }
+
+  it("refuses a --cassettes path that is a file, naming it, before creating anything", async () => {
+    const tmp = scratch();
+    const file = workflowFile();
+    const { code, said } = await mainIn(
+      tmp,
+      ["--cassettes", file, file],
+      fakeRoot(true),
+    );
+    expect(code).toBe(2);
+    expect(said).toContain(
+      `The cassette directory ${file} does not exist or is not a directory.`,
+    );
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  it("refuses an --output in a directory that does not exist, before running anything", async () => {
+    const tmp = scratch();
+    const missing = join(scratch(), "no-such-dir", "results.json");
+    const { code, said } = await mainIn(
+      tmp,
+      ["--output", missing, workflowFile()],
+      fakeRoot(true),
+    );
+    expect(code).toBe(2);
+    expect(said).toContain("The directory for --output");
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  it("refuses to start with no build", async () => {
+    const { code, said } = await mainIn(
+      scratch(),
+      [workflowFile()],
+      fakeRoot(false),
+    );
+    expect(code).toBe(2);
+    expect(said).toContain("No Studio build found.");
+  });
+
+  it("turns a thrown error into exit 2 with its message, not a stack trace and exit 1", async () => {
+    const missingTmp = join(scratch(), "gone");
+    const { code, said } = await mainIn(
+      missingTmp,
+      [workflowFile()],
+      fakeRoot(true),
+    );
+    expect(code).toBe(2);
+    expect(said).toMatch(/^The command stopped: ENOENT/m);
+  });
+
+  it("removes the run's data directory when Studio does not boot", async () => {
+    const tmp = scratch();
+    const { code, said } = await mainIn(tmp, [workflowFile()], fakeRoot(true));
+    expect(code).toBe(2);
+    expect(said).toContain("Studio exited before it answered.");
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+});
+
+describe("live intent in a .env file", () => {
+  /**
+   * The script copied into a throwaway repository, so `.env.local` there is
+   * read the way `next start` reads it: in a child process, outside the
+   * test runner's NODE_ENV=test, which makes @next/env skip `.env.local`.
+   */
+  function runCopy(envLocal: string | null) {
+    const root = scratch();
+    mkdirSync(join(root, "scripts"));
+    writeFileSync(
+      join(root, "scripts", "workflows-run.mjs"),
+      readFileSync(join(process.cwd(), "scripts", "workflows-run.mjs")),
+    );
+    symlinkSync(
+      join(process.cwd(), "node_modules"),
+      join(root, "node_modules"),
+    );
+    if (envLocal !== null) writeFileSync(join(root, ".env.local"), envLocal);
+    const flow = join(root, "flow.json");
+    writeFileSync(flow, DEFINITION);
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      STUDIO_DATA_DIR: childDataDir,
+    };
+    // NODE_ENV=test would make @next/env skip .env.local, the file under
+    // test, and the shell's own answers would win over the file's.
+    for (const name of [
+      "NODE_ENV",
+      "PAYPAL_ENVIRONMENT",
+      "STUDIO_ALLOW_LIVE",
+      "INIT_CWD",
+      "__NEXT_PROCESSED_ENV",
+    ]) {
+      Reflect.deleteProperty(env, name);
+    }
+    return spawnSync(
+      process.execPath,
+      [join(root, "scripts", "workflows-run.mjs"), flow],
+      { cwd: root, env, encoding: "utf8" },
+    );
+  }
+
+  it.each([
+    [
+      "PAYPAL_ENVIRONMENT=live",
+      /^PAYPAL_ENVIRONMENT is live, in the shell or in a \.env file/,
+    ],
+    [
+      "STUDIO_ALLOW_LIVE=",
+      /^STUDIO_ALLOW_LIVE is set, in the shell or in a \.env file/,
+    ],
+  ])(
+    "refuses %s in .env.local, which the child Studio would otherwise never see",
+    (line, refusal) => {
+      const child = runCopy(`${line}\n`);
+      expect(child.status).toBe(2);
+      expect(child.stderr).toMatch(refusal);
+    },
+  );
+
+  it("goes on to the build check with a .env.local that declares nothing live", () => {
+    const child = runCopy("PAYPAL_ENVIRONMENT=sandbox\n");
+    expect(child.status).toBe(2);
+    expect(child.stderr).toMatch(/^No Studio build found/);
   });
 });
