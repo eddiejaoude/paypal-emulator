@@ -37,7 +37,7 @@ export function Step1({
             // client ID and client secret"): it names the page, not where
             // the link to it sits, because that moves between redesigns.
             step: "2",
-            text: "Select Apps & Credentials. New accounts already have a Default Application under REST API apps.",
+            text: "Select Apps & Credentials. New accounts already have a Default Application under REST API apps, which you can use instead of the next two steps.",
           },
           {
             step: "3",
