@@ -403,7 +403,7 @@ studio/
 │   │   ├── mcp/                 # MCP server over Streamable HTTP, off by default
 │   │   ├── catalog/[action]/    # What the `npm run catalog:*` CLI talks to (STUDIO_URL)
 │   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to your app
-│   │   ├── studio/              # sync-status, search, activity (+ seen), health, and the SSE stream
+│   │   ├── studio/              # sync-status, search, activity (+ seen), health, workflows (+ run), and the SSE stream
 │   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
@@ -492,7 +492,8 @@ studio/
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
 │   ├── clean.mjs                # npm run clean: removes build, test and coverage output, never .studio
 │   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
-│   └── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
+│   ├── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
+│   └── workflows-run.mjs        # npm run workflows:run: saved workflows, headless, for local CI
 ├── tests/
 │   ├── unit/                    # Vitest project `unit` — logic, stores, policies, scripts
 │   ├── component/               # Vitest project `component` — one component or hook
@@ -544,6 +545,27 @@ It covers the dashboard pages, the stateful emulator lifecycle (create → appro
 **No CI run guards `main`.** GitHub Actions is off for this repository (the monthly allowance is spent, which is a decision rather than an outage), so the workflows under `.github/workflows/` are kept for when it returns, and nothing runs on a push or a pull request. The local gate is the machine of record instead, and `.husky/pre-push` is where it runs: eleven steps, printing each one as `[pre-push N/11]` and aborting the push on the first failure. The steps are `format:check`, `check:docs`, `lint`, `typecheck`, a refusal of any focused test (`playwright test --forbid-only --list`), `test:unit` with `--allowOnly=false`, `test:unit:populated` (the same suite in a throwaway worktree whose `.studio/` has data in it), `build`, `audit:prod`, `test:e2e:coverage`, then `coverage:merge` and `coverage:gate` against a freshly fetched `origin/main`. Those are `ci.yml`'s gates in `ci.yml`'s order, minus the flake report (inert with no retries) and plus the two focused-test guards, which CI gets from `$CI` and a laptop does not. A full run is about five minutes on an M4 Pro, four of them Playwright. It refuses rather than pretends: the gates measure your working tree, so a dirty tree or a push of anything but HEAD is turned away, and so is a push over an SSH connection with no keepalive to outlive those five minutes, which is how a green gate used to end in a lost push and exit 141 (#307). It adds no bypass of its own; git's `--no-verify` is for a branch you already know is broken. `core.hooksPath` is the tracked `.husky` directory and both hooks are committed executable, so the gate runs in every clone after one `npm install` (whose `prepare` script writes that config), and in every linked worktree of it without an install having happened there: it used to be husky's gitignored `.husky/_`, and a worktree that was never `npm install`ed pushed with no gates and no message at all (#288). [CONTRIBUTING.md](./CONTRIBUTING.md#before-you-open-a-pr) walks through each step.
 
 **Secrets are scanned on your machine, by both hooks.** Before anything else, `.husky/pre-commit` runs [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and `.husky/pre-push` runs it over every commit the push would publish, both with `.gitleaks.toml`, which adds PayPal client secret and access token rules to gitleaks' defaults. A hit refuses the commit or push and names the file, line and rule without printing the value, and a machine without gitleaks is refused with the install line rather than skipped: install it with `brew install gitleaks` before your first commit. GitHub secret scanning is not enabled on this repository, so these hooks are the control; see [SECURITY.md](./SECURITY.md#secret-scanning) and [CONTRIBUTING.md → Secret scanning](./CONTRIBUTING.md#secret-scanning).
+
+### Run saved workflows headlessly in local CI
+
+A saved workflow (see [Workflows](http://localhost:2999/docs/workflows)) also runs without the dashboard, so a PayPal lifecycle your integration depends on fails a local CI step when it regresses:
+
+```bash
+npm run build                                   # once: the command starts Studio from this build
+npm run workflows:run -- wf-0123456789ab flows/refund.json
+npm run workflows:run -- --format junit --output workflow-results.xml flows/refund.json
+npm run workflows:run -- --cassettes fixtures/cassettes flows/refund.json
+npm run workflows:run -- --sandbox --profile "Checkout app" flows/refund.json
+```
+
+Each argument is a saved workflow id, read from `.studio/workflows/` (or `--data-dir`), or the path of an exported definition file. Every invocation starts its own Studio from the existing build, on a free loopback port with a fresh temporary data directory, so two runs at once share no database, port, idempotency key or cassette, and your own Studio and `.studio/` are never touched. The run goes through the same runner as the **Run workflow** button (a thin route, `POST /api/studio/workflows/run`, calls the same Server Action), so it reports the assertions the run page would show.
+
+- **Target.** The Local emulator by default. `--cassettes <dir>` replays a copy of those cassettes in strict mode instead, and a call with no recording fails its step. `--sandbox --profile <id or label>` runs against the PayPal sandbox with that one stored sandbox app; both flags are required. Nothing can target live PayPal: the command refuses to start when `PAYPAL_ENVIRONMENT=live` or `STUDIO_ALLOW_LIVE` is set.
+- **Buyer approval is not headless.** A workflow with an approval step (the checkout example has one) is reported as `unsupported` and nothing is sent. Run it from the Workflows page, where the run pauses for the buyer.
+- **Output.** Progress goes to stderr. Results go to stdout, or to `--output <file>`: JSON by default (`"format": "paypal-studio-workflow-results"`), or JUnit XML with `--format junit`. Each step carries its outcome, its assertions, its duration and HTTP status, and its `PayPal-Request-Id`, recorded request id and debug id. No credential, token, header, or request or response body is written, and free text is cut at 500 characters.
+- **Exit status.** `0` when every workflow passed. `1` when any failed (a request error, a failed assertion, a cassette miss, or an operation the emulator does not serve), was unsupported, or could not run; the first failure is named in the progress and the results. `2` when the command could not start: bad arguments, no build, or a Studio that did not boot.
+
+The run's data directory is deleted when the command ends. `--keep-data-dir` keeps it for inspection; after a sandbox run it holds that app's credentials, so delete it when you are done.
 
 ### Emulator drift: the sandbox contract suite
 
