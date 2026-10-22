@@ -646,11 +646,16 @@ export default async function DashboardLayout({
                 keyboard at all — /dashboard/logs has no other focusable
                 content (axe: scrollable-region-focusable, serious). 0 keeps
                 the skip-link behaviour and adds the one tab stop that makes
-                the page readable with arrow keys. */}
+                the page readable with arrow keys.
+                A tab stop has to be seen (WCAG 2.4.7), so keyboard focus
+                paints the ring the payload block and the docs' code blocks
+                use (#1093). The offset is negative because the parent column
+                is overflow-hidden and would clip an outset ring; a pointer
+                click does not match :focus-visible, so it paints nothing. */}
             <main
               id="main"
               tabIndex={0}
-              className="flex flex-1 flex-col overflow-auto focus-visible:outline-none"
+              className="flex flex-1 flex-col overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
             >
               {/* Scoped page transition (#523): a route swap fades the page
                   inside here; a refresh, the rail and the toolbar do not. */}
