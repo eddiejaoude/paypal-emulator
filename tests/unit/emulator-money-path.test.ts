@@ -821,6 +821,52 @@ describe("POST /v2/checkout/orders — request validation", () => {
   // Unmeasured (#1005): the answers ORDERS_PART_CURRENCIES records in
   // lib/emulator/compatibility-matrix.ts, held here until a credentialed run
   // of the contract steps that send the same bodies measures sandbox's.
+  // The bodies are the contract steps' (unmeasuredCurrencySteps in
+  // tests/contract/support/scenarios.ts): every other money field USD and
+  // every sum adding up, so the code under test is the only thing wrong.
+  const PART_BODIES = {
+    item_total: (code: string) => ({
+      amount: {
+        currency_code: "USD",
+        value: "10.00",
+        breakdown: { item_total: { currency_code: code, value: "10.00" } },
+      },
+    }),
+    unit_amount: (code: string) => ({
+      amount: {
+        currency_code: "USD",
+        value: "10.00",
+        breakdown: { item_total: usd("10.00") },
+      },
+      items: [
+        {
+          name: "Item",
+          quantity: "1",
+          unit_amount: { currency_code: code, value: "10.00" },
+        },
+      ],
+    }),
+    tax: (code: string) => ({
+      amount: {
+        currency_code: "USD",
+        value: "11.00",
+        breakdown: { item_total: usd("10.00"), tax_total: usd("1.00") },
+      },
+      items: [
+        {
+          name: "Item",
+          quantity: "1",
+          unit_amount: usd("10.00"),
+          tax: { currency_code: code, value: "1.00" },
+        },
+      ],
+    }),
+  } as const;
+  const PART_FIELDS = {
+    item_total: `${UNIT}/amount/breakdown/item_total/currency_code`,
+    unit_amount: `${UNIT}/items/0/unit_amount/currency_code`,
+    tax: `${UNIT}/items/0/tax/currency_code`,
+  } as const;
   it.each([
     ["item_total", "us1", 400, "INVALID_PARAMETER_SYNTAX"],
     ["item_total", "XYZ", 422, "MULTI_CURRENCY_ORDER"],
@@ -828,35 +874,19 @@ describe("POST /v2/checkout/orders — request validation", () => {
     ["unit_amount", "us1", 400, "INVALID_PARAMETER_SYNTAX"],
     ["unit_amount", "XYZ", 422, "MULTI_CURRENCY_ORDER"],
     ["unit_amount", "INR", 422, "MULTI_CURRENCY_ORDER"],
+    ["tax", "us1", 400, "INVALID_PARAMETER_SYNTAX"],
+    ["tax", "XYZ", 422, "MULTI_CURRENCY_ORDER"],
+    ["tax", "INR", 422, "MULTI_CURRENCY_ORDER"],
   ] as const)(
     "boundary: %s in %s beside a USD amount answers the part's own rule, not the unit amount's",
     async (where, code, status, expected) => {
-      const part = { currency_code: code, value: "10.00" };
       const res = await create({
         intent: "CAPTURE",
-        purchase_units: [
-          {
-            amount: {
-              currency_code: "USD",
-              value: "10.00",
-              breakdown: {
-                item_total: where === "item_total" ? part : usd("10.00"),
-              },
-            },
-            ...(where === "unit_amount"
-              ? { items: [{ name: "Item", quantity: "1", unit_amount: part }] }
-              : {}),
-          },
-        ],
+        purchase_units: [PART_BODIES[where](code)],
       });
       expect(res.status).toBe(status);
       expect(details(res).map((d) => [d.field, d.issue])).toEqual([
-        [
-          where === "item_total"
-            ? `${UNIT}/amount/breakdown/item_total/currency_code`
-            : `${UNIT}/items/0/unit_amount/currency_code`,
-          expected,
-        ],
+        [PART_FIELDS[where], expected],
       ]);
     },
   );

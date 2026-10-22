@@ -1088,12 +1088,12 @@ const ORDERS_ACCOUNT_CURRENCIES =
   "request that can never succeed.";
 
 const ORDERS_PART_CURRENCIES =
-  "A currency code on a breakdown part or an item's unit_amount meets the " +
-  "400 syntax rule and the one-currency rule, not the rules #763 measured " +
-  "on a unit's own amount. Beside a unit amount in USD, us1 is refused 400 " +
-  "INVALID_PARAMETER_SYNTAX at that field, and XYZ or INR 422 " +
-  "MULTI_CURRENCY_ORDER at that field. Sandbox's answer to each is not " +
-  "measured (#1005); the Orders v2 contract steps send all six, so the " +
+  "A currency code on a breakdown part, an item's unit_amount or an item's " +
+  "tax meets the 400 syntax rule and the one-currency rule, not the rules " +
+  "#763 measured on a unit's own amount. Beside a unit amount in USD, us1 " +
+  "is refused 400 INVALID_PARAMETER_SYNTAX at that field, and XYZ or INR " +
+  "422 MULTI_CURRENCY_ORDER at that field. Sandbox's answer to each is not " +
+  "measured (#1005); the Orders v2 contract steps send all nine, so the " +
   "next credentialed run measures them.";
 
 const ORDERS_PATCH_CURRENCIES =
