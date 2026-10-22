@@ -419,14 +419,14 @@ test.describe("Sandbox mode", () => {
     page,
   }) => {
     await page.goto("/dashboard/sandbox?tab=webhooks");
-    // This server has STUDIO_FORWARD_URL unset, and the refusal has to name
-    // the variable rather than reporting a delivery that never left.
+    // This server has no forward target, and the refusal has to say where
+    // to set one rather than reporting a delivery that never left.
     await expect(
-      page.getByText(/Set .*STUDIO_FORWARD_URL.* in your/),
+      page.getByText(/No forward target is set, so Studio has nowhere/),
     ).toBeVisible();
     await page.getByRole("button", { name: "Send mock event" }).click();
     await expect(
-      page.getByText(/No STUDIO_FORWARD_URL configured/),
+      page.getByText(/nowhere to deliver this event\. Set your handler's URL/),
     ).toBeVisible({ timeout: 30_000 });
   });
 

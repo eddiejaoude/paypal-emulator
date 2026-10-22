@@ -9,6 +9,7 @@
  */
 
 import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
+import { SET_FORWARD_TARGET_NEXT_STEP } from "@/lib/mode-copy";
 import {
   type ActionResult,
   assertLocalRequest,
@@ -462,7 +463,7 @@ function eventSequence(
 }
 
 /**
- * Fire a webhook straight at STUDIO_FORWARD_URL with no tunnel and no account.
+ * Fire a webhook straight at the forward target with no tunnel and no account.
  *
  * When a `resource` is supplied the payload is seeded with that record's real
  * ID, amount, currency, and customer email, and Studio's stored data is moved
@@ -487,10 +488,9 @@ export async function sandboxFireMockWebhook(
   if (!forwardUrl) {
     return {
       success: false,
-      endpoint: "STUDIO_FORWARD_URL",
+      endpoint: "forward target",
       method: "POST",
-      error:
-        "No STUDIO_FORWARD_URL configured. Add it to your .env to enable direct delivery.",
+      error: `No forward target is set, so Studio has nowhere to deliver this event. ${SET_FORWARD_TARGET_NEXT_STEP}`,
     };
   }
 
@@ -657,7 +657,7 @@ function deliveredMessage(mode: DeliveryMode, count: number): string {
 function unansweredError(transportError: string | undefined): string {
   return (
     "Your app did not answer that delivery. Check that it is running " +
-    "at STUDIO_FORWARD_URL, then send again." +
+    "at your forward target, then send again." +
     (transportError ? ` The transport reported: ${transportError}.` : "")
   );
 }
