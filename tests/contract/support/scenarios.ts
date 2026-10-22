@@ -1686,11 +1686,21 @@ const orderSteps: ScenarioStep[] = [
   // #763 measured a unit's own amount.currency_code on create. These steps
   // send the same three codes (`us1`, which is not letters, `XYZ`, which
   // PayPal does not know, and `INR`, which the contract app's account does
-  // not take) to the three places no run has compared: a breakdown part, an
-  // item's unit_amount, and a PATCH that replaces the amount. The emulator's
-  // answers are in the compatibility matrix as not measured, and the drift
-  // diff of the first credentialed run is the measurement: an agreeing step
-  // is green, and a differing one fails with both bodies printed.
+  // not take) to the four places no run has compared: a breakdown part, an
+  // item's unit_amount, an item's tax, and a PATCH that replaces the amount.
+  // The emulator's answers are in the compatibility matrix as not measured,
+  // and the drift diff of the first credentialed run is the measurement: a
+  // step whose status, error name, details (field and issue) and links all
+  // agree has the same rule on both surfaces, and every difference fails the
+  // step with both bodies printed.
+  //
+  // A step can fail on `keyPaths` alone and still agree on the rule. The six
+  // steps the emulator answers MULTI_CURRENCY_ORDER (XYZ and INR on
+  // item_total, unit_amount or tax) will: that detail carries `location` and
+  // no `value`, the reverse of what sandbox sent on every Orders v2 amount
+  // 422 measured so far. If sandbox agrees on the rule, the follow-up on
+  // #1005 adds those steps to the ORDER_AMOUNT_DETAIL_DRIFT list in
+  // lib/emulator/known-drift.ts.
   //
   // So `expect` asserts only what both surfaces must share whatever sandbox
   // answers, a machine-readable 4xx refusal, and not the emulator's exact
@@ -1703,9 +1713,10 @@ const orderSteps: ScenarioStep[] = [
 ];
 
 /**
- * The #1005 steps: each code on a breakdown part and on an item's
- * unit_amount, beside a unit amount in USD, then a CREATED order whose
- * amount each code replaces. See the comment where `orderSteps` spreads them.
+ * The #1005 steps: each code on a breakdown part, on an item's unit_amount
+ * and on an item's tax, beside a unit amount in USD, then a CREATED order
+ * whose amount each code replaces. See the comment where `orderSteps`
+ * spreads them.
  */
 function unmeasuredCurrencySteps(): ScenarioStep[] {
   // Inside the function: `orderSteps` calls it while the module is still
@@ -1746,6 +1757,28 @@ function unmeasuredCurrencySteps(): ScenarioStep[] {
               name: "Contract item",
               quantity: "1",
               unit_amount: { currency_code: code, value: "10.00" },
+            },
+          ],
+        }),
+      ],
+      [
+        "item tax",
+        "item-tax",
+        (code: string): Record<string, unknown> => ({
+          amount: {
+            currency_code: "USD",
+            value: "11.00",
+            breakdown: {
+              item_total: { currency_code: "USD", value: "10.00" },
+              tax_total: { currency_code: "USD", value: "1.00" },
+            },
+          },
+          items: [
+            {
+              name: "Contract item",
+              quantity: "1",
+              unit_amount: { currency_code: "USD", value: "10.00" },
+              tax: { currency_code: code, value: "1.00" },
             },
           ],
         }),
