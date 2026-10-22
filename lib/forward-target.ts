@@ -99,8 +99,8 @@ export async function probeOrigin(url: string): Promise<boolean> {
       signal: controller.signal,
     });
     // Only the answer matters. Releasing the body frees the socket now
-    // rather than when the response is collected: the sidebar dials the
-    // store's page every 30 seconds from every open tab.
+    // rather than when the response is collected: once the store is up, the
+    // sidebar dials its page every 30 seconds from every open tab.
     await res.body?.cancel();
     return true;
   } catch {
