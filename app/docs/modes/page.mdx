@@ -286,9 +286,9 @@ The **Connect** page in Studio has copy-paste snippets for each step, and the **
 
 Each entry names the symptom and links to the section that already explains it.
 
-### Saving a sandbox app answers `invalid_client`
+### Saving a sandbox app says the credentials were refused
 
-PayPal refused the pair when Studio exchanged it for a token, so nothing was stored. Either the pair came from the **Live** tab of your app, or one half was mistyped. Copy both halves again from the **Sandbox** tab, as [where credentials come from](#where-credentials-come-from) describes.
+PayPal's sandbox refused the pair when Studio exchanged it for a token, so nothing was stored. PayPal's own code for that refusal is `invalid_client`, the name the **Test credentials** card and the error explainer use. Either the pair came from the **Live** tab of your app, or one half was mistyped. Copy both halves again from the **Sandbox** tab, as [where credentials come from](#where-credentials-come-from) describes.
 
 ### My app's calls do not appear on API Requests
 
@@ -296,7 +296,22 @@ Only the recording proxy records. A `PAYPAL_API_BASE` of `http://localhost:2999/
 
 ### Payments is empty after enabling Transaction Search
 
-The token Studio minted before you enabled the feature does not carry its scope, and Studio keeps that token in memory until it expires or you choose another sandbox app; restarting Studio drops it. PayPal can also keep issuing a token without the new scope for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785). Once the scope is live, a payment takes up to three hours to appear in Transaction Search ([PayPal's reporting API reference](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/reporting_transactions_v1.json)), so a sync that finds nothing is not a failure. [Syncing](#syncing) covers what a sync fetches.
+A sync keeps getting `403` while a token minted before you enabled the feature is still in use, and two caches hold one. PayPal keeps handing out the same token for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785), and Studio keeps its copy in memory until it expires. To clear both:
+
+1. Ask PayPal for the token it is handing out, then terminate it. Set `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` to your sandbox pair first, and `ACCESS_TOKEN` to the `access_token` the first call returns before running the second. PayPal does not document the `terminate` endpoint; the answer above does.
+
+   ```bash
+   curl -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \
+     -d grant_type=client_credentials \
+     https://api-m.sandbox.paypal.com/v1/oauth2/token
+   curl -X POST -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \
+     -d "token=$ACCESS_TOKEN" \
+     https://api-m.sandbox.paypal.com/v1/oauth2/token/terminate
+   ```
+
+2. Restart Studio, or choose another sandbox app and then this one again, so Studio's next call exchanges the pair afresh. Then click **Sync sandbox data**.
+
+Once the scope is live, a payment takes up to three hours to appear in Transaction Search ([PayPal's reporting API reference](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/reporting_transactions_v1.json)), so a sync that finds nothing is not a failure. [Syncing](#syncing) covers what a sync fetches.
 
 ### Webhook verification says FAILURE
 
