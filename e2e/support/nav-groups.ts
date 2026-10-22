@@ -1,5 +1,25 @@
-import { expect, type Locator } from "@playwright/test";
-import type { CollapsibleNavGroup } from "@/components/layout/nav-items";
+import { expect, type Locator, type Page } from "@playwright/test";
+import {
+  NAV_GROUPS_COOKIE,
+  type CollapsibleNavGroup,
+} from "@/components/layout/nav-items";
+
+/**
+ * Resolves once the rail has hydrated, so a click or key on a section
+ * heading reaches its handler rather than server-rendered markup with none.
+ * The observable signal is the fold cookie: the rail writes it from an
+ * effect on mount (components/layout/sidebar.tsx), and a fresh Playwright
+ * context starts without it.
+ */
+export async function waitForRailHydrated(page: Page): Promise<void> {
+  await expect
+    .poll(async () =>
+      (await page.context().cookies()).some(
+        (c) => c.name === NAV_GROUPS_COOKIE,
+      ),
+    )
+    .toBe(true);
+}
 
 /**
  * Open a folded rail section (#1021) by its heading, the way a developer
@@ -15,6 +35,7 @@ export async function unfoldNavGroup(
   scope: Locator,
   group: CollapsibleNavGroup,
 ): Promise<void> {
+  await waitForRailHydrated(scope.page());
   const heading = scope.getByRole("button", { name: new RegExp(`^${group}`) });
   await expect(heading).toHaveAttribute("aria-expanded", "false");
   await heading.click();

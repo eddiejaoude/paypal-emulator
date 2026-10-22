@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { waitForRailHydrated } from "./support/nav-groups";
 
 /**
  * The keyboard layer (#102): go-to chords, the `?` cheat sheet, `/` to the
@@ -27,6 +28,11 @@ test.describe("Go-to shortcuts", () => {
       await page.keyboard.press("w");
       await expect(page).toHaveURL(/\/dashboard\/webhooks/, { timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
+    // Webhooks sits in Observe, which was folded: arriving opens it, so the
+    // row the rail marks active is on screen (#1021).
+    await expect(
+      page.locator("aside").getByRole("button", { name: /^Observe/ }),
+    ).toHaveAttribute("aria-expanded", "true");
   });
 
   test("the sidebar advertises each page's letter in its title", async ({
@@ -36,6 +42,36 @@ test.describe("Go-to shortcuts", () => {
     await expect(
       page.getByRole("link", { name: "Test Lab" }).first(),
     ).toHaveAttribute("title", /press g then s/);
+  });
+});
+
+test.describe("Folded rail sections", () => {
+  test("open and fold from the keyboard, and a folded section takes no tab stops", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    await waitForRailHydrated(page);
+    const rail = page.locator("aside");
+    const resources = rail.getByRole("button", { name: /^Resources/ });
+    const observe = rail.getByRole("button", { name: /^Observe/ });
+
+    // Folded, Resources' six rows are skipped: Tab goes straight from its
+    // heading to the next one.
+    await resources.focus();
+    await page.keyboard.press("Tab");
+    await expect(observe).toBeFocused();
+
+    // Enter opens it and the next stop is its first row; Space folds it.
+    await page.keyboard.press("Shift+Tab");
+    await expect(resources).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(resources).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Tab");
+    await expect(rail.getByRole("link", { name: "Payments" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Space");
+    await expect(resources).toHaveAttribute("aria-expanded", "false");
+    await expect(resources).toBeFocused();
   });
 });
 

@@ -173,7 +173,9 @@ test.describe("Dashboard on a phone", () => {
 
     await trigger(page).click();
     await expect(drawer(page)).toBeVisible();
+    // The nav row, not the feed heading's link to the same page.
     await drawer(page)
+      .locator("nav")
       .getByRole("link", { name: /^Activity/ })
       .click();
     await expect(page).toHaveURL(/\/dashboard\/activity/);
