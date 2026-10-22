@@ -1192,7 +1192,8 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
     ! find . \( -name ".env*" -o -name ".studio*" -o -name "*.key" -o -name node_modules -o \
       \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \) \) -print | grep . &&
     ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc &&
-    apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends lsof &&
+    { command -v lsof >/dev/null ||
+      { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends lsof; }; } &&
     git init -q && git add -A &&
     git -c user.email=b@l -c user.name=baseline commit -qm copied &&
     npm ci --ignore-scripts && npx next build &&
@@ -1262,16 +1263,19 @@ others, and why the container gets a copy rather than the working tree itself.
   (`e2e/support/clean-tree-reporter.ts`), and a linked worktree's `.git` is a
   pointer to a path the container cannot see. `git init` in the copy answers
   that without the real repository being reachable at all.
-- **`lsof` is installed in the container**, because the image has none (`ps`
-  is there, `lsof` is not) and the e2e preflight refuses to start a run when
-  it cannot ask `lsof` which processes hold the suite's ports
-  (`e2e/support/orphan-reaper.ts`, #450). A fresh container has nothing on
-  those ports, but the reaper is deliberately not taught to assume so:
-  telling a fresh container from one with a server still up would be a
+- **`lsof` is installed in the container when the image lacks it**, because
+  this one has none (`ps` is there, `lsof` is not) and the e2e preflight
+  refuses to start a run when it cannot ask `lsof` which processes hold the
+  suite's ports (`e2e/support/orphan-reaper.ts`, #450). A fresh container has
+  nothing on those ports, but the reaper is deliberately not taught to assume
+  so: telling a fresh container from one with a server still up would be a
   guess, and a wrong guess turns its refusal into a silent skip (#1040). The
-  step comes after `tar` has read the copy off stdin, so nothing apt or dpkg
-  starts can consume the piped tree, and after the gate, so a refused copy
-  stops before the container touches the network.
+  `command -v lsof` test skips the apt round trip on a future tag that ships
+  it. The image runs as root, so apt needs no `sudo`; an image that does not
+  run as root fails at this step. The step comes after `tar` has read the copy
+  off stdin, so nothing apt or dpkg starts can consume the piped tree, and
+  after the gate, so a refused copy stops before the container touches the
+  network.
 - `--ignore-scripts`, because the `cloudflared` package's own install script
   downloads an unverified binary (`scripts/postinstall.cjs` says why that is
   not wanted) and every server in the suite is pointed at a missing
