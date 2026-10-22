@@ -151,14 +151,18 @@ export const test = base.extend({
       // No detach: it waits on the same page and hung for the rest of the
       // slot when measured. The context closes straight after this fixture
       // and takes the session with it.
-      testInfo.annotations.push({
-        type: "coverage",
-        description:
-          `The page stopped answering: stopJSCoverage did not return within ` +
-          `${STOP_COVERAGE_TIMEOUT_MS}ms of teardown. Kept the ` +
-          `${snapshots.length} snapshot(s) taken before its navigations; the ` +
-          `rest of its browser coverage is lost.`,
-      });
+      const description =
+        `The page stopped answering: stopJSCoverage did not return within ` +
+        `${STOP_COVERAGE_TIMEOUT_MS}ms of teardown. Kept the ` +
+        `${snapshots.length} snapshot(s) taken before its navigations; the ` +
+        `rest of its browser coverage is lost.`;
+      // The annotation is for the HTML report. The gate's line reporter
+      // prints no annotations, so the warning is what explains a coverage
+      // floor dip at the gate's coverage step.
+      testInfo.annotations.push({ type: "coverage", description });
+      console.warn(
+        `[coverage] ${testInfo.titlePath.join(" > ")}: ${description}`,
+      );
     }
 
     const merged = mergeV8Coverage(
