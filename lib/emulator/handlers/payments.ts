@@ -756,12 +756,10 @@ export async function handleGetRefund(
 // constraint-value refusal are the ones above, in the same order, but its
 // field rules answer in the INVALID_REQUEST envelope under full dotted
 // paths (`purchase_units[0].amount.value`), with `location` and, for every
-// issue but a missing member, a description. It caps `payment_sources` at
-// 100, measured (the path above keeps the document's 75, which sandbox
-// does not enforce either: #758). It does not refuse `C2`. Its answer adds
-// `eligible_in_paypal_network` and `recommended` to PayPal's entry and
-// leaves `supplementary_data` out. A `false` flag answers as an absent one
-// does, measured.
+// issue but a missing member, a description. It does not refuse `C2`. Its
+// answer adds `eligible_in_paypal_network` and `recommended` to PayPal's
+// entry and leaves `supplementary_data` out. A `false` flag answers as an
+// absent one does, measured.
 
 /** The payment sources `preferences.payment_source_constraint` may name. */
 const PAYMENT_SOURCES: Record<string, true> = {
@@ -785,9 +783,12 @@ const COUNTRY_CODE = /^([A-Z]{2}|C2)$/;
 const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
 
 const PURCHASE_UNITS_MAX = 10;
-const PAYMENT_SOURCES_MAX = 75;
-/** Measured on the account-details path: 100 answered 200, 101 refused. */
-const ACCOUNT_DETAILS_PAYMENT_SOURCES_MAX = 100;
+/**
+ * Measured on both paths by bisection (#706, #758): 100 answered 200, 101
+ * was refused. The document says `maxItems: 75`, which sandbox does not
+ * enforce: 76 answered 200 with the flag absent.
+ */
+const PAYMENT_SOURCES_MAX = 100;
 
 /**
  * Sandbox's description for each field-rule issue on the account-details
@@ -969,12 +970,10 @@ function scalarText(value: unknown): string | undefined {
 /**
  * Every field rule the (structurally sound) body breaks, in the handler's
  * order: sandbox's order between them changes from one request to the next
- * on both paths, measured by repeating one body. Only the payment-source
- * cap differs between the paths, so the caller names it.
+ * on both paths, measured by repeating one body.
  */
 function eligibilityFieldViolations(
   body: Record<string, unknown>,
-  paymentSourcesMax: number,
 ): EligibilityDetail[] {
   const details: EligibilityDetail[] = [];
   const customer = isRecord(body.customer) ? body.customer : {};
@@ -1049,7 +1048,7 @@ function eligibilityFieldViolations(
       });
     } else if (
       Array.isArray(sources) &&
-      (sources.length === 0 || sources.length > paymentSourcesMax)
+      (sources.length === 0 || sources.length > PAYMENT_SOURCES_MAX)
     ) {
       details.push({
         path: `${path}.payment_sources`,
@@ -1157,10 +1156,7 @@ export function handleFindEligibleMethods(
   // The structure layer has made the flag a boolean or absent.
   const accountDetails = preferences.include_account_details === true;
 
-  const violations = eligibilityFieldViolations(
-    request,
-    accountDetails ? ACCOUNT_DETAILS_PAYMENT_SOURCES_MAX : PAYMENT_SOURCES_MAX,
-  );
+  const violations = eligibilityFieldViolations(request);
   if (violations.length > 0) {
     return accountDetails
       ? accountDetailsValidationError(violations)
