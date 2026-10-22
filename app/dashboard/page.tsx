@@ -488,30 +488,35 @@ export default async function OverviewPage() {
                       <p className="truncate font-mono text-xs font-medium text-zinc-300">
                         {event.type}
                       </p>
-                      <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
-                        {event.resourceId}
-                      </p>
+                      {/* The Webhooks feed's marker, in this panel's chip:
+                          offline these rows are the seed, and without it a
+                          fixture reads as a delivery your handler took.
+                          Its sentence is the one the feed puts on the
+                          status, since this panel's badge has none. On the
+                          resource line, so the event type keeps the width
+                          it needs to stay readable. */}
+                      <div className="mt-0.5 flex min-w-0 items-center gap-2">
+                        <p className="truncate font-mono text-xs text-zinc-400">
+                          {event.resourceId}
+                        </p>
+                        {isMockEvent(event) && (
+                          <ProvenanceChip
+                            label={SAMPLE_LABEL}
+                            hue="inert"
+                            tooltip={
+                              isUntouchedSample(event)
+                                ? SAMPLE_ATTEMPT_EXPLANATION
+                                : SAMPLE_EXPLANATION
+                            }
+                            className="flex-shrink-0"
+                          />
+                        )}
+                      </div>
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-4">
                       <span className="text-xs text-zinc-400">
                         {fmtDateTimeShort(event.timestamp)}
                       </span>
-                      {/* The Webhooks feed's marker, in this panel's chip:
-                          offline these rows are the seed, and without it a
-                          fixture reads as a delivery your handler took.
-                          Its sentence is the one the feed puts on the
-                          status, since this panel's badge has none. */}
-                      {isMockEvent(event) && (
-                        <ProvenanceChip
-                          label={SAMPLE_LABEL}
-                          hue="inert"
-                          tooltip={
-                            isUntouchedSample(event)
-                              ? SAMPLE_ATTEMPT_EXPLANATION
-                              : SAMPLE_EXPLANATION
-                          }
-                        />
-                      )}
                       <Badge status={event.status} />
                     </div>
                   </Link>

@@ -2,7 +2,11 @@ import { test, expect } from "./support/coverage-fixture";
 import { focusByTab } from "./support/focus";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { readFileSync } from "node:fs";
-import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
+import {
+  MOCK_EVENT_ID_PREFIX,
+  SAMPLE_CAPTURES,
+  SAMPLE_EVENTS,
+} from "@/lib/sample-ids";
 import {
   SAMPLE_ATTEMPT_EXPLANATION,
   SAMPLE_EXPLANATION,
@@ -136,7 +140,9 @@ test.describe("Webhooks page", () => {
     const overview = page.locator(
       '[data-testid="overview-panel"][data-label="Webhook Events"]',
     );
-    const seededLinks = overview.locator('a[href*="event=MOCK-RCV-"]');
+    const seededLinks = overview.locator(
+      `a[href*="event=${MOCK_EVENT_ID_PREFIX}"]`,
+    );
     await expect(seededLinks.first()).toBeVisible();
     for (const link of await seededLinks.all()) {
       await expect(link).toContainText(`sample ${SAMPLE_ATTEMPT_EXPLANATION}`);
