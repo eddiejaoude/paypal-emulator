@@ -1321,12 +1321,20 @@ left (#1007):
   had to SIGKILL after its 15 second `gracefulShutdown` timeout writes none.
 - every page the coverage fixture measured has a record in
   `.coverage/e2e-browser` whose coverage reached monocart's cache, with no
-  interim snapshot lost before a navigation.
+  interim snapshot lost before a navigation. An attempt whose teardown never
+  finished is a loss only when no later retry of the same test in the same
+  project finished, because a retry measured the same test.
 
-A focused `playwright test` boots only the servers its specs reach, so it
-fails the first check by design: only the whole suite measures the population
-the merge gates. When the check fires on a full run, copy `.coverage/` and
-`coverage/e2e/` aside before running again, because the next run deletes both.
+Every `COVERAGE=1` Playwright run empties those inputs, and monocart's cache
+in `coverage/e2e/.cache`, before any server boots
+(`e2e/support/coverage-inputs-reset.ts`), so the script only ever reads what
+the run it follows wrote. A focused coverage run
+(`COVERAGE=1 npx playwright test <spec>`, then
+`node scripts/coverage-e2e.mjs`) boots only the servers its specs reach, so
+the script refuses it, listing every other server as not started in this run:
+only the whole suite measures the population the merge gates. When the check
+fires on a full run, copy `.coverage/` and `coverage/e2e/` aside before
+running again, because the next run deletes them.
 
 ### Writing an e2e spec
 

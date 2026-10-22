@@ -114,11 +114,18 @@ export const test = base.extend({
       E2E_BROWSER_LEDGER_DIR,
       `${randomUUID()}.json`,
     );
-    const title = testInfo.titlePath.join(" › ");
+    // One record per attempt. The project tells apart a spec several
+    // projects run, and the retry lets the report step see that an attempt
+    // whose teardown never finished was measured again by a later one.
+    const attempt = {
+      test: testInfo.titlePath.join(" › "),
+      project: testInfo.project.name,
+      retry: testInfo.retry,
+    };
     const lostFlushes: string[] = [];
     let outcome: LedgerOutcome = { status: "started" };
     const writeLedger = () => {
-      const record: LedgerRecord = { test: title, lostFlushes, ...outcome };
+      const record: LedgerRecord = { ...attempt, lostFlushes, ...outcome };
       writeFileSync(ledgerFile, JSON.stringify(record));
     };
     writeLedger();

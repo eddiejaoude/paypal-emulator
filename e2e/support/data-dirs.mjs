@@ -75,9 +75,10 @@ export const E2E_DATA_DIRS = Object.freeze({
  * that script refuses a run in which any server of E2E_DATA_DIRS wrote no dump
  * (#1007): a directory typed once in playwright.config.ts and again in the
  * script could drift apart, and the check would then look in the wrong place
- * and report every server missing, or worse, look nowhere. Both sit under
- * `.coverage/`, which `pretest:e2e:coverage` deletes, so a run never reads
- * what an earlier one left.
+ * and report every server missing, or worse, look nowhere. Every COVERAGE=1
+ * run empties both before any server boots (e2e/support/coverage-inputs-reset.ts,
+ * listed in playwright.config.ts's reporters), so a run never reads what an
+ * earlier one left.
  */
 export const E2E_V8_COVERAGE_ROOT = ".coverage/e2e-v8";
 

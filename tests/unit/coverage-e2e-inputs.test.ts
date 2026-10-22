@@ -9,13 +9,25 @@
  *   • every Studio server left a dump written by `next start` itself, not
  *     only the three its boot helpers write into the same directory;
  *   • every page the coverage fixture measured reached monocart's cache, with
- *     no snapshot lost on the way.
+ *     no snapshot lost on the way, unless a later retry of the same test in
+ *     the same project measured it again.
  *
  * And that the list of servers it expects is the list the config boots,
- * read from the config under COVERAGE=1, so the check cannot drift from it.
+ * read from the config under COVERAGE=1, so the check cannot drift from it;
+ * and that a run starts without the previous run's inputs, so neither check
+ * can pass on files another run wrote.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import CoverageInputsReset from "@/e2e/support/coverage-inputs-reset";
 import {
   E2E_BROWSER_LEDGER_DIR,
   E2E_V8_COVERAGE_ROOT,
@@ -23,15 +35,19 @@ import {
 } from "@/e2e/support/data-dirs.mjs";
 import { webServersOf } from "@/e2e/support/server-selection";
 import {
+  E2E_COVERAGE_INPUT_DIRS,
   EXPECTED_SERVERS,
   browserFlushProblems,
   isNextServerDump,
+  resetE2eCoverageInputs,
   serverDumpProblems,
 } from "../../scripts/coverage-e2e.mjs";
 import type {
   LedgerOutcome,
   LedgerRecord,
 } from "../../scripts/coverage-e2e.mjs";
+
+const REPO_ROOT = path.resolve(__dirname, "../..");
 
 /** A V8 dump listing scripts at these urls. */
 const dump = (...urls: string[]) =>
@@ -210,16 +226,23 @@ const CACHE = "coverage/e2e/.cache";
 
 const TITLE = "dashboard.spec.ts › Dashboard › renders";
 
-/** A ledger record as the fixture writes it: `outcome`, under one test. */
-const record = (
+type Attempt = Pick<LedgerRecord, "test" | "project" | "retry" | "lostFlushes">;
+
+/** A ledger record as the fixture writes it: `outcome`, for one attempt. */
+const recordOf = (
   outcome: LedgerOutcome,
-  extra: { test?: string; lostFlushes?: string[] } = {},
-) =>
-  JSON.stringify({
-    test: extra.test ?? TITLE,
-    lostFlushes: extra.lostFlushes ?? [],
-    ...outcome,
-  } satisfies LedgerRecord);
+  attempt: Partial<Attempt> = {},
+): LedgerRecord => ({
+  test: TITLE,
+  project: "chromium",
+  retry: 0,
+  lostFlushes: [],
+  ...attempt,
+  ...outcome,
+});
+
+const record = (outcome: LedgerOutcome, attempt: Partial<Attempt> = {}) =>
+  JSON.stringify(recordOf(outcome, attempt));
 
 const cachedAs = (cacheId: string): LedgerOutcome => ({
   status: "cached",
@@ -243,7 +266,12 @@ describe("browserFlushProblems", () => {
       },
     });
 
-    expect(result).toEqual({ problems: [], pages: 2, noScript: 0 });
+    expect(result).toEqual({
+      problems: [],
+      pages: 2,
+      noScript: 0,
+      superseded: 0,
+    });
   });
 
   // The case the first full gate run of this branch met: mcp.spec.ts's
@@ -258,16 +286,21 @@ describe("browserFlushProblems", () => {
       [CACHE]: { "coverage-abc.json": "{}" },
     });
 
-    expect(result).toEqual({ problems: [], pages: 1, noScript: 1 });
+    expect(result).toEqual({
+      problems: [],
+      pages: 1,
+      noScript: 1,
+      superseded: 0,
+    });
   });
 
-  it("reports a page whose teardown never finished", () => {
+  it("reports a page whose teardown never finished, naming its project", () => {
     const result = checkBrowser({
       [LEDGER]: {
         "a.json": record(cachedAs("abc")),
         "b.json": record(
           { status: "started" },
-          { test: "approve.spec.ts › approves" },
+          { test: "approve.spec.ts › approves", project: "mobile" },
         ),
       },
       [CACHE]: { "coverage-abc.json": "{}" },
@@ -275,10 +308,95 @@ describe("browserFlushProblems", () => {
 
     expect(result.problems).toEqual([
       expect.stringMatching(
-        /^"approve\.spec\.ts › approves": coverage started but the page's teardown never finished/,
+        /^"\[mobile\] approve\.spec\.ts › approves": coverage started but the page's teardown never finished/,
       ),
     ]);
     expect(result.pages).toBe(1);
+  });
+
+  describe("with retries", () => {
+    // CI runs retries: 2. An attempt whose worker died leaves `started`, and
+    // Playwright retries the test on a fresh worker; the retry measured the
+    // same test, so the population is whole and the run must pass.
+    it.each([
+      ["cached", cachedAs("abc"), { pages: 1, noScript: 0 }],
+      [
+        "no-script",
+        { status: "no-script" } as const,
+        { pages: 0, noScript: 1 },
+      ],
+    ])(
+      "passes an attempt that never finished when a later retry reached %s",
+      (_label, outcome, counts) => {
+        const result = checkBrowser({
+          [LEDGER]: {
+            "a.json": record({ status: "started" }, { retry: 0 }),
+            "b.json": record(outcome, { retry: 1 }),
+          },
+          [CACHE]: { "coverage-abc.json": "{}" },
+        });
+
+        expect(result).toEqual({ problems: [], ...counts, superseded: 1 });
+      },
+    );
+
+    it("reports the last attempt when it is the one that never finished", () => {
+      const result = checkBrowser({
+        [LEDGER]: {
+          "a.json": record(cachedAs("abc"), { retry: 0 }),
+          "b.json": record({ status: "started" }, { retry: 1 }),
+        },
+        [CACHE]: { "coverage-abc.json": "{}" },
+      });
+
+      expect(result.problems).toEqual([
+        expect.stringMatching(
+          /^"\[chromium\] dashboard\.spec\.ts › Dashboard › renders \(retry #1\)": coverage started/,
+        ),
+      ]);
+      expect(result.superseded).toBe(0);
+    });
+
+    it("reports every attempt when none of them finished", () => {
+      const result = checkBrowser({
+        [LEDGER]: {
+          "a.json": record({ status: "started" }, { retry: 0 }),
+          "b.json": record({ status: "started" }, { retry: 1 }),
+        },
+      });
+
+      expect(result.problems).toHaveLength(2);
+      expect(result.superseded).toBe(0);
+    });
+
+    it("does not let another project's attempt stand in for this one", () => {
+      const result = checkBrowser({
+        [LEDGER]: {
+          "a.json": record({ status: "started" }, { project: "chromium" }),
+          "b.json": record(cachedAs("abc"), { project: "a11y", retry: 1 }),
+        },
+        [CACHE]: { "coverage-abc.json": "{}" },
+      });
+
+      expect(result.problems).toEqual([
+        expect.stringMatching(/^"\[chromium\] dashboard\.spec\.ts/),
+      ]);
+    });
+
+    it("does not let another test's attempt stand in for this one", () => {
+      const result = checkBrowser({
+        [LEDGER]: {
+          "a.json": record({ status: "started" }),
+          "b.json": record(cachedAs("abc"), {
+            test: "dashboard.spec.ts › Dashboard › renders twice",
+            retry: 1,
+          }),
+        },
+        [CACHE]: { "coverage-abc.json": "{}" },
+      });
+
+      expect(result.problems).toHaveLength(1);
+    });
   });
 
   it("reports a page whose coverage monocart refused", () => {
@@ -324,6 +442,7 @@ describe("browserFlushProblems", () => {
       problems: [expect.stringMatching(/1 snapshot\(s\).*Session closed/)],
       pages: 0,
       noScript: 0,
+      superseded: 0,
     });
   });
 
@@ -352,34 +471,36 @@ describe("browserFlushProblems", () => {
     },
   );
 
+  /** A valid record with one field replaced or removed. */
+  const withField = (name: string, value?: unknown) => {
+    const fields: Record<string, unknown> = {
+      ...recordOf({ status: "no-script" }),
+    };
+    if (value === undefined) delete fields[name];
+    else fields[name] = value;
+    return JSON.stringify(fields);
+  };
+
   it.each([
     ["cut short mid-write", '{"test":"x","stat'],
-    ["missing its status", JSON.stringify({ test: "x", lostFlushes: [] })],
-    [
-      "holding a status the fixture never writes",
-      JSON.stringify({ test: "x", lostFlushes: [], status: "done" }),
-    ],
-    [
-      "cached with no cache id",
-      JSON.stringify({ test: "x", lostFlushes: [], status: "cached" }),
-    ],
+    ["missing its status", withField("status")],
+    ["missing its project", withField("project")],
+    ["missing its retry", withField("retry")],
+    ["holding a status the fixture never writes", withField("status", "done")],
+    ["cached with no cache id", withField("status", "cached")],
     [
       "cached with an empty cache id",
-      JSON.stringify({
-        test: "x",
-        lostFlushes: [],
-        status: "cached",
-        cacheId: "",
-      }),
+      JSON.stringify({ ...recordOf(cachedAs("abc")), cacheId: "" }),
     ],
     [
       "holding a lost flush that is not a message",
-      JSON.stringify({ test: "x", lostFlushes: [1], status: "no-script" }),
+      withField("lostFlushes", [1]),
     ],
-    [
-      "with a title that is not a string",
-      JSON.stringify({ test: 7, lostFlushes: [], status: "no-script" }),
-    ],
+    ["with a title that is not a string", withField("test", 7)],
+    ["with a project that is not a string", withField("project", 7)],
+    ["with a negative retry", withField("retry", -1)],
+    ["with a fractional retry", withField("retry", 0.5)],
+    ["with a retry that is not a number", withField("retry", "1")],
   ])("reports a record %s as one it cannot account for", (_label, text) => {
     const result = checkBrowser({
       [LEDGER]: { "a.json": text },
@@ -390,4 +511,124 @@ describe("browserFlushProblems", () => {
       expect.stringMatching(/a\.json is not a ledger record/),
     ]);
   });
+});
+
+/**
+ * The stale-input case. Only `pretest:e2e:coverage` used to wipe these
+ * directories, so any other COVERAGE=1 run read the previous run's dumps and
+ * ledger as its own. Each test below starts from a tree holding a whole
+ * previous run's inputs, real files under a temporary root.
+ */
+describe("a previous run's inputs", () => {
+  let root = "";
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "studio-coverage-inputs-"));
+    for (const server of EXPECTED_SERVERS) {
+      const dir = path.join(root, serverCoverageDir(server));
+      mkdirSync(dir, { recursive: true });
+      for (const [name, text] of Object.entries({
+        ...HELPER_DUMPS,
+        ...NEXT_DUMP,
+      })) {
+        writeFileSync(path.join(dir, name), text);
+      }
+    }
+    mkdirSync(path.join(root, LEDGER), { recursive: true });
+    writeFileSync(path.join(root, LEDGER, "a.json"), record(cachedAs("abc")));
+    mkdirSync(path.join(root, CACHE), { recursive: true });
+    writeFileSync(path.join(root, CACHE, "coverage-abc.json"), "{}");
+    // The previous run's report, which is the merge's input and not this
+    // script's: it stays.
+    writeFileSync(path.join(root, "coverage/e2e/lcov.info"), "TN:\n");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  });
+
+  const check = () => ({
+    servers: serverDumpProblems(EXPECTED_SERVERS, (server) =>
+      path.join(root, serverCoverageDir(server)),
+    ),
+    browser: browserFlushProblems(
+      path.join(root, LEDGER),
+      path.join(root, CACHE),
+    ),
+  });
+
+  it("would pass both checks as if this run had written them", () => {
+    const { servers, browser } = check();
+    expect(servers.problems).toEqual([]);
+    expect(browser.problems).toEqual([]);
+  });
+
+  it("are gone after the reset, so a run that wrote none fails both checks", () => {
+    resetE2eCoverageInputs(root);
+
+    const { servers, browser } = check();
+    expect(servers.problems).toHaveLength(EXPECTED_SERVERS.length);
+    expect(servers.problems[0]).toMatch(/does not exist/);
+    expect(browser.problems).toEqual([
+      expect.stringMatching(/^no page recorded browser coverage/),
+    ]);
+    expect(existsSync(path.join(root, "coverage/e2e/lcov.info"))).toBe(true);
+  });
+
+  it("are reset by the reporter on a COVERAGE=1 run", () => {
+    vi.stubEnv("COVERAGE", "1");
+    new CoverageInputsReset({ root });
+
+    for (const dir of E2E_COVERAGE_INPUT_DIRS) {
+      expect(existsSync(path.join(root, dir)), dir).toBe(false);
+    }
+  });
+
+  it.each([undefined, "", "0", "true"])(
+    "are left alone by the reporter when COVERAGE is %j",
+    (value) => {
+      vi.stubEnv("COVERAGE", value);
+      new CoverageInputsReset({ root });
+
+      for (const dir of E2E_COVERAGE_INPUT_DIRS) {
+        expect(existsSync(path.join(root, dir)), dir).toBe(true);
+      }
+    },
+  );
+
+  it("make the reporter refuse a config that gives it no root", () => {
+    vi.stubEnv("COVERAGE", "1");
+    expect(() => new CoverageInputsReset({})).toThrow(/needs `\{ root \}`/);
+  });
+});
+
+describe("the reset reporter's place in the config", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // The orphan reaper SIGTERMs a previous run's servers, which write their
+  // dump into these directories as they exit; a reset before it would leave
+  // those dumps for this run to read.
+  it.each([
+    ["locally", ""],
+    ["on CI", "1"],
+  ])(
+    "runs after the orphan reaper and points at the repository root %s",
+    async (_label, ci) => {
+      // Dynamic, after resetModules: the config reads CI once at load.
+      vi.resetModules();
+      vi.stubEnv("CI", ci);
+      const { default: config } = await import("@/playwright.config");
+
+      const reporters = Array.isArray(config.reporter) ? config.reporter : [];
+      const names = reporters.map(([name]) => name);
+      const reset = names.indexOf("./e2e/support/coverage-inputs-reset.ts");
+      expect(reset).toBeGreaterThan(
+        names.indexOf("./e2e/support/orphan-reaper.ts"),
+      );
+      expect(reporters[reset]?.[1]).toEqual({ root: REPO_ROOT });
+    },
+  );
 });
