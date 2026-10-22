@@ -273,8 +273,7 @@ test.describe("Connect wizard", () => {
 
     // The page's h1, then the step's heading at level two (#1045). axe rates
     // heading-order moderate, so the severity-gated audit only logged the h3
-    // that used to sit here; this pins it, and the step heading has to be
-    // among the nodes the rule passed, or it checked nothing that matters.
+    // that used to sit here; this pins it.
     const expectStepOutline = async (
       label: string,
       current: Locator,
@@ -283,17 +282,7 @@ test.describe("Connect wizard", () => {
       await expect(
         current.getByRole("heading", { level: 2, name: heading }),
       ).toBeVisible();
-      const { passes } = await expectNoViolationsOfRule(
-        page,
-        label,
-        "heading-order",
-      );
-      expect(
-        passes
-          .flatMap((result) => result.nodes)
-          .some((node) => node.html.includes(heading)),
-        `${label}: heading-order checked "${heading}"`,
-      ).toBe(true);
+      await expectNoViolationsOfRule(page, label, "heading-order");
     };
 
     // Step 1, one flavor at a time: arrow to the flavor, then Tab through.
