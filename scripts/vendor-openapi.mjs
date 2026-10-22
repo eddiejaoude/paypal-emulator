@@ -1391,9 +1391,15 @@ gate only has to know whether there is a schema to walk.
   shape wrong. Parameters keep \`required\`, \`type\`, \`enum\` and the
   numeric bounds, which is what catches \`page_size=abc\`, \`page_size=0\`
   and \`anchor_type=BOGUS\`. Request bodies keep every keyword.
-- **Headers.** \`PayPal-Request-Id\`, \`Prefer\`, \`Authorization\` and
-  friends are handled by the emulator's HTTP layer and its auth gate, not by
-  schema validation.
+- **Headers.** None is schema-validated. \`Authorization\` is the router's
+  auth gate (\`lib/emulator/auth.ts\`), \`PayPal-Request-Id\` is the route's
+  replay cache (\`app/api/mock/[...path]/route.ts\`, by the table in
+  \`lib/emulator/idempotent-replay.ts\`), and \`Prefer\` is read and, on
+  Orders v2 and the authorization capture, refused by
+  \`lib/emulator/prefer.ts\` in the grammar sandbox answers it in (#847).
+  That grammar is not the published schema: \`Prefer\` is documented as a
+  string of at most 25 characters matching \`^[a-zA-Z=,-]*$\`, and sandbox
+  accepts \`return=representation, respond-async\`, which breaks both.
 - **Customer Disputes v1 and Payouts v1, wholesale.** Both slices carry
   \`invalidRequest: null\`. Every 400 response in either document returns the
   generic \`error\` schema, whose \`name\` is free text (not the
