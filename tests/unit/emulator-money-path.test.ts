@@ -629,8 +629,10 @@ describe("POST /v2/checkout/orders — request validation", () => {
   //
   // Credentialed on 2026-10-02 against the contract app's account, body
   // `{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":
-  // <code>,"value":"10"}}]}`. Every code in each table is one sandbox
-  // answered as the table says.
+  // <code>,"value":"10"}}]}`, except `us1`, `US$` and `U D`, which were
+  // sent with `"value":"1.00"` (the issue's comment). A row sandbox answered
+  // as written says nothing more; a row the emulator answers by inference
+  // starts `inferred:` and names what it rests on.
   const UNIT = "/purchase_units/@reference_id=='default'";
 
   function inCurrency(currency_code: string, value = "10") {
@@ -655,17 +657,21 @@ describe("POST /v2/checkout/orders — request validation", () => {
   );
 
   it.each([
-    ["a code ISO-4217 never had", "XYZ"],
-    ["a crypto ticker", "BTC"],
-    ["an ISO code sandbox's runtime does not know", "UYW"],
-    ["an unknown code in lower case, echoed as sent", "xyz"],
-    ["a digit", "us1"],
-    ["a symbol", "US$"],
-    ["a space inside", "U D"],
+    ["a code ISO-4217 never had", "XYZ", "10"],
+    ["a crypto ticker", "BTC", "10"],
+    ["an ISO code sandbox's runtime does not know", "UYW", "10"],
+    ["a digit", "us1", "1.00"],
+    ["a symbol", "US$", "1.00"],
+    ["a space inside", "U D", "1.00"],
+    [
+      "inferred: an unknown code in lower case, echoed as sent, read case-blind as `usd` is (#741)",
+      "xyz",
+      "10",
+    ],
   ])(
     "boundary: refuses %s (%s) with 422 INVALID_CURRENCY_CODE",
-    async (_name, code) => {
-      const res = await inCurrency(code);
+    async (_name, code, value) => {
+      const res = await inCurrency(code, value);
       expect(res.status).toBe(422);
       expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
       expect(details(res)).toEqual([
@@ -680,9 +686,17 @@ describe("POST /v2/checkout/orders — request validation", () => {
     },
   );
 
-  it.each(["INR", "ZAR", "AED", "KRW", "DEM", "CNY", "inr"])(
+  it.each([
+    ["INR", "INR"],
+    ["ZAR", "ZAR"],
+    ["AED", "AED"],
+    ["KRW", "KRW"],
+    ["DEM", "DEM"],
+    ["CNY", "CNY"],
+    ["inferred: inr, read case-blind as `usd` is (#741)", "inr"],
+  ])(
     "boundary: refuses %s, an ISO code the account does not take, with 422 CURRENCY_NOT_SUPPORTED and no field",
-    async (code) => {
+    async (_name, code) => {
       const res = await inCurrency(code);
       expect(res.status).toBe(422);
       expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
@@ -697,13 +711,17 @@ describe("POST /v2/checkout/orders — request validation", () => {
   );
 
   it.each([
-    ["XAU", "10"],
-    ["XXX", "10"],
-    ["XAU", "10.00"],
-    ["XAG", "1"],
+    ["XAU", "XAU", "10"],
+    ["XXX", "XXX", "10"],
+    ["inferred: XAU with zero decimals, from XAU `10`", "XAU", "10.00"],
+    [
+      "inferred: XAG, from the `java.util.Currency` set with no minor unit",
+      "XAG",
+      "1",
+    ],
   ])(
-    "boundary: refuses %s %s, a code with no minor unit, with DECIMALS_NOT_SUPPORTED alone",
-    async (code, value) => {
+    "boundary: refuses %s (%s %s), a code with no minor unit, with DECIMALS_NOT_SUPPORTED alone",
+    async (_name, code, value) => {
       const res = await inCurrency(code, value);
       expect(res.status).toBe(422);
       expect(details(res).map((d) => [d.field, d.issue])).toEqual([
@@ -712,7 +730,7 @@ describe("POST /v2/checkout/orders — request validation", () => {
     },
   );
 
-  it("boundary: a zero XAU amount is refused for the floor, not its decimals", async () => {
+  it("inferred: a zero XAU amount is refused for the floor, not its decimals, as a zero total is in every currency (#748)", async () => {
     const res = await inCurrency("XAU", "0");
     expect(details(res).map((d) => d.issue)).toEqual([
       "CANNOT_BE_ZERO_OR_NEGATIVE",
@@ -727,10 +745,16 @@ describe("POST /v2/checkout/orders — request validation", () => {
     ]);
   });
 
-  // The order between the layers. A 400 answers before any 422; an unknown
-  // code answers before the value's decimals, which are the currency's; and
-  // a code the account does not take answers only once the amount rules
-  // pass, which is the order sandbox's XAU "10" answer shows.
+  // The order between the layers. Two orderings are measured: a 400 answers
+  // before any 422 (the emulator's existing layers), and the decimals rule
+  // answers before CURRENCY_NOT_SUPPORTED (sandbox's XAU "10" answer).
+  // Every row below generalises one of them and is inferred: an unknown
+  // code answers before the value's rules because a value's decimals are
+  // its currency's, and the floor and the sums are read the same way as the
+  // decimals against CURRENCY_NOT_SUPPORTED. The contract steps `create an
+  // order in an unknown currency with three decimals` and `... in an
+  // unsupported currency with three decimals` measure two of these rows on
+  // the next credentialed run; the floor and sums rows stay unmeasured.
   it.each([
     [
       "an unknown code beside a value that is not money",
@@ -768,7 +792,7 @@ describe("POST /v2/checkout/orders — request validation", () => {
       [[`${UNIT}/amount/value`, "CANNOT_BE_ZERO_OR_NEGATIVE"]],
     ],
   ] as const)(
-    "precedence: %s answers one layer",
+    "inferred precedence: %s answers one layer",
     async (_name, code, value, status, expected) => {
       const res = await inCurrency(code, value);
       expect(res.status).toBe(status);
@@ -776,7 +800,7 @@ describe("POST /v2/checkout/orders — request validation", () => {
     },
   );
 
-  it("precedence: an unsupported code beside a breakdown that does not add up answers the sum", async () => {
+  it("inferred precedence: an unsupported code beside a breakdown that does not add up answers the sum", async () => {
     const res = await create({
       intent: "CAPTURE",
       purchase_units: [
