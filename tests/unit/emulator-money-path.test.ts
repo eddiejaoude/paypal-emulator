@@ -2001,10 +2001,15 @@ describe("partial and repeated authorization captures", () => {
   //                                     currency mismatch
   // each with one detail: `field` "/amount/value", the `value` as sent,
   // `location` "body", and Orders v2's description, full stop included.
-  // The rest of this block is inferred: the floor winning, the whole-yen
-  // 201s, HUF and TWD sharing JPY's rule, and a two-decimal authorization
-  // keeping its rules (`readCaptureRequest` says why).
-  const ZERO_EXPONENT_DESCRIPTION =
+  // The route reads Orders v2's rule in the amount's own currency
+  // (`readCaptureRequest` says why). The rest of this block is inferred:
+  // the floor winning, the whole-yen 201s, HUF and TWD sharing JPY's rule,
+  // the trailing-zero half and its zero-whole-part line on a USD
+  // authorization, and two precedence rows a sandbox measurement may flip:
+  // USD "10.5" on a JPY authorization answering the mismatch, and JPY
+  // "10.5" on a USD authorization answering DECIMALS_NOT_SUPPORTED (the
+  // refund measured that shape so, #912).
+  const ORDERS_V2_DECIMALS_DESCRIPTION =
     "Currency does not support decimals. Please refer to " +
     "https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ " +
     "for more information.";
@@ -2014,12 +2019,18 @@ describe("partial and repeated authorization captures", () => {
     ["JPY", "10.000", "three zero places"],
     ["JPY", "0.001", "three places, not DECIMAL_PRECISION"],
     ["JPY", "10.50", "two places, one non-zero"],
+    ["jpy", "10.5", "a lower-case code"],
     ["HUF", "10.5", "a fraction"],
     ["TWD", "10.5", "a fraction"],
+    ["USD", "10.000", "three places ending in zero"],
+    ["USD", "1.230", "three places ending in zero"],
   ])(
     "boundary: %s %s on its own authorization, %s, is refused DECIMALS_NOT_SUPPORTED and captures nothing",
     async (currency_code, value) => {
-      const [id, authId] = await authorized("1000", currency_code);
+      const [id, authId] = await authorized(
+        currency_code === "USD" ? "100.00" : "1000",
+        currency_code.toUpperCase(),
+      );
       const res = await captureAuthorization(authId, {
         amount: { currency_code, value },
         final_capture: false,
@@ -2031,7 +2042,7 @@ describe("partial and repeated authorization captures", () => {
           value,
           location: "body",
           issue: "DECIMALS_NOT_SUPPORTED",
-          description: ZERO_EXPONENT_DESCRIPTION,
+          description: ORDERS_V2_DECIMALS_DESCRIPTION,
         },
       ]);
       expect(linkShape(res)).toStrictEqual({
@@ -2070,11 +2081,11 @@ describe("partial and repeated authorization captures", () => {
       "DECIMALS_NOT_SUPPORTED",
     ],
     [
-      "USD cents on a JPY authorization are the currency's, not the mismatch's",
+      "USD cents on a JPY authorization are the mismatch's",
       "JPY",
       "1000",
       { currency_code: "USD", value: "10.5" },
-      "DECIMALS_NOT_SUPPORTED",
+      "AUTH_CAPTURE_CURRENCY_MISMATCH",
     ],
     [
       "whole USD on a JPY authorization is the mismatch's",
@@ -2084,10 +2095,17 @@ describe("partial and repeated authorization captures", () => {
       "AUTH_CAPTURE_CURRENCY_MISMATCH",
     ],
     [
-      "JPY decimals on a USD authorization are the mismatch's",
+      "JPY decimals on a USD authorization are the currency's, not the mismatch's",
       "USD",
       "100.00",
       { currency_code: "JPY", value: "10.5" },
+      "DECIMALS_NOT_SUPPORTED",
+    ],
+    [
+      "whole yen on a USD authorization is the mismatch's",
+      "USD",
+      "100.00",
+      { currency_code: "JPY", value: "10" },
       "AUTH_CAPTURE_CURRENCY_MISMATCH",
     ],
     [
@@ -2105,10 +2123,10 @@ describe("partial and repeated authorization captures", () => {
       "CANNOT_BE_ZERO_OR_NEGATIVE",
     ],
     [
-      "three USD places ending in zero on a USD authorization stay DECIMAL_PRECISION",
+      "three USD places on a zero whole part stay DECIMAL_PRECISION",
       "USD",
       "100.00",
-      { currency_code: "USD", value: "10.000" },
+      { currency_code: "USD", value: "0.010" },
       "DECIMAL_PRECISION",
     ],
   ])(
@@ -2125,7 +2143,7 @@ describe("partial and repeated authorization captures", () => {
     },
   );
 
-  it("happy path: a two-decimal currency is unchanged, USD 10.50 on a USD authorization captures 10.50", async () => {
+  it("happy path: two places on a two-decimal currency still capture, USD 10.50 on a USD authorization", async () => {
     const [, authId] = await authorized("100.00");
     const res = await captureAuthorization(authId, {
       amount: USD("10.50"),

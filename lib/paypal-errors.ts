@@ -187,7 +187,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   DECIMALS_NOT_SUPPORTED: {
     meaning: "The amount has decimal places its currency does not take.",
     cause:
-      'A fraction on HUF, JPY or TWD, which take whole amounts only ("12.3" yen), on an order amount, a refund amount or an authorization capture amount. An authorization capture reads its authorization\'s currency, so a USD "10.000" on a JPY authorization answers this too. On an order, three decimal places ending in zero on any other currency ("12.340") too; a refund answers DECIMAL_PRECISION to that.',
+      'A fraction on HUF, JPY or TWD, which take whole amounts only ("12.3" yen), on an order amount, a refund amount or an authorization capture amount. On an order or an authorization capture, three decimal places ending in zero on any other currency ("12.340") too; a refund answers DECIMAL_PRECISION to that.',
     fix: 'Send HUF, JPY and TWD amounts as whole numbers ("12"), and every other currency with at most two decimal places ("12.34").',
     docsUrl: "https://developer.paypal.com/api/rest/reference/currency-codes/",
   },
