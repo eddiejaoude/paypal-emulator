@@ -509,7 +509,7 @@ export default async function DashboardLayout({
     activeProfile?.lastTestOk ?? null,
   ]);
 
-  // The rail's foldable sections as the developer left them (#1021). Read
+  // The rail's foldable sections the developer opened by hand (#1021). Read
   // here so the first paint already matches; reading a request header costs
   // nothing, so it does not need a slot in the Promise.all above.
   const initialOpenNavGroups = parseOpenNavGroups(

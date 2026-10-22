@@ -303,9 +303,10 @@ interface SidebarProps {
    */
   envSnapshot?: boolean;
   /**
-   * The foldable sections the developer left open, read from the
+   * The foldable sections the developer opened by hand, read from the
    * `NAV_GROUPS_COOKIE` on the server so the first paint matches (#1021).
-   * The section holding the current page opens regardless.
+   * The section holding the current page opens regardless, without being
+   * added to that set.
    */
   initialOpenNavGroups?: readonly CollapsibleNavGroup[];
 }
