@@ -54,8 +54,9 @@ function StepIndicator({ current }: { current: number }) {
  * populated rather than fourteen empty tables).
  *
  * The weight is the call site's: a bordered secondary button beside Continue
- * on steps 1 and 2, where it is an equal first choice (#1017), and a link
- * under the form's submit on step 3, where the form is the action.
+ * on the Welcome and Create-an-app steps, where it is an equal first choice
+ * (#1017), and a link under the form's submit on the add-sandbox step, where
+ * the form is the action.
  */
 function StartOffline({
   variant,
@@ -190,23 +191,24 @@ export default function SetupPage() {
               Back
             </Button>
 
-            {/* Steps 1 and 2 offer two first choices side by side, stacked on
-                a phone: go offline now, or carry on towards a sandbox app.
-                The offline door used to sit under the card as a link, below
-                the fold at 1440x900, while the landing page promised a boot
-                with no credentials (#1017). It comes first in the row, so
-                Tab reaches it before Continue in the order it is drawn.
+            {/* The Welcome and Create-an-app steps offer two first choices
+                side by side, stacked on a phone: go offline now, or carry on
+                towards a sandbox app. The offline door used to sit under the
+                card as a link, below the fold at 1440x900, while the landing
+                page promised a boot with no credentials (#1017). It comes
+                first in the row, so Tab reaches it before Continue in the
+                order it is drawn.
 
                 Continue keeps the solid light treatment, the only one in
                 Studio: it is still the path the wizard is about. `!`
                 because it must beat the ghost variant's own text colour.
-                Step 3 (the form) has neither here: its own submit is the
-                action and its footer carries the offline door. The success
-                step does not carry it either: a sandbox is connected by
-                then, the dashboard gate is already satisfied, and pressing
-                it would quietly point Studio back at the emulator (#835).
-                Step 4 already says how to switch later, from the API target
-                control in the sidebar. */}
+                The add-sandbox step has neither here: its form's own submit
+                is the action and its footer carries the offline door. The
+                success step does not carry it either: a sandbox is connected
+                by then, the dashboard gate is already satisfied, and
+                pressing it would quietly point Studio back at the emulator
+                (#835). The success step already says how to switch later,
+                from the API target control in the sidebar. */}
             {step < 2 && (
               <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:gap-3">
                 <StartOffline
@@ -236,8 +238,8 @@ export default function SetupPage() {
               </ButtonLink>
             )}
           </div>
-          {/* Step 1's callout already says this above the buttons; step 2
-              has nothing else that does. */}
+          {/* The Welcome step's callout already says this above the
+              buttons; the Create-an-app step has nothing else that does. */}
           {step === 1 && (
             <OfflineNote className="mt-3 text-xs text-zinc-400 sm:text-right" />
           )}
