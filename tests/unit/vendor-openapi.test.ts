@@ -42,10 +42,16 @@
  * PayPal's ten documents put in front of this function plus the ones that
  * break naive resolution code, and a test that needed the network would run
  * nowhere.
+ *
+ * `readmeOf` is the last describe: the generated slices README checked
+ * against the template it is generated from, offline (#1004).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   catalogRequestBodyOf,
+  readmeOf,
   requestBodyOf,
   sliceOf,
 } from "../../scripts/vendor-openapi.mjs";
@@ -499,5 +505,45 @@ describe("catalogRequestBodyOf", () => {
         requestBody: { $ref: "#/components/schemas/patch_request" },
       }),
     ).toThrow();
+  });
+});
+
+describe("readmeOf", () => {
+  // The README is generated, but `npm run paypal:check` is the only thing
+  // that compared it with its template and it needs the network, so #973
+  // hand-edited the Headers bullet, the template kept the old sentence, and
+  // the next `npm run paypal:vendor` reverted it (#1004). The table rows are
+  // the one part built from the downloaded documents (byte counts, SHA-256),
+  // so they are taken from the committed file; every other byte is template,
+  // and that is what these cases hold.
+  const SPEC_DIR = "lib/emulator/openapi/specs";
+  const committed = readFileSync(join(SPEC_DIR, "README.md"), "utf8");
+  const rows = committed
+    .split("\n")
+    .filter((line) => /^\| `[a-z0-9_]+` +\| `openapi\//.test(line));
+  const record: unknown = JSON.parse(
+    readFileSync(join(SPEC_DIR, "upstream.json"), "utf8"),
+  );
+  const documents =
+    record !== null &&
+    typeof record === "object" &&
+    "documents" in record &&
+    record.documents !== null &&
+    typeof record.documents === "object"
+      ? Object.keys(record.documents)
+      : [];
+
+  it("renders the committed README byte for byte from its template", async () => {
+    expect(await readmeOf(rows)).toBe(committed);
+  });
+
+  it("boundary, takes exactly one table row per vendored document, so the comparison covers the whole template", () => {
+    // Zero rows would still render a README, just one whose table is empty,
+    // and a row matcher that also caught prose would feed template text back
+    // into the template. One row per document upstream.json records is what
+    // makes the case above a comparison of the template and nothing else.
+    expect(
+      rows.map((row) => /`openapi\/([^`]+)`/.exec(row)?.[1]).sort(),
+    ).toEqual(documents.sort());
   });
 });
