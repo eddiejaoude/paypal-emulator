@@ -1363,11 +1363,12 @@ syntax tree (if/else, ternaries, logical operands, switch cases, default
 values), so one tree always has the same count. It is close to monocart's
 count but not identical: `branchConstructs` names the two shapes where they
 differ. An outcome is taken when either half reported a taken branch inside
-it, or, for an `if` whose body always leaves, a taken branch at the statement
-after it. Reported locations that fit no outcome are dropped, and the merge
-step prints how many of those had a positive count. On that run's data the
-union is 14177 outcomes and every scope's branch figure rose (`total` 77.50
-to 85.69); `DA:` records are untouched. monocart's own HTML report still
+it. The skipped body of an `if` is also taken when a taken branch lies inside
+the statement after it, if the `if` sits in a statement list and its body
+always leaves. Reported locations that fit no outcome are dropped, and the
+merge step prints how many of those had a positive count. On that run's data
+the union is 14177 outcomes and every scope's branch figure rose (`total`
+77.50 to 86.01); `DA:` records are untouched. monocart's own HTML report still
 shows its double count.
 
 The branch floors in `coverage-floors.json` were set against monocart's

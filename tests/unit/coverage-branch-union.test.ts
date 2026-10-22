@@ -82,25 +82,77 @@ describe("branchConstructs", () => {
     expect(outcomes("lib/t.ts", source)).toEqual([2, 2]);
   });
 
-  it("marks an elseless if as exiting only when its body always leaves", () => {
-    const source = [
-      "export function e(a: boolean, b: boolean, n: number) {",
-      "  if (a) return 1;",
-      "  if (b) { n += 1; throw new Error('x'); }",
-      "  if (n > 2) { n += 1; }",
-      "  if (n > 3) {}",
-      "  if (n > 4) return 2; else n = 0;",
-      "  return n;",
-      "}",
-    ].join("\n");
-    expect(branchConstructs("lib/e.ts", source).map((c) => c.exits)).toEqual([
-      true,
-      true,
-      false,
-      false,
-      false,
-    ]);
-  });
+  it.each([
+    {
+      shape: "a guard that returns, then the next statement",
+      body: ["if (a) return 1;", "return n;"],
+      expected: ["return n;"],
+    },
+    {
+      shape: "a block body ending in throw",
+      body: [
+        "if (a) { n += 1; throw new Error('x'); }",
+        "n -= 1;",
+        "return n;",
+      ],
+      expected: ["n -= 1;"],
+    },
+    {
+      shape: "a guard inside a case clause",
+      body: ["switch (n) { case 1: if (a) break; n = 2; }", "return n;"],
+      expected: [null, "n = 2;"],
+    },
+    {
+      shape: "a body that can complete, so the next statement runs either way",
+      body: ["if (a) { n += 1; }", "return n;"],
+      expected: [null],
+    },
+    {
+      shape: "an empty body",
+      body: ["if (a) {}", "return n;"],
+      expected: [null],
+    },
+    {
+      shape: "an if with an else",
+      body: ["if (a) return 1; else n = 0;", "return n;"],
+      expected: [null],
+    },
+    {
+      shape: "an else-if, whose next statement the first branch reaches too",
+      body: ["if (b) { n = 1; } else if (a) { return 1; }", "return n;"],
+      expected: [null, null],
+    },
+    {
+      shape: "a brace-less loop body, whose next statement runs on loop exit",
+      body: ["for (;;) if (a) break;", "return n;"],
+      expected: [null],
+    },
+    {
+      shape: "a guard followed by a hoisted function declaration",
+      body: ["if (a) return 1;", "function g() { return 2; }", "return g();"],
+      expected: [null],
+    },
+    {
+      shape: "a guard that is the last statement of its block",
+      body: ["if (a) return 1;"],
+      expected: [null],
+    },
+  ])(
+    "resolves the fall-through statement from the tree: $shape",
+    ({ body, expected }) => {
+      const source = [
+        "export function e(a: boolean, b: boolean, n: number) {",
+        ...body.map((line) => `  ${line}`),
+        "}",
+      ].join("\n");
+      expect(
+        branchConstructs("lib/e.ts", source).map(
+          ({ fallThrough }) =>
+            fallThrough && source.slice(fallThrough.start, fallThrough.end),
+        ),
+      ).toEqual(expected);
+    },
+  );
 
   it("reports the line each construct starts on", () => {
     const source = "const x = 1;\n\nexport const y = x > 0 ? 1 : 2;\n";
@@ -196,27 +248,62 @@ describe("unionBranches", () => {
     });
   });
 
-  it("credits the skipped body of an exiting if with the statement after it", () => {
-    // A minifier's ternary whose alternate maps to the code after the `if`:
-    // that code runs only when the guard did not return, so it is the
-    // implicit else, comments and blank lines between them or not.
+  it("credits the skipped body of a guard from anywhere in the statement after it", () => {
+    // A minifier's `if (x) return a; return b` becomes a ternary whose
+    // alternate maps to `b`, inside the statement after the `if`, or to the
+    // statement itself. Either way that statement began, so the guard did not
+    // return: the implicit else ran. Comments between them change nothing.
     const commented = SOURCE.replace(
       "\n  return 'ok'",
       "\n\n  // why\n  return 'ok'",
     );
     for (const source of [SOURCE, commented]) {
-      const rest = offset(source, "return 'ok'");
-      expect(
-        unionBranches({
-          sourcePath: "lib/guard.ts",
-          source,
-          locations: [{ start: rest, end: rest + 11, count: 2 }],
-        }),
-      ).toEqual({
-        branches: [{ line: 2, counts: [0, 2] }],
-        unplaced: { taken: 0, missed: 0 },
-      });
+      for (const snippet of ["return 'ok'", "'ok'"]) {
+        const start = offset(source, snippet);
+        expect(
+          unionBranches({
+            sourcePath: "lib/guard.ts",
+            source,
+            locations: [{ start, end: start + snippet.length, count: 2 }],
+          }),
+        ).toEqual({
+          branches: [{ line: 2, counts: [0, 2] }],
+          unplaced: { taken: 0, missed: 0 },
+        });
+      }
     }
+  });
+
+  it("credits nothing to an else-if from the statement after it", () => {
+    // `rest()` runs whenever `won` is true, without the inner `if` ever being
+    // evaluated, so a hit there says nothing about it (the
+    // lib/webhook-ingest.ts:675 shape).
+    const source = [
+      "export function relay(won: boolean, late: boolean) {",
+      "  if (won) {",
+      "    note();",
+      "  } else if (late) {",
+      "    return 'late';",
+      "  }",
+      "  return rest();",
+      "}",
+      "declare function note(): void;",
+      "declare function rest(): string;",
+    ].join("\n");
+    const rest = offset(source, "rest()");
+    expect(
+      unionBranches({
+        sourcePath: "lib/relay.ts",
+        source,
+        locations: [{ start: rest, end: rest + 6, count: 3 }],
+      }),
+    ).toEqual({
+      branches: [
+        { line: 2, counts: [0, 0] },
+        { line: 4, counts: [0, 0] },
+      ],
+      unplaced: { taken: 1, missed: 0 },
+    });
   });
 
   it.each([

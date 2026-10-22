@@ -347,11 +347,9 @@ export const branchesPct = (files, predicate = () => true) => {
 // inside an outcome's span only runs once the outcome has been taken. That is
 // sound for a rewritten construct too. The one location that starts outside
 // every outcome and still says something is the minifier's: an
-// `if (x) return a; b();` turned into a ternary whose alternate maps to
-// `b()`, which is the fall-through of the `if`, and is credited as such.
-
-/** Skips what may sit between an `if` and the statement after it. */
-const BETWEEN_STATEMENTS = /(?:[\s;]|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/y;
+// `if (x) return a; return b;` turned into a ternary whose alternate maps to
+// `b`, inside the statement after the `if`. That statement is the `if`'s
+// fall-through, and is credited as such when the tree says it is one.
 
 /** The operators monocart reads as one LogicalExpression branch group. */
 const LOGICAL_OPERATORS = new Set([
@@ -373,13 +371,18 @@ const unwrapParens = (node) =>
 
 /**
  * @typedef {{start: number, end: number}} SourceSpan
- * @typedef {{line: number, start: number, end: number, arms: (SourceSpan | null)[], exits: boolean}} BranchConstruct
+ * @typedef {{line: number, start: number, end: number, arms: (SourceSpan | null)[], fallThrough: SourceSpan | null}} BranchConstruct
  *   One branch point and its outcomes, in source offsets. A `null` arm is the
  *   outcome with no code of its own: the skipped body of an `if` with no
- *   `else`, which monocart reports as a `none` location. `exits` is true for
- *   such an `if` whose body always leaves (its last statement is a return,
- *   throw, break or continue), so the statement after it runs only when the
- *   condition was false.
+ *   `else`, which monocart reports as a `none` location. `fallThrough` is the
+ *   statement after such an `if` when that statement starts only if the
+ *   condition was false: the `if`'s body always leaves (its last statement is
+ *   a return, throw, break or continue), and the `if` sits in a statement
+ *   list (a block, a file, a `case`), so nothing else leads to the next
+ *   statement. An `if` that is an `else` branch or a brace-less loop body
+ *   gets `null`: the statement after it also runs on the other branch, or on
+ *   loop exit. So does one followed by a function declaration, which is
+ *   hoisted and runs nothing in place, and every other construct.
  * @typedef {{start: number, end: number, count: number, none?: boolean, ignored?: boolean}} BranchLocation
  *   One outcome as monocart reports it (`CoverageFile.data.branches`).
  * @typedef {{line: number, counts: number[]}} UnionedBranch
@@ -452,18 +455,30 @@ export const branchConstructs = (sourcePath, source) => {
     if (arms) {
       const { start, end } = span(node);
       const line = file.getLineAndCharacterOfPosition(start).line + 1;
-      let exits = false;
-      if (ts.isIfStatement(node) && !node.elseStatement) {
+      /** @type {SourceSpan | null} */
+      let fallThrough = null;
+      const { parent } = node;
+      if (
+        ts.isIfStatement(node) &&
+        !node.elseStatement &&
+        (ts.isBlock(parent) ||
+          ts.isSourceFile(parent) ||
+          ts.isCaseClause(parent) ||
+          ts.isDefaultClause(parent))
+      ) {
         const body = node.thenStatement;
         const last = ts.isBlock(body) ? body.statements.at(-1) : body;
-        exits =
+        const leaves =
           last !== undefined &&
           (ts.isReturnStatement(last) ||
             ts.isThrowStatement(last) ||
             ts.isBreakStatement(last) ||
             ts.isContinueStatement(last));
+        const next = parent.statements[parent.statements.indexOf(node) + 1];
+        if (leaves && next && !ts.isFunctionDeclaration(next))
+          fallThrough = span(next);
       }
-      constructs.push({ line, start, end, arms, exits });
+      constructs.push({ line, start, end, arms, fallThrough });
     }
     const chain =
       isLogical(node) || (inChain && ts.isParenthesizedExpression(node));
@@ -480,9 +495,9 @@ export const branchConstructs = (sourcePath, source) => {
  * not only the innermost: the source's arm can start at a parenthesis acorn
  * drops, so a narrower operand inside it would otherwise take the location
  * and leave the arm missed. A `none` location credits the skipped body of
- * the innermost `if` with no `else` around it. A location that starts the
- * statement right after an `exits` `if` (comments and `;` aside) also
- * credits that `if`'s skipped body: it is the fall-through.
+ * the innermost `if` with no `else` around it. A location that starts inside
+ * an `if`'s `fallThrough` statement also credits that `if`'s skipped body:
+ * the statement began, so the condition was false.
  *
  * A location that credits nothing adds nothing, where monocart would have
  * added a branch. `unplaced` counts those apart by count: a `taken` one is a
@@ -517,14 +532,7 @@ export const unionBranches = ({
   const elseless = constructs.filter((construct) =>
     construct.arms.includes(null),
   );
-  // Keyed by the offset of the statement after each `exits` if.
-  const fallThrough = new Map();
-  for (const construct of elseless) {
-    if (!construct.exits) continue;
-    BETWEEN_STATEMENTS.lastIndex = construct.end;
-    BETWEEN_STATEMENTS.exec(source);
-    fallThrough.set(BETWEEN_STATEMENTS.lastIndex, construct);
-  }
+  const fallThroughs = elseless.filter((construct) => construct.fallThrough);
 
   const unplaced = { taken: 0, missed: 0 };
   for (const location of locations) {
@@ -549,9 +557,11 @@ export const unionBranches = ({
         if (location.start >= arm.start && location.start < arm.end)
           targets.push({ construct, index });
       }
-      const skipped = fallThrough.get(location.start);
-      if (skipped)
-        targets.push({ construct: skipped, index: skipped.arms.indexOf(null) });
+      for (const construct of fallThroughs) {
+        const next = construct.fallThrough;
+        if (next && location.start >= next.start && location.start < next.end)
+          targets.push({ construct, index: construct.arms.indexOf(null) });
+      }
     }
     if (targets.length === 0) {
       if (location.count > 0) unplaced.taken += 1;
