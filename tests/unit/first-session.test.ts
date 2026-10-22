@@ -1,0 +1,196 @@
+/**
+ * The first-session card's ticks and its dismissal (lib/first-session.ts,
+ * #1027), against a real store in a throwaway data dir.
+ *
+ * One install walked from a fresh offline start to all four rows done, in
+ * order, because each acceptance criterion is a claim about what does NOT
+ * tick as much as what does: the seeded samples, the credential test and an
+ * example-store recording all leave the developer's rows alone, and each of
+ * those is asserted before the thing that should tick arrives.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+
+import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
+import { setStoredProfiles, testProfile } from "../support/credential-profiles";
+
+// The dismiss action refuses a non-local caller (assertLocalRequest), which
+// reads a Host from the request context: the dashboard's own loopback.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "127.0.0.1:2999" }),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+const dir = tempDataDir("first-session", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
+
+// Deferred, not static: every store module under test reads the data dir,
+// and tempDataDir() has to have pointed STUDIO_DATA_DIR at this file's
+// throwaway copy first (tests/support/temp-data-dir.ts). The restart case
+// below re-imports for the same reason a restart re-reads the file.
+const {
+  firstSessionForRender,
+  firstSessionSteps,
+  isFirstSessionDismissed,
+  readFirstSessionFacts,
+} = await import("@/lib/first-session");
+const { addApiLog } = await import("@/lib/api-log-store");
+const { startRecording, saveRecording } = await import("@/lib/journey-store");
+const { ensureOfflineSeed } = await import("@/lib/emulator/seed");
+const { getDb } = await import("@/lib/db");
+const { ACTIVE_PROFILE_KEY, FORWARD_URL_KEY, setConfig } =
+  await import("@/lib/state-store");
+const { CONNECTION_TEST_LOG_ID_PREFIX } = await import("@/lib/error-groups");
+const { MOCK_REQUEST_ID_PREFIX } = await import("@/lib/sample-ids");
+const { dismissFirstSessionCard } = await import("@/app/actions/first-session");
+
+let clock = 0;
+
+/** One recorded call, as the proxy or the credential test writes it. */
+async function recordCall(id: string, sessionId?: string): Promise<void> {
+  clock += 1;
+  await addApiLog({
+    id,
+    method: "GET",
+    path: "/v1/reporting/balances",
+    status: 200,
+    durationMs: 40,
+    target: "emulator",
+    requestHeaders: {},
+    requestBody: "",
+    responseBody: "{}",
+    resourceRefs: [],
+    createdAt: new Date(Date.UTC(2026, 0, 1, 12, 0, clock)).toISOString(),
+    ...(sessionId ? { sessionId } : {}),
+  });
+}
+
+/** A saved journey from `source`, with one call its recording captured. */
+async function saveJourneyFrom(
+  source: "app" | "example" | "testlab",
+): Promise<void> {
+  const open = await startRecording(source);
+  await recordCall(`req-${source}-journey`, open.recordingId);
+  await saveRecording(open.id);
+}
+
+async function doneSteps(): Promise<string[]> {
+  const steps = firstSessionSteps(await readFirstSessionFacts());
+  return steps.filter((step) => step.done).map((step) => step.id);
+}
+
+async function stepDetail(id: string): Promise<string> {
+  const steps = firstSessionSteps(await readFirstSessionFacts());
+  const step = steps.find((candidate) => candidate.id === id);
+  if (!step) throw new Error(`no ${id} step`);
+  return step.detail;
+}
+
+async function count(sql: string): Promise<number> {
+  const db = await getDb();
+  const result = await db.execute(sql);
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+describe("the first session card", () => {
+  it("shows with zero ticks on a fresh offline start, seeded samples included", async () => {
+    await ensureOfflineSeed();
+    // Not vacuous: the seed really wrote sample requests and deliveries.
+    expect(
+      await count(
+        `SELECT COUNT(*) AS count FROM api_logs WHERE id LIKE '${MOCK_REQUEST_ID_PREFIX}%'`,
+      ),
+    ).toBeGreaterThan(0);
+    expect(
+      await count(`SELECT COUNT(*) AS count FROM webhook_events`),
+    ).toBeGreaterThan(0);
+
+    expect(await doneSteps()).toEqual([]);
+    const rendered = await firstSessionForRender();
+    expect(rendered?.map((step) => step.id)).toEqual([
+      "connect",
+      "record",
+      "forward",
+      "sandbox",
+    ]);
+  });
+
+  it("does not tick Connect for the credential test alone", async () => {
+    await recordCall(`${CONNECTION_TEST_LOG_ID_PREFIX}${Date.now()}`);
+    expect(await doneSteps()).toEqual([]);
+  });
+
+  it("does not claim the app for an example-store or Test Lab journey", async () => {
+    await saveJourneyFrom("example");
+    // Neither the journey nor the call its recording captured is the app's.
+    expect(await doneSteps()).toEqual([]);
+    expect(await stepDetail("record")).toBe(
+      "Only example store recordings are saved so far. They prove Studio and PayPal, not your app, so record one from your application.",
+    );
+
+    await saveJourneyFrom("testlab");
+    expect(await doneSteps()).toEqual([]);
+    expect(await stepDetail("record")).toMatch(
+      /^Only (example store and Test Lab|Test Lab and example store) recordings are saved so far\./,
+    );
+  });
+
+  it("ticks Connect on one call from the app through the proxy", async () => {
+    await recordCall("req-from-the-app");
+    expect(await doneSteps()).toEqual(["connect"]);
+  });
+
+  it("ticks Record a journey on a journey saved from the application", async () => {
+    await saveJourneyFrom("app");
+    expect(await doneSteps()).toEqual(["connect", "record"]);
+  });
+
+  it("ticks the forward target and the sandbox app on the next read", async () => {
+    await setConfig(
+      FORWARD_URL_KEY,
+      "http://localhost:3000/api/webhooks/paypal",
+    );
+    expect(await doneSteps()).toEqual(["connect", "record", "forward"]);
+
+    await setStoredProfiles([testProfile()]);
+    expect(await doneSteps()).toEqual([
+      "connect",
+      "record",
+      "forward",
+      "sandbox",
+    ]);
+  });
+
+  it("stays dismissed across a profile switch and a restart", async () => {
+    expect(await isFirstSessionDismissed()).toBe(false);
+    await expect(dismissFirstSessionCard()).resolves.toEqual({
+      success: true,
+    });
+    expect(await firstSessionForRender()).toBeNull();
+
+    // On disk in state.json, the one file every profile shares.
+    const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8")) as {
+      config: Record<string, string>;
+    };
+    expect(state.config.first_session_dismissed).toBe("true");
+
+    // A second app, selected: the dismissal is not per profile.
+    await setStoredProfiles([
+      testProfile(),
+      testProfile({ id: "second-app", label: "Second app" }),
+    ]);
+    await setConfig(ACTIVE_PROFILE_KEY, "second-app");
+    expect(await isFirstSessionDismissed()).toBe(true);
+    await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
+
+    // A restart: fresh modules reading the same file.
+    vi.resetModules();
+    const restarted = await import("@/lib/first-session");
+    expect(await restarted.isFirstSessionDismissed()).toBe(true);
+    expect(await restarted.firstSessionForRender()).toBeNull();
+  });
+});
