@@ -537,8 +537,8 @@ test.describe("Subscriptions page actions", () => {
 
     // At the column's minimum the closed select shows about eight
     // characters, and these two plans both read "Pro Month", so the choice
-    // is echoed under it in full (#1118). The echo is for sight only: the
-    // select's value is what assistive tech announces.
+    // is echoed under it in full (#1118). The price is not in the option, so
+    // the echo is also the select's description, read with its value.
     const enterpriseRow = page.locator(`tr[id="${enterpriseId}"]`);
     await enterpriseRow.getByRole("button", { name: "Change plan" }).click();
     const enterpriseSelect = enterpriseRow.getByRole("combobox", {
@@ -550,9 +550,12 @@ test.describe("Subscriptions page actions", () => {
       SAMPLE_PLAN_NAMES.proMonthlyTrial,
     ]) {
       await enterpriseSelect.selectOption({ label: name });
-      const echo = enterpriseRow.getByText(`${name}, $29.00`, { exact: true });
-      await expect(echo).toBeVisible();
-      await expect(echo).toHaveAttribute("aria-hidden", "true");
+      await expect(
+        enterpriseRow.getByText(`${name}, $29.00`, { exact: true }),
+      ).toBeVisible();
+      await expect(enterpriseSelect).toHaveAccessibleDescription(
+        `${name}, $29.00`,
+      );
     }
     expect(await headerWidths(page)).toEqual(columnWidths);
     await enterpriseRow.getByRole("button", { name: "Keep" }).click();

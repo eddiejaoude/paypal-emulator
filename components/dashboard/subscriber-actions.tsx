@@ -95,6 +95,7 @@ export function SubscriberActions({
   const cancelQuestionId = useId();
   const planQuestionId = useId();
   const planSelectId = useId();
+  const planChoiceId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
   const planSelectRef = useRef<HTMLSelectElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -528,6 +529,7 @@ export function SubscriberActions({
             ref={planSelectRef}
             value={selectedPlan}
             onChange={(e) => setSelectedPlan(e.target.value)}
+            aria-describedby={chosenPlan ? planChoiceId : undefined}
             className="max-w-full rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
           >
             {planOptions.map((p) => (
@@ -540,10 +542,15 @@ export function SubscriberActions({
               characters, and "Pro Monthly" and "Pro Monthly (14-day trial)"
               both read "Pro Month", so the choice is echoed in full where it
               can wrap (#1118). Inside contain-inline-size it asks for no
-              width. Hidden from assistive tech, which already announces the
-              selected option as the select's value. */}
+              width. Hidden as free-standing text, and read instead as the
+              select's description, because the price is not in the option:
+              a description may reference hidden content. */}
           {chosenPlan && (
-            <span aria-hidden="true" className="text-[11px] text-zinc-300">
+            <span
+              id={planChoiceId}
+              aria-hidden="true"
+              className="text-[11px] text-zinc-300"
+            >
               {chosenPlan.name},{" "}
               {fmtCurrency(chosenPlan.price, chosenPlan.currency)}
             </span>
