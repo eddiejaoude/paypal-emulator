@@ -113,6 +113,8 @@ interface Props {
    */
   stats: {
     delivered: number;
+    /** How many of `delivered` are seeded samples, named on the tile. */
+    deliveredSamples: number;
     failed: number;
     blocked: number;
     /** Deliveries Studio is holding until PayPal answers — not rejected. */
@@ -168,6 +170,7 @@ export function WebhooksClient({
 
   const {
     delivered,
+    deliveredSamples,
     failed,
     blocked,
     heldForVerification,
@@ -202,6 +205,7 @@ export function WebhooksClient({
         <CoverageStrip
           total={total}
           delivered={delivered}
+          deliveredSamples={deliveredSamples}
           failed={failed}
           blocked={blocked}
           coverage={coverage}

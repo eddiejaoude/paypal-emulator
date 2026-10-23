@@ -29,11 +29,43 @@
  */
 
 import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
-import type { WebhookEvent } from "@/types";
+import type { WebhookDeliveryAttempt, WebhookEvent } from "@/types";
 
 /** True for seeded sample events (not real deliveries). */
 export function isMockEvent(event: { id: string }): boolean {
   return event.id.startsWith(MOCK_EVENT_ID_PREFIX);
+}
+
+/**
+ * The word every row-level surface marks a seeded sample with. "sample" is
+ * the agreed term (#186), the same one the feed's "13 seeded samples" uses.
+ */
+export const SAMPLE_LABEL = "sample";
+
+/** What the sample marker means, true of every seeded row whatever happened to it. */
+export const SAMPLE_EXPLANATION =
+  "Seeded sample from Studio's sample data. It never counts toward handler acceptance.";
+
+/**
+ * What a seeded row's delivery status means while it is untouched (see
+ * isUntouchedSample). Replaces the status's general sentence, which claims
+ * Studio forwarded the event to an endpoint that answered.
+ */
+export const SAMPLE_ATTEMPT_EXPLANATION =
+  "Seeded sample: this forwarding attempt is a fixture. Nothing was sent to your handler.";
+
+/**
+ * True for a seeded sample whose every forwarding attempt is one the seeder
+ * wrote (lib/sample-events). Those carry no `trigger`; every attempt Studio
+ * really sends does, because lib/forward.ts stamps it on the way out. A
+ * seeded row can still gain a real attempt: Retry forward re-sends it to the
+ * forward target once one is set, and then "nothing was sent" is false.
+ */
+export function isUntouchedSample(event: {
+  id: string;
+  attempts: readonly Pick<WebhookDeliveryAttempt, "trigger">[];
+}): boolean {
+  return isMockEvent(event) && event.attempts.every((a) => !a.trigger);
 }
 
 /**

@@ -1807,7 +1807,11 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       fixLabel: emulatorOk ? undefined : "Open Connect",
     });
 
-    // 3. Credentials — optional offline, so absence is a warn, not a fail
+    // 3. Credentials — optional offline, so absence passes. The emulator
+    // authenticates nothing, and the sidebar already treats "no sandbox app"
+    // as a supported state; a warning here told a developer on the path the
+    // wizard recommends that something was wrong (#1018). The detail still
+    // says where to add one. On the sandbox target the same absence fails.
     checks.push({
       id: "credentials",
       label: credOk
@@ -1815,7 +1819,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
         : "No sandbox app (not needed by the emulator)",
       description:
         "Normal emulator work needs no PayPal account. A saved sandbox app only authenticates once the API target is PayPal's sandbox, though SAVING one does verify it with PayPal, in either mode.",
-      status: credOk ? "pass" : "warn",
+      status: "pass",
       // Under the pin neither of those controls will move: `switchToSandbox`
       // refuses and the sync menu offers "Reload samples". Name the variable
       // instead of a click that cannot work.
@@ -1824,8 +1828,6 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
         : pinnedOfflineByEnv()
           ? OFFLINE_PIN_HINT
           : `Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”, to start using it.`,
-      fixUrl: credOk ? undefined : "/dashboard/settings",
-      fixLabel: credOk ? undefined : "Open Settings",
     });
 
     // 4–6. Local checks shared with online mode

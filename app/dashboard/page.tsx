@@ -11,6 +11,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { FreshRow, FreshRowsProvider } from "@/components/dashboard/fresh-rows";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
+import { SeededSampleChip } from "@/components/dashboard/webhooks/sample-chip";
 import { ActivityIcon } from "@/components/layout/activity-icon";
 import { ActivitySub } from "@/components/layout/activity-sub";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
@@ -496,6 +497,12 @@ export default async function OverviewPage() {
                       <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
                         {event.resourceId}
                       </p>
+                      {/* The Webhooks feed's marker: offline these rows are
+                          the seed, and without it a fixture reads as a
+                          delivery your handler took. On a line of its own,
+                          so it costs the row height rather than the width
+                          the event type and resource id need. */}
+                      <SeededSampleChip event={event} className="mt-1" />
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-4">
                       <span className="text-xs text-zinc-400">
