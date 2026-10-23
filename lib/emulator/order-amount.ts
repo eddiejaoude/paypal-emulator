@@ -117,8 +117,9 @@ export function decimals(money: unknown): number {
  * each refused and "12.0" and "12.00" were created, and on 2026-10-09 (#912)
  * on the capture refund, where JPY "10.5", "0.001", "10.000", HUF and TWD
  * "10.5" and "10.000" were each refused and JPY "10.0" and "10.00" refunded.
- * Both routes share this half of the rule; Orders v2 adds the trailing-zero
- * half below, which the refund route does not have.
+ * Orders v2, the capture refund and the authorization capture share this
+ * half of the rule; Orders v2 and the authorization capture add the
+ * trailing-zero half below, which the refund route does not have.
  *
  * https://developer.paypal.com/api/rest/reference/currency-codes/
  */
@@ -131,11 +132,14 @@ export function zeroExponentDecimals(money: unknown): boolean {
 }
 
 /**
- * True when sandbox refuses a money value's decimal places on Orders v2 with
- * DECIMALS_NOT_SUPPORTED rather than DECIMAL_PRECISION. Read from the value
- * as sent and the money object's own currency, after the floor has been
- * ruled out: a value below it reports that alone. Two rules, both measured
- * credentialed on Orders v2 create on 2026-10-02 and 2026-10-09 (#811):
+ * True when sandbox refuses a money value's decimal places on Orders v2 or
+ * the authorization capture with DECIMALS_NOT_SUPPORTED rather than
+ * DECIMAL_PRECISION. Read from the value as sent and the money object's own
+ * currency, after the floor has been ruled out: a value below it reports
+ * that alone. Two rules, both measured credentialed on Orders v2 create on
+ * 2026-10-02 and 2026-10-09 (#811); the authorization capture's measured
+ * rows (#968, `readCaptureRequest` in lib/emulator/handlers/payments.ts)
+ * fit both, and that route's refusals carry Orders v2's descriptions:
  *
  *   - A currency that takes no decimals: `zeroExponentDecimals` above.
  *   - Every other currency: exactly three places, the last one zero, with a
@@ -145,7 +149,7 @@ export function zeroExponentDecimals(money: unknown): boolean {
  *     DECIMAL_PRECISION. PayPal documents no reason for the line; this
  *     reproduces where sandbox draws it.
  */
-function decimalsNotSupported(money: unknown): boolean {
+export function decimalsNotSupported(money: unknown): boolean {
   const { value, currency_code: code } = asObject(money);
   if (typeof value !== "string" || typeof code !== "string") return false;
   if (currencyExponent(code) === 0) return zeroExponentDecimals(money);

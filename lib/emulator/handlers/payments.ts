@@ -39,7 +39,11 @@ import {
   voidAuthorizationRemainder,
   type AuthorizationCapture,
 } from "@/lib/emulator/authorization-captures";
-import { decimals, zeroExponentDecimals } from "@/lib/emulator/order-amount";
+import {
+  decimals,
+  decimalsNotSupported,
+  zeroExponentDecimals,
+} from "@/lib/emulator/order-amount";
 import {
   asObject,
   asString,
@@ -110,8 +114,12 @@ function overageLimitMinor(authorized: number): number {
  *   • a running total over 115% → 422 MAX_CAPTURE_AMOUNT_EXCEEDED, no
  *     `field`.
  *
- * Which of these wins when one request breaks two was not measured; they
- * are checked in the order sandbox checks the same rules on a refund
+ * On a JPY 1000 authorization (measured 2026-10-09, #968), JPY "10.5",
+ * "10.000" and "0.001", and USD "10.000", → 422 DECIMALS_NOT_SUPPORTED,
+ * winning over DECIMAL_PRECISION and over the currency mismatch.
+ *
+ * Which of the others wins when one request breaks two was not measured;
+ * they are checked in the order sandbox checks the same rules on a refund
  * (handleRefundCapture below). `final_capture` defaults to false, and a
  * capture that brings the total to the authorized amount reads
  * `final_capture: true` and closes the authorization whatever was sent:
@@ -142,6 +150,37 @@ function readCaptureRequest(
         refusal: unprocessable(
           "CANNOT_BE_ZERO_OR_NEGATIVE",
           "Must be greater than zero. If the currency supports decimals, only two decimal place precision is supported.",
+          { field: "/amount/value", value: sent, location: "body" },
+          "encType",
+        ),
+      };
+    }
+    // Orders v2's decimals rule, read in the amount's own currency, before
+    // precision and the currency check: a fraction or three or more places
+    // on HUF, JPY or TWD, or exactly three places ending in zero on a
+    // non-zero whole part on any other currency. Measured credentialed on
+    // 2026-10-09 (#968) on a JPY 1000 card authorization: JPY "10.5",
+    // "10.000" and "0.001", and USD "10.000", each answered 422
+    // DECIMALS_NOT_SUPPORTED with `field`, the `value` as sent, `location`
+    // and Orders v2's description, full stop included. Orders v2's rule
+    // rather than the refund's (`zeroExponentDecimals` alone, below): every
+    // refusal measured on this route carries Orders v2's description word
+    // for word where the refund's differ, and the trailing-zero half is
+    // what answers USD "10.000" on the JPY authorization here, a row the
+    // refund answered DECIMAL_PRECISION (#912). Inferred, not measured on
+    // this route: the trailing-zero half on a USD authorization, and JPY
+    // decimals on a USD authorization answering this rather than the
+    // mismatch, as the refund measured that shape (#912).
+    if (
+      decimalsNotSupported({
+        value: sent,
+        currency_code: amountObj.currency_code,
+      })
+    ) {
+      return {
+        refusal: unprocessable(
+          "DECIMALS_NOT_SUPPORTED",
+          "Currency does not support decimals. Please refer to https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ for more information.",
           { field: "/amount/value", value: sent, location: "body" },
           "encType",
         ),
