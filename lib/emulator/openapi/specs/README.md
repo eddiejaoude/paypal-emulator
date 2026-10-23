@@ -21,7 +21,7 @@ reason.
 | `billing_subscriptions_v1`  | `openapi/billing_subscriptions_v1.json`  | 1.8         |         16 |  33,297 | `ef9d5dd5d81fba9d…` |
 | `catalogs_products_v1`      | `openapi/catalogs_products_v1.json`      | 1.0         |          4 |  20,057 | `32a729f6373cf2f2…` |
 | `customer_disputes_v1`      | `openapi/customer_disputes_v1.json`      | 1.11        |          9 |   9,279 | `a72134c1a48d800f…` |
-| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,315 | `4702a4c2601a087c…` |
+| `notifications_webhooks_v1` | `openapi/notifications_webhooks_v1.json` | 1.11        |          8 |   8,287 | `4702a4c2601a087c…` |
 | `vault_payment_tokens_v3`   | `openapi/vault_payment_tokens_v3.json`   | 3.4         |          6 |  22,125 | `acac6fb026868e36…` |
 | `reporting_transactions_v1` | `openapi/reporting_transactions_v1.json` | 1.9         |          1 |     930 | `40f2af0c02c204dd…` |
 | `invoicing_v2`              | `openapi/invoicing_v2.json`              | 2.6         |          9 |  31,731 | `b38ec179b0a904ee…` |
@@ -35,8 +35,13 @@ lockfile refresh.
 `upstream.json` beside these slices is the same snapshot addressed the way
 GitHub addresses it: the git blob id of each document at the pinned commit.
 That is what `npm run paypal:drift` compares against `main`, so
-"the slices match the pin" (`npm run paypal:check`,
-offline) and "the pin matches upstream" (online) stay two separate claims.
+"the slices match the pin" (`npm run paypal:check`) and "the pin matches
+upstream" (`npm run paypal:drift`) stay two separate claims. Both need the
+network: `paypal:check` downloads the documents at the pinned commit, so it
+is deterministic but not offline. The offline guard is the unit suite:
+`tests/unit/emulator-openapi.test.ts` checks the shape of these slices, and
+`tests/unit/vendor-openapi.test.ts` holds this README to its template
+(`readmeOf`).
 
 ## What a slice contains
 

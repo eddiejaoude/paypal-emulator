@@ -210,10 +210,11 @@ export const serverDumpProblems = (servers, dirOf, io = disk) => {
 
 /**
  * What e2e/support/coverage-fixture.ts writes for every page it measures:
- * once when coverage starts, again on each failed interim snapshot, and last
- * with the outcome. One record per attempt: `retry` is Playwright's
- * `testInfo.retry` (0 for the first attempt), and `project` tells apart the
- * same spec run by several projects (chromium, mobile, a11y).
+ * once when coverage starts, again on each failed snapshot (an interim one
+ * before a navigation, or teardown's stopJSCoverage cut short by its
+ * deadline), and last with the outcome. One record per attempt: `retry` is
+ * Playwright's `testInfo.retry` (0 for the first attempt), and `project`
+ * tells apart the same spec run by several projects (chromium, mobile, a11y).
  *
  * @typedef {{
  *   test: string,
@@ -271,11 +272,12 @@ const asLedgerRecord = (value) => {
  * the same project finished, meaning reached `cached` or `no-script`. With
  * retries on (CI runs 2), a failing attempt is retried, and its coverage can
  * be short in any of the ways above: its worker died before teardown
- * (`started`), or its page crashed mid-navigation and took an interim
- * snapshot with it (`lostFlushes`). The retry measured the same test, so the
- * population is whole, and that attempt counts as neither a page nor a
- * problem. A superseded attempt with no problem of its own still counts as a
- * page, because its coverage is in the cache and in the report.
+ * (`started`), or its page crashed mid-navigation or stopped answering at
+ * teardown and took a snapshot with it (`lostFlushes`). The retry measured
+ * the same test, so the population is whole, and that attempt counts as
+ * neither a page nor a problem. A superseded attempt with no problem of its
+ * own still counts as a page, because its coverage is in the cache and in
+ * the report.
  *
  * @param {string} ledgerDir
  * @param {string} cacheDir
@@ -336,7 +338,7 @@ export const browserFlushProblems = (ledgerDir, cacheDir, io = disk) => {
     const own = [];
     if (record.lostFlushes.length > 0) {
       own.push(
-        `${label}: ${record.lostFlushes.length} snapshot(s) taken before a navigation failed, so what the page ran before it was lost (${record.lostFlushes.join("; ")}).`,
+        `${label}: ${record.lostFlushes.length} snapshot(s) failed, at a navigation or at a stalled teardown, so what the page ran before each was lost (${record.lostFlushes.join("; ")}).`,
       );
     }
     if (record.status === "started") {

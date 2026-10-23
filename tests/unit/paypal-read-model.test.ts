@@ -34,6 +34,8 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
+import { mockPayments, mockSubscribers } from "@/lib/mock";
 import {
   SAMPLE_EMAILS,
   SAMPLE_NAMES,
@@ -49,6 +51,7 @@ import type {
   PaymentTimelineEvent,
   PaymentTransaction,
 } from "@/types";
+import type { SearchItem } from "@/app/api/studio/search/route";
 
 tempDataDir("paypal-read-model", {
   environment: "offline",
@@ -71,6 +74,7 @@ const {
 } = await import("@/lib/paypal");
 const store = await import("@/lib/sync-store");
 const webhooks = await import("@/lib/webhook-store");
+const { GET: searchGet } = await import("@/app/api/studio/search/route");
 
 /**
  * A stored reporting row. `rowKey` is Studio's key, `transactionId` PayPal's.
@@ -242,6 +246,42 @@ describe("which dataset a read answers from", () => {
     expect(await emptySyncedDataHint("transactions")).toBeNull();
     await afterSync([]);
     expect(await emptySyncedDataHint("transactions")).toBeNull();
+  });
+
+  it("indexes the sample set for search before any sync, as the pages read it", async () => {
+    // The emulator half of #1061: the search route now reads through
+    // listPayments and listSubscribers, so offline and unsynced it must still
+    // index the samples rather than an empty store.
+    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    expect(res.status).toBe(200);
+    const items = (await res.json()) as SearchItem[];
+
+    expect(
+      items
+        .filter((i) => i.type === "order" || i.type === "transaction")
+        .map((i) => i.id),
+    ).toEqual(mockPayments.map((p) => p.id));
+    expect(
+      items.filter((i) => i.type === "subscriber").map((i) => i.id),
+    ).toEqual(mockSubscribers.map((s) => s.id));
+  });
+
+  it("indexes the stored rows for search once a sync has happened, and only those", async () => {
+    await afterSync([storedRow("ROW-1", "TXN-1")]);
+
+    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    const items = (await res.json()) as SearchItem[];
+
+    expect(
+      items
+        .filter((i) => i.type === "order" || i.type === "transaction")
+        .map((i) => i.id),
+    ).toEqual(["ROW-1"]);
+    // Any sync turns the sample subscribers off too: listSubscribers asks
+    // samplesStandIn(hasSynced), not whether subscribers in particular synced.
+    expect(
+      items.filter((i) => i.type === "subscriber").map((i) => i.id),
+    ).toEqual([]);
   });
 });
 

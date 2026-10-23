@@ -47,17 +47,26 @@ import { reanchorPolling } from "@/lib/poller";
 import { getApiBase, getApiBaseOverride, getMode, isOffline } from "@/lib/env";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import {
+  type CredentialExchange,
+  exchangeCredentials,
+  pairRefused,
+  refusedPairMessage,
+} from "@/lib/credential-exchange";
+import {
   clearPayPalToken,
+  endActivePayPalToken,
   OFFLINE_CLIENT_ID,
   OFFLINE_CLIENT_SECRET,
+  type TokenTermination,
 } from "@/lib/paypal-api";
-import { logRefusal, PayPalApiError, paypalRequest } from "@/lib/paypal-http";
+import { MINT_TOKEN_ACTION } from "@/lib/mode-copy";
+import { REPORTING_SCOPE, TOKEN_TERMINATE_PATH } from "@/lib/token-exchange";
+import { logRefusal, PayPalApiError } from "@/lib/paypal-http";
 import {
   readCredentialProfilesForWrite,
   setDataSource,
 } from "@/lib/state-store";
 import {
-  ADD_SANDBOX_HINT,
   credentialLooksPlausible,
   credentialShapeHint,
 } from "@/lib/setup-credentials";
@@ -96,50 +105,6 @@ export type RevealedCredentialsResult = ActionResult<{
   secret?: string;
 }>;
 
-/** The token response, as far as these actions read it. */
-interface TokenResponse {
-  access_token?: unknown;
-  app_id?: unknown;
-  scope?: unknown;
-  expires_in?: unknown;
-}
-
-/** The outcome of one token exchange, already recorded in the API log. */
-interface ExchangeOutcome {
-  status: number;
-  /** The response body as text, redacted only on its way to storage. */
-  rawBody: string;
-  /** The parsed body when PayPal answered 2xx, otherwise null. */
-  data: TokenResponse | null;
-  /**
-   * The failure, or null when PayPal answered with a token. For a
-   * PayPalApiError this is its `message` through `thrownMessage`: method,
-   * path, status and PayPal's body, verbatim. The add-sandbox form's
-   * non-pair branch still shows it (#964); the Test credentials card reads
-   * `apiError` instead.
-   */
-  error: string | null;
-  /**
-   * The same failure kept as the PayPalApiError it was, or null when the
-   * exchange succeeded or the throw came from elsewhere. For a caller that
-   * composes its own sentence: `testCredentials` logs a refusal's detail
-   * once, under the reference its sentence names, and says a missing answer
-   * in words (#914).
-   */
-  apiError: PayPalApiError | null;
-}
-
-/**
- * Whether PayPal refused the PAIR itself: a 401, or PayPal naming
- * `invalid_client` under any status. Overwhelmingly a Live pair pasted into a
- * sandbox-only tool. One rule for the save-time proof and the Test
- * credentials card, so the two cannot disagree about which refusal is the
- * credentials' fault.
- */
-function pairRefused(exchange: ExchangeOutcome): boolean {
-  return exchange.status === 401 || exchange.rawBody.includes("invalid_client");
-}
-
 /**
  * The Test credentials card's error line (#914), or null when the test
  * passed.
@@ -158,7 +123,7 @@ function pairRefused(exchange: ExchangeOutcome): boolean {
 async function failedTestMessage(
   profile: string,
   offline: boolean,
-  exchange: ExchangeOutcome,
+  exchange: CredentialExchange,
 ): Promise<string | null> {
   const failure = exchange.apiError;
   // Not PayPal's client: a pass, a 200 with no token, or a messageless
@@ -182,16 +147,7 @@ async function failedTestMessage(
           "Check this machine's connection to PayPal, then test again.";
   }
 
-  if (pairRefused(exchange)) {
-    const what = `PayPal refused the credentials in "${profile}"`;
-    return (
-      `${what} (${failure.status}), so Studio cannot read from or send to ` +
-      "that sandbox with them. Studio only accepts the pair from the Sandbox " +
-      "tab of your PayPal app, not the Live tab. Add the sandbox again " +
-      `${ADD_SANDBOX_HINT}. ` +
-      logRefusal(failure, what)
-    );
-  }
+  if (pairRefused(exchange)) return refusedPairMessage(profile, exchange);
   const what = `PayPal answered the credential test for "${profile}" with ${failure.status}`;
   return (
     `${what} instead of a token, so Studio could not confirm those ` +
@@ -213,102 +169,6 @@ async function failedTestMessage(
  * (lib/env.ts `getApiBaseOverride`).
  */
 const SANDBOX_API_BASE = "https://api-m.sandbox.paypal.com";
-
-/**
- * Exchange one credential pair for a token and record the attempt in the API
- * log, redacted by the same rule as any other request (lib/api-log-store),
- * which is what puts it in front of the token inspector on the Settings page.
- *
- * Shared by the "Test credentials" button and the save-time proof so the two
- * cannot drift: one exchange, one redaction, one log shape. Recording is
- * best-effort — a log write that fails must not turn a successful exchange
- * into an error.
- *
- * One attempt, always: an exchange that quietly retries hides how the
- * credentials behave, and a wrong secret is not a transient failure.
- */
-async function exchangeCredentials(args: {
-  clientId: string;
-  secret: string;
-  /** Absolute base, when the exchange must not follow the current mode. */
-  baseUrl?: string;
-  /** The API log's `target` column: emulator | sandbox. */
-  target: string;
-}): Promise<ExchangeOutcome> {
-  const startedAt = Date.now();
-  const outcome: ExchangeOutcome = {
-    status: 0,
-    rawBody: "",
-    data: null,
-    error: null,
-    apiError: null,
-  };
-
-  try {
-    const res = await paypalRequest<TokenResponse>("/v1/oauth2/token", {
-      method: "POST",
-      ...(args.baseUrl && { baseUrl: args.baseUrl }),
-      basicAuth: Buffer.from(`${args.clientId}:${args.secret}`).toString(
-        "base64",
-      ),
-      formBody: "grant_type=client_credentials",
-      retries: 0,
-      // Never re-authenticate. This call proves a pair with basic auth and
-      // carries no bearer, and the HTTP client already skips its 401 retry
-      // for the token path, so a 401 here is the pair's own answer; stating
-      // it here keeps the intent on the page.
-      retryOn401: false,
-    });
-    outcome.status = res.status;
-    outcome.rawBody = res.rawText;
-    outcome.data = res.data;
-    if (typeof res.data.access_token !== "string") {
-      outcome.error = "PayPal answered 200 without an access token.";
-    }
-  } catch (err) {
-    const apiError = err instanceof PayPalApiError ? err : null;
-    outcome.status = apiError?.status ?? 0;
-    outcome.rawBody = apiError?.rawBody() ?? "";
-    // `thrownMessage` keeps a non-empty `err.message` ahead of the sentence
-    // below (#431), so for PayPal's client `error` is PayPalApiError.message
-    // verbatim, PayPal's `invalid_client` body included. Only a messageless
-    // throw reaches the sentence, which names the pair as the next step
-    // because the pair is the one thing the developer controls here.
-    outcome.apiError = apiError;
-    outcome.error = thrownMessage(
-      "complete the token exchange",
-      err,
-      "Check the client id and secret, then test the app again.",
-    );
-  }
-
-  const redacted = redactForStorage({
-    path: "/v1/oauth2/token",
-    requestBody: "grant_type=client_credentials",
-    responseBody: outcome.rawBody,
-  });
-  await addApiLog({
-    // The prefix is how the recurring-error inbox says Studio's own check
-    // made this call rather than the developer's app (lib/error-groups.ts).
-    id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
-    method: "POST",
-    path: "/v1/oauth2/token",
-    status: outcome.status,
-    durationMs: Date.now() - startedAt,
-    target: args.target,
-    requestHeaders: {
-      // The Basic header carries the pair itself, so it is never stored — not
-      // even truncated, since the client id half is recoverable from a prefix.
-      authorization: "Basic ••••••••",
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    requestBody: redacted.requestBody,
-    responseBody: redacted.responseBody,
-    createdAt: nowIso(),
-  }).catch(() => undefined);
-
-  return outcome;
-}
 
 /**
  * Exchange the ACTIVE profile's credentials for a token, right now, and say
@@ -405,6 +265,129 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
   // so it has to re-render for the test to be visible in the inspector.
   refreshDashboard({ paths: ["/dashboard/settings", "/dashboard/requests"] });
   return result;
+}
+
+/**
+ * What MINT_TOKEN_ACTION reports. `scopeGranted` is whether the token PayPal
+ * minted after ending the old one carries REPORTING_SCOPE: false means the
+ * feature really is off, which the sync menu shows as a warning rather than
+ * a success.
+ */
+export type MintTokenResult = ActionResult<{
+  message?: string;
+  scopeGranted?: boolean;
+}>;
+
+/**
+ * The sync menu's MINT_TOKEN_ACTION (#1024): end the access token PayPal
+ * keeps handing the active sandbox app, mint a new one, and say whether it
+ * carries the reporting scope.
+ *
+ * PayPal hands the same token back to every exchange until it expires, so
+ * a feature enabled on the app after it was issued stays out of reach for up
+ * to nine hours. Ending it is the one way to get a token minted after the
+ * change. Sandbox only: `endActivePayPalToken` refuses the emulator before
+ * anything is sent.
+ *
+ * The terminate call is recorded on API Requests like the credential test's
+ * exchange, through the same `redactForStorage` the recording proxy uses,
+ * which masks the bearer token in its body. The Basic header is never
+ * stored at all.
+ */
+export async function mintNewToken(): Promise<MintTokenResult> {
+  await assertLocalRequest("token mint");
+  const frozen = refuseInSnapshot("Minting a new token");
+  if (frozen) return frozen;
+
+  let ended: TokenTermination;
+  try {
+    ended = await endActivePayPalToken();
+  } catch (err) {
+    return fail(
+      thrownMessage(
+        "mint a new token",
+        err,
+        `Check the sandbox app named in the header, then press "${MINT_TOKEN_ACTION}" again.`,
+      ),
+    );
+  }
+
+  const redacted = redactForStorage({
+    path: TOKEN_TERMINATE_PATH,
+    requestBody: ended.requestBody,
+    responseBody: ended.responseBody,
+  });
+  await addApiLog({
+    // Studio's own call, not the developer's app: the same prefix keeps it
+    // out of the app's health counts (lib/error-groups.ts).
+    id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
+    method: "POST",
+    path: TOKEN_TERMINATE_PATH,
+    status: ended.status,
+    durationMs: ended.durationMs,
+    target: "sandbox",
+    requestHeaders: {
+      authorization: "Basic ••••••••",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    requestBody: redacted.requestBody,
+    responseBody: redacted.responseBody,
+    createdAt: nowIso(),
+  }).catch(() => undefined);
+  refreshDashboard({ paths: ["/dashboard/requests"] });
+
+  const profile = `"${ended.label}"`;
+  if (ended.error) {
+    if (ended.status === 0) {
+      return fail(
+        `PayPal did not answer the request to end the token for ${profile}, ` +
+          "so the old token is still in use. Check this machine's " +
+          `connection to PayPal, then press "${MINT_TOKEN_ACTION}" again.`,
+      );
+    }
+    const what = `PayPal refused to end the token for ${profile} (${ended.status})`;
+    return fail(
+      `${what}, so it keeps handing out the old token until it expires, up ` +
+        "to nine hours after it was issued. The call is on API Requests. " +
+        logRefusal(ended.error, what),
+    );
+  }
+
+  if (ended.mintError) {
+    const what = `PayPal ended the old token for ${profile}, but Studio could not mint a new one`;
+    // A PayPalApiError is PayPal's raw answer: the terminal keeps it under
+    // the reference the sentence names. Anything else (the 401 sentence
+    // mintToken writes for a refused pair) is already the reader's words.
+    const detail =
+      ended.mintError instanceof PayPalApiError
+        ? logRefusal(ended.mintError, what)
+        : ended.mintError.message;
+    return fail(
+      `${what}. The next sync asks PayPal for one again on its own, so ` +
+        `sync again in a moment. ${detail}`,
+    );
+  }
+
+  if (ended.scopes?.includes(REPORTING_SCOPE)) {
+    return {
+      success: true,
+      scopeGranted: true,
+      message:
+        `PayPal ended the old token for ${profile}, and the new one carries ` +
+        "the reporting scope. Sync again to read Transaction Search. PayPal " +
+        "can take up to three hours to publish a transaction there.",
+    };
+  }
+  return {
+    success: true,
+    scopeGranted: false,
+    message:
+      `PayPal ended the old token for ${profile}, and the new one still ` +
+      "does not carry the reporting scope, so Transaction Search is off for " +
+      'this app. Turn on the "Transaction Search" feature at ' +
+      "developer.paypal.com → Apps & Credentials, then press " +
+      `"${MINT_TOKEN_ACTION}" again.`,
+  };
 }
 
 /**

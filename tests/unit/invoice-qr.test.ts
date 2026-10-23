@@ -18,6 +18,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import jsQR from "jsqr";
 import { tempDataDir } from "../support/temp-data-dir";
 import { decodePng, pngChunkTypes, toRgba } from "../support/png";
+import { loopbackRequest } from "../support/loopback-request";
 import { QR_QUIET_ZONE, qrMatrix, qrPng } from "@/lib/qr";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
@@ -255,8 +256,7 @@ describe("POST /v2/invoicing/invoices/{id}/generate-qr-code", () => {
 describe("the QR code on the wire", () => {
   /** The route, driven exactly as an HTTP client reaches it. */
   function request(path: string, body: unknown, requestId?: string): Request {
-    return new Request(`http://localhost:2999/api/mock/${path}`, {
-      method: "POST",
+    return loopbackRequest(`/api/mock/${path}`, "POST", {
       headers: {
         authorization: `Bearer ${token}`,
         "content-type": "application/json",

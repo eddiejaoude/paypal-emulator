@@ -7,7 +7,7 @@
  */
 
 import React, { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type {
   BillingPlan,
   WebhookEndpoint,
@@ -58,6 +58,9 @@ interface Props {
   referenceSummary: string;
 }
 
+/** The Test Lab's own route; every task tab links back to it. */
+const TEST_LAB_PATH = "/dashboard/sandbox";
+
 // ─── Root component ───────────────────────────────────────────────────────────
 
 export function SandboxClient({
@@ -75,13 +78,24 @@ export function SandboxClient({
   // One console for the whole page: the last call, whichever task fired it.
   const [entry, setEntry] = useState<ConsoleEntry | null>(null);
   const searchParams = useSearchParams();
+  const pathname = usePathname();
   const tabs = TEST_LAB_TABS.filter(
     (tab) =>
       (tab.id !== "scenarios" || target === "emulator") &&
       (tab.id !== "reference" || Boolean(reference)),
   );
+  // An approve control opens the buyer's consent as an intercepted route: the
+  // URL becomes /approve?token=… while this page stays mounted beneath the
+  // overlay (#1022). Its `?tab=` is gone from the URL then, so the page holds
+  // the last tab it had rather than switching the task behind the dialog to
+  // the default. Adjusted during render, not in an effect, like the plan
+  // re-seed in subscriptions-panel.tsx.
+  const tabParam = searchParams.get("tab");
+  const onPage = pathname === TEST_LAB_PATH;
+  const [heldTab, setHeldTab] = useState(tabParam);
+  if (onPage && heldTab !== tabParam) setHeldTab(tabParam);
   const selected = resolveTestLabTab({
-    tab: searchParams.get("tab"),
+    tab: onPage ? tabParam : heldTab,
     target,
     hasReference: Boolean(reference),
     hasSimulatorEvent: Boolean(initialEventType),
@@ -90,7 +104,7 @@ export function SandboxClient({
   function hrefFor(id: TestLabTabId): string {
     const query = new URLSearchParams(searchParams.toString());
     query.set("tab", id);
-    return `/dashboard/sandbox?${query.toString()}`;
+    return `${TEST_LAB_PATH}?${query.toString()}`;
   }
 
   function selectTab(
@@ -172,6 +186,7 @@ export function SandboxClient({
             <OrdersSection
               orders={payments.filter(isOrder)}
               report={(result) => setEntry({ from: "Orders", result })}
+              target={target}
             />
           </div>
 
@@ -184,6 +199,7 @@ export function SandboxClient({
             <SubscriptionsSection
               plans={plans}
               report={(result) => setEntry({ from: "Subscriptions", result })}
+              target={target}
             />
           </div>
 

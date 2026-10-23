@@ -246,6 +246,27 @@ test.describe("Landing page", () => {
       page.getByText("Not affiliated with PayPal.", { exact: false }),
     ).toBeVisible();
   });
+
+  // #1026: the hero says why PayPal's sandbox alone falls short, in PayPal's
+  // own two documented simulator limits, and links the page that says so.
+  test("the hero names the webhook simulator's two limits and links PayPal's page", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const hero = page.locator("section").first();
+    await expect(hero).toContainText(
+      "only posts to a listener it can reach on HTTPS port 443",
+    );
+    await expect(hero).toContainText(
+      "its events cannot be resent, and cannot be verified through PayPal's verify-webhook-signature endpoint",
+    );
+    await expect(
+      hero.getByRole("link", { name: "webhook simulator" }),
+    ).toHaveAttribute(
+      "href",
+      "https://developer.paypal.com/api/rest/webhooks/simulator",
+    );
+  });
 });
 
 /**

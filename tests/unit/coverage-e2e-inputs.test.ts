@@ -502,7 +502,7 @@ describe("browserFlushProblems", () => {
 
     expect(result.problems).toEqual([
       expect.stringMatching(
-        /1 snapshot\(s\) taken before a navigation failed.*has been closed/,
+        /1 snapshot\(s\) failed, at a navigation.*has been closed/,
       ),
     ]);
     expect(result.pages).toBe(0);

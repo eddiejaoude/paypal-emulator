@@ -26,21 +26,36 @@ import {
 } from "@/components/dashboard/test-lab/section";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
 import { isSafeHttpUrl } from "@/components/dashboard/test-lab/safe-url";
+import {
+  ApproveInPlaceButton,
+  SandboxApproveLink,
+} from "@/components/dashboard/test-lab/buyer-approval";
 import { ScenarioHandoff } from "@/components/dashboard/test-lab/scenario-handoff";
 import { CREATE_ORDER_OPERATION } from "@/lib/sandbox-scenarios";
+import { magicAmountExamples } from "@/lib/emulator/scenario-cents";
+import type { TestLabTarget } from "@/lib/test-lab";
 import { SectionLabel } from "@/components/ui/section-label";
+
+/** The chips under Amount, from the table the emulator dispatches on. */
+const MAGIC_AMOUNTS = magicAmountExamples();
 
 export function OrdersSection({
   orders,
   report,
+  target,
 }: {
   orders: readonly Order[];
   report: Report;
+  target: TestLabTarget;
 }) {
+  const emulator = target === "emulator";
   const [createResult, setCreateResult] = useState<SandboxResult | null>(null);
-  const [captureResult, setCaptureResult] = useState<SandboxResult | null>(
-    null,
-  );
+  // Step 2's last result, with the order it ran against: the approve control
+  // on a refusal must open THAT order, whatever the field holds by now.
+  const [stepTwo, setStepTwo] = useState<{
+    orderId: string;
+    result: SandboxResult;
+  } | null>(null);
   const [captureOrderId, setCaptureOrderId] = useState("");
   const [authorizationId, setAuthorizationId] = useState("");
 
@@ -71,7 +86,7 @@ export function OrdersSection({
         setCaptureOrderId(res.meta.orderId);
         setCreatedIntent(intent);
         setAuthorizationId("");
-        setCaptureResult(null);
+        setStepTwo(null);
       }
     });
   }
@@ -93,7 +108,7 @@ export function OrdersSection({
     e.preventDefault();
     startCapture(async () => {
       const res = await sandboxCaptureOrder(captureOrderId);
-      setCaptureResult(res);
+      setStepTwo({ orderId: captureOrderId, result: res });
       report(res);
     });
   }
@@ -102,7 +117,7 @@ export function OrdersSection({
     e.preventDefault();
     startCapture(async () => {
       const res = await sandboxAuthorizeOrder(captureOrderId);
-      setCaptureResult(res);
+      setStepTwo({ orderId: captureOrderId, result: res });
       report(res);
       if (res.success && res.meta?.authorizationId) {
         setAuthorizationId(res.meta.authorizationId);
@@ -162,6 +177,47 @@ export function OrdersSection({
               </Select>
             </div>
           </div>
+          {/* Magic amounts are the emulator's: PayPal's sandbox ignores the
+              cents, so the chips would promise a scenario it never runs. */}
+          {emulator && (
+            <div
+              role="group"
+              aria-labelledby="sandbox-magic-amounts"
+              aria-describedby="sandbox-magic-amounts-hint"
+            >
+              {/* Named for what the reader picks, and without the word
+                  "amount": the field above owns that name, and a group that
+                  shared it would make "Amount" mean two controls. */}
+              <p
+                id="sandbox-magic-amounts"
+                className="text-xs font-medium text-zinc-400"
+              >
+                Emulator scenarios
+              </p>
+              <p
+                id="sandbox-magic-amounts-hint"
+                className="mt-0.5 text-[11px] text-zinc-400"
+              >
+                Each value&apos;s cents pick the emulator&apos;s answer at
+                capture, or at authorize for an AUTHORIZE order.
+              </p>
+              {/* Plain buttons, not toggles: each one fills the Amount field,
+                  which is where the chosen value is shown and edited. */}
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {MAGIC_AMOUNTS.map((magic) => (
+                  <Button
+                    key={magic.value}
+                    type="button"
+                    pill
+                    onClick={() => setAmount(magic.value)}
+                  >
+                    <span className="font-mono">{magic.value}</span>{" "}
+                    {magic.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
           <div>
             <Label htmlFor="sandbox-intent">Intent</Label>
             <Select
@@ -186,21 +242,24 @@ export function OrdersSection({
               pendingLabel="Creating order…"
             />
             {createResult?.success &&
-              createResult.meta?.approveUrl &&
-              isSafeHttpUrl(createResult.meta.approveUrl) && (
-                <p className="mt-2 text-xs text-zinc-400">
-                  Order created. Have your sandbox buyer{" "}
-                  <a
-                    href={createResult.meta.approveUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
-                  >
-                    approve it
-                  </a>{" "}
-                  then continue below.
-                </p>
-              )}
+              createResult.meta?.orderId &&
+              (emulator ? (
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <p className="text-xs text-zinc-400">
+                    Order created. Approve it as the buyer, then continue below.
+                  </p>
+                  <ApproveInPlaceButton token={createResult.meta.orderId} />
+                </div>
+              ) : (
+                createResult.meta.approveUrl &&
+                isSafeHttpUrl(createResult.meta.approveUrl) && (
+                  <p className="mt-2 text-xs text-zinc-400">
+                    Order created. Have your sandbox buyer{" "}
+                    <SandboxApproveLink href={createResult.meta.approveUrl} />{" "}
+                    then continue below.
+                  </p>
+                )
+              ))}
           </div>
         </form>
         <div className="mt-3">
@@ -276,13 +335,25 @@ export function OrdersSection({
             }
           />
         </form>
-        {captureResult && !captureResult.success && (
-          <p className="mt-2 text-xs text-amber-500">
-            {captureResult.statusCode === 422
-              ? "The order must be in APPROVED status. Make sure your sandbox buyer has approved the order first."
-              : "The call failed. See the response for details."}
-          </p>
-        )}
+        {/* Keyed on PayPal's issue, not on the 422: INSTRUMENT_DECLINED is a
+            422 too, on an order the buyer already approved, and the 10.19
+            chip above leads straight to it. */}
+        {stepTwo &&
+          !stepTwo.result.success &&
+          (stepTwo.result.issues?.includes("ORDER_NOT_APPROVED") ? (
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <p className="text-xs text-amber-500">
+                {emulator
+                  ? "The order must be in APPROVED status. Approve it as the buyer first."
+                  : "The order must be in APPROVED status. Make sure your sandbox buyer has approved the order first."}
+              </p>
+              {emulator && <ApproveInPlaceButton token={stepTwo.orderId} />}
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-amber-500">
+              The call failed. See the response for details.
+            </p>
+          ))}
         <div className="mt-3">
           <ScenarioHandoff
             // Keyed by the step's operation, so switching intent starts the

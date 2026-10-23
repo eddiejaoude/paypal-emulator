@@ -574,9 +574,9 @@ export function validationFailure(detail: ValidationDetail): EmulatorResponse {
  * (`WEBHOOK_PATCH_REQUEST_NO_CHANGE` in #418, `INVALID_WEBHOOK_PATCH_REQUEST`
  * in #613), and #692's probe found it APPLYING `move` and `copy` rather
  * than refusing them by name: a `move` of `/url` onto itself is a
- * no-change there. Its handler keeps the refusal it has always answered
- * until #760 decides those rows, rather than borrowing this name from a
- * route that answers them differently.
+ * no-change there. Its handler applies all four of `remove`, `test`, `move`
+ * and `copy` as RFC 6902 does (#760), rather than borrowing this name from
+ * a route that answers them differently.
  */
 export function unsupportedPatchOperation(
   operations: readonly unknown[],

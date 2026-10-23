@@ -3,6 +3,7 @@ import type { Mock } from "vitest";
 import type * as EventBusModule from "@/lib/event-bus";
 import type * as DbModule from "@/lib/db";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 
 /**
  * The recording proxy (app/api/paypal/[...path]/route.ts) against a stubbed
@@ -103,11 +104,11 @@ function loggedInsert(): { sql: string; args: unknown[] } {
   return insert;
 }
 
-function proxyRequest(path: string, init: RequestInit = {}): Request {
-  return new Request(`http://localhost:2999/api/paypal/${path}`, {
-    method: "POST",
-    ...init,
-  });
+function proxyRequest(
+  path: string,
+  { method = "POST", ...init }: RequestInit = {},
+): Request {
+  return loopbackRequest(`/api/paypal/${path}`, method, init);
 }
 
 /**

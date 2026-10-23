@@ -42,10 +42,17 @@
  * PayPal's ten documents put in front of this function plus the ones that
  * break naive resolution code, and a test that needed the network would run
  * nowhere.
+ *
+ * `readmeOf` is the last describe: the generated slices README checked
+ * against the template it is generated from, offline (#1004).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { isRecord } from "@/lib/type-guards";
 import {
   catalogRequestBodyOf,
+  readmeOf,
   requestBodyOf,
   sliceOf,
 } from "../../scripts/vendor-openapi.mjs";
@@ -327,6 +334,57 @@ describe("sliceOf", () => {
       }),
     ).toThrow(/is not one of the slice's operations/);
   });
+
+  /** A one-operation slice of a document whose body is `patch_request`. */
+  function patchSlice(extra: Record<string, unknown>): {
+    components: { schemas: Record<string, Record<string, unknown>> };
+  } {
+    return sliceOf(
+      {
+        info: { title: "Test Webhooks v1", version: "1.11" },
+        paths: { "/v1/things/{id}": { patch: { requestBody: inline() } } },
+        components: { schemas: SCHEMAS, requestBodies: {} },
+      },
+      {
+        file: "test_webhooks_v1.json",
+        out: "test_webhooks_v1",
+        gate: false,
+        operations: [["patch", "/v1/things/{id}"]],
+        ...extra,
+      },
+    );
+  }
+
+  it("hands a required property's presence to the handler, and drops the emptied list", () => {
+    // The Webhooks v1 entry (#760): sandbox answers a patch member with no
+    // `op` in an envelope the gate cannot send.
+    const slice = patchSlice({ handlerOwnedPresence: [["patch", "op"]] });
+
+    expect(slice.components.schemas.patch).toEqual({
+      type: "object",
+      properties: { op: { type: "string", enum: ["add", "replace"] } },
+    });
+    // The document the slice was cut from is untouched.
+    expect(SCHEMAS.patch.required).toEqual(["op"]);
+  });
+
+  it("boundary, keeps `required` under handlerOwned alone, and refuses a property that is not required", () => {
+    // `handlerOwned` empties the property and nothing else: invoicing's
+    // `item.quantity` relies on the gate still requiring it.
+    const owned = patchSlice({ handlerOwned: [["patch", "op"]] });
+    expect(owned.components.schemas.patch).toEqual({
+      type: "object",
+      required: ["op"],
+      properties: { op: {} },
+    });
+
+    expect(() =>
+      patchSlice({ handlerOwnedPresence: [["patch", "path"]] }),
+    ).toThrow(/does not require path/);
+    expect(() =>
+      patchSlice({ handlerOwnedPresence: [["nope", "op"]] }),
+    ).toThrow(/does not require op/);
+  });
 });
 
 /**
@@ -499,5 +557,41 @@ describe("catalogRequestBodyOf", () => {
         requestBody: { $ref: "#/components/schemas/patch_request" },
       }),
     ).toThrow();
+  });
+});
+
+describe("readmeOf", () => {
+  // The README is generated, but `npm run paypal:check` is the only thing
+  // that compared it with its template and it needs the network, so #973
+  // hand-edited the Headers bullet, the template kept the old sentence, and
+  // the next `npm run paypal:vendor` reverted it (#1004). The table rows are
+  // the one part built from the downloaded documents (byte counts, SHA-256),
+  // so they are taken from the committed file; every other byte is template,
+  // and that is what these cases hold.
+  const SPEC_DIR = "lib/emulator/openapi/specs";
+  const committed = readFileSync(join(SPEC_DIR, "README.md"), "utf8");
+  const rows = committed
+    .split("\n")
+    .filter((line) => /^\| `[a-z0-9_]+` +\| `openapi\//.test(line));
+  const record: unknown = JSON.parse(
+    readFileSync(join(SPEC_DIR, "upstream.json"), "utf8"),
+  );
+  const documents =
+    isRecord(record) && isRecord(record.documents)
+      ? Object.keys(record.documents)
+      : [];
+
+  it("renders the committed README byte for byte from its template", async () => {
+    expect(await readmeOf(rows)).toBe(committed);
+  });
+
+  it("boundary, takes exactly one table row per vendored document, so the comparison covers the whole template", () => {
+    // Zero rows would still render a README, just one whose table is empty,
+    // and a row matcher that also caught prose would feed template text back
+    // into the template. One row per document upstream.json records is what
+    // makes the case above a comparison of the template and nothing else.
+    expect(
+      rows.map((row) => /`openapi\/([^`]+)`/.exec(row)?.[1]).sort(),
+    ).toEqual(documents.sort());
   });
 });

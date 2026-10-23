@@ -17,6 +17,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 
 tempDataDir("body-type", {
@@ -57,8 +58,7 @@ async function send(
   };
   if (raw !== undefined) headers["content-type"] = "application/json";
   const res = await route[method](
-    new Request(`http://localhost:2999/api/mock/${path}`, {
-      method,
+    loopbackRequest(`/api/mock/${path}`, method, {
       headers,
       ...(raw === undefined ? {} : { body: raw }),
     }),

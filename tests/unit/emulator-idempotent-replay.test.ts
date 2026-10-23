@@ -28,6 +28,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WebhookStoreModule from "@/lib/webhook-store";
@@ -108,8 +109,7 @@ function mockRequest(
   if (requestId) headers["paypal-request-id"] = requestId;
   if (prefer !== undefined) headers.prefer = prefer;
   if (body !== undefined) headers["content-type"] = "application/json";
-  return new Request(`http://localhost:2999/api/mock/${path}`, {
-    method,
+  return loopbackRequest(`/api/mock/${path}`, method, {
     headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -678,8 +678,7 @@ describe("PayPal-Request-Id replay", () => {
     // must not be handed the first attempt's 400 marked as a replay, or the
     // same request would be answered two different ways depending on timing.
     const malformed = (): Request =>
-      new Request("http://localhost:2999/api/mock/v2/checkout/orders", {
-        method: "POST",
+      loopbackRequest("/api/mock/v2/checkout/orders", "POST", {
         headers: {
           authorization: `Bearer ${token}`,
           "content-type": "application/json",
@@ -717,8 +716,7 @@ describe("PayPal-Request-Id replay", () => {
           controller.error(new Error("the client went away mid-body"));
         },
       });
-      const init: RequestInit & { duplex: "half" } = {
-        method: "POST",
+      const init: Omit<RequestInit, "method"> & { duplex: "half" } = {
         headers: {
           // The token endpoint takes Basic, not Bearer: it is where a bearer
           // comes from. Offline the pair is not checked, only its shape.
@@ -729,15 +727,11 @@ describe("PayPal-Request-Id replay", () => {
         body,
         duplex: "half",
       };
-      return new Request(
-        "http://localhost:2999/api/mock/v1/oauth2/token",
-        init,
-      );
+      return loopbackRequest("/api/mock/v1/oauth2/token", "POST", init);
     };
 
     const wellFormed = (): Request =>
-      new Request("http://localhost:2999/api/mock/v1/oauth2/token", {
-        method: "POST",
+      loopbackRequest("/api/mock/v1/oauth2/token", "POST", {
         headers: {
           authorization: `Basic ${btoa("client:secret")}`,
           "content-type": "application/x-www-form-urlencoded",
@@ -1182,8 +1176,7 @@ describe("Prefer on a replay (#847)", () => {
 describe("the emulator route's other gates", () => {
   it("refuses a cross-origin drive-by with a 403", async () => {
     const res = await route.POST(
-      new Request("http://localhost:2999/api/mock/v2/checkout/orders", {
-        method: "POST",
+      loopbackRequest("/api/mock/v2/checkout/orders", "POST", {
         headers: {
           authorization: `Bearer ${token}`,
           "content-type": "application/json",
@@ -1193,12 +1186,12 @@ describe("the emulator route's other gates", () => {
       }),
     );
     expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ name: "STUDIO_FORBIDDEN_ORIGIN" });
   });
 
   it("refuses a body that does not declare application/json", async () => {
     const res = await route.POST(
-      new Request("http://localhost:2999/api/mock/v2/checkout/orders", {
-        method: "POST",
+      loopbackRequest("/api/mock/v2/checkout/orders", "POST", {
         headers: {
           authorization: `Bearer ${token}`,
           "content-type": "text/plain",
@@ -1213,8 +1206,7 @@ describe("the emulator route's other gates", () => {
 
   it("reads the form-encoded OAuth body, the one exception", async () => {
     const res = await route.POST(
-      new Request("http://localhost:2999/api/mock/v1/oauth2/token", {
-        method: "POST",
+      loopbackRequest("/api/mock/v1/oauth2/token", "POST", {
         headers: {
           authorization: `Basic ${Buffer.from("id:secret").toString("base64")}`,
           "content-type": "application/x-www-form-urlencoded",
@@ -1228,7 +1220,14 @@ describe("the emulator route's other gates", () => {
   });
 
   it("answers OPTIONS with a bare 204 and no CORS headers", () => {
-    const res = route.OPTIONS();
+    const res = route.OPTIONS(
+      loopbackRequest("/api/mock/v2/checkout/orders", "OPTIONS", {
+        headers: {
+          origin: "https://evil.example.com",
+          "access-control-request-method": "POST",
+        },
+      }),
+    );
     expect(res.status).toBe(204);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
   });

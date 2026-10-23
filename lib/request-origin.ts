@@ -109,7 +109,10 @@ export function forbiddenOrigin(
  * the proxy, or a regression in it, would otherwise publish recorded payer
  * emails, order ids and the activity feed at the tunnel URL with nothing
  * behind it (#858). A read needs no Origin check, because CORS already stops
- * a cross-origin page from reading the answer.
+ * a cross-origin page from reading the answer. The emulator's OPTIONS and the
+ * v6 SDK shim's script run it alone too, because both answer any Origin on
+ * purpose: the bare 204 is what fails a cross-origin preflight, and a
+ * `<script src>` carries no data (#944).
  *
  * Refused when a Cloudflare edge header is present or the Host is not
  * loopback (`isTunnelRequest`). `surface` names the endpoint in the message
@@ -141,9 +144,11 @@ export function forbiddenTunnel(
  *
  * A control surface is one that drives Studio itself — the catalog endpoint
  * that reconciles a real sandbox, the MCP endpoint that exposes every tool,
- * the watermark writes behind the rail's badges. They are unauthenticated,
- * so two different senders have to be excluded and one Origin check can't
- * do both:
+ * the watermark writes behind the rail's badges. The emulator, the recording
+ * proxy (which spends Studio's sandbox token) and the SDK shim's approval
+ * endpoint run it as well, so a regression in proxy.ts cannot put them at
+ * the tunnel URL (#944). They are unauthenticated, so two different senders
+ * have to be excluded and one Origin check can't do both:
  *
  *   1. Host must be loopback and Cloudflare edge headers must be absent
  *      (`forbiddenTunnel`). The npm scripts bind `-H 127.0.0.1`, but a custom

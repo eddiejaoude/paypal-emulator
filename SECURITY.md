@@ -129,15 +129,18 @@ machine, by mode" below. Understanding both helps you judge what matters:
   gate for most of the app. Every mutating Server Action refuses a
   non-loopback Host or a Cloudflare edge header on its own by rejecting the
   call (`assertLocalRequest`). The dashboard's data routes under
-  `/api/studio`, the forward-target probe, the catalog endpoint, MCP
-  (while it is enabled; disabled, it answers a bare 404 first) and the
-  webhook route's retry and re-verify verbs answer the same request with a
-  403 (`STUDIO_FORBIDDEN_HOST`). So a regression in
-  `proxy.ts` would not publish them. `tests/unit/route-handler-local-gate.test.ts`
-  calls every route handler that way and names, with the reason, the ones
-  that still rely on `proxy.ts` for the Host check: the emulator, the
-  recording proxy and the SDK shim check Origin at most (a route-level Host
-  gate for them is #944). The webhook route classifies a delivery by the
+  `/api/studio`, the forward-target probe, the catalog endpoint, the
+  emulator (`/api/mock`), the recording proxy (`/api/paypal`), the v6 SDK
+  shim, MCP (while it is enabled; disabled, it answers a bare 404 first) and
+  the webhook route's retry and re-verify verbs answer the same request with
+  a 403 (`STUDIO_FORBIDDEN_HOST`). So a regression in `proxy.ts` would not
+  publish them, and would not let a tunneled request spend Studio's sandbox
+  token through the recording proxy (#944).
+  `tests/unit/route-handler-local-gate.test.ts` calls every route handler
+  that way and names, with the reason, the ones that still rely on
+  `proxy.ts` for the Host check: `POST /api/webhooks/paypal`, the one
+  request the tunnel carries, and the MCP verbs that read nothing but its
+  on/off flag. The webhook route classifies a delivery by the
   same rule as `proxy.ts`: a Cloudflare edge header makes it a tunnel
   delivery even under a loopback Host, so it is verified with PayPal and
   never trusted as local (#936). The webhook route fails closed: deliveries
@@ -318,12 +321,12 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
 "Local" is a claim worth being precise about, because it is only
 unconditionally true of the local emulator, and only of _working_ with it:
 
-| Where you are      | Talks to                                                                  | What crosses the wire                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Local emulator** | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal; see the exception below             |
-| **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token                                                     |
-| **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route         |
-| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target |
+| Where you are      | Talks to                                                                  | What crosses the wire                                                                                                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator** | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal; see the exception below                                                                                                                             |
+| **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token. **Mint a new token** in the sync menu also sends the current token to `/v1/oauth2/token/terminate` to end it; API Requests records that call with the token masked |
+| **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                         |
+| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                                 |
 
 The exception, stated because a table that hid it would be the wrong kind of
 precise: **saving a sandbox app exchanges the pair for a real token against

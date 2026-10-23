@@ -20,6 +20,8 @@ All error bodies are PayPal-shaped (`name`, `details[].issue`, `message`, and a 
 
 The seeded dataset includes two ready-made magic orders (`ORD-MAGIC1` at $10.19, `ORD-MAGIC2` at $10.29) named after what they do. Approve and capture them to experience the flows without creating anything.
 
+On the [Test Lab](/dashboard/sandbox) with the local emulator as its target, the Orders form lists every magic amount under its **Amount** field, plus a plain success value: press one to fill the field, then create the order. The list is read from the table the emulator dispatches on, so it cannot offer an amount the emulator does not have.
+
 ## Idempotency: `PayPal-Request-Id`
 
 Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honors it like production:

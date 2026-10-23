@@ -52,6 +52,14 @@ export const SYNC_SANDBOX_ACTION = "Sync sandbox data";
 export const RELOAD_SAMPLES_ACTION = "Reload samples";
 
 /**
+ * The sync menu's action that ends the access token PayPal keeps handing
+ * this sandbox app and mints a new one (#1024). Named in the Transaction
+ * Search refusal (lib/paypal-api.ts), so the sentence and the button it
+ * points at cannot disagree.
+ */
+export const MINT_TOKEN_ACTION = "Mint a new token";
+
+/**
  * The sync menu's words for the states it can be in. The header chip shows
  * one of these, or else `fmtRelativeTime` of the newest sync
  * (lib/format.ts). Its panel reuses two of them for the same meaning:
@@ -154,6 +162,14 @@ export const INVOICE_OFFLINE_ONLY =
  */
 export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
+
+/**
+ * The path Studio's MCP endpoint answers on (app/api/mcp/route.ts). Shared by
+ * the toolbar toggle, which shows it under the browser's origin, and the
+ * startup wiring block (lib/startup-wiring.ts), which prints it under
+ * Studio's, so the two cannot name different endpoints.
+ */
+export const MCP_PATH = "/api/mcp";
 
 // ─── Webhook forward target ───────────────────────────────────────────────────
 
