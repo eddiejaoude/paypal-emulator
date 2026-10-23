@@ -20,6 +20,7 @@ import {
   errorGroupHref,
   groupFailures,
   isErrorGroupId,
+  REQUEST_SOURCE_LABELS,
   trendSummary,
   TREND_BUCKETS,
   type InboxCall,
@@ -112,6 +113,25 @@ describe("grouping failed calls", () => {
         (g) => g.members[0]?.id === `${MOCK_REQUEST_ID_PREFIX}900`,
       )?.source,
     ).toBe("sample");
+  });
+
+  it("never merges a failure Studio sent itself with the same failure from the app", () => {
+    // #1052: an Explorer send and the app's own call to the same endpoint
+    // can fail identically, and "your traffic" would be false for one.
+    const inbox = groupFailures([
+      call({ id: "req-app" }),
+      call({ id: "req-explorer", origin: "explorer" }),
+      call({ id: "req-example", origin: "example-store" }),
+    ]);
+
+    expect(inbox.groups).toHaveLength(3);
+    const sourceOf = (id: string) =>
+      inbox.groups.find((g) => g.members[0]?.id === id)?.source;
+    expect(sourceOf("req-app")).toBe("proxy");
+    expect(sourceOf("req-explorer")).toBe("explorer");
+    expect(sourceOf("req-example")).toBe("example-store");
+    expect(REQUEST_SOURCE_LABELS.explorer).toBe("API Explorer");
+    expect(REQUEST_SOURCE_LABELS["example-store"]).toBe("Example store");
   });
 
   it("gives an unrecognized error shape no advice, and names no identifier", () => {

@@ -36,6 +36,7 @@ import {
   type ResourceRef,
 } from "@/lib/request-correlation";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
+import { STUDIO_ORIGIN_LABELS, type StudioOrigin } from "@/lib/proxy-headers";
 
 /**
  * The id prefix of the rows Studio's own credential calls record
@@ -48,13 +49,20 @@ import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
  */
 export const CONNECTION_TEST_LOG_ID_PREFIX = "test-";
 
-/** Who made a recorded call, where the row says so. */
-export type RequestSource = "proxy" | "connection-test" | "sample";
+/**
+ * Who made a recorded call, where the row says so. `proxy` is the
+ * developer's own traffic; a sender inside Studio that went through the
+ * proxy is named by the origin it recorded (#1052), so its failures never
+ * share a group with the app's.
+ */
+export type RequestSource =
+  "proxy" | "connection-test" | "sample" | StudioOrigin;
 
 export const REQUEST_SOURCE_LABELS: Record<RequestSource, string> = {
   proxy: "Recording proxy",
   "connection-test": "Studio connection test",
   sample: "Sample data",
+  ...STUDIO_ORIGIN_LABELS,
 };
 
 /**
@@ -118,6 +126,8 @@ export interface InboxCall {
   status: number;
   target: string;
   debugId?: string;
+  /** The sender inside Studio that made the call, when one did (#1052). */
+  origin?: StudioOrigin;
   createdAt: string;
   /** The stored response. Only read for a failed call; empty otherwise. */
   responseBody: string;
@@ -169,12 +179,12 @@ export function isFailedStatus(status: number): boolean {
   return status === 0 || status >= 400;
 }
 
-function requestSource(logId: string): RequestSource {
-  if (logId.startsWith(MOCK_REQUEST_ID_PREFIX)) return "sample";
-  if (logId.startsWith(CONNECTION_TEST_LOG_ID_PREFIX)) {
+function requestSource(call: Pick<InboxCall, "id" | "origin">): RequestSource {
+  if (call.id.startsWith(MOCK_REQUEST_ID_PREFIX)) return "sample";
+  if (call.id.startsWith(CONNECTION_TEST_LOG_ID_PREFIX)) {
     return "connection-test";
   }
-  return "proxy";
+  return call.origin ?? "proxy";
 }
 
 function failureClass(status: number, identifiers: string[]): FailureClass {
@@ -299,7 +309,7 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
   let failedCalls = 0;
 
   for (const call of ordered) {
-    const source = requestSource(call.id);
+    const source = requestSource(call);
     const endpoint = endpointTemplate(call.path);
     const endpointKey = JSON.stringify([
       source,

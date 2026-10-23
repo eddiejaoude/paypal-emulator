@@ -81,6 +81,7 @@ const REQUEST_BODY_ARG = 8;
 const RESPONSE_BODY_ARG = 9;
 const REQUEST_ID_ARG = 11;
 const SCENARIO_ARG = 13;
+const ORIGIN_ARG = 14;
 
 /** The target column of the recorded api_logs row. */
 function loggedTarget(): string {
@@ -406,6 +407,51 @@ describe("what gets recorded", () => {
         proxyRequest(path, { headers: { "x-studio-scenario": scenario } }),
       );
       expect(loggedInsert().args[SCENARIO_ARG], scenario).toBeNull();
+    }
+  });
+
+  it("records which part of Studio sent a call, and never forwards it", async () => {
+    // #1052: the readers that mean "your app" leave a row with an origin
+    // out, so the origin has to reach the row and must not reach PayPal.
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+
+    await post(
+      proxyRequest("v1/catalogs/products", {
+        method: "GET",
+        headers: { "x-studio-origin": "explorer" },
+      }),
+    );
+
+    expect(loggedInsert().args[ORIGIN_ARG]).toBe("explorer");
+    const forwarded = fetchMock.mock.calls[0]?.[1] as {
+      headers: Record<string, string>;
+    };
+    expect(Object.keys(forwarded.headers)).not.toContain("x-studio-origin");
+    // Not among the recorded headers either: the column is where it lives.
+    expect(
+      Object.keys(
+        JSON.parse(String(loggedInsert().args[REQUEST_HEADERS_ARG])) as Record<
+          string,
+          string
+        >,
+      ),
+    ).not.toContain("x-studio-origin");
+  });
+
+  it("records no origin for the developer's app, or for a word it does not know", async () => {
+    // No header is the developer's app, and the only value a "your app"
+    // reader counts. An unknown value is stored as none rather than as a
+    // claim no reader can name; a prototype key is not a sender either.
+    for (const origin of [undefined, "my-app", "constructor", "EXPLORER"]) {
+      hoisted.executed.length = 0;
+      fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+      await post(
+        proxyRequest("v1/catalogs/products", {
+          method: "GET",
+          ...(origin ? { headers: { "x-studio-origin": origin } } : {}),
+        }),
+      );
+      expect(loggedInsert().args[ORIGIN_ARG], String(origin)).toBeNull();
     }
   });
 });

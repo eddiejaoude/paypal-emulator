@@ -14,7 +14,12 @@ import {
 } from "@/lib/emulator/signature";
 import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
 import { forbiddenOrigin } from "@/lib/request-origin";
-import { FORWARD_REQUEST_HEADERS, LOG_ID_HEADER } from "@/lib/proxy-headers";
+import {
+  FORWARD_REQUEST_HEADERS,
+  LOG_ID_HEADER,
+  ORIGIN_HEADER,
+  parseStudioOrigin,
+} from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
   type CassetteHeaderValue,
@@ -289,6 +294,14 @@ async function handle(req: Request): Promise<Response> {
     scenario && scenarioOperationFor(scenario, req.method, `/${path}`)
       ? scenario.id
       : undefined;
+  /**
+   * Which sender inside Studio made this call, from `x-studio-origin`
+   * (#1052): the API Explorer, a replay, a workflow run, a Test Lab scenario
+   * or the example store. Absent for the developer's app, which sends no such
+   * header. Studio's alone like the two stamps above, and a value outside
+   * STUDIO_ORIGINS is not recorded.
+   */
+  const origin = parseStudioOrigin(req.headers.get(ORIGIN_HEADER));
 
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";
@@ -362,22 +375,29 @@ async function handle(req: Request): Promise<Response> {
       // open stores NULL: the absence is the answer (#444).
       ...(sessionId ? { sessionId } : {}),
       ...(scenarioId ? { scenarioId } : {}),
+      ...(origin ? { origin } : {}),
       requestHeaders: redactedHeaders(req),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
       responseBody: storedResponseBody,
       resourceRefs,
       createdAt,
     }).catch(() => undefined);
-    await recordHealthSamples(
-      apiHealthSamples({
-        at: createdAt,
-        status: outcome.status,
-        responseBody: storedResponseBody,
-        ...(outcome.targetMs === undefined
-          ? {}
-          : { targetMs: outcome.targetMs }),
-      }),
-    );
+    // The health history counts what the developer's app did through the
+    // proxy (#353), so a call Studio sent itself adds no sample, the same
+    // way its credential test never does (#1052). The row above is still
+    // written: the call happened and the log is where it is inspected.
+    if (!origin) {
+      await recordHealthSamples(
+        apiHealthSamples({
+          at: createdAt,
+          status: outcome.status,
+          responseBody: storedResponseBody,
+          ...(outcome.targetMs === undefined
+            ? {}
+            : { targetMs: outcome.targetMs }),
+        }),
+      );
+    }
 
     // An order Studio watched pass through on its way back to the developer's
     // app is real, and Transaction Search will not report it for hours yet —

@@ -4,9 +4,10 @@
  *
  * One install walked from a fresh offline start to all four rows done, in
  * order, because each acceptance criterion is a claim about what does NOT
- * tick as much as what does: the seeded samples, the credential test and an
- * example-store recording all leave the developer's rows alone, and each of
- * those is asserted before the thing that should tick arrives.
+ * tick as much as what does: the seeded samples, the credential test, a call
+ * Studio sent itself (#1052) and an example-store recording all leave the
+ * developer's rows alone, and each of those is asserted before the thing
+ * that should tick arrives.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
+import { STUDIO_ORIGINS, type StudioOrigin } from "@/lib/proxy-headers";
 
 // The dismiss action refuses a non-local caller (assertLocalRequest), which
 // reads a Host from the request context: the dashboard's own loopback.
@@ -51,7 +53,11 @@ const { dismissFirstSessionCard } = await import("@/app/actions/first-session");
 let clock = 0;
 
 /** One recorded call, as the proxy or the credential test writes it. */
-async function recordCall(id: string, sessionId?: string): Promise<void> {
+async function recordCall(
+  id: string,
+  sessionId?: string,
+  origin?: StudioOrigin,
+): Promise<void> {
   clock += 1;
   await addApiLog({
     id,
@@ -66,6 +72,7 @@ async function recordCall(id: string, sessionId?: string): Promise<void> {
     resourceRefs: [],
     createdAt: new Date(Date.UTC(2026, 0, 1, 12, 0, clock)).toISOString(),
     ...(sessionId ? { sessionId } : {}),
+    ...(origin ? { origin } : {}),
   });
 }
 
@@ -122,6 +129,18 @@ describe("the first session card", () => {
   it("does not tick Connect for the credential test alone", async () => {
     await recordCall(`${CONNECTION_TEST_LOG_ID_PREFIX}${Date.now()}`);
     expect(await doneSteps()).toEqual([]);
+  });
+
+  it("does not tick Connect for a call Studio sent itself", async () => {
+    // The API Explorer, a replay, a workflow run, a Test Lab scenario and
+    // the example store all reach the proxy, and none of them is the app.
+    for (const origin of STUDIO_ORIGINS) {
+      await recordCall(`req-studio-${origin}`, undefined, origin);
+    }
+    expect(await doneSteps()).toEqual([]);
+    expect(await stepDetail("connect")).toBe(
+      "Send one request from your app through Studio's proxy. Sample requests, the credential test and calls Studio sends itself, such as from the API Explorer, do not count.",
+    );
   });
 
   it("does not claim the app for an example-store or Test Lab journey", async () => {

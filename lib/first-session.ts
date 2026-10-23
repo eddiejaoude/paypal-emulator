@@ -25,8 +25,10 @@ import { getConfig, hasStoredCredentials, setConfig } from "@/lib/state-store";
  * that holds the fact rather than a flag the card sets for itself:
  *
  *   connect  a call through the recording proxy that is not a seeded sample,
- *            not Studio's own credential test, and not captured by an
- *            example-store or Test Lab recording (hasDeveloperProxyCall);
+ *            not Studio's own credential test, not sent by Studio itself
+ *            (API Explorer, replay, workflow, Test Lab, example store), and
+ *            not captured by an example-store or Test Lab recording
+ *            (hasDeveloperProxyCall);
  *   record   a saved journey recorded from the developer's application
  *            (savedJourneySources). Example-store and Test Lab journeys are
  *            named instead of ticked;
@@ -132,7 +134,7 @@ export function firstSessionSteps(
       done: facts.developerCall,
       detail: facts.developerCall
         ? "Studio's proxy has recorded a call from your app."
-        : "Send one request from your app through Studio's proxy. Sample requests and the credential test do not count.",
+        : "Send one request from your app through Studio's proxy. Sample requests, the credential test and calls Studio sends itself, such as from the API Explorer, do not count.",
     },
     {
       id: "record",
