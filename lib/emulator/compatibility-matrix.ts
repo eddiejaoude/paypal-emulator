@@ -532,9 +532,12 @@ const WEBHOOK_PATCH_PROBE: SandboxComparison = {
     "`400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`. The emulator now answers every " +
     "one of those, and the four contract steps that send them passed a " +
     "credentialed run on #692's branch with every webhook step green. The " +
-    "rows the same probe measured and the emulator does not yet answer " +
-    "(`remove`, `test`, `move`, `copy`, pointers into `/event_types`, an " +
-    "unknown event name, a member with no `op`) are #760's. #613's probe " +
+    "same probe measured the rows #760 answers: `add /event_types/-` " +
+    "appends and `replace /event_types/0/name` renames (both `200`); a " +
+    "member with no `op`, a `remove` of `/nope` and a failed `test` are " +
+    "`400 INVALID_WEBHOOK_PATCH_REQUEST`; a `remove` of `/id` and a `move` " +
+    "or `copy` of `/url` onto itself are the no-change. An unknown event " +
+    "name is still accepted, pending the choice on #760. #613's probe " +
     "(0ac8d11, 2026-10-01) measured the non-string `path`, which this " +
     "probe's `path: {}` re-read with its `links: []`; #418's probe " +
     "(c2971cc, 2026-09-15) the no-op code; contract run five (f6a31c0, " +
@@ -1139,9 +1142,23 @@ const WEBHOOK_PATCH_FAULTS_NOT_COPIED =
   "removing /url or /event_types is 400 INVALID_PATCH_OPERATION where " +
   "sandbox answers 500 INTERNAL_SERVICE_ERROR, an event type list holding " +
   "null is 400 INVALID_WEBHOOK_PATCH_REQUEST where sandbox answers a " +
-  "plain-text 500, and an /id replace beside a real change is a 200 where " +
-  "sandbox stores the change and then answers 404 INVALID_RESOURCE_ID " +
-  "(#692, measured; #760 decides each).";
+  "plain-text 500, a javascript: url is 400 VALIDATION_ERROR where " +
+  "sandbox's gateway answers 406 with an empty body, and an /id replace " +
+  "beside a real change is a 200 where sandbox stores the change and then " +
+  "answers 404 INVALID_RESOURCE_ID (#692, measured; #760 records each). A " +
+  "move off /url or /event_types is refused the same way as removing it, " +
+  "inferred from RFC 6902's remove-then-add rather than measured.";
+
+const WEBHOOK_PATCH_HTTP_LOCALHOST =
+  "A webhook patch accepts an http:// url, as the create does for " +
+  "localhost work, where sandbox answers 400 VALIDATION_ERROR url " +
+  '"Not a valid webhook URL" (#692, measured; #760 records it).';
+
+const WEBHOOK_CREATE_HTTP_LOCALHOST =
+  "A webhook create accepts an http:// url for localhost work. Sandbox's " +
+  "create answer for one has not been measured; it is inferred to be a " +
+  "refusal from the patch, which sandbox answers 400 VALIDATION_ERROR url " +
+  '"Not a valid webhook URL" (#692, measured; #760 records it).';
 
 const WEBHOOK_FORGED_TEST_UNKNOWN =
   "A tampered body or invalid signature Test Lab fault test answers 404 " +
@@ -1699,7 +1716,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v1/notifications/webhooks",
     ungated: null,
-    differences: [WEBHOOK_NO_DELIVERY],
+    differences: [WEBHOOK_NO_DELIVERY, WEBHOOK_CREATE_HTTP_LOCALHOST],
     scenarios: [WEBHOOKS],
     driftFields: [],
     sandbox: CONTRACT_RUN_FIVE,
@@ -1723,7 +1740,11 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "PATCH /v1/notifications/webhooks/{id}",
     ungated: null,
-    differences: [WEBHOOK_NO_DELIVERY, WEBHOOK_PATCH_FAULTS_NOT_COPIED],
+    differences: [
+      WEBHOOK_NO_DELIVERY,
+      WEBHOOK_PATCH_FAULTS_NOT_COPIED,
+      WEBHOOK_PATCH_HTTP_LOCALHOST,
+    ],
     scenarios: [WEBHOOKS],
     driftFields: [],
     // The latest of four readings: contract run five compared the

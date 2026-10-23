@@ -389,16 +389,23 @@ const SLICES = [
     // deserializer's refusal, and checks it on every member before applying
     // any (credentialed, 2026-10-02: `42` in three probe rounds, the two
     // strings in one, the same answer every time). The type and the
-    // enum go, and the handler re-states both. `required: ["op"]` sits on
-    // the `patch` object rather than on the property, so it stays, and a
-    // member with no `op` is still the gate's `/0/op
-    // MISSING_REQUIRED_PARAMETER`, where sandbox answers the legacy
-    // INVALID_WEBHOOK_PATCH_REQUEST: #760 tracks that row.
+    // enum go, and the handler re-states both.
+    //
+    // `patch.op`'s presence too, since #760. `required: ["op"]` sits on the
+    // `patch` object rather than on the property, so `handlerOwned` left it,
+    // and a member with no `op` was the gate's `/0/op
+    // MISSING_REQUIRED_PARAMETER`. Sandbox answers that member the legacy
+    // `400 INVALID_WEBHOOK_PATCH_REQUEST` with an empty `details[]`
+    // (credentialed, 2026-10-02, #692's probe), an envelope this gate cannot
+    // send, so `handlerOwnedPresence` drops `op` from `required` and
+    // `handlePatchWebhookEndpoint` answers it. `op` was the only name in
+    // that list, so the list goes with it.
     handlerOwned: [
       ["patch", "from"],
       ["patch", "path"],
       ["patch", "op"],
     ],
+    handlerOwnedPresence: [["patch", "op"]],
     operations: [
       ["post", "/v1/notifications/webhooks"],
       ["get", "/v1/notifications/webhooks"],
@@ -1096,6 +1103,26 @@ export function sliceOf(doc, slice) {
       );
     }
     for (const keyword of Object.keys(target)) delete target[keyword];
+  }
+
+  // A property the document requires whose ABSENCE the handler answers,
+  // because sandbox refuses it in an envelope the gate cannot send. Separate
+  // from `handlerOwned` on purpose: that entry empties the property and
+  // leaves `required` alone, and invoicing's `item.quantity` relies on
+  // that, so folding presence into it would stop the gate requiring a
+  // quantity. The name leaves the object's `required` list, and an emptied
+  // list leaves the object.
+  for (const [schemaName, property] of slice.handlerOwnedPresence ?? []) {
+    const target = schemas[schemaName];
+    const index = target?.required?.indexOf(property) ?? -1;
+    if (index === -1) {
+      throw new Error(
+        `${slice.file}: ${schemaName} does not require ${property}, so there ` +
+          `is no presence rule to hand over`,
+      );
+    }
+    target.required.splice(index, 1);
+    if (target.required.length === 0) delete target.required;
   }
 
   // Every pattern that survives has to be one
