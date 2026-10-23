@@ -196,6 +196,35 @@ export function SimulateMenu({
     if (open && placed) itemRefs.current[activeIndex]?.focus();
   }, [open, placed, activeIndex]);
 
+  // The items can change under an open menu: a trial ending by webhook
+  // swaps Renew now and Renew ×3 for End trial in the live refresh. The
+  // focused item may be gone and `activeIndex` past the end, which leaves
+  // the menu open with nothing focused in it, so arrows and Escape do
+  // nothing. It closes to its button instead, where Escape would have put
+  // the user (#1096). Keyed on the labels, not the array, which the row
+  // rebuilds on every render. Closed while rendering, the way the row
+  // reconciles a new planId, so the stale panel never paints; the effect
+  // then moves focus, and only from the body, where the unmounted item
+  // left it: focus anywhere else was the developer's move.
+  const itemsKey = simulations.map((sim) => sim.label).join("\n");
+  const [shownItems, setShownItems] = useState(itemsKey);
+  const [closedByItems, setClosedByItems] = useState(0);
+  if (itemsKey !== shownItems) {
+    setShownItems(itemsKey);
+    if (open) {
+      setOpen(false);
+      setPlacement(null);
+      setClosedByItems((count) => count + 1);
+    }
+  }
+  useEffect(() => {
+    if (closedByItems === 0) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      triggerRef.current?.focus();
+    }
+  }, [closedByItems]);
+
   function closeToTrigger() {
     close();
     triggerRef.current?.focus();

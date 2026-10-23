@@ -4,12 +4,13 @@ import {
   listPayments,
   listSubscribers,
 } from "@/lib/paypal";
-import { getForwardUrl, isOffline, getMockPublicUrl } from "@/lib/env";
+import { getForwardUrl, getProxyBaseUrl, isOffline } from "@/lib/env";
 import { hasStoredCredentials } from "@/lib/state-store";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { TRACKED_EVENTS } from "@/lib/coverage";
 import { resolveTestLabMode, type TestLabTarget } from "@/lib/test-lab";
 import { REJECTION_TRIGGERS } from "@/lib/test-cards";
+import { SCENARIO_LABEL } from "@/lib/emulator/scenario-cents";
 import { SandboxClient } from "@/components/dashboard/test-lab";
 import { TargetIndicator } from "@/components/dashboard/target-indicator";
 import Link from "next/link";
@@ -38,42 +39,42 @@ export type SimulatableEvent = (typeof SIMULATABLE_EVENTS)[number];
 const magicAmounts = [
   {
     example: "10.19",
-    scenario: "Instrument declined",
+    scenario: SCENARIO_LABEL.instrument_declined,
     description:
       "Capture always fails 422 INSTRUMENT_DECLINED: implement the restart-the-approval-flow recovery",
   },
   {
     example: "10.09",
-    scenario: "Capture denied (async)",
+    scenario: SCENARIO_LABEL.capture_denied,
     description:
       "Capture returns 201 but captures[0].status is DECLINED, and PAYMENT.CAPTURE.DENIED fires",
   },
   {
     example: "10.29",
-    scenario: "Rate limited",
+    scenario: SCENARIO_LABEL.rate_limit,
     description:
       "First capture attempt returns 429 RATE_LIMIT_REACHED with Retry-After. The retry succeeds",
   },
   {
     example: "10.59",
-    scenario: "Server error",
+    scenario: SCENARIO_LABEL.server_error,
     description: "First capture attempt returns 500. The retry succeeds",
   },
   {
     example: "10.99",
-    scenario: "Slow response",
+    scenario: SCENARIO_LABEL.slow,
     description:
       "Capture succeeds after an 8s delay: exercises client timeout/abort handling",
   },
   {
     example: "10.79",
-    scenario: "Disputed",
+    scenario: SCENARIO_LABEL.dispute,
     description:
       "Capture succeeds, then the buyer opens a dispute: CUSTOMER.DISPUTE.CREATED fires",
   },
   {
     example: "10.49",
-    scenario: "eCheck (pending settlement)",
+    scenario: SCENARIO_LABEL.echeck,
     description:
       "Capture returns 201 but captures[0].status is PENDING (reason ECHECK). Settle or bounce it from the Payments row",
   },
@@ -311,7 +312,6 @@ export default async function SandboxPage({
   // Where the forms point. Resolved HERE, on the server: the client is handed
   // the answer and never recomputes it (lib/test-lab.ts).
   const { target } = resolveTestLabMode({ offline });
-  const mockUrl = getMockPublicUrl();
   const forwardUrl = getForwardUrl();
 
   const [plans, endpoints, payments, subscribers] = await Promise.all([
@@ -347,7 +347,7 @@ export default async function SandboxPage({
       {/* Where the calls land — before any control that makes one. */}
       <TargetIndicator
         target={target}
-        mockUrl={mockUrl}
+        proxyUrl={getProxyBaseUrl()}
         testId="test-lab-target"
       />
 

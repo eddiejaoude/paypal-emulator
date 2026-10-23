@@ -23,6 +23,7 @@ import {
 import type { SyncMeta } from "@/lib/sync-store";
 import { buildSyncStatus, resumeSyncDueMs } from "@/lib/sync-status";
 import { at } from "../support/at";
+import type * as PayPalApi from "@/lib/paypal-api";
 
 /** The store's answers, per test. */
 const h = vi.hoisted(() => ({
@@ -31,6 +32,7 @@ const h = vi.hoisted(() => ({
   storeFails: { value: false },
   profileCount: 0,
   mode: "offline" as "offline" | "sandbox",
+  reportingScopeRefused: false as boolean | Error,
 }));
 
 // The two reads sync-status makes outside the sync store. Mocked rather than
@@ -53,6 +55,19 @@ vi.mock("@/lib/sync-store", () => ({
   },
   getConfig: async (_key: string, fallback: string): Promise<string> =>
     h.syncDays ?? fallback,
+}));
+
+// The token cache's answer (#1024): process state the cache tests own
+// (reporting-scope-refusal.test.ts). Here only its passage onto the status.
+// Spread, because lib/dashboard-metrics reads the module's constants.
+vi.mock("@/lib/paypal-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof PayPalApi>()),
+  activeReportingScopeRefused: async (): Promise<boolean> => {
+    if (h.reportingScopeRefused instanceof Error) {
+      throw h.reportingScopeRefused;
+    }
+    return h.reportingScopeRefused;
+  },
 }));
 
 /** Clock the ages below are measured from — frozen so the edges are exact. */
@@ -92,6 +107,7 @@ beforeEach(() => {
   h.profileCount = 0;
   h.mode = "offline";
   h.storeFails.value = false;
+  h.reportingScopeRefused = false;
 });
 
 afterEach(() => {
@@ -206,10 +222,31 @@ describe("whether a sandbox profile is saved", () => {
       "meta",
       "mode",
       "offlinePinned",
+      // A fact about the active app's TOKEN, never the token itself (#1024).
+      "reportingScopeRefused",
       "resumeDueMs",
       "snapshot",
       "syncDays",
     ]);
+  });
+});
+
+describe("a reporting read refused for want of its scope (#1024)", () => {
+  it("hides the offer, and only the offer, when the credentials read throws", async () => {
+    // The flag reads the stored credentials. A failure there must not
+    // collapse the status into the never-synced defaults below.
+    h.mode = "sandbox";
+    h.profileCount = 1;
+    h.meta = allAged(MINUTE);
+    h.reportingScopeRefused = new Error("state.json unreadable");
+
+    const status = await buildSyncStatus();
+
+    expect(status.reportingScopeRefused).toBe(false);
+    expect(status.mode).toBe("sandbox");
+    expect(status.hasProfiles).toBe(true);
+    expect(status.meta).toEqual(h.meta);
+    expect(status.globalStatus).toBe("recent");
   });
 });
 
@@ -226,6 +263,7 @@ describe("a database that has no tables yet", () => {
       offlinePinned: false,
       resumeDueMs: DEFAULT_RESUME_SYNC_DUE_MS,
       snapshot: false,
+      reportingScopeRefused: false,
     });
   });
 });

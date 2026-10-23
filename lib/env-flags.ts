@@ -31,11 +31,12 @@
  * two "must agree" modules share, plus the live-intent refusal (which the
  * root instrumentation.ts needs before any server-only module may be
  * imported). Direct reads also live in lib/env.ts, poller.ts, tunnel.ts,
- * catalog/lockfile.ts, catalog/save.ts, e2e-only.ts and db.ts, each next to
- * the one module that cares. Nothing is lost by that: check:docs audits the
- * README Configuration table against every `process.env.<NAME>` under lib/,
- * app/, scripts/ and proxy.ts (scripts/check-docs.mjs), so a variable read
- * anywhere in the app is still audited.
+ * catalog/lockfile.ts, catalog/save.ts, e2e-only.ts, startup-wiring.ts and
+ * db.ts, each next to the one module that cares. Nothing is lost by that:
+ * check:docs audits the README Configuration table against every
+ * `process.env.<NAME>` under lib/, app/, scripts/ and proxy.ts
+ * (scripts/check-docs.mjs), so a variable read anywhere in the app is still
+ * audited.
  *
  * What that scattering DOES require is that every one of those reads happens
  * at CALL time. A read captured into a module-level constant — or a constant

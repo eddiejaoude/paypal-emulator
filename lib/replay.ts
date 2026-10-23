@@ -10,6 +10,7 @@
  */
 
 import { MASK } from "@/lib/redact";
+import { TOKEN_TERMINATE_PATH } from "@/lib/token-exchange";
 
 /** The methods the proxy exposes (app/api/paypal/[...path]/route.ts). */
 export const REPLAY_METHODS = [
@@ -28,6 +29,10 @@ export type ReplayMethod = (typeof REPLAY_METHODS)[number];
  * bearer-authenticated call is different — Studio mints those itself (the
  * emulator's own token endpoint offline, PayPal's with the developer's
  * credentials otherwise), so the redacted Authorization can be re-filled.
+ *
+ * Ending a token (TOKEN_TERMINATE_PATH) is refused for the same reason, and
+ * one more: its only meaningful field, the token it ends, is masked in the
+ * log (#1024).
  */
 export const TOKEN_EXCHANGE_PATH = "/v1/oauth2/token";
 
@@ -52,7 +57,8 @@ export function isReplayableMethod(method: string): method is ReplayMethod {
 
 /** True for the recorded rows the replay editor refuses (see above). */
 export function isTokenExchange(path: string): boolean {
-  return `/${path.replace(/^\//, "").split("?")[0]}` === TOKEN_EXCHANGE_PATH;
+  const bare = `/${path.replace(/^\//, "").split("?")[0]}`;
+  return bare === TOKEN_EXCHANGE_PATH || bare === TOKEN_TERMINATE_PATH;
 }
 
 /**

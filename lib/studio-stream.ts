@@ -37,6 +37,19 @@ export const STUDIO_TRANSFER_EVENT = "studio:transfer";
 /** The SSE event name on the wire (EventSource.addEventListener key). */
 export const STUDIO_TRANSFER_SSE = "transfer";
 
+/**
+ * The query parameter a tab's stream URL carries: the server's live version
+ * (lib/event-bus.ts `liveVersion()`) at the moment its page was requested.
+ * The route compares it on connect and sends the refresh frame the tab
+ * missed while it was not yet listening (#1067).
+ */
+export const STREAM_SINCE_PARAM = "since";
+
+/** The URL a tab opens its live stream on, given the version it rendered. */
+export function streamUrl(since: string): string {
+  return `/api/studio/stream?${new URLSearchParams({ [STREAM_SINCE_PARAM]: since })}`;
+}
+
 const KINDS = new Set<string>(["api-request", "webhook", "sync"]);
 const DIRECTIONS = new Set<string>(["outbound", "inbound"]);
 const OUTCOMES = new Set<string>(["ok", "failed"]);
