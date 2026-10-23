@@ -42,8 +42,8 @@ test.describe("Sandboxes empty state", () => {
       page.getByRole("tab", { name: "Sandbox", selected: true }),
     ).toBeVisible();
 
-    // Read the fragment off the address bar rather than retyping it, so the
-    // claim is "the link lands on something", whatever the anchor is called.
+    // Read the fragment back from the URL just asserted, so the section
+    // check below cannot drift from it.
     const anchor = new URL(page.url()).hash.slice(1);
     const section = page.locator(`[id="${anchor}"]`);
     await expect(section).toBeInViewport();
