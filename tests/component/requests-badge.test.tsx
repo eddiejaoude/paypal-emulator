@@ -42,7 +42,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The rail as the dashboard layout mounts it, with both counts server-rendered. */
+/**
+ * The rail as the dashboard layout mounts it, with both counts server-rendered
+ * and Observe open, as a developer who unfolded it would see it. What the
+ * folded heading repeats is tests/component/nav-fold.test.tsx's subject.
+ */
 function rail(
   activityUnseen: number,
   requestsUnseen: number,
@@ -76,6 +80,7 @@ function rail(
           activityItems={[]}
           activityUnseen={activityUnseen}
           requestsUnseen={requestsUnseen}
+          initialOpenNavGroups={["Observe"]}
         />
       </NavDrawerProvider>
     </ToastProvider>,

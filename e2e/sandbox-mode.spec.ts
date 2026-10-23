@@ -1,10 +1,16 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
-import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
+import { envBase } from "./support/snippet-card";
+import {
+  MINT_TOKEN_ACTION,
+  MODE_LABEL,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { focusByTab } from "./support/focus";
 import { settingsUrl } from "./support/settings";
 import { openSyncPanel } from "./support/sync-chip";
 import { at } from "@/tests/support/at";
@@ -38,6 +44,7 @@ import { at } from "@/tests/support/at";
  * @action updateSyncDays
  * @action updateTransactionFilters
  * @action testCredentials
+ * @action mintNewToken
  * @action updateWebhookEndpointEvents
  * @action removeObservedPayment
  * @route /api/paypal/[...path]
@@ -271,6 +278,93 @@ test.describe("Sandbox mode", () => {
     }
   });
 
+  test("a Transaction Search 403 names the token, and Mint a new token ends it (#1024)", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // PayPal keeps handing out a token minted before the feature was
+    // enabled: no reporting scope, and every reporting read is a 403.
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_stale-token`, {
+      data: { stale: true },
+    });
+    try {
+      await page.goto("/dashboard/payments");
+      await openSyncPanel(page);
+      await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
+
+      // The sync error names the case: the token lacks the scope, when it
+      // was minted, and PayPal's cache. Not "wait a few minutes".
+      const banner = page.getByRole("status").filter({
+        hasText: "does not carry the reporting scope",
+      });
+      await expect(banner).toBeVisible({ timeout: 60_000 });
+      await expect(banner).toContainText("(Europe/London)");
+      await expect(banner).toContainText("up to nine hours");
+      await expect(banner).not.toContainText("a few minutes");
+      const mint = page.getByRole("button", { name: MINT_TOKEN_ACTION });
+      await expect(mint).toBeVisible();
+
+      // The issue's audit: /dashboard/payments with the sync error shown.
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/payments with the Transaction Search 403 shown",
+      );
+
+      // Keyboard only: from the sync button, Tab reaches the new control,
+      // and Enter presses it.
+      await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).focus();
+      for (let step = 0; step < 20; step += 1) {
+        if (await mint.evaluate((el) => el === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+      }
+      await expect(mint).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      await expect(
+        page.getByRole("status").filter({
+          hasText: "the new one carries the reporting scope",
+        }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(mint).toHaveCount(0);
+      // The control is gone, so focus lands on the next step: syncing again.
+      const syncAll = page.getByRole("button", { name: SYNC_SANDBOX_ACTION });
+      await expect(syncAll).toBeFocused();
+
+      // PayPal was asked to end THAT token, with the app's own pair.
+      const ended = (await (
+        await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_terminations`)
+      ).json()) as Array<{ authorization: string; body: string }>;
+      expect(ended).toEqual([
+        { authorization: "Basic", body: "token=FAKE-TOKEN-UNSCOPED" },
+      ]);
+
+      await page.keyboard.press("Enter");
+      await expect
+        .poll(
+          async () =>
+            (await syncStatus(request)).meta.find(
+              (m) => m.dataType === "transactions",
+            )?.recordCount,
+          { timeout: 60_000 },
+        )
+        .toBe(2);
+
+      // The call is on API Requests, with the bearer it ended masked.
+      await page.goto("/dashboard/requests");
+      await expect(
+        page.getByText("/v1/oauth2/token/terminate").first(),
+      ).toBeVisible();
+      await expect(page.locator("body")).not.toContainText(
+        "FAKE-TOKEN-UNSCOPED",
+      );
+    } finally {
+      await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_stale-token`, {
+        data: { stale: false },
+      });
+    }
+  });
+
   test("the Subscriptions form creates a subscription at PayPal", async ({
     page,
   }) => {
@@ -294,6 +388,47 @@ test.describe("Sandbox mode", () => {
     // creating a subscription does not activate it.
     await expect(page.getByText(/I-FAKE\d+/).first()).toBeVisible();
     await expect(page.getByText("APPROVAL_PENDING").first()).toBeVisible();
+
+    // The buyer is a real sandbox account on paypal.com, so approval stays
+    // PayPal's link in a new tab rather than Studio's emulator overlay.
+    await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
+    const approve = page.getByRole("link", { name: "approve it" });
+    await expect(approve).toHaveAttribute("target", "_blank");
+    await expect(approve).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/webapps\/billing\/subscriptions\?ba_token=I-FAKE\d+$/,
+    );
+    await expect(
+      page.getByRole("button", { name: "Approve as the buyer" }),
+    ).toHaveCount(0);
+  });
+
+  test("an order's approve step is PayPal's link in a new tab, and no magic amounts", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    // PayPal's sandbox ignores the cents, so the emulator's chips are absent.
+    await expect(
+      page.getByRole("group", { name: "Emulator scenarios" }),
+    ).toHaveCount(0);
+    await page.getByLabel("Amount").fill("10.19");
+    await page
+      .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
+      .click();
+    await expect(page.getByText("201 Created").first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
+    const approve = page.getByRole("link", { name: "approve it" });
+    await expect(approve).toHaveAttribute("target", "_blank");
+    await expect(approve).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=/,
+    );
+    await expect(
+      page.getByRole("button", { name: "Approve as the buyer" }),
+    ).toHaveCount(0);
   });
 
   test("an authorization can be voided, and only once", async ({ page }) => {
@@ -415,18 +550,55 @@ test.describe("Sandbox mode", () => {
     await expect(page.getByText(/Magic Amounts/)).toHaveCount(0);
   });
 
+  test("Connect's step 3 keeps the step 1 base URL, and a call through it is still recorded", async ({
+    page,
+    request,
+  }) => {
+    // The first variant step 3 hands out is the recording proxy, unchanged
+    // from step 1, because the proxy follows Studio's API target: this
+    // server is on the sandbox, so a call through it reaches the fake PayPal
+    // and is recorded on the way (#1016).
+    await page.goto("/dashboard/connect");
+    const step1 = await envBase(page, ".env (your app)");
+    await page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "3. Switch to sandbox" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Switch to PayPal's sandbox" }),
+    ).toBeVisible();
+    const step3 = await envBase(page, ".env (your app)");
+    expect(new URL(step3).pathname).toBe("/api/paypal");
+    expect(step3).toBe(step1);
+
+    const res = await request.post(`${step3}/v1/oauth2/token?e2e-connect=1`, {
+      headers: {
+        authorization: `Basic ${Buffer.from("e2e-connect:e2e-connect").toString("base64")}`,
+      },
+      form: { grant_type: "client_credentials" },
+    });
+    expect(res.status()).toBe(200);
+    await page.goto("/dashboard/requests");
+    await expect(
+      page
+        .locator("tbody tr")
+        .filter({ hasText: "/v1/oauth2/token?e2e-connect=1" })
+        .first(),
+    ).toBeVisible();
+  });
+
   test("the mock-webhook simulator refuses with no forward URL", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox?tab=webhooks");
-    // This server has STUDIO_FORWARD_URL unset, and the refusal has to name
-    // the variable rather than reporting a delivery that never left.
+    // This server has no forward target, and the refusal has to say where
+    // to set one rather than reporting a delivery that never left.
     await expect(
-      page.getByText(/Set .*STUDIO_FORWARD_URL.* in your/),
+      page.getByText(/No forward target is set, so Studio has nowhere/),
     ).toBeVisible();
     await page.getByRole("button", { name: "Send mock event" }).click();
     await expect(
-      page.getByText(/No STUDIO_FORWARD_URL configured/),
+      page.getByText(/nowhere to deliver this event\. Set your handler's URL/),
     ).toBeVisible({ timeout: 30_000 });
   });
 
@@ -578,6 +750,63 @@ test.describe("Sandbox mode", () => {
         failure.getByText(/credentials from a production app/),
       ).toBeVisible();
       await expect(failure.getByText(/Sandbox tab selected/)).toBeVisible();
+    } finally {
+      await fakeMode(request, "SUCCESS");
+    }
+  });
+
+  test("Health asks PayPal on every run, and tells a refused pair from a missing answer", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // The pass first, then the same page as PayPal's answer changes (#1023).
+    // The fake's 60-second token is shorter than Studio's five-minute expiry
+    // margin, so nothing here is ever served from the token cache; the
+    // warm-cache case is tests/unit/health-api-auth.test.ts's.
+    await page.goto("/dashboard/health");
+    await expect(
+      page.getByText(/^Token exchange succeeded in \d+ms$/),
+    ).toBeVisible({ timeout: 30_000 });
+
+    await fakeMode(request, "TOKEN_ERROR");
+    try {
+      // PayPal failing on its side is not a verdict on the credentials: a
+      // warning, PayPal's status page, and no word about the Client ID.
+      await page.reload();
+      await expect(
+        page.getByText(
+          /^PayPal answered the token request on .+ with 500, an error on its side, so Studio could not check the credentials in "E2E sandbox"\./,
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(
+        page.getByRole("link", { name: "PayPal sandbox status" }),
+      ).toHaveAttribute(
+        "href",
+        "https://www.paypal-status.com/product/sandbox",
+      );
+      await expect(page.getByText(/Client ID and Secret/)).toHaveCount(0);
+
+      // A refused pair is the credentials' fault, and the fix is the place
+      // a sandbox app is added again.
+      await fakeMode(request, "BAD_CREDENTIALS");
+      await page.reload();
+      await expect(
+        page.getByText(
+          'PayPal refused the credentials in "E2E sandbox" (401), so Studio cannot read from or send to that sandbox with them.',
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      const fix = page.getByRole("link", { name: "Open sandbox profiles" });
+      await expect(fix).toHaveAttribute(
+        "href",
+        "/dashboard/settings?tab=sandbox#sandbox-profiles",
+      );
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/health with a refused sandbox pair",
+      );
+      await focusByTab(page, fix);
+      await expect(fix).toBeFocused();
     } finally {
       await fakeMode(request, "SUCCESS");
     }

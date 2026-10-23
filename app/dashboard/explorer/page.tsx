@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
-import { getMockPublicUrl, isOffline } from "@/lib/env";
+import { getProxyBaseUrl, isOffline } from "@/lib/env";
 import { hasStoredCredentials } from "@/lib/state-store";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { MODE_CONTROL_LOCATION, MODE_LABEL } from "@/lib/mode-copy";
@@ -49,7 +49,6 @@ export default async function ExplorerPage({
   // Where the requests point. Resolved HERE, on the server, exactly as the
   // Test Lab does it: the client is handed the answer and never recomputes it.
   const { target } = resolveTestLabMode({ offline });
-  const mockUrl = getMockPublicUrl();
 
   // The orders an Orders `{id}` can be filled from: the same list the Test
   // Lab's "Known order" picker reads, bounded, and only the two fields the
@@ -75,7 +74,7 @@ export default async function ExplorerPage({
       {/* Where the calls land — before any control that makes one. */}
       <TargetIndicator
         target={target}
-        mockUrl={mockUrl}
+        proxyUrl={getProxyBaseUrl()}
         testId="explorer-target"
       />
 

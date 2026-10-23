@@ -117,10 +117,10 @@ export const SETTINGS_SECTIONS = [
     keywords: "forward receive deliver retry endpoint handler",
   },
   {
-    anchor: "environment",
+    anchor: "forward-target",
     tab: "webhooks",
-    label: "Environment",
-    keywords: "STUDIO_FORWARD_URL forward url env local variables",
+    label: "Forward target",
+    keywords: "STUDIO_FORWARD_URL forward url target handler localhost deliver",
   },
   {
     anchor: "sync-configuration",

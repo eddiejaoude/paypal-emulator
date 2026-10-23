@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { createServer, type Server } from "node:http";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
@@ -8,7 +9,9 @@ import {
   SAMPLE_PLAN_NAMES,
 } from "@/lib/sample-ids";
 import { MOCK, authed } from "./support/api";
-import { settingsUrl } from "./support/settings";
+import { setChaos, settingsUrl } from "./support/settings";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { focusByTab } from "./support/focus";
 
 /** A seeded order — the chaos tests only need a call that normally 200s. */
 const SAMPLE_ORDER = SAMPLE_ORDERS.chenCaptured;
@@ -93,36 +96,41 @@ test.describe("Settings & subscriptions pages", () => {
     await expect(inspector).not.toContainText("access_token");
   });
 
-  test("the environment card lists only what Studio still reads from it", async ({
+  test("the forward target is a control on Webhooks & sync, and credentials are not env rows", async ({
     page,
   }) => {
-    // Webhooks & sync, not Sandbox: the card holds exactly one row and that
-    // row is the webhook forward target, so it sits with the proxy it
-    // configures rather than a tab away from it.
+    // Webhooks & sync, not Sandbox: the forward target sits with the proxy
+    // it configures rather than a tab away from it.
     await page.goto(settingsUrl("webhooks"));
 
+    // A field that takes the handler's URL, with the two buttons that change
+    // it, rather than the read-only STUDIO_FORWARD_URL row every "Open
+    // Settings" in Studio used to land on (#1015). This server sets no
+    // forward target, so nothing is locked.
+    const field = page.getByLabel("Forward target URL");
+    await expect(field).toBeEditable();
+    await expect(field).toHaveValue("");
+    await expect(
+      page.getByRole("button", { name: "Save target" }),
+    ).toBeEnabled();
+    await expect(
+      page.getByRole("button", { name: "Clear target" }),
+    ).toBeEnabled();
+    await expect(
+      page.getByText("Not configured: events are stored but not forwarded"),
+    ).toBeVisible();
     // Credentials are never environment-sourced: they live in a stored
-    // profile, so the rows that used to print PAYPAL_CLIENT_ID,
-    // PAYPAL_CLIENT_SECRET and PAYPAL_ENVIRONMENT are gone and the card says
-    // so — a page still echoing those would send a developer to edit a file
+    // profile, so no variable that used to carry them is named on this tab.
+    // A page still echoing them would send a developer to edit a file
     // nothing reads.
-    await expect(
-      page.getByText(/Credentials are not on this list any more/),
-    ).toBeVisible();
-    await expect(
-      page.locator('[data-credential="PAYPAL_CLIENT_ID"]'),
-    ).toHaveCount(0);
-    await expect(
-      page.locator('[data-credential="PAYPAL_CLIENT_SECRET"]'),
-    ).toHaveCount(0);
-    await expect(
-      page.locator('[data-credential="PAYPAL_ENVIRONMENT"]'),
-    ).toHaveCount(0);
-
-    // The one variable that is still a setting.
-    await expect(
-      page.locator('[data-credential="STUDIO_FORWARD_URL"]'),
-    ).toBeVisible();
+    const panel = page.getByRole("tabpanel");
+    for (const name of [
+      "PAYPAL_CLIENT_ID",
+      "PAYPAL_CLIENT_SECRET",
+      "PAYPAL_ENVIRONMENT",
+    ]) {
+      await expect(panel).not.toContainText(name);
+    }
 
     // And no paste-me-back-into-.env.local snapshot of any of it: the one
     // snippet on this page is the cURL on the Sandbox tab that proves a pair
@@ -284,6 +292,183 @@ test.describe("Settings & subscriptions pages", () => {
 });
 
 /**
+ * The webhook forward target, set from Settings (#1015). This server runs
+ * with STUDIO_FORWARD_URL empty, so the field is open; the locked half, with
+ * the variable set, is in destructive.spec.ts, whose server sets it.
+ *
+ * The deliveries go to a listener this file starts on an ephemeral loopback
+ * port, so "the next mock event reached the saved target" is asserted at the
+ * far end rather than from Studio's own account of it.
+ *
+ * @action saveForwardTarget
+ */
+test.describe("Webhook forward target", () => {
+  let hook: Server;
+  let hookUrl = "";
+  const received: string[] = [];
+  /** The control under test: Webhooks & sync has other live regions too. */
+  const control = (page: Page) => page.getByTestId("forward-target-form");
+
+  test.beforeAll(async () => {
+    hook = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        if (req.method === "POST") {
+          received.push(Buffer.concat(chunks).toString("utf8"));
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end("{}");
+      });
+    });
+    const listening = Promise.withResolvers<void>();
+    hook.listen(0, "127.0.0.1", () => listening.resolve());
+    await listening.promise;
+    const address = hook.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("the test listener has no TCP port");
+    }
+    hookUrl = `http://127.0.0.1:${address.port}/api/webhooks/paypal`;
+  });
+
+  test.afterAll(async () => {
+    const closed = Promise.withResolvers<void>();
+    hook.close(() => closed.resolve());
+    await closed.promise;
+  });
+
+  // The target outlives the test, and this Studio is shared with the rest of
+  // the suite: handler-coverage.spec.ts asserts the no-target zero-state, so
+  // nothing here may leave one behind, pass or fail.
+  test.afterEach(async ({ page }) => {
+    await page.goto(settingsUrl("webhooks"));
+    await page.getByRole("button", { name: "Clear target" }).click();
+    await expect(page.getByText("Webhooks: off")).toBeVisible();
+  });
+
+  test("a saved target takes the next mock event with no restart, and the chip turns on", async ({
+    page,
+  }) => {
+    await page.goto(settingsUrl("webhooks"));
+    await expect(page.getByText("Webhooks: off")).toBeVisible();
+
+    await page.getByLabel("Forward target URL").fill(hookUrl);
+    await page.getByRole("button", { name: "Save target" }).click();
+    await expect(control(page).getByRole("status")).toContainText(
+      "Forward target saved",
+    );
+    // The header chip is server-rendered by the layout the save revalidated,
+    // then probed: it names the target instead of "off".
+    const host = new URL(hookUrl).host;
+    await expect(page.getByText("Webhooks: off")).toHaveCount(0);
+    await expect(page.getByText(host).first()).toBeVisible();
+    await expect(page.getByText("Forward target, set below")).toBeVisible();
+
+    const before = received.length;
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await expect(page.getByText(`POSTing directly to`)).toContainText(hookUrl);
+    await page
+      .getByLabel("Event type")
+      .selectOption("PAYMENT.CAPTURE.COMPLETED");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    await expect(page.getByText("Delivered to forward URL.")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect
+      .poll(() =>
+        received
+          .slice(before)
+          .some((body) => body.includes("PAYMENT.CAPTURE.COMPLETED")),
+      )
+      .toBe(true);
+
+    // Health's check passes now, and says where the target came from.
+    await page.goto("/dashboard/health");
+    await expect(
+      page.getByText(`Forwarding to: ${hookUrl} (set in Settings)`),
+    ).toBeVisible();
+  });
+
+  /** [boundary, value]: each refused with nothing stored. */
+  const REFUSED: ReadonlyArray<[string, string]> = [
+    ["whitespace", "   "],
+    ["an unparseable URL", "notaurl"],
+    ["a non-http scheme", "ftp://localhost:3000/hook"],
+    ["a non-loopback host", "http://192.168.1.20:3000/hook"],
+  ];
+
+  for (const [boundary, value] of REFUSED) {
+    test(`refuses ${boundary}, announced and tied to the field, with nothing stored`, async ({
+      page,
+    }) => {
+      await page.goto(settingsUrl("webhooks"));
+      const field = page.getByLabel("Forward target URL");
+      await field.fill(value);
+      // Enter in the field, the likeliest keyboard path to a save.
+      await field.press("Enter");
+
+      const alert = control(page).getByRole("alert");
+      await expect(alert).toBeVisible();
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+      const errorId = await alert.getAttribute("id");
+      expect(errorId).toBeTruthy();
+      await expect(field).toHaveAttribute(
+        "aria-describedby",
+        new RegExp(`(^| )${errorId}( |$)`),
+      );
+      await expect(field).toBeFocused();
+
+      // Nothing stored: a reload shows an empty field and the chip still off.
+      await page.reload();
+      await expect(page.getByLabel("Forward target URL")).toHaveValue("");
+      await expect(page.getByText("Webhooks: off")).toBeVisible();
+    });
+  }
+
+  test("keyboard only: field, save and clear are reachable and operable, and pass axe", async ({
+    page,
+  }) => {
+    await page.goto(settingsUrl("webhooks"));
+    const field = page.getByLabel("Forward target URL");
+    const save = page.getByRole("button", { name: "Save target" });
+    const clear = page.getByRole("button", { name: "Clear target" });
+
+    // The pass starts where a keyboard user arriving on this tab is: on the
+    // selected tab itself. Everything after it is Tab, Enter and Space.
+    const tab = page.getByRole("tab", { name: "Webhooks & sync" });
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await tab.focus();
+    await focusByTab(page, field);
+    await page.keyboard.type(hookUrl);
+    await page.keyboard.press("Tab");
+    await expect(save).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(control(page).getByRole("status")).toContainText(
+      "Forward target saved",
+    );
+    await expect(page.getByText("Webhooks: off")).toHaveCount(0);
+
+    await focusByTab(page, clear);
+    await page.keyboard.press("Space");
+    await expect(control(page).getByRole("status")).toContainText(
+      "Forward target cleared",
+    );
+    await expect(page.getByText("Webhooks: off")).toBeVisible();
+    await expect(field).toHaveValue("");
+
+    // The refused state is the one with the most on screen: the alert, the
+    // invalid field and its description.
+    await field.fill("http://192.168.1.20:3000/hook");
+    await field.press("Enter");
+    await expect(control(page).getByRole("alert")).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      `${settingsUrl("webhooks")} with a refused forward target`,
+    );
+  });
+});
+
+/**
  * Global chaos (#40). Three claims, none of which a screenshot could make:
  * the settings SURVIVE a reload, the emulator actually OBEYS them, and the
  * header says so while they are on.
@@ -299,20 +484,6 @@ test.describe("Settings & subscriptions pages", () => {
  */
 test.describe("Chaos settings", () => {
   const STATUS = "chaos-status";
-
-  async function setChaos(
-    page: Page,
-    values: { latency?: number; errors?: number; throttle?: number },
-  ) {
-    await page.goto(settingsUrl("testing"));
-    await page.getByLabel("Added latency").fill(String(values.latency ?? 0));
-    await page.getByLabel("Error rate").fill(String(values.errors ?? 0));
-    await page.getByLabel("429 rate").fill(String(values.throttle ?? 0));
-    // Apply is disabled when nothing changed — filling the values that are
-    // already stored is a no-op, and clicking a disabled button would hang.
-    const apply = page.getByRole("button", { name: "Apply chaos" });
-    if (await apply.isEnabled()) await apply.click();
-  }
 
   // Chaos outlives the tab, and this Studio is shared with the rest of the
   // suite — leave it off so no later spec inherits a flaky emulator.

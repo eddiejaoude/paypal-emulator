@@ -30,6 +30,7 @@
  */
 
 import type { UnprocessableDetail } from "@/lib/emulator/wire";
+import { MINT_TOKEN_ACTION } from "@/lib/mode-copy";
 
 export interface ErrorExplanation {
   /** The identifier that matched (issue, name, or HTTP status). */
@@ -54,6 +55,16 @@ const SUBSCRIPTIONS_DOCS =
 const AUTH_DOCS = "https://developer.paypal.com/api/rest/authentication/";
 const FUNDING_FAILURE_DOCS =
   "https://developer.paypal.com/docs/checkout/standard/customize/handle-funding-failures/";
+
+/**
+ * PayPal's own status page for the sandbox: where a call that got no answer,
+ * or a 5xx, sends the developer, because that is the network's or PayPal's
+ * side and nothing in Studio or the stored credentials can fix it. Here, in
+ * this client-safe leaf, so a client component and the HTTP client can link
+ * it without pulling in the module that renders Health (#1023, #1033).
+ */
+export const PAYPAL_SANDBOX_STATUS_URL =
+  "https://www.paypal-status.com/product/sandbox";
 
 /**
  * The two entries that appear in both tables below, named so each is written
@@ -187,7 +198,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   DECIMALS_NOT_SUPPORTED: {
     meaning: "The amount has decimal places its currency does not take.",
     cause:
-      'A fraction on HUF, JPY or TWD, which take whole amounts only ("12.3" yen), on an order amount or a refund amount. On an order, three decimal places ending in zero on any other currency ("12.340") too; a refund answers DECIMAL_PRECISION to that.',
+      'A fraction on HUF, JPY or TWD, which take whole amounts only ("12.3" yen), on an order amount, a refund amount or an authorization capture amount. On an order or an authorization capture, three decimal places ending in zero on any other currency ("12.340") too; a refund answers DECIMAL_PRECISION to that.',
     fix: 'Send HUF, JPY and TWD amounts as whole numbers ("12"), and every other currency with at most two decimal places ("12.34").',
     docsUrl: "https://developer.paypal.com/api/rest/reference/currency-codes/",
   },
@@ -346,14 +357,14 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "The credentials are valid but not allowed to do this.",
     cause:
       "The app lacks a required feature or scope, e.g. Transaction Search not enabled, or a partner-only endpoint.",
-    fix: "Enable the feature on your app in the developer dashboard (changes take a few minutes), or check the endpoint's required scopes.",
+    fix: `Enable the feature on your app in the developer dashboard, then get a new access token: PayPal keeps handing back a token issued before the change, without the new scope, until it expires (up to nine hours). Press "${MINT_TOKEN_ACTION}" in the sync menu to end Studio's, or end your app's own with POST /v1/oauth2/token/terminate. Transaction Search then takes up to three hours to publish a transaction. Otherwise check the endpoint's required scopes.`,
     docsUrl: RESPONSES_DOCS,
   },
   PERMISSION_DENIED: {
     meaning: "The app doesn't have permission for this resource or action.",
     cause:
       "Missing feature/scope on the app, or acting on another account's resource.",
-    fix: "Check the app's enabled features in the developer dashboard and that the resource belongs to this account.",
+    fix: "Check the app's enabled features in the developer dashboard and that the resource belongs to this account. A feature enabled since only reaches an access token minted after the change, and PayPal keeps handing back the old one for up to nine hours.",
     docsUrl: RESPONSES_DOCS,
   },
   // ── Generic REST names ─────────────────────────────────────────────────────

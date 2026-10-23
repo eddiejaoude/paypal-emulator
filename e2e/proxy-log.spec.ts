@@ -315,11 +315,17 @@ test.describe("Recording API proxy", () => {
     ).toHaveAttribute("href", "/dashboard/requests/errors");
   });
 
-  test("the setup callout shows the one-URL config", async ({ page }) => {
+  test("the setup callout shows the one-URL config on Studio's own port", async ({
+    page,
+  }) => {
     await page.goto("/dashboard/requests");
-    await expect(
-      page.getByText("PAYPAL_API_BASE=http://localhost:2999/api/paypal"),
-    ).toBeVisible();
+    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // (playwright.config.ts), and the callout is composed from it by
+    // getProxyBaseUrl (lib/env.ts) rather than written as a literal (#1020).
+    const port = new URL(page.url()).port;
+    expect(port).not.toBe("2999");
+    const snippet = `PAYPAL_API_BASE=http://127.0.0.1:${port}/api/paypal`;
+    await expect(page.getByText(snippet, { exact: true })).toBeVisible();
     await expect(page.getByText("the emulator", { exact: true })).toBeVisible();
   });
 });

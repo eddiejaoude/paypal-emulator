@@ -63,6 +63,12 @@ export interface TempDataDirOptions {
    * Delete STUDIO_FORWARD_URL. Set this whenever the file exercises webhook
    * emission: with no forward target `emitWebhook` records into Studio's own
    * feed in-process instead of trying to POST anywhere.
+   *
+   * The env var is the only half that needs deleting. A forward target can
+   * also be stored from Settings (`forward_url` in state.json, #1015), but
+   * every directory this helper hands out is a fresh mkdtemp, and the only
+   * state.json it writes (`seedProfiles`) holds no such key, so "no forward
+   * target" is true of both halves. A test that stores one owns clearing it.
    */
   noForwardUrl?: boolean;
 }

@@ -687,7 +687,7 @@ describe("a delivery the developer's app never answered", () => {
   const FORWARD_URL = "http://127.0.0.1:65535/hook";
   const STUDIO_SENTENCE =
     "Your app did not answer that delivery. Check that it is running at " +
-    "STUDIO_FORWARD_URL, then send again.";
+    "your forward target, then send again.";
   /** The fields a `DeliveryOutcome` carries whatever happened. */
   const ATTEMPT = {
     latencyMs: 5_000,

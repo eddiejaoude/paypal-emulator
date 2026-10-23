@@ -5,7 +5,7 @@ import { capturedOrder } from "./support/api";
  * Handler coverage report — per-event-type verdicts on what the developer's
  * webhook handler has proven it can process.
  *
- * The e2e environment has no STUDIO_FORWARD_URL, which is also the state a
+ * The e2e environment has no forward target, which is also the state a
  * developer opens Studio in for the first time. Nothing can be covered
  * without somewhere to deliver, so the panel reports the missing target once
  * instead of 20 rows of gaps Studio created itself. The measured side of the
@@ -33,18 +33,19 @@ test.describe("Handler coverage", () => {
     // One zero-state that names the fix, and a link to where the fix lives.
     await expect(
       section.getByText(
-        "Coverage needs somewhere to deliver. Set STUDIO_FORWARD_URL in .env to your handler, then capture an order from the Test Lab.",
+        "Coverage needs somewhere to deliver. Set your handler's URL as the forward target in Settings, then capture an order from the Test Lab.",
       ),
     ).toBeVisible();
-    // `?tab=webhooks`: the STUDIO_FORWARD_URL row lives on the tab a
-    // developer looking for webhook forwarding would pick, and Settings
+    // The tab that mounts the field, and the field's own section: Settings
     // mounts one tab's sections at a time. Followed rather than only read,
-    // because an href that resolves to a tab without that row would still
+    // because an href that resolves to a tab without the field would still
     // pass the attribute check.
-    const openSettings = section.getByRole("link", { name: /Open Settings/ });
-    await expect(openSettings).toHaveAttribute(
+    const setTarget = section.getByRole("link", {
+      name: /Set the forward target/,
+    });
+    await expect(setTarget).toHaveAttribute(
       "href",
-      "/dashboard/settings?tab=webhooks",
+      "/dashboard/settings?tab=webhooks#forward-target",
     );
 
     // No red gap count, and nothing per-type to read a verdict from —
@@ -59,11 +60,16 @@ test.describe("Handler coverage", () => {
     await expect(section.getByTestId("coverage-detail")).toHaveCount(0);
     await expect(section.locator("li")).toHaveCount(0);
 
-    await openSettings.click();
-    await expect(page).toHaveURL(/\/dashboard\/settings\?tab=webhooks$/);
+    // It lands on a control that can do what the copy says: a field that
+    // takes the handler's URL, and the button that saves it (#1015).
+    await setTarget.click();
+    await expect(page).toHaveURL(
+      /\/dashboard\/settings\?tab=webhooks#forward-target$/,
+    );
+    await expect(page.getByLabel("Forward target URL")).toBeEditable();
     await expect(
-      page.locator('[data-credential="STUDIO_FORWARD_URL"]'),
-    ).toBeVisible();
+      page.getByRole("button", { name: "Save target" }),
+    ).toBeEnabled();
   });
 
   test("the Test Lab simulator is still reachable with the type preselected", async ({

@@ -58,6 +58,35 @@ describe("redactForStorage — OAuth token exchange", () => {
     expect(parsed.token_type).toBe("Bearer");
   });
 
+  it("boundary: masks token response fields named after keys every object inherits", () => {
+    // The allow-list is an object literal, so a bare index found Object's own
+    // members and let a field named `constructor` through unmasked (#778).
+    // The lookup lowercases first, so `Constructor` reaches the same member.
+    // `toString`, `hasOwnProperty` and `valueOf` were already masked before
+    // the fix: lowercased, they are no longer Object.prototype members. They
+    // stay as a guard in case the lowercasing ever changes.
+    // `__proto__` is left out: the copy drops that field before the lookup
+    // can be observed (#777).
+    const inherited = {
+      constructor: "c",
+      Constructor: "C",
+      toString: "t",
+      hasOwnProperty: "h",
+      valueOf: "v",
+    };
+    const { responseBody } = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody: "",
+      responseBody: JSON.stringify({ token_type: "Bearer", ...inherited }),
+    });
+    const parsed = JSON.parse(responseBody) as Record<string, unknown>;
+    for (const key of Object.keys(inherited)) {
+      expect(Object.hasOwn(parsed, key), key).toBe(true);
+      expect(parsed[key], key).toBe(MASK);
+    }
+    expect(parsed.token_type).toBe("Bearer");
+  });
+
   it("keeps the OAuth error fields readable", () => {
     const { responseBody } = redactForStorage({
       path: "/v1/oauth2/token?x=1",
@@ -97,6 +126,57 @@ describe("redactForStorage — OAuth token exchange", () => {
     expect(parsed.password).toBe(MASK);
     expect(parsed.username).toBe("dev@example.com");
     expect(parsed.grant_type).toBe("password");
+  });
+});
+
+describe("redactForStorage — ending a token (#1024)", () => {
+  // POST /v1/oauth2/token/terminate carries the bearer itself in a `token`
+  // field. Studio records its own "Mint a new token" call through this
+  // gate, and a developer's app calling it through the recording proxy
+  // comes through it too.
+  it("masks the token being ended in a form body, and keeps the rest", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v1/oauth2/token/terminate",
+      requestBody:
+        "token=A21AAJ-real-bearer-token&token_type_hint=ACCESS_TOKEN",
+      responseBody: "",
+    });
+    expect(requestBody).toBe(`token=${MASK}&token_type_hint=ACCESS_TOKEN`);
+  });
+
+  it("masks it in a JSON body too", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v1/oauth2/token/terminate",
+      requestBody: JSON.stringify({ token: "A21AAJ-real-bearer-token" }),
+      responseBody: "",
+    });
+    expect(requestBody).not.toContain("A21AAJ");
+  });
+
+  it("keeps only the OAuth error fields of PayPal's answer", () => {
+    const { responseBody } = redactForStorage({
+      path: "/v1/oauth2/token/terminate",
+      requestBody: "",
+      responseBody: JSON.stringify({
+        error: "invalid_request",
+        error_description: "Bad token",
+        access_token: "A21AAJ-echoed",
+      }),
+    });
+    expect(JSON.parse(responseBody)).toEqual({
+      error: "invalid_request",
+      error_description: "Bad token",
+      access_token: MASK,
+    });
+  });
+
+  it("leaves a `token` field off that path alone", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: "token=studio-mock",
+      responseBody: "",
+    });
+    expect(requestBody).toBe("token=studio-mock");
   });
 });
 

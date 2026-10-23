@@ -9,6 +9,10 @@ import { fmtDateTimeMedium } from "@/lib/format";
 import { CoverageDisclosure } from "@/components/dashboard/coverage-disclosure";
 import { SectionLabel } from "@/components/ui/section-label";
 import { chipStyles, hueStyles } from "@/components/ui/badge";
+import {
+  FORWARD_TARGET_HREF,
+  SET_FORWARD_TARGET_ACTION,
+} from "@/lib/mode-copy";
 
 /**
  * Handler coverage panel — which event types the developer's webhook handler
@@ -179,17 +183,17 @@ export function HandlerCoverage({
       {!hasForwardTarget ? (
         <div className="rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-4">
           <p className="text-xs text-zinc-400">
-            Coverage needs somewhere to deliver. Set STUDIO_FORWARD_URL in .env
-            to your handler, then capture an order from the Test Lab.
+            Coverage needs somewhere to deliver. Set your handler&apos;s URL as
+            the forward target in Settings, then capture an order from the Test
+            Lab.
           </p>
-          {/* `?tab=webhooks` — the STUDIO_FORWARD_URL row this zero-state
-              names lives on that tab, and Settings mounts one tab's sections
-              at a time, so the bare url would land on a page without it. */}
+          {/* Lands on the field itself: Settings mounts one tab's sections at
+              a time, so the bare url would land on a page without it. */}
           <Link
-            href="/dashboard/settings?tab=webhooks"
+            href={FORWARD_TARGET_HREF}
             className="mt-2 inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
           >
-            Open Settings →
+            {SET_FORWARD_TARGET_ACTION} →
           </Link>
         </div>
       ) : (

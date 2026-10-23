@@ -51,6 +51,15 @@ const SPAWN_TIMEOUT_MS = 30_000;
  */
 const TUNNEL_TARGET = `http://127.0.0.1:${DEFAULT_PORT}`;
 
+/**
+ * The origin the tunnel forwards to, for the header's "Forwarding to" line.
+ * Read from here rather than written beside the popover, so the line names
+ * what `spawnTunnel` actually dials instead of a copy that can drift (#1020).
+ */
+export function getTunnelTarget(): string {
+  return TUNNEL_TARGET;
+}
+
 interface TunnelGlobal {
   instance: Tunnel | null;
   state: TunnelState;
