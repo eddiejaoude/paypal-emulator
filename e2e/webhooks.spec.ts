@@ -1,7 +1,16 @@
 import { test, expect } from "./support/coverage-fixture";
 import { focusByTab } from "./support/focus";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { readFileSync } from "node:fs";
-import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
+import {
+  MOCK_EVENT_ID_PREFIX,
+  SAMPLE_CAPTURES,
+  SAMPLE_EVENTS,
+} from "@/lib/sample-ids";
+import {
+  SAMPLE_ATTEMPT_EXPLANATION,
+  SAMPLE_EXPLANATION,
+} from "@/lib/webhook-health";
 
 /**
  * The Webhooks page.
@@ -68,6 +77,86 @@ test.describe("Webhooks page", () => {
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await expect(explanation).toHaveClass("sr-only");
     await expect(trigger).toBeFocused();
+  });
+
+  test("marks seeded samples by word, on the feed and the Overview, and leaves a Test Lab delivery unmarked (#1018)", async ({
+    page,
+  }) => {
+    // A real delivery the developer triggered: WH-MOCK-*, which counts.
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page
+      .getByLabel("Event type")
+      .selectOption("PAYMENT.CAPTURE.COMPLETED");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    await expect(
+      page
+        .getByRole("region", { name: "Response" })
+        .getByText("Webhook Simulator", { exact: true }),
+    ).toBeVisible();
+
+    // The simulated delivery is the newest row, so it is on the first page.
+    await page.goto("/dashboard/webhooks");
+    const simulated = page.getByRole("row", { name: /event WH-MOCK-/ }).first();
+    await expect(simulated).toBeVisible();
+    await expect(
+      simulated.getByRole("button", { name: "sample", exact: true }),
+    ).toHaveCount(0);
+
+    // The seed is days old, so on this shared server it sits on a later
+    // page: walk forward until its row is listed.
+    const seeded = page.getByRole("row", {
+      name: new RegExp(`event ${SAMPLE_EVENTS.captureCompleted}$`),
+    });
+    for (let p = 2; (await seeded.count()) === 0 && p <= 100; p += 1) {
+      await page.goto(`/dashboard/webhooks?page=${p}`);
+      await expect(page.locator("tbody tr").first()).toBeVisible();
+    }
+    await expect(seeded).toBeVisible();
+
+    // The marker is a word in its own button, so the status keeps its name.
+    const marker = seeded.getByRole("button", { name: "sample", exact: true });
+    await expect(marker).toBeVisible();
+
+    // Keyboard only: Tab to the seeded row's status, and its explanation
+    // says the attempt is a fixture instead of claiming a 2xx.
+    const status = seeded.getByRole("button", {
+      name: "DELIVERED",
+      exact: true,
+    });
+    await focusByTab(page, status);
+    const describedBy = await status.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const explanation = page.locator(`[id=${JSON.stringify(describedBy)}]`);
+    await expect(explanation).toBeVisible();
+    await expect(explanation).toHaveText(SAMPLE_ATTEMPT_EXPLANATION);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with a seeded sample's status explanation open",
+    );
+    await page.keyboard.press("Escape");
+
+    await focusByTab(page, marker);
+    const markerId = await marker.getAttribute("aria-describedby");
+    await expect(page.locator(`[id=${JSON.stringify(markerId)}]`)).toHaveText(
+      SAMPLE_EXPLANATION,
+    );
+
+    // The Overview lists the five newest deliveries, which on this shared
+    // server may hold no seeded row (tests/component/webhook-sample-marker
+    // covers the chip itself): whatever it lists, a seeded row carries the
+    // word and its sentence, and the simulated delivery does not.
+    await page.goto("/dashboard");
+    const overview = page.locator(
+      '[data-testid="overview-panel"][data-label="Webhook Events"]',
+    );
+    const simulatedLink = overview.locator('a[href*="event=WH-MOCK-"]').first();
+    await expect(simulatedLink).toBeVisible();
+    await expect(simulatedLink).not.toContainText("Seeded sample");
+    for (const link of await overview
+      .locator(`a[href*="event=${MOCK_EVENT_ID_PREFIX}"]`)
+      .all()) {
+      await expect(link).toContainText(`sample ${SAMPLE_ATTEMPT_EXPLANATION}`);
+    }
   });
 
   test("registers endpoints from one CTA, and keeps every feed row on one line", async ({

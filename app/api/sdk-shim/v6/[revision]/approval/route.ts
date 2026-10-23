@@ -11,6 +11,8 @@
  *   - any other Origin gets the 403 every gated surface sends
  *     (lib/request-origin.ts), so a page off this machine can neither read
  *     nor probe it;
+ *   - a non-loopback Host or a Cloudflare edge header gets the Host gate's
+ *     403, here and not only in proxy.ts (#944);
  *   - GET only, no credentials, and it changes nothing.
  *
  * The emulator keeps its deliberately CORS-free OPTIONS
@@ -20,7 +22,7 @@
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api-error";
 import { isOffline } from "@/lib/env";
-import { forbiddenOrigin, isLocalOrigin } from "@/lib/request-origin";
+import { forbiddenLocalControl, isLocalOrigin } from "@/lib/request-origin";
 import { readShimApproval } from "@/lib/sdk-shim/approval";
 import {
   SDK_SHIM_APPROVAL_PATH,
@@ -49,7 +51,7 @@ function corsHeaders(req: Request): Record<string, string> {
 }
 
 export async function GET(req: Request, ctx: Ctx): Promise<Response> {
-  const forbidden = forbiddenOrigin(req, SURFACE);
+  const forbidden = forbiddenLocalControl(req, SURFACE);
   if (forbidden) return forbidden;
   const headers = corsHeaders(req);
 
@@ -121,7 +123,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
  * headers, rather than Next's default 204 that allows nothing cross-origin.
  */
 export function OPTIONS(req: Request): Response {
-  const forbidden = forbiddenOrigin(req, SURFACE);
+  const forbidden = forbiddenLocalControl(req, SURFACE);
   if (forbidden) return forbidden;
   return new Response(null, {
     status: 204,

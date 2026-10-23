@@ -61,7 +61,10 @@ export interface NavItem {
   shortcut: string;
 }
 
-/** Section order, top to bottom. Overview and Journeys sit above all three. */
+/**
+ * Section order, top to bottom. Overview, Journeys and Activity sit above
+ * all three.
+ */
 export const navGroups: readonly NavGroup[] = [
   "Build & test",
   "Resources",
@@ -69,12 +72,76 @@ export const navGroups: readonly NavGroup[] = [
 ];
 
 /**
+ * The sections a developer can fold away (#1021), and the only ones that
+ * start folded. Build & test stays open because it is the path a first-time
+ * developer needs (Connect, then Test Lab); Resources and Observe are the
+ * specialist pages that path leads to. Every page in a folded section stays
+ * one action away through the command palette and its `g` shortcut, and the
+ * rail opens a section by itself when the current page is inside it.
+ */
+export const collapsibleNavGroups = [
+  "Resources",
+  "Observe",
+] as const satisfies readonly NavGroup[];
+
+export type CollapsibleNavGroup = (typeof collapsibleNavGroups)[number];
+
+export function isCollapsibleNavGroup(
+  group: NavGroup,
+): group is CollapsibleNavGroup {
+  return (collapsibleNavGroups as readonly NavGroup[]).includes(group);
+}
+
+/**
+ * The cookie that remembers which folded sections a developer opened. A
+ * cookie rather than localStorage because the dashboard layout reads it on
+ * the server (`cookies()` from next/headers), so the first paint already has
+ * the developer's sections open instead of snapping open after hydration.
+ * The browser writes it directly (`document.cookie`): a Server Action would
+ * re-render the whole layout to store one preference.
+ */
+export const NAV_GROUPS_COOKIE = "studio_nav_open";
+
+/** One token per section, so the value carries no space or `&`. */
+const NAV_GROUP_TOKEN: Record<CollapsibleNavGroup, string> = {
+  Resources: "resources",
+  Observe: "observe",
+};
+
+/**
+ * The open sections a cookie value names. Anything unrecognized is dropped
+ * rather than trusted: the value arrives from the browser, and a section
+ * renamed or removed later must not keep a stale token alive.
+ */
+export function parseOpenNavGroups(
+  value: string | undefined,
+): CollapsibleNavGroup[] {
+  if (!value) return [];
+  const tokens = new Set(value.split(","));
+  return collapsibleNavGroups.filter((group) =>
+    tokens.has(NAV_GROUP_TOKEN[group]),
+  );
+}
+
+/** The inverse of `parseOpenNavGroups`, in rail order. */
+export function serializeOpenNavGroups(
+  open: ReadonlySet<CollapsibleNavGroup>,
+): string {
+  return collapsibleNavGroups
+    .filter((group) => open.has(group))
+    .map((group) => NAV_GROUP_TOKEN[group])
+    .join(",");
+}
+
+/**
  * Every dashboard page in the rail, in render order.
  *
- * The static grouping keeps all nineteen destinations visible (#445).
- * Overview and Journeys are cross-product views. Build & test holds the
- * surfaces that configure or exercise an integration, Resources holds PayPal
- * object collections, and Observe holds the chronological and diagnostic
+ * Overview, Journeys and Activity are cross-product views and are always
+ * shown: Activity was promoted out of Observe (#1021) because what just
+ * happened is the question a developer asks most, and its unseen badge must
+ * never sit inside a folded section. Build & test holds the surfaces that
+ * configure or exercise an integration, Resources holds PayPal object
+ * collections, and Observe holds the delivery, request and diagnostic
  * evidence produced by those actions.
  */
 export const navItems: readonly NavItem[] = [
@@ -91,6 +158,13 @@ export const navItems: readonly NavItem[] = [
     href: "/dashboard/journeys",
     group: null,
     shortcut: "j",
+  },
+  {
+    key: "activity",
+    label: "Activity",
+    href: "/dashboard/activity",
+    group: null,
+    shortcut: "t",
   },
 
   {
@@ -191,13 +265,6 @@ export const navItems: readonly NavItem[] = [
   },
 
   {
-    key: "activity",
-    label: "Activity",
-    href: "/dashboard/activity",
-    group: "Observe",
-    shortcut: "t",
-  },
-  {
     key: "webhooks",
     label: "Webhooks",
     href: "/dashboard/webhooks",
@@ -238,6 +305,21 @@ export const navItems: readonly NavItem[] = [
 export function isNavItemActive(href: string, pathname: string): boolean {
   if (href === "/dashboard") return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * The foldable section that owns the page at `pathname`, or `null` when the
+ * page is a top-level row, sits in Build & test, or is not a nav page at all.
+ * The rail opens this section on arrival, so the row it marks active is
+ * never folded out of sight.
+ */
+export function collapsibleNavGroupFor(
+  pathname: string,
+): CollapsibleNavGroup | null {
+  const group = navItems.find((item) =>
+    isNavItemActive(item.href, pathname),
+  )?.group;
+  return group && isCollapsibleNavGroup(group) ? group : null;
 }
 
 /**

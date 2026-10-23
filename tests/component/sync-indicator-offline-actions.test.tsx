@@ -27,6 +27,7 @@ const actions = vi.hoisted(() => ({
   syncDataType: vi.fn(),
 }));
 vi.mock("@/app/actions/sync", () => actions);
+vi.mock("@/app/actions/credentials", () => ({ mintNewToken: vi.fn() }));
 
 /**
  * A status with no sync history, which is what every emulator state looks

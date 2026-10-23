@@ -191,14 +191,22 @@ interface PollRequest {
 }
 
 test.describe("Relay engine: paging, cursor and backoff", () => {
-  /** Queue what webhooks-events answers with, and reset its request log. */
+  /**
+   * Queue what webhooks-events answers with, and reset its request log.
+   * `failWith` makes every list request fail instead; `holdNextPage` makes
+   * the fake park the relay's next pages until a request with no start_time
+   * arrives (e2e/support/fake-paypal.mjs).
+   */
   async function queueEvents(
     request: APIRequestContext,
     events: unknown[],
-    failWith?: { status: number; retryAfter?: number },
+    options: {
+      failWith?: { status: number; retryAfter?: number };
+      holdNextPage?: boolean;
+    } = {},
   ): Promise<void> {
     const res = await request.post(`${FAKE_PAYPAL_URL}/_events`, {
-      data: failWith ? { events, failWith } : { events },
+      data: { events, ...options },
     });
     expect(res.ok()).toBe(true);
   }
@@ -209,6 +217,44 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
   ): Promise<PollRequest[]> {
     const res = await request.get(`${FAKE_PAYPAL_URL}/_polls`);
     return (await res.json()) as PollRequest[];
+  }
+
+  /**
+   * The list request syncAll("auto") makes: fetchPayPalWebhookEvents asks for
+   * `?page_size=50` and nothing else (lib/paypal-api.ts).
+   */
+  const SYNC_LIST_REQUEST: PollRequest = {
+    startTime: null,
+    pageSize: "50",
+    indexId: null,
+    moveTo: null,
+  };
+
+  /**
+   * The webhooks-events requests the RELAY made, in order.
+   *
+   * The fake's log is not only the relay's. Starting poll mode from the chip
+   * also runs syncAll("auto") (handleStartPolling in tunnel-toggle.tsx), and
+   * its webhook_events pull lists the same endpoint independently of the
+   * relay's paging, so it can land between two pages (#1042). The relay
+   * bounds every request by start_time: pollTick builds the window and each
+   * next link repeats it. Every other request must be exactly the sync's, so
+   * a relay `next` hop that lost its window fails here.
+   *
+   * A relay FIRST page that lost its window is `?page_size=50` and nothing
+   * else, the same request as the sync's, so this drops it. It is caught
+   * elsewhere: in the paging test its hops follow links with no window and
+   * fail here, and in the cursor test, where there is no hop, the 30 s wait
+   * for a relay request times out with a message naming this case.
+   */
+  async function relayPolls(
+    request: APIRequestContext,
+  ): Promise<PollRequest[]> {
+    const polls = await pollsReceived(request);
+    for (const poll of polls) {
+      if (poll.startTime === null) expect(poll).toEqual(SYNC_LIST_REQUEST);
+    }
+    return polls.filter((poll) => poll.startTime !== null);
   }
 
   /** Ids of the polled deliveries the app received, in arrival order. */
@@ -310,7 +356,11 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
       resource_type: "capture",
       resource: { id: `CAP-${run}-${i}`, status: "COMPLETED" },
     }));
-    await queueEvents(request, events);
+    // Starting the relay from the chip also runs syncAll("auto"), whose
+    // webhook_events pull lists this same endpoint with no window. The hold
+    // makes that request land between the relay's pages on every run, which
+    // is what a loaded machine did now and then (#1042).
+    await queueEvents(request, events, { holdNextPage: true });
 
     await page.goto(`${CREDENTIALED}/dashboard`);
     await startPolling(page);
@@ -326,9 +376,24 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // ...in creation order, across the page boundaries.
     expect(await polledIds(request, run)).toEqual(events.map((e) => e.id));
 
-    // Three requests: the built window, then two `next` hops carrying
-    // PayPal's own paging cursor.
-    const polls = await pollsReceived(request);
+    // The auto-sync's list reached PayPal before the relay's last hop, where
+    // a read of every request took it for the relay's (#1042). The hold puts
+    // it between the pages; it lands first only if the sync beats the
+    // relay's first page, which is the same hazard.
+    const received = await pollsReceived(request);
+    const syncAt = received.findIndex((poll) => poll.startTime === null);
+    expect(
+      syncAt,
+      'syncAll("auto") never listed webhooks-events: the hold released on its 10 s cap',
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      syncAt,
+      "the sync's list arrived after the relay's last hop, so the hold did not force the interleave",
+    ).toBeLessThan(3);
+
+    // Three relay requests: the built window, then two `next` hops carrying
+    // PayPal's own paging cursor, undisturbed by the sync in between.
+    const polls = await relayPolls(request);
     expect(polls.slice(0, 3)).toEqual([
       expect.objectContaining({ pageSize: "50", indexId: null, moveTo: null }),
       expect.objectContaining({
@@ -342,7 +407,6 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
         moveTo: "next",
       }),
     ]);
-    expect(at(polls, 0).startTime).not.toBeNull();
   });
 
   test("a restart resumes from the persisted cursor, not from now", async ({
@@ -383,9 +447,14 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // chip has to appear in, and it put the failing click on a freshly loaded
     // dashboard, which is where the browser was caught no longer running the
     // page at all (#787, #958).
+    // The restart runs syncAll("auto") too, so only the relay's requests
+    // count: the sync's windowless list can reach PayPal first (#1042).
     await startPolling(page);
     await expect
-      .poll(async () => (await pollsReceived(request)).length, {
+      .poll(async () => (await relayPolls(request)).length, {
+        message:
+          "no relay request with a start_time: the relay did not restart, " +
+          "or it resumed with no window and was read as the auto-sync's list",
         timeout: 30_000,
       })
       .toBeGreaterThan(0);
@@ -394,7 +463,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // newer than the moment polling stopped) minus the 60s overlap. A cursor
     // that reset to "now" would have asked for stoppedAt − 54s or later, and
     // silently skipped everything created while Studio was down.
-    const resumed = at(await pollsReceived(request), 0);
+    const resumed = at(await relayPolls(request), 0);
     expect(Date.parse(String(resumed.startTime))).toBeLessThanOrEqual(
       stoppedAt - 60_000,
     );
@@ -407,7 +476,9 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     test.slow();
     // Sustained rate limiting: the list refuses every request, Retry-After
     // included, exactly as PayPal does it.
-    await queueEvents(request, [], { status: 429, retryAfter: 1 });
+    await queueEvents(request, [], {
+      failWith: { status: 429, retryAfter: 1 },
+    });
 
     await page.goto(`${CREDENTIALED}/dashboard`);
     await startPolling(page);

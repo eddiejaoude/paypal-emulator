@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 /**
  * Which Settings tab a spec is about.
  *
@@ -33,4 +35,32 @@ export const DEFAULT_SETTINGS_TAB: SettingsTabId = "sandbox";
  */
 export function settingsUrl(tab: SettingsTabId): string {
   return `/dashboard/settings?tab=${tab}`;
+}
+
+/**
+ * Set global chaos (#40) through its own form on the Testing tab. It fills
+ * the three knobs that can turn chaos on (latency, error rate and 429 rate)
+ * and puts any the caller does not name back at 0, so `setChaos(page, {})`
+ * turns chaos off. Retry-After is never filled: its floor is 1, and
+ * `chaosEnabled` (lib/chaos.ts) ignores `retryAfterSeconds`, so it cannot
+ * keep chaos on. Shared by e2e/settings.spec.ts and e2e/settings-tabs.spec.ts.
+ *
+ * Idempotent on purpose. Chaos is stored by the Studio, which outlives the
+ * test and is shared with the rest of the suite, and a test that timed out
+ * can fail its own cleanup on a page already torn down. So a retry can start
+ * with chaos already at the values it wants, and an unconditional click on
+ * Apply would hang on a disabled button (#1057).
+ */
+export async function setChaos(
+  page: Page,
+  values: { latency?: number; errors?: number; throttle?: number },
+) {
+  await page.goto(settingsUrl("testing"));
+  await page.getByLabel("Added latency").fill(String(values.latency ?? 0));
+  await page.getByLabel("Error rate").fill(String(values.errors ?? 0));
+  await page.getByLabel("429 rate").fill(String(values.throttle ?? 0));
+  // Apply is disabled when nothing changed — filling the values that are
+  // already stored is a no-op, and clicking a disabled button would hang.
+  const apply = page.getByRole("button", { name: "Apply chaos" });
+  if (await apply.isEnabled()) await apply.click();
 }

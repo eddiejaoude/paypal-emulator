@@ -959,7 +959,7 @@ export function RequestsClient({
                                   {isTokenExchange(log.path) ? (
                                     <span
                                       className="text-xs text-zinc-400"
-                                      title="The token exchange authenticates with a Basic pair Studio never stores, so it cannot be replayed from the log."
+                                      title="PayPal's token calls authenticate with a Basic pair Studio never stores, and the token a terminate ends is masked in the log, so neither can be replayed from it."
                                     >
                                       Not replayable
                                     </span>
