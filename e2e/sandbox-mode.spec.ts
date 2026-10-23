@@ -915,7 +915,10 @@ test.describe("Sandbox mode", () => {
    * narrowest panel the row ever sits in on a desktop; 1024 is where two do;
    * 412 is the mobile project's Pixel 7 and 320 the narrowest reflow width.
    * "Readable" is measured, not eyeballed: a `truncate` line clips exactly
-   * when its text is wider than its box.
+   * when its text is wider than its box. The fake's id is ten characters and
+   * an Orders v2 id is seventeen, so the id line is also held to the width
+   * of seventeen characters in its own computed font: a squeeze that still
+   * fits `ORD-FAKE-1` but would cut a real order id fails here.
    */
   test("a proxied order's id and customer stay readable beside the mark on the Overview", async ({
     page,
@@ -938,14 +941,37 @@ test.describe("Sandbox mode", () => {
         ["customer", customer],
       ] as const) {
         await expect(line).toBeVisible();
-        const box = await line.evaluate((el) => ({
-          client: el.clientWidth,
-          scroll: el.scrollWidth,
-        }));
+        const box = await line.evaluate((el) => {
+          // A hidden probe in the line's own font, so the floor follows
+          // whatever font the row renders rather than a hard-coded pixel
+          // count. A monospace digit is as wide as any id character.
+          const font = getComputedStyle(el);
+          const probe = document.createElement("span");
+          probe.textContent = "0".repeat(17);
+          Object.assign(probe.style, {
+            position: "absolute",
+            visibility: "hidden",
+            whiteSpace: "pre",
+            fontFamily: font.fontFamily,
+            fontSize: font.fontSize,
+            fontWeight: font.fontWeight,
+            letterSpacing: font.letterSpacing,
+          });
+          document.body.append(probe);
+          const need = probe.getBoundingClientRect().width;
+          probe.remove();
+          return { client: el.clientWidth, scroll: el.scrollWidth, need };
+        });
         expect(
           box.scroll,
           `the ${name} is clipped at ${width} px: ${box.scroll} px of text in a ${box.client} px box`,
         ).toBeLessThanOrEqual(box.client);
+        if (name === "order id") {
+          expect(
+            box.client,
+            `the order id's box at ${width} px is ${box.client} px, short of the ${box.need} px a seventeen-character Orders v2 id needs`,
+          ).toBeGreaterThanOrEqual(box.need);
+        }
       }
     }
     // The scan at the narrowest width, where the row is tightest.
