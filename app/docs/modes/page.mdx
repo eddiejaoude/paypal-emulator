@@ -296,20 +296,9 @@ Only the recording proxy records. A `PAYPAL_API_BASE` of `http://localhost:2999/
 
 ### Payments is empty after enabling Transaction Search
 
-A sync keeps getting `403` while a token minted before you enabled the feature is still in use, and two caches hold one. PayPal keeps handing out the same token for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785), and Studio keeps its copy in memory until it expires. To clear both:
+A sync keeps getting `403` while PayPal still hands out a token minted before you enabled the feature: it returns the same token for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785). Studio drops its own copy as soon as PayPal refuses it, so the token to end is the one PayPal holds.
 
-1. Ask PayPal for the token it is handing out, then terminate it. Set `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` to your sandbox pair first, and `ACCESS_TOKEN` to the `access_token` the first call returns before running the second. PayPal does not document the `terminate` endpoint; the answer above does.
-
-   ```bash
-   curl -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \
-     -d grant_type=client_credentials \
-     https://api-m.sandbox.paypal.com/v1/oauth2/token
-   curl -X POST -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \
-     -d "token=$ACCESS_TOKEN" \
-     https://api-m.sandbox.paypal.com/v1/oauth2/token/terminate
-   ```
-
-2. Restart Studio, or choose another sandbox app and then this one again, so Studio's next call exchanges the pair afresh. Then click **Sync sandbox data**.
+Once a sync has been refused for that reason, the sync menu in the header offers **Mint a new token** on the sandbox target (not in the sandbox snapshot). Click it: Studio asks PayPal to end the old token, mints a new one, and says whether the new one carries the reporting scope. If it does, click **Sync sandbox data**. If it still does not, Transaction Search is off for the app: turn it on at developer.paypal.com, then click **Mint a new token** again.
 
 Once the scope is live, a payment takes up to three hours to appear in Transaction Search ([PayPal's reporting API reference](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/reporting_transactions_v1.json)), so a sync that finds nothing is not a failure. [Syncing](#syncing) covers what a sync fetches.
 
