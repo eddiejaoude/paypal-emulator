@@ -9,6 +9,7 @@
  */
 
 import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
+import { SET_FORWARD_TARGET_NEXT_STEP } from "@/lib/mode-copy";
 import {
   type ActionResult,
   assertLocalRequest,
@@ -47,6 +48,8 @@ import {
   parseText,
 } from "@/lib/action-input";
 import { isCurrencyCode } from "@/lib/money";
+import { PayPalApiError } from "@/lib/paypal-http";
+import { errorIdentifiers } from "@/lib/paypal-errors";
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 
@@ -56,6 +59,13 @@ export type SandboxResult = ActionResult<{
   requestBody?: unknown;
   responseBody?: unknown;
   statusCode?: number;
+  /**
+   * The identifiers PayPal's error body named (`details[].issue`, then
+   * `name`), for a panel that answers one refusal specifically: a 422 is
+   * ORDER_NOT_APPROVED or INSTRUMENT_DECLINED, and only the first means the
+   * buyer still has to approve.
+   */
+  issues?: readonly string[];
   /** Extra key/value pairs surfaced as highlighted chips in the UI */
   meta?: Record<string, string>;
 }>;
@@ -218,6 +228,9 @@ async function sandboxOrderMutation(
       method: "POST",
       error: message,
       statusCode: statusFromError(message),
+      ...(err instanceof PayPalApiError
+        ? { issues: errorIdentifiers(err.rawBody()) }
+        : {}),
     };
   }
 }
@@ -462,7 +475,7 @@ function eventSequence(
 }
 
 /**
- * Fire a webhook straight at STUDIO_FORWARD_URL with no tunnel and no account.
+ * Fire a webhook straight at the forward target with no tunnel and no account.
  *
  * When a `resource` is supplied the payload is seeded with that record's real
  * ID, amount, currency, and customer email, and Studio's stored data is moved
@@ -487,10 +500,9 @@ export async function sandboxFireMockWebhook(
   if (!forwardUrl) {
     return {
       success: false,
-      endpoint: "STUDIO_FORWARD_URL",
+      endpoint: "forward target",
       method: "POST",
-      error:
-        "No STUDIO_FORWARD_URL configured. Add it to your .env to enable direct delivery.",
+      error: `No forward target is set, so Studio has nowhere to deliver this event. ${SET_FORWARD_TARGET_NEXT_STEP}`,
     };
   }
 
@@ -657,7 +669,7 @@ function deliveredMessage(mode: DeliveryMode, count: number): string {
 function unansweredError(transportError: string | undefined): string {
   return (
     "Your app did not answer that delivery. Check that it is running " +
-    "at STUDIO_FORWARD_URL, then send again." +
+    "at your forward target, then send again." +
     (transportError ? ` The transport reported: ${transportError}.` : "")
   );
 }

@@ -28,7 +28,7 @@ import {
   FAILURE_CLASS_LABELS,
   type ErrorGroup,
 } from "@/lib/error-groups";
-import { getMode } from "@/lib/env";
+import { getMode, getProxyBaseUrl } from "@/lib/env";
 import {
   COMPARE_WITH_EMULATOR_HREF,
   isPaymentRecordKind,
@@ -216,7 +216,7 @@ export default async function RequestsPage({
     ? timelineRowKeys[resourceRefKey(headerRef[0].kind, headerRef[0].id)]
     : undefined;
 
-  const envSnippet = "PAYPAL_API_BASE=http://localhost:2999/api/paypal";
+  const envSnippet = `PAYPAL_API_BASE=${getProxyBaseUrl()}`;
 
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
@@ -293,9 +293,10 @@ export default async function RequestsPage({
               either way; Authorization values are never stored.
             </p>
           </div>
-          {/* min-w-0 + break-all: the env line is 48 characters and would
-              otherwise hold this box at its max-content width, pushing the
-              callout past a 390px viewport. */}
+          {/* min-w-0 + break-all: the env line is about 50 characters,
+              however getProxyBaseUrl composes the origin, and would otherwise
+              hold this box at its max-content width, pushing the callout
+              past a 390px viewport. */}
           <div className="flex min-w-0 items-center gap-2 rounded border border-zinc-700 bg-zinc-950 px-3 py-2">
             <code className="font-mono text-xs break-all text-zinc-300">
               {envSnippet}

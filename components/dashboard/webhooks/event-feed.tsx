@@ -6,7 +6,14 @@
  */
 
 import type { WebhookEventSummary, WebhookDeliveryStatus } from "@/types";
-import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
+import {
+  NO_REAL_DELIVERIES,
+  SAMPLE_ATTEMPT_EXPLANATION,
+  SAMPLE_EXPLANATION,
+  SAMPLE_LABEL,
+  isMockEvent,
+  isUntouchedSample,
+} from "@/lib/webhook-health";
 import { FAULT_CASES } from "@/lib/webhook-policy";
 import { fmtTimeWithSeconds } from "@/lib/format";
 import { IconChevron } from "@/components/ui/icons";
@@ -143,6 +150,18 @@ export function EventFeed({
                       <span className="font-mono text-xs font-medium text-zinc-300">
                         {event.type}
                       </span>
+                      {/* Text, not a hue: the word is the marker, and it is
+                          its own button so the status button's accessible
+                          name stays the status alone. */}
+                      {isMockEvent(event) && (
+                        <Explanation
+                          wrapperClassName="ml-2"
+                          className="border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
+                          explanation={SAMPLE_EXPLANATION}
+                        >
+                          {SAMPLE_LABEL}
+                        </Explanation>
+                      )}
                       {event.faultCase && (
                         <Explanation
                           wrapperClassName="ml-2"
@@ -220,7 +239,12 @@ export function EventFeed({
                           event.faultCase === "dropped" &&
                           event.status === "PENDING"
                             ? DROPPED_TOOLTIP
-                            : undefined
+                            : // The same rule for a seeded row: its fixture
+                              // status is described as one until a real
+                              // retry makes it more than that.
+                              isUntouchedSample(event)
+                              ? SAMPLE_ATTEMPT_EXPLANATION
+                              : undefined
                         }
                       />
                     </td>
@@ -268,7 +292,7 @@ const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
   BLOCKED:
     "Studio refused to forward this delivery because it did not pass signature " +
     "verification. Stored here for inspection. Your app never received it.",
-  PENDING: "Received by Studio but not forwarded (no STUDIO_FORWARD_URL set).",
+  PENDING: "Received by Studio but not forwarded (no forward target set).",
 };
 
 /** A dropped fault test is PENDING for its own reason, not a missing URL. */

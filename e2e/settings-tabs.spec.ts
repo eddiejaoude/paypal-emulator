@@ -4,6 +4,7 @@ import { test, expect } from "./support/coverage-fixture";
 import {
   DEFAULT_SETTINGS_TAB,
   SETTINGS_TABS,
+  setChaos,
   settingsUrl,
   type SettingsTabId,
 } from "./support/settings";
@@ -341,10 +342,18 @@ test.describe("Settings tabs", () => {
     // Chaos has to be ON for the chip to exist, so this leaves it off again —
     // this Studio is shared with the rest of the suite, and a stray error
     // rate would fail every spec that runs after it.
-    await page.goto(settingsUrl("testing"));
-    await page.getByLabel("429 rate").fill("7");
-    await page.getByRole("button", { name: "Apply chaos" }).click();
-    await expect(page.getByTestId("chaos-status")).toContainText("7% 429s");
+    //
+    // Set, not assumed: an attempt that timed out did reach its `finally`,
+    // but on a page already torn down, so the cleanup's first navigation
+    // threw and chaos stayed at 7%. Its retry found the field already
+    // holding 7 and "Apply chaos" disabled, and hung on the click (#1057).
+    // A hook would meet the same closed page; setting the state here is what
+    // survives. setChaos sets every knob that can turn chaos on, and only
+    // applies a change.
+    await setChaos(page, { throttle: 7 });
+    await expect(page.getByTestId("chaos-status")).toContainText(
+      "Chaos on: 7% 429s",
+    );
 
     try {
       // From another page, so the click is a real navigation into Settings.
@@ -358,10 +367,7 @@ test.describe("Settings tabs", () => {
       await expect(page.locator("#chaos")).toBeVisible();
       expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     } finally {
-      await page.goto(settingsUrl("testing"));
-      await page.getByLabel("429 rate").fill("0");
-      const apply = page.getByRole("button", { name: "Apply chaos" });
-      if (await apply.isEnabled()) await apply.click();
+      await setChaos(page, {});
       await expect(page.getByTestId("chaos-status")).toContainText("Chaos off");
     }
   });
