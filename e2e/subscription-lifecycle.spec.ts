@@ -467,32 +467,62 @@ test.describe("Subscriptions page actions", () => {
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
     const changePlan = row.getByRole("button", { name: "Change plan" });
+    await expect(
+      page.getByRole("columnheader", { name: "Plan", exact: true }),
+    ).toBeVisible();
+    // Exact widths, as for the cancel question below: the hidden row buttons
+    // keep asking the table for the same widths while the picker is open,
+    // so no column moves by any amount. The picker used to replace them
+    // with a row that could not wrap, which more than doubled the Actions
+    // column and pushed the table past its container (#1115).
+    const headerWidths = () =>
+      page
+        .getByRole("columnheader")
+        .evaluateAll((headers) =>
+          headers.map((header) => header.getBoundingClientRect().width),
+        );
+    const columnWidths = await headerWidths();
 
     await changePlan.focus();
     await page.keyboard.press("Enter");
 
     const select = row.getByRole("combobox", { name: "Choose a new plan." });
     await expect(select).toBeFocused();
+    expect(await headerWidths()).toEqual(columnWidths);
     const question = row.getByText("Choose a new plan.", { exact: true });
     const questionId = await question.getAttribute("id");
     const selectId = await select.getAttribute("id");
     expect(questionId).toBeTruthy();
     expect(selectId).toBeTruthy();
     await expect(question).toHaveAttribute("for", selectId ?? "");
-    await expect(row.getByRole("button", { name: "Keep" })).toHaveAttribute(
+    const keep = row.getByRole("button", { name: "Keep" });
+    const requestChange = row.getByRole("button", { name: "Request change" });
+    await expect(keep).toHaveAttribute("aria-describedby", questionId ?? "");
+    await expect(requestChange).toHaveAttribute(
       "aria-describedby",
       questionId ?? "",
     );
-    await expect(
-      row.getByRole("button", { name: "Request change" }),
-    ).toHaveAttribute("aria-describedby", questionId ?? "");
+    // The row's own buttons stay in the DOM under the picker, so prove they
+    // are out of the accessibility tree and the tab order: Tab walks the
+    // select, Keep and Request change in that order, and Shift+Tab from the
+    // select leaves the Actions cell instead of landing on one of them.
+    await expect(changePlan).toHaveCount(0);
+    await page.keyboard.press("Tab");
+    await expect(keep).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(requestChange).toBeFocused();
+    await select.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(select).not.toBeFocused();
+    await expect(row.locator("td").last().locator(":focus")).toHaveCount(0);
+    await select.focus();
 
     await page.keyboard.press("Escape");
     await expect(changePlan).toBeFocused();
 
     await page.keyboard.press("Enter");
     await expect(select).toBeFocused();
-    await row.getByRole("button", { name: "Keep" }).click();
+    await keep.click();
     await expect(changePlan).toBeFocused();
   });
 
