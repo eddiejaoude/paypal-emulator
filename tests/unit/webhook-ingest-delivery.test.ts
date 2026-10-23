@@ -1282,7 +1282,7 @@ describe("retryForward", () => {
     expect(res.status).toBe(422);
     const body = (await res.json()) as PipelineAnswer;
     expect(body.name).toBe("STUDIO_FORWARD_URL_MISSING");
-    expect(body.message).toContain("STUDIO_FORWARD_URL");
+    expect(body.message).toContain("forward target in Settings");
     expect(router.calls).toHaveLength(0);
   });
 });

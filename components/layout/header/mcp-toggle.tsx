@@ -7,6 +7,7 @@ import { useOutsideClick } from "@/lib/use-outside-click";
 import { CopyButton } from "@/components/ui/copy-button";
 import { IconX } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { MCP_PATH } from "@/lib/mode-copy";
 
 /**
  * Toolbar control for the MCP endpoint (/api/mcp).
@@ -16,8 +17,6 @@ import { Button } from "@/components/ui/button";
  * checks. When enabled, the popover surfaces the connect command an agent
  * (Claude Code / Cursor) needs. Off by default; see app/docs/mcp.
  */
-
-const MCP_PATH = "/api/mcp";
 
 function IconPlug() {
   return (

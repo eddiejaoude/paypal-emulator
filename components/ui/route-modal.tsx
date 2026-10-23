@@ -1,12 +1,22 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { createContext, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   FOCUSABLE_SELECTOR,
   lockScroll,
   nextTrapFocus,
 } from "@/lib/focus-trap";
+
+/**
+ * True inside a RouteModal: the content is an intercepted route drawn over
+ * the page the reader came from, not a page of its own. A control that
+ * would hard-navigate to the URL the overlay already shows (the approval
+ * card following a return_url that is Studio's own /approve) reads it and
+ * stays put instead, since leaving would take the page beneath with it
+ * (#1022).
+ */
+export const InRouteModal = createContext(false);
 
 /**
  * Overlay chrome for intercepted routes — the Next.js parallel-route modal
@@ -106,7 +116,7 @@ export function RouteModal({
             />
           </svg>
         </button>
-        {children}
+        <InRouteModal value={true}>{children}</InRouteModal>
       </div>
     </div>
   );

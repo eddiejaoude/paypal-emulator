@@ -1,6 +1,12 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
+import {
+  useContext,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
+import { InRouteModal } from "@/components/ui/route-modal";
 import {
   approveOrderAction,
   type ApproveOrderResult,
@@ -18,6 +24,13 @@ interface Props {
   cancelUrl?: string;
   /** Whether a return_url exists — shown in the post-approve explainer. */
   hasReturnUrl: boolean;
+  /**
+   * Whether the return_url / cancel_url is Studio's own approval page
+   * (lib/env.ts isStudioApprovalPage), decided on the server by the
+   * function that builds that URL. The Test Lab's subscriptions send it.
+   */
+  returnsToStudio?: boolean;
+  cancelsToStudio?: boolean;
   /**
    * Set when Studio's v6 SDK shim opened this page as its checkout popup: the
    * app window's (loopback) origin, which hears about the buyer's choice
@@ -53,11 +66,22 @@ export function ApproveButtons({
   kind = "order",
   cancelUrl,
   hasReturnUrl,
+  returnsToStudio = false,
+  cancelsToStudio = false,
   shimOpenerOrigin,
 }: Props) {
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
+  // In the dashboard overlay the URL already is /approve. A return_url or
+  // cancel_url that is Studio's own approval page would hard-navigate there
+  // and drop the page beneath the overlay, only to show this consent again,
+  // so the choice settles here and the copy below says why. The standalone
+  // page still follows it: a workflow run reads the PayerID that return leg
+  // carries (e2e/workflows.spec.ts).
+  const inOverlay = useContext(InRouteModal);
+  const settleApprove = inOverlay && returnsToStudio;
+  const settleCancel = inOverlay && cancelsToStudio;
   // Whether a window opened this one. A shim URL pasted into a tab carries
   // the opener origin but has no opener, so it falls back to the ordinary
   // redirect or end state, and the return_url hint below must say so. Read
@@ -134,7 +158,7 @@ export function ApproveButtons({
         setState("approved");
         return;
       }
-      if (result.returnUrl) {
+      if (result.returnUrl && !settleApprove) {
         window.location.assign(result.returnUrl);
         return;
       }
@@ -149,7 +173,7 @@ export function ApproveButtons({
       setState("cancelled");
       return;
     }
-    if (cancelUrl) {
+    if (cancelUrl && !settleCancel) {
       window.location.assign(withQuery(cancelUrl, { token }));
       return;
     }
@@ -178,6 +202,8 @@ export function ApproveButtons({
                 : "Your server can now capture it. "}
           {toldShim ? (
             "Your app's window has been told and runs its onApprove next. You can close this window."
+          ) : settleApprove ? (
+            "Its return_url is Studio's own approval page, so the choice settled here and the page beneath kept its place."
           ) : kind === "setup-token" ? (
             "With real PayPal the buyer would return to the setup token's return_url."
           ) : (
@@ -210,6 +236,8 @@ export function ApproveButtons({
                 : "The order stays PENDING: nothing was approved or charged, and the buyer could return later. "}
           {toldShim ? (
             "Your app's window has been told and runs its onCancel next. You can close this window."
+          ) : settleCancel ? (
+            "Its cancel_url is Studio's own approval page, so the choice settled here and the page beneath kept its place."
           ) : kind === "setup-token" ? (
             "With real PayPal the buyer would land on the setup token's cancel_url."
           ) : (
@@ -259,7 +287,7 @@ export function ApproveButtons({
       >
         Cancel and return
       </button>
-      {hasReturnUrl && !shimTarget && (
+      {hasReturnUrl && !shimTarget && !settleApprove && (
         <p className="text-center text-[11px] text-zinc-400">
           Approving redirects to this order&apos;s return_url
         </p>

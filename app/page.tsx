@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import pkg from "@/package.json";
 import { FlowDiagram } from "@/components/landing/flow-diagram";
+import { SandboxLimits } from "@/components/landing/sandbox-limits";
 import { IconStudioMark } from "@/components/ui/icons";
 import { LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
@@ -193,6 +194,10 @@ export default function Home() {
             </span>
             .
           </p>
+          <SandboxLimits
+            className="mt-4 max-w-2xl text-sm leading-relaxed text-zinc-400"
+            linkClassName="text-zinc-200 underline underline-offset-2 hover:text-zinc-50"
+          />
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
@@ -210,16 +215,22 @@ export default function Home() {
             <GitHubLink className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100" />
           </div>
 
-          {/* Quick start */}
+          {/* Quick start. The comment says what README:11 says, because a
+              fresh clone does not boot straight into the dashboard: the
+              first-run gate (#274) asks for a sandbox app, and the wizard's
+              "Start offline instead" is the no-account way past it (#1017).
+              Two comment lines of their own, so neither one is wider than
+              the git clone line above them. */}
           <pre className="mt-10 max-w-xl overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 font-mono text-xs leading-relaxed text-zinc-300">
             <code>
               <span className="text-zinc-500">$</span> git clone{" "}
               {repoUrl ?? "<your-repo-url>"} paypal-studio{"\n"}
               <span className="text-zinc-500">$</span> cd paypal-studio && npm
               install{"\n"}
-              <span className="text-zinc-500">$</span> npm run dev{"  "}
+              <span className="text-zinc-500">$</span> npm run dev{"\n"}
               <span className="text-zinc-400">
-                # boots offline with sample data: no credentials needed
+                # the first run asks for a PayPal sandbox app{"\n"}
+                {'# "Start offline instead" skips it: no account needed'}
               </span>
             </code>
           </pre>

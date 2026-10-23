@@ -8,12 +8,13 @@ import {
 } from "@/lib/studio-stream";
 import type { ForwardTargetHealth } from "@/lib/forward-target";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
+import { FORWARD_TARGET_HREF, FORWARD_TARGET_LOCATION } from "@/lib/mode-copy";
 
 // ─── App indicator ────────────────────────────────────────────────────────────
 
 /**
- * Shows whether STUDIO_FORWARD_URL is configured and the target dev server is
- * reachable.
+ * Shows whether a webhook forward target is configured (in Settings, or by
+ * STUDIO_FORWARD_URL) and the target dev server is reachable.
  *
  * States:
  *   • not configured → grey chip → links to settings to configure it
@@ -32,6 +33,21 @@ import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
  */
 export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
   const [health, setHealth] = useState<ForwardTargetHealth>(initial);
+  // The target can change under a mounted chip: a save in Settings
+  // re-renders the layout with a new `initial`, and the probe result held in
+  // state still describes the old target (a cleared one would go on reading
+  // as configured). Reconciled during render, on the fields the server
+  // decides, so a navigation that hands over an equal value does not throw
+  // away a probe verdict.
+  const [seen, setSeen] = useState(initial);
+  if (
+    initial.configured !== seen.configured ||
+    initial.url !== seen.url ||
+    initial.unverifiedBypass !== seen.unverifiedBypass
+  ) {
+    setSeen(initial);
+    setHealth(initial);
+  }
   const needsProbe = initial.configured && !initial.unverifiedBypass;
   const [transfer, setTransfer] = useState<StudioTransferEvent | null>(null);
   const transferTimer = useRef<number | null>(null);
@@ -73,6 +89,9 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     }
   }, []);
 
+  // Keyed on the target too, so a new one saved in Settings is dialled at
+  // once rather than at the next 30-second tick.
+  const probedUrl = initial.url;
   useEffect(() => {
     if (!needsProbe) return;
     // `check` only calls setState after an `await`, so there is no synchronous
@@ -82,7 +101,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     void check();
     const id = setInterval(() => void check(), 30_000);
     return () => clearInterval(id);
-  }, [check, needsProbe]);
+  }, [check, needsProbe, probedUrl]);
 
   // Forward glyph: an arrow delivering into your app (the vertical bar).
   const glyph = (
@@ -112,12 +131,11 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
 
   if (!health.configured) {
     return (
-      // `?tab=webhooks`: Settings mounts one tab's sections, and
-      // STUDIO_FORWARD_URL is on that one.
+      // Lands on the Settings field that sets the target.
       <Link
-        href="/dashboard/settings?tab=webhooks"
+        href={FORWARD_TARGET_HREF}
         {...transferAttrs}
-        title="Webhook forwarding is off. Set STUDIO_FORWARD_URL to deliver incoming PayPal webhook events to your app's handler. Click to configure."
+        title={`Webhook forwarding is off. To deliver incoming PayPal webhook events to your app, set its handler as ${FORWARD_TARGET_LOCATION}. Click to set it.`}
         className="toolbar-chip flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-300"
       >
         {glyph}
@@ -179,7 +197,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
   return (
     <Link
       {...transferAttrs}
-      href="/dashboard/settings?tab=webhooks"
+      href={FORWARD_TARGET_HREF}
       title={`Studio can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
       className="toolbar-chip flex items-center gap-1.5 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 hover:bg-red-950/30"
     >

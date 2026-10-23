@@ -24,6 +24,7 @@ const actions = vi.hoisted(() => ({
   syncDueOnResume: vi.fn(),
 }));
 vi.mock("@/app/actions/sync", () => actions);
+vi.mock("@/app/actions/credentials", () => ({ mintNewToken: vi.fn() }));
 
 const MINUTE = 60_000;
 const DUE_MS = 5 * MINUTE;
@@ -51,6 +52,7 @@ function status(
     syncDays: 7,
     resumeDueMs: DUE_MS,
     snapshot: opts.snapshot ?? false,
+    reportingScopeRefused: false,
     meta: [
       { dataType: "transactions", lastSynced: ago(MINUTE), recordCount: 1 },
       {

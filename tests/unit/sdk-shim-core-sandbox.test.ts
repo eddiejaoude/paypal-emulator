@@ -13,6 +13,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 import type * as CoreRoute from "@/app/api/sdk-shim/v6/[revision]/core/route";
 import type * as ApprovalRoute from "@/app/api/sdk-shim/v6/[revision]/approval/route";
 
@@ -36,10 +37,7 @@ const ctx = { params: Promise.resolve({ revision: "1" }) };
 
 describe("with Studio pointed at PayPal's sandbox", () => {
   it("still serves the script, carrying the reason createInstance will reject with", async () => {
-    const res = await core.GET(
-      new Request("http://localhost:2999/api/sdk-shim/v6/1/core"),
-      ctx,
-    );
+    const res = await core.GET(loopbackRequest("/api/sdk-shim/v6/1/core"), ctx);
     expect(res.status).toBe(200);
     const script = await res.text();
     expect(script).not.toContain('"unavailable":null');
@@ -48,10 +46,9 @@ describe("with Studio pointed at PayPal's sandbox", () => {
 
   it("refuses to say anything was approved", async () => {
     const res = await approval.GET(
-      new Request(
-        "http://localhost:2999/api/sdk-shim/v6/1/approval?token=ORD-ANY",
-        { headers: { origin: "http://localhost:8080" } },
-      ),
+      loopbackRequest("/api/sdk-shim/v6/1/approval?token=ORD-ANY", "GET", {
+        headers: { origin: "http://localhost:8080" },
+      }),
       ctx,
     );
     expect(res.status).toBe(409);
