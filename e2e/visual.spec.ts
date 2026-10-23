@@ -755,8 +755,10 @@ test.describe("Visual regression", () => {
     //
     // Retaken at #1071 for a layout change: each Recent Payments row is a
     // two-line grid now, the id beside the amount and the customer beside
-    // the status. The shot ends at the first row's top edge, so what moved
-    // is that row's status badge, which is no longer on the id's line.
+    // the status. The shot ends at the first row's top edge, which catches
+    // the top of two things that moved: the status badge dropped to the
+    // second line and left the strip, and the amount, which used to be
+    // centred across the whole row, rose to the first line and entered it.
     //
     // Retaken at #578 for a content change: the Handler Acceptance figure
     // changed from a dash to "Not measured". The md5s below identify the #432
