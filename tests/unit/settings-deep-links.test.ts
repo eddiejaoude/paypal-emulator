@@ -75,13 +75,21 @@ const ANCHORS: readonly string[] = SETTINGS_SECTIONS.map((s) => s.anchor);
 describe("deep links into Settings", () => {
   it("finds the links it is guarding", () => {
     // A pattern that stopped matching would pass every case below by
-    // checking nothing, so the shared hrefs the dashboard links through
-    // (ADD_SANDBOX_APP_HREF, which the Sandboxes empty state uses, and
-    // FORWARD_TARGET_HREF) are named.
-    const where = LINKS.map((link) => link.where.split(":")[0]);
-    expect(where).toContain(join("lib", "first-session.ts"));
-    expect(where).toContain(join("lib", "mode-copy.ts"));
-    expect(LINKS.length).toBeGreaterThan(10);
+    // checking nothing, so the shared hrefs the dashboard links through are
+    // named: ADD_SANDBOX_APP_HREF (the Sandboxes empty state, the
+    // first-session card and Health's credential fixes) and
+    // FORWARD_TARGET_HREF, both in lib/mode-copy.ts.
+    const modeCopy = LINKS.filter((link) =>
+      link.where.startsWith(`${join("lib", "mode-copy.ts")}:`),
+    ).map(({ tab, anchor }) => ({ tab, anchor }));
+    expect(modeCopy).toContainEqual({
+      tab: "sandbox",
+      anchor: "sandbox-profiles",
+    });
+    expect(modeCopy).toContainEqual({
+      tab: "webhooks",
+      anchor: "forward-target",
+    });
   });
 
   it("name an anchor the section table lists", () => {

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SandboxComparison } from "@/components/dashboard/sandbox-comparison";
 import { navLabel } from "@/components/layout/nav-items";
 import { ButtonLink } from "@/components/ui/button";
-import { ADD_SANDBOX_APP_HREF } from "@/lib/first-session";
+import { ADD_SANDBOX_APP_HREF } from "@/lib/mode-copy";
 import { listSandboxLocalSummaries } from "@/lib/sandbox-overview";
 
 export const metadata: Metadata = { title: navLabel("sandboxes") };

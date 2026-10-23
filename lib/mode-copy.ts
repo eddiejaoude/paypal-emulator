@@ -204,6 +204,16 @@ export const FORWARD_TARGET_HREF =
 export const SET_FORWARD_TARGET_NEXT_STEP = `Set your handler's URL as ${FORWARD_TARGET_LOCATION}.`;
 
 /**
+ * Where a link to "add a sandbox app" lands: the Settings section that holds
+ * the "Add sandbox app" button and the stored profiles. The header's "+"
+ * opens a sheet with no address of its own, so this is the add control a
+ * link can land on. The first-session card, the Sandboxes empty state (#1053)
+ * and Health's credential fix links all send someone here.
+ */
+export const ADD_SANDBOX_APP_HREF =
+  "/dashboard/settings?tab=sandbox#sandbox-profiles";
+
+/**
  * Why the Settings field is locked while STUDIO_FORWARD_URL is set: shown
  * beside the disabled field, and returned by the Server Action that refuses
  * a save in that state, so the reason a developer reads is the same either

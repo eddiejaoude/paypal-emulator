@@ -8,6 +8,7 @@ import {
 } from "@/lib/journey-model";
 import { savedJourneySources } from "@/lib/journey-store";
 import {
+  ADD_SANDBOX_APP_HREF,
   FORWARD_TARGET_HREF,
   SANDBOX_APP_LABEL,
   SET_FORWARD_TARGET_NEXT_STEP,
@@ -85,16 +86,6 @@ export interface FirstSessionStep {
   /** One sentence: what the tick rests on, or what is still missing. */
   detail: string;
 }
-
-/**
- * Where Settings mounts the sandbox apps and their "Add sandbox app" button.
- * The header's "+" opens a sheet with no address of its own, so this is the
- * add control a link can land on. The Sandboxes empty state links here too
- * (#1053), and tests/unit/settings-deep-links.test.ts holds the anchor to
- * SETTINGS_SECTIONS in app/dashboard/settings/tabs.ts.
- */
-export const ADD_SANDBOX_APP_HREF =
-  "/dashboard/settings?tab=sandbox#sandbox-profiles";
 
 /** How a non-application journey source is named in the record row. */
 const OTHER_SOURCE_NAMES: Record<Exclude<SelectableSourceId, "app">, string> = {
