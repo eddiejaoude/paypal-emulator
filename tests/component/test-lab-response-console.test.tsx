@@ -238,18 +238,26 @@ describe("ResponseConsole", () => {
     },
   );
 
-  it("emulator: a create response whose only meta is the approve URL shows no chip", () => {
+  it("emulator: a create response whose only meta is the approve URL renders no empty chip strip", () => {
+    const entry = created({
+      approveUrl: "http://127.0.0.1:4000/api/mock/approve?token=ORD-2",
+    });
     render(
       <ResponseConsole
-        entry={created({
-          approveUrl: "http://127.0.0.1:4000/api/mock/approve?token=ORD-2",
-        })}
+        entry={{
+          ...entry,
+          result: { ...entry.result, requestBody: { intent: "CAPTURE" } },
+        }}
         target="emulator"
       />,
     );
 
-    expect(console_().textContent).not.toContain("approveUrl");
-    expect(console_().querySelectorAll("a")).toHaveLength(0);
+    // With every chip filtered out, the strip itself has to go too: the
+    // status bar is followed directly by the request body disclosure, not by
+    // an empty bordered row.
+    const statusBar = screen.getByText("201 Created").parentElement;
+    const next = statusBar?.nextElementSibling ?? null;
+    expect(next?.contains(requestToggle())).toBe(true);
   });
 
   it("sandbox: the create response still links PayPal's approve URL in a new tab", () => {
