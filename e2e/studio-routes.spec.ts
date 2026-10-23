@@ -102,7 +102,12 @@ test.describe("/api/studio/activity", () => {
         },
         { timeout: 10_000 },
       )
-      .toEqual({ sub: "buyer", amount: { amount: 31, currency: "EUR" } });
+      .toEqual({
+        // The Payments list's label (customerLabelFor, #1003): the
+        // emulator's buyer has an email and no name.
+        sub: "buyer@personal.example.com",
+        amount: { amount: 31, currency: "EUR" },
+      });
   });
 
   test("answers the exact feed shape and nothing else", async ({ request }) => {

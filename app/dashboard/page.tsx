@@ -28,7 +28,7 @@ import {
   type PaymentDataScope,
 } from "@/lib/dashboard-metrics";
 import type { CurrencyBreakdown } from "@/types";
-import { paypalIdFor } from "@/types";
+import { customerLabelFor, paypalIdFor } from "@/types";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -438,7 +438,7 @@ export default async function OverviewPage() {
                         {paypalIdFor(payment)}
                       </p>
                       <p className="mt-0.5 truncate text-xs text-zinc-400">
-                        {payment.customer}
+                        {customerLabelFor(payment)}
                       </p>
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-4">

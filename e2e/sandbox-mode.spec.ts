@@ -1082,6 +1082,59 @@ test.describe("Sandbox mode", () => {
     expect(detailStops).not.toContain("unknown");
   });
 
+  /**
+   * The same payer-less order everywhere else a payment names its customer
+   * (#1003). The Overview's Recent payments printed an empty line for it,
+   * the command palette's line opened on a bare separator, and the Test lab's
+   * simulator picker left an empty segment between two. Each reads the label
+   * the Payments list reads now (customerLabelFor).
+   */
+  test("a payment with no customer reads unknown on the Overview, in search and in the Test lab", async ({
+    page,
+  }) => {
+    expect(observedOrderId).not.toBe("");
+
+    await page.goto("/dashboard");
+    const recent = page.locator(
+      '[data-testid="overview-panel"][data-label="Recent Payments"]',
+    );
+    const row = recent.getByRole("link").filter({ hasText: observedOrderId });
+    await expect(row.getByText("unknown", { exact: true })).toBeVisible();
+    // Keyboard only: Tab reaches the row, and what it reads names the
+    // customer in a word right after the order id.
+    await focusByTab(page, row);
+    await expect(row).toBeFocused();
+    await expect(row).toHaveAccessibleName(
+      new RegExp(`^${observedOrderId}\\s*unknown\\s`),
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "overview, payment with no customer",
+    );
+
+    // The palette, opened from the keyboard the way search.spec.ts opens it:
+    // the chord only works once the header trigger reports it is hydrated.
+    await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+      "data-hydrated",
+      "true",
+    );
+    await page.keyboard.press("Meta+k");
+    await page
+      .getByRole("combobox", { name: /Search pages/ })
+      .fill(observedOrderId);
+    await expect(
+      page.getByRole("option").filter({ hasText: observedOrderId }),
+    ).toContainText(/unknown · \$42\.00 · /);
+
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    const picker = page.getByRole("combobox", { name: /^Order/ });
+    await expect(
+      picker.getByRole("option", {
+        name: new RegExp(observedOrderId.slice(-10)),
+      }),
+    ).toHaveText(/·\s+unknown\s+·\s+USD 42\.00$/);
+  });
+
   test("PayPal publishing the order supersedes the observation and counts it", async ({
     page,
     request,

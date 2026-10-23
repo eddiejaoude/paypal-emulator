@@ -8,7 +8,7 @@
 
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
-import { orderIntent } from "@/types";
+import { customerLabelFor, orderIntent } from "@/types";
 import type { PaymentRecord, Subscriber } from "@/types";
 import { Select } from "@/components/ui/select";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
@@ -54,21 +54,28 @@ function buildResourceOptions(
   subscribers: Subscriber[],
 ): ResourceOption[] {
   if (category === "order") {
-    return payments.map((p): ResourceOption => ({
-      value: p.id,
-      label: `…${p.id.slice(-10)}  ·  ${p.customer.length > 28 ? p.customer.slice(0, 28) + "…" : p.customer}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
-      data: {
-        id: p.id,
-        type: "order",
-        // Only an Orders v2 order carries an intent — a reporting row
-        // leaves it unset rather than claiming CAPTURE.
-        intent: orderIntent(p),
-        amount: p.amount,
-        currency: p.currency,
-        customer: p.customer,
-        status: p.status,
-      },
-    }));
+    return payments.map((p): ResourceOption => {
+      const customerLabel = customerLabelFor(p);
+      return {
+        value: p.id,
+        label: `…${p.id.slice(-10)}  ·  ${customerLabel.length > 28 ? customerLabel.slice(0, 28) + "…" : customerLabel}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
+        data: {
+          id: p.id,
+          type: "order",
+          // Only an Orders v2 order carries an intent — a reporting row
+          // leaves it unset rather than claiming CAPTURE.
+          intent: orderIntent(p),
+          amount: p.amount,
+          currency: p.currency,
+          // The raw email, not the label: a handler looks the customer up
+          // by it, so "unknown" must never reach the payload. An empty one
+          // stays empty, and the console's chips drop it
+          // (app/actions/sandbox.ts, resourceMeta).
+          customer: p.customer,
+          status: p.status,
+        },
+      };
+    });
   }
 
   return subscribers.map((s): ResourceOption => ({

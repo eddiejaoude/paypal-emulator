@@ -235,10 +235,12 @@ test.describe("Activity page and the unseen badge", () => {
     const panel = page.locator(
       '[data-testid="overview-panel"][data-label="Activity"]',
     );
+    // The customer is the label the Payments list uses (customerLabelFor,
+    // #1003): the emulator's buyer has an email and no name.
     for (const surface of [rail, panel]) {
       await expect(
         surface.getByRole("listitem").filter({ hasText: orderId }),
-      ).toContainText("buyer · €31.00");
+      ).toContainText("buyer@personal.example.com · €31.00");
     }
 
     // The rail is 224px wide, so a customer name and a three-digit amount

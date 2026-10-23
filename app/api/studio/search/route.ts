@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { listPayments, listSubscribers, listWebhookEvents } from "@/lib/paypal";
 import { fmtCurrency } from "@/lib/format";
-import { paypalIdFor } from "@/types";
+import { customerLabelFor, paypalIdFor } from "@/types";
 import { jsonError } from "@/lib/api-error";
 import { forbiddenTunnel } from "@/lib/request-origin";
 import { subscriberHref } from "@/lib/subscriber-href";
@@ -63,7 +63,7 @@ export async function GET(req: Request): Promise<Response> {
         type: p.kind,
         id: p.id,
         label: paypalIdFor(p),
-        sub: `${p.customerName ?? p.customer} · ${fmtCurrency(p.amount, p.currency)} · ${p.status}`,
+        sub: `${customerLabelFor(p)} · ${fmtCurrency(p.amount, p.currency)} · ${p.status}`,
         href: `/dashboard/payments/${encodeURIComponent(p.id)}`,
       })),
       ...events.map((e): SearchItem => ({
