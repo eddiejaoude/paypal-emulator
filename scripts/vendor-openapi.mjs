@@ -26,7 +26,8 @@
  * read the diff. `--check` in CI would need the network, so it is a local
  * tool — `tests/unit/emulator-openapi.test.ts` is what guards the vendored
  * files' shape offline, and `tests/unit/vendor-openapi.test.ts` is what holds
- * the generated slices README to its template (`readmeOf`).
+ * the generated slices and catalog READMEs to their templates (`readmeOf`,
+ * `catalogReadmeOf`).
  */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
@@ -1645,6 +1646,53 @@ is built it is scanned for a live authority, and one found anywhere other
 than an example value fails the refresh rather than shipping.
 `;
 
+/**
+ * One row of the catalog README's table, as this script writes it, for one
+ * vendored document.
+ *
+ * Every cell comes from something committed: the family's `key`, `title` and
+ * `version` are in `catalog/index.json` `families`, `operations` and
+ * `emulated` count its `operations` for that family, and `bytes` is the size
+ * of the committed `catalog/<key>.json`, which is exactly the text `main()`
+ * measures and writes. So `tests/unit/vendor-openapi.test.ts` builds the rows
+ * from those files rather than reading them back out of the README it is
+ * checking.
+ *
+ * Takes counts rather than the operations themselves so `main()` measures
+ * each once and its log line reports the same numbers the row does.
+ *
+ * @param {{ key: string, title: string, version: string }} family
+ * @param {{ operations: number, emulated: number, bytes: number }} counts
+ *   `bytes` is the UTF-8 byte length of the family's catalog file
+ * @returns {string}
+ */
+export function catalogRowOf(family, { operations, emulated, bytes }) {
+  return `| \`${family.key}\` | ${family.title} | ${family.version} | ${operations} | ${emulated} | ${bytes.toLocaleString("en-US")} |`;
+}
+
+/**
+ * The catalog README byte for byte as this script writes it, from the
+ * catalog table's rows (one `catalogRowOf` string per vendored document) and
+ * the operation summaries `catalog/index.json` lists.
+ *
+ * Exported for the same reason as `readmeOf`, with one difference: nothing in
+ * this README needs the network, so `tests/unit/vendor-openapi.test.ts`
+ * renders all of it, table included, from the committed catalog files, and a
+ * hand edit anywhere in the generated file that never reached
+ * `CATALOG_README` or `catalogRowOf` fails the unit suite instead of being
+ * reverted by the next re-vendor (#1083).
+ *
+ * @param {string[]} rows
+ * @param {ReadonlyArray<{ emulated: boolean }>} summaries
+ * @returns {Promise<string>}
+ */
+export async function catalogReadmeOf(rows, summaries) {
+  return await formatted(
+    CATALOG_README(rows.join("\n"), summaries),
+    join(CATALOG_DIR, "README.md"),
+  );
+}
+
 // ─── Run ────────────────────────────────────────────────────────────────────
 
 /**
@@ -1752,15 +1800,18 @@ export async function main(argv = process.argv) {
     const vendoredBytes = Buffer.byteLength(vendored, "utf8").toLocaleString(
       "en-US",
     );
-    const catalogBytes = Buffer.byteLength(catalogText, "utf8").toLocaleString(
-      "en-US",
-    );
+    const catalogByteCount = Buffer.byteLength(catalogText, "utf8");
+    const catalogBytes = catalogByteCount.toLocaleString("en-US");
     rows.push(
       `| \`${slice.out}\` | \`openapi/${slice.file}\` | ${doc.info?.version ?? "?"} | ${slice.operations.length} | ${vendoredBytes} | \`${sha.slice(0, 16)}…\` |`,
     );
     const emulated = catalog.operations.filter((one) => one.emulated).length;
     catalogRows.push(
-      `| \`${slice.out}\` | ${catalog.title} | ${catalog.version} | ${catalog.operations.length} | ${emulated} | ${catalogBytes} |`,
+      catalogRowOf(catalog, {
+        operations: catalog.operations.length,
+        emulated,
+        bytes: catalogByteCount,
+      }),
     );
     console.log(
       `${check ? "checked" : "wrote"} ${slice.out}.json (${vendoredBytes} bytes, ${slice.operations.length} operations) ` +
@@ -1810,13 +1861,9 @@ export async function main(argv = process.argv) {
 
   emit(join(OUT_DIR, "README.md"), await readmeOf(rows), "README.md");
 
-  const catalogReadmeTarget = join(CATALOG_DIR, "README.md");
   emit(
-    catalogReadmeTarget,
-    await formatted(
-      CATALOG_README(catalogRows.join("\n"), summaries),
-      catalogReadmeTarget,
-    ),
+    join(CATALOG_DIR, "README.md"),
+    await catalogReadmeOf(catalogRows, summaries),
     "catalog/README.md",
   );
 

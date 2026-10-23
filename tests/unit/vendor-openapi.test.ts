@@ -43,15 +43,19 @@
  * break naive resolution code, and a test that needed the network would run
  * nowhere.
  *
- * `readmeOf` is the last describe: the generated slices README checked
- * against the template it is generated from, offline (#1004).
+ * `readmeOf`, `catalogReadmeOf` and `catalogRowOf` are the last three
+ * describes: the generated slices and catalog READMEs checked against the
+ * templates they are generated from, offline, and the catalog table's row
+ * format at its boundaries (#1004, #1083).
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isRecord } from "@/lib/type-guards";
 import {
+  catalogReadmeOf,
   catalogRequestBodyOf,
+  catalogRowOf,
   readmeOf,
   requestBodyOf,
   sliceOf,
@@ -593,5 +597,91 @@ describe("readmeOf", () => {
     expect(
       rows.map((row) => /`openapi\/([^`]+)`/.exec(row)?.[1]).sort(),
     ).toEqual(documents.sort());
+  });
+});
+
+describe("catalogReadmeOf", () => {
+  // The catalog README has the same exposure the slices README had (#1083):
+  // generated from `CATALOG_README`, compared with it only by the networked
+  // `npm run paypal:check`. Unlike the slices README, none of it needs the
+  // network: every table cell and the totals line come from the committed
+  // `catalog/index.json` and the sizes of the committed catalog files. So
+  // the rows are rendered from those through `catalogRowOf`, never read back
+  // out of the README under test, and a hand edit to any byte of it fails.
+  const CATALOG_DIR = "lib/explorer/catalog";
+  const committed = readFileSync(join(CATALOG_DIR, "README.md"), "utf8");
+  const index: unknown = JSON.parse(
+    readFileSync(join(CATALOG_DIR, "index.json"), "utf8"),
+  );
+  const operations =
+    isRecord(index) && Array.isArray(index.operations)
+      ? index.operations.filter(isRecord).map((one) => ({
+          family: one.family,
+          emulated: one.emulated === true,
+        }))
+      : [];
+  const families =
+    isRecord(index) && Array.isArray(index.families)
+      ? index.families
+          .filter(isRecord)
+          .flatMap(({ key, title, version }) =>
+            typeof key === "string" &&
+            typeof title === "string" &&
+            typeof version === "string"
+              ? [{ key, title, version }]
+              : [],
+          )
+      : [];
+  const rows = families.map((family) => {
+    const own = operations.filter((one) => one.family === family.key);
+    return catalogRowOf(family, {
+      operations: own.length,
+      emulated: own.filter((one) => one.emulated).length,
+      bytes: statSync(join(CATALOG_DIR, `${family.key}.json`)).size,
+    });
+  });
+
+  it("renders the committed catalog README byte for byte from its template", async () => {
+    expect(await catalogReadmeOf(rows, operations)).toBe(committed);
+  });
+
+  it("boundary, renders one row per committed catalog file and places every operation in one of them", () => {
+    // A family missing from index.json, or one whose fields failed to parse,
+    // would drop its row from both sides of the comparison above and still
+    // pass. The catalog files on disk are the independent list. Not empty,
+    // or an unreadable index would agree with an empty directory listing.
+    const files = readdirSync(CATALOG_DIR)
+      .filter((name) => name.endsWith(".json") && name !== "index.json")
+      .map((name) => name.slice(0, -".json".length));
+    const keys = families.map((family) => family.key);
+    expect(keys).not.toHaveLength(0);
+    expect([...keys].sort()).toEqual(files.sort());
+    expect(new Set(operations.map((one) => one.family))).toEqual(new Set(keys));
+  });
+});
+
+describe("catalogRowOf", () => {
+  const family = { key: "orders_v2", title: "Orders", version: "2.32" };
+
+  it.each([
+    {
+      label: "zero counts as 0",
+      counts: { operations: 0, emulated: 0, bytes: 0 },
+      cells: "0 | 0 | 0",
+    },
+    {
+      label: "999 bytes without a separator",
+      counts: { operations: 2, emulated: 1, bytes: 999 },
+      cells: "2 | 1 | 999",
+    },
+    {
+      label: "1,000 bytes with a thousands separator",
+      counts: { operations: 1, emulated: 1, bytes: 1000 },
+      cells: "1 | 1 | 1,000",
+    },
+  ])("boundary, renders $label", ({ counts, cells }) => {
+    expect(catalogRowOf(family, counts)).toBe(
+      `| \`orders_v2\` | Orders | 2.32 | ${cells} |`,
+    );
   });
 });
