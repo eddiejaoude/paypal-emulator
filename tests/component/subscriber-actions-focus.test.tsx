@@ -13,6 +13,7 @@ import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -234,18 +235,56 @@ describe("subscriber row focus when a refresh removes its controls (#1096)", () 
     );
   });
 
-  it("hands a Simulate item that went back to the menu's button when the button stays", async () => {
+  it("closes the menu to its button when a Simulate item goes and the button stays", async () => {
     const view = render(row());
     await focusSimulateItem();
 
     // The trial view of the same ACTIVE row: "Renew now" is gone, the menu
-    // and its button are not.
+    // and its button are not. The menu closes the way Escape closes it.
     await refresh(view, { inTrial: true });
 
-    expect(screen.queryByRole("menuitem", { name: /Renew now/ })).toBeNull();
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: /Simulate/ }),
+    expect(screen.queryByRole("menu")).toBeNull();
+    const trigger = screen.getByRole("button", { name: /Simulate/ });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("keeps the record through a blur that goes nowhere, the one Chrome fires during the removal", async () => {
+    const view = render(row());
+    const item = await focusSimulateItem();
+    // jsdom fires nothing when it removes a focused node; Chrome fires a
+    // focusout with no related target, which must not count as leaving.
+    fireEvent.focusOut(item, { relatedTarget: null });
+    await Promise.resolve();
+
+    await refresh(view, { status: "CANCELLED" });
+
+    expect(document.activeElement).toBe(screen.getByText("cancelled"));
+  });
+
+  it("leaves the row's own cancel to its destination, not to the Suspend still showing", async () => {
+    const cancel = Promise.withResolvers<SubscriberActionResult>();
+    vi.mocked(cancelSubscriber).mockReturnValueOnce(cancel.promise);
+    const user = userEvent.setup();
+    const view = render(row());
+    await user.click(
+      screen.getByRole("button", { name: "Cancel subscription" }),
     );
+    await user.click(screen.getByRole("button", { name: "Yes, cancel" }));
+
+    await act(async () => cancel.resolve({ success: true }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Yes, cancel" })).toBeNull(),
+    );
+    // Settled, but the refresh that turns the row CANCELLED has not landed:
+    // the row still shows Suspend, on a subscription just cancelled.
+    expect(document.activeElement).not.toBe(
+      screen.getByRole("button", { name: "Suspend" }),
+    );
+
+    await refresh(view, { status: "CANCELLED" });
+
+    expect(document.activeElement).toBe(screen.getByText("cancelled"));
   });
 
   it("leaves focus where the developer moved it when the row ends", async () => {
@@ -257,6 +296,21 @@ describe("subscriber row focus when a refresh removes its controls (#1096)", () 
     await refresh(view, { status: "CANCELLED" });
 
     expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("leaves focus on the page when the developer clicked away before the row ended", async () => {
+    const view = render(row());
+    const suspend = screen.getByRole("button", { name: "Suspend" });
+    suspend.focus();
+    // A click on empty page: focus goes to the body and Suspend stays.
+    suspend.blur();
+    expect(document.activeElement).toBe(document.body);
+    // The click has long finished by the time a refresh arrives.
+    await Promise.resolve();
+
+    await refresh(view, { status: "CANCELLED" });
+
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("takes no focus when nothing in the row had it", async () => {

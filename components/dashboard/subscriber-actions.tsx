@@ -64,30 +64,6 @@ type Confirmation = "cancel" | "plan";
 type SuccessDestination = "approval" | "main" | "terminal";
 
 /**
- * Where focus goes when the row's focused control has gone (#1096): a
- * Simulate item goes back to the menu's button while that is still there,
- * the way Escape sends it; anything else to the first control the row still
- * offers. Null when none is left to take it, a terminal row included, whose
- * status span the caller handles.
- */
-function survivingControl(
-  controls: HTMLElement | null,
-  lost: HTMLElement,
-): HTMLElement | null {
-  if (!controls) return null;
-  const menuButton =
-    lost.getAttribute("role") === "menuitem"
-      ? controls.querySelector<HTMLElement>('[aria-haspopup="menu"]:enabled')
-      : null;
-  return (
-    menuButton ??
-    controls.querySelector<HTMLElement>(
-      "a[href], button:enabled, select:enabled",
-    )
-  );
-}
-
-/**
  * Per-subscriber lifecycle controls. Suspend/reactivate are reversible and
  * act immediately; "Cancel subscription" is terminal (on real PayPal there is
  * no undo) so it always takes a two-step confirm. Time-travel simulations
@@ -174,15 +150,22 @@ export function SubscriberActions({
   // so a subscription cancelled in another tab turns this row terminal and
   // unmounts its Simulate menu, Suspend and Cancel under a keyboard user,
   // and focus falls to the body (#1096). It goes to what the row still has
-  // instead: the terminal status, whose text says what happened, or the
-  // control that survived. Only when the control that went held focus and
-  // focus has gone nowhere since, the #577 rule: the effect above may have
-  // placed it already, and focus anywhere else was the developer's move.
+  // instead: the terminal status, whose text says what happened, or else
+  // the first control the row still offers. Only when the control that went
+  // held focus and focus has gone nowhere since, the #577 rule: focus
+  // anywhere else was the developer's move. A Simulate item whose menu
+  // stays is not this effect's: the menu closes to its own button when its
+  // items change (simulate-menu.tsx), before this runs.
+  //
+  // It stands down while the row's own action holds a destination: the
+  // effect above names where that one goes, and until the refresh mounts it
+  // (the terminal span after a cancel) the row is still the old one, whose
+  // first control is Suspend on a subscription just cancelled.
   //
   // No dependency list, because the refresh that removes a control can
-  // change any prop or none of this component's state. Declared after the
-  // effect above, so a destination it focuses wins.
+  // change any prop or none of this component's state.
   useEffect(() => {
+    if (successDestination) return;
     const lost = focusedControl.current;
     if (!lost || lost.isConnected) return;
     if (!settledFocusIsFree()) {
@@ -190,7 +173,10 @@ export function SubscriberActions({
       return;
     }
     const target =
-      terminalRef.current ?? survivingControl(controlsRef.current, lost);
+      terminalRef.current ??
+      controlsRef.current?.querySelector<HTMLElement>(
+        "a[href], button:enabled, select:enabled",
+      );
     // Kept when nothing can take it yet: every control is disabled while an
     // action is pending, and the commit that ends it runs this again.
     if (!target) return;
@@ -198,12 +184,15 @@ export function SubscriberActions({
     target.focus();
   });
 
-  // On each branch that renders controls. Only a blur to another element
-  // outside the row lets go. A blur that goes nowhere is what a focused
-  // control being removed (or, in Chrome, disabled) looks like, and Chrome
-  // fires it during the removal itself, so it cannot be the signal. A click
-  // on empty page lands there too, and that leaves focus on the body, which
-  // the #577 rule already treats as free to take.
+  // On each branch that renders controls. A blur to another element outside
+  // the row lets go at once. A blur that goes nowhere is ambiguous when it
+  // fires: Chrome fires it during the removal of the focused control (and
+  // when it is disabled), a window losing focus fires it, and so does a
+  // click on empty page. One microtask later they differ: a removed control
+  // is disconnected, a disabled one is `:disabled`, a window blur leaves it
+  // as the active element. Only the click away leaves it connected, enabled
+  // and not active, and that is the developer leaving, so the record goes:
+  // a refresh minutes later must not pull them back into this row.
   const focusTracking = {
     ref: controlsRef,
     onFocus: (event: ReactFocusEvent<HTMLSpanElement>) => {
@@ -212,12 +201,23 @@ export function SubscriberActions({
       }
     },
     onBlur: (event: ReactFocusEvent<HTMLSpanElement>) => {
-      if (
-        event.relatedTarget &&
-        !event.currentTarget.contains(event.relatedTarget)
-      ) {
-        focusedControl.current = null;
+      if (event.relatedTarget) {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          focusedControl.current = null;
+        }
+        return;
       }
+      const control = event.target;
+      queueMicrotask(() => {
+        if (
+          focusedControl.current === control &&
+          control.isConnected &&
+          !control.matches(":disabled") &&
+          document.activeElement !== control
+        ) {
+          focusedControl.current = null;
+        }
+      });
     },
   };
 
