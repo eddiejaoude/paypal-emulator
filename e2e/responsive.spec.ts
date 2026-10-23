@@ -412,13 +412,15 @@ test.describe("Dashboard on a small tablet", () => {
   // One test per route (#1059). A single walk over every page shared one
   // 30s budget and timed out on a loaded machine without saying which page
   // was slow. The routes come from nav-items.ts, the list the rail renders,
-  // because tests are declared before any page exists; the first test holds
+  // because tests are declared before any page exists; the test below holds
   // the rail to that list, so a page added to the rail is still covered
-  // without touching this spec.
+  // without touching this spec. Compared as sets: the order is the rail's
+  // business (dashboard.spec.ts), not this coverage check's.
   test("the rail links exactly the pages walked below", async ({ page }) => {
     await page.goto("/dashboard");
-    expect(await navRoutes(page.locator("aside").first())).toEqual(
-      navItems.map((item) => item.href),
+    const rail = await navRoutes(page.locator("aside").first());
+    expect(rail.toSorted()).toEqual(
+      navItems.map((item) => item.href).toSorted(),
     );
   });
 
