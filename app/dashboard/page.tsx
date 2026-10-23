@@ -381,7 +381,9 @@ export default async function OverviewPage() {
           ingested from either. Three across from xl, two below that, with
           activity wrapping under them. xl's narrowest panel (1280 px) is the
           tightest the payments row ever gets on a desktop, which is why that
-          row is two lines rather than one (#1071). */}
+          row is two lines rather than one (#1071). The webhook and activity
+          rows still have the one-line shape that row had, and cut an event
+          type at the same widths (#1114). */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3">
         {/* Recent Payments. The three panels below carry the same hook the
             stat cards do, so a suite selects one by the name on screen
