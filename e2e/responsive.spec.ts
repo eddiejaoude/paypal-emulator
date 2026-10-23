@@ -7,7 +7,11 @@ import {
 } from "./support/settings";
 import { unfoldNavGroup } from "./support/nav-groups";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
-import { collapsibleNavGroups, navGroups } from "@/components/layout/nav-items";
+import {
+  collapsibleNavGroups,
+  navGroups,
+  navItems,
+} from "@/components/layout/nav-items";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -405,14 +409,26 @@ test.describe("Dashboard on a small tablet", () => {
     expect(escapes).toEqual([]);
   });
 
-  test("no dashboard route scrolls the document sideways", async ({ page }) => {
+  // One test per route (#1059). A single walk over every page shared one
+  // 30s budget and timed out on a loaded machine without saying which page
+  // was slow. The routes come from nav-items.ts, the list the rail renders,
+  // because tests are declared before any page exists; the first test holds
+  // the rail to that list, so a page added to the rail is still covered
+  // without touching this spec.
+  test("the rail links exactly the pages walked below", async ({ page }) => {
     await page.goto("/dashboard");
-    const routes = await navRoutes(page.locator("aside").first());
+    expect(await navRoutes(page.locator("aside").first())).toEqual(
+      navItems.map((item) => item.href),
+    );
+  });
 
-    for (const route of routes) {
-      await page.goto(route);
-      await expect(page.locator("main")).toBeVisible();
-      await expectNoDocumentOverflow(page);
+  test.describe("no dashboard route scrolls the document sideways", () => {
+    for (const { href } of navItems) {
+      test(href, async ({ page }) => {
+        await page.goto(href);
+        await expect(page.locator("main")).toBeVisible();
+        await expectNoDocumentOverflow(page);
+      });
     }
   });
 });
