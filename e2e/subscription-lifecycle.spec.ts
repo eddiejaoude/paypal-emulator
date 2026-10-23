@@ -789,6 +789,68 @@ test.describe("Subscriptions page actions", () => {
     }
     expect(await subscriptionStatus(request, id)).toBe("EXPIRED");
   });
+
+  test("a live refresh that ends the row moves focus from its menu to its status (#1096)", async ({
+    page,
+    request,
+  }) => {
+    const id = await approvedSubscription(request, {
+      email: "live-cancel@test.example.com",
+    });
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+
+    // The menu opened from the keyboard, with an item holding focus: the
+    // place a keyboard or screen-reader user is when the row changes under
+    // them. Retried for the same reason openSimulateMenu retries its click,
+    // a key pressed before hydration does nothing.
+    const trigger = row.getByRole("button", { name: "Simulate" });
+    const menu = row.getByRole("menu", { name: "Simulate" });
+    await expect(async () => {
+      await trigger.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await expect(
+      menu.getByRole("menuitem", { name: "Renew now", exact: true }),
+    ).toBeFocused();
+
+    // Cancelled from somewhere else: the emulator's own endpoint, so the
+    // only thing that tells this page is the header's live refresh.
+    const cancel = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/cancel`,
+      {
+        headers: await authed(request),
+        data: { reason: "Cancelled in another tab" },
+      },
+    );
+    expect(cancel.status()).toBe(204);
+
+    await expect(row.getByText("CANCELLED", { exact: true })).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    // Focus stays in the row, on the status the row now states, rather
+    // than falling to the body with the menu that held it.
+    const status = row.getByText("cancelled", { exact: true });
+    await expect(status).toBeFocused();
+    // And the next Tab carries on from the row, not from the top of the
+    // page: what it reaches comes after the row in the document.
+    await page.keyboard.press("Tab");
+    expect(
+      await row.evaluate((tr) => {
+        const next = document.activeElement;
+        if (!next || next === document.body) return "body";
+        return tr.compareDocumentPosition(next) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+          ? "after the row"
+          : "before the row";
+      }),
+    ).toBe("after the row");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/subscriptions after a live cancel",
+    );
+  });
 });
 
 test.describe("Outstanding balance, transactions and PATCH", () => {

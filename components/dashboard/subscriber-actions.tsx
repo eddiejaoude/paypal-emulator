@@ -5,6 +5,7 @@ import {
   useId,
   useRef,
   useState,
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
@@ -99,7 +100,11 @@ export function SubscriberActions({
   const changePlanRef = useRef<HTMLButtonElement>(null);
   const approveRef = useRef<HTMLAnchorElement>(null);
   const terminalRef = useRef<HTMLSpanElement>(null);
+  const controlsRef = useRef<HTMLSpanElement>(null);
   const returnTo = useRef<Confirmation | null>(null);
+  // The row control that holds focus, kept after it unmounts so the commit
+  // that removed it can tell (#1096). A ref: nothing renders from it.
+  const focusedControl = useRef<HTMLElement | null>(null);
   // A new planId from the server means the revise landed (the buyer approved
   // in the overlay and the page refreshed) — the consent link is consumed.
   // Client state survives router.refresh(), so reconcile it here.
@@ -140,6 +145,85 @@ export function SubscriberActions({
     const triggers = { cancel: cancelRef, plan: changePlanRef };
     triggers[trigger].current?.focus();
   }, [approveLink, confirmingCancel, changingPlan, status, successDestination]);
+
+  // A refresh the developer did not ask for can take the focused control
+  // away: the header's live listener re-renders the page for every webhook,
+  // so a subscription cancelled in another tab turns this row terminal and
+  // unmounts its Simulate menu, Suspend and Cancel under a keyboard user,
+  // and focus falls to the body (#1096). It goes to what the row still has
+  // instead: the terminal status, whose text says what happened, or else
+  // the first control the row still offers. Only when the control that went
+  // held focus and focus has gone nowhere since, the #577 rule: focus
+  // anywhere else was the developer's move. A Simulate item whose menu
+  // stays is not this effect's: the menu closes to its own button when its
+  // items change (simulate-menu.tsx), before this runs.
+  //
+  // It stands down while the row's own action holds a destination: the
+  // effect above names where that one goes, and until the refresh mounts it
+  // (the terminal span after a cancel) the row is still the old one, whose
+  // first control is Suspend on a subscription just cancelled.
+  //
+  // No dependency list, because the refresh that removes a control can
+  // change any prop or none of this component's state.
+  useEffect(() => {
+    if (successDestination) return;
+    const lost = focusedControl.current;
+    if (!lost || lost.isConnected) return;
+    if (!settledFocusIsFree()) {
+      focusedControl.current = null;
+      return;
+    }
+    // The row's buttons stay mounted, hidden and inert, under an open cancel
+    // question (#1111), so `:enabled` alone would pick an invisible one.
+    const controls = controlsRef.current?.querySelectorAll<HTMLElement>(
+      "a[href], button:enabled, select:enabled",
+    );
+    const target =
+      terminalRef.current ??
+      [...(controls ?? [])].find((control) => !control.closest("[inert]"));
+    // Kept when nothing can take it yet: every control is disabled while an
+    // action is pending, and the commit that ends it runs this again.
+    if (!target) return;
+    focusedControl.current = null;
+    target.focus();
+  });
+
+  // On each branch that renders controls. A blur to another element outside
+  // the row lets go at once. A blur that goes nowhere is ambiguous when it
+  // fires: Chrome fires it during the removal of the focused control (and
+  // when it is disabled), a window losing focus fires it, and so does a
+  // click on empty page. One microtask later they differ: a removed control
+  // is disconnected, a disabled one is `:disabled`, a window blur leaves it
+  // as the active element. Only the click away leaves it connected, enabled
+  // and not active, and that is the developer leaving, so the record goes:
+  // a refresh minutes later must not pull them back into this row.
+  const focusTracking = {
+    ref: controlsRef,
+    onFocus: (event: ReactFocusEvent<HTMLSpanElement>) => {
+      if (event.target instanceof HTMLElement) {
+        focusedControl.current = event.target;
+      }
+    },
+    onBlur: (event: ReactFocusEvent<HTMLSpanElement>) => {
+      if (event.relatedTarget) {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          focusedControl.current = null;
+        }
+        return;
+      }
+      const control = event.target;
+      queueMicrotask(() => {
+        if (
+          focusedControl.current === control &&
+          control.isConnected &&
+          !control.matches(":disabled") &&
+          document.activeElement !== control
+        ) {
+          focusedControl.current = null;
+        }
+      });
+    },
+  };
 
   function dismissConfirmation(confirmation: Confirmation) {
     returnTo.current = confirmation;
@@ -223,6 +307,7 @@ export function SubscriberActions({
   if (changingPlan) {
     return (
       <span
+        {...focusTracking}
         className="inline-flex items-center gap-1.5 whitespace-nowrap"
         onKeyDown={(event) => onConfirmationKeyDown(event, "plan")}
       >
@@ -352,7 +437,7 @@ export function SubscriberActions({
   // asks for none (contain-inline-size): it takes the width the buttons
   // already hold and wraps inside it.
   return (
-    <span className="inline-grid">
+    <span {...focusTracking} className="inline-grid">
       <span
         inert={confirmingCancel}
         className={cn(
