@@ -429,6 +429,16 @@ test.describe("Sandbox mode", () => {
     await expect(
       page.getByRole("button", { name: "Approve as the buyer" }),
     ).toHaveCount(0);
+    // The console keeps PayPal's approve URL too: on the sandbox it is the
+    // only route, unlike the emulator, where the chip is gone (#1091).
+    const consoleApprove = page
+      .getByRole("region", { name: "Response" })
+      .getByRole("link", { name: /Open approval page/ });
+    await expect(consoleApprove).toHaveAttribute("target", "_blank");
+    await expect(consoleApprove).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=/,
+    );
   });
 
   test("an authorization can be voided, and only once", async ({ page }) => {
