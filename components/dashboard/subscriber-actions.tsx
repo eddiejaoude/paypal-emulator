@@ -30,6 +30,7 @@ import {
 } from "@/lib/subscription-status";
 import type { SubscriptionStatus } from "@/types";
 import { cn } from "@/lib/cn";
+import { fmtCurrency } from "@/lib/format";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import {
@@ -94,6 +95,7 @@ export function SubscriberActions({
   const cancelQuestionId = useId();
   const planQuestionId = useId();
   const planSelectId = useId();
+  const planChoiceId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
   const planSelectRef = useRef<HTMLSelectElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -390,6 +392,7 @@ export function SubscriberActions({
   // buttons already hold and wraps inside it, and the plan select shrinks to
   // that width rather than past it (max-w-full).
   const confirming = confirmingCancel || changingPlan;
+  const chosenPlan = planOptions.find((p) => p.id === selectedPlan);
   return (
     <span {...focusTracking} className="inline-grid">
       <span
@@ -526,6 +529,7 @@ export function SubscriberActions({
             ref={planSelectRef}
             value={selectedPlan}
             onChange={(e) => setSelectedPlan(e.target.value)}
+            aria-describedby={chosenPlan ? planChoiceId : undefined}
             className="max-w-full rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
           >
             {planOptions.map((p) => (
@@ -534,6 +538,23 @@ export function SubscriberActions({
               </option>
             ))}
           </select>
+          {/* At the column's minimum the closed select shows about eight
+              characters, and "Pro Monthly" and "Pro Monthly (14-day trial)"
+              both read "Pro Month", so the choice is echoed in full where it
+              can wrap (#1118). Inside contain-inline-size it asks for no
+              width. Hidden as free-standing text, and read instead as the
+              select's description, because the price is not in the option:
+              a description may reference hidden content. */}
+          {chosenPlan && (
+            <span
+              id={planChoiceId}
+              aria-hidden="true"
+              className="text-[11px] text-zinc-300"
+            >
+              {chosenPlan.name},{" "}
+              {fmtCurrency(chosenPlan.price, chosenPlan.currency)}
+            </span>
+          )}
           <span className="flex flex-wrap gap-1.5">
             <Button
               key="plan-keep"

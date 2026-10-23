@@ -1,5 +1,5 @@
 import { createClient } from "@libsql/client";
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
@@ -303,6 +303,14 @@ test.describe("Subscriptions page actions", () => {
 
   const SARAH_ROW = `tr[id="${SAMPLE_SUBSCRIBERS.chen}"]`;
 
+  /** Every column header's unrounded width, left to right. */
+  const headerWidths = (page: Page) =>
+    page
+      .getByRole("columnheader")
+      .evaluateAll((headers) =>
+        headers.map((header) => header.getBoundingClientRect().width),
+      );
+
   test("suspend and reactivate a seeded subscriber from the table", async ({
     page,
   }) => {
@@ -463,7 +471,15 @@ test.describe("Subscriptions page actions", () => {
 
   test("plan change announces its question and returns focus on Escape and Keep", async ({
     page,
+    request,
   }) => {
+    // A second subscriber, on a plan whose picker offers both "Pro Monthly"
+    // and "Pro Monthly (14-day trial)": made before the page loads, so the
+    // widths below are measured with its row already in the table.
+    const enterpriseId = await approvedSubscription(request, {
+      planId: SAMPLE_PLANS.enterpriseAnnual,
+      email: "plan-echo@test.example.com",
+    });
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
     const changePlan = row.getByRole("button", { name: "Change plan" });
@@ -475,20 +491,14 @@ test.describe("Subscriptions page actions", () => {
     // so no column moves by any amount. The picker used to replace them
     // with a row that could not wrap, which more than doubled the Actions
     // column and pushed the table past its container (#1115).
-    const headerWidths = () =>
-      page
-        .getByRole("columnheader")
-        .evaluateAll((headers) =>
-          headers.map((header) => header.getBoundingClientRect().width),
-        );
-    const columnWidths = await headerWidths();
+    const columnWidths = await headerWidths(page);
 
     await changePlan.focus();
     await page.keyboard.press("Enter");
 
     const select = row.getByRole("combobox", { name: "Choose a new plan." });
     await expect(select).toBeFocused();
-    expect(await headerWidths()).toEqual(columnWidths);
+    expect(await headerWidths(page)).toEqual(columnWidths);
     const question = row.getByText("Choose a new plan.", { exact: true });
     const questionId = await question.getAttribute("id");
     const selectId = await select.getAttribute("id");
@@ -524,6 +534,31 @@ test.describe("Subscriptions page actions", () => {
     await expect(select).toBeFocused();
     await keep.click();
     await expect(changePlan).toBeFocused();
+
+    // At the column's minimum the closed select shows about eight
+    // characters, and these two plans both read "Pro Month", so the choice
+    // is echoed under it in full (#1118). The price is not in the option, so
+    // the echo is also the select's description, read with its value.
+    const enterpriseRow = page.locator(`tr[id="${enterpriseId}"]`);
+    await enterpriseRow.getByRole("button", { name: "Change plan" }).click();
+    const enterpriseSelect = enterpriseRow.getByRole("combobox", {
+      name: "Choose a new plan.",
+    });
+    await expect(enterpriseSelect).toBeFocused();
+    for (const name of [
+      SAMPLE_PLAN_NAMES.proMonthly,
+      SAMPLE_PLAN_NAMES.proMonthlyTrial,
+    ]) {
+      await enterpriseSelect.selectOption({ label: name });
+      await expect(
+        enterpriseRow.getByText(`${name}, $29.00`, { exact: true }),
+      ).toBeVisible();
+      await expect(enterpriseSelect).toHaveAccessibleDescription(
+        `${name}, $29.00`,
+      );
+    }
+    expect(await headerWidths(page)).toEqual(columnWidths);
+    await enterpriseRow.getByRole("button", { name: "Keep" }).click();
   });
 
   test("time-travel: renew advances the billing date, fail-payment suspends", async ({
@@ -672,13 +707,7 @@ test.describe("Subscriptions page actions", () => {
     // table for the same widths while the question is open, so nothing
     // moves by any amount. Rounding hid a 0.03px shift until a full run's
     // rows put the Actions header on a .5 boundary (#1111).
-    const headerWidths = () =>
-      page
-        .getByRole("columnheader")
-        .evaluateAll((headers) =>
-          headers.map((header) => header.getBoundingClientRect().width),
-        );
-    const columnWidths = await headerWidths();
+    const columnWidths = await headerWidths(page);
 
     // First attempt backs out
     await cancel.focus();
@@ -694,7 +723,7 @@ test.describe("Subscriptions page actions", () => {
     await expect(
       row.getByRole("button", { name: "Yes, cancel" }),
     ).toHaveAttribute("aria-describedby", questionId ?? "");
-    expect(await headerWidths()).toEqual(columnWidths);
+    expect(await headerWidths(page)).toEqual(columnWidths);
     // The row's own buttons are still in the DOM under the question, so
     // prove they are out of the accessibility tree and the tab order (axe
     // covers this state in e2e/a11y.spec.ts): Shift+Tab from Keep leaves the
