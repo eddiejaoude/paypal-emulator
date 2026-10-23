@@ -250,6 +250,27 @@ function apiUrl(target: CheckoutTarget, path: string): URL {
 }
 
 /**
+ * Studio's marker for its own bundled store. Studio's recording proxy stores
+ * it and leaves these calls out of what it counts as the developer's own app
+ * (the Overview's Connect your app step and Health's API card), because a
+ * demo checkout is not proof that the reader's app is wired up. Sent to
+ * Studio only: PayPal's sandbox is never told. Delete it when copying this
+ * file into a real integration, whose calls are exactly the ones Studio
+ * should count.
+ */
+const STUDIO_ORIGIN_HEADER = "x-studio-origin";
+const STUDIO_ORIGIN = "example-store";
+
+function requestHeaders(
+  target: CheckoutTarget,
+  headers: HeadersInit | undefined,
+): Headers {
+  const merged = new Headers(headers);
+  if (target === "studio") merged.set(STUDIO_ORIGIN_HEADER, STUDIO_ORIGIN);
+  return merged;
+}
+
+/**
  * Studio answers for the emulator's documented pair, so the offline demo needs
  * no environment file. The sandbox answers for nobody, so it fails closed and
  * names the variable that is missing.
@@ -376,6 +397,7 @@ async function requestJson(
     try {
       response = await fetch(url, {
         ...init,
+        headers: requestHeaders(target, init.headers),
         cache: "no-store",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });

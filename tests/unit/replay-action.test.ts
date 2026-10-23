@@ -175,9 +175,24 @@ describe("replayRecordedRequest", () => {
     expect(sent().init.headers).toMatchObject({
       prefer: "return=representation",
       authorization: "Bearer test-token",
+      // Studio's own call, so the proxy keeps it out of "your app" (#1052).
+      "x-studio-origin": "replay",
     });
     expect(sent().init.signal).toBeInstanceOf(AbortSignal);
     expect(sent().init.signal?.aborted).toBe(false);
+  });
+
+  it("names itself as a replay whatever origin an edited line claims", async () => {
+    // fetch joins two spellings of one header into one value, which the
+    // proxy would read as no origin at all and count as the app's.
+    await requests.replayRecordedRequest({
+      method: "GET",
+      path: "/v2/checkout/orders/ORD-1",
+      headerLines: "X-Studio-Origin: my-app",
+    });
+    expect(new Headers(sent().init.headers).get("x-studio-origin")).toBe(
+      "replay",
+    );
   });
 
   it("stops waiting when its own proxy never answers", async () => {
