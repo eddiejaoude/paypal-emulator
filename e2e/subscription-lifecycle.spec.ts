@@ -638,13 +638,17 @@ test.describe("Subscriptions page actions", () => {
     await expect(
       page.getByRole("columnheader", { name: "Plan", exact: true }),
     ).toBeVisible();
-    const columnWidths = await page
-      .getByRole("columnheader")
-      .evaluateAll((headers) =>
-        headers.map((header) =>
-          Math.round(header.getBoundingClientRect().width),
-        ),
-      );
+    // Exact widths, not rounded: the hidden row buttons keep asking the
+    // table for the same widths while the question is open, so nothing
+    // moves by any amount. Rounding hid a 0.03px shift until a full run's
+    // rows put the Actions header on a .5 boundary (#1111).
+    const headerWidths = () =>
+      page
+        .getByRole("columnheader")
+        .evaluateAll((headers) =>
+          headers.map((header) => header.getBoundingClientRect().width),
+        );
+    const columnWidths = await headerWidths();
 
     // First attempt backs out
     await cancel.focus();
@@ -660,15 +664,16 @@ test.describe("Subscriptions page actions", () => {
     await expect(
       row.getByRole("button", { name: "Yes, cancel" }),
     ).toHaveAttribute("aria-describedby", questionId ?? "");
-    expect(
-      await page
-        .getByRole("columnheader")
-        .evaluateAll((headers) =>
-          headers.map((header) =>
-            Math.round(header.getBoundingClientRect().width),
-          ),
-        ),
-    ).toEqual(columnWidths);
+    expect(await headerWidths()).toEqual(columnWidths);
+    // The row's own buttons are still in the DOM under the question, so
+    // prove they are out of the accessibility tree and the tab order (axe
+    // covers this state in e2e/a11y.spec.ts): Shift+Tab from Keep leaves the
+    // Actions cell instead of landing on one of them.
+    await expect(cancel).toHaveCount(0);
+    await page.keyboard.press("Shift+Tab");
+    await expect(keep).not.toBeFocused();
+    await expect(row.locator("td").last().locator(":focus")).toHaveCount(0);
+    await keep.focus();
 
     await page.keyboard.press("Escape");
     await expect(cancel).toBeFocused();
