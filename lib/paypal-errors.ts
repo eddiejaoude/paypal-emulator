@@ -30,6 +30,7 @@
  */
 
 import type { UnprocessableDetail } from "@/lib/emulator/wire";
+import { MINT_TOKEN_ACTION } from "@/lib/mode-copy";
 
 export interface ErrorExplanation {
   /** The identifier that matched (issue, name, or HTTP status). */
@@ -356,14 +357,14 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "The credentials are valid but not allowed to do this.",
     cause:
       "The app lacks a required feature or scope, e.g. Transaction Search not enabled, or a partner-only endpoint.",
-    fix: "Enable the feature on your app in the developer dashboard (changes take a few minutes), or check the endpoint's required scopes.",
+    fix: `Enable the feature on your app in the developer dashboard, then get a new access token: PayPal keeps handing back a token issued before the change, without the new scope, until it expires (up to nine hours). Press "${MINT_TOKEN_ACTION}" in the sync menu to end Studio's, or end your app's own with POST /v1/oauth2/token/terminate. Transaction Search then takes up to three hours to publish a transaction. Otherwise check the endpoint's required scopes.`,
     docsUrl: RESPONSES_DOCS,
   },
   PERMISSION_DENIED: {
     meaning: "The app doesn't have permission for this resource or action.",
     cause:
       "Missing feature/scope on the app, or acting on another account's resource.",
-    fix: "Check the app's enabled features in the developer dashboard and that the resource belongs to this account.",
+    fix: "Check the app's enabled features in the developer dashboard and that the resource belongs to this account. A feature enabled since only reaches an access token minted after the change, and PayPal keeps handing back the old one for up to nine hours.",
     docsUrl: RESPONSES_DOCS,
   },
   // ── Generic REST names ─────────────────────────────────────────────────────

@@ -1,10 +1,15 @@
 import {
   eventBus,
+  liveVersion,
   WEBHOOK_RECEIVED,
   REFRESH_UI,
   STUDIO_TRANSFER,
 } from "@/lib/event-bus";
-import { transferFrame, type StudioTransferEvent } from "@/lib/studio-stream";
+import {
+  STREAM_SINCE_PARAM,
+  transferFrame,
+  type StudioTransferEvent,
+} from "@/lib/studio-stream";
 import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
@@ -29,11 +34,21 @@ import { forbiddenTunnel } from "@/lib/request-origin";
  *
  * The tunnel gate runs before the stream is built, so a refused request
  * registers no bus listener and arms no heartbeat.
+ *
+ * Catch-up on connect (#1067). A tab connects only after its page has been
+ * rendered and hydrated, so a change announced in between reached no tab and
+ * the open page never re-read it. `?since=` names the live version the page
+ * was requested at (lib/event-bus.ts `liveVersion()`); when the version has
+ * moved since, the first frame after ": connected" is the refresh frame that
+ * tab missed. The browser reconnects to the same URL, so a reconnect after
+ * any change also re-reads once, which is what a gap in the stream needs. A
+ * request with no `since` has no render to compare and gets no catch-up.
  */
 export async function GET(req: Request): Promise<Response> {
   const forbidden = forbiddenTunnel(req, "live update stream");
   if (forbidden) return forbidden;
 
+  const since = new URL(req.url).searchParams.get(STREAM_SINCE_PARAM);
   const encoder = new TextEncoder();
   const subscriptions: Array<[string, (...args: unknown[]) => void]> = [];
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -90,6 +105,10 @@ export async function GET(req: Request): Promise<Response> {
       subscribe(STUDIO_TRANSFER, (transfer: StudioTransferEvent) => {
         send(transferFrame(transfer));
       });
+
+      // Subscribed first, compared second: start() runs to completion before
+      // any emit can, so no change falls between the two.
+      if (since !== null && since !== liveVersion()) send("data: webhook\n\n");
 
       // 15-second ping prevents proxy/nginx from closing idle SSE connections
       heartbeat = setInterval(() => {

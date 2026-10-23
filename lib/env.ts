@@ -99,7 +99,7 @@ export function getMockBaseUrl(): string {
   );
 }
 
-/** Emulator URL for its HATEOAS links and the target card; Connect hands out the proxy (#1016). */
+/** Emulator URL for its HATEOAS links; Connect and the target card hand out the proxy (#1016, #1044). */
 export function getMockPublicUrl(): string {
   return getMockUrlOverride() ?? `http://localhost:${DEFAULT_PORT}/api/mock`;
 }
@@ -354,4 +354,24 @@ export function getUnverifiedForwardOverride(): boolean {
   return resolveUnverifiedForwardOverride(
     process.env.STUDIO_FORWARD_UNVERIFIED,
   );
+}
+
+/**
+ * Whether `url` is Studio's own approval page: the origin and path
+ * {@link getApprovalReturnUrls} hands out, whatever query follows, so the
+ * cancel leg's `?cancelled=1` matches too. The approval card reads it so the
+ * dashboard overlay can settle in place instead of hard-navigating to the
+ * page it already shows (#1022). Exact by construction: the same function
+ * that built the URL decides, however the developer typed the host.
+ */
+export function isStudioApprovalPage(url: string | undefined): boolean {
+  if (!url) return false;
+  const page = new URL(getApprovalReturnUrls().returnUrl);
+  try {
+    const target = new URL(url);
+    return target.origin === page.origin && target.pathname === page.pathname;
+  } catch {
+    // A stored URL that does not parse is not this page.
+    return false;
+  }
 }

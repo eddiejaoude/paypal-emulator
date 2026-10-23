@@ -129,7 +129,6 @@ import { PAYPAL_SANDBOX_STATUS_URL } from "@/lib/paypal-errors";
 import {
   forwardUrlSetting,
   getMockBaseUrl,
-  getMockPublicUrl,
   getUnverifiedForwardOverride,
   isOffline,
   getApiBase,
@@ -1768,8 +1767,8 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
           : `A sandbox app is saved but not in use. Switch with ${MODE_CONTROL_LABEL} in the sidebar, or open the sync menu and click “${SWITCH_AND_SYNC_ACTION}”.`,
     });
 
-    // 2. Emulator reachability — a real request to the same OAuth endpoint a
-    // developer's app calls, timed honestly.
+    // 2. Emulator reachability — a real token request to the emulator's own
+    // OAuth endpoint (the one the recording proxy forwards to), timed honestly.
     let emulatorOk = false;
     let emulatorLatency = 0;
     try {
@@ -1798,7 +1797,8 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     checks.push({
       id: "emulator",
       label: "PayPal API emulator",
-      description: `Verifies the local emulator answers the OAuth call your app makes (${getMockPublicUrl()}).`,
+      description:
+        "Verifies Studio's built-in emulator answers an OAuth token request.",
       status: emulatorOk ? "pass" : "fail",
       detail: emulatorOk
         ? `Token endpoint responded in ${emulatorLatency}ms`

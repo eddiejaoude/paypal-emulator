@@ -15,13 +15,19 @@
  * while every call it made came back 401.
  */
 
+import { randomUUID } from "node:crypto";
+
 import {
   type ActionResult,
   assertLocalRequest,
   fail,
   refreshDashboard,
+  thrownMessage,
   refuseInSnapshot,
 } from "@/app/actions/result";
+import { addApiLog } from "@/lib/api-log-store";
+import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
+import { redactForStorage } from "@/lib/redact";
 import {
   addCredentialProfile,
   deleteCredentialProfile,
@@ -48,10 +54,14 @@ import {
 } from "@/lib/credential-exchange";
 import {
   clearPayPalToken,
+  endActivePayPalToken,
   OFFLINE_CLIENT_ID,
   OFFLINE_CLIENT_SECRET,
+  type TokenTermination,
 } from "@/lib/paypal-api";
-import { logRefusal } from "@/lib/paypal-http";
+import { MINT_TOKEN_ACTION } from "@/lib/mode-copy";
+import { REPORTING_SCOPE, TOKEN_TERMINATE_PATH } from "@/lib/token-exchange";
+import { logRefusal, PayPalApiError } from "@/lib/paypal-http";
 import {
   readCredentialProfilesForWrite,
   setDataSource,
@@ -255,6 +265,129 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
   // so it has to re-render for the test to be visible in the inspector.
   refreshDashboard({ paths: ["/dashboard/settings", "/dashboard/requests"] });
   return result;
+}
+
+/**
+ * What MINT_TOKEN_ACTION reports. `scopeGranted` is whether the token PayPal
+ * minted after ending the old one carries REPORTING_SCOPE: false means the
+ * feature really is off, which the sync menu shows as a warning rather than
+ * a success.
+ */
+export type MintTokenResult = ActionResult<{
+  message?: string;
+  scopeGranted?: boolean;
+}>;
+
+/**
+ * The sync menu's MINT_TOKEN_ACTION (#1024): end the access token PayPal
+ * keeps handing the active sandbox app, mint a new one, and say whether it
+ * carries the reporting scope.
+ *
+ * PayPal hands the same token back to every exchange until it expires, so
+ * a feature enabled on the app after it was issued stays out of reach for up
+ * to nine hours. Ending it is the one way to get a token minted after the
+ * change. Sandbox only: `endActivePayPalToken` refuses the emulator before
+ * anything is sent.
+ *
+ * The terminate call is recorded on API Requests like the credential test's
+ * exchange, through the same `redactForStorage` the recording proxy uses,
+ * which masks the bearer token in its body. The Basic header is never
+ * stored at all.
+ */
+export async function mintNewToken(): Promise<MintTokenResult> {
+  await assertLocalRequest("token mint");
+  const frozen = refuseInSnapshot("Minting a new token");
+  if (frozen) return frozen;
+
+  let ended: TokenTermination;
+  try {
+    ended = await endActivePayPalToken();
+  } catch (err) {
+    return fail(
+      thrownMessage(
+        "mint a new token",
+        err,
+        `Check the sandbox app named in the header, then press "${MINT_TOKEN_ACTION}" again.`,
+      ),
+    );
+  }
+
+  const redacted = redactForStorage({
+    path: TOKEN_TERMINATE_PATH,
+    requestBody: ended.requestBody,
+    responseBody: ended.responseBody,
+  });
+  await addApiLog({
+    // Studio's own call, not the developer's app: the same prefix keeps it
+    // out of the app's health counts (lib/error-groups.ts).
+    id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
+    method: "POST",
+    path: TOKEN_TERMINATE_PATH,
+    status: ended.status,
+    durationMs: ended.durationMs,
+    target: "sandbox",
+    requestHeaders: {
+      authorization: "Basic ••••••••",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    requestBody: redacted.requestBody,
+    responseBody: redacted.responseBody,
+    createdAt: nowIso(),
+  }).catch(() => undefined);
+  refreshDashboard({ paths: ["/dashboard/requests"] });
+
+  const profile = `"${ended.label}"`;
+  if (ended.error) {
+    if (ended.status === 0) {
+      return fail(
+        `PayPal did not answer the request to end the token for ${profile}, ` +
+          "so the old token is still in use. Check this machine's " +
+          `connection to PayPal, then press "${MINT_TOKEN_ACTION}" again.`,
+      );
+    }
+    const what = `PayPal refused to end the token for ${profile} (${ended.status})`;
+    return fail(
+      `${what}, so it keeps handing out the old token until it expires, up ` +
+        "to nine hours after it was issued. The call is on API Requests. " +
+        logRefusal(ended.error, what),
+    );
+  }
+
+  if (ended.mintError) {
+    const what = `PayPal ended the old token for ${profile}, but Studio could not mint a new one`;
+    // A PayPalApiError is PayPal's raw answer: the terminal keeps it under
+    // the reference the sentence names. Anything else (the 401 sentence
+    // mintToken writes for a refused pair) is already the reader's words.
+    const detail =
+      ended.mintError instanceof PayPalApiError
+        ? logRefusal(ended.mintError, what)
+        : ended.mintError.message;
+    return fail(
+      `${what}. The next sync asks PayPal for one again on its own, so ` +
+        `sync again in a moment. ${detail}`,
+    );
+  }
+
+  if (ended.scopes?.includes(REPORTING_SCOPE)) {
+    return {
+      success: true,
+      scopeGranted: true,
+      message:
+        `PayPal ended the old token for ${profile}, and the new one carries ` +
+        "the reporting scope. Sync again to read Transaction Search. PayPal " +
+        "can take up to three hours to publish a transaction there.",
+    };
+  }
+  return {
+    success: true,
+    scopeGranted: false,
+    message:
+      `PayPal ended the old token for ${profile}, and the new one still ` +
+      "does not carry the reporting scope, so Transaction Search is off for " +
+      'this app. Turn on the "Transaction Search" feature at ' +
+      "developer.paypal.com → Apps & Credentials, then press " +
+      `"${MINT_TOKEN_ACTION}" again.`,
+  };
 }
 
 /**

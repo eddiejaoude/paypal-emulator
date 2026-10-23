@@ -123,6 +123,15 @@ test.describe("Workflows", () => {
         name: "Checkout: create, approve, capture, refund",
       }),
     ).toBeVisible();
+    // The card hands the developer the recording proxy on this server's port,
+    // the base URL Connect shows, not the emulator's unrecorded route (#1044).
+    const base = new URL(
+      await page.getByTestId("workflow-target").locator("code").innerText(),
+    );
+    expect([base.port, base.pathname]).toEqual([
+      new URL(page.url()).port,
+      "/api/paypal",
+    ]);
 
     await page.getByRole("button", { name: "Run workflow" }).click();
     await expect(page).toHaveURL(/\?run=wr-[0-9a-f]{12}/);

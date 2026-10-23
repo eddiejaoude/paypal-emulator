@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
 import { envBase } from "./support/snippet-card";
-import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
+import {
+  MINT_TOKEN_ACTION,
+  MODE_LABEL,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
@@ -40,6 +44,7 @@ import { at } from "@/tests/support/at";
  * @action updateSyncDays
  * @action updateTransactionFilters
  * @action testCredentials
+ * @action mintNewToken
  * @action updateWebhookEndpointEvents
  * @action removeObservedPayment
  * @route /api/paypal/[...path]
@@ -273,6 +278,93 @@ test.describe("Sandbox mode", () => {
     }
   });
 
+  test("a Transaction Search 403 names the token, and Mint a new token ends it (#1024)", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // PayPal keeps handing out a token minted before the feature was
+    // enabled: no reporting scope, and every reporting read is a 403.
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_stale-token`, {
+      data: { stale: true },
+    });
+    try {
+      await page.goto("/dashboard/payments");
+      await openSyncPanel(page);
+      await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
+
+      // The sync error names the case: the token lacks the scope, when it
+      // was minted, and PayPal's cache. Not "wait a few minutes".
+      const banner = page.getByRole("status").filter({
+        hasText: "does not carry the reporting scope",
+      });
+      await expect(banner).toBeVisible({ timeout: 60_000 });
+      await expect(banner).toContainText("(Europe/London)");
+      await expect(banner).toContainText("up to nine hours");
+      await expect(banner).not.toContainText("a few minutes");
+      const mint = page.getByRole("button", { name: MINT_TOKEN_ACTION });
+      await expect(mint).toBeVisible();
+
+      // The issue's audit: /dashboard/payments with the sync error shown.
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/payments with the Transaction Search 403 shown",
+      );
+
+      // Keyboard only: from the sync button, Tab reaches the new control,
+      // and Enter presses it.
+      await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).focus();
+      for (let step = 0; step < 20; step += 1) {
+        if (await mint.evaluate((el) => el === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+      }
+      await expect(mint).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      await expect(
+        page.getByRole("status").filter({
+          hasText: "the new one carries the reporting scope",
+        }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(mint).toHaveCount(0);
+      // The control is gone, so focus lands on the next step: syncing again.
+      const syncAll = page.getByRole("button", { name: SYNC_SANDBOX_ACTION });
+      await expect(syncAll).toBeFocused();
+
+      // PayPal was asked to end THAT token, with the app's own pair.
+      const ended = (await (
+        await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_terminations`)
+      ).json()) as Array<{ authorization: string; body: string }>;
+      expect(ended).toEqual([
+        { authorization: "Basic", body: "token=FAKE-TOKEN-UNSCOPED" },
+      ]);
+
+      await page.keyboard.press("Enter");
+      await expect
+        .poll(
+          async () =>
+            (await syncStatus(request)).meta.find(
+              (m) => m.dataType === "transactions",
+            )?.recordCount,
+          { timeout: 60_000 },
+        )
+        .toBe(2);
+
+      // The call is on API Requests, with the bearer it ended masked.
+      await page.goto("/dashboard/requests");
+      await expect(
+        page.getByText("/v1/oauth2/token/terminate").first(),
+      ).toBeVisible();
+      await expect(page.locator("body")).not.toContainText(
+        "FAKE-TOKEN-UNSCOPED",
+      );
+    } finally {
+      await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_stale-token`, {
+        data: { stale: false },
+      });
+    }
+  });
+
   test("the Subscriptions form creates a subscription at PayPal", async ({
     page,
   }) => {
@@ -296,6 +388,47 @@ test.describe("Sandbox mode", () => {
     // creating a subscription does not activate it.
     await expect(page.getByText(/I-FAKE\d+/).first()).toBeVisible();
     await expect(page.getByText("APPROVAL_PENDING").first()).toBeVisible();
+
+    // The buyer is a real sandbox account on paypal.com, so approval stays
+    // PayPal's link in a new tab rather than Studio's emulator overlay.
+    await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
+    const approve = page.getByRole("link", { name: "approve it" });
+    await expect(approve).toHaveAttribute("target", "_blank");
+    await expect(approve).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/webapps\/billing\/subscriptions\?ba_token=I-FAKE\d+$/,
+    );
+    await expect(
+      page.getByRole("button", { name: "Approve as the buyer" }),
+    ).toHaveCount(0);
+  });
+
+  test("an order's approve step is PayPal's link in a new tab, and no magic amounts", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    // PayPal's sandbox ignores the cents, so the emulator's chips are absent.
+    await expect(
+      page.getByRole("group", { name: "Emulator scenarios" }),
+    ).toHaveCount(0);
+    await page.getByLabel("Amount").fill("10.19");
+    await page
+      .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
+      .click();
+    await expect(page.getByText("201 Created").first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
+    const approve = page.getByRole("link", { name: "approve it" });
+    await expect(approve).toHaveAttribute("target", "_blank");
+    await expect(approve).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=/,
+    );
+    await expect(
+      page.getByRole("button", { name: "Approve as the buyer" }),
+    ).toHaveCount(0);
   });
 
   test("an authorization can be voided, and only once", async ({ page }) => {

@@ -100,6 +100,57 @@ describe("redactForStorage — OAuth token exchange", () => {
   });
 });
 
+describe("redactForStorage — ending a token (#1024)", () => {
+  // POST /v1/oauth2/token/terminate carries the bearer itself in a `token`
+  // field. Studio records its own "Mint a new token" call through this
+  // gate, and a developer's app calling it through the recording proxy
+  // comes through it too.
+  it("masks the token being ended in a form body, and keeps the rest", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v1/oauth2/token/terminate",
+      requestBody:
+        "token=A21AAJ-real-bearer-token&token_type_hint=ACCESS_TOKEN",
+      responseBody: "",
+    });
+    expect(requestBody).toBe(`token=${MASK}&token_type_hint=ACCESS_TOKEN`);
+  });
+
+  it("masks it in a JSON body too", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v1/oauth2/token/terminate",
+      requestBody: JSON.stringify({ token: "A21AAJ-real-bearer-token" }),
+      responseBody: "",
+    });
+    expect(requestBody).not.toContain("A21AAJ");
+  });
+
+  it("keeps only the OAuth error fields of PayPal's answer", () => {
+    const { responseBody } = redactForStorage({
+      path: "/v1/oauth2/token/terminate",
+      requestBody: "",
+      responseBody: JSON.stringify({
+        error: "invalid_request",
+        error_description: "Bad token",
+        access_token: "A21AAJ-echoed",
+      }),
+    });
+    expect(JSON.parse(responseBody)).toEqual({
+      error: "invalid_request",
+      error_description: "Bad token",
+      access_token: MASK,
+    });
+  });
+
+  it("leaves a `token` field off that path alone", () => {
+    const { requestBody } = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: "token=studio-mock",
+      responseBody: "",
+    });
+    expect(requestBody).toBe("token=studio-mock");
+  });
+});
+
 describe("redactForStorage — every other path", () => {
   it("masks a raw card number and CVV, at any depth", () => {
     const { requestBody } = redactForStorage({

@@ -4,6 +4,7 @@ import { capturedOrder } from "./support/api";
 import { unfoldNavGroup } from "./support/nav-groups";
 import { collapsibleNavGroups, navItems } from "@/components/layout/nav-items";
 import type { Page } from "@playwright/test";
+import type { ActivityItem } from "@/types";
 
 /**
  * The Activity page and the rail's unseen badge (#146), and the page's
@@ -296,6 +297,54 @@ test.describe("Activity page and the unseen badge", () => {
       timeout: 15_000,
     });
     await expect(activityRow(page)).toHaveText("Activity");
+  });
+
+  test("an order ingested before the live stream connects still reaches the open page (#1067)", async ({
+    page,
+    request,
+  }) => {
+    // A tab's stream connects only after its page has rendered and hydrated.
+    // On a loaded machine that gap is seconds wide, and an order captured in
+    // it used to announce itself to nobody: the open page never showed it.
+    // Held open here on purpose, so the order lands inside the gap every
+    // time instead of once in a full gate run.
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const isStream = (url: URL) => url.pathname === "/api/studio/stream";
+    await page.route(isStream, async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    await page.goto("/dashboard/activity");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Activity" }),
+    ).toBeVisible();
+
+    // Captured, and its webhook announced, while nothing is listening. The
+    // feed's own route says when the announcement has happened: the bus is
+    // told right after the delivery is stored.
+    const orderId = await capturedOrder(request);
+    const captureId = orderId.replace(/^ORD-/, "CAP-");
+    await expect
+      .poll(async () => {
+        const feed = (await (
+          await request.get("/api/studio/activity")
+        ).json()) as { items: ActivityItem[] };
+        return feed.items.some(
+          (item) => item.kind === "webhook" && item.sub === captureId,
+        );
+      })
+      .toBe(true);
+    await expect(page.getByRole("main")).not.toContainText(orderId);
+
+    // The stream connects late, compares the version the page was rendered
+    // at, and sends the refresh this tab missed.
+    const connected = page.waitForResponse((res) =>
+      isStream(new URL(res.url())),
+    );
+    release();
+    await connected;
+    await expect(page.getByRole("main")).toContainText(orderId);
   });
 
   test("no other nav row grows an unseen count", async ({ page }) => {

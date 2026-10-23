@@ -38,11 +38,13 @@ import {
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 
 /**
- * The id prefix of the row Studio's own credential check records
+ * The id prefix of the rows Studio's own credential calls record
  * (lib/credential-exchange.ts, for the Test credentials button and the
- * save-time proof; Health's check records nothing). Studio's row key, never
- * PayPal's id: it is read here for the same reason MOCK_REQUEST_ID_PREFIX is
- * read by the store, to say which writer produced the row.
+ * save-time proof, and app/actions/credentials.ts `mintNewToken`, for the
+ * token terminate call; Health's check records nothing). Studio's row key,
+ * never PayPal's id: it is read here for the same reason
+ * MOCK_REQUEST_ID_PREFIX is read by the store, to say which writer produced
+ * the row.
  */
 export const CONNECTION_TEST_LOG_ID_PREFIX = "test-";
 

@@ -40,7 +40,6 @@ import {
   isTokenExchange,
   normaliseReplayPath,
   REPLAY_METHODS,
-  TOKEN_EXCHANGE_PATH,
   type ReplayMethod,
 } from "@/lib/replay";
 
@@ -983,9 +982,9 @@ export function stepPathProblem(path: string): string | null {
   }
   if (isTokenExchange(normalised)) {
     return (
-      `${TOKEN_EXCHANGE_PATH} cannot be a step: Studio mints the bearer ` +
-      "token for every step itself, and never stores the credentials the " +
-      "exchange takes."
+      `${normalised.split("?")[0]} cannot be a step: Studio mints the ` +
+      "bearer token for every step itself, and never stores the credentials " +
+      "PayPal's token calls take."
     );
   }
   return null;
