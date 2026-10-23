@@ -174,7 +174,8 @@ export function SubscriberActions({
       return;
     }
     // The row's buttons stay mounted, hidden and inert, under an open cancel
-    // question (#1111), so `:enabled` alone would pick an invisible one.
+    // question or plan picker (#1111, #1115), so `:enabled` alone would pick
+    // an invisible one.
     const controls = controlsRef.current?.querySelectorAll<HTMLElement>(
       "a[href], button:enabled, select:enabled",
     );
@@ -304,57 +305,6 @@ export function SubscriberActions({
     );
   }
 
-  if (changingPlan) {
-    return (
-      <span
-        {...focusTracking}
-        className="inline-flex items-center gap-1.5 whitespace-nowrap"
-        onKeyDown={(event) => onConfirmationKeyDown(event, "plan")}
-      >
-        <label
-          id={planQuestionId}
-          htmlFor={planSelectId}
-          className="text-[11px] text-zinc-400"
-        >
-          Choose a new plan.
-        </label>
-        <select
-          id={planSelectId}
-          ref={planSelectRef}
-          value={selectedPlan}
-          onChange={(e) => setSelectedPlan(e.target.value)}
-          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        >
-          {planOptions.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <Button
-          key="plan-keep"
-          ref={keepRef}
-          onClick={() => dismissConfirmation("plan")}
-          variant="default"
-          size="sm"
-          aria-describedby={planQuestionId}
-        >
-          Keep
-        </Button>
-        <Button
-          key="plan-confirm"
-          onClick={requestPlanChange}
-          disabled={isPending || !selectedPlan}
-          variant="default"
-          size="sm"
-          aria-describedby={planQuestionId}
-        >
-          Request change
-        </Button>
-      </span>
-    );
-  }
-
   // The offline simulations for an ACTIVE subscriber. A trial has exactly one
   // interesting jump (its end); a billing subscription has the renewals.
   const simulations: Simulation[] = inTrial
@@ -425,24 +375,28 @@ export function SubscriberActions({
       run("Term expired", () => expireSubscription(subscriptionId)),
   });
 
-  // The confirmation must not move the table (#966, #1111). The cell sits in
-  // an auto-layout table, which sizes every column from the widest minimum
-  // and preferred widths its cells ask for, so a confirmation whose widths
-  // differ from the buttons it replaces re-flows the whole table: a fixed
-  // 5rem box asked 0.19px more than the "Cancel subscription" button's
-  // minimum, enough to round the Actions header from 129px to 130px, and
-  // where this row alone offered those buttons it shrank the column by 28px.
-  // So the buttons stay mounted in place, hidden and inert, and keep asking
-  // for the same widths, while the confirmation shares their grid cell and
-  // asks for none (contain-inline-size): it takes the width the buttons
-  // already hold and wraps inside it.
+  // A confirmation must not move the table (#966, #1111, #1115). The cell
+  // sits in an auto-layout table, which sizes every column from the widest
+  // minimum and preferred widths its cells ask for, so a confirmation whose
+  // widths differ from the buttons it replaces re-flows the whole table: a
+  // fixed 5rem box asked 0.19px more than the "Cancel subscription" button's
+  // minimum, enough to round the Actions header from 129px to 130px, where
+  // this row alone offered those buttons it shrank the column by 28px, and a
+  // plan picker laid out on one line that could not wrap more than doubled
+  // the column and pushed the table 200px past its container. So the buttons
+  // stay mounted in place, hidden and inert, and keep asking for the same
+  // widths, while the cancel question or the plan picker shares their grid
+  // cell and asks for none (contain-inline-size): it takes the width the
+  // buttons already hold and wraps inside it, and the plan select shrinks to
+  // that width rather than past it (max-w-full).
+  const confirming = confirmingCancel || changingPlan;
   return (
     <span {...focusTracking} className="inline-grid">
       <span
-        inert={confirmingCancel}
+        inert={confirming}
         className={cn(
           "col-start-1 row-start-1 inline-flex flex-wrap items-center gap-1.5",
-          confirmingCancel && "invisible",
+          confirming && "invisible",
         )}
       >
         {approveLink && (
@@ -555,6 +509,55 @@ export function SubscriberActions({
           </Button>
         )}
       </span>
+      {changingPlan && (
+        <span
+          className="col-start-1 row-start-1 flex flex-col items-start gap-1 contain-inline-size"
+          onKeyDown={(event) => onConfirmationKeyDown(event, "plan")}
+        >
+          <label
+            id={planQuestionId}
+            htmlFor={planSelectId}
+            className="text-[11px] text-zinc-400"
+          >
+            Choose a new plan.
+          </label>
+          <select
+            id={planSelectId}
+            ref={planSelectRef}
+            value={selectedPlan}
+            onChange={(e) => setSelectedPlan(e.target.value)}
+            className="max-w-full rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          >
+            {planOptions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <span className="flex flex-wrap gap-1.5">
+            <Button
+              key="plan-keep"
+              ref={keepRef}
+              onClick={() => dismissConfirmation("plan")}
+              variant="default"
+              size="sm"
+              aria-describedby={planQuestionId}
+            >
+              Keep
+            </Button>
+            <Button
+              key="plan-confirm"
+              onClick={requestPlanChange}
+              disabled={isPending || !selectedPlan}
+              variant="default"
+              size="sm"
+              aria-describedby={planQuestionId}
+            >
+              Request change
+            </Button>
+          </span>
+        </span>
+      )}
       {confirmingCancel && (
         <span
           className="col-start-1 row-start-1 flex flex-col items-start gap-1 contain-inline-size"
