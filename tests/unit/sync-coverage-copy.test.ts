@@ -1,13 +1,20 @@
 /**
- * `describeSyncCoverage` — the sentence the dashboard's data-source strip
- * puts on every page while this sandbox app's payments are still missing.
+ * The sync copy in lib/mode-copy.ts, in three parts:
  *
- * It exists because the strip made a claim that was false in the ordinary
- * case: it read "nothing synced yet" whenever the transactions type had never
- * landed, and a run that loses transactions to a Transaction Search 403 and
- * lands the other three is exactly that case. Plans and webhook endpoints
- * were synced, on screen, and listed as synced by the menu two hundred pixels
- * above the strip.
+ *   - `describeSyncCoverage`, the sentence the dashboard's data-source strip
+ *     puts on every page while this sandbox app's payments are still missing;
+ *   - `syncFailureNotice`, the one reading of a finished sync that every
+ *     surface needing only a string shares;
+ *   - `describeSyncPartial` and `describeSyncFailures`, the partial sync
+ *     banner and the sentence join that must not print two full stops after
+ *     a PayPal refusal's reference (#1066).
+ *
+ * The coverage sentence exists because the strip made a claim that was false
+ * in the ordinary case: it read "nothing synced yet" whenever the
+ * transactions type had never landed, and a run that loses transactions to a
+ * Transaction Search 403 and lands the other three is exactly that case.
+ * Plans and webhook endpoints were synced, on screen, and listed as synced by
+ * the menu two hundred pixels above the strip.
  *
  * So the guard is on the claim, not on the wording: a state with something
  * synced must never produce a sentence that says nothing is.
