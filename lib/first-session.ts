@@ -89,7 +89,9 @@ export interface FirstSessionStep {
 /**
  * Where Settings mounts the sandbox apps and their "Add sandbox app" button.
  * The header's "+" opens a sheet with no address of its own, so this is the
- * add control a link can land on.
+ * add control a link can land on. The Sandboxes empty state links here too
+ * (#1053), and tests/unit/settings-deep-links.test.ts holds the anchor to
+ * SETTINGS_SECTIONS in app/dashboard/settings/tabs.ts.
  */
 export const ADD_SANDBOX_APP_HREF =
   "/dashboard/settings?tab=sandbox#sandbox-profiles";

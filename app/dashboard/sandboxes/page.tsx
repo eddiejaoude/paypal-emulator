@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SandboxComparison } from "@/components/dashboard/sandbox-comparison";
 import { navLabel } from "@/components/layout/nav-items";
 import { ButtonLink } from "@/components/ui/button";
+import { ADD_SANDBOX_APP_HREF } from "@/lib/first-session";
 import { listSandboxLocalSummaries } from "@/lib/sandbox-overview";
 
 export const metadata: Metadata = { title: navLabel("sandboxes") };
@@ -31,7 +32,7 @@ export default async function SandboxesPage() {
             sandbox account and is excluded from this page.
           </p>
           <ButtonLink
-            href="/dashboard/settings?tab=sandbox#sandbox-apps"
+            href={ADD_SANDBOX_APP_HREF}
             variant="primary"
             className="mt-4"
           >
