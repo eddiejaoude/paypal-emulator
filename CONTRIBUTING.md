@@ -1136,16 +1136,28 @@ test in the project each time. The count is deliberately not written here: it
 has been wrong twice, once per shot added since.
 
 Be exact about what the Linux set is. It is bytes that reproduce in
-`mcr.microsoft.com/playwright`: five fresh containers from the recipe below
-wrote or matched them, one of those with no `--update-snapshots` at all and
-the last two under the #379 timezone pins, one of which had the container
-clock on `Asia/Tokyo`. That is why the Linux set needed no regeneration when
-the macOS one did. It stopped being true for `payments-table-visual-linux.png`
-at #493, which gave the empty Actions cell the words `no actions` in place of
-a dash and regenerated only the darwin file: the recipe below re-generates the
-Linux one on every run, and #1065 carries that regeneration once #1055 lets
-the recipe finish. It is not yet a measured match for the runner this
-repository would compare it on.
+`mcr.microsoft.com/playwright`. For `landing-visual-linux.png`, five fresh
+containers from the recipe below wrote or matched it, one of those with no
+`--update-snapshots` at all and the last two under the #379 timezone pins, one
+of which had the container clock on `Asia/Tokyo`. That is why the Linux set
+needed no regeneration when the macOS one did. It stopped being true for
+`payments-table-visual-linux.png` at #493, which gave the empty Actions cell
+the words `no actions` in place of a dash and regenerated only the darwin
+file, so the recipe below rewrote the Linux one on every run until #1065
+committed the rewrite. That file has two measurements of its own, and they
+are different claims. A second recipe run on the committed file wrote
+nothing, which is a match within Playwright's `threshold` only, because plain
+`--update-snapshots` rewrites a shot only when it fails. A separate render of
+the committed tree with `--update-snapshots=all`, which rewrites any shot whose
+bytes differ, wrote nothing either, and its output matched the file under
+`cmp`: that is the reproduction this paragraph means. The rewrite also
+carries the one pixel row #549 added to the top of the table: the
+`.bg-zinc-900` hairline in `app/globals.css`, which on its own sits under that
+`threshold` and so never failed the shot. `payments-table-visual-darwin.png`
+still predates #549: it was last written at #493, and its row 1 is the plain
+card background, `srgb(24,24,27)`, where the Linux file has the hairline's
+`srgb(33,33,35)` (#1099). The Linux set is still not a measured match for the
+runner this repository would compare it on.
 `.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
 installs browsers with `npx playwright install --with-deps chromium webkit`, so
 the Chromium build is the same one while the font packages and the fontconfig
