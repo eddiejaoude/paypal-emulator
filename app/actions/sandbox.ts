@@ -66,7 +66,12 @@ export type SandboxResult = ActionResult<{
    * buyer still has to approve.
    */
   issues?: readonly string[];
-  /** Extra key/value pairs surfaced as highlighted chips in the UI */
+  /**
+   * Extra key/value pairs surfaced as highlighted chips in the UI. The
+   * response console decides per target what to chip: on the emulator it
+   * drops `approveUrl`, because the panel's in-place approve control is the
+   * route there (#1091).
+   */
   meta?: Record<string, string>;
 }>;
 
