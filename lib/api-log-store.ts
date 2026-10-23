@@ -867,9 +867,10 @@ export const TOKEN_EXCHANGE_PATH = "/v1/oauth2/token";
 /**
  * The recorded token exchanges, newest first — what the Settings token
  * inspector reads (lib/token-inspector.ts). Selected in SQL rather than by
- * pulling the whole log and filtering in JS: the exchange happens once every
- * nine hours while ordinary calls happen constantly, so the rows wanted here
- * are a sliver of a 500-row table.
+ * pulling the whole log and filtering in JS: a recorded exchange is rare (a
+ * cached token lasts up to nine hours, and Health's live auth check writes
+ * no row, lib/paypal.ts `apiAuthCheck`) while ordinary calls happen
+ * constantly, so the rows wanted here are a sliver of a 500-row table.
  *
  * Equality, or the path followed by its query string: the proxy stores the
  * path with its query string, and PayPal's own examples append none, but a
