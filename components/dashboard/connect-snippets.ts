@@ -161,15 +161,15 @@ if (!/(^|\\.)paypal\\.com$/.test(target.hostname)) {
  * How the preload is loaded. `PAYPAL_API_BASE` goes on the command line, not
  * in `.env`: the preload reads it before any framework has loaded that file.
  * The credentials are read by the app at request time, so `.env` is fine for
- * them; the comment names them because this tab shows no `.env` of its own.
+ * them, and they are the ones in the `.env` block above the flavor tabs.
  * One line, and `--import=` rather than a quoted value, because the shell
  * highlighter mistakes the command word in both other shapes (#621).
  */
 export function sdkOfflineRun(proxyUrl: string): string {
   return `# Start your app with the preload. PAYPAL_API_BASE goes on the command
 # line because the preload reads it before your framework loads .env.
-# ${SDK_CLIENT_FILE} reads the credentials from .env: set PAYPAL_CLIENT_ID and
-# PAYPAL_CLIENT_SECRET to studio-mock there (Studio accepts any non-empty pair).
+# ${SDK_CLIENT_FILE} reads PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET from the
+# .env shown above (Studio accepts any non-empty pair).
 PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev`;
 }
 
@@ -187,15 +187,24 @@ export function sdkShimScriptTag(shimUrl: string): string {
 <script async src="${shimUrl}" onload="onPayPalWebSdkLoaded()"></script>`;
 }
 
-export function envOffline(mockUrl: string): string {
-  return `# .env: point the fetch client at Studio's emulator (no account needed)
-PAYPAL_API_BASE=${mockUrl}
+/**
+ * The one `.env` step 1 shows above its flavor tabs, so every flavor gets the
+ * same base URL: Studio's recording proxy, which reaches the emulator offline
+ * and records each call on API Requests. Pointing it at `/api/mock` instead
+ * answered the same calls and recorded none of them (#1016).
+ */
+export function envOffline(proxyUrl: string): string {
+  return `# .env (your app): every flavor below reads these. PAYPAL_API_BASE is
+# Studio's recording proxy: it reaches the emulator, and every call your app
+# makes is recorded on API Requests. Studio accepts any non-empty pair offline.
+PAYPAL_API_BASE=${proxyUrl}
 PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock`;
 }
 
 export const fetchClient = `// lib/paypal-offline.ts: one tiny client that works against the emulator
-// AND PayPal. Only PAYPAL_API_BASE changes between offline and the sandbox.
+// AND PayPal. Through Studio's proxy only the credentials change between
+// offline and the sandbox.
 import { randomUUID } from "node:crypto";
 
 const API = process.env.PAYPAL_API_BASE ?? "https://api-m.sandbox.paypal.com";
@@ -301,9 +310,25 @@ export async function POST(req: Request) {
   return new Response("ok");
 }`;
 
-export const sandboxAppEnv = `# .env (your app): switch from the emulator to PayPal's sandbox.
+/**
+ * Step 3's `.env`. The variant that keeps `PAYPAL_API_BASE` on the recording
+ * proxy comes first, because the proxy follows Studio's own API target: the
+ * base URL from step 1 still works on the sandbox and every call stays
+ * recorded. Going straight to PayPal is still offered, second and commented
+ * out, so pasting the whole block keeps the recorded variant, and it says
+ * that calls made that way are not recorded (#1016).
+ */
+export function sandboxAppEnv(proxyUrl: string): string {
+  return `# .env (your app): switch from the emulator to PayPal's sandbox.
 # Grab the values from your sandbox app at
 # developer.paypal.com/dashboard → Apps & Credentials → Sandbox.
-PAYPAL_API_BASE=https://api-m.sandbox.paypal.com
+# PAYPAL_API_BASE stays on Studio's recording proxy: once Studio's API target
+# is PayPal's sandbox, the proxy forwards there and still records every call.
+PAYPAL_API_BASE=${proxyUrl}
 PAYPAL_CLIENT_ID=<your sandbox client id>
-PAYPAL_CLIENT_SECRET=<your sandbox secret>`;
+PAYPAL_CLIENT_SECRET=<your sandbox secret>
+
+# Or call PayPal's sandbox directly. Studio does not record calls made this
+# way, so they never appear on API Requests or Journeys. Use this line instead:
+# PAYPAL_API_BASE=https://api-m.sandbox.paypal.com`;
+}

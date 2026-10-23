@@ -653,8 +653,9 @@ export const TOOLS: McpTool[] = [
   {
     name: "fire_mock_webhook",
     description:
-      "Deliver a Studio-signed webhook event straight to STUDIO_FORWARD_URL: " +
-      "no tunnel, no PayPal account. Works offline. Needs STUDIO_FORWARD_URL set.",
+      "Deliver a Studio-signed webhook event straight to the forward target " +
+      "(set in Studio's Settings, or by STUDIO_FORWARD_URL): no tunnel, no " +
+      "PayPal account. Works offline. Needs a forward target set.",
     inputSchema: object(
       {
         eventType: {

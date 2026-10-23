@@ -49,9 +49,12 @@ import {
 export function TunnelToggle({
   initialTunnel,
   initialPolling,
+  tunnelTarget,
 }: {
   initialTunnel: TunnelState;
   initialPolling: PollerState;
+  /** What the tunnel forwards to, read on the server (lib/tunnel.ts). */
+  tunnelTarget: string;
 }) {
   const [tunnel, setTunnel] = useState<TunnelState>(initialTunnel);
   const [polling, setPolling] = useState<PollerState>(initialPolling);
@@ -256,6 +259,7 @@ export function TunnelToggle({
       {active && showDetails && url && (
         <TunnelDetails
           url={url}
+          target={tunnelTarget}
           webhookId={webhookId}
           webhookError={webhookError}
           syncError={syncError}

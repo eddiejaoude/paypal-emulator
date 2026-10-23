@@ -13,7 +13,7 @@ import {
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
 import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
-import { forbiddenOrigin } from "@/lib/request-origin";
+import { forbiddenLocalControl } from "@/lib/request-origin";
 import { FORWARD_REQUEST_HEADERS, LOG_ID_HEADER } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
@@ -229,11 +229,15 @@ function extractDebugId(
 }
 
 async function handle(req: Request): Promise<Response> {
-  // A browser page the developer visited must not be able to drive PayPal (or
-  // the emulator) through the proxy. The Origin header is not forwarded to the
-  // target, so this is the only place the check can happen.
-  const crossOrigin = forbiddenOrigin(req, "API proxy");
-  if (crossOrigin) return crossOrigin;
+  // Only this machine may spend Studio's sandbox token through the proxy: a
+  // non-loopback Host or a Cloudflare edge header is refused here and not
+  // only in proxy.ts, so a regression there cannot publish it at the tunnel
+  // URL (#944). And a browser page the developer visited must not be able to
+  // drive PayPal (or the emulator) through the proxy. The Origin header is
+  // not forwarded to the target, so this is the only place the check can
+  // happen.
+  const forbidden = forbiddenLocalControl(req, "API proxy");
+  if (forbidden) return forbidden;
 
   // The sandbox snapshot (#292) forwards nothing and records nothing: a
   // proxied call would reach PayPal, and its api_logs row (and any observed

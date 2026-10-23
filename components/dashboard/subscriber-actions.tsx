@@ -5,6 +5,7 @@ import {
   useId,
   useRef,
   useState,
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
@@ -28,6 +29,8 @@ import {
   SUBSCRIPTION_STATUS_PRESENTATION,
 } from "@/lib/subscription-status";
 import type { SubscriptionStatus } from "@/types";
+import { cn } from "@/lib/cn";
+import { fmtCurrency } from "@/lib/format";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import {
@@ -92,13 +95,18 @@ export function SubscriberActions({
   const cancelQuestionId = useId();
   const planQuestionId = useId();
   const planSelectId = useId();
+  const planChoiceId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
   const planSelectRef = useRef<HTMLSelectElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const changePlanRef = useRef<HTMLButtonElement>(null);
   const approveRef = useRef<HTMLAnchorElement>(null);
   const terminalRef = useRef<HTMLSpanElement>(null);
+  const controlsRef = useRef<HTMLSpanElement>(null);
   const returnTo = useRef<Confirmation | null>(null);
+  // The row control that holds focus, kept after it unmounts so the commit
+  // that removed it can tell (#1096). A ref: nothing renders from it.
+  const focusedControl = useRef<HTMLElement | null>(null);
   // A new planId from the server means the revise landed (the buyer approved
   // in the overlay and the page refreshed) — the consent link is consumed.
   // Client state survives router.refresh(), so reconcile it here.
@@ -139,6 +147,86 @@ export function SubscriberActions({
     const triggers = { cancel: cancelRef, plan: changePlanRef };
     triggers[trigger].current?.focus();
   }, [approveLink, confirmingCancel, changingPlan, status, successDestination]);
+
+  // A refresh the developer did not ask for can take the focused control
+  // away: the header's live listener re-renders the page for every webhook,
+  // so a subscription cancelled in another tab turns this row terminal and
+  // unmounts its Simulate menu, Suspend and Cancel under a keyboard user,
+  // and focus falls to the body (#1096). It goes to what the row still has
+  // instead: the terminal status, whose text says what happened, or else
+  // the first control the row still offers. Only when the control that went
+  // held focus and focus has gone nowhere since, the #577 rule: focus
+  // anywhere else was the developer's move. A Simulate item whose menu
+  // stays is not this effect's: the menu closes to its own button when its
+  // items change (simulate-menu.tsx), before this runs.
+  //
+  // It stands down while the row's own action holds a destination: the
+  // effect above names where that one goes, and until the refresh mounts it
+  // (the terminal span after a cancel) the row is still the old one, whose
+  // first control is Suspend on a subscription just cancelled.
+  //
+  // No dependency list, because the refresh that removes a control can
+  // change any prop or none of this component's state.
+  useEffect(() => {
+    if (successDestination) return;
+    const lost = focusedControl.current;
+    if (!lost || lost.isConnected) return;
+    if (!settledFocusIsFree()) {
+      focusedControl.current = null;
+      return;
+    }
+    // The row's buttons stay mounted, hidden and inert, under an open cancel
+    // question or plan picker (#1111, #1115), so `:enabled` alone would pick
+    // an invisible one.
+    const controls = controlsRef.current?.querySelectorAll<HTMLElement>(
+      "a[href], button:enabled, select:enabled",
+    );
+    const target =
+      terminalRef.current ??
+      [...(controls ?? [])].find((control) => !control.closest("[inert]"));
+    // Kept when nothing can take it yet: every control is disabled while an
+    // action is pending, and the commit that ends it runs this again.
+    if (!target) return;
+    focusedControl.current = null;
+    target.focus();
+  });
+
+  // On each branch that renders controls. A blur to another element outside
+  // the row lets go at once. A blur that goes nowhere is ambiguous when it
+  // fires: Chrome fires it during the removal of the focused control (and
+  // when it is disabled), a window losing focus fires it, and so does a
+  // click on empty page. One microtask later they differ: a removed control
+  // is disconnected, a disabled one is `:disabled`, a window blur leaves it
+  // as the active element. Only the click away leaves it connected, enabled
+  // and not active, and that is the developer leaving, so the record goes:
+  // a refresh minutes later must not pull them back into this row.
+  const focusTracking = {
+    ref: controlsRef,
+    onFocus: (event: ReactFocusEvent<HTMLSpanElement>) => {
+      if (event.target instanceof HTMLElement) {
+        focusedControl.current = event.target;
+      }
+    },
+    onBlur: (event: ReactFocusEvent<HTMLSpanElement>) => {
+      if (event.relatedTarget) {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          focusedControl.current = null;
+        }
+        return;
+      }
+      const control = event.target;
+      queueMicrotask(() => {
+        if (
+          focusedControl.current === control &&
+          control.isConnected &&
+          !control.matches(":disabled") &&
+          document.activeElement !== control
+        ) {
+          focusedControl.current = null;
+        }
+      });
+    },
+  };
 
   function dismissConfirmation(confirmation: Confirmation) {
     returnTo.current = confirmation;
@@ -219,104 +307,6 @@ export function SubscriberActions({
     );
   }
 
-  if (confirmingCancel) {
-    // The 5rem cap is the column contract, not a guess at the copy. The action
-    // cell sits in an auto-layout table whose spare width is shared out in
-    // proportion to what each column asks for, so anything that raises this
-    // wrapper's intrinsic width drags every other column with it — w-min
-    // (124px here) moves five of the seven headers and fails the width
-    // assertion in e2e/subscription-lifecycle.spec.ts. The question wraps
-    // inside 5rem; the button row keeps its own width below it.
-    return (
-      <span
-        className="inline-flex w-20 flex-col items-start gap-1"
-        onKeyDown={(event) => onConfirmationKeyDown(event, "cancel")}
-      >
-        <span id={cancelQuestionId} className="text-[11px] text-red-400">
-          Cancel this subscription? It cannot be undone.
-        </span>
-        <span className="inline-flex gap-1.5 whitespace-nowrap">
-          <Button
-            key="cancel-keep"
-            ref={keepRef}
-            onClick={() => dismissConfirmation("cancel")}
-            variant="default"
-            size="sm"
-            aria-describedby={cancelQuestionId}
-          >
-            Keep
-          </Button>
-          <Button
-            key="cancel-confirm"
-            onClick={() =>
-              run(
-                "Subscription cancelled",
-                () => cancelSubscriber(subscriptionId),
-                "terminal",
-              )
-            }
-            disabled={isPending}
-            variant="danger"
-            size="sm"
-            aria-describedby={cancelQuestionId}
-          >
-            Yes, cancel
-          </Button>
-        </span>
-      </span>
-    );
-  }
-
-  if (changingPlan) {
-    return (
-      <span
-        className="inline-flex items-center gap-1.5 whitespace-nowrap"
-        onKeyDown={(event) => onConfirmationKeyDown(event, "plan")}
-      >
-        <label
-          id={planQuestionId}
-          htmlFor={planSelectId}
-          className="text-[11px] text-zinc-400"
-        >
-          Choose a new plan.
-        </label>
-        <select
-          id={planSelectId}
-          ref={planSelectRef}
-          value={selectedPlan}
-          onChange={(e) => setSelectedPlan(e.target.value)}
-          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        >
-          {planOptions.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <Button
-          key="plan-keep"
-          ref={keepRef}
-          onClick={() => dismissConfirmation("plan")}
-          variant="default"
-          size="sm"
-          aria-describedby={planQuestionId}
-        >
-          Keep
-        </Button>
-        <Button
-          key="plan-confirm"
-          onClick={requestPlanChange}
-          disabled={isPending || !selectedPlan}
-          variant="default"
-          size="sm"
-          aria-describedby={planQuestionId}
-        >
-          Request change
-        </Button>
-      </span>
-    );
-  }
-
   // The offline simulations for an ACTIVE subscriber. A trial has exactly one
   // interesting jump (its end); a billing subscription has the renewals.
   const simulations: Simulation[] = inTrial
@@ -387,116 +377,245 @@ export function SubscriberActions({
       run("Term expired", () => expireSubscription(subscriptionId)),
   });
 
+  // A confirmation must not move the table (#966, #1111, #1115). The cell
+  // sits in an auto-layout table, which sizes every column from the widest
+  // minimum and preferred widths its cells ask for, so a confirmation whose
+  // widths differ from the buttons it replaces re-flows the whole table: a
+  // fixed 5rem box asked 0.19px more than the "Cancel subscription" button's
+  // minimum, enough to round the Actions header from 129px to 130px, where
+  // this row alone offered those buttons it shrank the column by 28px, and a
+  // plan picker laid out on one line that could not wrap more than doubled
+  // the column and pushed the table 200px past its container. So the buttons
+  // stay mounted in place, hidden and inert, and keep asking for the same
+  // widths, while the cancel question or the plan picker shares their grid
+  // cell and asks for none (contain-inline-size): it takes the width the
+  // buttons already hold and wraps inside it, and the plan select shrinks to
+  // that width rather than past it (max-w-full).
+  const confirming = confirmingCancel || changingPlan;
+  const chosenPlan = planOptions.find((p) => p.id === selectedPlan);
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
-      {approveLink && (
-        <ButtonLink
-          key="approve-change"
-          ref={approveRef}
-          href={approveLink}
-          variant="primary"
-          size="sm"
-          title="The plan does not change until the buyer approves. Open the approval page."
+    <span {...focusTracking} className="inline-grid">
+      <span
+        inert={confirming}
+        className={cn(
+          "col-start-1 row-start-1 inline-flex flex-wrap items-center gap-1.5",
+          confirming && "invisible",
+        )}
+      >
+        {approveLink && (
+          <ButtonLink
+            key="approve-change"
+            ref={approveRef}
+            href={approveLink}
+            variant="primary"
+            size="sm"
+            title="The plan does not change until the buyer approves. Open the approval page."
+          >
+            Approve change →
+          </ButtonLink>
+        )}
+        {status === "APPROVAL_PENDING" && offline && (
+          <Button
+            onClick={() =>
+              run("Buyer approval simulated", () =>
+                approveSubscriber(subscriptionId),
+              )
+            }
+            disabled={isPending}
+            title="Simulate the buyer approving: activates the subscription and fires BILLING.SUBSCRIPTION.ACTIVATED"
+            variant="default"
+            size="sm"
+          >
+            Approve
+          </Button>
+        )}
+        {status === "APPROVED" && offline && (
+          <Button
+            onClick={() =>
+              run("Billing started", () => startBillingNow(subscriptionId))
+            }
+            disabled={isPending}
+            title="Reach the subscription's start_time: PayPal activates it on its own clock and fires BILLING.SUBSCRIPTION.ACTIVATED. There is no API call that starts it early."
+            variant="default"
+            size="sm"
+          >
+            Start billing
+          </Button>
+        )}
+        {canSuspend && (
+          <Button
+            onClick={() =>
+              run("Subscription suspended", () =>
+                suspendSubscriber(subscriptionId),
+              )
+            }
+            disabled={isPending}
+            title="Suspend billing: fires BILLING.SUBSCRIPTION.SUSPENDED. Reversible."
+            variant="default"
+            size="sm"
+          >
+            Suspend
+          </Button>
+        )}
+        {status === "ACTIVE" && planOptions.length > 0 && !approveLink && (
+          <Button
+            key="change-plan"
+            ref={changePlanRef}
+            onClick={() => {
+              // Rendered only when there is a plan to switch to.
+              const [firstPlan] = planOptions;
+              if (!firstPlan) return;
+              setSuccessDestination(null);
+              setSelectedPlan(firstPlan.id);
+              setChangingPlan(true);
+            }}
+            disabled={isPending}
+            title="Upgrade or downgrade: POST /revise, then buyer approval, then BILLING.SUBSCRIPTION.UPDATED"
+            variant="default"
+            size="sm"
+          >
+            Change plan
+          </Button>
+        )}
+        {canActivate && (
+          <Button
+            onClick={() =>
+              run("Subscription reactivated", () =>
+                reactivateSubscriber(subscriptionId),
+              )
+            }
+            disabled={isPending}
+            title="Reactivate billing: fires BILLING.SUBSCRIPTION.ACTIVATED"
+            variant="default"
+            size="sm"
+          >
+            Reactivate
+          </Button>
+        )}
+        {status === "ACTIVE" && offline && (
+          <SimulateMenu simulations={simulations} disabled={isPending} />
+        )}
+        {canCancel && (
+          <Button
+            key="cancel-subscription"
+            ref={cancelRef}
+            onClick={() => {
+              setSuccessDestination(null);
+              setConfirmingCancel(true);
+            }}
+            disabled={isPending}
+            title="Cancel the subscription: terminal, cannot be undone"
+            variant="danger"
+            size="sm"
+          >
+            Cancel subscription
+          </Button>
+        )}
+      </span>
+      {changingPlan && (
+        <span
+          className="col-start-1 row-start-1 flex flex-col items-start gap-1 contain-inline-size"
+          onKeyDown={(event) => onConfirmationKeyDown(event, "plan")}
         >
-          Approve change →
-        </ButtonLink>
+          <label
+            id={planQuestionId}
+            htmlFor={planSelectId}
+            className="text-[11px] text-zinc-400"
+          >
+            Choose a new plan.
+          </label>
+          <select
+            id={planSelectId}
+            ref={planSelectRef}
+            value={selectedPlan}
+            onChange={(e) => setSelectedPlan(e.target.value)}
+            aria-describedby={chosenPlan ? planChoiceId : undefined}
+            className="max-w-full rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          >
+            {planOptions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          {/* At the column's minimum the closed select shows about eight
+              characters, and "Pro Monthly" and "Pro Monthly (14-day trial)"
+              both read "Pro Month", so the choice is echoed in full where it
+              can wrap (#1118). Inside contain-inline-size it asks for no
+              width. Hidden as free-standing text, and read instead as the
+              select's description, because the price is not in the option:
+              a description may reference hidden content. */}
+          {chosenPlan && (
+            <span
+              id={planChoiceId}
+              aria-hidden="true"
+              className="text-[11px] text-zinc-300"
+            >
+              {chosenPlan.name},{" "}
+              {fmtCurrency(chosenPlan.price, chosenPlan.currency)}
+            </span>
+          )}
+          <span className="flex flex-wrap gap-1.5">
+            <Button
+              key="plan-keep"
+              ref={keepRef}
+              onClick={() => dismissConfirmation("plan")}
+              variant="default"
+              size="sm"
+              aria-describedby={planQuestionId}
+            >
+              Keep
+            </Button>
+            <Button
+              key="plan-confirm"
+              onClick={requestPlanChange}
+              disabled={isPending || !selectedPlan}
+              variant="default"
+              size="sm"
+              aria-describedby={planQuestionId}
+            >
+              Request change
+            </Button>
+          </span>
+        </span>
       )}
-      {status === "APPROVAL_PENDING" && offline && (
-        <Button
-          onClick={() =>
-            run("Buyer approval simulated", () =>
-              approveSubscriber(subscriptionId),
-            )
-          }
-          disabled={isPending}
-          title="Simulate the buyer approving: activates the subscription and fires BILLING.SUBSCRIPTION.ACTIVATED"
-          variant="default"
-          size="sm"
+      {confirmingCancel && (
+        <span
+          className="col-start-1 row-start-1 flex flex-col items-start gap-1 contain-inline-size"
+          onKeyDown={(event) => onConfirmationKeyDown(event, "cancel")}
         >
-          Approve
-        </Button>
-      )}
-      {status === "APPROVED" && offline && (
-        <Button
-          onClick={() =>
-            run("Billing started", () => startBillingNow(subscriptionId))
-          }
-          disabled={isPending}
-          title="Reach the subscription's start_time: PayPal activates it on its own clock and fires BILLING.SUBSCRIPTION.ACTIVATED. There is no API call that starts it early."
-          variant="default"
-          size="sm"
-        >
-          Start billing
-        </Button>
-      )}
-      {canSuspend && (
-        <Button
-          onClick={() =>
-            run("Subscription suspended", () =>
-              suspendSubscriber(subscriptionId),
-            )
-          }
-          disabled={isPending}
-          title="Suspend billing: fires BILLING.SUBSCRIPTION.SUSPENDED. Reversible."
-          variant="default"
-          size="sm"
-        >
-          Suspend
-        </Button>
-      )}
-      {status === "ACTIVE" && planOptions.length > 0 && !approveLink && (
-        <Button
-          key="change-plan"
-          ref={changePlanRef}
-          onClick={() => {
-            // Rendered only when there is a plan to switch to.
-            const [firstPlan] = planOptions;
-            if (!firstPlan) return;
-            setSuccessDestination(null);
-            setSelectedPlan(firstPlan.id);
-            setChangingPlan(true);
-          }}
-          disabled={isPending}
-          title="Upgrade or downgrade: POST /revise, then buyer approval, then BILLING.SUBSCRIPTION.UPDATED"
-          variant="default"
-          size="sm"
-        >
-          Change plan
-        </Button>
-      )}
-      {canActivate && (
-        <Button
-          onClick={() =>
-            run("Subscription reactivated", () =>
-              reactivateSubscriber(subscriptionId),
-            )
-          }
-          disabled={isPending}
-          title="Reactivate billing: fires BILLING.SUBSCRIPTION.ACTIVATED"
-          variant="default"
-          size="sm"
-        >
-          Reactivate
-        </Button>
-      )}
-      {status === "ACTIVE" && offline && (
-        <SimulateMenu simulations={simulations} disabled={isPending} />
-      )}
-      {canCancel && (
-        <Button
-          key="cancel-subscription"
-          ref={cancelRef}
-          onClick={() => {
-            setSuccessDestination(null);
-            setConfirmingCancel(true);
-          }}
-          disabled={isPending}
-          title="Cancel the subscription: terminal, cannot be undone"
-          variant="danger"
-          size="sm"
-        >
-          Cancel subscription
-        </Button>
+          <span id={cancelQuestionId} className="text-[11px] text-red-400">
+            Cancel this subscription? It cannot be undone.
+          </span>
+          <span className="flex flex-wrap gap-1.5">
+            <Button
+              key="cancel-keep"
+              ref={keepRef}
+              onClick={() => dismissConfirmation("cancel")}
+              variant="default"
+              size="sm"
+              aria-describedby={cancelQuestionId}
+            >
+              Keep
+            </Button>
+            <Button
+              key="cancel-confirm"
+              onClick={() =>
+                run(
+                  "Subscription cancelled",
+                  () => cancelSubscriber(subscriptionId),
+                  "terminal",
+                )
+              }
+              disabled={isPending}
+              variant="danger"
+              size="sm"
+              aria-describedby={cancelQuestionId}
+            >
+              Yes, cancel
+            </Button>
+          </span>
+        </span>
       )}
     </span>
   );

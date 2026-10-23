@@ -11,6 +11,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { Badge } from "@/components/ui/badge";
 import { FreshRow, FreshRowsProvider } from "@/components/dashboard/fresh-rows";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
+import { SeededSampleChip } from "@/components/dashboard/webhooks/sample-chip";
 import { ActivityIcon } from "@/components/layout/activity-icon";
 import { ActivitySub } from "@/components/layout/activity-sub";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
@@ -32,6 +33,8 @@ import { customerLabelFor, paypalIdFor } from "@/types";
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
 import { Card } from "@/components/ui/card";
+import { FirstSessionCard } from "@/components/dashboard/first-session-card";
+import { firstSessionForRender } from "@/lib/first-session";
 
 export const metadata: Metadata = { title: navLabel("overview") };
 
@@ -271,15 +274,23 @@ export default async function OverviewPage() {
   // the two panels beside it draw from, capped at its own limit rather than
   // this one, so it is a second bounded read of a handful of rows and not a
   // second scan.
-  const [stats, scope, recentPayments, recentEvents, balance, activity] =
-    await Promise.all([
-      getDashboardStats(),
-      getPaymentDataScope(),
-      listPayments(RECENT_ROWS),
-      listWebhookEvents(RECENT_ROWS),
-      getBalanceCard(),
-      getActivityItems(ACTIVITY_LIMIT),
-    ]);
+  const [
+    stats,
+    scope,
+    recentPayments,
+    recentEvents,
+    balance,
+    activity,
+    firstSession,
+  ] = await Promise.all([
+    getDashboardStats(),
+    getPaymentDataScope(),
+    listPayments(RECENT_ROWS),
+    listWebhookEvents(RECENT_ROWS),
+    getBalanceCard(),
+    getActivityItems(ACTIVITY_LIMIT),
+    firstSessionForRender(),
+  ]);
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -290,6 +301,11 @@ export default async function OverviewPage() {
           Your PayPal integration at a glance.
         </p>
       </div>
+
+      {/* What is left to do on this install, until it is dismissed (#1027).
+          Above the figures because it is the page's first instruction; the
+          journey recorder it links to is where the full loop is proven. */}
+      {firstSession && <FirstSessionCard steps={firstSession} />}
 
       {/* What the money figures cover, stated once for all of them. The
           cards themselves never claim a period: this line is derived from
@@ -481,6 +497,12 @@ export default async function OverviewPage() {
                       <p className="mt-0.5 truncate font-mono text-xs text-zinc-400">
                         {event.resourceId}
                       </p>
+                      {/* The Webhooks feed's marker: offline these rows are
+                          the seed, and without it a fixture reads as a
+                          delivery your handler took. On a line of its own,
+                          so it costs the row height rather than the width
+                          the event type and resource id need. */}
+                      <SeededSampleChip event={event} className="mt-1" />
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-4">
                       <span className="text-xs text-zinc-400">

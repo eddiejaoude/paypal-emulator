@@ -22,6 +22,7 @@ import { sandboxSnapshotActive, storedProfileCount } from "@/lib/state-store";
 import { getAllSyncMeta, getConfig } from "@/lib/sync-store";
 import type { SyncMeta, SyncDataType } from "@/lib/sync-store";
 import { DEFAULT_RESUME_SYNC_DUE_MS } from "@/lib/sync-data-types";
+import { activeReportingScopeRefused } from "@/lib/paypal-api";
 
 export interface SyncStatus {
   meta: SyncMeta[];
@@ -59,6 +60,14 @@ export interface SyncStatus {
    * buttons into the way back online, since every sync would be refused.
    */
   snapshot: boolean;
+  /**
+   * PayPal refused a reporting read for the active sandbox app with a token
+   * that lacked the reporting scope, and no token minted since has carried
+   * it (lib/paypal-api.ts `activeReportingScopeRefused`). What puts
+   * MINT_TOKEN_ACTION in the sync menu (#1024). Process-local: a restart
+   * starts from a fresh token, so the next refusal sets it again.
+   */
+  reportingScopeRefused: boolean;
 }
 
 // Thresholds (same values used in SyncIndicator for consistent colouring)
@@ -114,10 +123,13 @@ function computeGlobalStatus(meta: SyncMeta[]): SyncStatus["globalStatus"] {
  */
 export async function buildSyncStatus(): Promise<SyncStatus> {
   try {
-    const [meta, syncDaysStr, mode] = await Promise.all([
+    const [meta, syncDaysStr, mode, reportingScopeRefused] = await Promise.all([
       getAllSyncMeta(),
       getConfig("sync_days", String(DEFAULT_SYNC_DAYS)),
       getMode(),
+      // Reads the stored credentials; a failure there must not turn the
+      // chip into the never-synced defaults below. It only hides the offer.
+      activeReportingScopeRefused().catch(() => false),
     ]);
 
     return {
@@ -136,6 +148,7 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       offlinePinned: pinnedOfflineByEnv(),
       resumeDueMs: resumeSyncDueMs(),
       snapshot: sandboxSnapshotActive(),
+      reportingScopeRefused,
     };
   } catch {
     return {
@@ -153,6 +166,7 @@ export async function buildSyncStatus(): Promise<SyncStatus> {
       // thrown to get here. The layout's strip reads it on its own, and that
       // strip carries the way out of a snapshot.
       snapshot: false,
+      reportingScopeRefused: false,
     };
   }
 }

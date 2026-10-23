@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 export function CoverageStrip({
   total,
   delivered,
+  deliveredSamples,
   failed,
   blocked,
   coverage,
@@ -17,6 +18,12 @@ export function CoverageStrip({
   /** Total events across all pages. */
   total: number;
   delivered: number;
+  /**
+   * How many of `delivered` are seeded samples. The tile counts the feed as
+   * listed, samples included, so it says how many of them are fixtures
+   * rather than letting a fresh offline start read as 12 real deliveries.
+   */
+  deliveredSamples: number;
   failed: number;
   /**
    * Deliveries Studio refused to forward — never mixed into `failed`, which
@@ -41,6 +48,12 @@ export function CoverageStrip({
           <p className="mt-2 font-mono text-2xl font-semibold text-green-400">
             {delivered}
           </p>
+          {deliveredSamples > 0 && (
+            <p className="mt-1 text-xs text-zinc-400">
+              Includes {deliveredSamples} seeded{" "}
+              {deliveredSamples === 1 ? "sample" : "samples"}
+            </p>
+          )}
         </Card>
         <Card>
           <p className="text-xs text-zinc-400">Failed</p>

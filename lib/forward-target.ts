@@ -3,10 +3,11 @@
  *
  * Split in two on purpose (#94):
  *
- *   forwardTargetConfig()  — pure environment reads. The dashboard layout
- *                            calls it on every server render so the chip's
- *                            first paint is already correct: no mount fetch,
- *                            no pop-in, no request.
+ *   forwardTargetConfig()  — no network: the environment and the target
+ *                            stored from Settings (lib/env.ts). The dashboard
+ *                            layout calls it on every server render so the
+ *                            chip's first paint is already correct: no mount
+ *                            fetch, no pop-in, no request.
  *   checkForwardTarget()   — the same fields plus `reachable`, which can only
  *                            be learned by dialling the target. That is why it
  *                            stays behind GET /api/health/forward-target and
@@ -60,8 +61,8 @@ export function forwardTargetConfig(): ForwardTargetHealth {
   try {
     host = new URL(forwardUrl).host; // e.g. "localhost:3001"
   } catch {
-    // An unparseable STUDIO_FORWARD_URL can never be delivered to, and no
-    // probe is going to change that verdict.
+    // An unparseable forward target can never be delivered to, and no probe
+    // is going to change that verdict.
     return {
       configured: true,
       url: forwardUrl,
@@ -81,27 +82,37 @@ export function forwardTargetConfig(): ForwardTargetHealth {
 }
 
 /**
- * The config above plus a real reachability verdict.
+ * Whether a server answers at `url`'s origin.
  *
- * We ping the *origin* (GET /) rather than the webhook path, since the webhook
- * route only accepts POST and would return 405. Any response = server is up.
+ * We ping the *origin* (GET /) rather than a path on it: the forward target's
+ * webhook route only accepts POST and would return 405. Any response (even a
+ * 404) means the server is running; a refused connection, an unparseable URL
+ * or no answer within PROBE_TIMEOUT_MS means it is not. The example store's
+ * sidebar status dials the same way (lib/example-store.ts).
  */
-export async function checkForwardTarget(): Promise<ForwardTargetHealth> {
-  const config = forwardTargetConfig();
-  if (!config.configured || config.reachable === false) return config;
-
+export async function probeOrigin(url: string): Promise<boolean> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
-    // Any response (even 404) means the server is running
-    await fetch(new URL(config.url!).origin, {
+    const res = await fetch(new URL(url).origin, {
       method: "GET",
       signal: controller.signal,
     });
-    return { ...config, reachable: true };
+    // Only the answer matters. Releasing the body frees the socket now
+    // rather than when the response is collected: once the store is up, the
+    // sidebar dials its page every 30 seconds from every open tab.
+    await res.body?.cancel();
+    return true;
   } catch {
-    return { ...config, reachable: false };
+    return false;
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+/** The config above plus a real reachability verdict. */
+export async function checkForwardTarget(): Promise<ForwardTargetHealth> {
+  const config = forwardTargetConfig();
+  if (config.url === null || config.reachable === false) return config;
+  return { ...config, reachable: await probeOrigin(config.url) };
 }
