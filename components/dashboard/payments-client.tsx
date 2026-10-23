@@ -4,6 +4,7 @@ import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import {
+  customerLabelFor,
   isOrder,
   isPaymentTransaction,
   OBSERVED_PAYMENT_SOURCES,
@@ -387,14 +388,20 @@ export function PaymentsClient({
                             )}
                         </td>
                         <td className="px-5 py-4">
-                          <Link
-                            href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="text-zinc-400 hover:text-blue-400 transition-colors"
-                            title={payment.customer}
-                          >
-                            {payment.customerName ?? payment.customer}
-                          </Link>
+                          {payment.customer ? (
+                            <Link
+                              href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-zinc-400 hover:text-blue-400 transition-colors"
+                              title={payment.customer}
+                            >
+                              {customerLabelFor(payment)}
+                            </Link>
+                          ) : (
+                            <span className="text-zinc-400">
+                              {customerLabelFor(payment)}
+                            </span>
+                          )}
                         </td>
                         <td className="px-5 py-4">
                           {isOrder(payment) ? (
