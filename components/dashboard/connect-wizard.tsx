@@ -53,7 +53,7 @@ function StepHeading({
         {n}
       </span>
       <div>
-        <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
+        <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
         <p className="mt-0.5 text-xs text-zinc-400">{sub}</p>
       </div>
     </div>

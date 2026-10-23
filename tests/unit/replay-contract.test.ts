@@ -141,4 +141,10 @@ describe("method and path guards", () => {
     expect(isTokenExchange("v1/oauth2/token?e2e-mask=1")).toBe(true);
     expect(isTokenExchange("/v2/checkout/orders")).toBe(false);
   });
+
+  it("refuses ending a token too: its Basic pair and its token are not in the log (#1024)", () => {
+    expect(isTokenExchange("/v1/oauth2/token/terminate")).toBe(true);
+    expect(isTokenExchange("v1/oauth2/token/terminate?x=1")).toBe(true);
+    expect(isTokenExchange("/v1/oauth2/token/other")).toBe(false);
+  });
 });

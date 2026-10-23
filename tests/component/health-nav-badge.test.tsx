@@ -52,7 +52,10 @@ function activityResponse(): Response {
   );
 }
 
-/** Keep the Health and Activity requests independent when one event fires both. */
+/**
+ * Keep the Health, Activity and example store requests independent when one
+ * render fires all three: only Health draws from `responses`.
+ */
 function mockHealthResponses(
   ...responses: (Response | Promise<Response>)[]
 ): void {
@@ -60,6 +63,9 @@ function mockHealthResponses(
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
     if (String(input) === "/api/studio/activity") {
       return Promise.resolve(activityResponse());
+    }
+    if (String(input) === "/api/health/example-store") {
+      return Promise.resolve(Response.json({ reachable: true }));
     }
 
     const response =

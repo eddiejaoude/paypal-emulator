@@ -48,6 +48,8 @@ import {
   parseText,
 } from "@/lib/action-input";
 import { isCurrencyCode } from "@/lib/money";
+import { PayPalApiError } from "@/lib/paypal-http";
+import { errorIdentifiers } from "@/lib/paypal-errors";
 
 // ─── Shared result type ───────────────────────────────────────────────────────
 
@@ -57,6 +59,13 @@ export type SandboxResult = ActionResult<{
   requestBody?: unknown;
   responseBody?: unknown;
   statusCode?: number;
+  /**
+   * The identifiers PayPal's error body named (`details[].issue`, then
+   * `name`), for a panel that answers one refusal specifically: a 422 is
+   * ORDER_NOT_APPROVED or INSTRUMENT_DECLINED, and only the first means the
+   * buyer still has to approve.
+   */
+  issues?: readonly string[];
   /** Extra key/value pairs surfaced as highlighted chips in the UI */
   meta?: Record<string, string>;
 }>;
@@ -219,6 +228,9 @@ async function sandboxOrderMutation(
       method: "POST",
       error: message,
       statusCode: statusFromError(message),
+      ...(err instanceof PayPalApiError
+        ? { issues: errorIdentifiers(err.rawBody()) }
+        : {}),
     };
   }
 }

@@ -16,12 +16,14 @@ import {
   syncDueOnResume,
   type SyncResult,
 } from "@/app/actions/sync";
+import { mintNewToken } from "@/app/actions/credentials";
 import {
   ENTER_SNAPSHOT_ACTION,
   LEAVE_SNAPSHOT_ACTION,
   MODE_CONTROL_LABEL,
   MODE_LABEL,
   OFFLINE_PIN_HINT,
+  MINT_TOKEN_ACTION,
   RELOAD_SAMPLES_ACTION,
   SNAPSHOT_LABEL,
   SWITCH_AND_SYNC_ACTION,
@@ -77,19 +79,21 @@ export function SyncIndicator({
 }) {
   const [status, setStatus] = useState<SyncStatus>(initialStatus);
   const [open, setOpen] = useState(false);
-  // "snapshot" while entering or leaving the sandbox snapshot: every button
-  // waits, but the chip must not claim a sync is running when none is.
+  // "snapshot" while entering or leaving the sandbox snapshot, "mint" while
+  // ending and re-minting the token: every button waits, but the chip must
+  // not claim a sync is running when none is.
   const [syncing, setSyncing] = useState<
-    SyncDataType | "all" | "snapshot" | null
+    SyncDataType | "all" | "snapshot" | "mint" | null
   >(null);
   /**
    * What the panel has to say about the last action: an outright failure, or
    * a PARTIAL sync, which is neither silent nor red. A full sync attempts
    * every data type independently, so "three landed, webhook events did not"
-   * is a real outcome and the only place the developer can read it.
+   * is a real outcome and the only place the developer can read it. `ok` is
+   * a minted token that carries the reporting scope (#1024).
    */
   const [banner, setBanner] = useState<{
-    tone: "error" | "warn";
+    tone: "error" | "warn" | "ok";
     text: string;
   } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -318,6 +322,52 @@ export function SyncIndicator({
     snapshotButton.current?.focus();
   }, [syncing]);
 
+  /**
+   * MINT_TOKEN_ACTION (#1024): end the token PayPal keeps handing this
+   * sandbox app and mint a new one. The answer lands in the banner, green
+   * when the new token carries the reporting scope and amber when it still
+   * does not, since then the feature really is off.
+   */
+  async function handleMintToken() {
+    mintPressed.current = true;
+    setSyncing("mint");
+    setBanner(null);
+    const result = await mintNewToken();
+    setBanner(
+      result.success
+        ? {
+            tone: result.scopeGranted ? "ok" : "warn",
+            text: result.message ?? "",
+          }
+        : {
+            tone: "error",
+            text:
+              result.error ??
+              `Studio could not mint a new token. Press "${MINT_TOKEN_ACTION}" again.`,
+          },
+    );
+    await fetchStatus();
+    setSyncing(null);
+  }
+
+  /**
+   * Disabling the mint button while it runs takes focus off it, and a token
+   * that now carries the scope removes it altogether. Once `syncing` clears,
+   * and only when that is what dropped focus, it goes back to the mint
+   * button when it is still there, otherwise to the sync button: syncing
+   * again is the next step with a scoped token.
+   */
+  const mintPressed = useRef(false);
+  const mintButton = useRef<HTMLButtonElement>(null);
+  const syncAllButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (syncing || !mintPressed.current) return;
+    mintPressed.current = false;
+    const target = mintButton.current ?? syncAllButton.current;
+    if (!settledFocusIsFree(target)) return;
+    target?.focus();
+  }, [syncing]);
+
   // ── Chip appearance ────────────────────────────────────────────────────────
 
   const globalStatus = status.globalStatus;
@@ -410,8 +460,11 @@ export function SyncIndicator({
       </Button>
 
       {/* ── Dropdown panel ───────────────────────────────────────────────── */}
+      {/* Capped to the viewport and scrolled within: the mint block (#1024)
+          and a long sync error together pushed the error past the bottom of
+          a 720px window, where nothing could reach it. */}
       {open && (
-        <div className="overlay-enter absolute right-0 top-full z-50 mt-2 w-[340px] rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+        <div className="overlay-enter absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-4.5rem)] w-[340px] overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
             {/* The panel answers both questions — where the data comes from,
@@ -483,6 +536,7 @@ export function SyncIndicator({
                     </p>
                   </div>
                   <Button
+                    ref={offline ? undefined : syncAllButton}
                     variant={offline && !reloadingSamples ? "ok" : "primary"}
                     onClick={handleSyncAll}
                     disabled={!!syncing}
@@ -604,6 +658,34 @@ export function SyncIndicator({
             })}
           </div>
 
+          {/* The token PayPal keeps handing this app lacks the reporting
+              scope (#1024): the sync error says why, and this is the one
+              control that ends it before it expires. */}
+          {status.reportingScopeRefused && !offline && !snapshot && (
+            <div
+              data-testid="reporting-scope-refused"
+              className="border-t border-zinc-800 px-4 py-3"
+            >
+              <p className="text-[11px] leading-snug text-amber-300/90">
+                This app&apos;s token lacks the reporting scope. Turned
+                Transaction Search on since it was minted? End it now instead of
+                waiting up to nine hours.
+              </p>
+              <Button
+                size="sm"
+                ref={mintButton}
+                onClick={() => void handleMintToken()}
+                disabled={!!syncing}
+                title="Ask PayPal to end the token it keeps handing this sandbox app, then mint a new one"
+                className="mt-2 w-full justify-center font-medium"
+              >
+                {syncing === "mint"
+                  ? "Minting a new token…"
+                  : MINT_TOKEN_ACTION}
+              </Button>
+            </div>
+          )}
+
           {/* Footer */}
           <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-2.5">
             <div className="flex items-center gap-1 text-[10px] text-zinc-400">
@@ -624,8 +706,10 @@ export function SyncIndicator({
             </Link>
           </div>
 
-          {/* What the last action left to say — readable size; raw API text
-              stays available but scrolls instead of flooding the dropdown.
+          {/* What the last action left to say — readable size, in full: the
+              panel itself scrolls within the viewport, so the text needs no
+              scroll box of its own, which no keyboard could reach (axe
+              scrollable-region-focusable, measured on #1024's audit).
               Amber for a partial sync: red would report the three data types
               that DID land as a failure, and colour is not the only carrier
               either way, since the text names the types. */}
@@ -634,7 +718,9 @@ export function SyncIndicator({
               className={
                 banner.tone === "error"
                   ? "border-t border-red-900/40 bg-red-950/20 px-4 py-2.5"
-                  : "border-t border-amber-900/40 bg-amber-950/20 px-4 py-2.5"
+                  : banner.tone === "ok"
+                    ? "border-t border-emerald-900/40 bg-emerald-950/20 px-4 py-2.5"
+                    : "border-t border-amber-900/40 bg-amber-950/20 px-4 py-2.5"
               }
             >
               <p
@@ -642,8 +728,10 @@ export function SyncIndicator({
                 aria-live={banner.tone === "error" ? "assertive" : "polite"}
                 className={
                   banner.tone === "error"
-                    ? "max-h-32 overflow-y-auto break-words text-xs leading-relaxed text-red-400"
-                    : "max-h-32 overflow-y-auto break-words text-xs leading-relaxed text-amber-300"
+                    ? "break-words text-xs leading-relaxed text-red-400"
+                    : banner.tone === "ok"
+                      ? "break-words text-xs leading-relaxed text-emerald-300"
+                      : "break-words text-xs leading-relaxed text-amber-300"
                 }
               >
                 {banner.text}
@@ -655,7 +743,9 @@ export function SyncIndicator({
                 className={
                   banner.tone === "error"
                     ? "mt-1.5 text-xs text-red-500 hover:text-red-400"
-                    : "mt-1.5 text-xs text-amber-400 hover:text-amber-300"
+                    : banner.tone === "ok"
+                      ? "mt-1.5 text-xs text-emerald-400 hover:text-emerald-300"
+                      : "mt-1.5 text-xs text-amber-400 hover:text-amber-300"
                 }
               >
                 Dismiss

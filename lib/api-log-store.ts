@@ -907,9 +907,11 @@ export const TOKEN_EXCHANGE_PATH = "/v1/oauth2/token";
  * nine hours while ordinary calls happen constantly, so the rows wanted here
  * are a sliver of a 500-row table.
  *
- * `likeStartsWith`, not equality: the proxy stores the path with its query
- * string, and PayPal's own examples append none — but a client that does
- * must still show up in its own inspector.
+ * Equality, or the path followed by its query string: the proxy stores the
+ * path with its query string, and PayPal's own examples append none, but a
+ * client that does must still show up in its own inspector. A bare prefix
+ * match is not enough, because `/v1/oauth2/token/terminate` starts with the
+ * exchange's path and ends a token rather than issuing one (#1024).
  */
 export async function getTokenExchangeLogs(
   limit: number,
@@ -917,9 +919,14 @@ export async function getTokenExchangeLogs(
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT * FROM api_logs
-           WHERE method = 'POST' AND path LIKE ? ${LIKE_ESCAPE}
+           WHERE method = 'POST'
+             AND (path = ? OR path LIKE ? ${LIKE_ESCAPE})
            ORDER BY created_at DESC LIMIT ?`,
-    args: [likeStartsWith(TOKEN_EXCHANGE_PATH), limit],
+    args: [
+      TOKEN_EXCHANGE_PATH,
+      likeStartsWith(`${TOKEN_EXCHANGE_PATH}?`),
+      limit,
+    ],
   });
   return result.rows.map(rowToEntry);
 }

@@ -1,8 +1,8 @@
 import type { Locator } from "@playwright/test";
 
 /**
- * The WCAG 2.1 contrast ratio of `text` as Chromium painted it, against the
- * alpha-composited backdrop behind it, rounded to two decimals.
+ * The WCAG 2.1 contrast ratio of `target`'s colour as Chromium painted it,
+ * against the alpha-composited backdrop behind it, rounded to two decimals.
  *
  * For the text this suite's axe will not fail. By default axe's
  * color-contrast check files a one-character text that falls short under
@@ -18,9 +18,18 @@ import type { Locator } from "@playwright/test";
  * Measured in the page rather than from the class name: Tailwind v4 emits
  * oklch, so the numbers only exist once the engine has resolved and painted
  * them. tests/support/contrast.ts is the class-name half of the evidence.
+ *
+ * `property` "outlineColor" measures a focus ring instead of the text (#1093).
+ * Its backdrop depends on where the ring is drawn: pulled wholly inside the
+ * border edge by a negative outline-offset it sits on the element's own
+ * background, at or past the edge it sits on the parent's. A ring that
+ * straddles the edge has two backdrops, so that throws instead of guessing.
  */
-export async function paintedContrast(text: Locator): Promise<number> {
-  return text.evaluate((el) => {
+export async function paintedContrast(
+  target: Locator,
+  property: "color" | "outlineColor" = "color",
+): Promise<number> {
+  return target.evaluate((el, paintedProperty) => {
     const canvas = document
       .createElement("canvas")
       .getContext("2d", { willReadFrequently: true });
@@ -44,7 +53,7 @@ export async function paintedContrast(text: Locator): Promise<number> {
     };
 
     /** What the eye actually sees behind `node`, alpha composited. */
-    function backdrop(node: Element): [number, number, number] {
+    function backdrop(node: Element | null): [number, number, number] {
       const layers: [number, number, number, number][] = [];
       for (let at: Element | null = node; at; at = at.parentElement) {
         const layer = toRgba(getComputedStyle(at).backgroundColor);
@@ -69,11 +78,23 @@ export async function paintedContrast(text: Locator): Promise<number> {
       return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
     }
 
-    const declared = getComputedStyle(el).color;
+    const style = getComputedStyle(el);
+    const declared = style[paintedProperty];
     const [tr, tg, tb, ta] = toRgba(declared);
     if (ta === 0) throw new Error(`canvas could not paint colour ${declared}`);
-    const bg = backdrop(el);
-    // Text alpha composites over the same backdrop.
+    let behind: Element | null = el;
+    if (paintedProperty === "outlineColor") {
+      const offset = parseFloat(style.outlineOffset);
+      const width = parseFloat(style.outlineWidth);
+      if (offset >= 0) behind = el.parentElement;
+      else if (offset + width > 0) {
+        throw new Error(
+          `outline straddles the border edge (offset ${style.outlineOffset}, width ${style.outlineWidth}): no single backdrop to measure against`,
+        );
+      }
+    }
+    const bg = backdrop(behind);
+    // The colour's alpha composites over the same backdrop.
     const painted: [number, number, number] = [
       tr * ta + bg[0] * (1 - ta),
       tg * ta + bg[1] * (1 - ta),
@@ -83,5 +104,5 @@ export async function paintedContrast(text: Locator): Promise<number> {
     const b = luminance(bg);
     const [hi, lo] = a > b ? [a, b] : [b, a];
     return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
-  });
+  }, property);
 }

@@ -436,6 +436,13 @@ test.describe("Visual regression", () => {
   // before any navigation, so the first hydrated render sees the fixed clock.
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(await visualBrowserNow());
+    // The rail's example store line depends on whether anything holds port
+    // 2998 on the machine taking the shot (#1030), so the probe is answered
+    // here. "Running" keeps the rail as the committed baselines drew it;
+    // the "not running" line is asserted in e2e/dashboard.spec.ts instead.
+    await page.route("**/api/health/example-store", async (route) => {
+      await route.fulfill({ json: { reachable: true } });
+    });
   });
 
   // The one project option no screenshot can vouch for: whether the context
@@ -959,6 +966,12 @@ test.describe("Visual regression", () => {
     const drawer = page.getByRole("dialog", { name: /Webhook event/ });
     const toolbarChip = page.locator(".toolbar-chip:visible").first();
     await expect(drawer).toBeVisible();
+    // The drawer is server-rendered visible, but its Escape listener is
+    // attached by a mount effect (payload-drawer.tsx), so a press before
+    // hydration goes nowhere (#1055). The event id only renders once the
+    // sibling fetch effect from that same commit has resolved, so seeing it
+    // proves the listener is live, the same gate the drawer shot above uses.
+    await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
     await expect(toolbarChip).toBeVisible();
 
     const drawerAnimations = await drawer.evaluate(
@@ -1004,14 +1017,14 @@ test.describe("Visual regression", () => {
     ).toHaveText("Test Lab");
     await settled(page);
 
-    // The target card prints the emulator's own URL, port included, and the
-    // port is E2E_PORT-derived — so a baseline taken on one port fails on
+    // The target card prints the recording proxy's URL, port included, and
+    // the port is E2E_PORT-derived — so a baseline taken on one port fails on
     // another by exactly the digits that differ. Mask that one <code>: it is
     // monospace, so the mask covers the same box whatever the digits are and
     // nothing to its right moves.
     await shot("test-lab.png", page, {
       fullPage: true,
-      mask: [page.locator("code", { hasText: "/api/mock" })],
+      mask: [page.getByTestId("test-lab-target").locator("code")],
     });
   });
 
