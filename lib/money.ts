@@ -60,10 +60,37 @@ const DEFAULT_CURRENCY_EXPONENT = 2;
  * DECIMALS_NOT_SUPPORTED rule on Orders v2, the capture refund and the
  * authorization capture (`zeroExponentDecimals` in
  * lib/emulator/order-amount.ts) all read it, and so should any other site
- * that needs a currency's precision.
+ * that needs a currency's precision. A code with no minor unit at all
+ * (`XAU`) answers the default here, because there is no exponent to give
+ * it; {@link hasMinorUnit} says which those are, and no amount in one is
+ * valid.
  */
 export function currencyExponent(currency: string): number {
   return CURRENCY_EXPONENT[currency.toUpperCase()] ?? DEFAULT_CURRENCY_EXPONENT;
+}
+
+/**
+ * The ISO-4217 codes with no minor unit at all: precious metals, bond
+ * units, SDRs, the testing code and "no currency". Exactly the codes whose
+ * `java.util.Currency.getDefaultFractionDigits()` is -1 on OpenJDK, whose
+ * code list is sandbox's (ISO_CURRENCY_CODES below).
+ */
+const NO_MINOR_UNIT: Readonly<Record<string, true>> = Object.fromEntries(
+  "XAG XAU XBA XBB XBC XBD XDR XFO XFU XPD XPT XSU XTS XUA XXX"
+    .split(" ")
+    .map((code) => [code, true]),
+);
+
+/**
+ * False for a code with no minor unit (NO_MINOR_UNIT above), which PayPal
+ * takes no amount in: sandbox refuses `XAU` and `XXX` `"10"`, a value with
+ * no decimals at all, with DECIMALS_NOT_SUPPORTED on Orders v2 create (#763,
+ * credentialed, 2026-10-02). The other 13 are read the same way by
+ * inference from the `java.util.Currency` set, not measured. Case blind,
+ * like {@link currencyExponent}.
+ */
+export function hasMinorUnit(currency: string): boolean {
+  return NO_MINOR_UNIT[currency.toUpperCase()] !== true;
 }
 
 /**
@@ -112,8 +139,9 @@ export function formatWireValue(amount: number, currency: string): string {
  * answers, #619), the MCP tools (which also advertise it as a JSON Schema
  * `pattern`), the Transaction Search filters and the catalog all test
  * against this instance, so a change to the rule lands everywhere at once,
- * with the measured exceptions that pass CURRENCY_CODE_ANY_CASE below
- * instead. No `g` flag, so the instance is stateless and safe to share.
+ * with the measured exceptions that pass CURRENCY_CODE_ANY_CASE or
+ * CURRENCY_CODE_ANY_TEXT below instead. No `g` flag, so the instance is
+ * stateless and safe to share.
  */
 export const CURRENCY_CODE = /^[A-Z]{3}$/;
 
@@ -122,16 +150,70 @@ export const CURRENCY_CODE = /^[A-Z]{3}$/;
  * was measured taking a lower-case code on, and nowhere else.
  *
  *   - Invoicing v2 `detail.currency_code`: 201 to `"usd"` (PR #259, #265).
- *   - Orders v2 `amount`, `amount.breakdown.*`, `items[].unit_amount` and
+ *   - Orders v2 `amount.breakdown.*`, `items[].unit_amount` and
  *     `items[].tax`: 201 to `"usd"` and `"Usd"`, on create and on a patched
- *     amount, every one read back upper-cased (#741, 2026-10-02).
+ *     amount, every one read back upper-cased (#741, 2026-10-02). The unit's
+ *     own `amount` takes case too, under the wider CURRENCY_CODE_ANY_TEXT.
  *
  * Subscriptions v1 answers `"usd"` INVALID_PARAMETER_VALUE (#228), and an
  * Orders v2 `shipping.options[].amount` answers it 422 (#741, #799), so case is a
  * rule per field, never a global one. A digit, a symbol or a blank stays
- * refused everywhere.
+ * refused everywhere this pattern is the rule.
  */
 export const CURRENCY_CODE_ANY_CASE = /^[A-Za-z]{3}$/;
+
+/**
+ * Any three characters but three blanks: the 400 rule for an Orders v2 unit's
+ * own `amount.currency_code`. Sandbox passes a digit, a symbol or a space
+ * inside (`us1`, `US$`, `U D`) through its 400 rules there and refuses each
+ * at 422 INVALID_CURRENCY_CODE, as it does a well-formed code outside
+ * ISO_CURRENCY_CODES (#763, credentialed, 2026-10-02). Three blanks answered
+ * 500 INTERNAL_SERVICE_ERROR with no details, which the emulator answers
+ * with this rule's 400 instead: a 500 tells a client to retry a request that
+ * can never succeed.
+ */
+export const CURRENCY_CODE_ANY_TEXT = /^(?!\s{3}$)[\s\S]{3}$/;
+
+/**
+ * The ISO-4217 codes PayPal knows, upper case: every code sandbox's
+ * `POST /v2/payments/find-eligible-methods` answered 200 to, out of 234
+ * candidates (#703, credentialed, 2026-10-02). That is exactly OpenJDK 26's
+ * `java.util.Currency.getAvailableCurrencies()` minus `XAD`, historical
+ * codes (`DEM`, `FRF`) and funds and metals (`XAU`, `XXX`) included, so it
+ * is the set to extend if PayPal's runtime moves to a newer JDK. `XYZ`,
+ * `BTC`, `UYW` and `XAD` are outside it.
+ *
+ * Orders v2 create refuses a code outside it with 422 INVALID_CURRENCY_CODE
+ * (#763). Whether PayPal TAKES a code in it is a separate, per-account
+ * question (`ORDERS_CURRENCIES` in lib/emulator/order-amount.ts).
+ */
+export const ISO_CURRENCY_CODES: Readonly<Record<string, true>> =
+  Object.fromEntries(
+    `ADP AED AFA AFN ALL AMD ANG AOA ARS ATS AUD AWG AYM AZM AZN BAM BBD BDT BEF
+  BGL BGN BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYB BYN BYR BZD CAD CDF CHE
+  CHF CHW CLF CLP CNY COP COU CRC CSD CUC CUP CVE CYP CZK DEM DJF DKK DOP DZD
+  EEK EGP ERN ESP ETB EUR FIM FJD FKP FRF GBP GEL GHC GHS GIP GMD GNF GRD GTQ
+  GWP GYD HKD HNL HRK HTG HUF IDR IEP ILS INR IQD IRR ISK ITL JMD JOD JPY KES
+  KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LTL LUF LVL LYD MAD MDL
+  MGA MGF MKD MMK MNT MOP MRO MRU MTL MUR MVR MWK MXN MXV MYR MZM MZN NAD NGN
+  NIO NLG NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PTE PYG QAR ROL RON RSD RUB
+  RUR RWF SAR SBD SCR SDD SDG SEK SGD SHP SIT SKK SLE SLL SOS SRD SRG SSP STD
+  STN SVC SYP SZL THB TJS TMM TMT TND TOP TPE TRL TRY TTD TWD TZS UAH UGX USD
+  USN USS UYI UYU UZS VEB VED VEF VES VND VUV WST XAF XAG XAU XBA XBB XBC XBD
+  XCD XCG XDR XFO XFU XOF XPD XPF XPT XSU XTS XUA XXX YER YUM ZAR ZMK ZMW ZWD
+  ZWG ZWL ZWN ZWR`
+      .split(/\s+/)
+      .map((code) => [code, true]),
+  );
+
+/**
+ * True when PayPal knows this ISO-4217 code (ISO_CURRENCY_CODES above). Case
+ * blind, like {@link currencyExponent}: Orders v2 takes `"usd"` (#741), so
+ * `"xyz"` is refused for the code it names, not for its case.
+ */
+export function isIsoCurrencyCode(code: string): boolean {
+  return ISO_CURRENCY_CODES[code.toUpperCase()] === true;
+}
 
 /**
  * A three-letter upper-case currency code. Not a supported-currency list:

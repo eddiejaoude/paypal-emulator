@@ -168,9 +168,11 @@ function readCaptureRequest(
     // for word where the refund's differ, and the trailing-zero half is
     // what answers USD "10.000" on the JPY authorization here, a row the
     // refund answered DECIMAL_PRECISION (#912). Inferred, not measured on
-    // this route: the trailing-zero half on a USD authorization, and JPY
+    // this route: the trailing-zero half on a USD authorization, JPY
     // decimals on a USD authorization answering this rather than the
-    // mismatch, as the refund measured that shape (#912).
+    // mismatch, as the refund measured that shape (#912), and every value
+    // in a code with no minor unit (`XAU`) answering this rather than the
+    // mismatch, as Orders v2 create measured (#763).
     if (
       decimalsNotSupported({
         value: sent,

@@ -860,6 +860,94 @@ const orderSteps: ScenarioStep[] = [
       "create an order whose item_total has three places ending in zero",
     ),
   },
+  // ── Currency codes sandbox refuses (#763) ────────────────────────────────
+  //
+  // Credentialed on 2026-10-02 with the contract app's account: a code
+  // PayPal does not know is INVALID_CURRENCY_CODE on the code, one it knows
+  // and the account does not take is CURRENCY_NOT_SUPPORTED with no field,
+  // and a code with no minor unit is DECIMALS_NOT_SUPPORTED even for a
+  // value with no decimals. The two steps that pair a code with three
+  // decimals measure the order between those rules and the amount rules,
+  // which the emulator infers (lib/emulator/order-amount.ts) and no run has
+  // compared yet. Refusals, so nothing is left in the account.
+  ...(
+    [
+      [
+        "create an order in a currency code PayPal does not know",
+        "XYZ",
+        "10",
+        "currency-unknown",
+        "currency_code",
+        "INVALID_CURRENCY_CODE",
+      ],
+      [
+        "create an order in a currency the account does not take",
+        "INR",
+        "10",
+        "currency-unsupported",
+        null,
+        "CURRENCY_NOT_SUPPORTED",
+      ],
+      [
+        "create an order in a currency with no minor unit",
+        "XAU",
+        "10",
+        "currency-no-minor-unit",
+        "value",
+        "DECIMALS_NOT_SUPPORTED",
+      ],
+      [
+        "create an order in an unknown currency with three decimals",
+        "XYZ",
+        "12.345",
+        "currency-unknown-three-decimals",
+        "currency_code",
+        "INVALID_CURRENCY_CODE",
+      ],
+      [
+        "create an order in an unsupported currency with three decimals",
+        "INR",
+        "12.345",
+        "currency-unsupported-three-decimals",
+        "value",
+        "DECIMAL_PRECISION",
+      ],
+    ] as const
+  ).map(([name, currency, value, key, member, issue]): ScenarioStep => ({
+    name,
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: currency, value },
+          },
+        ],
+      },
+      requestId: context.requestId(`order-${key}`),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toEqual([
+        {
+          field:
+            member === null
+              ? null
+              : `/purchase_units/@reference_id=='default'/amount/${member}`,
+          issue,
+        },
+      ]);
+      expectDebugId(exchange);
+    },
+    // Sandbox echoes `value` on the amount rules' details and the emulator
+    // does not (ORDER_AMOUNT_DETAIL_DRIFT); the currency refusals carry
+    // theirs, or none, alike.
+    ...(member === "value" ? { knownDrift: knownDriftFor(name) } : {}),
+  })),
   {
     name: "create an order with a lower-case currency code",
     request: (context) => ({
