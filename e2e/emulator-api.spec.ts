@@ -574,10 +574,10 @@ test.describe("PayPal API emulator — request validation", () => {
 
     // The schema's money pattern catches the value. PayPal's own document is
     // LOOSER about the currency code than PayPal is (length 3, catch-all
-    // pattern), so `us1` is caught by the emulator's own rule instead — and
-    // the schema gate answers first, so each request shows one of them.
-    // Both answer INVALID_PARAMETER_SYNTAX on this family: Orders v2 names
-    // the shape, and the hand rule checks a format (#228 moved only
+    // pattern), so three blanks are caught by the emulator's own rule
+    // instead — and the schema gate answers first, so each request shows one
+    // of them. Both answer INVALID_PARAMETER_SYNTAX on this family: Orders v2
+    // names the shape, and the hand rule checks a format (#228 moved only
     // Subscriptions v1, which was measured answering otherwise).
     const badAmount = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: await authed(request),
@@ -616,19 +616,41 @@ test.describe("PayPal API emulator — request validation", () => {
     };
     expect(at(readBody.purchase_units, 0).amount.currency_code).toBe("USD");
 
-    const badCurrency = await request.post(`${MOCK}/v2/checkout/orders`, {
+    const blankCurrency = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: await authed(request),
       data: {
         intent: "CAPTURE",
-        purchase_units: [{ amount: { currency_code: "us1", value: "1.00" } }],
+        purchase_units: [{ amount: { currency_code: "   ", value: "1.00" } }],
       },
     });
-    await expectInvalidRequest(badCurrency, [
+    await expectInvalidRequest(blankCurrency, [
       [
         "/purchase_units/@reference_id=='default'/amount/currency_code",
         "INVALID_PARAMETER_SYNTAX",
       ],
     ]);
+
+    // Three characters PayPal does not know as a code pass the 400 and are
+    // 422 INVALID_CURRENCY_CODE, echoed as sent, as at sandbox (#763).
+    for (const code of ["us1", "XYZ"]) {
+      const unknown = await request.post(`${MOCK}/v2/checkout/orders`, {
+        headers: await authed(request),
+        data: {
+          intent: "CAPTURE",
+          purchase_units: [{ amount: { currency_code: code, value: "1.00" } }],
+        },
+      });
+      expect(unknown.status(), code).toBe(422);
+      const refused = (await unknown.json()) as ErrorBody;
+      expect(refused.details, code).toMatchObject([
+        {
+          field:
+            "/purchase_units/@reference_id=='default'/amount/currency_code",
+          value: code,
+          issue: "INVALID_CURRENCY_CODE",
+        },
+      ]);
+    }
 
     const noAmount = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: await authed(request),

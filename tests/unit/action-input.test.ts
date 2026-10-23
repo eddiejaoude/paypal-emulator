@@ -452,12 +452,13 @@ describe("the webhook simulators refuse an event type they cannot fire", () => {
 describe("sandboxFireMockWebhook", () => {
   const FORWARD_URL = "http://127.0.0.1:59999/hooks";
 
-  it("says there is nowhere to deliver with no STUDIO_FORWARD_URL", async () => {
+  it("says there is nowhere to deliver with no forward target, and where to set one", async () => {
     const result = await sandbox.sandboxFireMockWebhook(
       WEBHOOK_EVENTS.CAPTURE_COMPLETED,
     );
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/No STUDIO_FORWARD_URL configured/);
+    expect(result.error).toMatch(/No forward target is set/);
+    expect(result.error).toMatch(/forward target in Settings/);
     expect(fetchTrap).not.toHaveBeenCalled();
   });
 

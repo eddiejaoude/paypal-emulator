@@ -19,6 +19,7 @@ import {
   normalizeTurbopackSourcePath,
   readIfExists,
 } from "./scripts/coverage-common.mjs";
+import { E2E_COVERAGE_REPORT_DIR } from "./e2e/support/data-dirs.mjs";
 
 /** Turbopack emits helper chunks we never author — drop them from the entry set. */
 const isInternalChunk = (url) => /_next-internal_|\[externals\]/.test(url);
@@ -114,7 +115,7 @@ const config = {
   name: "Studio e2e coverage",
   // Repo root — source paths are normalized relative to it.
   baseDir: process.cwd(),
-  outputDir: "coverage/e2e",
+  outputDir: E2E_COVERAGE_REPORT_DIR,
   entryFilter,
   sourceMapResolver,
   // Client chunks name their sources `turbopack:///[project]/…`; strip the

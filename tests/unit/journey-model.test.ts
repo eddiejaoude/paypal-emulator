@@ -27,6 +27,7 @@ import {
   type JourneyStepId,
 } from "@/lib/journey-model";
 import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+import { FORWARD_TARGET_HREF } from "@/lib/mode-copy";
 
 const ORDER_ID = "8XJ4517413602293K";
 
@@ -765,7 +766,12 @@ describe("the handler step", () => {
     );
     const step = journey.steps[5];
     expect(step?.state).toBe("not-configured");
-    expect(step?.pending?.snippet?.text).toContain("STUDIO_FORWARD_URL=");
+    // Sends the developer to the Settings field, with a URL to paste into
+    // it, rather than an env line to copy into .env.local (#1015).
+    expect(step?.pending?.action?.href).toBe(FORWARD_TARGET_HREF);
+    expect(step?.pending?.snippet?.text).toBe(
+      "http://localhost:3000/api/webhooks/paypal",
+    );
   });
 
   it("fails on a rejecting handler and keeps every attempt", () => {

@@ -6,10 +6,14 @@
  * deleteWebhookEndpoint — removes an orphaned endpoint from PayPal AND the
  * local SQLite cache. Protects the currently-active tunnel endpoint by ID.
  *
- * The three that change a registration go through `assertLocalRequest`: each
- * edits the webhook registrations of the app whose credentials Studio holds,
- * so a tunnelled or cross-origin caller is refused here rather than left to
- * proxy.ts alone (#525). `getWebhookEventDetail` only reads.
+ * saveForwardTarget — stores (or clears) where Studio forwards the webhooks
+ * it receives, from Settings (#1015).
+ *
+ * Every action that changes something goes through `assertLocalRequest`: the
+ * three that change a registration edit the webhook registrations of the app
+ * whose credentials Studio holds, and the forward target decides where every
+ * delivery goes, so a tunnelled or cross-origin caller is refused here rather
+ * than left to proxy.ts alone (#525). `getWebhookEventDetail` only reads.
  */
 
 import {
@@ -32,6 +36,9 @@ import { getTunnelState } from "@/lib/tunnel";
 import { getEvent } from "@/lib/webhook-store";
 import { toWebhookEvent } from "@/lib/event-mapping";
 import { mockWebhookEvents } from "@/lib/mock";
+import { forwardTargetProblem, forwardUrlSetting } from "@/lib/env";
+import { FORWARD_URL_KEY, setConfig } from "@/lib/state-store";
+import { FORWARD_TARGET_ENV_LOCKED } from "@/lib/mode-copy";
 import type { WebhookEvent } from "@/types";
 
 /** Names the surface in `assertLocalRequest`'s refusal. */
@@ -156,4 +163,47 @@ export async function deleteWebhookEndpoint(
   } catch (err) {
     return failThrown("delete that webhook endpoint", err);
   }
+}
+
+export type ForwardTargetResult = ActionResult<{ url?: string }>;
+
+/**
+ * Store the webhook forward target typed into Settings, or clear it with "".
+ *
+ * The next delivery uses it with no restart: `getForwardUrl` (lib/env.ts)
+ * reads .studio/state.json on every call. Refused, with nothing stored, when:
+ *
+ *   • STUDIO_FORWARD_URL is set. It outranks this value, so storing one would
+ *     report a target Studio is not using. The field is disabled for the same
+ *     reason, and this is the check that holds when the field is not the
+ *     caller: a Server Action is a public endpoint;
+ *   • the value is not a loopback http(s) URL, or holds whitespace
+ *     (`forwardTargetProblem` says which, in the sentence the field shows).
+ *
+ * The snapshot does not refuse it: it writes state.json, never the
+ * snapshot's database, and calls nothing at PayPal.
+ *
+ * Broadcast, not only revalidated: the header's forward-target chip is on
+ * every open tab, and a tab that still read "Webhooks: off" after the save
+ * would be telling the developer their deliveries go nowhere.
+ */
+export async function saveForwardTarget(
+  url: string,
+): Promise<ForwardTargetResult> {
+  await assertLocalRequest("webhook forward target");
+  if (forwardUrlSetting()?.source === "env") {
+    return fail(FORWARD_TARGET_ENV_LOCKED);
+  }
+  if (typeof url !== "string") {
+    return fail(
+      "Send the forward target as text: your handler's URL, or nothing to clear it.",
+    );
+  }
+  if (url !== "") {
+    const problem = forwardTargetProblem(url);
+    if (problem) return fail(problem);
+  }
+  await setConfig(FORWARD_URL_KEY, url);
+  refreshDashboard({ broadcast: true });
+  return { success: true, url };
 }

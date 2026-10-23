@@ -51,12 +51,12 @@ const SNIPPETS: Record<string, [string, SnippetLang]> = {
     sdkShimScriptTag("http://localhost:2999/api/sdk-shim/v6/1/core"),
     "html",
   ],
-  envOffline: [envOffline("http://localhost:2999/api/mock"), "bash"],
+  envOffline: [envOffline("http://localhost:2999/api/paypal"), "bash"],
   fetchClient: [fetchClient, "ts"],
   serverAction: [serverAction, "ts"],
   forwardEnv: [forwardEnv("http://localhost:3000/api/webhooks/paypal"), "bash"],
   webhookHandler: [webhookHandler, "ts"],
-  sandboxAppEnv: [sandboxAppEnv, "bash"],
+  sandboxAppEnv: [sandboxAppEnv("http://localhost:2999/api/paypal"), "bash"],
 };
 
 /**
@@ -204,9 +204,9 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     // The wizard's `.env` blocks are the only reason `lang` exists. Measured
     // on the real snippet: under the shell dialect `#` opens a comment and
     // `PAYPAL_API_BASE` left of an `=` is a name; under the TypeScript
-    // dialect the `#` line is plain text and the `//` inside the emulator's
+    // dialect the `#` line is plain text and the `//` inside the proxy's
     // URL opens a line comment that swallows the rest of the line.
-    const env = envOffline("http://localhost:2999/api/mock");
+    const env = envOffline("http://localhost:2999/api/paypal");
     const asBash = tokenizeSnippet(env, "bash");
     const asTs = tokenizeSnippet(env, "ts");
     expect(asBash.find((t) => t.text.startsWith("#"))?.type).toBe("comment");
@@ -214,7 +214,7 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     expect(asBash.some((t) => t.text.startsWith("//"))).toBe(false);
     expect(asTs.find((t) => t.text.startsWith("#"))?.type).toBe("plain");
     expect(asTs.filter((t) => t.type === "comment").map((t) => t.text)).toEqual(
-      ["//localhost:2999/api/mock"],
+      ["//localhost:2999/api/paypal"],
     );
   });
 

@@ -8,18 +8,21 @@
  * currencies inside one order. An integration built against that ships to
  * sandbox and 422s on its first real order.
  *
- * Two levels, in PayPal's own order:
+ * Three levels, in PayPal's own order:
  *
  *   1. `amountSyntaxDetails` — the 400 `INVALID_REQUEST` rules: a money value
  *      that is not a money string, a currency code that is not three
  *      letters, an item with no name / quantity / unit_amount.
- *   2. `amountIssues` — the 422 `UNPROCESSABLE_ENTITY` rules: the sums, the
+ *   2. `invalidCurrencyIssues` — the 422 for a unit's currency code PayPal
+ *      does not know, read as sent.
+ *   3. `amountIssues` — the 422 `UNPROCESSABLE_ENTITY` rules: the sums, the
  *      precision, the currency consistency. They read a unit that
  *      `withUpperCaseCurrencies` has passed through, so `usd` and `USD` are
- *      one currency to them, as they are to sandbox.
+ *      one currency to them, as they are to sandbox. Once they all pass,
+ *      `unsupportedCurrencyIssue` asks whether the account takes the code.
  *
- * Both are shared by create and by PATCH, so a breakdown that create refuses
- * is a breakdown PATCH refuses too.
+ * All of them are shared by create and by PATCH, so a breakdown that create
+ * refuses is a breakdown PATCH refuses too.
  *
  * Issue names and wording: https://developer.paypal.com/api/orders/v2/error-messages
  * Field set: https://developer.paypal.com/docs/api/orders/v2/#definition-amount_breakdown
@@ -33,7 +36,12 @@ import {
   SHAPE_NAMED_ISSUES,
   type ValidationDetail,
 } from "@/lib/emulator/validate";
-import { CURRENCY_CODE_ANY_CASE, currencyExponent } from "@/lib/money";
+import {
+  CURRENCY_CODE_ANY_CASE,
+  currencyExponent,
+  hasMinorUnit,
+  isIsoCurrencyCode,
+} from "@/lib/money";
 import {
   asObject,
   type Json,
@@ -81,6 +89,29 @@ const BREAKDOWN_DEDUCTIONS: Record<string, true> = {
 const MAX_MINOR_UNITS = 99_999_999_999_999_999;
 
 /**
+ * The codes Orders v2 create TAKES, where sandbox's other ISO-4217 codes
+ * answer 422 CURRENCY_NOT_SUPPORTED. Measured credentialed on 2026-10-02
+ * with the contract app's account (#763): these 24 were created, and
+ * `CNY`, `INR`, `ZAR`, `AED`, `KRW` and `DEM` were refused. They are every
+ * code PayPal's currency codes page lists but `CNY`; why `CNY` is refused
+ * where `MYR` and `BRL`, which carry similar notes on that page, are taken
+ * is not known. The set is that account's, not every account's: PayPal
+ * decides it per merchant, and the emulator has one merchant.
+ * https://developer.paypal.com/api/rest/reference/currency-codes/
+ */
+const ORDERS_CURRENCIES: Readonly<Record<string, true>> = Object.fromEntries(
+  `AUD BRL CAD CHF CZK DKK EUR GBP HKD HUF ILS JPY MXN MYR NOK NZD PHP PLN RUB
+  SEK SGD THB TWD USD`
+    .split(/\s+/)
+    .map((code) => [code, true]),
+);
+
+/** Sandbox's wording for both currency refusals points at the same page. */
+const CURRENCY_CODES_PAGE =
+  "Please refer https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ " +
+  "for list of supported currency codes.";
+
+/**
  * A money field's value in minor units, or null when it is absent or not a
  * money string (the 400 rules report that; the 422 rules skip it).
  */
@@ -117,8 +148,9 @@ export function decimals(money: unknown): number {
  * each refused and "12.0" and "12.00" were created, and on 2026-10-09 (#912)
  * on the capture refund, where JPY "10.5", "0.001", "10.000", HUF and TWD
  * "10.5" and "10.000" were each refused and JPY "10.0" and "10.00" refunded.
- * Both routes share this half of the rule; Orders v2 adds the trailing-zero
- * half below, which the refund route does not have.
+ * Orders v2, the capture refund and the authorization capture share this
+ * half of the rule; Orders v2 and the authorization capture add the
+ * trailing-zero half below, which the refund route does not have.
  *
  * https://developer.paypal.com/api/rest/reference/currency-codes/
  */
@@ -131,12 +163,19 @@ export function zeroExponentDecimals(money: unknown): boolean {
 }
 
 /**
- * True when sandbox refuses a money value's decimal places on Orders v2 with
- * DECIMALS_NOT_SUPPORTED rather than DECIMAL_PRECISION. Read from the value
- * as sent and the money object's own currency, after the floor has been
- * ruled out: a value below it reports that alone. Two rules, both measured
- * credentialed on Orders v2 create on 2026-10-02 and 2026-10-09 (#811):
+ * True when sandbox refuses a money value's decimal places on Orders v2 or
+ * the authorization capture with DECIMALS_NOT_SUPPORTED rather than
+ * DECIMAL_PRECISION. Read from the value as sent and the money object's own
+ * currency, after the floor has been ruled out: a value below it reports
+ * that alone. Three rules, measured credentialed on Orders v2 create on
+ * 2026-10-02 and 2026-10-09 (#811, #763); the authorization capture's
+ * measured rows (#968, `readCaptureRequest` in
+ * lib/emulator/handlers/payments.ts) fit the last two, and that route's
+ * refusals carry Orders v2's descriptions. The no-minor-unit rule there is
+ * inferred from Orders v2, not measured on that route:
  *
+ *   - A currency with no minor unit (`hasMinorUnit` in lib/money.ts): every
+ *     value. Measured for `XAU` and `XXX` `"10"`.
  *   - A currency that takes no decimals: `zeroExponentDecimals` above.
  *   - Every other currency: exactly three places, the last one zero, with a
  *     non-zero whole part. USD "12.340", "1.000", "9.990", "10.050",
@@ -145,9 +184,10 @@ export function zeroExponentDecimals(money: unknown): boolean {
  *     DECIMAL_PRECISION. PayPal documents no reason for the line; this
  *     reproduces where sandbox draws it.
  */
-function decimalsNotSupported(money: unknown): boolean {
+export function decimalsNotSupported(money: unknown): boolean {
   const { value, currency_code: code } = asObject(money);
   if (typeof value !== "string" || typeof code !== "string") return false;
+  if (!hasMinorUnit(code)) return true;
   if (currencyExponent(code) === 0) return zeroExponentDecimals(money);
   const [whole = "", fraction = ""] = value.replace(/^-/, "").split(".");
   return fraction.length === 3 && fraction.endsWith("0") && /[1-9]/.test(whole);
@@ -284,6 +324,68 @@ export function withUpperCaseCurrencies(unit: Json): Json {
     });
   }
   return copy;
+}
+
+/**
+ * The 422 for a unit whose `amount.currency_code` is not a code PayPal knows
+ * (`isIsoCurrencyCode` in lib/money.ts): INVALID_CURRENCY_CODE on the code,
+ * echoed as sent. Read from the request, after the 400 rules and before
+ * `withUpperCaseCurrencies`, so `"xyz"` is echoed `"xyz"`.
+ *
+ * Measured credentialed on 2026-10-02 (#763): `XYZ`, `BTC` and `UYW`, and
+ * `us1`, `US$` and `U D`, which this field's 400 rule passes
+ * (CURRENCY_CODE_ANY_TEXT in lib/money.ts), each answered this one detail
+ * with `field`, `value`, `issue` and `description` recorded and no
+ * `location`, the four keys sandbox sends on every Orders v2 amount 422
+ * (ORDER_AMOUNT_DETAIL_DRIFT in lib/emulator/known-drift.ts).
+ *
+ * It is asked before `amountIssues`, which is an inference rather than a
+ * measurement: the decimals a value may carry are its currency's, so a
+ * code that names none leaves those rules nothing to read.
+ *
+ * Only the unit's own amount was measured. A breakdown or item code keeps
+ * its 400 rule and, past it, meets MULTI_CURRENCY_ORDER beside a code the
+ * unit's amount does not share.
+ */
+export function invalidCurrencyIssues(
+  unit: Json,
+  at: string,
+): UnprocessableDetail[] {
+  const code = asObject(unit.amount).currency_code;
+  if (typeof code !== "string" || isIsoCurrencyCode(code)) return [];
+  return [
+    {
+      field: `${at}/amount/currency_code`,
+      value: code,
+      issue: "INVALID_CURRENCY_CODE",
+      description: `Currency code is invalid. ${CURRENCY_CODES_PAGE}`,
+    },
+  ];
+}
+
+/**
+ * The 422 for an order in a code PayPal knows and this merchant does not
+ * take (ORDERS_CURRENCIES above): CURRENCY_NOT_SUPPORTED, one detail with
+ * no `field`, as sandbox sends it for `INR`, `ZAR`, `AED`, `KRW`, `DEM` and
+ * `CNY` (#763, credentialed, 2026-10-02).
+ *
+ * Asked only once every other money rule has passed: sandbox answered
+ * `XAU` `"10"` with DECIMALS_NOT_SUPPORTED alone, though `XAU` is not a
+ * code this merchant takes, so the amount rules answer first. Reads a unit
+ * `withUpperCaseCurrencies` has passed through; one unit is enough, because
+ * MULTI_CURRENCY_ORDER has already refused a second code.
+ */
+export function unsupportedCurrencyIssue(
+  unit: Json,
+): UnprocessableDetail | null {
+  const code = asObject(unit.amount).currency_code;
+  if (typeof code !== "string" || ORDERS_CURRENCIES[code] === true) {
+    return null;
+  }
+  return {
+    issue: "CURRENCY_NOT_SUPPORTED",
+    description: `Currency code is not currently supported. ${CURRENCY_CODES_PAGE}`,
+  };
 }
 
 /**

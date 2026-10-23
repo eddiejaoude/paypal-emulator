@@ -15,6 +15,7 @@ const WEBHOOK_PATH = "/api/webhooks/paypal";
 /** A live tunnel: its public URL, what it forwards to, and its PayPal registration. */
 export function TunnelDetails({
   url,
+  target,
   webhookId,
   webhookError,
   syncError,
@@ -23,6 +24,8 @@ export function TunnelDetails({
   onStop,
 }: {
   url: string;
+  /** The origin cloudflared dials (lib/tunnel.ts `getTunnelTarget`). */
+  target: string;
   webhookId: string | null;
   webhookError: string | null;
   syncError: string | null;
@@ -55,8 +58,9 @@ export function TunnelDetails({
         </div>
         <div>
           <p className="text-xs text-zinc-400">Forwarding to</p>
-          <p className="mt-0.5 font-mono text-xs text-zinc-300">
-            localhost:2999{WEBHOOK_PATH}
+          <p className="mt-0.5 font-mono text-xs text-zinc-300 break-all">
+            {target}
+            {WEBHOOK_PATH}
           </p>
         </div>
         <div>

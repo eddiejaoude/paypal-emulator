@@ -24,6 +24,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
+import { loopbackRequest } from "../support/loopback-request";
 
 /**
  * Record and replay through the proxy route itself (#44), which is the only
@@ -93,14 +94,17 @@ let store: typeof CassetteStore;
 let fetchMock: Mock;
 
 function proxyRequest(path: string, body?: string): Request {
-  return new Request(`http://localhost:2999/api/paypal/${path}`, {
-    method: body === undefined ? "GET" : "POST",
-    headers: {
-      authorization: "Bearer unit-test-token",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
+  return loopbackRequest(
+    `/api/paypal/${path}`,
+    body === undefined ? "GET" : "POST",
+    {
+      headers: {
+        authorization: "Bearer unit-test-token",
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body }),
     },
-    ...(body === undefined ? {} : { body }),
-  });
+  );
 }
 
 /** The target of the last recorded api_logs row. */

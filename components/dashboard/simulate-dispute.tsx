@@ -4,10 +4,13 @@ import { useState } from "react";
 import { simulateDispute } from "@/app/actions/dispute";
 import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { fmtCurrency } from "@/lib/format";
+import type { CompletedOrderChoice } from "@/lib/sync-store";
+import { customerLabelFor } from "@/types";
 
 interface Props {
   /** COMPLETED orders eligible for a dispute. */
-  orders: Array<{ id: string; label: string }>;
+  orders: CompletedOrderChoice[];
 }
 
 const REASONS = [
@@ -72,8 +75,11 @@ export function SimulateDisputeForm({ orders }: Props) {
           className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 font-mono text-xs text-zinc-200 outline-none transition-colors focus:border-zinc-500"
         >
           {orders.map((o) => (
+            // The customer as the Payments list names it: the payer's name,
+            // else their email, else "unknown" (#1090). Only the order id
+            // reaches simulateDispute, so the label carries no payload.
             <option key={o.id} value={o.id}>
-              {o.label}
+              {`${o.id} · ${customerLabelFor(o)} · ${fmtCurrency(o.amount, o.currency)}`}
             </option>
           ))}
         </select>

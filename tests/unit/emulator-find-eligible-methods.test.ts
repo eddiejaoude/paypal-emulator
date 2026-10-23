@@ -168,6 +168,41 @@ describe("find-eligible-methods answers", () => {
       },
     ]);
   });
+
+  // Sandbox does not enforce the document's `maxItems: 75`: bisected on
+  // 2026-10-01 (#758), 76 and 100 sources answered 200 and 101 was refused,
+  // the same cap as the account-details path below.
+  const sources = (length: number) =>
+    withPreferences({
+      payment_source_constraint: {
+        constraint_type: "INCLUDE",
+        payment_sources: Array.from({ length }, () => "PAYPAL"),
+      },
+    });
+
+  it.each([
+    ["76 payment sources, one past the document's 75", 76],
+    ["100 payment sources, the measured cap", 100],
+  ])("boundary, without account details accepts %s", async (_name, length) => {
+    const res = await find(sources(length));
+    expect(res.status).toBe(200);
+    expect(body(res).eligible_methods).toEqual({
+      paypal: { can_be_vaulted: true },
+    });
+  });
+
+  it("boundary, without account details refuses 101 payment sources", async () => {
+    const refused = await find(sources(101));
+    expect(refused.status).toBe(400);
+    expect(body(refused)).toEqual({
+      name: "VALIDATION_ERROR",
+      details: [{ field: "payment_sources", issue: "INVALID_ARRAY_LENGTH" }],
+      message: "Invalid request. See details.",
+      information_link:
+        "https://developer.paypal.com/docs/api/payments/#errors",
+      debug_id: expect.stringMatching(/^mock-/),
+    });
+  });
 });
 
 describe("find-eligible-methods refuses a malformed structure", () => {

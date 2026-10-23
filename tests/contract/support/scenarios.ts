@@ -860,6 +860,94 @@ const orderSteps: ScenarioStep[] = [
       "create an order whose item_total has three places ending in zero",
     ),
   },
+  // ── Currency codes sandbox refuses (#763) ────────────────────────────────
+  //
+  // Credentialed on 2026-10-02 with the contract app's account: a code
+  // PayPal does not know is INVALID_CURRENCY_CODE on the code, one it knows
+  // and the account does not take is CURRENCY_NOT_SUPPORTED with no field,
+  // and a code with no minor unit is DECIMALS_NOT_SUPPORTED even for a
+  // value with no decimals. The two steps that pair a code with three
+  // decimals measure the order between those rules and the amount rules,
+  // which the emulator infers (lib/emulator/order-amount.ts) and no run has
+  // compared yet. Refusals, so nothing is left in the account.
+  ...(
+    [
+      [
+        "create an order in a currency code PayPal does not know",
+        "XYZ",
+        "10",
+        "currency-unknown",
+        "currency_code",
+        "INVALID_CURRENCY_CODE",
+      ],
+      [
+        "create an order in a currency the account does not take",
+        "INR",
+        "10",
+        "currency-unsupported",
+        null,
+        "CURRENCY_NOT_SUPPORTED",
+      ],
+      [
+        "create an order in a currency with no minor unit",
+        "XAU",
+        "10",
+        "currency-no-minor-unit",
+        "value",
+        "DECIMALS_NOT_SUPPORTED",
+      ],
+      [
+        "create an order in an unknown currency with three decimals",
+        "XYZ",
+        "12.345",
+        "currency-unknown-three-decimals",
+        "currency_code",
+        "INVALID_CURRENCY_CODE",
+      ],
+      [
+        "create an order in an unsupported currency with three decimals",
+        "INR",
+        "12.345",
+        "currency-unsupported-three-decimals",
+        "value",
+        "DECIMAL_PRECISION",
+      ],
+    ] as const
+  ).map(([name, currency, value, key, member, issue]): ScenarioStep => ({
+    name,
+    request: (context) => ({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      json: {
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: "default",
+            amount: { currency_code: currency, value },
+          },
+        ],
+      },
+      requestId: context.requestId(`order-${key}`),
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(422);
+      expect(text(exchange, "name")).toBe("UNPROCESSABLE_ENTITY");
+      expect(issues(exchange)).toEqual([
+        {
+          field:
+            member === null
+              ? null
+              : `/purchase_units/@reference_id=='default'/amount/${member}`,
+          issue,
+        },
+      ]);
+      expectDebugId(exchange);
+    },
+    // Sandbox echoes `value` on the amount rules' details and the emulator
+    // does not (ORDER_AMOUNT_DETAIL_DRIFT); the currency refusals carry
+    // theirs, or none, alike.
+    ...(member === "value" ? { knownDrift: knownDriftFor(name) } : {}),
+  })),
   {
     name: "create an order with a lower-case currency code",
     request: (context) => ({
@@ -1593,7 +1681,163 @@ const orderSteps: ScenarioStep[] = [
       "void an authorization asking for the representation",
     ),
   },
+  // ── Currency codes on money #763 did not measure (#1005) ─────────────────
+  //
+  // #763 measured a unit's own amount.currency_code on create. These steps
+  // send the same three codes (`us1`, which is not letters, `XYZ`, which
+  // PayPal does not know, and `INR`, which the contract app's account does
+  // not take) to the four places no run has compared: a breakdown part, an
+  // item's unit_amount, an item's tax, and a PATCH that replaces the amount.
+  // The emulator's answers are in the compatibility matrix as not measured,
+  // and the drift diff of the first credentialed run is the measurement: a
+  // step whose status, error name, details (field and issue) and links all
+  // agree has the same rule on both surfaces, and every difference fails the
+  // step with both bodies printed.
+  //
+  // A step can fail on `keyPaths` alone and still agree on the rule. The six
+  // steps the emulator answers MULTI_CURRENCY_ORDER (XYZ and INR on
+  // item_total, unit_amount or tax) will: that detail carries `location` and
+  // no `value`, the reverse of what sandbox sent on every Orders v2 amount
+  // 422 measured so far. If sandbox agrees on the rule, the follow-up on
+  // #1005 adds those steps to the ORDER_AMOUNT_DETAIL_DRIFT list in
+  // lib/emulator/known-drift.ts.
+  //
+  // So `expect` asserts only what both surfaces must share whatever sandbox
+  // answers, a machine-readable 4xx refusal, and not the emulator's exact
+  // answer: a sandbox `expect` failure stops every later sandbox step in the
+  // scenario, and a drift failure stops nothing. They are the last steps for
+  // the same reason: if sandbox answers one with a 2xx or a 5xx, the steps
+  // it skips are only these. Refusals, so nothing is left in the account
+  // but the CREATED order the PATCH steps send to, which expires unapproved.
+  ...unmeasuredCurrencySteps(),
 ];
+
+/**
+ * The #1005 steps: each code on a breakdown part, on an item's unit_amount
+ * and on an item's tax, beside a unit amount in USD, then a CREATED order
+ * whose amount each code replaces. See the comment where `orderSteps`
+ * spreads them.
+ */
+function unmeasuredCurrencySteps(): ScenarioStep[] {
+  // Inside the function: `orderSteps` calls it while the module is still
+  // evaluating, before a `const` declared below `orderSteps` exists.
+  const codes = [
+    ["us1", "malformed"],
+    ["XYZ", "unknown"],
+    ["INR", "unsupported"],
+  ] as const;
+  const refused = (exchange: ContractExchange): void => {
+    expectRefusal(exchange);
+    expectDebugId(exchange);
+  };
+  const creates = (
+    [
+      [
+        "item_total",
+        "item-total",
+        (code: string): Record<string, unknown> => ({
+          amount: {
+            currency_code: "USD",
+            value: "10.00",
+            breakdown: { item_total: { currency_code: code, value: "10.00" } },
+          },
+        }),
+      ],
+      [
+        "item unit_amount",
+        "item-unit-amount",
+        (code: string): Record<string, unknown> => ({
+          amount: {
+            currency_code: "USD",
+            value: "10.00",
+            breakdown: { item_total: { currency_code: "USD", value: "10.00" } },
+          },
+          items: [
+            {
+              name: "Contract item",
+              quantity: "1",
+              unit_amount: { currency_code: code, value: "10.00" },
+            },
+          ],
+        }),
+      ],
+      [
+        "item tax",
+        "item-tax",
+        (code: string): Record<string, unknown> => ({
+          amount: {
+            currency_code: "USD",
+            value: "11.00",
+            breakdown: {
+              item_total: { currency_code: "USD", value: "10.00" },
+              tax_total: { currency_code: "USD", value: "1.00" },
+            },
+          },
+          items: [
+            {
+              name: "Contract item",
+              quantity: "1",
+              unit_amount: { currency_code: "USD", value: "10.00" },
+              tax: { currency_code: code, value: "1.00" },
+            },
+          ],
+        }),
+      ],
+    ] as const
+  ).flatMap(([where, whereKey, unit]) =>
+    codes.map(([code, key]): ScenarioStep => ({
+      name: `create an order whose ${where} currency is ${code}`,
+      request: (context) => ({
+        method: "POST",
+        path: "/v2/checkout/orders",
+        json: {
+          intent: "CAPTURE",
+          purchase_units: [{ reference_id: "default", ...unit(code) }],
+        },
+        requestId: context.requestId(`order-${whereKey}-currency-${key}`),
+      }),
+      expect: refused,
+    })),
+  );
+  const patches = codes.map(([code, key]): ScenarioStep => ({
+    name: `patch an order's amount to currency ${code}`,
+    request: (context) => ({
+      method: "PATCH",
+      path: `/v2/checkout/orders/${context.get("currencyPatchOrderId")}`,
+      json: [
+        {
+          op: "replace",
+          path: "/purchase_units/@reference_id=='default'/amount",
+          value: { currency_code: code, value: "10.00" },
+        },
+      ],
+      requestId: context.requestId(`order-patch-currency-${key}`),
+    }),
+    expect: refused,
+  }));
+  return [
+    ...creates,
+    {
+      // Its own order, so a PATCH sandbox takes changes no order another
+      // step reads.
+      name: "create an order to patch with unmeasured currency codes",
+      request: (context) => ({
+        method: "POST",
+        path: "/v2/checkout/orders",
+        json: orderBody("CAPTURE"),
+        requestId: context.requestId("order-currency-patch-create"),
+      }),
+      expect: (exchange) => {
+        expect(exchange.status).toBe(201);
+        expect(text(exchange, "status")).toBe("CREATED");
+      },
+      capture: (exchange, context) => {
+        context.set("currencyPatchOrderId", text(exchange, "id"));
+      },
+    },
+    ...patches,
+  ];
+}
 
 /**
  * A card AUTHORIZE create, which sandbox authorizes in the call: `201

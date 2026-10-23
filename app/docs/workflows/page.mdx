@@ -103,6 +103,7 @@ A webhook assertion also says what your own handler must have answered: `"handle
 - **The first failure is stated in full.** The run names the step, the check, what was expected, what was observed, and links the recorded API request that answered, so the call itself is one click away.
 - **A retry keeps its idempotency key.** Retrying a failed run continues that same run from the step that failed, with the variables it already has. Studio adds a `PayPal-Request-Id` to every step whose operation PayPal documents one for, and a retried step sends the key its first attempt sent, so a retried capture is the same capture rather than a second charge ([PayPal's idempotency guidance](https://developer.paypal.com/reference/guidelines/idempotency/)). A step with no documented key is sent again as a new call. If the first attempt reached PayPal, the retry is a replay, and a replayed create, capture or refund answers `200` where the first call answered `201`, so on a retried step that resent its key a `status` assertion of `201` also accepts `200` and says it was a replay.
 - **A restart never leaves a run running.** Studio saves a run before each step's call goes out, with the `PayPal-Request-Id` that call carries, and again after each step. If Studio restarts or closes while a step is waiting for its answer or for a webhook, the run reads as failed on that step once the longest wait it could still be in has passed, with the check `Studio`, and can be retried from there. The retry resends the saved key, so if the call reached PayPal, PayPal answers with the first call's result instead of acting twice. Only a step whose operation PayPal documents no key for is sent again as a new call.
+- **A cassette miss fails its step.** With strict cassette replay on, a call no recording answers gets Studio's `599` refusal instead of an emulator answer, and the step fails with the check `Cassette` whatever its assertions say.
 - **Every run is recorded** with each step's request (headers and body after redaction, never the bearer token Studio minted), its answer, the values it extracted, each assertion's expected and observed value, and how long it took.
 
 A run keeps a copy of the definition it started with, so editing the workflow while a run is paused cannot change the steps still to come.
@@ -112,6 +113,20 @@ A run keeps a copy of the definition it started with, so editing the workflow wh
 Definitions are files in Studio's data directory (`workflows/`), shared by both modes, so one workflow runs against the emulator and the sandbox alike. Runs belong to the environment they ran in, like every other record: switching mode switches which runs you see, never which workflows exist.
 
 Offline, a run first checks that the emulator serves every request in it; a workflow with an operation the emulator does not serve stops before sending anything and says which step to run on the sandbox instead. Each step's record also says what its answer is evidence of. The [compatibility evidence](/docs/compatibility) says which operations have been compared with the sandbox, and a step whose operation has no recorded comparison says that its pass is emulator evidence, not sandbox parity.
+
+## Running from the command line
+
+`npm run workflows:run` runs saved workflows without the dashboard, so a local CI step fails when a PayPal lifecycle your integration depends on regresses. Build Studio with `npm run build` after each Studio update, because the command starts whatever that build holds, then name each workflow by its saved id or by the path of an exported definition:
+
+```bash
+npm run workflows:run -- wf-0123456789ab flows/refund.json
+npm run workflows:run -- --format junit --output workflow-results.xml flows/refund.json
+```
+
+- **Isolated.** Each invocation starts its own Studio from the build, on a free loopback port with a fresh temporary data directory, so two runs at once share no database, port, idempotency key or cassette, and your own Studio and data are untouched. The run goes through the same runner as **Run workflow**, so it reports the assertions the run page would show.
+- **Local by default.** It runs on the Local emulator. `--cassettes <dir>` replays a copy of those cassettes in strict mode instead. `--sandbox --profile <id or label>` runs against the PayPal sandbox with one stored sandbox app, and needs both flags. It refuses to start when live intent is declared, in the shell or in a `.env` file such as `.env.local`.
+- **Not for buyer approval.** A workflow with an approval step is reported as unsupported and nothing is sent, because nobody is there to approve. Run it from the Workflows page instead.
+- **Results, and a failing exit status.** Progress goes to stderr; results go to stdout or `--output` as JSON or, with `--format junit`, JUnit XML. Each step reports its outcome, assertions, duration and the ids that find the call again, never a credential or a payload. The command exits `0` only when every workflow passed, and `1` when any failed, was unsupported or could not run, including one still running after 300 seconds, the most one workflow may take. It exits `2` when the command itself failed, and `130` when interrupted, without writing results.
 
 ## What a workflow cannot do
 

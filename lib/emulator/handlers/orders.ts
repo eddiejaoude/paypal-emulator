@@ -43,7 +43,9 @@ import { openDisputeForOrder } from "@/lib/emulator/handlers/open-dispute";
 import {
   amountIssues,
   amountSyntaxDetails,
+  invalidCurrencyIssues,
   MONEY_VALUE,
+  unsupportedCurrencyIssue,
   withUpperCaseCurrencies,
 } from "@/lib/emulator/order-amount";
 import {
@@ -89,7 +91,7 @@ import {
   type UnprocessableDetail,
 } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
-import { CURRENCY_CODE_ANY_CASE } from "@/lib/money";
+import { CURRENCY_CODE_ANY_TEXT } from "@/lib/money";
 import type { Order } from "@/types";
 import { nowIso } from "@/lib/now";
 import { sleep } from "@/lib/sleep";
@@ -143,14 +145,17 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
       'The order amount, as a numeric string, e.g. "25.00".',
       SHAPE_NAMED_ISSUES,
     ),
-    // Either case: sandbox creates `"usd"` and `"Usd"` and reads both back
-    // `"USD"` (#741, credentialed), which withUpperCaseCurrencies mirrors.
+    // Any three characters but blanks: sandbox creates `"usd"` and `"Usd"`
+    // and reads both back `"USD"` (#741, credentialed), which
+    // withUpperCaseCurrencies mirrors, and answers `us1`, `US$` and `U D`
+    // with 422 INVALID_CURRENCY_CODE (#763), which invalidCurrencyIssues
+    // answers.
     currencyCode(
       `${at}/amount/currency_code`,
       amount.currency_code,
       'The three-character ISO-4217 currency code, e.g. "USD".',
       SHAPE_NAMED_ISSUES,
-      CURRENCY_CODE_ANY_CASE,
+      CURRENCY_CODE_ANY_TEXT,
     ),
     ...amountSyntaxDetails(unit, at),
   ];
@@ -534,6 +539,13 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   ]);
   if (refusal) return refusal;
 
+  // A code PayPal does not know, read as sent so the refusal echoes it.
+  const unknownCurrency = units.flatMap((raw) => {
+    const unit = asObject(raw);
+    return invalidCurrencyIssues(unit, unitAddress(unit));
+  });
+  if (unknownCurrency.length > 0) return unprocessableAll(unknownCurrency);
+
   // The money rules real integrations trip over: a breakdown whose parts do
   // not add up to the total, items whose line totals do not add up to
   // item_total or tax_total, a second currency anywhere in the order. They
@@ -541,6 +553,8 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   const canonical = units.map((raw) => withUpperCaseCurrencies(asObject(raw)));
   const issues = purchaseUnitIssues(canonical);
   if (issues.length > 0) return unprocessableAll(issues);
+  const unsupported = unsupportedCurrencyIssue(asObject(canonical[0]));
+  if (unsupported) return unprocessableAll([unsupported]);
 
   const parsed = readPaymentSource(body);
   const resolved = parsed ? await resolveVaultedSource(parsed) : null;
@@ -1387,8 +1401,11 @@ export async function handlePatchOrder(
     ...shippingDetails(draft.unit, at),
   ]);
   if (refusal) return refusal;
-  // Upper-cased after the 400 rules, so a refusal echoes the code as sent,
-  // and before the 422 rules and the store, as on create.
+  const unknownCurrency = invalidCurrencyIssues(draft.unit, at);
+  if (unknownCurrency.length > 0) return unprocessableAll(unknownCurrency);
+  // Upper-cased after the 400 rules and the unknown-code rule, so a refusal
+  // echoes the code as sent, and before the 422 rules and the store, as on
+  // create.
   draft.unit = withUpperCaseCurrencies(draft.unit);
 
   const issues = [
@@ -1396,6 +1413,8 @@ export async function handlePatchOrder(
     ...shippingIssues(draft.unit, at),
   ];
   if (issues.length > 0) return unprocessableAll(issues);
+  const unsupported = unsupportedCurrencyIssue(draft.unit);
+  if (unsupported) return unprocessableAll([unsupported]);
 
   const amount = asObject(draft.unit.amount);
   await setOrderDetails(id, {

@@ -1,6 +1,6 @@
 # PayPal Studio
 
-A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal: run it alongside your app to inspect payments, subscriptions, webhooks, and customers, fire real API calls, and test your webhook handler without a deploy.
+A local developer dashboard for your PayPal integration. Think Prisma Studio, but for PayPal: run it alongside your app to inspect payments, subscriptions, webhooks, and customers, fire real API calls, and test your webhook handler without a deploy. PayPal's [webhook simulator](https://developer.paypal.com/api/rest/webhooks/simulator) only posts to a listener it can reach on HTTPS port 443, and its events cannot be resent, and cannot be verified through PayPal's verify-webhook-signature endpoint. Studio delivers signed events to your app on localhost, verifies them on its own copy of that endpoint, and resends them.
 
 > **Not affiliated with PayPal.** This is an independent, MIT-licensed developer tool. PayPal and the PayPal logo are trademarks of PayPal, Inc. This project is not endorsed by, sponsored by, or associated with PayPal, Inc.; it merely integrates with PayPal's public APIs.
 
@@ -30,7 +30,7 @@ Pick **Start offline instead** on the first run (or set `STUDIO_OFFLINE=1` to pi
 
 - The dashboard is populated with a complete sample dataset (orders, plans, subscribers, webhooks).
 - A local **PayPal API emulator** is served at `http://localhost:2999/api/mock`.
-- Point your own app's server-side integration at Studio and build a full create → capture → webhook flow with no account.
+- Point your own app's server-side integration at Studio and build a full create → capture → webhook flow with no account. `npm run dev` prints the values below once as Studio starts (under `[studio] Wire your app to Studio:`), with the API target, the webhook forward target and the MCP endpoint; on the sandbox target the credentials line says where to get your sandbox pair instead of printing one.
 
 ```env
 # .env in YOUR app — point it at Studio
@@ -116,7 +116,15 @@ Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best prac
 
 `examples/nextjs-checkout` is a separate customer storefront that exercises Studio across a real application boundary. It has its own package, lockfile, configuration, and source. It imports nothing from Studio.
 
-Start Studio from the repository root:
+Start both from the repository root with one command:
+
+```bash
+npm run demo
+```
+
+It runs `npm ci` in `examples/nextjs-checkout` the first time (when its `node_modules` is missing), then starts Studio with `STUDIO_OFFLINE=1` and `STUDIO_FORWARD_URL` aimed at the storefront's webhook handler, and the storefront beside it. Each server's output is prefixed with its name, and both URLs print once both answer. Ctrl+C stops both. If either one stops on its own, for example because its port is already in use, the other is stopped too and the command exits non-zero with that server's error above it. Because `STUDIO_OFFLINE=1` pins the API target to the local emulator, switching to a PayPal sandbox app means stopping it and starting Studio with `npm run dev`.
+
+To run them in two terminals instead, start Studio from the repository root:
 
 ```bash
 STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev
@@ -129,6 +137,8 @@ cd examples/nextjs-checkout
 npm ci
 npm run dev
 ```
+
+While the storefront is not running, the dashboard sidebar says so under **Open example store**.
 
 Open [127.0.0.1:2998](http://127.0.0.1:2998). Create the fixed-price order, approve it on Studio's local buyer page, and capture it back in the storefront. Studio records the API calls, payment, and signed webhook throughout the flow.
 
@@ -232,7 +242,7 @@ On a freshly-switched sandbox the pages are empty until the first sync, and each
 ## Getting your PayPal credentials
 
 1. Go to [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard)
-2. Click **Apps & Credentials** in the top nav
+2. Select **Apps & Credentials**. New accounts already have a **Default Application** under **REST API apps**
 3. Make sure you're on the **Sandbox** tab
 4. Click your app (or create one if you don't have one yet)
 5. Copy the **Client ID** and **Secret**
@@ -293,7 +303,7 @@ The **Webhooks** page can change which events a registered endpoint receives, in
 
 This is where Studio shines. The full flow:
 
-1. Set `STUDIO_FORWARD_URL` in `.env.local` to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`)
+1. Set the **Forward target** in Settings → Webhooks & sync to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`). It applies to the next event with no restart. Settings accepts this machine only; for another host, set `STUDIO_FORWARD_URL` in `.env.local` instead, which takes precedence
 2. Click **Enable tunnel** in the header: Studio spins up a Cloudflare Quick Tunnel and registers it as a webhook endpoint with your PayPal app automatically
 3. Trigger a payment or subscription event in your integration
 4. PayPal sends the webhook to the tunnel → Studio verifies the signature with PayPal → Studio forwards it to your local handler → your handler's answer goes back to PayPal, so a handler that fails gets PayPal's own retries and every redelivery reaches it again ([details](http://localhost:2999/docs/webhooks#acknowledgment-and-redelivery))
@@ -332,29 +342,29 @@ The **Webhooks** page includes a per-event-type coverage report: which of the mu
 
 There are no credential variables here, and none is consulted: PayPal sandbox credentials are added in the dashboard (the first-run wizard, the header **+**, or Settings → Sandbox) and stored in `.studio/state.json`. A `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` pair left in `.env.local` is ignored outright, so deleting those two lines changes nothing. Everything below is optional.
 
-| Variable                    | Required | Description                                                                                                                                                                                                            |
-| --------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STUDIO_OFFLINE`            | No       | Set to `1` to pin the local emulator: sample data whatever sandbox apps are stored, no first-run wizard, a locked API target, and a sync menu that only offers **Reload samples**. Remove it **and restart** to switch |
-| `PAYPAL_ENVIRONMENT`        | No       | Refuses startup when set to `live`; Studio never targets live. Nothing else reads it; pin offline with `STUDIO_OFFLINE=1` instead                                                                                      |
-| `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler                                                                                                            |
-| `STUDIO_MOCK_URL`           | No       | Override the emulator base URL shown in Connect and used for self-calls. Defaults to `http://localhost:2999/api/mock`                                                                                                  |
-| `STUDIO_ALLOW_LIVE`         | No       | Refuses to run if set: Studio never targets live                                                                                                                                                                       |
-| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default                                                                                                                     |
-| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only                                                                                                                                       |
-| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id                                                                                                                                                                    |
-| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary. Off in any normal build                                                                                                     |
-| `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000 to 60000)                                                                                                                                                        |
-| `STUDIO_RESUME_SYNC_DUE_MS` | No       | How long after their last sync billing plans and webhook endpoints are refreshed when a tab comes back into view, in milliseconds (default 300000, five minutes). Testing seam: the e2e suite shortens it              |
-| `E2E_PORT`                  | No       | Base of the descending port window the e2e suite binds (default 3999). Read by `playwright.config.ts` and the specs, never by Studio                                                                                   |
-| `PW_PR_EVIDENCE`            | No       | Test-only switch: `1` turns on the pull request evidence mode for a focused Playwright run (video, trace, pinned viewport, color scheme, motion, timezone and clock). See CONTRIBUTING, "Pull request evidence"        |
-| `PW_PR_EVIDENCE_PHASE`      | No       | Test-only: `before` or `after`, the half of the pair an evidence run captures. `captureEvidence` writes to the ignored `pr-evidence/<phase>/`                                                                          |
-| `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`                                                                                                         |
-| `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Relative to the working directory, or absolute; a blank value is refused rather than treated as a filename. Defaults to `paypal.catalog.ts`                                   |
-| `STUDIO_CATALOG_LOCKFILE`   | No       | Path to the catalog lockfile that records what was applied to sandbox. Same rules as `STUDIO_CATALOG_FILE`. Defaults to `paypal.catalog.lock.json`                                                                     |
-| `STUDIO_URL`                | No       | Only read by the `npm run catalog:*` CLI: the running Studio it talks to. Defaults to `http://127.0.0.1:2999`                                                                                                          |
-| `CLOUDFLARED_AUTO_INSTALL`  | No       | Set to `1` to let `npm install` download the `cloudflared` binary (opt-in, e.g. in CI). Off by default                                                                                                                 |
-| `CLOUDFLARED_VERSION`       | No       | Which `cloudflared` release `npm run tunnel:install` fetches. Defaults to the pinned version in `scripts/postinstall.cjs`                                                                                              |
-| `CLOUDFLARED_SHA256`        | No       | SHA-256 of the cloudflared asset for your platform. Only needed with a `CLOUDFLARED_VERSION` the script has no digest for                                                                                              |
+| Variable                    | Required | Description                                                                                                                                                                                                                                  |
+| --------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STUDIO_OFFLINE`            | No       | Set to `1` to pin the local emulator: sample data whatever sandbox apps are stored, no first-run wizard, a locked API target, and a sync menu that only offers **Reload samples**. Remove it **and restart** to switch                       |
+| `PAYPAL_ENVIRONMENT`        | No       | Refuses startup when set to `live`; Studio never targets live. Nothing else reads it; pin offline with `STUDIO_OFFLINE=1` instead                                                                                                            |
+| `STUDIO_FORWARD_URL`        | No       | Where Studio forwards incoming webhook events (works offline too). Usually your local app's webhook handler                                                                                                                                  |
+| `STUDIO_MOCK_URL`           | No       | Override Studio's own emulator URL, used for self-calls; its origin is the one in the proxy URL Connect shows. Defaults to `http://localhost:2999/api/mock`                                                                                  |
+| `STUDIO_ALLOW_LIVE`         | No       | Refuses to run if set: Studio never targets live                                                                                                                                                                                             |
+| `STUDIO_FORWARD_UNVERIFIED` | No       | Development-only escape hatch: forward deliveries that FAIL signature verification. Off by default                                                                                                                                           |
+| `STUDIO_PAYPAL_API_BASE`    | No       | Testing seam: point Studio's PayPal client at a loopback stand-in. Loopback-only                                                                                                                                                             |
+| `STUDIO_TUNNEL_WEBHOOK_ID`  | No       | Testing seam: seed the registered tunnel webhook id                                                                                                                                                                                          |
+| `STUDIO_E2E`                | No       | Testing seam: set to `1` to expose the e2e-only throw routes that force an error boundary, and to leave out the wiring block Studio prints at startup (as `CI` does). Only the e2e suite's `offline` server sets it. Off in any normal build |
+| `STUDIO_POLL_INTERVAL_MS`   | No       | Poll-mode check interval (default 10000, clamped 2000 to 60000)                                                                                                                                                                              |
+| `STUDIO_RESUME_SYNC_DUE_MS` | No       | How long after their last sync billing plans and webhook endpoints are refreshed when a tab comes back into view, in milliseconds (default 300000, five minutes). Testing seam: the e2e suite shortens it                                    |
+| `E2E_PORT`                  | No       | Base of the descending port window the e2e suite binds (default 3999). Read by `playwright.config.ts` and the specs, never by Studio                                                                                                         |
+| `PW_PR_EVIDENCE`            | No       | Test-only switch: `1` turns on the pull request evidence mode for a focused Playwright run (video, trace, pinned viewport, color scheme, motion, timezone and clock). See CONTRIBUTING, "Pull request evidence"                              |
+| `PW_PR_EVIDENCE_PHASE`      | No       | Test-only: `before` or `after`, the half of the pair an evidence run captures. `captureEvidence` writes to the ignored `pr-evidence/<phase>/`                                                                                                |
+| `STUDIO_DATA_DIR`           | No       | Where Studio keeps its local data (databases + `state.json`). Relative to the repo root, defaults to `.studio`                                                                                                                               |
+| `STUDIO_CATALOG_FILE`       | No       | Path to the catalog-as-code source file. Relative to the working directory, or absolute; a blank value is refused rather than treated as a filename. Defaults to `paypal.catalog.ts`                                                         |
+| `STUDIO_CATALOG_LOCKFILE`   | No       | Path to the catalog lockfile that records what was applied to sandbox. Same rules as `STUDIO_CATALOG_FILE`. Defaults to `paypal.catalog.lock.json`                                                                                           |
+| `STUDIO_URL`                | No       | Only read by the `npm run catalog:*` CLI: the running Studio it talks to. Defaults to `http://127.0.0.1:2999`                                                                                                                                |
+| `CLOUDFLARED_AUTO_INSTALL`  | No       | Set to `1` to let `npm install` download the `cloudflared` binary (opt-in, e.g. in CI). Off by default                                                                                                                                       |
+| `CLOUDFLARED_VERSION`       | No       | Which `cloudflared` release `npm run tunnel:install` fetches. Defaults to the pinned version in `scripts/postinstall.cjs`                                                                                                                    |
+| `CLOUDFLARED_SHA256`        | No       | SHA-256 of the cloudflared asset for your platform. Only needed with a `CLOUDFLARED_VERSION` the script has no digest for                                                                                                                    |
 
 ---
 
@@ -396,15 +406,15 @@ studio/
 │   ├── page.tsx                 # Landing page
 │   ├── error.tsx                # Route error boundary
 │   ├── global-error.tsx         # The root boundary — a crash in the layout itself
-│   ├── actions/                 # 26 Server Action modules + the shared result helper
+│   ├── actions/                 # 27 Server Action modules + the shared result helper
 │   ├── api/
 │   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
 │   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)
 │   │   ├── mcp/                 # MCP server over Streamable HTTP, off by default
 │   │   ├── catalog/[action]/    # What the `npm run catalog:*` CLI talks to (STUDIO_URL)
 │   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to your app
-│   │   ├── studio/              # sync-status, search, activity (+ seen), health, and the SSE stream
-│   │   └── health/forward-target/ # Is the STUDIO_FORWARD_URL app up?
+│   │   ├── studio/              # sync-status, search, activity (+ seen), health, workflows (+ run), and the SSE stream
+│   │   └── health/              # forward-target and example-store: is your app, or the bundled store, up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
 │   ├── docs/                    # The MDX docs served at /docs — an index plus 23 pages
@@ -435,7 +445,7 @@ studio/
 ├── components/
 │   ├── landing/                 # The landing page's flow diagram (@xyflow/react)
 │   ├── layout/
-│   │   ├── sidebar.tsx          # Grouped nav + activity feed + unseen badges
+│   │   ├── sidebar.tsx          # Grouped nav with foldable sections + activity feed + unseen badges
 │   │   ├── activity-icon.tsx    # One icon + color map per feed item type
 │   │   ├── nav-items.ts         # The nav pages, labels and groups — one definition
 │   │   ├── header/              # The top bar: search, sync chip, relay + MCP toggles
@@ -491,8 +501,10 @@ studio/
 │   ├── openapi-drift.mjs        # npm run paypal:drift, is the pin still what upstream main serves?
 │   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
 │   ├── clean.mjs                # npm run clean: removes build, test and coverage output, never .studio
+│   ├── demo.mjs                 # npm run demo: Studio and the checkout demo together, offline
 │   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
-│   └── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
+│   ├── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
+│   └── workflows-run.mjs        # npm run workflows:run: saved workflows, headless, for local CI
 ├── tests/
 │   ├── unit/                    # Vitest project `unit` — logic, stores, policies, scripts
 │   ├── component/               # Vitest project `component` — one component or hook
@@ -544,6 +556,27 @@ It covers the dashboard pages, the stateful emulator lifecycle (create → appro
 **No CI run guards `main`.** GitHub Actions is off for this repository (the monthly allowance is spent, which is a decision rather than an outage), so the workflows under `.github/workflows/` are kept for when it returns, and nothing runs on a push or a pull request. The local gate is the machine of record instead, and `.husky/pre-push` is where it runs: eleven steps, printing each one as `[pre-push N/11]` and aborting the push on the first failure. The steps are `format:check`, `check:docs`, `lint`, `typecheck`, a refusal of any focused test (`playwright test --forbid-only --list`), `test:unit` with `--allowOnly=false`, `test:unit:populated` (the same suite in a throwaway worktree whose `.studio/` has data in it), `build`, `audit:prod`, `test:e2e:coverage`, then `coverage:merge` and `coverage:gate` against a freshly fetched `origin/main`. Those are `ci.yml`'s gates in `ci.yml`'s order, minus the flake report (inert with no retries) and plus the two focused-test guards, which CI gets from `$CI` and a laptop does not. A full run is about five minutes on an M4 Pro, four of them Playwright. It refuses rather than pretends: the gates measure your working tree, so a dirty tree or a push of anything but HEAD is turned away, and so is a push over an SSH connection with no keepalive to outlive those five minutes, which is how a green gate used to end in a lost push and exit 141 (#307). It adds no bypass of its own; git's `--no-verify` is for a branch you already know is broken. `core.hooksPath` is the tracked `.husky` directory and both hooks are committed executable, so the gate runs in every clone after one `npm install` (whose `prepare` script writes that config), and in every linked worktree of it without an install having happened there: it used to be husky's gitignored `.husky/_`, and a worktree that was never `npm install`ed pushed with no gates and no message at all (#288). [CONTRIBUTING.md](./CONTRIBUTING.md#before-you-open-a-pr) walks through each step.
 
 **Secrets are scanned on your machine, by both hooks.** Before anything else, `.husky/pre-commit` runs [gitleaks](https://github.com/gitleaks/gitleaks) over the staged changes and `.husky/pre-push` runs it over every commit the push would publish, both with `.gitleaks.toml`, which adds PayPal client secret and access token rules to gitleaks' defaults. A hit refuses the commit or push and names the file, line and rule without printing the value, and a machine without gitleaks is refused with the install line rather than skipped: install it with `brew install gitleaks` before your first commit. GitHub secret scanning is not enabled on this repository, so these hooks are the control; see [SECURITY.md](./SECURITY.md#secret-scanning) and [CONTRIBUTING.md → Secret scanning](./CONTRIBUTING.md#secret-scanning).
+
+### Run saved workflows headlessly in local CI
+
+A saved workflow (see [Workflows](http://localhost:2999/docs/workflows)) also runs without the dashboard, so a PayPal lifecycle your integration depends on fails a local CI step when it regresses:
+
+```bash
+npm run build                                   # after each Studio update: the command starts Studio from this build
+npm run workflows:run -- wf-0123456789ab flows/refund.json
+npm run workflows:run -- --format junit --output workflow-results.xml flows/refund.json
+npm run workflows:run -- --cassettes fixtures/cassettes flows/refund.json
+npm run workflows:run -- --sandbox --profile "Checkout app" flows/refund.json
+```
+
+Each argument is a saved workflow id, read from `.studio/workflows/` (or `--data-dir`), or the path of an exported definition file. Every invocation starts its own Studio from the existing build, on a free loopback port with a fresh temporary data directory, so two runs at once share no database, port, idempotency key or cassette, and your own Studio and `.studio/` are never touched. The run goes through the same runner as the **Run workflow** button (a thin route, `POST /api/studio/workflows/run`, calls the same Server Action), so it reports the assertions the run page would show.
+
+- **Target.** The Local emulator by default. `--cassettes <dir>` replays a copy of those cassettes in strict mode instead, and a call with no recording fails its step. `--sandbox --profile <id or label>` runs against the PayPal sandbox with that one stored sandbox app; both flags are required. Nothing can target live PayPal: the command loads the `.env` files `next start` would (`.env.local` among them) and refuses to start when `PAYPAL_ENVIRONMENT=live` or `STUDIO_ALLOW_LIVE` is set in the shell or in one of them.
+- **Buyer approval is not headless.** A workflow with an approval step (the checkout example has one) is reported as `unsupported` and nothing is sent. Run it from the Workflows page, where the run pauses for the buyer.
+- **Output.** Progress goes to stderr. Results go to stdout, or to `--output <file>`: JSON by default (`"format": "paypal-studio-workflow-results"`), or JUnit XML with `--format junit`. Each step carries its outcome, its assertions, its duration and HTTP status, and its `PayPal-Request-Id`, recorded request id and debug id. No credential, token, header, or request or response body is written, and free text is cut at 500 characters.
+- **Exit status.** `0` when every workflow passed. `1` when any failed (a request error, a failed assertion, a cassette miss, or an operation the emulator does not serve), was unsupported, or could not run, including a workflow still running after 300 seconds, the most one workflow may take; the first failure is named in the progress and the results. `2` when the command itself failed: bad arguments, no build, a Studio that did not boot, or results it could not write. `130` when you interrupt it; no results are written then.
+
+The run's data directory is deleted when the command ends. `--keep-data-dir` keeps it for inspection; after a sandbox run it holds that app's credentials, so delete it when you are done.
 
 ### Emulator drift: the sandbox contract suite
 
