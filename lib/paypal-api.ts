@@ -48,6 +48,17 @@ import type {
 } from "@/types";
 import type { LivePlan, LiveProduct } from "@/lib/catalog/diff";
 import { nowIso } from "@/lib/now";
+import { fmtIsoLondon } from "@/lib/format";
+import {
+  MINT_TOKEN_ACTION,
+  MODE_CONTROL_LABEL,
+  MODE_LABEL,
+} from "@/lib/mode-copy";
+import {
+  parseScopes,
+  REPORTING_SCOPE,
+  TOKEN_TERMINATE_PATH,
+} from "@/lib/token-exchange";
 import { formatWireValue, parseWireMoney, type Money } from "@/lib/money";
 
 export interface SandboxRequestOptions {
@@ -67,8 +78,9 @@ export interface SandboxRequestOptions {
  * itself in its `exchange` closure, so a 401 can re-exchange it (#837).
  * That is why the cache must never be dumped, serialised or logged. Stored
  * on globalThis so dev-server HMR doesn't wipe it. Invalidated wholesale by
- * `clearPayPalToken` below, and one pair at a time by `refreshPayPalToken`
- * when PayPal answers 401 to a token.
+ * `clearPayPalToken` below, one pair at a time by `refreshPayPalToken` when
+ * PayPal answers 401 to a token, and one pair at a time by
+ * `reportingRefusal` when PayPal answers 403 to a reporting read (#1024).
  *
  * A MAP rather than the single slot it used to be, because two profiles'
  * tokens are legitimately in use at once: a tunnel delivery is verified with
@@ -92,6 +104,26 @@ interface TokenCacheEntry {
    * when its own 401 lands is handed the replacement instead of nothing.
    */
   replaced: string | null;
+  /**
+   * The scopes PayPal granted this token, from the exchange's `scope` field.
+   * What a 403 on a scope-gated read is judged by (#1024).
+   */
+  scopes: readonly string[];
+  /** When this process minted it (epoch ms). */
+  mintedAt: number;
+  /**
+   * When PayPal said the token itself expires (epoch ms, without Studio's
+   * margin), or null when it reported no lifetime. PayPal hands the same
+   * token back to every exchange for the pair until then, which is why a
+   * feature enabled on the app does not reach a token already issued.
+   */
+  paypalExpiresAt: number | null;
+  /**
+   * PayPal refused a reporting read (403) with a token for this pair that
+   * lacked REPORTING_SCOPE, and no token minted for it since has carried
+   * that scope. What the sync panel offers MINT_TOKEN_ACTION on.
+   */
+  reportingRefused: boolean;
 }
 
 const globalForToken = globalThis as unknown as {
@@ -227,6 +259,20 @@ export async function getPayPalTokenForProfile(
 }
 
 /**
+ * The cache key for one credential pair against one API base. The secret is
+ * part of the identity of a token but must never be written anywhere, not
+ * even into a process-local key, so it is hashed.
+ */
+function tokenCacheKey(
+  apiBase: string,
+  clientId: string,
+  secret: string,
+): string {
+  const secretHash = createHash("sha256").update(secret).digest("hex");
+  return `${apiBase}|${clientId}|${secretHash}`;
+}
+
+/**
  * The exchange itself, for one credential pair: served from the cache while
  * the token is usable, otherwise minted once however many callers ask at the
  * same moment. `label` names the pair in a 401.
@@ -238,10 +284,7 @@ async function exchangeToken(
   baseUrl?: string,
 ): Promise<string> {
   const apiBase = baseUrl ?? (await getApiBase());
-  // The secret is part of the identity of a token but must never be written
-  // anywhere, not even into a process-local key — hash it.
-  const secretHash = createHash("sha256").update(secret).digest("hex");
-  const cacheKey = `${apiBase}|${clientId}|${secretHash}`;
+  const cacheKey = tokenCacheKey(apiBase, clientId, secret);
   const tokens = (globalForToken.__studioTokenCache ??= new Map());
   const cached = tokens.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) return cached.token;
@@ -256,12 +299,26 @@ async function exchangeToken(
       // this token can still name its pair. Such an entry expires at 0, not
       // at a moment just past: a clock stepped backwards must not start
       // serving it.
+      const now = Date.now();
       const ttlMs = (data.expires_in ?? 0) * 1000 - TOKEN_EXPIRY_MARGIN_MS;
+      const scopes = parseScopes(data.scope);
       tokens.set(cacheKey, {
         token: data.access_token,
-        expiresAt: ttlMs > 0 ? Date.now() + ttlMs : 0,
+        expiresAt: ttlMs > 0 ? now + ttlMs : 0,
         exchange: () => exchangeToken(clientId, secret, label, apiBase),
         replaced: cached?.token ?? null,
+        scopes,
+        mintedAt: now,
+        paypalExpiresAt:
+          typeof data.expires_in === "number"
+            ? now + data.expires_in * 1000
+            : null,
+        // Read at set time, not from `cached`: a 403 that landed while this
+        // exchange was pending marked the entry it replaces. A refusal
+        // stands until a token for the pair carries the scope.
+        reportingRefused:
+          tokens.get(cacheKey)?.reportingRefused === true &&
+          !scopes.includes(REPORTING_SCOPE),
       });
       return data.access_token;
     })
@@ -282,11 +339,12 @@ async function mintToken(
   secret: string,
   label: string | null,
   baseUrl?: string,
-): Promise<{ access_token: string; expires_in?: number }> {
+): Promise<{ access_token: string; expires_in?: number; scope?: unknown }> {
   try {
     const res = await paypalRequest<{
       access_token: string;
       expires_in?: number;
+      scope?: unknown;
     }>("/v1/oauth2/token", {
       method: "POST",
       basicAuth: Buffer.from(`${clientId}:${secret}`).toString("base64"),
@@ -319,6 +377,255 @@ async function mintToken(
     }
     throw err;
   }
+}
+
+// ─── Scope-gated reads (#1024) ───────────────────────────────────────────────
+
+/** The two reads PayPal gates on REPORTING_SCOPE. */
+type ReportingRead = "transactions" | "balances";
+
+/**
+ * Drop the cached token PayPal just refused a reporting read for, and say
+ * what Studio knew about it: the scopes it was granted, when it was minted,
+ * and when PayPal said it expires. Null when no exchange in this process
+ * issued it (a profile activation cleared the cache since).
+ *
+ * Only that pair's entry: every other profile's token stays cached, the
+ * same per-pair rule `refreshPayPalToken` keeps for a 401 (#837). Dropping
+ * it is what makes the NEXT call exchange again instead of serving a token
+ * Studio already knows PayPal refuses, for the rest of its nine hours.
+ *
+ * `token` is the one the caller was handed, so an entry that REPLACED it
+ * matches too: after a 401 the HTTP client re-authenticates and replays
+ * with the fresh token (lib/paypal-http.ts), and the 403 that answers the
+ * replay is about the entry's current token, which the caller never saw.
+ */
+function dropRefusedReportingToken(token: string): {
+  scopes: readonly string[];
+  mintedAt: number;
+  paypalExpiresAt: number | null;
+} | null {
+  for (const entry of globalForToken.__studioTokenCache?.values() ?? []) {
+    if (entry.token !== token && entry.replaced !== token) continue;
+    entry.expiresAt = 0;
+    if (!entry.scopes.includes(REPORTING_SCOPE)) entry.reportingRefused = true;
+    return {
+      scopes: entry.scopes,
+      mintedAt: entry.mintedAt,
+      paypalExpiresAt: entry.paypalExpiresAt,
+    };
+  }
+  return null;
+}
+
+/**
+ * PayPal's 403 on a reporting read, in the reader's words, after dropping
+ * the refused token (`dropRefusedReportingToken`).
+ *
+ * Which words depends on the scopes the refused token carried. Without
+ * REPORTING_SCOPE the feature is off, or it was turned on after the token
+ * was minted: PayPal hands that token back to every exchange until it
+ * expires, up to nine hours (the accepted answer at
+ * https://stackoverflow.com/questions/60841785), so "wait a few minutes"
+ * was wrong for hours. With the scope the feature is on, and the wait is
+ * PayPal's own: "It takes a maximum of three hours for executed
+ * transactions to appear" (paypal-rest-api-specifications,
+ * openapi/reporting_transactions_v1.json). A token Studio did not mint
+ * names both. PayPal's answer goes to the terminal under the reference the
+ * last sentence names, never into the copy (#826).
+ */
+function reportingRefusal(
+  err: PayPalApiError,
+  read: ReportingRead,
+  token: string,
+): Error {
+  const refused = dropRefusedReportingToken(token);
+  const what =
+    read === "transactions"
+      ? "PayPal refused Transaction Search for this app (403)"
+      : "PayPal refused the balances read for this app (403)";
+  const lost =
+    read === "transactions"
+      ? "so Studio could not read its transactions."
+      : "so Studio could not read its balances.";
+  const feature =
+    'the "Transaction Search" feature on your app at developer.paypal.com → ' +
+    "Apps & Credentials";
+  const published =
+    read === "transactions"
+      ? "a transaction to its reporting API"
+      : "balances to its reporting API";
+
+  let detail: string;
+  if (refused === null) {
+    detail =
+      `Either ${feature} is off, or it was turned on after Studio's token ` +
+      "was minted: PayPal hands the same token back, without the new " +
+      "scope, until it expires, up to nine hours after it was issued. Turn " +
+      "the feature on if it is off, then try again. Once the scope is " +
+      `granted, PayPal can take up to three hours to publish ${published}.`;
+  } else if (refused.scopes.includes(REPORTING_SCOPE)) {
+    detail =
+      "The token Studio used carries the reporting scope, so Transaction " +
+      `Search is on for this app. PayPal can take up to three hours to ` +
+      `publish ${published} after the feature is turned on, so try again ` +
+      "later.";
+  } else {
+    const minted = fmtIsoLondon(new Date(refused.mintedAt).toISOString());
+    const expires =
+      refused.paypalExpiresAt === null
+        ? ""
+        : ` at ${fmtIsoLondon(new Date(refused.paypalExpiresAt).toISOString())}`;
+    detail =
+      `The token Studio used, minted ${minted} (Europe/London), does not ` +
+      `carry the reporting scope: either ${feature} is off, or it was ` +
+      "turned on after that token was minted. Studio has dropped the token, " +
+      "but PayPal hands the same one back to every new request until it " +
+      `expires${expires}, up to nine hours after it was issued. Turn the ` +
+      `feature on if it is off, then press "${MINT_TOKEN_ACTION}" in the ` +
+      "sync menu to have PayPal end the old token now.";
+  }
+  return new Error(`${what}, ${lost} ${detail} ${logRefusal(err, what)}`);
+}
+
+/**
+ * Whether PayPal refused a reporting read for the ACTIVE pair with a token
+ * that lacked REPORTING_SCOPE, with no scoped token minted since. The sync
+ * menu offers MINT_TOKEN_ACTION on it. False offline: the emulator has no
+ * scopes to refuse on and no token cache to end.
+ */
+export async function activeReportingScopeRefused(): Promise<boolean> {
+  if (await isOffline()) return false;
+  const active = await resolveCredentials();
+  if (!active) return false;
+  const key = tokenCacheKey(
+    getSandboxApiBase(),
+    active.clientId,
+    active.secret,
+  );
+  return globalForToken.__studioTokenCache?.get(key)?.reportingRefused === true;
+}
+
+/** What `endActivePayPalToken` did, for the caller to record and report. */
+export interface TokenTermination {
+  /** The active profile's label. */
+  label: string;
+  /** When the terminate call was sent (ISO). */
+  startedAt: string;
+  durationMs: number;
+  /** PayPal's status, or 0 when PayPal never answered. */
+  status: number;
+  /**
+   * The form body sent, bearer token included. Only ever stored through
+   * `redactForStorage` (lib/redact.ts), which masks it.
+   */
+  requestBody: string;
+  /** PayPal's answer as text, redacted only on its way to storage. */
+  responseBody: string;
+  /** PayPal's refusal, or null when it ended the token. */
+  error: PayPalApiError | null;
+  /**
+   * The scopes of the token minted after the old one ended, or null when
+   * PayPal did not end it, or ended it and the new exchange then failed.
+   */
+  scopes: readonly string[] | null;
+  /**
+   * Why the exchange after a successful terminate failed, or null. The old
+   * token is gone either way, and the next call exchanges on its own.
+   */
+  mintError: Error | null;
+}
+
+/** Why `endActivePayPalToken` refuses offline. */
+export const TOKEN_TERMINATE_OFFLINE_MESSAGE =
+  `Studio is on the ${MODE_LABEL.offline.toLowerCase()}, which keeps no ` +
+  `PayPal token to end. Set the ${MODE_CONTROL_LABEL} to ` +
+  `${MODE_LABEL.sandbox} first.`;
+
+/**
+ * End the token PayPal is handing the ACTIVE sandbox app, then mint a new
+ * one, so a feature enabled on the app since reaches Studio now rather than
+ * when the old token expires (#1024).
+ *
+ * `POST /v1/oauth2/token/terminate`, Basic auth with the app's own pair and
+ * `token=<access token>` as the form body, as given in the accepted answer
+ * at https://stackoverflow.com/questions/60841785. It is not in PayPal's
+ * published REST specs, so a refusal is surfaced as PayPal's answer rather
+ * than retried or guessed around.
+ *
+ * Sandbox only, always: the base is `getSandboxApiBase()`, never the
+ * current target's, and offline is refused before anything is sent, so the
+ * emulator pair can never reach it (the emulator serves no such route).
+ * The token ended is the one an exchange returns now, the cached one or
+ * PayPal's, which is the one PayPal keeps handing out.
+ */
+export async function endActivePayPalToken(): Promise<TokenTermination> {
+  if (await isOffline()) throw new Error(TOKEN_TERMINATE_OFFLINE_MESSAGE);
+  const active = await resolveCredentials();
+  if (!active) throw new Error(NO_SANDBOX_CREDENTIALS_MESSAGE);
+  const apiBase = getSandboxApiBase();
+  const token = await exchangeToken(
+    active.clientId,
+    active.secret,
+    active.label,
+    apiBase,
+  );
+
+  const requestBody = `token=${encodeURIComponent(token)}`;
+  const startedAt = Date.now();
+  let status = 0;
+  let responseBody = "";
+  let error: PayPalApiError | null = null;
+  try {
+    const res = await paypalRequest(TOKEN_TERMINATE_PATH, {
+      method: "POST",
+      baseUrl: apiBase,
+      basicAuth: Buffer.from(`${active.clientId}:${active.secret}`).toString(
+        "base64",
+      ),
+      formBody: requestBody,
+      // One attempt: a refusal is the answer to report, and a basic-auth
+      // call has no bearer for the 401 re-authentication to replace.
+      retries: 0,
+      retryOn401: false,
+    });
+    status = res.status;
+    responseBody = res.rawText;
+  } catch (err) {
+    if (!(err instanceof PayPalApiError)) throw err;
+    error = err;
+    status = err.status ?? 0;
+    responseBody = err.rawBody();
+  }
+  const termination = {
+    label: active.label,
+    startedAt: new Date(startedAt).toISOString(),
+    durationMs: Date.now() - startedAt,
+    status,
+    requestBody,
+    responseBody,
+    error,
+  };
+  if (error) return { ...termination, scopes: null, mintError: null };
+
+  // PayPal ended it, so Studio's copy is dead too: drop it and mint the
+  // replacement now, so the answer can say whether it carries the scope.
+  const key = tokenCacheKey(apiBase, active.clientId, active.secret);
+  const ended = globalForToken.__studioTokenCache?.get(key);
+  if (ended) ended.expiresAt = 0;
+  // A failure here must not lose the terminate: the caller still records it
+  // and says the old token was ended.
+  try {
+    await exchangeToken(active.clientId, active.secret, active.label, apiBase);
+  } catch (err) {
+    return {
+      ...termination,
+      scopes: null,
+      mintError: err instanceof Error ? err : new Error(String(err)),
+    };
+  }
+  const scopes = globalForToken.__studioTokenCache?.get(key)?.scopes ?? [];
+  return { ...termination, scopes, mintError: null };
 }
 
 // ─── Transaction Search ───────────────────────────────────────────────────────
@@ -464,16 +771,11 @@ export async function fetchPayPalTransactions(
       );
       data = res.data;
     } catch (err) {
-      // Transaction Search is an opt-in app feature; a 403 here almost always
-      // means it was never enabled, not that the credentials are wrong.
+      // Transaction Search is an opt-in app feature gated on one scope; a
+      // 403 here means the token lacks it, not that the credentials are
+      // wrong. Which of its three causes applies is the token's to say.
       if (err instanceof PayPalApiError && err.status === 403) {
-        throw new Error(
-          "Transaction Search is not enabled for this app (403), so Studio " +
-            'could not read its transactions. Enable the "Transaction ' +
-            'Search" feature on your app at developer.paypal.com → ' +
-            "Apps & Credentials, wait a few minutes, then sync again. " +
-            logRefusal(err, "Transaction Search is not enabled for this app"),
-        );
+        throw reportingRefusal(err, "transactions", token);
       }
       throw err;
     }
@@ -584,9 +886,9 @@ export interface AccountBalances {
  * rather than implying the figure is live.
  *
  * The endpoint needs the Transaction Search feature enabled on the app —
- * the same 403 the transaction fetch above explains, translated the same way,
- * because a developer who has not enabled it meets this one FIRST (the
- * Overview renders before anyone presses Sync).
+ * the same 403 the transaction fetch above explains, translated by the same
+ * `reportingRefusal`, because a developer who has not enabled it meets this
+ * one FIRST (the Overview renders before anyone presses Sync).
  *
  * Offline this resolves to the emulator, which answers from the payments
  * Studio has stored (lib/emulator/handlers/reporting.ts).
@@ -616,13 +918,7 @@ export async function fetchPayPalBalances(
     data = res.data;
   } catch (err) {
     if (err instanceof PayPalApiError && err.status === 403) {
-      throw new Error(
-        "Balances are not enabled for this app (403), so Studio could not " +
-          'read them. Enable the "Transaction Search" feature on your app at ' +
-          "developer.paypal.com → Apps & Credentials, wait a few minutes, " +
-          "then reload. " +
-          logRefusal(err, "Balances are not enabled for this app"),
-      );
+      throw reportingRefusal(err, "balances", token);
     }
     throw err;
   }

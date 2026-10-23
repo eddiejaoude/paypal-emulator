@@ -59,6 +59,27 @@ test.describe("Docs", () => {
     await expect(page.getByRole("main")).toBeFocused();
   });
 
+  // The docs index is one of the two screens a cloned-and-running developer
+  // reads first, so it carries the trademark line too (#1026). Once: it is a
+  // callout under the intro, not page chrome repeated on every docs page.
+  // No "open-source" in it while #899 decides whether Studio may say that.
+  test("the docs index says once that Studio is not affiliated with PayPal", async ({
+    page,
+  }) => {
+    await page.goto("/docs");
+    const disclaimer = page.getByText("Not affiliated with PayPal.");
+    await expect(disclaimer).toHaveCount(1);
+    await expect(disclaimer).toBeVisible();
+    const callout = page.locator("blockquote", { has: disclaimer });
+    await expect(callout).toContainText(
+      "is not endorsed by, sponsored by, or associated with PayPal, Inc.",
+    );
+    await expect(callout).not.toContainText(/open.source/i);
+
+    await page.goto("/docs/modes");
+    await expect(page.getByText("Not affiliated with PayPal.")).toHaveCount(0);
+  });
+
   test("the docs nav navigates and marks the active page", async ({ page }) => {
     await page.goto("/docs");
     const nav = page.getByRole("navigation", { name: "Documentation" });
@@ -223,11 +244,13 @@ test.describe("Docs", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/docs/examples/nextjs-checkout");
 
-    const block = page.locator("article pre").first();
+    // The second block: the first is the short `npm run demo` (#1030), and
+    // this test needs a command wider than its block.
+    const block = page.locator("article pre").nth(1);
     await expect(block).toBeVisible();
     await page
       .getByRole("button", { name: "Copy", exact: true })
-      .first()
+      .nth(1)
       .click();
     await expect(
       page.getByRole("button", { name: "Copied" }).first(),

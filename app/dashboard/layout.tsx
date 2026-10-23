@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Sidebar, type CredentialState } from "@/components/layout/sidebar";
 import {
   NAV_GROUPS_COOKIE,
@@ -45,6 +45,7 @@ import { getPollerState } from "@/lib/poller";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
+import { LIVE_VERSION_HEADER } from "@/lib/event-bus";
 import { getActivityItems, getUnseenActivityCount } from "@/lib/activity";
 import { getUnseenRequestCount } from "@/lib/api-log-store";
 import { getChaosSettings } from "@/lib/emulator/chaos";
@@ -516,6 +517,12 @@ export default async function DashboardLayout({
     (await cookies()).get(NAV_GROUPS_COOKIE)?.value,
   );
 
+  // The live version the proxy stamped before this render began (#1067), for
+  // the header's stream to compare on connect. Missing only if the proxy did
+  // not run; an empty baseline never matches, so the stream then refreshes
+  // once rather than trusting a render it cannot place.
+  const liveVersion = (await headers()).get(LIVE_VERSION_HEADER) ?? "";
+
   // The strip's subject is the TRANSACTIONS type, not "no type has ever
   // synced": Payments, Customers and the Activity feed are all fed by that
   // one type (lib/paypal.ts keys each reader on its own type), so a
@@ -622,6 +629,7 @@ export default async function DashboardLayout({
               profiles={profiles}
               offline={offline}
               offlinePinned={forcedOfflineEnv}
+              liveVersion={liveVersion}
             />
             {/* Above the data-source strip, and on the dashboard as well as
                 the wizard: STUDIO_OFFLINE=1 stands the first-run gate down,
@@ -642,16 +650,23 @@ export default async function DashboardLayout({
             {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the
                 sequential-navigation start point and activeElement stays
-                <body>), but this element also SCROLLS, and a page whose only
-                scroll container is unfocusable cannot be scrolled from the
-                keyboard at all — /dashboard/logs has no other focusable
-                content (axe: scrollable-region-focusable, serious). 0 keeps
-                the skip-link behaviour and adds the one tab stop that makes
-                the page readable with arrow keys. */}
+                <body>), but this element also SCROLLS, and a scroll container
+                holding nothing focusable cannot be scrolled from the keyboard
+                at all (axe: scrollable-region-focusable, serious). Whether a
+                page puts a focusable child in here depends on the page and
+                its data: /dashboard/logs had none when this became 0
+                (3db7ccdc) and has four stat-card info buttons on today's seed
+                (#1093). 0 makes keyboard scrolling independent of that, on
+                every page and in every empty or error state.
+                A tab stop has to be seen (WCAG 2.4.7), so keyboard focus
+                paints the ring the payload block and the docs' code blocks
+                use (#1093). The offset is negative because the parent column
+                is overflow-hidden and would clip an outset ring; a pointer
+                click does not match :focus-visible, so it paints nothing. */}
             <main
               id="main"
               tabIndex={0}
-              className="flex flex-1 flex-col overflow-auto focus-visible:outline-none"
+              className="flex flex-1 flex-col overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
             >
               {/* Scoped page transition (#523): a route swap fades the page
                   inside here; a refresh, the rail and the toolbar do not. */}

@@ -311,13 +311,13 @@ export const FEATURES: Feature[] = [
   {
     title: "Real signature verification",
     summary:
-      "Every offline delivery is HMAC-signed over the exact body, and the emulator's verify endpoint recomputes it rather than answering SUCCESS blindly: a tampered payload gets FAILURE.",
+      "Every emulator delivery is signed the way PayPal signs, SHA256withRSA with a per-install certificate, so PayPal's official Node verification snippet verifies it unchanged, and the emulator's verify endpoint recomputes the signature rather than answering SUCCESS blindly: a tampered payload gets FAILURE. Poll-mode forwards and replayed samples, which PayPal never signed, carry Studio's documented HMAC and verify the same way.",
     href: "/docs/webhooks",
     area: "Webhooks",
     landing: {
       order: 5,
       title: "Real signature verification",
-      desc: "Every offline delivery is HMAC-signed and the emulator recomputes it on verify: tamper with a payload and get FAILURE, exactly like production.",
+      desc: "Emulator deliveries are signed the way PayPal signs (SHA256withRSA, per-install certificate), so PayPal's own Node snippet verifies them, and the verify endpoint recomputes the signature: tamper with a payload and get FAILURE.",
     },
   },
   {
@@ -377,7 +377,7 @@ export const FEATURES: Feature[] = [
     area: "Webhooks",
     landing: {
       order: 7,
-      title: "Journeys",
+      title: "Scripted scenarios",
       desc: "One click generates a coherent story (a subscriber's first quarter, a chargeback, a decline-retry gauntlet) with correctly ordered webhooks fired at your handler.",
     },
   },
@@ -505,7 +505,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Test Lab",
     summary:
-      "Fire API calls by hand: create orders, create subscriptions, run journeys, and simulate webhook events seeded with your own resource data. It names its target (offline emulator or PayPal sandbox) before you press anything.",
+      "Fire API calls by hand: create orders, create subscriptions, run scripted scenarios, and simulate webhook events seeded with your own resource data. It names its target (offline emulator or PayPal sandbox) before you press anything.",
     href: "/dashboard/sandbox",
     area: "Tooling & automation",
   },

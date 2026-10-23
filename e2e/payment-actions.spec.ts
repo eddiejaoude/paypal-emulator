@@ -88,7 +88,11 @@ test.describe("Payments page actions", () => {
     // PAYMENT.CAPTURE.COMPLETED, and the header's stream listener refreshes
     // for received webhooks — a legitimate render that has nothing to do with
     // the button, and the only other thing that could produce one here.
-    await page.route("**/api/studio/stream", (route) => route.abort());
+    // Matched by path: the stream URL carries a `since` query (#1067).
+    await page.route(
+      (url) => url.pathname === "/api/studio/stream",
+      (route) => route.abort(),
+    );
 
     const id = await approvedOrder(request, {
       intent: "CAPTURE",
