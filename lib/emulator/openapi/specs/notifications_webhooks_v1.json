@@ -247,8 +247,7 @@
             ]
           },
           "from": {}
-        },
-        "required": ["op"]
+        }
       },
       "patch_request": {
         "type": "array",

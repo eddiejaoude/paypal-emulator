@@ -107,10 +107,14 @@ beforeAll(async () => {
       if (!handler) {
         throw new Error(`Nothing in this suite answers ${method} ${url}`);
       }
+      // A real fetch sends the Host its URL names, and the emulator and the
+      // proxy refuse a request without a loopback one (#944).
+      const headers = new Headers(init.headers);
+      headers.set("host", new URL(url).host);
       return handler(
         new Request(url, {
           method,
-          ...(init.headers ? { headers: init.headers } : {}),
+          headers,
           ...(init.body ? { body: init.body } : {}),
         }),
       );

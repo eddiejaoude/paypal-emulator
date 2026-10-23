@@ -58,6 +58,35 @@ describe("redactForStorage — OAuth token exchange", () => {
     expect(parsed.token_type).toBe("Bearer");
   });
 
+  it("boundary: masks token response fields named after keys every object inherits", () => {
+    // The allow-list is an object literal, so a bare index found Object's own
+    // members and let a field named `constructor` through unmasked (#778).
+    // The lookup lowercases first, so `Constructor` reaches the same member.
+    // `toString`, `hasOwnProperty` and `valueOf` were already masked before
+    // the fix: lowercased, they are no longer Object.prototype members. They
+    // stay as a guard in case the lowercasing ever changes.
+    // `__proto__` is left out: the copy drops that field before the lookup
+    // can be observed (#777).
+    const inherited = {
+      constructor: "c",
+      Constructor: "C",
+      toString: "t",
+      hasOwnProperty: "h",
+      valueOf: "v",
+    };
+    const { responseBody } = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody: "",
+      responseBody: JSON.stringify({ token_type: "Bearer", ...inherited }),
+    });
+    const parsed = JSON.parse(responseBody) as Record<string, unknown>;
+    for (const key of Object.keys(inherited)) {
+      expect(Object.hasOwn(parsed, key), key).toBe(true);
+      expect(parsed[key], key).toBe(MASK);
+    }
+    expect(parsed.token_type).toBe("Bearer");
+  });
+
   it("keeps the OAuth error fields readable", () => {
     const { responseBody } = redactForStorage({
       path: "/v1/oauth2/token?x=1",

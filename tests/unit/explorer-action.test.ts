@@ -28,6 +28,7 @@ import type { ExplorerDraft } from "@/lib/explorer/request";
 import { clearPayPalToken } from "@/lib/paypal-api";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
+import { loopbackRequest } from "../support/loopback-request";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
@@ -643,7 +644,13 @@ describe("an Explorer send, recorded by the real proxy (#1052)", () => {
           );
         }
         if (url.startsWith(`http://${LOCAL_HOST}/api/paypal/`)) {
-          return route.GET(new Request(url, init));
+          // Addressed to localhost, as the real loopback hop is, so the
+          // proxy's Host gate lets it through.
+          const { method = "GET", ...rest } = init ?? {};
+          const { pathname, search } = new URL(url);
+          return route.GET(
+            loopbackRequest(`${pathname}${search}`, method, rest),
+          );
         }
         return new Response(JSON.stringify({ products: [] }), {
           status: 200,
