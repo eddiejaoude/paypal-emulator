@@ -26,7 +26,8 @@ import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form
  * the developer is left in:
  *
  *   1. the gate fires
- *   2. every step before the sandbox offers "Start offline instead"
+ *   2. every step before the sandbox offers "Start offline instead", and
+ *      every step says Studio is not affiliated with PayPal (#1026)
  *   3. the gate is dashboard-only: the emulator, the proxy, the webhook
  *      receiver and the MCP endpoint all still answer mid-onboarding
  *   4. a pair PayPal refuses persists NOTHING and the gate still fires
@@ -84,10 +85,17 @@ function state(): StudioState {
   }
 }
 
+/** A profile as stored on disk: the fields these cases read. */
+interface StoredProfile {
+  id: string;
+  label: string;
+  accountEmail: string | null;
+}
+
 /** The profiles actually on disk — the only place a saved credential lives. */
-function storedProfiles(): Array<{ id: string; label: string }> {
+function storedProfiles(): StoredProfile[] {
   const raw = state().config.credential_profiles;
-  return raw ? (JSON.parse(raw) as Array<{ id: string; label: string }>) : [];
+  return raw ? (JSON.parse(raw) as StoredProfile[]) : [];
 }
 
 /**
@@ -95,7 +103,7 @@ function storedProfiles(): Array<{ id: string; label: string }> {
  * caller naming its database file cannot end up with "sandbox.undefined.db"
  * and an assertion that quietly proves nothing.
  */
-function soleStoredProfile(): { id: string; label: string } {
+function soleStoredProfile(): StoredProfile {
   const [only] = storedProfiles();
   if (!only) throw new Error("no credential profile is stored");
   return only;
@@ -213,6 +221,46 @@ test.describe("First-run onboarding", () => {
     // Walking the wizard is not a choice: nothing was recorded.
     expect(storedProfiles()).toEqual([]);
     expect(state().dataSource).toBeNull();
+  });
+
+  test("the Welcome step names the simulator's limits, and every step says Studio is not affiliated with PayPal", async ({
+    page,
+  }) => {
+    // #1026: the wizard is the first screen a cloned-and-running developer
+    // reads, so it says why PayPal's own sandbox is not enough and carries
+    // the trademark line under the card. The success step is checked where
+    // it is reached, in the accepted-pair case below.
+    const disclaimer = page.getByText("Not affiliated with PayPal.");
+    const cont = page.getByRole("button", { name: "Continue" });
+
+    await page.goto("/setup");
+    await expect(
+      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("only posts to a listener it can reach on HTTPS port 443"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "webhook simulator" }),
+    ).toHaveAttribute(
+      "href",
+      "https://developer.paypal.com/api/rest/webhooks/simulator",
+    );
+    await expect(disclaimer).toHaveCount(1);
+    await expect(disclaimer).toBeVisible();
+    await expect(disclaimer).not.toContainText(/open.source/i);
+
+    await cont.click();
+    await expect(
+      page.getByRole("heading", { name: "Create a PayPal app" }),
+    ).toBeVisible();
+    await expect(disclaimer).toBeVisible();
+
+    await cont.click();
+    await expect(
+      page.getByRole("heading", { name: "Add your sandbox" }),
+    ).toBeVisible();
+    await expect(disclaimer).toBeVisible();
   });
 
   test("a deep dashboard link is gated too, not just the overview", async ({
@@ -458,6 +506,8 @@ test.describe("First-run onboarding", () => {
     expect(storedProfiles().map((p) => p.label)).toEqual([
       "Marketplace sandbox",
     ]);
+    // The optional account email was left empty, so none is stored (#1029).
+    expect(soleStoredProfile().accountEmail).toBeNull();
     expect(state().dataSource).toBe("real");
 
     // The secret was typed into a Client Component and sent as a Server
@@ -471,6 +521,7 @@ test.describe("First-run onboarding", () => {
     await expect(
       page.getByRole("button", { name: "Start offline instead" }),
     ).toHaveCount(0);
+    await expect(page.getByText("Not affiliated with PayPal.")).toBeVisible();
     await expectNoSeriousA11yViolations(page, "/setup success step");
 
     // Keyboard only: "Go to dashboard" is reachable, and it is the last stop
@@ -669,9 +720,14 @@ test.describe("Setup wizard accessibility", () => {
     await expectStep(page, 1);
     await expectNoSeriousA11yViolations(page, "/setup step 1 (welcome)");
 
-    // The two first choices in the order they are drawn (#1017): the first
-    // Tab of the page is the offline door, the next is Continue. Back is
-    // disabled on this step, so it is no stop at all.
+    // The two first choices in the order they are drawn (#1017), after the
+    // one link in the Welcome copy, PayPal's simulator page (#1026): the
+    // first Tab of the page is that link, then the offline door, then
+    // Continue. Back is disabled on this step, so it is no stop at all.
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "webhook simulator" }),
+    ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(offline).toBeFocused();
     await page.keyboard.press("Tab");
@@ -739,9 +795,21 @@ test.describe("Setup wizard accessibility", () => {
     await expectStep(page, 4);
     await expectNoSeriousA11yViolations(page, "/setup step 4 (connected)");
 
+    // Which sandbox account approves an order (#1029): the "What next" link
+    // to the Accounts page is the stop just before "Go to dashboard", which
+    // stays the last one, and Enter on it navigates. Enter on "Go to
+    // dashboard" is proven by the success-path case above.
+    const accounts = page.getByRole("link", { name: "Accounts page" });
     const dashboard = page.getByRole("link", { name: "Go to dashboard" });
-    await focusByTab(page, dashboard);
+    await focusByTab(page, accounts);
+    await page.keyboard.press("Tab");
+    await expect(dashboard).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(accounts).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/dashboard\/accounts$/, { timeout: 30_000 });
+    await expect(
+      page.getByRole("heading", { name: "Sandbox Accounts", level: 1 }),
+    ).toBeVisible();
   });
 });

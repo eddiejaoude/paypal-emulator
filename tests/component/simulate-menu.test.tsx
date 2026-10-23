@@ -10,7 +10,7 @@
  * sets both axes.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   SimulateMenu,
@@ -87,16 +87,20 @@ const FULL: Simulation[] = [
   sim("Expire term", "End of term"),
 ];
 
-function renderMenu(simulations: Simulation[] = FULL) {
-  render(
+function menuTree(simulations: Simulation[]) {
+  return (
     <>
       <button type="button">Before</button>
       <div data-clip="" style={{ overflowX: "auto", overflowY: "auto" }}>
         <SimulateMenu simulations={simulations} disabled={false} />
         <button type="button">After</button>
       </div>
-    </>,
+    </>
   );
+}
+
+function renderMenu(simulations: Simulation[] = FULL) {
+  render(menuTree(simulations));
   return screen.getByRole("button", { name: "Simulate" });
 }
 
@@ -232,6 +236,54 @@ describe("Simulate menu keyboard contract", () => {
     expect(renew).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("Simulate menu when its items change while open (#1096)", () => {
+  const TRIAL: Simulation[] = [
+    sim("End trial", "Billing"),
+    ...FULL.slice(2).map(({ label, group }) => sim(label, group)),
+  ];
+
+  it("closes to its button, as Escape would, when the items change", async () => {
+    const view = render(menuTree(FULL));
+    const trigger = screen.getByRole("button", { name: "Simulate" });
+    await open(trigger);
+
+    await act(async () => view.rerender(menuTree(TRIAL)));
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("stays open on its item when only the array is new", async () => {
+    const view = render(menuTree(FULL));
+    const trigger = screen.getByRole("button", { name: "Simulate" });
+    const { items } = await open(trigger);
+    expect(document.activeElement).toBe(at(items, 0));
+
+    // The row rebuilds the list on every render: same labels, new objects.
+    await act(async () =>
+      view.rerender(
+        menuTree(FULL.map(({ label, group }) => sim(label, group))),
+      ),
+    );
+
+    expect(screen.getByRole("menu", { name: "Simulate" })).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("menuitem", { name: /Renew now/ }),
+    );
+  });
+
+  it("does not take focus back when the items change while it is closed", async () => {
+    const view = render(menuTree(FULL));
+    const before = screen.getByRole("button", { name: "Before" });
+    before.focus();
+
+    await act(async () => view.rerender(menuTree(TRIAL)));
+
+    expect(document.activeElement).toBe(before);
   });
 });
 

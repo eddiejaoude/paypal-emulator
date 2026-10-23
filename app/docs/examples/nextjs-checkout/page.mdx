@@ -6,7 +6,15 @@ That boundary is the point. Studio's own suites can be green while the thing a r
 
 ## Run it
 
-Two terminals. Studio first, from the repository root:
+One command, from the repository root:
+
+```bash
+npm run demo
+```
+
+It installs the storefront the first time, then starts Studio and the storefront together with the two settings below, prefixes each one's output with its name, and prints both URLs once both answer. Ctrl+C stops both, and if either stops on its own (a port already in use, say), the other stops too and the command exits non-zero.
+
+Or two terminals. Studio first, from the repository root:
 
 ```bash
 STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev

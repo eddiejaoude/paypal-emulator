@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import pkg from "@/package.json";
 import { FlowDiagram } from "@/components/landing/flow-diagram";
+import { SandboxLimits } from "@/components/landing/sandbox-limits";
 import { IconStudioMark } from "@/components/ui/icons";
 import { LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
@@ -193,6 +194,10 @@ export default function Home() {
             </span>
             .
           </p>
+          <SandboxLimits
+            className="mt-4 max-w-2xl text-sm leading-relaxed text-zinc-400"
+            linkClassName="text-zinc-200 underline underline-offset-2 hover:text-zinc-50"
+          />
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link

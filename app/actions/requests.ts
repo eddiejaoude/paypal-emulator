@@ -40,7 +40,6 @@ import {
   isTokenExchange,
   normaliseReplayPath,
   parseHeaderLines,
-  TOKEN_EXCHANGE_PATH,
 } from "@/lib/replay";
 import { deleteRequestView, saveRequestView } from "@/lib/request-view-store";
 import { REQUESTS_PATH } from "@/lib/request-filters";
@@ -86,9 +85,10 @@ export async function replayRecordedRequest(
   }
   if (isTokenExchange(path)) {
     return fail(
-      `${TOKEN_EXCHANGE_PATH} cannot be replayed: its credential is a Basic ` +
-        "pair Studio never stores. Studio mints the bearer token for every " +
-        "other replay itself.",
+      `${path.split("?")[0]} cannot be replayed: PayPal's token calls take ` +
+        "a Basic pair Studio never stores, and a terminate's token is masked " +
+        "in the log. Studio mints the bearer token for every other replay " +
+        "itself.",
     );
   }
 

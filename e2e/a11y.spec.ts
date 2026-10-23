@@ -577,6 +577,71 @@ test.describe("Accessibility", () => {
     }
   });
 
+  test("the Test Lab's first order, by keyboard: chip, create, approve in the overlay, capture (#1022)", async ({
+    page,
+  }) => {
+    const url = "/dashboard/sandbox";
+    await page.goto(url);
+    const dialog = page.getByRole("dialog", {
+      name: "Simulated buyer approval",
+    });
+
+    // Chip select: a key pressed before hydration is swallowed, so retry
+    // until React has the handler, as the Known order test does.
+    const chip = page.getByRole("button", { name: /^10\.49 / });
+    await expect(async () => {
+      await chip.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByLabel("Amount")).toHaveValue("10.49", {
+        timeout: 1_000,
+      });
+    }).toPass({ timeout: 10_000 });
+
+    // Create: Tab from the last chip to the Intent select, then the submit.
+    await page.getByRole("button", { name: /^10\.99 / }).focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Intent")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("201 Created").first()).toBeVisible();
+
+    // Approve: the hint's control opens the overlay, focus moves into it,
+    // and axe sees the dialog over the page.
+    const approve = page.getByRole("button", { name: "Approve as the buyer" });
+    await approve.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      `${url} with the approval overlay open`,
+    );
+    await page.keyboard.press("Tab");
+    await expect(
+      dialog.getByRole("button", { name: "Approve payment" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByText("Order approved")).toBeVisible();
+
+    // Escape closes it and hands focus back to the control that opened it.
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(approve).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      `${url} after the overlay closed`,
+    );
+
+    // Capture: forward through Step 2 to its submit.
+    await page.getByLabel("Order ID").focus();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: /orders\/\{id\}\/capture/ }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("pre").filter({ hasText: "CAP-" })).toBeVisible();
+  });
+
   test("the Test Lab simulator with a preselected event has no serious violations", async ({
     page,
   }) => {

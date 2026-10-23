@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import { TargetIndicator } from "@/components/dashboard/target-indicator";
 import { CreateWorkflow } from "@/components/dashboard/workflows/create-workflow";
 import { RunStatusChip } from "@/components/dashboard/workflows/status";
-import { getMockPublicUrl, isOffline } from "@/lib/env";
+import { getProxyBaseUrl, isOffline } from "@/lib/env";
 import { fmtDateTimeMedium } from "@/lib/format";
 import { resolveTestLabMode } from "@/lib/test-lab";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
@@ -47,7 +47,7 @@ export default async function WorkflowsPage() {
 
       <TargetIndicator
         target={target}
-        mockUrl={getMockPublicUrl()}
+        proxyUrl={getProxyBaseUrl()}
         testId="workflows-target"
       />
 

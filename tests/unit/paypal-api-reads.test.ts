@@ -512,20 +512,24 @@ describe("a 403 from Transaction Search, in the reader's words (#826)", () => {
   // into the instruction that fixes it. PayPal's own answer is the
   // developer's evidence that the guess is right, so it is kept, in the
   // terminal, under the reference the sentence names: never in the copy.
+  // "TOKEN-1" was minted by no exchange in this process, so the copy names
+  // both waits: PayPal's token cache and its publishing delay (#1024). The
+  // two cases a minted token decides are pinned in
+  // reporting-scope-refusal.test.ts.
   it.each([
     {
       read: "balances",
       fetch: () => fetchPayPalBalances("TOKEN-1"),
       opens:
-        "Balances are not enabled for this app (403), so Studio could not read them.",
-      logs: "Balances are not enabled for this app",
+        "PayPal refused the balances read for this app (403), so Studio could not read its balances.",
+      logs: "PayPal refused the balances read for this app (403)",
     },
     {
       read: "transactions",
       fetch: () => fetchPayPalTransactions("TOKEN-1", 7),
       opens:
-        "Transaction Search is not enabled for this app (403), so Studio could not read its transactions.",
-      logs: "Transaction Search is not enabled for this app",
+        "PayPal refused Transaction Search for this app (403), so Studio could not read its transactions.",
+      logs: "PayPal refused Transaction Search for this app (403)",
     },
   ])(
     "$read: the copy keeps the instruction and the log keeps PayPal's answer",
@@ -540,7 +544,10 @@ describe("a 403 from Transaction Search, in the reader's words (#826)", () => {
       const { message } = failure as Error;
       // Sliced rather than startsWith, so drifted copy prints both sentences.
       expect(message.slice(0, opens.length)).toBe(opens);
-      expect(message).toContain("Apps & Credentials, wait a few minutes, then");
+      expect(message).toContain("developer.paypal.com → Apps & Credentials");
+      expect(message).toContain("up to nine hours");
+      expect(message).toContain("up to three hours");
+      expect(message).not.toContain("a few minutes");
       for (const internal of ["{", "NOT_AUTHORIZED", "d3bu9id403"]) {
         expect(message).not.toContain(internal);
       }

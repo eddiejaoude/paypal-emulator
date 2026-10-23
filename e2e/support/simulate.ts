@@ -22,7 +22,13 @@ export async function openSimulateMenu(row: Locator): Promise<Locator> {
   return menu;
 }
 
-/** Open the Simulate menu and run one of its items. */
+/**
+ * Open the Simulate menu and run one of its items.
+ *
+ * Resolves at the click, not when the item's Server Action settles. A caller
+ * that leaves the page next must first wait on the row's new state or on the
+ * `Action updates` toast, or the navigation can abandon the action (#1094).
+ */
 export async function simulate(row: Locator, item: string): Promise<void> {
   const menu = await openSimulateMenu(row);
   await menu.getByRole("menuitem", { name: item, exact: true }).click();
