@@ -56,11 +56,12 @@ const hoisted = vi.hoisted(() => {
   return {
     FakeTunnel,
     spawned,
-    quick: () => {
+    // A spy, so a test can read the origin each spawn was asked to dial.
+    quick: vi.fn((_target: string) => {
       const t = new FakeTunnel();
       spawned.push(t);
       return t;
-    },
+    }),
     existsSync: vi.fn(() => true),
     // The registration answer carries the profile whose app holds the
     // endpoint, so deliveries can be filed against that account.
@@ -96,6 +97,7 @@ vi.mock("@/lib/tunnel-webhook", () => ({
 import {
   getRegisteredTunnelWebhook,
   getTunnelState,
+  getTunnelTarget,
   setTunnelWebhookId,
   startCloudflared,
   stopCloudflared,
@@ -146,6 +148,15 @@ describe("startup", () => {
       reconnectAttempt: 0,
       error: null,
     });
+  });
+
+  // The header's "Forwarding to" line renders getTunnelTarget(), so it is
+  // only true while that is the origin the process is spawned against (#1020).
+  it("dials the target the header names, on Studio's default port", async () => {
+    await startActive();
+    expect(getTunnelTarget()).toBe("http://127.0.0.1:2999");
+    expect(hoisted.quick).toHaveBeenCalledTimes(1);
+    expect(hoisted.quick).toHaveBeenCalledWith(getTunnelTarget());
   });
 
   it("refuses to start when the binary is not installed", async () => {

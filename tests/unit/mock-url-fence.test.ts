@@ -14,6 +14,7 @@ import type { MockInstance } from "vitest";
 
 const DEFAULT_INTERNAL = "http://127.0.0.1:2999/api/mock";
 const DEFAULT_PUBLIC = "http://localhost:2999/api/mock";
+/** The one-URL config API Requests and Connect hand the developer (#1020). */
 const DEFAULT_PROXY = "http://localhost:2999/api/paypal";
 
 /**
