@@ -224,15 +224,15 @@ Either way there is nothing to restart: credentials go into Studio's data direct
 
 Only the **first-run wizard's** add also switches Studio to PayPal's sandbox. A later add (from the header **+** or Settings) stores and selects the app and leaves the API target where it is, so adding credentials never silently reroutes a running demo. Change the target yourself with **API target** at the foot of the sidebar, or with **Switch to PayPal sandbox & sync** in the header's sync menu. Saving an app always verifies the pair against PayPal's sandbox first, whichever target is current.
 
-`.env.local` is now optional and holds no credentials. Copy `.env.example` to it if you want a webhook forward target:
+`.env.local` is now optional and holds no credentials. The webhook forward target is the **Forward target** in Settings, under Webhooks & sync: it takes your app's handler on this machine (`localhost`, `127.0.0.1` or `[::1]`) and applies to the next event with no restart (see [Testing webhooks end-to-end](#testing-webhooks-end-to-end)). `STUDIO_FORWARD_URL` is the override for a host Settings will not accept, such as one on your LAN or in a container. It takes precedence, and the Settings field is locked while it is set. To use it, copy `.env.example` to `.env.local` and set it there:
 
 ```bash
 cp .env.example .env.local
 ```
 
 ```env
-# Where Studio forwards incoming webhook events (your local app's handler)
-STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
+# Optional: forward to a host Settings will not accept (overrides Settings)
+STUDIO_FORWARD_URL=http://192.168.1.20:3000/api/webhooks/paypal
 ```
 
 On a freshly-switched sandbox the pages are empty until the first sync, and each one says why: that app has its own database, and sample rows belong to the local emulator. Open the sync menu in the header and click **Sync sandbox data** to pull that app's transactions, plans and webhook endpoints into its own database. Note that the reported payment rows come from Transaction Search, which is an opt-in feature you enable on the app at developer.paypal.com, and that a payment takes a while to show up in PayPal's reporting API. An order your app captures or authorizes through the recording proxy does not wait for that: it is listed on the Payments page straight away, marked as one Studio observed rather than one PayPal has reported, and it stays out of the Overview figures until the reporting row lands. A create is listed the same way when your app asked PayPal for the full representation, because the minimal create answer carries no money and Studio will not invent a currency: that order is listed when you capture or authorize it.
