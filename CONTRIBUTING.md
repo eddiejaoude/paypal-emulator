@@ -1372,9 +1372,12 @@ left (#1007):
   had to SIGKILL after its 15 second `gracefulShutdown` timeout writes none.
 - every page the coverage fixture measured has a record in
   `.coverage/e2e-browser` whose coverage reached monocart's cache, with no
-  interim snapshot lost before a navigation. An attempt with any of those
+  interim snapshot lost before a navigation and no final snapshot cut short
+  by teardown's 10 second deadline (#1074). An attempt with any of those
   problems is a loss only when no later retry of the same test in the same
-  project finished, because a retry measured the same test.
+  project finished, because a retry measured the same test. Playwright
+  retries only a test that failed, so a test that passed and then stalled at
+  teardown is not retried, and its loss refuses the run.
 
 Every `COVERAGE=1` Playwright run empties those inputs, and monocart's cache
 in `coverage/e2e/.cache`, before any server boots

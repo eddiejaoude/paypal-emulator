@@ -197,8 +197,9 @@ export const test = base.extend({
         `${snapshots.length} snapshot(s) taken before its navigations; the ` +
         `rest of its browser coverage is lost.`;
       // The annotation is for the HTML report. The gate's line reporter
-      // prints no annotations, so the warning is what explains a coverage
-      // floor dip at the gate's coverage step.
+      // prints no annotations, so the warning is what ties the coverage
+      // step's refusal, minutes later, back to the moment the page stalled;
+      // the ledger entry below is what makes that step refuse.
       testInfo.annotations.push({ type: "coverage", description });
       console.warn(
         `[coverage] ${testInfo.titlePath.join(" > ")}: ${description}`,
