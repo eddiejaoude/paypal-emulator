@@ -1963,9 +1963,15 @@ describe("the AUTHORIZE flow", () => {
 describe("partial and repeated authorization captures", () => {
   const USD = (value: string) => ({ currency_code: "USD", value });
 
-  /** An authorized USD order. Returns [orderId, authorizationId]. */
-  async function authorized(value: string): Promise<[string, string]> {
-    const id = await approvedOrder(value, "AUTHORIZE");
+  /**
+   * An authorized order, USD unless a currency is named. Returns
+   * [orderId, authorizationId].
+   */
+  async function authorized(
+    value: string,
+    currency = "USD",
+  ): Promise<[string, string]> {
+    const id = await approvedOrder(value, "AUTHORIZE", currency);
     expect((await authorize(id)).status).toBe(201);
     return [id, `AUTH-${id.slice(4)}`];
   }
@@ -2251,6 +2257,167 @@ describe("partial and repeated authorization captures", () => {
       expect(await authorizationStatus(authId)).toBe("CREATED");
     },
   );
+
+  // ── Decimals a currency does not take (#968) ───────────────────────────
+  //
+  // Measured credentialed against sandbox on 2026-10-09 (#968), on a JPY
+  // 1000 card authorization, each sent with `final_capture` false:
+  //   JPY "10.5", "10.000", "0.001"   → 422 DECIMALS_NOT_SUPPORTED
+  //   USD "10.000"                    → 422 DECIMALS_NOT_SUPPORTED, not the
+  //                                     currency mismatch
+  // each with one detail: `field` "/amount/value", the `value` as sent,
+  // `location` "body", and Orders v2's description, full stop included.
+  // The route reads Orders v2's rule in the amount's own currency
+  // (`readCaptureRequest` says why). The rest of this block is inferred:
+  // the floor winning, the whole-yen 201s, HUF and TWD sharing JPY's rule,
+  // the trailing-zero half and its zero-whole-part line on a USD
+  // authorization, and two precedence rows a sandbox measurement may flip:
+  // USD "10.5" on a JPY authorization answering the mismatch, and JPY
+  // "10.5" on a USD authorization answering DECIMALS_NOT_SUPPORTED (the
+  // refund measured that shape so, #912).
+  const ORDERS_V2_DECIMALS_DESCRIPTION =
+    "Currency does not support decimals. Please refer to " +
+    "https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ " +
+    "for more information.";
+
+  it.each([
+    ["JPY", "10.5", "a fraction"],
+    ["JPY", "10.000", "three zero places"],
+    ["JPY", "0.001", "three places, not DECIMAL_PRECISION"],
+    ["JPY", "10.50", "two places, one non-zero"],
+    ["jpy", "10.5", "a lower-case code"],
+    ["HUF", "10.5", "a fraction"],
+    ["TWD", "10.5", "a fraction"],
+    ["USD", "10.000", "three places ending in zero"],
+    ["USD", "1.230", "three places ending in zero"],
+  ])(
+    "boundary: %s %s on its own authorization, %s, is refused DECIMALS_NOT_SUPPORTED and captures nothing",
+    async (currency_code, value) => {
+      const [id, authId] = await authorized(
+        currency_code === "USD" ? "100.00" : "1000",
+        currency_code.toUpperCase(),
+      );
+      const res = await captureAuthorization(authId, {
+        amount: { currency_code, value },
+        final_capture: false,
+      });
+      expect(res.status).toBe(422);
+      expect(details(res)).toStrictEqual([
+        {
+          field: "/amount/value",
+          value,
+          location: "body",
+          issue: "DECIMALS_NOT_SUPPORTED",
+          description: ORDERS_V2_DECIMALS_DESCRIPTION,
+        },
+      ]);
+      expect(linkShape(res)).toStrictEqual({
+        rel: "information_link",
+        encType: "application/json",
+      });
+      expect(await authorizationStatus(authId)).toBe("CREATED");
+      expect(
+        capturesInOrder(await call("GET", ["v2", "checkout", "orders", id])),
+      ).toHaveLength(0);
+    },
+  );
+
+  it.each([["10"], ["10.0"], ["10.00"]])(
+    "happy path: JPY %s, a whole amount, captures 10 yen",
+    async (value) => {
+      const [, authId] = await authorized("1000", "JPY");
+      const res = await captureAuthorization(authId, {
+        amount: { currency_code: "JPY", value },
+        final_capture: false,
+      });
+      expect(res.status).toBe(201);
+      const amount = body(res).amount as Record<string, unknown>;
+      expect(amount.currency_code).toBe("JPY");
+      expect(Number(amount.value)).toBe(10);
+      expect(await authorizationStatus(authId)).toBe("PARTIALLY_CAPTURED");
+    },
+  );
+
+  it.each([
+    [
+      "three USD places on a JPY authorization are the currency's, not the mismatch's",
+      "JPY",
+      "1000",
+      { currency_code: "USD", value: "10.000" },
+      "DECIMALS_NOT_SUPPORTED",
+    ],
+    [
+      "USD cents on a JPY authorization are the mismatch's",
+      "JPY",
+      "1000",
+      { currency_code: "USD", value: "10.5" },
+      "AUTH_CAPTURE_CURRENCY_MISMATCH",
+    ],
+    [
+      "whole USD on a JPY authorization is the mismatch's",
+      "JPY",
+      "1000",
+      { currency_code: "USD", value: "10" },
+      "AUTH_CAPTURE_CURRENCY_MISMATCH",
+    ],
+    [
+      "JPY decimals on a USD authorization are the currency's, not the mismatch's",
+      "USD",
+      "100.00",
+      { currency_code: "JPY", value: "10.5" },
+      "DECIMALS_NOT_SUPPORTED",
+    ],
+    [
+      "whole yen on a USD authorization is the mismatch's",
+      "USD",
+      "100.00",
+      { currency_code: "JPY", value: "10" },
+      "AUTH_CAPTURE_CURRENCY_MISMATCH",
+    ],
+    [
+      "zero yen with three places is the floor's",
+      "JPY",
+      "1000",
+      { currency_code: "JPY", value: "0.000" },
+      "CANNOT_BE_ZERO_OR_NEGATIVE",
+    ],
+    [
+      "a negative fraction of a yen is the floor's",
+      "JPY",
+      "1000",
+      { currency_code: "JPY", value: "-0.5" },
+      "CANNOT_BE_ZERO_OR_NEGATIVE",
+    ],
+    [
+      "three USD places on a zero whole part stay DECIMAL_PRECISION",
+      "USD",
+      "100.00",
+      { currency_code: "USD", value: "0.010" },
+      "DECIMAL_PRECISION",
+    ],
+  ])(
+    "boundary: %s",
+    async (_boundary, currency, authorizedValue, amount, expected) => {
+      const [, authId] = await authorized(authorizedValue, currency);
+      const res = await captureAuthorization(authId, {
+        amount,
+        final_capture: false,
+      });
+      expect(res.status).toBe(422);
+      expect(details(res).map((detail) => detail.issue)).toEqual([expected]);
+      expect(await authorizationStatus(authId)).toBe("CREATED");
+    },
+  );
+
+  it("happy path: two places on a two-decimal currency still capture, USD 10.50 on a USD authorization", async () => {
+    const [, authId] = await authorized("100.00");
+    const res = await captureAuthorization(authId, {
+      amount: USD("10.50"),
+      final_capture: false,
+    });
+    expect(res.status).toBe(201);
+    expect(body(res).amount).toEqual(USD("10.50"));
+  });
 
   it("refunds each capture separately, by its own id", async () => {
     const [id, authId] = await authorized("100.00");

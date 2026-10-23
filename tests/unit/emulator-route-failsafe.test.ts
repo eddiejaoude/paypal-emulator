@@ -14,6 +14,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as RouteModule from "@/app/api/mock/[...path]/route";
 
@@ -55,7 +56,7 @@ describe("a handler that throws", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
       const res = await route.GET(
-        new Request(`http://localhost:2999/api/mock/${PATH}`, {
+        loopbackRequest(`/api/mock/${PATH}`, "GET", {
           headers: { authorization: `Bearer ${token}` },
         }),
       );

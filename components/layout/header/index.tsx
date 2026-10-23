@@ -32,6 +32,7 @@ import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import { RecordingChip } from "@/components/layout/header/recording-chip";
 import {
   parseTransferData,
+  streamUrl,
   STUDIO_TRANSFER_EVENT,
   STUDIO_TRANSFER_SSE,
 } from "@/lib/studio-stream";
@@ -42,6 +43,7 @@ export function Header({
   initialMcpEnabled = false,
   initialTunnel,
   initialPolling,
+  tunnelTarget,
   initialSyncStatus,
   initialForwardTarget,
   initialChaos,
@@ -49,6 +51,7 @@ export function Header({
   profiles,
   offline,
   offlinePinned,
+  liveVersion,
 }: {
   /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
   initialMcpEnabled?: boolean;
@@ -66,6 +69,11 @@ export function Header({
    */
   initialTunnel: TunnelState;
   initialPolling: PollerState;
+  /**
+   * The origin the tunnel forwards to (lib/tunnel.ts `getTunnelTarget`), so
+   * the popover names what cloudflared dials rather than a literal (#1020).
+   */
+  tunnelTarget: string;
   initialSyncStatus: SyncStatus;
   initialForwardTarget: ForwardTargetHealth;
   /**
@@ -96,9 +104,21 @@ export function Header({
    */
   offline: boolean;
   offlinePinned: boolean;
+  /**
+   * The server's live version when this page was requested, stamped by the
+   * proxy before anything rendered (#1067). The stream compares it on
+   * connect and sends the refresh this tab missed while it was not yet
+   * listening.
+   */
+  liveVersion: string;
 }) {
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
+  // The FIRST render's version, kept: the header outlives every client
+  // navigation and refresh, and a new prop must not reopen the stream. The
+  // browser reconnects to this same URL, which errs towards one extra
+  // refresh after a reconnect, never towards a missed one.
+  const [streamSince] = useState(liveVersion);
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
@@ -113,8 +133,10 @@ export function Header({
   // arrives. Debounced: one PayPal action often delivers several events in a
   // burst (ORDER.APPROVED + CAPTURE.COMPLETED + SALE.COMPLETED), and each
   // refresh re-renders the whole layout + page — collapse a burst into one.
+  // The URL carries the version this page was rendered at, so a change that
+  // landed before the stream was listening still arrives as a frame (#1067).
   useEffect(() => {
-    const es = new EventSource("/api/studio/stream");
+    const es = new EventSource(streamUrl(streamSince));
     let timer: ReturnType<typeof setTimeout> | null = null;
     es.onmessage = () => {
       if (timer) clearTimeout(timer);
@@ -141,7 +163,7 @@ export function Header({
       if (timer) clearTimeout(timer);
       es.close();
     };
-  }, [router]);
+  }, [router, streamSince]);
 
   return (
     <>
@@ -214,6 +236,7 @@ export function Header({
           <TunnelToggle
             initialTunnel={initialTunnel}
             initialPolling={initialPolling}
+            tunnelTarget={tunnelTarget}
           />
 
           {/* MCP endpoint toggle */}

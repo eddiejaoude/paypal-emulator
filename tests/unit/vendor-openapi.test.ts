@@ -42,10 +42,21 @@
  * PayPal's ten documents put in front of this function plus the ones that
  * break naive resolution code, and a test that needed the network would run
  * nowhere.
+ *
+ * `readmeOf`, `catalogReadmeOf` and `catalogRowOf` are the last three
+ * describes: the generated slices and catalog READMEs checked against the
+ * templates they are generated from, offline, and the catalog table's row
+ * format at its boundaries (#1004, #1083).
  */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { isRecord } from "@/lib/type-guards";
 import {
+  catalogReadmeOf,
   catalogRequestBodyOf,
+  catalogRowOf,
+  readmeOf,
   requestBodyOf,
   sliceOf,
 } from "../../scripts/vendor-openapi.mjs";
@@ -327,6 +338,57 @@ describe("sliceOf", () => {
       }),
     ).toThrow(/is not one of the slice's operations/);
   });
+
+  /** A one-operation slice of a document whose body is `patch_request`. */
+  function patchSlice(extra: Record<string, unknown>): {
+    components: { schemas: Record<string, Record<string, unknown>> };
+  } {
+    return sliceOf(
+      {
+        info: { title: "Test Webhooks v1", version: "1.11" },
+        paths: { "/v1/things/{id}": { patch: { requestBody: inline() } } },
+        components: { schemas: SCHEMAS, requestBodies: {} },
+      },
+      {
+        file: "test_webhooks_v1.json",
+        out: "test_webhooks_v1",
+        gate: false,
+        operations: [["patch", "/v1/things/{id}"]],
+        ...extra,
+      },
+    );
+  }
+
+  it("hands a required property's presence to the handler, and drops the emptied list", () => {
+    // The Webhooks v1 entry (#760): sandbox answers a patch member with no
+    // `op` in an envelope the gate cannot send.
+    const slice = patchSlice({ handlerOwnedPresence: [["patch", "op"]] });
+
+    expect(slice.components.schemas.patch).toEqual({
+      type: "object",
+      properties: { op: { type: "string", enum: ["add", "replace"] } },
+    });
+    // The document the slice was cut from is untouched.
+    expect(SCHEMAS.patch.required).toEqual(["op"]);
+  });
+
+  it("boundary, keeps `required` under handlerOwned alone, and refuses a property that is not required", () => {
+    // `handlerOwned` empties the property and nothing else: invoicing's
+    // `item.quantity` relies on the gate still requiring it.
+    const owned = patchSlice({ handlerOwned: [["patch", "op"]] });
+    expect(owned.components.schemas.patch).toEqual({
+      type: "object",
+      required: ["op"],
+      properties: { op: {} },
+    });
+
+    expect(() =>
+      patchSlice({ handlerOwnedPresence: [["patch", "path"]] }),
+    ).toThrow(/does not require path/);
+    expect(() =>
+      patchSlice({ handlerOwnedPresence: [["nope", "op"]] }),
+    ).toThrow(/does not require op/);
+  });
 });
 
 /**
@@ -499,5 +561,127 @@ describe("catalogRequestBodyOf", () => {
         requestBody: { $ref: "#/components/schemas/patch_request" },
       }),
     ).toThrow();
+  });
+});
+
+describe("readmeOf", () => {
+  // The README is generated, but `npm run paypal:check` is the only thing
+  // that compared it with its template and it needs the network, so #973
+  // hand-edited the Headers bullet, the template kept the old sentence, and
+  // the next `npm run paypal:vendor` reverted it (#1004). The table rows are
+  // the one part built from the downloaded documents (byte counts, SHA-256),
+  // so they are taken from the committed file; every other byte is template,
+  // and that is what these cases hold.
+  const SPEC_DIR = "lib/emulator/openapi/specs";
+  const committed = readFileSync(join(SPEC_DIR, "README.md"), "utf8");
+  const rows = committed
+    .split("\n")
+    .filter((line) => /^\| `[a-z0-9_]+` +\| `openapi\//.test(line));
+  const record: unknown = JSON.parse(
+    readFileSync(join(SPEC_DIR, "upstream.json"), "utf8"),
+  );
+  const documents =
+    isRecord(record) && isRecord(record.documents)
+      ? Object.keys(record.documents)
+      : [];
+
+  it("renders the committed README byte for byte from its template", async () => {
+    expect(await readmeOf(rows)).toBe(committed);
+  });
+
+  it("boundary, takes exactly one table row per vendored document, so the comparison covers the whole template", () => {
+    // Zero rows would still render a README, just one whose table is empty,
+    // and a row matcher that also caught prose would feed template text back
+    // into the template. One row per document upstream.json records is what
+    // makes the case above a comparison of the template and nothing else.
+    expect(
+      rows.map((row) => /`openapi\/([^`]+)`/.exec(row)?.[1]).sort(),
+    ).toEqual(documents.sort());
+  });
+});
+
+describe("catalogReadmeOf", () => {
+  // The catalog README has the same exposure the slices README had (#1083):
+  // generated from `CATALOG_README`, compared with it only by the networked
+  // `npm run paypal:check`. Unlike the slices README, none of it needs the
+  // network: every table cell and the totals line come from the committed
+  // `catalog/index.json` and the sizes of the committed catalog files. So
+  // the rows are rendered from those through `catalogRowOf`, never read back
+  // out of the README under test, and a hand edit to any byte of it fails.
+  const CATALOG_DIR = "lib/explorer/catalog";
+  const committed = readFileSync(join(CATALOG_DIR, "README.md"), "utf8");
+  const index: unknown = JSON.parse(
+    readFileSync(join(CATALOG_DIR, "index.json"), "utf8"),
+  );
+  const operations =
+    isRecord(index) && Array.isArray(index.operations)
+      ? index.operations.filter(isRecord).map((one) => ({
+          family: one.family,
+          emulated: one.emulated === true,
+        }))
+      : [];
+  const families =
+    isRecord(index) && Array.isArray(index.families)
+      ? index.families
+          .filter(isRecord)
+          .flatMap(({ key, title, version }) =>
+            typeof key === "string" &&
+            typeof title === "string" &&
+            typeof version === "string"
+              ? [{ key, title, version }]
+              : [],
+          )
+      : [];
+  const rows = families.map((family) => {
+    const own = operations.filter((one) => one.family === family.key);
+    return catalogRowOf(family, {
+      operations: own.length,
+      emulated: own.filter((one) => one.emulated).length,
+      bytes: statSync(join(CATALOG_DIR, `${family.key}.json`)).size,
+    });
+  });
+
+  it("renders the committed catalog README byte for byte from its template", async () => {
+    expect(await catalogReadmeOf(rows, operations)).toBe(committed);
+  });
+
+  it("boundary, renders one row per committed catalog file and places every operation in one of them", () => {
+    // A family missing from index.json, or one whose fields failed to parse,
+    // would drop its row from both sides of the comparison above and still
+    // pass. The catalog files on disk are the independent list. Not empty,
+    // or an unreadable index would agree with an empty directory listing.
+    const files = readdirSync(CATALOG_DIR)
+      .filter((name) => name.endsWith(".json") && name !== "index.json")
+      .map((name) => name.slice(0, -".json".length));
+    const keys = families.map((family) => family.key);
+    expect(keys).not.toHaveLength(0);
+    expect([...keys].sort()).toEqual(files.sort());
+    expect(new Set(operations.map((one) => one.family))).toEqual(new Set(keys));
+  });
+});
+
+describe("catalogRowOf", () => {
+  const family = { key: "orders_v2", title: "Orders", version: "2.32" };
+
+  it.each([
+    {
+      label: "zero counts as 0",
+      counts: { operations: 0, emulated: 0, bytes: 0 },
+      cells: "0 | 0 | 0",
+    },
+    {
+      label: "999 bytes without a separator",
+      counts: { operations: 2, emulated: 1, bytes: 999 },
+      cells: "2 | 1 | 999",
+    },
+    {
+      label: "1,000 bytes with a thousands separator",
+      counts: { operations: 1, emulated: 1, bytes: 1000 },
+      cells: "1 | 1 | 1,000",
+    },
+  ])("boundary, renders $label", ({ counts, cells }) => {
+    expect(catalogRowOf(family, counts)).toBe(
+      `| \`orders_v2\` | Orders | 2.32 | ${cells} |`,
+    );
   });
 });

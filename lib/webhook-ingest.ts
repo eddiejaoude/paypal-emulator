@@ -9,6 +9,7 @@ import {
   hasStoredCredentials,
   readCredentialProfiles,
 } from "@/lib/state-store";
+import { SET_FORWARD_TARGET_NEXT_STEP } from "@/lib/mode-copy";
 import {
   addEventIfNew,
   addAttempt,
@@ -972,8 +973,8 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
     return jsonError(
       422,
       "STUDIO_FORWARD_URL_MISSING",
-      "STUDIO_FORWARD_URL is not configured, so there is nowhere to re-send " +
-        "this delivery.",
+      `No forward target is set, so there is nowhere to re-send this ` +
+        `delivery. ${SET_FORWARD_TARGET_NEXT_STEP}`,
     );
   }
 

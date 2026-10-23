@@ -24,6 +24,7 @@ import "server-only";
  * can never be handed a credential the log would have masked.
  */
 
+import { CASSETTE_MISS_STATUS } from "@/lib/cassette";
 import { matrixRowFor } from "@/lib/emulator/compatibility-matrix";
 import { bodyViolations } from "@/lib/emulator/openapi/schema";
 import { SHAPE_NAMED_ISSUES } from "@/lib/emulator/validate";
@@ -570,6 +571,24 @@ async function runRequestStep(
     ...(debugId ? { debugId } : {}),
   };
 
+  // Strict cassette replay that finds no recording answers 599 instead of
+  // falling through to the emulator (lib/cassette.ts). That answer is
+  // Studio's refusal, not a target's, so the step fails on it whatever its
+  // assertions say: a step with no status assertion would otherwise pass on
+  // an answer nothing gave (#352).
+  if (
+    sent.status === CASSETTE_MISS_STATUS &&
+    sent.headers["x-studio-cassette"] === "miss"
+  ) {
+    return stop(
+      "Cassette",
+      `No recording matches ${step.method} ${path.value.split("?")[0]}, and ` +
+        "strict replay refuses to fall through to the emulator. Record this " +
+        "call in a sandbox session, or turn strict replay off.",
+      "a recorded answer",
+    );
+  }
+
   const response: StepResponse = {
     status: sent.status,
     headers: sent.headers,
@@ -927,4 +946,154 @@ export function retryRun(run: WorkflowRun, nowIso: string): TransitionResult {
   run.status = "running";
   run.updatedAt = nowIso;
   return { ok: true, run };
+}
+
+// ─── Headless runs ───────────────────────────────────────────────────────────
+
+/** The longest text a headless result carries in any one field (#352). */
+export const MAX_HEADLESS_TEXT = 500;
+
+function bounded(text: string): string {
+  return text.length > MAX_HEADLESS_TEXT
+    ? `${text.slice(0, MAX_HEADLESS_TEXT)}… [truncated]`
+    : text;
+}
+
+/**
+ * Why a workflow cannot run without a person, or null when it can. A buyer
+ * approval happens in a browser and a headless run has nobody to approve, so
+ * the command refuses the workflow and names the steps rather than claim it
+ * ran headlessly or approve on the buyer's behalf.
+ */
+export function headlessRefusal(definition: WorkflowDefinition): string | null {
+  const approvals = definition.steps.flatMap((step, index) =>
+    step.kind === "approval" ? [`${index + 1} (${step.name})`] : [],
+  );
+  if (approvals.length === 0) return null;
+  return (
+    `${approvals.length === 1 ? "Step" : "Steps"} ${approvals.join(", ")} ` +
+    `${approvals.length === 1 ? "waits" : "wait"} for a buyer to approve in ` +
+    "a browser, so this workflow cannot run headlessly. Run it from the " +
+    "Workflows page, where the run pauses for the approval."
+  );
+}
+
+/** One step of a headless result: outcomes and ids, never a payload. */
+export interface HeadlessStep {
+  /** From 1, as the run page numbers steps. */
+  number: number;
+  name: string;
+  kind: "request" | "approval";
+  status: StepStatus;
+  method?: string;
+  /** The path sent, without its query string. */
+  path?: string;
+  httpStatus?: number;
+  durationMs?: number;
+  /** The PayPal-Request-Id sent. */
+  requestId?: string;
+  /** The API Requests row the call was recorded as. */
+  logId?: string;
+  debugId?: string;
+  assertions: AssertionResult[];
+  error?: string;
+}
+
+export interface HeadlessResult {
+  workflowId: string;
+  name: string;
+  runId: string;
+  target: TestLabTarget;
+  status: "passed" | "failed";
+  startedAt: string;
+  durationMs: number;
+  /** What the answers are evidence of (`parityNote`). */
+  parity: string;
+  steps: HeadlessStep[];
+  firstFailure?: FirstFailure;
+}
+
+/**
+ * A finished run as the headless command reports it. Bounded and
+ * payload-free by construction: request headers and bodies and response
+ * bodies are left out, and every free-text field is cut at
+ * `MAX_HEADLESS_TEXT`. What stays is what a CI log needs to act on a
+ * failure: each step's outcome, its assertions in the words the run page
+ * uses, its duration, and the ids that find the call again.
+ *
+ * A run Studio itself stopped (the runner threw: `advanceAndSave` in
+ * app/actions/workflow.ts) records `firstFailure` but leaves the step in
+ * flight `not-run`. That step is reported failed here, with the check and
+ * what was observed, so a failed run always names a failed step and a JUnit
+ * reader never sees it as nothing failed and everything skipped. A
+ * `firstFailure` past the last step marks nothing; the command reports
+ * that run as one it could not finish.
+ */
+export function headlessResult(
+  run: WorkflowRun,
+  parity: string,
+): HeadlessResult {
+  const finished = Date.parse(run.finishedAt ?? run.updatedAt);
+  const failure = run.firstFailure;
+  const stoppedAt =
+    run.status === "failed" &&
+    failure &&
+    !run.steps.some((record) => record.status === "failed")
+      ? failure.index
+      : undefined;
+  const steps = run.steps.map((record, index): HeadlessStep => {
+    const stopped = index === stoppedAt && failure !== undefined;
+    const step: HeadlessStep = {
+      number: index + 1,
+      name: record.name,
+      kind: record.kind,
+      status: stopped ? "failed" : record.status,
+      assertions: record.assertions.map((result) => ({
+        label: bounded(result.label),
+        passed: result.passed,
+        expected: bounded(result.expected),
+        observed: bounded(result.observed),
+      })),
+    };
+    if (record.request) {
+      step.method = record.request.method;
+      step.path = bounded(record.request.path.split("?")[0] ?? "");
+    }
+    if (record.response) {
+      step.httpStatus = record.response.status;
+      step.durationMs = record.response.durationMs;
+      if (record.response.debugId) step.debugId = record.response.debugId;
+    }
+    if (record.requestId) step.requestId = record.requestId;
+    if (record.logId) step.logId = record.logId;
+    if (stopped) {
+      step.error = bounded(`${failure.check}: ${failure.observed}`);
+    } else if (record.error) {
+      step.error = bounded(record.error);
+    }
+    return step;
+  });
+  return {
+    workflowId: run.workflowId,
+    name: run.workflowName,
+    runId: run.id,
+    target: run.target,
+    status: run.status === "passed" ? "passed" : "failed",
+    startedAt: run.startedAt,
+    durationMs: Math.max(0, finished - Date.parse(run.startedAt)),
+    parity,
+    steps,
+    ...(run.firstFailure
+      ? {
+          firstFailure: {
+            ...run.firstFailure,
+            check: bounded(run.firstFailure.check),
+            observed: bounded(run.firstFailure.observed),
+            ...(run.firstFailure.expected === undefined
+              ? {}
+              : { expected: bounded(run.firstFailure.expected) }),
+          },
+        }
+      : {}),
+  };
 }

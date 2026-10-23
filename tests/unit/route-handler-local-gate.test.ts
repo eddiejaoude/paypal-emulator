@@ -14,16 +14,18 @@ import { tempDataDir } from "../support/temp-data-dir";
 /**
  * Every route handler refuses a request that did not come from this machine,
  * unless it is named below with the reason it is reachable or gated another
- * way (#858).
+ * way (#858, #944).
  *
  * proxy.ts answers a tunneled request with an empty 404 before any route
- * runs, and for the read-only routes under app/api/studio that used to be the
- * only gate: a matcher added to the proxy, or a regression in it, would have
- * published the search index (payer emails, order and transaction ids), the
- * activity feed and the live stream at the tunnel URL. So each handler now
- * runs the Host gate itself (`forbiddenTunnel`, or `forbiddenLocalControl`
- * where it writes), the route-handler half of what
- * tests/unit/server-action-local-gate.test.ts holds for Server Actions.
+ * runs, and for the read-only routes under app/api/studio, the emulator, the
+ * recording proxy and the SDK shim that used to be the only gate: a matcher
+ * added to the proxy, or a regression in it, would have published the search
+ * index (payer emails, order and transaction ids), the activity feed and the
+ * live stream at the tunnel URL, and let anyone spend Studio's sandbox token
+ * through the recording proxy. So each handler now runs the Host gate itself
+ * (`forbiddenTunnel`, or `forbiddenLocalControl` where it also checks Origin),
+ * the route-handler half of what tests/unit/server-action-local-gate.test.ts
+ * holds for Server Actions.
  *
  * This file discovers the handlers at RUNTIME, from every route.ts under
  * app/api and the HTTP verbs each one exports, and calls each verb with a
@@ -73,24 +75,6 @@ function forVerbs(
   return Object.fromEntries(verbs.map((verb) => [`${verb} ${path}`, why]));
 }
 
-const EVERY_EMULATOR_VERB: readonly Verb[] = [
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-];
-
-/**
- * Why the emulator, the recording proxy and the SDK shim are not on the Host
- * gate yet. Not a reachability argument: proxy.ts already 404s every
- * non-loopback Host in front of them, so the gate would refuse nothing that
- * arrives today. It is a scope line, and the follow-up that closes it.
- */
-const PROXY_ONLY_UNTIL_944 =
-  "checks Origin at most, so proxy.ts is its only Host gate; left out of " +
-  "#858, which covered the read-only studio routes, and gated by #944";
-
 /**
  * Handlers that do not run the Host gate, each with the reason. Keep every
  * reason concrete: an entry here is a verb a request from off this machine
@@ -101,22 +85,6 @@ const NOT_HOST_GATED: Readonly<Record<string, string>> = {
     "the one request the tunnel exists to carry (TUNNEL_ALLOWED_PATH in " +
     "proxy.ts); the route refuses a tunnel delivery with no registered " +
     "webhook itself",
-  ...forVerbs(
-    [...EVERY_EMULATOR_VERB, "OPTIONS"],
-    "/api/mock/[...path]",
-    `the emulator: ${PROXY_ONLY_UNTIL_944}`,
-  ),
-  ...forVerbs(
-    EVERY_EMULATOR_VERB,
-    "/api/paypal/[...path]",
-    `the recording proxy: ${PROXY_ONLY_UNTIL_944}`,
-  ),
-  ...forVerbs(
-    ["GET", "OPTIONS"],
-    "/api/sdk-shim/v6/[revision]/approval",
-    `the SDK shim's approval page: ${PROXY_ONLY_UNTIL_944}`,
-  ),
-  "GET /api/sdk-shim/v6/[revision]/core": `the SDK shim's script: ${PROXY_ONLY_UNTIL_944}`,
   ...forVerbs(
     ["GET", "PUT", "PATCH", "DELETE", "OPTIONS"],
     "/api/mcp",
@@ -228,6 +196,73 @@ const ISSUE_858_HANDLERS = [
   "GET /api/health/forward-target",
 ];
 
+interface LoopbackCase {
+  /** The concrete URL path the request is addressed to. */
+  url: string;
+  params?: Record<string, string>;
+  /** What the handler answers past the gate, and why that is the answer. */
+  status: number;
+  why: string;
+}
+
+const EMULATOR_UNAUTHENTICATED: LoopbackCase = {
+  url: "/api/mock/v2/checkout/orders",
+  status: 401,
+  why: "the emulator's own auth gate: no bearer token",
+};
+
+const PROXY_TARGET_UNREACHABLE: LoopbackCase = {
+  url: "/api/paypal/v2/checkout/orders",
+  status: 502,
+  why: "forwarded to the emulator, which this file's fetch stub refuses",
+};
+
+/**
+ * The handlers #944 put on the gate, every verb each one exports, which must
+ * never move to NOT_HOST_GATED: the emulator, the recording proxy (which
+ * spends Studio's sandbox token) and the v6 SDK shim. Each with one loopback
+ * request whose status only the handler past its gate can give, so a gate
+ * that refused a loopback request fails here. The per-route tests
+ * (emulator-*, proxy-route, sdk-shim-routes) hold the full answers.
+ */
+const ISSUE_944_LOOPBACK: Readonly<Record<string, LoopbackCase>> = {
+  "GET /api/mock/[...path]": EMULATOR_UNAUTHENTICATED,
+  "POST /api/mock/[...path]": EMULATOR_UNAUTHENTICATED,
+  "PUT /api/mock/[...path]": EMULATOR_UNAUTHENTICATED,
+  "PATCH /api/mock/[...path]": EMULATOR_UNAUTHENTICATED,
+  "DELETE /api/mock/[...path]": EMULATOR_UNAUTHENTICATED,
+  "OPTIONS /api/mock/[...path]": {
+    url: "/api/mock/v2/checkout/orders",
+    status: 204,
+    why: "the emulator's bare, CORS-free preflight answer",
+  },
+  "GET /api/paypal/[...path]": PROXY_TARGET_UNREACHABLE,
+  "POST /api/paypal/[...path]": PROXY_TARGET_UNREACHABLE,
+  "PUT /api/paypal/[...path]": PROXY_TARGET_UNREACHABLE,
+  "PATCH /api/paypal/[...path]": PROXY_TARGET_UNREACHABLE,
+  "DELETE /api/paypal/[...path]": PROXY_TARGET_UNREACHABLE,
+  "GET /api/sdk-shim/v6/[revision]/approval": {
+    url: "/api/sdk-shim/v6/1/approval",
+    params: { revision: "1" },
+    status: 400,
+    why: "STUDIO_MISSING_TOKEN: the request names no token",
+  },
+  "OPTIONS /api/sdk-shim/v6/[revision]/approval": {
+    url: "/api/sdk-shim/v6/1/approval",
+    params: { revision: "1" },
+    status: 204,
+    why: "the approval endpoint's preflight answer",
+  },
+  "GET /api/sdk-shim/v6/[revision]/core": {
+    url: "/api/sdk-shim/v6/1/core",
+    params: { revision: "1" },
+    status: 200,
+    why: "the shim script, served while Studio is offline",
+  },
+};
+
+const ISSUE_944_HANDLERS = Object.keys(ISSUE_944_LOOPBACK);
+
 function handlerFor(key: string): Exported {
   const found = exported.find((entry) => entry.key === key);
   if (!found) throw new Error(`No route handler exports ${key}`);
@@ -260,15 +295,26 @@ describe("the route handler enumeration", () => {
     expect(gated.length).toBeGreaterThanOrEqual(12);
   });
 
-  it("gates every handler #858 named", () => {
-    expect(ISSUE_858_HANDLERS.filter((key) => key in NOT_HOST_GATED)).toEqual(
-      [],
+  it.each([
+    ["#858", ISSUE_858_HANDLERS],
+    ["#944", ISSUE_944_HANDLERS],
+  ])("gates every handler %s named", (_issue, handlers) => {
+    expect(handlers.filter((key) => key in NOT_HOST_GATED)).toEqual([]);
+    expect(
+      handlers.filter((key) => !exported.some((entry) => entry.key === key)),
+    ).toEqual([]);
+  });
+
+  it("names every verb of the routes #944 gated", () => {
+    const routes = new Set(
+      ISSUE_944_HANDLERS.map((key) => key.slice(key.indexOf(" ") + 1)),
     );
     expect(
-      ISSUE_858_HANDLERS.filter(
-        (key) => !exported.some((entry) => entry.key === key),
-      ),
-    ).toEqual([]);
+      exported
+        .filter(({ path }) => routes.has(path))
+        .map(({ key }) => key)
+        .sort(),
+    ).toEqual([...ISSUE_944_HANDLERS].sort());
   });
 
   it("has no allowlist entry naming a verb no route exports", () => {
@@ -312,3 +358,16 @@ describe.each(ISSUE_858_HANDLERS)("%s from this machine", (key) => {
     expect(status).toBe(200);
   });
 });
+
+describe.each(Object.entries(ISSUE_944_LOOPBACK))(
+  "%s from this machine",
+  (key, { url, params, status, why }) => {
+    it(`answers ${status}: ${why}`, async () => {
+      const { handler, verb } = handlerFor(key);
+      const res = await handler(loopbackRequest(url, verb), {
+        params: Promise.resolve(params ?? {}),
+      });
+      expect(await outcome(res)).toEqual({ status, name: null });
+    });
+  },
+);

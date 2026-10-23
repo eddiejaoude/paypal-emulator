@@ -216,7 +216,7 @@ const ALLOWLIST = {
     GITHUB_EVENT_PATH: "GitHub Actions runner variable (coverage gate).",
     COVERAGE_PR_IS_FORK:
       "Set by CI for fork PRs, where the gate cannot comment; not a Studio setting.",
-    CI: "Set by the runner; playwright.config.ts reads it for retries and reporters.",
+    CI: "Set by the runner; playwright.config.ts reads it for retries and reporters, and lib/startup-wiring.ts to keep the startup wiring block out of CI logs.",
     VITEST_WORKER_ID:
       "Set by vitest inside a test worker; vitest.config.ts reads it so the notice for a run with no coverage (and so no unit floor) is armed in the main process only.",
     COVERAGE:
@@ -231,6 +231,8 @@ const ALLOWLIST = {
       "Set by playwright.config.ts for the visual server's frozen clock.",
     STUDIO_E2E_VISUAL_PLATFORM:
       "Test seam in e2e/visual.spec.ts so the baseline-platform guard can be exercised on a Mac; nothing in the app reads it.",
+    INIT_CWD:
+      "Set by npm itself to the shell's directory; scripts/workflows-run.mjs reads it to resolve the paths a developer typed. Nobody configures it.",
   },
 
   /**

@@ -446,7 +446,7 @@ describe("commandOutcome — sandbox mutations", () => {
           result: { ...base, success: false, ...failure },
         }).message,
       ).toBe(
-        "Studio could not fire PAYMENT.CAPTURE.COMPLETED, so your app may not have received it. Check STUDIO_FORWARD_URL and your handler, then try again.",
+        "Studio could not fire PAYMENT.CAPTURE.COMPLETED, so your app may not have received it. Check the forward target in Settings and your handler, then try again.",
       );
     },
   );
@@ -475,12 +475,12 @@ describe("commandOutcome — sandbox mutations", () => {
       result: {
         ...base,
         success: false,
-        error: "No STUDIO_FORWARD_URL configured.",
+        error: "No forward target is set.",
       },
     });
     expect(refused).toEqual({
       ok: false,
-      message: "No STUDIO_FORWARD_URL configured.",
+      message: "No forward target is set.",
     });
   });
 });

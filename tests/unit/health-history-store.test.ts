@@ -25,6 +25,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 import type { ReceivedEvent } from "@/lib/webhook-store";
 import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
 import {
@@ -67,10 +68,13 @@ async function history(window: "1h" | "24h" = "1h") {
   return getHealthHistory(window);
 }
 
-async function proxy(path: string, init: RequestInit = {}): Promise<Response> {
+async function proxy(
+  path: string,
+  { method = "GET", ...init }: RequestInit = {},
+): Promise<Response> {
   const route = await import("@/app/api/paypal/[...path]/route");
-  const request = new Request(`http://localhost:2999/api/paypal/${path}`, init);
-  return init.method === "POST" ? route.POST(request) : route.GET(request);
+  const request = loopbackRequest(`/api/paypal/${path}`, method, init);
+  return method === "POST" ? route.POST(request) : route.GET(request);
 }
 
 function answer(status: number, body: unknown): Response {

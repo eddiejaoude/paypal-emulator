@@ -16,6 +16,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 import type * as CoreRoute from "@/app/api/sdk-shim/v6/[revision]/core/route";
 import type * as ApprovalRoute from "@/app/api/sdk-shim/v6/[revision]/approval/route";
 import type * as HandlersModule from "@/lib/emulator/handlers";
@@ -49,10 +50,9 @@ function ctx(revision = "1") {
 const APP = "http://localhost:8080";
 
 function askApproval(token: string, origin: string | null = APP): Request {
-  return new Request(
-    `http://localhost:2999/api/sdk-shim/v6/1/approval?token=${token}`,
-    { headers: origin ? { origin } : {} },
-  );
+  return loopbackRequest(`/api/sdk-shim/v6/1/approval?token=${token}`, "GET", {
+    headers: origin ? { origin } : {},
+  });
 }
 
 async function emulator(
@@ -79,7 +79,12 @@ async function buyerApproves(id: string): Promise<void> {
 describe("GET core", () => {
   it("serves the shim as JavaScript, uncached, marked as Studio's, pointed at the origin that asked", async () => {
     const res = await core.GET(
-      new Request("http://127.0.0.1:2999/api/sdk-shim/v6/1/core"),
+      // Built by hand, not with loopbackRequest: the script's studioOrigin
+      // comes from the requesting URL, and this case asserts that with a
+      // 127.0.0.1 address rather than the helper's localhost one.
+      new Request("http://127.0.0.1:2999/api/sdk-shim/v6/1/core", {
+        headers: { host: "127.0.0.1:2999" },
+      }),
       ctx(),
     );
     expect(res.status).toBe(200);
@@ -99,7 +104,7 @@ describe("GET core", () => {
 
   it("answers a revision it does not serve with a 404 naming the one it does", async () => {
     const res = await core.GET(
-      new Request("http://localhost:2999/api/sdk-shim/v6/0/core"),
+      loopbackRequest("/api/sdk-shim/v6/0/core"),
       ctx("0"),
     );
     expect(res.status).toBe(404);
@@ -152,8 +157,7 @@ describe("GET approval: CORS", () => {
   it("answers a loopback preflight with GET only, and refuses any other", async () => {
     const preflight = (origin: string) =>
       approval.OPTIONS(
-        new Request("http://localhost:2999/api/sdk-shim/v6/1/approval", {
-          method: "OPTIONS",
+        loopbackRequest("/api/sdk-shim/v6/1/approval", "OPTIONS", {
           headers: { origin, "access-control-request-method": "GET" },
         }),
       );

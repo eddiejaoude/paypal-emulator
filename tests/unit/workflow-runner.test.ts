@@ -11,6 +11,9 @@ import { describe, expect, it } from "vitest";
 import {
   advanceRun,
   beginAdvance,
+  headlessRefusal,
+  headlessResult,
+  MAX_HEADLESS_TEXT,
   createRun,
   matrixCapability,
   parityNote,
@@ -997,5 +1000,263 @@ describe("transitions", () => {
     expect(stale.firstFailure).toMatchObject({ index: 2, check: "Studio" });
     // The key this step saved is resent, and the failure says so.
     expect(stale.firstFailure?.observed).toMatch(/resends this step's/);
+  });
+});
+
+describe("strict cassette replay misses (#352)", () => {
+  const miss = () =>
+    json(
+      599,
+      { name: "STUDIO_CASSETTE_MISS" },
+      { "x-studio-cassette": "miss", "x-studio-log-id": "req-5-m" },
+    );
+
+  it("fails a step whose call no recording answered, even with no status assertion", async () => {
+    const { ports } = fake({ answer: miss });
+    const run = await advanceRun(start(oneStep({ assert: [] })), ports);
+    expect(run.status).toBe("failed");
+    expect(run.firstFailure).toMatchObject({
+      index: 0,
+      check: "Cassette",
+      expected: "a recorded answer",
+    });
+    expect(run.firstFailure?.observed).toMatch(
+      /^No recording matches POST \/v2\/checkout\/orders/,
+    );
+    // The refusal is still on the record, so the run page shows what came back.
+    expect(run.steps[0]?.response?.status).toBe(599);
+    expect(run.steps[0]?.logId).toBe("req-5-m");
+  });
+
+  it("judges a 599 without the miss header by its assertions alone", async () => {
+    const { ports } = fake({ answer: () => json(599, {}) });
+    const run = await advanceRun(start(oneStep({ assert: [] })), ports);
+    expect(run.status).toBe("passed");
+  });
+});
+
+describe("headless runs (#352)", () => {
+  it("refuses nothing in a workflow with no approval step", () => {
+    expect(headlessRefusal(oneStep({}))).toBeNull();
+  });
+
+  it("names the one approval step a headless run cannot pass", () => {
+    expect(headlessRefusal(checkoutExampleWorkflow())).toBe(
+      "Step 2 (Buyer approves) waits for a buyer to approve in a browser, " +
+        "so this workflow cannot run headlessly. Run it from the Workflows " +
+        "page, where the run pauses for the approval.",
+    );
+  });
+
+  it("names every approval step when there are several", () => {
+    const approval = { kind: "approval", url: "{{run.id}}" } as const;
+    const refusal = headlessRefusal(
+      oneStep({}, [
+        { ...approval, name: "First buyer" },
+        { ...approval, name: "Second buyer" },
+      ]),
+    );
+    expect(refusal).toMatch(
+      /^Steps 2 \(First buyer\), 3 \(Second buyer\) wait for a buyer/,
+    );
+  });
+
+  it("reports each step's outcome, assertions, duration and ids, and no payload", async () => {
+    const { ports } = fake({
+      answer: () =>
+        json(
+          201,
+          { id: "ORD-1", status: "CREATED", payer: { email: "a@b.test" } },
+          { "x-studio-log-id": "req-1-a", "paypal-debug-id": "dbg-1" },
+        ),
+    });
+    const run = await advanceRun(
+      start(
+        oneStep({
+          path: "/v2/checkout/orders?debug=1",
+          headers: { Prefer: "return=representation" },
+          assert: [{ kind: "status", equals: 201 }],
+        }),
+      ),
+      ports,
+    );
+    const result = headlessResult(run, "parity sentence");
+    expect(result).toEqual({
+      workflowId: "wf-000000000001",
+      name: "One",
+      runId: "wr-000000000001",
+      target: "emulator",
+      status: "passed",
+      startedAt: "2026-09-30T12:00:00.000Z",
+      durationMs: expect.any(Number),
+      parity: "parity sentence",
+      steps: [
+        {
+          number: 1,
+          name: "Create order",
+          kind: "request",
+          status: "passed",
+          method: "POST",
+          path: "/v2/checkout/orders",
+          httpStatus: 201,
+          durationMs: 12,
+          requestId: "key-1",
+          logId: "req-1-a",
+          debugId: "dbg-1",
+          assertions: [
+            {
+              label: "HTTP status",
+              passed: true,
+              expected: "201",
+              observed: "201",
+            },
+          ],
+        },
+      ],
+    });
+    // Neither body nor any header travels into a result.
+    const text = JSON.stringify(result);
+    expect(text).not.toContain("a@b.test");
+    expect(text).not.toContain("CAPTURE");
+    expect(text).not.toContain("return=representation");
+  });
+
+  it("reports a failed run with its first failure and the steps it never reached", async () => {
+    const { ports } = fake({ answer: () => json(422, {}) });
+    const run = await advanceRun(
+      start(
+        oneStep({ assert: [{ kind: "status", equals: 201 }] }, [
+          {
+            kind: "request",
+            name: "Never sent",
+            method: "GET",
+            path: "/v1/catalogs/products",
+            headers: {},
+            extract: [],
+            assert: [],
+            continueOnFailure: false,
+          },
+        ]),
+      ),
+      ports,
+    );
+    const result = headlessResult(run, "");
+    expect(result.status).toBe("failed");
+    expect(result.firstFailure).toMatchObject({
+      index: 0,
+      check: "HTTP status",
+      expected: "201",
+      observed: "422",
+    });
+    expect(result.steps[1]).toEqual({
+      number: 2,
+      name: "Never sent",
+      kind: "request",
+      status: "not-run",
+      assertions: [],
+    });
+  });
+
+  it("keeps free text at the bound whole and cuts text one past it", async () => {
+    // `observed` is the JSON string, so two quote marks around the value.
+    const atBound = "x".repeat(MAX_HEADLESS_TEXT - 2);
+    const pastBound = "y".repeat(MAX_HEADLESS_TEXT - 1);
+    const { ports } = fake({
+      answer: () => json(200, { a: atBound, b: pastBound }),
+    });
+    const run = await advanceRun(
+      start(
+        oneStep({
+          assert: [
+            { kind: "field", pointer: "/a", equals: "z" },
+            { kind: "field", pointer: "/b", equals: "z" },
+          ],
+        }),
+      ),
+      ports,
+    );
+    const result = headlessResult(run, "");
+    const [a, b] = result.steps[0]?.assertions ?? [];
+    expect(a?.observed).toBe(JSON.stringify(atBound));
+    expect(b?.observed).toBe(
+      `${JSON.stringify(pastBound).slice(0, MAX_HEADLESS_TEXT)}… [truncated]`,
+    );
+    expect(result.firstFailure?.observed).toBe(JSON.stringify(atBound));
+  });
+
+  it("never reports a paused run as passed", async () => {
+    const { ports } = fake();
+    const run = await advanceRun(start(), ports);
+    expect(run.status).toBe("paused");
+    expect(headlessResult(run, "").status).toBe("failed");
+  });
+
+  const listStep: WorkflowStep = {
+    kind: "request",
+    name: "List products",
+    method: "GET",
+    path: "/v1/catalogs/products",
+    headers: {},
+    extract: [],
+    assert: [],
+    continueOnFailure: false,
+  };
+
+  /** What advanceAndSave (app/actions/workflow.ts) records when the runner throws. */
+  function stoppedByStudio(run: WorkflowRun, index: number): void {
+    run.status = "failed";
+    run.firstFailure = {
+      index,
+      stepName: run.steps[index]?.name ?? `Step ${index + 1}`,
+      check: "Studio",
+      observed: "Studio could not save the run.",
+    };
+  }
+
+  it("reports the step a run Studio stopped was on as failed, with the check and what was observed", async () => {
+    const { ports } = fake({
+      answer: (request) => {
+        if (request.path !== "/v2/checkout/orders") {
+          throw new Error("the store went away");
+        }
+        return json(201, { id: "ORD-1" });
+      },
+    });
+    const run = start(oneStep({}, [listStep]));
+    await expect(advanceRun(run, ports)).rejects.toThrow("the store went away");
+    stoppedByStudio(run, run.nextStep);
+    // The stored record of the step in flight is still not run.
+    expect(run.steps[1]?.status).toBe("not-run");
+
+    const result = headlessResult(run, "");
+    expect(result.status).toBe("failed");
+    expect(result.steps.map((step) => step.status)).toEqual([
+      "passed",
+      "failed",
+    ]);
+    expect(result.steps[1]?.error).toBe(
+      "Studio: Studio could not save the run.",
+    );
+  });
+
+  it("marks nothing for a failure past the last step, or when a step already failed", async () => {
+    const passed = await advanceRun(start(oneStep({})), fake().ports);
+    expect(passed.status).toBe("passed");
+    stoppedByStudio(passed, 1);
+    expect(headlessResult(passed, "").steps.map((step) => step.status)).toEqual(
+      ["passed"],
+    );
+
+    const { ports } = fake({ answer: () => json(422, {}) });
+    const failed = await advanceRun(
+      start(oneStep({ assert: [{ kind: "status", equals: 201 }] }, [listStep])),
+      ports,
+    );
+    const result = headlessResult(failed, "");
+    expect(result.steps.map((step) => step.status)).toEqual([
+      "failed",
+      "not-run",
+    ]);
+    expect(result.steps[0]?.error).toBeUndefined();
   });
 });

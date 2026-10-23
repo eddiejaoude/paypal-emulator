@@ -2,11 +2,14 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  collapsibleNavGroupFor,
   isNavItemActive,
   navGroups,
   navItemForShortcut,
   navItems,
   navLabel,
+  parseOpenNavGroups,
+  serializeOpenNavGroups,
   type NavKey,
 } from "@/components/layout/nav-items";
 
@@ -20,9 +23,14 @@ import {
 
 describe("the shared nav list", () => {
   it("puts every item bar the top-level rows in exactly one group", () => {
-    // The two cross-product views stay above the task-oriented groups (#445).
+    // The three cross-product views stay above the task-oriented groups:
+    // Overview and Journeys (#445), and Activity since #1021.
     const topLevel = navItems.filter((item) => item.group === null);
-    expect(topLevel.map((item) => item.key)).toEqual(["overview", "journeys"]);
+    expect(topLevel.map((item) => item.key)).toEqual([
+      "overview",
+      "journeys",
+      "activity",
+    ]);
 
     for (const item of navItems) {
       if (item.group === null) continue;
@@ -50,10 +58,12 @@ describe("the shared nav list", () => {
     ).toBe(true);
   });
 
-  it("groups every destination in the #445 navigation order", () => {
-    const labels = (group: string) =>
+  it("groups every destination in the #1021 navigation order", () => {
+    const labels = (group: string | null) =>
       navItems.filter((item) => item.group === group).map((item) => item.label);
 
+    // Activity is always shown beside Overview and Journeys (#1021).
+    expect(labels(null)).toEqual(["Overview", "Journeys", "Activity"]);
     expect([...navGroups]).toEqual(["Build & test", "Resources", "Observe"]);
     expect(labels("Build & test")).toEqual([
       "Connect",
@@ -72,7 +82,6 @@ describe("the shared nav list", () => {
       "Payouts",
     ]);
     expect(labels("Observe")).toEqual([
-      "Activity",
       "Webhooks",
       "API Requests",
       "Health",
@@ -174,5 +183,45 @@ describe("isNavItemActive", () => {
     expect(
       isNavItemActive("/dashboard/customers", "/dashboard/payments/PAY-1"),
     ).toBe(false);
+  });
+});
+
+describe("folding the rail's sections", () => {
+  it("round-trips the open sections through the cookie value", () => {
+    for (const open of [
+      [],
+      ["Resources"],
+      ["Observe"],
+      ["Resources", "Observe"],
+    ] as const) {
+      expect(parseOpenNavGroups(serializeOpenNavGroups(new Set(open)))).toEqual(
+        open,
+      );
+    }
+  });
+
+  it("reads a missing, empty or tampered cookie as every section folded", () => {
+    expect(parseOpenNavGroups(undefined)).toEqual([]);
+    expect(parseOpenNavGroups("")).toEqual([]);
+    // A section name rather than its token, a non-foldable section, and a
+    // near miss are all ignored; the one valid token survives.
+    expect(parseOpenNavGroups("Resources,build,observe ,observe")).toEqual([
+      "Observe",
+    ]);
+  });
+
+  it("names the folded section that owns a page, including its detail pages", () => {
+    expect(collapsibleNavGroupFor("/dashboard/payments")).toBe("Resources");
+    expect(collapsibleNavGroupFor("/dashboard/payments/PAY-1")).toBe(
+      "Resources",
+    );
+    expect(collapsibleNavGroupFor("/dashboard/logs")).toBe("Observe");
+  });
+
+  it("names no section for a top-level row, Build & test, or a non-nav page", () => {
+    expect(collapsibleNavGroupFor("/dashboard")).toBeNull();
+    expect(collapsibleNavGroupFor("/dashboard/activity")).toBeNull();
+    expect(collapsibleNavGroupFor("/dashboard/sandbox")).toBeNull();
+    expect(collapsibleNavGroupFor("/docs")).toBeNull();
   });
 });

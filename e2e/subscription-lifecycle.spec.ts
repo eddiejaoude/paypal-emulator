@@ -1,5 +1,5 @@
 import { createClient } from "@libsql/client";
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
@@ -303,6 +303,14 @@ test.describe("Subscriptions page actions", () => {
 
   const SARAH_ROW = `tr[id="${SAMPLE_SUBSCRIBERS.chen}"]`;
 
+  /** Every column header's unrounded width, left to right. */
+  const headerWidths = (page: Page) =>
+    page
+      .getByRole("columnheader")
+      .evaluateAll((headers) =>
+        headers.map((header) => header.getBoundingClientRect().width),
+      );
+
   test("suspend and reactivate a seeded subscriber from the table", async ({
     page,
   }) => {
@@ -463,37 +471,94 @@ test.describe("Subscriptions page actions", () => {
 
   test("plan change announces its question and returns focus on Escape and Keep", async ({
     page,
+    request,
   }) => {
+    // A second subscriber, on a plan whose picker offers both "Pro Monthly"
+    // and "Pro Monthly (14-day trial)": made before the page loads, so the
+    // widths below are measured with its row already in the table.
+    const enterpriseId = await approvedSubscription(request, {
+      planId: SAMPLE_PLANS.enterpriseAnnual,
+      email: "plan-echo@test.example.com",
+    });
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
     const changePlan = row.getByRole("button", { name: "Change plan" });
+    await expect(
+      page.getByRole("columnheader", { name: "Plan", exact: true }),
+    ).toBeVisible();
+    // Exact widths, as for the cancel question below: the hidden row buttons
+    // keep asking the table for the same widths while the picker is open,
+    // so no column moves by any amount. The picker used to replace them
+    // with a row that could not wrap, which more than doubled the Actions
+    // column and pushed the table past its container (#1115).
+    const columnWidths = await headerWidths(page);
 
     await changePlan.focus();
     await page.keyboard.press("Enter");
 
     const select = row.getByRole("combobox", { name: "Choose a new plan." });
     await expect(select).toBeFocused();
+    expect(await headerWidths(page)).toEqual(columnWidths);
     const question = row.getByText("Choose a new plan.", { exact: true });
     const questionId = await question.getAttribute("id");
     const selectId = await select.getAttribute("id");
     expect(questionId).toBeTruthy();
     expect(selectId).toBeTruthy();
     await expect(question).toHaveAttribute("for", selectId ?? "");
-    await expect(row.getByRole("button", { name: "Keep" })).toHaveAttribute(
+    const keep = row.getByRole("button", { name: "Keep" });
+    const requestChange = row.getByRole("button", { name: "Request change" });
+    await expect(keep).toHaveAttribute("aria-describedby", questionId ?? "");
+    await expect(requestChange).toHaveAttribute(
       "aria-describedby",
       questionId ?? "",
     );
-    await expect(
-      row.getByRole("button", { name: "Request change" }),
-    ).toHaveAttribute("aria-describedby", questionId ?? "");
+    // The row's own buttons stay in the DOM under the picker, so prove they
+    // are out of the accessibility tree and the tab order: Tab walks the
+    // select, Keep and Request change in that order, and Shift+Tab from the
+    // select leaves the Actions cell instead of landing on one of them.
+    await expect(changePlan).toHaveCount(0);
+    await page.keyboard.press("Tab");
+    await expect(keep).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(requestChange).toBeFocused();
+    await select.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(select).not.toBeFocused();
+    await expect(row.locator("td").last().locator(":focus")).toHaveCount(0);
+    await select.focus();
 
     await page.keyboard.press("Escape");
     await expect(changePlan).toBeFocused();
 
     await page.keyboard.press("Enter");
     await expect(select).toBeFocused();
-    await row.getByRole("button", { name: "Keep" }).click();
+    await keep.click();
     await expect(changePlan).toBeFocused();
+
+    // At the column's minimum the closed select shows about eight
+    // characters, and these two plans both read "Pro Month", so the choice
+    // is echoed under it in full (#1118). The price is not in the option, so
+    // the echo is also the select's description, read with its value.
+    const enterpriseRow = page.locator(`tr[id="${enterpriseId}"]`);
+    await enterpriseRow.getByRole("button", { name: "Change plan" }).click();
+    const enterpriseSelect = enterpriseRow.getByRole("combobox", {
+      name: "Choose a new plan.",
+    });
+    await expect(enterpriseSelect).toBeFocused();
+    for (const name of [
+      SAMPLE_PLAN_NAMES.proMonthly,
+      SAMPLE_PLAN_NAMES.proMonthlyTrial,
+    ]) {
+      await enterpriseSelect.selectOption({ label: name });
+      await expect(
+        enterpriseRow.getByText(`${name}, $29.00`, { exact: true }),
+      ).toBeVisible();
+      await expect(enterpriseSelect).toHaveAccessibleDescription(
+        `${name}, $29.00`,
+      );
+    }
+    expect(await headerWidths(page)).toEqual(columnWidths);
+    await enterpriseRow.getByRole("button", { name: "Keep" }).click();
   });
 
   test("time-travel: renew advances the billing date, fail-payment suspends", async ({
@@ -536,6 +601,22 @@ test.describe("Subscriptions page actions", () => {
     page,
     request,
   }) => {
+    // The stale button is the point, so the page must not hear about the
+    // cancel. It would: the cancel records a webhook, the header's SSE
+    // listener turns that into router.refresh() 300ms later, and the refresh
+    // re-renders the row CANCELLED with no Simulate menu at all. That is the
+    // right product behavior (a terminal row offers nothing PayPal would
+    // refuse), and it is what detached Renew now mid-click in 3 of 25 runs
+    // (#1092). Cutting the stream is the only thing that keeps this page
+    // stale: the refusal below revalidates nothing, and no other client
+    // code refreshes a row on its own.
+    // Matched by path, not by glob: the stream URL may carry a query (#1067),
+    // and a glob is anchored at the end, so it would silently stop matching.
+    await page.route(
+      (url) => url.pathname === "/api/studio/stream",
+      (route) => route.abort(),
+    );
+
     const id = await approvedSubscription(request, {
       email: "lifecycle@test.example.com",
     });
@@ -555,13 +636,14 @@ test.describe("Subscriptions page actions", () => {
     );
     expect(cancel.status()).toBe(204);
 
+    // One click: `simulate` already retries the pre-hydration open, and a
+    // menu that opened is a hydrated one, so Renew now lands the first time.
     const alerted = page.getByRole("alert", { name: "Action errors" });
-    await expect(async () => {
-      await simulate(row, "Renew now");
-      await expect(alerted).toContainText("Only ACTIVE subscriptions bill", {
-        timeout: 2_000,
-      });
-    }).toPass({ timeout: 10_000 });
+    await simulate(row, "Renew now");
+    await expect(alerted).toContainText("Only ACTIVE subscriptions bill");
+    // Still stale, so the alert really is the only feedback: nothing
+    // re-rendered the row behind the click.
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
 
     // Errors persist until dismissed: Escape from the toast's own button.
     const dismiss = alerted.getByRole("button", {
@@ -621,13 +703,11 @@ test.describe("Subscriptions page actions", () => {
     await expect(
       page.getByRole("columnheader", { name: "Plan", exact: true }),
     ).toBeVisible();
-    const columnWidths = await page
-      .getByRole("columnheader")
-      .evaluateAll((headers) =>
-        headers.map((header) =>
-          Math.round(header.getBoundingClientRect().width),
-        ),
-      );
+    // Exact widths, not rounded: the hidden row buttons keep asking the
+    // table for the same widths while the question is open, so nothing
+    // moves by any amount. Rounding hid a 0.03px shift until a full run's
+    // rows put the Actions header on a .5 boundary (#1111).
+    const columnWidths = await headerWidths(page);
 
     // First attempt backs out
     await cancel.focus();
@@ -643,15 +723,16 @@ test.describe("Subscriptions page actions", () => {
     await expect(
       row.getByRole("button", { name: "Yes, cancel" }),
     ).toHaveAttribute("aria-describedby", questionId ?? "");
-    expect(
-      await page
-        .getByRole("columnheader")
-        .evaluateAll((headers) =>
-          headers.map((header) =>
-            Math.round(header.getBoundingClientRect().width),
-          ),
-        ),
-    ).toEqual(columnWidths);
+    expect(await headerWidths(page)).toEqual(columnWidths);
+    // The row's own buttons are still in the DOM under the question, so
+    // prove they are out of the accessibility tree and the tab order (axe
+    // covers this state in e2e/a11y.spec.ts): Shift+Tab from Keep leaves the
+    // Actions cell instead of landing on one of them.
+    await expect(cancel).toHaveCount(0);
+    await page.keyboard.press("Shift+Tab");
+    await expect(keep).not.toBeFocused();
+    await expect(row.locator("td").last().locator(":focus")).toHaveCount(0);
+    await keep.focus();
 
     await page.keyboard.press("Escape");
     await expect(cancel).toBeFocused();
@@ -766,6 +847,68 @@ test.describe("Subscriptions page actions", () => {
       await expect(row.getByRole("button", { name }), name).toHaveCount(0);
     }
     expect(await subscriptionStatus(request, id)).toBe("EXPIRED");
+  });
+
+  test("a live refresh that ends the row moves focus from its menu to its status (#1096)", async ({
+    page,
+    request,
+  }) => {
+    const id = await approvedSubscription(request, {
+      email: "live-cancel@test.example.com",
+    });
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
+
+    // The menu opened from the keyboard, with an item holding focus: the
+    // place a keyboard or screen-reader user is when the row changes under
+    // them. Retried for the same reason openSimulateMenu retries its click,
+    // a key pressed before hydration does nothing.
+    const trigger = row.getByRole("button", { name: "Simulate" });
+    const menu = row.getByRole("menu", { name: "Simulate" });
+    await expect(async () => {
+      await trigger.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await expect(
+      menu.getByRole("menuitem", { name: "Renew now", exact: true }),
+    ).toBeFocused();
+
+    // Cancelled from somewhere else: the emulator's own endpoint, so the
+    // only thing that tells this page is the header's live refresh.
+    const cancel = await request.post(
+      `${MOCK}/v1/billing/subscriptions/${id}/cancel`,
+      {
+        headers: await authed(request),
+        data: { reason: "Cancelled in another tab" },
+      },
+    );
+    expect(cancel.status()).toBe(204);
+
+    await expect(row.getByText("CANCELLED", { exact: true })).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    // Focus stays in the row, on the status the row now states, rather
+    // than falling to the body with the menu that held it.
+    const status = row.getByText("cancelled", { exact: true });
+    await expect(status).toBeFocused();
+    // And the next Tab carries on from the row, not from the top of the
+    // page: what it reaches comes after the row in the document.
+    await page.keyboard.press("Tab");
+    expect(
+      await row.evaluate((tr) => {
+        const next = document.activeElement;
+        if (!next || next === document.body) return "body";
+        return tr.compareDocumentPosition(next) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+          ? "after the row"
+          : "before the row";
+      }),
+    ).toBe("after the row");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/subscriptions after a live cancel",
+    );
   });
 });
 
@@ -945,6 +1088,12 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
+    // A menu item only starts its Server Action, and the click can return
+    // before the request does. The success toast is raised after the action
+    // has recorded its webhook, so the steps below wait for it before
+    // leaving the page: a goto that wins the race abandons the request and
+    // the event never happens (#1094).
+    const announced = page.getByRole("status", { name: "Action updates" });
 
     // A refund needs a payment to refund: nothing has been billed yet.
     await simulate(row, "Refund last payment");
@@ -952,6 +1101,7 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
 
     await simulate(row, "Renew now");
     await simulate(row, "Refund last payment");
+    await expect(announced).toContainText("PAYMENT.SALE.REFUNDED sent");
     await page.goto("/dashboard/webhooks");
     await expect(
       page
@@ -974,6 +1124,7 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
     const again = page.locator(`tr[id="${id}"]`);
     await simulate(again, "Renew now");
     await simulate(again, "Reverse last payment");
+    await expect(announced).toContainText("PAYMENT.SALE.REVERSED sent");
     await page.goto("/dashboard/webhooks");
     await expect(
       page

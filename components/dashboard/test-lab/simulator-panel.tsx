@@ -7,6 +7,7 @@
  */
 
 import React, { useState, useTransition } from "react";
+import Link from "next/link";
 import { orderIntent } from "@/types";
 import type { PaymentRecord, Subscriber } from "@/types";
 import { Select } from "@/components/ui/select";
@@ -27,6 +28,10 @@ import {
   SandboxSection,
 } from "@/components/dashboard/test-lab/section";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
+import {
+  FORWARD_TARGET_HREF,
+  SET_FORWARD_TARGET_ACTION,
+} from "@/lib/mode-copy";
 
 // ─── Resource picker helpers ──────────────────────────────────────────────────
 
@@ -385,8 +390,14 @@ export function WebhookSection({
             </p>
           ) : (
             <p className="mt-1.5 text-[11px] text-amber-600">
-              Set <code className="font-mono">STUDIO_FORWARD_URL</code> in your
-              .env so Studio knows where to deliver this event.
+              No forward target is set, so Studio has nowhere to deliver this
+              event.{" "}
+              <Link
+                href={FORWARD_TARGET_HREF}
+                className="underline underline-offset-2 hover:text-amber-500"
+              >
+                {SET_FORWARD_TARGET_ACTION}
+              </Link>
             </p>
           )}
         </div>
