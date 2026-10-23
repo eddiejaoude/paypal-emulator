@@ -29,6 +29,9 @@
  * same module.
  */
 
+import fs from "node:fs";
+import path from "node:path";
+
 /** The developer's own data directory, relative to the repository root. */
 export const DEVELOPER_DATA_DIR = ".studio";
 
@@ -68,3 +71,74 @@ export const E2E_DATA_DIRS = Object.freeze({
   "cassette-record": serverDataDir("cassette-record"),
   "cassette-replay": serverDataDir("cassette-replay"),
 });
+
+/**
+ * Where a COVERAGE=1 run leaves its raw inputs for scripts/coverage-e2e.mjs,
+ * relative to the repository root. Named here, beside the server list, because
+ * that script refuses a run in which any server of E2E_DATA_DIRS wrote no dump
+ * (#1007): a directory typed once in playwright.config.ts and again in the
+ * script could drift apart, and the check would then look in the wrong place
+ * and report every server missing, or worse, look nowhere. Every COVERAGE=1
+ * run empties both before any server boots (e2e/support/coverage-inputs-reset.ts,
+ * listed in playwright.config.ts's reporters), so a run never reads what an
+ * earlier one left.
+ */
+export const E2E_V8_COVERAGE_ROOT = ".coverage/e2e-v8";
+
+/**
+ * The NODE_V8_COVERAGE directory of one Studio test server.
+ *
+ * @param {keyof typeof E2E_DATA_DIRS} server
+ * @returns {string}
+ */
+export function serverCoverageDir(server) {
+  return `${E2E_V8_COVERAGE_ROOT}/${server}`;
+}
+
+/**
+ * The browser half's ledger: one record per page e2e/support/coverage-fixture.ts
+ * measured, so the report script can tell a page whose coverage never reached
+ * monocart's cache from a page that was never opened (#1007).
+ */
+export const E2E_BROWSER_LEDGER_DIR = ".coverage/e2e-browser";
+
+/** Where monocart writes the e2e report: mcr.config.mjs's `outputDir`. */
+export const E2E_COVERAGE_REPORT_DIR = "coverage/e2e";
+
+/**
+ * The cache monocart keeps under its `outputDir`, where the fixture's `add()`
+ * writes `coverage-<id>.json` and `generate()` reads it back and deletes it
+ * (`cacheDirName` in node_modules/monocart-coverage-reports/lib/index.js).
+ */
+export const E2E_COVERAGE_CACHE_DIR = `${E2E_COVERAGE_REPORT_DIR}/.cache`;
+
+/**
+ * Everything scripts/coverage-e2e.mjs reads that a run writes. Each one only
+ * ever gains files during a run (a dump per process, a ledger record per
+ * page, a cache entry per page), so a run that starts with the previous
+ * run's still in place reads both populations as one: a focused run would
+ * pass the server check on the last full run's dumps.
+ */
+export const E2E_COVERAGE_INPUT_DIRS = Object.freeze([
+  E2E_V8_COVERAGE_ROOT,
+  E2E_BROWSER_LEDGER_DIR,
+  E2E_COVERAGE_CACHE_DIR,
+]);
+
+/**
+ * Removes every input directory under `root`, so a COVERAGE=1 run reads only
+ * what it wrote itself (#1007). Called from
+ * e2e/support/coverage-inputs-reset.ts, the reporter that runs before any
+ * webServer starts and after the orphan reaper has let a previous run's
+ * servers finish writing their dumps. Here rather than beside the checks in
+ * scripts/coverage-e2e.mjs because Playwright loads that reporter as
+ * CommonJS, and the script's `import.meta` and top-level await do not load
+ * that way.
+ *
+ * @param {string} root the repository root
+ */
+export function resetE2eCoverageInputs(root) {
+  for (const dir of E2E_COVERAGE_INPUT_DIRS) {
+    fs.rmSync(path.join(root, dir), { recursive: true, force: true });
+  }
+}
