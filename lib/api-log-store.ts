@@ -670,6 +670,42 @@ async function healthMemberIds(
     .map((row) => String(row.id));
 }
 
+/**
+ * Whether any retained call reached the recording proxy from the developer's
+ * side: the first-session card's "Connect your app" tick on the Overview
+ * (#1027).
+ *
+ * Two kinds of row are left out the way the Health counts leave them out
+ * (healthMemberIds above): the seeded samples, and Studio's own credential
+ * test, which writes a row of its own without the developer's app sending
+ * anything. A third is left out because the developer already said where it
+ * came from: a call stamped with a recording opened for the example store or
+ * a Test Lab scenario. Those recordings say outright that no request comes
+ * from the developer's application (SOURCES in lib/journey-model.ts), so a
+ * call they captured cannot tick "your app".
+ *
+ * Raw SQL against `journeys` for the reason pruneApiLogs gives: the journey
+ * store reads this module, so importing it back would be a cycle. `LIMIT 1`
+ * on an existence check: the answer is one row or none.
+ */
+export async function hasDeveloperProxyCall(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM api_logs
+           WHERE id NOT LIKE ? ${LIKE_ESCAPE}
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND (session_id IS NULL
+                  OR session_id NOT IN (SELECT recording_id FROM journeys
+                                         WHERE source <> 'app'))
+           LIMIT 1`,
+    args: [
+      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
+      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
+    ],
+  });
+  return result.rows.length > 0;
+}
+
 /** Enough of a recorded call to list it beside the resource it named. */
 export interface ApiLogSummary {
   id: string;
@@ -867,9 +903,10 @@ export const TOKEN_EXCHANGE_PATH = "/v1/oauth2/token";
 /**
  * The recorded token exchanges, newest first — what the Settings token
  * inspector reads (lib/token-inspector.ts). Selected in SQL rather than by
- * pulling the whole log and filtering in JS: the exchange happens once every
- * nine hours while ordinary calls happen constantly, so the rows wanted here
- * are a sliver of a 500-row table.
+ * pulling the whole log and filtering in JS: a recorded exchange is rare (a
+ * cached token lasts up to nine hours, and Health's live auth check writes
+ * no row, lib/paypal.ts `apiAuthCheck`) while ordinary calls happen
+ * constantly, so the rows wanted here are a sliver of a 500-row table.
  *
  * Equality, or the path followed by its query string: the proxy stores the
  * path with its query string, and PayPal's own examples append none, but a

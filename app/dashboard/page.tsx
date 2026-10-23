@@ -33,6 +33,8 @@ import { paypalIdFor } from "@/types";
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
 import { Card } from "@/components/ui/card";
+import { FirstSessionCard } from "@/components/dashboard/first-session-card";
+import { firstSessionForRender } from "@/lib/first-session";
 
 export const metadata: Metadata = { title: navLabel("overview") };
 
@@ -272,15 +274,23 @@ export default async function OverviewPage() {
   // the two panels beside it draw from, capped at its own limit rather than
   // this one, so it is a second bounded read of a handful of rows and not a
   // second scan.
-  const [stats, scope, recentPayments, recentEvents, balance, activity] =
-    await Promise.all([
-      getDashboardStats(),
-      getPaymentDataScope(),
-      listPayments(RECENT_ROWS),
-      listWebhookEvents(RECENT_ROWS),
-      getBalanceCard(),
-      getActivityItems(ACTIVITY_LIMIT),
-    ]);
+  const [
+    stats,
+    scope,
+    recentPayments,
+    recentEvents,
+    balance,
+    activity,
+    firstSession,
+  ] = await Promise.all([
+    getDashboardStats(),
+    getPaymentDataScope(),
+    listPayments(RECENT_ROWS),
+    listWebhookEvents(RECENT_ROWS),
+    getBalanceCard(),
+    getActivityItems(ACTIVITY_LIMIT),
+    firstSessionForRender(),
+  ]);
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -291,6 +301,11 @@ export default async function OverviewPage() {
           Your PayPal integration at a glance.
         </p>
       </div>
+
+      {/* What is left to do on this install, until it is dismissed (#1027).
+          Above the figures because it is the page's first instruction; the
+          journey recorder it links to is where the full loop is proven. */}
+      {firstSession && <FirstSessionCard steps={firstSession} />}
 
       {/* What the money figures cover, stated once for all of them. The
           cards themselves never claim a period: this line is derived from

@@ -57,6 +57,16 @@ const FUNDING_FAILURE_DOCS =
   "https://developer.paypal.com/docs/checkout/standard/customize/handle-funding-failures/";
 
 /**
+ * PayPal's own status page for the sandbox: where a call that got no answer,
+ * or a 5xx, sends the developer, because that is the network's or PayPal's
+ * side and nothing in Studio or the stored credentials can fix it. Here, in
+ * this client-safe leaf, so a client component and the HTTP client can link
+ * it without pulling in the module that renders Health (#1023, #1033).
+ */
+export const PAYPAL_SANDBOX_STATUS_URL =
+  "https://www.paypal-status.com/product/sandbox";
+
+/**
  * The two entries that appear in both tables below, named so each is written
  * once and read as a value — the tables themselves are keyed by identifiers
  * PayPal sends, so a lookup in them can always miss.

@@ -100,6 +100,49 @@ test.describe("Docs", () => {
     await expect(page.getByText("x-studio-idempotent-replay: 1")).toBeVisible();
   });
 
+  // The nav labels where to start (#1028): the quick start is the docs index,
+  // so its entry is the first one and the only one marked current there.
+  test("the docs nav opens on the quick start", async ({ page }) => {
+    await page.goto("/docs/modes");
+    const nav = page.getByRole("navigation", { name: "Documentation" });
+    const first = nav.getByRole("link").first();
+    await expect(first).toHaveText("Quick start");
+    await first.click();
+    await expect(page).toHaveURL(/\/docs$/);
+    await expect(nav.locator("a[aria-current]")).toHaveCount(1);
+    await expect(first).toHaveAttribute("aria-current", "page");
+  });
+
+  // What to do when stuck lives in one place a reader can find before the
+  // failure (#1028): one h3 per symptom, each pointing at the surface that
+  // already explains it rather than restating it.
+  test("the modes page has a troubleshooting entry per symptom, each linked", async ({
+    page,
+  }) => {
+    await page.goto("/docs/modes");
+    const article = page.getByRole("article");
+    await expect(
+      article.getByRole("heading", { level: 2, name: "Troubleshooting" }),
+    ).toHaveId("troubleshooting");
+    // Troubleshooting is the page's last h2, so every h3 after it is an entry.
+    // Named rather than counted, so a failure says which symptom went
+    // missing; this list mirrors the headings in app/docs/modes/page.mdx.
+    const entries = article.locator("h2#troubleshooting ~ h3");
+    await expect(entries).toHaveText([
+      "Saving a sandbox app says the credentials were refused",
+      "My app's calls do not appear on API Requests",
+      "Payments is empty after enabling Transaction Search",
+      "Webhook verification says FAILURE",
+      "Forwarding attempts show no answer",
+      "Which sandbox account approves an order",
+    ]);
+    for (const entry of await entries.all()) {
+      await expect(
+        entry.locator("xpath=following-sibling::*[1]").getByRole("link"),
+      ).not.toHaveCount(0);
+    }
+  });
+
   test("MDX pipe tables render as real tables", async ({ page }) => {
     // Every endpoints/reference table across the docs depends on remark-gfm;
     // without it the markdown degrades to paragraphs of pipe characters.
