@@ -27,7 +27,7 @@ import {
   type PaymentDataScope,
 } from "@/lib/dashboard-metrics";
 import type { CurrencyBreakdown } from "@/types";
-import { customerLabelFor, paypalIdFor } from "@/types";
+import { customerLabelFor, isPaymentTransaction, paypalIdFor } from "@/types";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -419,11 +419,18 @@ export default async function OverviewPage() {
                       rows so the DOM, and the name a screen reader reads,
                       keeps the id with its customer straight after it. The
                       customer keeps at least 4rem; past that the mark and
-                      status wrap under each other instead of cutting it. */}
+                      status wrap under each other instead of cutting it.
+                      The title is the Payments table's (payments-client.tsx):
+                      an order's row key IS its order id, so naming the row
+                      key as well would read the same id a third time. */}
                   <Link
                     href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
                     className="grid grid-cols-[minmax(4rem,1fr)_auto_auto] items-center gap-x-3 gap-y-0.5 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
-                    title={`${paypalIdFor(payment)} · Studio row ${payment.id}`}
+                    title={
+                      isPaymentTransaction(payment)
+                        ? `PayPal transaction_id ${payment.transactionId} · Studio row ${payment.id}`
+                        : payment.id
+                    }
                   >
                     {/* PayPal's id — an order id, or a reporting row's
                         transaction_id. The row key is in the href. */}
