@@ -30,6 +30,7 @@ import {
 } from "@/lib/subscription-status";
 import type { SubscriptionStatus } from "@/types";
 import { cn } from "@/lib/cn";
+import { fmtCurrency } from "@/lib/format";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { actionLink, actionMessage, useToast } from "@/components/ui/toast";
 import {
@@ -390,6 +391,7 @@ export function SubscriberActions({
   // buttons already hold and wraps inside it, and the plan select shrinks to
   // that width rather than past it (max-w-full).
   const confirming = confirmingCancel || changingPlan;
+  const chosenPlan = planOptions.find((p) => p.id === selectedPlan);
   return (
     <span {...focusTracking} className="inline-grid">
       <span
@@ -534,6 +536,18 @@ export function SubscriberActions({
               </option>
             ))}
           </select>
+          {/* At the column's minimum the closed select shows about eight
+              characters, and "Pro Monthly" and "Pro Monthly (14-day trial)"
+              both read "Pro Month", so the choice is echoed in full where it
+              can wrap (#1118). Inside contain-inline-size it asks for no
+              width. Hidden from assistive tech, which already announces the
+              selected option as the select's value. */}
+          {chosenPlan && (
+            <span aria-hidden="true" className="text-[11px] text-zinc-300">
+              {chosenPlan.name},{" "}
+              {fmtCurrency(chosenPlan.price, chosenPlan.currency)}
+            </span>
+          )}
           <span className="flex flex-wrap gap-1.5">
             <Button
               key="plan-keep"
