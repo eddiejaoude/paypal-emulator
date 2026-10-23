@@ -616,13 +616,15 @@ export async function hasAnyPayments(): Promise<boolean> {
   return result.rows.length > 0;
 }
 
-/** One entry in the "simulate a dispute against…" picker. */
-export interface CompletedOrderChoice {
-  id: string;
-  customer: string;
-  amount: number;
-  currency: string;
-}
+/**
+ * One entry in the "simulate a dispute against…" picker: the order's own
+ * fields, so the picker names its customer the way the Payments list does
+ * (`customerLabelFor`, #1090).
+ */
+export type CompletedOrderChoice = Pick<
+  Order,
+  "id" | "customer" | "customerName" | "amount" | "currency"
+>;
 
 /**
  * Captured emulator ORDERS, newest first, capped — the choices the dispute
@@ -638,7 +640,7 @@ export async function getCompletedOrderChoices(
 ): Promise<CompletedOrderChoice[]> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT row_key, customer, amount, currency
+    sql: `SELECT row_key, customer, customer_name, amount, currency
             FROM synced_transactions
            WHERE kind = 'order' AND status = 'COMPLETED'
            ORDER BY created_at DESC, row_key DESC
@@ -648,6 +650,9 @@ export async function getCompletedOrderChoices(
   return result.rows.map((row) => ({
     id: String(row.row_key),
     customer: String(row.customer),
+    // The column defaults to '' (lib/db.ts), and an empty name is no name,
+    // as rowToPayment reads it.
+    customerName: row.customer_name ? String(row.customer_name) : undefined,
     amount: Number(row.amount),
     currency: String(row.currency),
   }));

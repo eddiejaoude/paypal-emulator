@@ -132,11 +132,6 @@ export default async function DisputesPage({
     getPendingOfferDisputes(),
   ]);
 
-  const completedOrders = orderChoices.map((o) => ({
-    id: o.id,
-    label: `${o.id} · ${o.customer} · ${fmtCurrency(o.amount, o.currency)}`,
-  }));
-
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Header */}
@@ -159,7 +154,7 @@ export default async function DisputesPage({
             : "Dispute simulation is offline-only. Real disputes are opened by buyers and managed in PayPal's Resolution Center."}
         </p>
         {offline ? (
-          <SimulateDisputeForm orders={completedOrders} />
+          <SimulateDisputeForm orders={orderChoices} />
         ) : (
           <a
             href="https://www.paypal.com/disputes/"
