@@ -29,7 +29,7 @@ import {
   type ErrorInbox,
 } from "./error-groups";
 import type { ApiOutcome, TimeRange } from "./health-history";
-import { parseStudioOrigin, type StudioOrigin } from "./proxy-headers";
+import { parseRecordedOrigin, type RecordedOrigin } from "./proxy-headers";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -80,8 +80,10 @@ export interface ApiLogEntry {
    * `x-studio-origin` header (lib/proxy-headers.ts, #1052). Absent means the
    * developer's app sent it, and so does a row recorded before the column
    * existed: the readers that mean "your app" count exactly the absent ones.
+   * `unlisted` is a stored value this build does not know (a later build's
+   * sender), still Studio's (parseRecordedOrigin).
    */
-  origin?: StudioOrigin;
+  origin?: RecordedOrigin;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
   requestBody: string;
@@ -135,13 +137,13 @@ function rowToEntry(row: Row): ApiLogEntry {
 
 /**
  * The stored origin as a spreadable field. A value this build does not know
- * (written by a later one) is left off the entry rather than coerced, the
- * way getResourceRefsForLogs skips an unknown kind; the SQL readers below
- * still treat any stored value as Studio's, because NULL is the only value
- * that means the developer's app.
+ * (written by a later one) reads back as `unlisted` rather than as absent,
+ * because absent is the developer's app: the SQL readers below already treat
+ * any stored value as Studio's, and the in-memory readers (the error inbox,
+ * the request detail) must draw the same line.
  */
-function withOrigin(value: unknown): { origin?: StudioOrigin } {
-  const origin = parseStudioOrigin(typeof value === "string" ? value : null);
+function withOrigin(value: unknown): { origin?: RecordedOrigin } {
+  const origin = parseRecordedOrigin(value);
   return origin ? { origin } : {};
 }
 

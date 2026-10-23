@@ -92,20 +92,43 @@ export const STUDIO_ORIGINS = [
 
 export type StudioOrigin = (typeof STUDIO_ORIGINS)[number];
 
+/**
+ * What a stored `api_logs.origin` reads back as: one of STUDIO_ORIGINS, or
+ * `unlisted` for a value this build does not know, which a later build that
+ * added a sender wrote into the same data directory. Unlisted is still
+ * Studio's: the SQL readers leave every non-NULL origin out of "your app",
+ * and the in-memory readers (the error inbox, the request detail) must agree
+ * rather than fall back to filing the row as the developer's.
+ */
+export type RecordedOrigin = StudioOrigin | "unlisted";
+
 /** How each sender is named wherever a recorded call says who sent it. */
-export const STUDIO_ORIGIN_LABELS: Record<StudioOrigin, string> = {
+export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
   explorer: "API Explorer",
   replay: "Request replay",
   workflow: "Workflow run",
   "test-lab": "Test Lab scenario",
   "example-store": "Example store",
+  unlisted: "Unlisted Studio sender",
 };
 
-/** The sender a header or a stored column names, or undefined for none. */
+/** The sender a header names, or undefined for none or an unknown word. */
 export function parseStudioOrigin(
   value: string | null | undefined,
 ): StudioOrigin | undefined {
   return STUDIO_ORIGINS.find((origin) => origin === value);
+}
+
+/**
+ * The sender a stored column names. NULL (any non-string) is the
+ * developer's app; any string is Studio's, known or not, exactly as the SQL
+ * readers' `origin IS NULL` draws the line.
+ */
+export function parseRecordedOrigin(
+  value: unknown,
+): RecordedOrigin | undefined {
+  if (typeof value !== "string") return undefined;
+  return parseStudioOrigin(value) ?? "unlisted";
 }
 
 /**

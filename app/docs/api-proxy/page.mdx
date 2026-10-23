@@ -79,7 +79,7 @@ The API Requests table is in time order, so the same failure repeated twenty tim
 
 Two calls land in one group only when every one of these matches:
 
-- **Source**: your traffic through the recording proxy, a call Studio sent itself (the API Explorer, a replay, a workflow run, a Test Lab scenario or the example store, each its own source), Studio's own connection test, or the seeded sample session
+- **Source**: your app's traffic through the recording proxy (labeled **Your app (recording proxy)**), a call Studio sent itself (the API Explorer, a replay, a workflow run, a Test Lab scenario or the example store, each its own source), Studio's own connection test, or the seeded sample session
 - **Target**: `emulator`, `sandbox` or `cassette`, so a difference between the emulator and the sandbox stays visible as two groups
 - **Method and endpoint**: the id in a known collection's id position is folded, so `/v2/checkout/orders/{id}/capture` is one endpoint across every order, and anything else in the path is kept exactly as recorded
 - **HTTP status**, and **every PayPal identifier** in the body: each `details[].issue`, the top-level `name`, and OAuth's `error`. Two errors are never merged because they share a status.

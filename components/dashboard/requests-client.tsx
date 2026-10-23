@@ -24,7 +24,7 @@ import {
   type ResourceRef,
 } from "@/lib/request-correlation";
 import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
-import { STUDIO_ORIGIN_LABELS } from "@/lib/proxy-headers";
+import { RECORDED_ORIGIN_LABELS } from "@/lib/proxy-headers";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
@@ -259,12 +259,15 @@ function Correlation({
         )}
         {/* Who sent it, when it was Studio (#1052): the reason this row is
             missing from Health's API card and does not tick the Overview's
-            Connect your app step. */}
+            Connect your app step. A sender this build does not know is
+            still Studio's, and says so the way an unlisted scenario does. */}
         {log.origin && (
           <p className="text-zinc-400">
-            Sent by Studio ({STUDIO_ORIGIN_LABELS[log.origin]}), not by your
-            app, so Health and the Overview&apos;s first session card do not
-            count it.
+            {log.origin === "unlisted"
+              ? "Sent by a part of Studio this version does not list"
+              : `Sent by Studio (${RECORDED_ORIGIN_LABELS[log.origin]})`}
+            , not by your app, so Health and the Overview&apos;s first session
+            card do not count it.
           </p>
         )}
         {refs.length === 0 ? (

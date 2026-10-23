@@ -25,6 +25,7 @@ import {
   TREND_BUCKETS,
   type InboxCall,
 } from "@/lib/error-groups";
+import { STUDIO_ORIGINS } from "@/lib/proxy-headers";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 
 tempDataDir("error-groups", {
@@ -122,16 +123,22 @@ describe("grouping failed calls", () => {
       call({ id: "req-app" }),
       call({ id: "req-explorer", origin: "explorer" }),
       call({ id: "req-example", origin: "example-store" }),
+      // A later build's sender read back by this one: still not the app.
+      call({ id: "req-unlisted", origin: "unlisted" }),
     ]);
 
-    expect(inbox.groups).toHaveLength(3);
+    expect(inbox.groups).toHaveLength(4);
     const sourceOf = (id: string) =>
       inbox.groups.find((g) => g.members[0]?.id === id)?.source;
     expect(sourceOf("req-app")).toBe("proxy");
     expect(sourceOf("req-explorer")).toBe("explorer");
     expect(sourceOf("req-example")).toBe("example-store");
-    expect(REQUEST_SOURCE_LABELS.explorer).toBe("API Explorer");
-    expect(REQUEST_SOURCE_LABELS["example-store"]).toBe("Example store");
+    expect(sourceOf("req-unlisted")).toBe("unlisted");
+    // The inbox renders REQUEST_SOURCE_LABELS[group.source], so every
+    // sender it can be handed has to have a name there.
+    for (const origin of [...STUDIO_ORIGINS, "unlisted"] as const) {
+      expect(REQUEST_SOURCE_LABELS[origin], origin).toBeTruthy();
+    }
   });
 
   it("gives an unrecognized error shape no advice, and names no identifier", () => {
