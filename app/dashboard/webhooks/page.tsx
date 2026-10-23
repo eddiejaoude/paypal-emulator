@@ -19,6 +19,7 @@ import { HandlerCoverage } from "@/components/dashboard/handler-coverage";
 import { WebhooksClient } from "@/components/dashboard/webhooks";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import {
+  isMockEvent,
   outcomeOfWebhookEvent,
   webhookHealth,
   WEBHOOK_HEALTH_WINDOW,
@@ -97,8 +98,11 @@ export default async function WebhooksPage({
 
   // Four independent states, counted separately — a delivery Studio refused
   // to forward is not a handler failure, and must never be reported as one.
-  // These describe the feed as listed, seeded samples included.
-  const delivered = recentEvents.filter((e) => e.status === "DELIVERED").length;
+  // These describe the feed as listed, seeded samples included, and the
+  // Delivered tile says how many of its count are samples.
+  const deliveredEvents = recentEvents.filter((e) => e.status === "DELIVERED");
+  const delivered = deliveredEvents.length;
+  const deliveredSamples = deliveredEvents.filter(isMockEvent).length;
   const failed = recentEvents.filter((e) => e.status === "FAILED").length;
   // Held deliveries are counted apart from rejected ones: Studio has not
   // judged them, it just has no answer yet.
@@ -128,6 +132,7 @@ export default async function WebhooksPage({
       trackedEventTypes={TRACKED_EVENT_TYPES}
       stats={{
         delivered,
+        deliveredSamples,
         failed,
         blocked,
         heldForVerification,

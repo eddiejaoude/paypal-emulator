@@ -151,17 +151,17 @@ export function retryNote(
 /** The sources a developer can choose when opening a recording session. */
 export const JOURNEY_SOURCE_IDS = ["app", "example", "testlab"] as const;
 
+/** One of those: the only sources a stored session row can carry. */
+export type SelectableSourceId = (typeof JOURNEY_SOURCE_IDS)[number];
+
 /**
  * `unknown` and `illustrative` are not selectable and never reach a session
  * row. `unknown` is recorded evidence whose source Studio cannot identify.
  * `illustrative` is deterministic synthetic data shipped with Studio.
  */
-export type JourneySourceId =
-  (typeof JOURNEY_SOURCE_IDS)[number] | "unknown" | "illustrative";
+export type JourneySourceId = SelectableSourceId | "unknown" | "illustrative";
 
-export function isJourneySourceId(
-  value: string,
-): value is (typeof JOURNEY_SOURCE_IDS)[number] {
+export function isJourneySourceId(value: string): value is SelectableSourceId {
   return (JOURNEY_SOURCE_IDS as readonly string[]).includes(value);
 }
 

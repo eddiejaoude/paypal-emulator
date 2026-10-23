@@ -36,6 +36,7 @@ import {
   type JourneyMode,
   type JourneySourceId,
   type JourneyStatus,
+  type SelectableSourceId,
 } from "./journey-model";
 
 /**
@@ -219,6 +220,29 @@ export async function listJourneyRows(
   return result.rows
     .map(rowToJourney)
     .filter((row): row is JourneyRow => row !== null);
+}
+
+/**
+ * The sources the saved journeys were recorded from, each named once: the
+ * first-session card's "Record a journey" row (#1027). An example-store or
+ * Test Lab journey proves Studio and PayPal, not the developer's UI, so the
+ * card has to tell those apart from one recorded from the application rather
+ * than ask "is there any saved journey".
+ *
+ * A DISTINCT over every saved row rather than a read of the newest
+ * JOURNEY_LIST_LIMIT: an application journey older than fifty example runs
+ * still answers the question. A source this build does not know is dropped,
+ * as rowToJourney drops it.
+ */
+export async function savedJourneySources(): Promise<SelectableSourceId[]> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT DISTINCT source FROM journeys WHERE status = 'saved'`,
+    args: [],
+  });
+  return result.rows
+    .map((row) => String(row.source ?? ""))
+    .filter(isJourneySourceId);
 }
 
 /**

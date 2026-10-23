@@ -338,6 +338,57 @@ describe("sliceOf", () => {
       }),
     ).toThrow(/is not one of the slice's operations/);
   });
+
+  /** A one-operation slice of a document whose body is `patch_request`. */
+  function patchSlice(extra: Record<string, unknown>): {
+    components: { schemas: Record<string, Record<string, unknown>> };
+  } {
+    return sliceOf(
+      {
+        info: { title: "Test Webhooks v1", version: "1.11" },
+        paths: { "/v1/things/{id}": { patch: { requestBody: inline() } } },
+        components: { schemas: SCHEMAS, requestBodies: {} },
+      },
+      {
+        file: "test_webhooks_v1.json",
+        out: "test_webhooks_v1",
+        gate: false,
+        operations: [["patch", "/v1/things/{id}"]],
+        ...extra,
+      },
+    );
+  }
+
+  it("hands a required property's presence to the handler, and drops the emptied list", () => {
+    // The Webhooks v1 entry (#760): sandbox answers a patch member with no
+    // `op` in an envelope the gate cannot send.
+    const slice = patchSlice({ handlerOwnedPresence: [["patch", "op"]] });
+
+    expect(slice.components.schemas.patch).toEqual({
+      type: "object",
+      properties: { op: { type: "string", enum: ["add", "replace"] } },
+    });
+    // The document the slice was cut from is untouched.
+    expect(SCHEMAS.patch.required).toEqual(["op"]);
+  });
+
+  it("boundary, keeps `required` under handlerOwned alone, and refuses a property that is not required", () => {
+    // `handlerOwned` empties the property and nothing else: invoicing's
+    // `item.quantity` relies on the gate still requiring it.
+    const owned = patchSlice({ handlerOwned: [["patch", "op"]] });
+    expect(owned.components.schemas.patch).toEqual({
+      type: "object",
+      required: ["op"],
+      properties: { op: {} },
+    });
+
+    expect(() =>
+      patchSlice({ handlerOwnedPresence: [["patch", "path"]] }),
+    ).toThrow(/does not require path/);
+    expect(() =>
+      patchSlice({ handlerOwnedPresence: [["nope", "op"]] }),
+    ).toThrow(/does not require op/);
+  });
 });
 
 /**

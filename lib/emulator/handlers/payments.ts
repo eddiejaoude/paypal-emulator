@@ -39,7 +39,11 @@ import {
   voidAuthorizationRemainder,
   type AuthorizationCapture,
 } from "@/lib/emulator/authorization-captures";
-import { decimals, zeroExponentDecimals } from "@/lib/emulator/order-amount";
+import {
+  decimals,
+  decimalsNotSupported,
+  zeroExponentDecimals,
+} from "@/lib/emulator/order-amount";
 import {
   asObject,
   asString,
@@ -110,8 +114,12 @@ function overageLimitMinor(authorized: number): number {
  *   • a running total over 115% → 422 MAX_CAPTURE_AMOUNT_EXCEEDED, no
  *     `field`.
  *
- * Which of these wins when one request breaks two was not measured; they
- * are checked in the order sandbox checks the same rules on a refund
+ * On a JPY 1000 authorization (measured 2026-10-09, #968), JPY "10.5",
+ * "10.000" and "0.001", and USD "10.000", → 422 DECIMALS_NOT_SUPPORTED,
+ * winning over DECIMAL_PRECISION and over the currency mismatch.
+ *
+ * Which of the others wins when one request breaks two was not measured;
+ * they are checked in the order sandbox checks the same rules on a refund
  * (handleRefundCapture below). `final_capture` defaults to false, and a
  * capture that brings the total to the authorized amount reads
  * `final_capture: true` and closes the authorization whatever was sent:
@@ -142,6 +150,37 @@ function readCaptureRequest(
         refusal: unprocessable(
           "CANNOT_BE_ZERO_OR_NEGATIVE",
           "Must be greater than zero. If the currency supports decimals, only two decimal place precision is supported.",
+          { field: "/amount/value", value: sent, location: "body" },
+          "encType",
+        ),
+      };
+    }
+    // Orders v2's decimals rule, read in the amount's own currency, before
+    // precision and the currency check: a fraction or three or more places
+    // on HUF, JPY or TWD, or exactly three places ending in zero on a
+    // non-zero whole part on any other currency. Measured credentialed on
+    // 2026-10-09 (#968) on a JPY 1000 card authorization: JPY "10.5",
+    // "10.000" and "0.001", and USD "10.000", each answered 422
+    // DECIMALS_NOT_SUPPORTED with `field`, the `value` as sent, `location`
+    // and Orders v2's description, full stop included. Orders v2's rule
+    // rather than the refund's (`zeroExponentDecimals` alone, below): every
+    // refusal measured on this route carries Orders v2's description word
+    // for word where the refund's differ, and the trailing-zero half is
+    // what answers USD "10.000" on the JPY authorization here, a row the
+    // refund answered DECIMAL_PRECISION (#912). Inferred, not measured on
+    // this route: the trailing-zero half on a USD authorization, and JPY
+    // decimals on a USD authorization answering this rather than the
+    // mismatch, as the refund measured that shape (#912).
+    if (
+      decimalsNotSupported({
+        value: sent,
+        currency_code: amountObj.currency_code,
+      })
+    ) {
+      return {
+        refusal: unprocessable(
+          "DECIMALS_NOT_SUPPORTED",
+          "Currency does not support decimals. Please refer to https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ for more information.",
           { field: "/amount/value", value: sent, location: "body" },
           "encType",
         ),
@@ -756,12 +795,10 @@ export async function handleGetRefund(
 // constraint-value refusal are the ones above, in the same order, but its
 // field rules answer in the INVALID_REQUEST envelope under full dotted
 // paths (`purchase_units[0].amount.value`), with `location` and, for every
-// issue but a missing member, a description. It caps `payment_sources` at
-// 100, measured (the path above keeps the document's 75, which sandbox
-// does not enforce either: #758). It does not refuse `C2`. Its answer adds
-// `eligible_in_paypal_network` and `recommended` to PayPal's entry and
-// leaves `supplementary_data` out. A `false` flag answers as an absent one
-// does, measured.
+// issue but a missing member, a description. It does not refuse `C2`. Its
+// answer adds `eligible_in_paypal_network` and `recommended` to PayPal's
+// entry and leaves `supplementary_data` out. A `false` flag answers as an
+// absent one does, measured.
 
 /** The payment sources `preferences.payment_source_constraint` may name. */
 const PAYMENT_SOURCES: Record<string, true> = {
@@ -785,9 +822,12 @@ const COUNTRY_CODE = /^([A-Z]{2}|C2)$/;
 const MONEY_VALUE = /^((-?[0-9]+)|(-?([0-9]+)?[.][0-9]+))$/;
 
 const PURCHASE_UNITS_MAX = 10;
-const PAYMENT_SOURCES_MAX = 75;
-/** Measured on the account-details path: 100 answered 200, 101 refused. */
-const ACCOUNT_DETAILS_PAYMENT_SOURCES_MAX = 100;
+/**
+ * Measured on both paths by bisection (#706, #758): 100 answered 200, 101
+ * was refused. The document says `maxItems: 75`, which sandbox does not
+ * enforce: 76 answered 200 with the flag absent.
+ */
+const PAYMENT_SOURCES_MAX = 100;
 
 /**
  * Sandbox's description for each field-rule issue on the account-details
@@ -969,12 +1009,10 @@ function scalarText(value: unknown): string | undefined {
 /**
  * Every field rule the (structurally sound) body breaks, in the handler's
  * order: sandbox's order between them changes from one request to the next
- * on both paths, measured by repeating one body. Only the payment-source
- * cap differs between the paths, so the caller names it.
+ * on both paths, measured by repeating one body.
  */
 function eligibilityFieldViolations(
   body: Record<string, unknown>,
-  paymentSourcesMax: number,
 ): EligibilityDetail[] {
   const details: EligibilityDetail[] = [];
   const customer = isRecord(body.customer) ? body.customer : {};
@@ -1049,7 +1087,7 @@ function eligibilityFieldViolations(
       });
     } else if (
       Array.isArray(sources) &&
-      (sources.length === 0 || sources.length > paymentSourcesMax)
+      (sources.length === 0 || sources.length > PAYMENT_SOURCES_MAX)
     ) {
       details.push({
         path: `${path}.payment_sources`,
@@ -1157,10 +1195,7 @@ export function handleFindEligibleMethods(
   // The structure layer has made the flag a boolean or absent.
   const accountDetails = preferences.include_account_details === true;
 
-  const violations = eligibilityFieldViolations(
-    request,
-    accountDetails ? ACCOUNT_DETAILS_PAYMENT_SOURCES_MAX : PAYMENT_SOURCES_MAX,
-  );
+  const violations = eligibilityFieldViolations(request);
   if (violations.length > 0) {
     return accountDetails
       ? accountDetailsValidationError(violations)

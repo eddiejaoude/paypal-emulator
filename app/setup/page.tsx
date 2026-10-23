@@ -244,6 +244,15 @@ export default function SetupPage() {
             <OfflineNote className="mt-3 text-xs text-zinc-400 sm:text-right" />
           )}
         </div>
+        {/* Below the card, so it is on every step without being part of any
+            one of them (#1026). No "open-source" here while #899 decides
+            whether Studio may say it. */}
+        <p className="mt-6 text-center text-[11px] leading-relaxed text-zinc-400">
+          Not affiliated with PayPal. PayPal and the PayPal logo are trademarks
+          of PayPal, Inc. This is an independent developer tool that integrates
+          with PayPal&apos;s public APIs and is not endorsed by, sponsored by,
+          or associated with PayPal, Inc.
+        </p>
       </div>
     </main>
   );

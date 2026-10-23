@@ -100,7 +100,7 @@ describe("environment hues (#270)", () => {
         render(
           <TargetIndicator
             target={target}
-            mockUrl="http://127.0.0.1:3000/api/mock"
+            proxyUrl="http://localhost:2999/api/paypal"
             testId="target"
           />,
         ).container,
@@ -185,7 +185,7 @@ describe("environment hues (#270)", () => {
       const { container } = render(
         <TargetIndicator
           target={target}
-          mockUrl="http://127.0.0.1:3000/api/mock"
+          proxyUrl="http://localhost:2999/api/paypal"
           testId="target"
         />,
       );

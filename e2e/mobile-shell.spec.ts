@@ -99,6 +99,12 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     await tapOpenDrawer(page);
 
     await expect(trigger(page)).toHaveAttribute("aria-expanded", "true");
+    // Webhooks sits in Observe, which starts folded (#1021). Tapping the
+    // heading opens it without closing the drawer: only a link does that.
+    const observe = drawer(page).getByRole("button", { name: /^Observe/ });
+    await observe.tap();
+    await expect(observe).toHaveAttribute("aria-expanded", "true");
+    await expect(drawer(page)).toBeVisible();
     await drawer(page).getByRole("link", { name: "Webhooks" }).tap();
     await expect(page).toHaveURL(/\/dashboard\/webhooks/);
     await expect(drawer(page)).toHaveCount(0);

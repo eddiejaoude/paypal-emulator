@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { unfoldNavGroup } from "./support/nav-groups";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
@@ -151,14 +152,16 @@ test.describe("WebKit", () => {
     await expect(drawer).toHaveCount(0);
   });
 
-  test("the sidebar navigates client-side", async ({ page }) => {
+  test("the sidebar unfolds a section and navigates client-side", async ({
+    page,
+  }) => {
     await page.goto("/dashboard");
+    const rail = page.locator("aside").first();
 
-    await page
-      .locator("aside")
-      .first()
-      .getByRole("link", { name: "Webhooks" })
-      .click();
+    // Webhooks sits in Observe, which starts folded (#1021): the disclosure
+    // button is client-side behavior of its own, so it is driven here too.
+    await unfoldNavGroup(rail, "Observe");
+    await rail.getByRole("link", { name: "Webhooks" }).click();
 
     await expect(page).toHaveURL(/\/dashboard\/webhooks/);
     await expect(

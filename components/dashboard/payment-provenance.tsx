@@ -1,10 +1,14 @@
 /**
- * How a payment's PROVENANCE is presented: the chip that marks a row Studio
- * observed before PayPal's reporting API published it, plus the explanation
- * behind it. One table and one component, shared by the payments table and
- * the payment detail page, so the two surfaces cannot drift on which rows
- * are money and which are only sightings — the same split
+ * How a record's PROVENANCE is presented: a chip saying how Studio came to
+ * have the record, plus the explanation behind it.
+ *
+ * For payments, the chip marks a row Studio observed before PayPal's
+ * reporting API published it. One table and one component, shared by the
+ * payments table and the payment detail page, so the two surfaces cannot
+ * drift on which rows are money and which are only sightings — the same split
  * `getPaymentAggregates` applies when it counts LEDGER_PAYMENT_SOURCES only.
+ * The generic `ProvenanceChip` below is also what marks a seeded sample
+ * delivery on the Overview (components/dashboard/webhooks/sample-chip.tsx).
  *
  * Follows the webhook feed's chip vocabulary (components/dashboard/webhooks/
  * verification.ts): a short lowercase word saying HOW Studio came to have
@@ -14,14 +18,18 @@
 import { chipStyles, type ChipHue } from "@/components/ui/badge";
 import type { PaymentSource } from "@/types";
 
-export interface PaymentProvenance {
+/** What one provenance chip says: its word, its hue, and its explanation. */
+export interface ChipProvenance {
   /** The word on the chip. */
   label: string;
   /** A hue from the shared chip table, never a hand-rolled color. */
   hue: ChipHue;
-  /** The fact and its consequence: what Studio saw, and that it is not counted. */
+  /** The fact and its consequence, read on hover, focus and by a screen reader. */
   tooltip: string;
 }
+
+/** A payment's chip: the fact is what Studio saw, and that it is not counted. */
+export type PaymentProvenance = ChipProvenance;
 
 /**
  * The two SIGHTINGS say the same thing about the money, so they say it in
@@ -103,8 +111,27 @@ export const PAYMENT_PROVENANCE: Record<
 };
 
 /**
- * The chip itself: nothing for a ledger row, so a `reporting` or `emulator`
+ * The payment chip: nothing for a ledger row, so a `reporting` or `emulator`
  * row renders exactly as it did before this existed.
+ */
+export function PaymentProvenanceChip({
+  source,
+  className,
+}: {
+  source: PaymentSource;
+  /** Extra layout classes only: margin, alignment. */
+  className?: string;
+}) {
+  const provenance = PAYMENT_PROVENANCE[source];
+  if (!provenance) return null;
+
+  return <ProvenanceChip {...provenance} className={className} />;
+}
+
+/**
+ * The chip itself, for any record whose provenance needs saying inside a
+ * link or a table row: a payment sighting above, and the Overview's seeded
+ * sample webhook deliveries (#1018).
  *
  * Accessibility, since a hue alone would say nothing to most of the people
  * who need this:
@@ -125,31 +152,29 @@ export const PAYMENT_PROVENANCE: Record<
  *     reader with no id at all. The visible copy is `aria-hidden`, so the
  *     sentence is read once, not twice.
  */
-export function PaymentProvenanceChip({
-  source,
+export function ProvenanceChip({
+  label,
+  hue,
+  tooltip,
   className,
-}: {
-  source: PaymentSource;
+}: ChipProvenance & {
   /** Extra layout classes only: margin, alignment. */
-  className?: string;
+  className?: string | undefined;
 }) {
-  const provenance = PAYMENT_PROVENANCE[source];
-  if (!provenance) return null;
-
   return (
     <span className={`group relative inline-block ${className ?? ""}`}>
       <span
         tabIndex={0}
-        className={`inline-block rounded border px-2 py-0.5 text-[11px] font-medium ${chipStyles[provenance.hue]} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500`}
+        className={`inline-block rounded border px-2 py-0.5 text-[11px] font-medium ${chipStyles[hue]} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500`}
       >
-        {provenance.label}
-        <span className="sr-only"> {provenance.tooltip}</span>
+        {label}
+        <span className="sr-only"> {tooltip}</span>
       </span>
       <span
         aria-hidden="true"
         className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 w-max max-w-72 -translate-x-1/2 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-zinc-300 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
       >
-        {provenance.tooltip}
+        {tooltip}
       </span>
     </span>
   );

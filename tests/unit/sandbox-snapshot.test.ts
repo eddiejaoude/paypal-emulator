@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
+import { loopbackRequest } from "../support/loopback-request";
 import { withRowKey } from "@/lib/payment-key";
 import type { DbEnv } from "@/lib/state-store";
 
@@ -206,8 +207,7 @@ describe("the snapshot's file", () => {
     // An emulator create, as a developer's app would send it.
     const route = await import("@/app/api/mock/[...path]/route");
     const created = await route.POST(
-      new Request("http://localhost:2999/api/mock/v2/checkout/orders", {
-        method: "POST",
+      loopbackRequest("/api/mock/v2/checkout/orders", "POST", {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           intent: "CAPTURE",
@@ -230,8 +230,7 @@ describe("the snapshot's file", () => {
     await setSource("snapshot");
     const proxy = await import("@/app/api/paypal/[...path]/route");
     const res = await proxy.POST(
-      new Request("http://localhost:2999/api/paypal/v2/checkout/orders", {
-        method: "POST",
+      loopbackRequest("/api/paypal/v2/checkout/orders", "POST", {
         headers: { "content-type": "application/json" },
         body: "{}",
       }),
