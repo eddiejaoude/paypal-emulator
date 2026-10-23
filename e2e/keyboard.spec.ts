@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { paintedContrast } from "./support/contrast";
 import { waitForRailHydrated } from "./support/nav-groups";
 
 /**
@@ -200,5 +201,75 @@ test.describe("The ignore rules", () => {
 
     // The slash itself was consumed, not typed into the box.
     await expect(search).toHaveValue("");
+  });
+});
+
+/**
+ * Move focus into <main> the way a keyboard user does: from the tab stop just
+ * before it in document order, one Tab. Not the skip link, which focuses
+ * <main> from script, and not 37 presses from the top of the page, which
+ * would make the test about how many controls the header has today.
+ */
+async function tabIntoMain(page: Page): Promise<void> {
+  const main = page.locator("#main");
+  await expect(async () => {
+    await main.evaluate((region) => {
+      const before = [
+        ...document.querySelectorAll<HTMLElement>(
+          "a[href], button, input, select, textarea, summary, [tabindex]",
+        ),
+      ].filter(
+        (el) =>
+          el.tabIndex >= 0 &&
+          !el.matches(":disabled") &&
+          el.checkVisibility() &&
+          !el.contains(region) &&
+          (region.compareDocumentPosition(el) &
+            Node.DOCUMENT_POSITION_PRECEDING) !==
+            0,
+      );
+      const last = before.at(-1);
+      if (!last) throw new Error("no tab stop before <main>");
+      last.focus();
+    });
+    await page.keyboard.press("Tab");
+    await expect(main).toBeFocused({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}
+
+test.describe("The main content region (#1093)", () => {
+  // <main> is a tab stop on purpose: it is the page's only scroll container,
+  // and keyboard scrolling must not depend on a page's data having put a
+  // focusable child inside it (app/dashboard/layout.tsx has the long form).
+  // A tab stop has to be SEEN, so a press that lands there paints a ring.
+  // One route: the ring and its backdrop live in the layout, not the page.
+  test("Tab into main paints a ring at 3:1 or better", async ({ page }) => {
+    await page.goto("/dashboard/logs");
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    const main = page.locator("#main");
+
+    await tabIntoMain(page);
+
+    expect(await main.evaluate((el) => el.matches(":focus-visible"))).toBe(
+      true,
+    );
+    await expect(main).not.toHaveCSS("outline-style", "none");
+    // WCAG 1.4.11: a focus indicator is a UI component's state, 3:1
+    // against what it is drawn on. The offset is negative, so that is
+    // main's own backdrop.
+    expect(await paintedContrast(main, "outlineColor")).toBeGreaterThan(3);
+  });
+
+  test("a pointer click into main paints no ring", async ({ page }) => {
+    await page.goto("/dashboard/logs");
+    const heading = page.getByRole("heading", { level: 1 }).first();
+    await expect(heading).toBeVisible();
+    const main = page.locator("#main");
+
+    // The heading is not focusable, so the click focuses its nearest
+    // focusable ancestor: <main>, without :focus-visible.
+    await heading.click();
+    await expect(main).toBeFocused();
+    await expect(main).toHaveCSS("outline-style", "none");
   });
 });
