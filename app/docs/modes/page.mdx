@@ -109,7 +109,7 @@ The **sandbox snapshot** shows the selected sandbox app's last-synced data and m
 - The routes your app or a script can reach: the recording proxy (`/api/paypal`) and the webhook receiver answer `409 STUDIO_SANDBOX_SNAPSHOT`, the emulator (`/api/mock`) answers `409 STUDIO_EMULATOR_DISABLED` as it does on any sandbox, and `/api/catalog/*` refuses every verb. A buyer returning to `/approve` is not recorded; the resource lands on your next sync.
 - The sample seed refuses outright, so no sample row and no emulator record can reach the snapshot's file.
 
-Settings that live in `state.json` and touch neither PayPal nor the database still save: the sync window and Transaction Search filters (both used by the next sync), chaos, cassettes, MCP, and edits to `paypal.catalog.ts`. So do workflow definitions, which are files beside `state.json`: you can create, edit and add steps to a workflow in the snapshot and run it once you are back online.
+Settings that live in `state.json` and touch neither PayPal nor the database still save: the sync window and Transaction Search filters (both used by the next sync), chaos, cassettes, MCP, dismissing the Overview's first session card, and edits to `paypal.catalog.ts`. So do workflow definitions, which are files beside `state.json`: you can create, edit and add steps to a workflow in the snapshot and run it once you are back online.
 
 **Leaving it.** Click **Go back online** on the strip, in the sync menu or in ⌘K. That points Studio back at PayPal's sandbox and syncs nothing: the rows stay exactly as they were until you click **Sync sandbox data**.
 

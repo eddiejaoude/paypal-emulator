@@ -645,7 +645,20 @@ test.describe("Visual regression", () => {
   });
 
   test("the dashboard overview", async ({ page }) => {
+    // The first session card (#1027) is dismissed through its own control,
+    // then the page reloaded, so this baseline stays the figures' and the
+    // toast the dismissal raises is not in it. Not conditional: this server's
+    // data dir is wiped on boot, so a first visit always has the card, and a
+    // run that found it missing would be photographing some other state.
     await page.goto("/dashboard");
+    const firstSession = page.getByRole("region", { name: "First session" });
+    const dismiss = firstSession.getByRole("button", {
+      name: "Hide this card",
+    });
+    await expect(dismiss).toHaveAttribute("data-hydrated", "true");
+    await dismiss.click();
+    await expect(firstSession).toHaveCount(0);
+    await page.reload();
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
     await settled(page);
