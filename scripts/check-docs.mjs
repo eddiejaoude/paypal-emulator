@@ -231,6 +231,8 @@ const ALLOWLIST = {
       "Set by playwright.config.ts for the visual server's frozen clock.",
     STUDIO_E2E_VISUAL_PLATFORM:
       "Test seam in e2e/visual.spec.ts so the baseline-platform guard can be exercised on a Mac; nothing in the app reads it.",
+    INIT_CWD:
+      "Set by npm itself to the shell's directory; scripts/workflows-run.mjs reads it to resolve the paths a developer typed. Nobody configures it.",
   },
 
   /**
