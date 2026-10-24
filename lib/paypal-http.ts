@@ -31,6 +31,7 @@ import { randomUUID } from "node:crypto";
 import { CHAOS_MAX_LATENCY_MS } from "@/lib/chaos";
 import { getApiBase } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
+import { isPayPalSideStatus } from "@/lib/paypal-errors";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import { sleep } from "@/lib/sleep";
 
@@ -123,6 +124,21 @@ export class PayPalApiError extends Error {
     if (typeof this.body === "string") return this.body;
     return this.body ? JSON.stringify(this.body) : "";
   }
+}
+
+/**
+ * Whether `err` is PayPal not answering (network, timeout) or answering with
+ * a 5xx: a failure the developer cannot fix from their side, so a surface
+ * reporting it links PayPal's sandbox status page (#1033). The redirect
+ * fence is not one: it names something other than PayPal answering for the
+ * configured base, which the status page cannot explain. Anything that is
+ * not a PayPalApiError (a refusal Studio already translated into its own
+ * sentence, such as the Transaction Search 403) is not one either.
+ */
+export function isPayPalSideFailure(err: unknown): boolean {
+  if (!(err instanceof PayPalApiError)) return false;
+  if (err.status === null) return err.reason !== "redirect";
+  return isPayPalSideStatus(err.status);
 }
 
 /**

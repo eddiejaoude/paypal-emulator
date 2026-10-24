@@ -923,6 +923,108 @@ test.describe("Sandbox mode", () => {
     }
   });
 
+  test("a sandbox 5xx on API Requests links PayPal's status page, unfetched until followed (#1033)", async ({
+    page,
+    context,
+    request,
+  }) => {
+    // The trace panel fades in (requests-client.tsx, motion-safe only), and
+    // axe sampling mid-fade measures blended, lower-contrast text. Reduced
+    // motion renders the same panel settled, which is what is audited.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // The status page is unreachable for the whole test, as it is behind a
+    // blocked network: the inspector has to render without it, and the only
+    // request toward it may be the one following the link makes.
+    const statusRequests: string[] = [];
+    await context.route(/paypal-status\.com/, (route) => {
+      statusRequests.push(route.request().url());
+      return route.abort("blockedbyclient");
+    });
+
+    // PayPal's side failing: the developer's own token exchange, through
+    // the recording proxy, answered 500.
+    const outageId = `e2e-1033-outage-${Date.now()}`;
+    await fakeMode(request, "TOKEN_ERROR");
+    try {
+      const exchange = await request.post("/api/paypal/v1/oauth2/token", {
+        headers: {
+          authorization: "Basic ZTJlLWNsaWVudDplMmUtc2VjcmV0",
+          "content-type": "application/x-www-form-urlencoded",
+          "paypal-request-id": outageId,
+        },
+        data: "grant_type=client_credentials",
+      });
+      expect(exchange.status()).toBe(500);
+    } finally {
+      await fakeMode(request, "SUCCESS");
+    }
+
+    await page.goto(
+      `/dashboard/requests?requestId=${encodeURIComponent(outageId)}`,
+    );
+    await page
+      .getByRole("button", { name: "Expand request POST /v1/oauth2/token" })
+      .click();
+    const explainer = page.locator("section", {
+      hasText: "What this error means",
+    });
+    await expect(explainer.getByText("HTTP 500")).toBeVisible();
+    // The name says where it goes before it is followed (#1033 acceptance).
+    const statusLink = explainer.getByRole("link", {
+      name: "PayPal sandbox status (opens in a new tab)",
+    });
+    await expect(statusLink).toHaveAttribute(
+      "href",
+      "https://www.paypal-status.com/product/sandbox",
+    );
+    await expect(statusLink).toHaveAttribute("target", "_blank");
+    await expect(
+      explainer.getByRole("link", {
+        name: "PayPal docs (opens in a new tab)",
+      }),
+    ).toBeVisible();
+    expect(statusRequests).toEqual([]);
+
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with a failed sandbox row selected",
+    );
+
+    // Keyboard only: Tab reaches it, Enter follows it into a new tab.
+    await focusByTab(page, statusLink);
+    await expect(statusLink).toBeFocused();
+    const popup = page.waitForEvent("popup");
+    await page.keyboard.press("Enter");
+    // The new tab is where the first request toward the page comes from.
+    const tab = await popup;
+    await expect
+      .poll(() => statusRequests)
+      .toEqual(["https://www.paypal-status.com/product/sandbox"]);
+    await tab.close();
+
+    // Boundary: a 4xx on the same sandbox is the request's, not PayPal's.
+    const missingId = `e2e-1033-missing-${Date.now()}`;
+    const missing = await request.get(
+      "/api/paypal/v1/billing/plans/P-E2E-1033-MISSING",
+      { headers: { ...PROXY_HEADERS, "paypal-request-id": missingId } },
+    );
+    expect(missing.status()).toBe(404);
+    await page.goto(
+      `/dashboard/requests?requestId=${encodeURIComponent(missingId)}`,
+    );
+    await page
+      .getByRole("button", {
+        name: "Expand request GET /v1/billing/plans/P-E2E-1033-MISSING",
+      })
+      .click();
+    await expect(
+      explainer.getByText("RESOURCE_NOT_FOUND", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /PayPal sandbox status/ }),
+    ).toHaveCount(0);
+  });
+
   test("a saved transaction filter is sent to PayPal on the next sync", async ({
     page,
     request,

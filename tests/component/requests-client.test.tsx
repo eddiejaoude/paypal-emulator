@@ -367,3 +367,85 @@ describe("the test scenario a call was sent under (#351)", () => {
     expect(screen.queryByText(/test scenario/)).toBeNull();
   });
 });
+
+describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)", () => {
+  const STATUS_PAGE = "https://www.paypal-status.com/product/sandbox";
+  const statusLink = () =>
+    screen.queryByRole("link", {
+      name: "PayPal sandbox status (opens in a new tab)",
+    });
+
+  /** One failed call, expanded so its explanation renders. */
+  function expandFailed(over: Partial<ApiLogEntry>) {
+    table([log("F", over)]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand request GET /v2/checkout/orders/F",
+      }),
+    );
+    expect(screen.getByText("What this error means")).toBeTruthy();
+  }
+
+  it.each([
+    ["a 503 with no PayPal body", 503, "<html>Service Unavailable</html>"],
+    [
+      "a 500 naming INTERNAL_SERVICE_ERROR",
+      500,
+      JSON.stringify({ name: "INTERNAL_SERVICE_ERROR", debug_id: "f00d" }),
+    ],
+    ["no answer at all (status 0)", 0, "Target did not answer within 30s"],
+  ])(
+    "links it once for a sandbox call with %s, in a new tab",
+    (_, status, responseBody) => {
+      expandFailed({ target: "sandbox", status, responseBody });
+
+      const link = statusLink();
+      expect(link?.getAttribute("href")).toBe(STATUS_PAGE);
+      expect(link?.getAttribute("target")).toBe("_blank");
+      expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    },
+  );
+
+  it("boundary: links it once for a call whose body names two catalogued issues", () => {
+    expandFailed({
+      target: "sandbox",
+      status: 500,
+      responseBody: JSON.stringify({
+        name: "INTERNAL_SERVICE_ERROR",
+        details: [{ issue: "INSTRUMENT_DECLINED" }],
+      }),
+    });
+
+    // Two explanation cards, each with PayPal's docs, and one status link.
+    expect(
+      screen.getAllByRole("link", {
+        name: "PayPal docs (opens in a new tab)",
+      }),
+    ).toHaveLength(2);
+    expect(
+      screen.getAllByRole("link", {
+        name: "PayPal sandbox status (opens in a new tab)",
+      }),
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    ["sandbox", 499],
+    ["sandbox", 422],
+    ["sandbox", 403],
+    ["emulator", 503],
+    ["emulator", 500],
+    ["emulator", 0],
+    ["cassette", 503],
+    ["cassette", 0],
+    // A target this build does not know: the row still renders, unlinked.
+    ["unknown-target", 503],
+  ])(
+    "boundary: no link for a %s call answered %i, and the explanation still renders",
+    (target, status) => {
+      expandFailed({ target, status, responseBody: "{}" });
+
+      expect(statusLink()).toBeNull();
+    },
+  );
+});

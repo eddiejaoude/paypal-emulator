@@ -31,12 +31,16 @@ import { buildPostmanCollection } from "@/lib/postman";
 import { ERROR_INBOX_HREF } from "@/lib/error-groups";
 import {
   explainPayPalError,
+  linksSandboxStatus,
   PAYMENTS_V1_UPGRADE_GUIDE,
   showsLegacyPaymentsV1Chip,
 } from "@/lib/paypal-errors";
 import { chipStyles } from "@/components/ui/badge";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
-import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
+import {
+  ErrorExplanationCard,
+  SandboxStatusLink,
+} from "@/components/dashboard/error-explanation-card";
 import { methodStyle } from "@/components/dashboard/request-styles";
 import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
@@ -138,7 +142,10 @@ function pretty(text: string): string {
 /**
  * Plain-language explanation of a failed request, rendered under the
  * response body: what the error means, the likely cause, and the fix —
- * so deciphering INSTRUMENT_DECLINED never needs a search engine.
+ * so deciphering INSTRUMENT_DECLINED never needs a search engine. A sandbox
+ * call PayPal did not answer, or answered with a 5xx, links PayPal's status
+ * page once, after every card: it is a fact about the call, not about any
+ * one identifier its body named (#1033).
  */
 function ErrorExplainer({ log }: { log: ApiLogEntry }) {
   const explanations = explainPayPalError(log.status, log.responseBody, {
@@ -157,6 +164,11 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
           <ErrorExplanationCard key={e.code} explanation={e} />
         ))}
       </div>
+      {linksSandboxStatus(log.target, log.status) && (
+        <p className="mt-2">
+          <SandboxStatusLink />
+        </p>
+      )}
     </section>
   );
 }

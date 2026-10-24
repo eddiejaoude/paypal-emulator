@@ -223,7 +223,7 @@ test.describe("Recording API proxy", () => {
     await expect(panel.getByText(/Likely cause:/)).toBeVisible();
     await expect(panel.getByText(/approve link/)).toBeVisible();
     await expect(
-      panel.getByRole("link", { name: "PayPal docs →" }),
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
     ).toBeVisible();
   });
 
@@ -261,11 +261,11 @@ test.describe("Recording API proxy", () => {
     await expect(panel.getByText("Payments v1", { exact: true })).toBeVisible();
     await expect(panel.getByText(/deprecated Payments v1/)).toBeVisible();
     await expect(
-      panel.getByRole("link", { name: "PayPal docs →" }),
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
     ).toHaveAttribute("href", PAYMENTS_V1_UPGRADE_GUIDE);
     // One explanation, and none of them blames the id.
     await expect(
-      panel.getByRole("link", { name: "PayPal docs →" }),
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
     ).toHaveCount(1);
     await expect(
       panel.getByText("INVALID_RESOURCE_ID", { exact: true }),

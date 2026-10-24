@@ -3,6 +3,8 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL, SINK_URL, TUNNEL_PORT } from "./support/ports";
 import { authed } from "./support/api";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { focusByTab } from "./support/focus";
 import { at } from "@/tests/support/at";
 
 /**
@@ -501,5 +503,44 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     await expect(
       page.getByText(/RATE_LIMIT_REACHED|429/).first(),
     ).toBeVisible();
+  });
+
+  test("an auto-sync PayPal answered with a 5xx links its sandbox status page (#1033)", async ({
+    page,
+    context,
+    request,
+  }) => {
+    test.slow();
+    // The popover fades in (overlay-enter); axe audits it settled.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // Behind a blocked network: the link must not depend on reaching it.
+    await context.route(/paypal-status\.com/, (route) =>
+      route.abort("blockedbyclient"),
+    );
+    // PayPal's event list failing on its side, so the auto-sync that starting
+    // poll mode runs loses its webhook_events pull to a 502.
+    await queueEvents(request, [], { failWith: { status: 502 } });
+
+    await page.goto(`${CREDENTIALED}/dashboard`);
+    await startPolling(page);
+    await runningChip(page).click();
+
+    const failure = page.getByText(/^Auto-sync failed:/);
+    await expect(failure).toBeVisible();
+    const statusLink = failure.getByRole("link", {
+      name: "PayPal sandbox status (opens in a new tab)",
+    });
+    await expect(statusLink).toHaveAttribute(
+      "href",
+      "https://www.paypal-status.com/product/sandbox",
+    );
+    await expect(statusLink).toHaveAttribute("target", "_blank");
+
+    await expectNoSeriousA11yViolations(
+      page,
+      "the poll mode popover after a 5xx auto-sync",
+    );
+    await focusByTab(page, statusLink);
+    await expect(statusLink).toBeFocused();
   });
 });
