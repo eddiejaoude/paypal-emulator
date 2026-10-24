@@ -71,13 +71,19 @@ import * as PORT_MAP from "./ports";
  *     run today; the shape to add when it does is to read a session
  *     subreaper as no owner rather than as a run.
  *   • cloudflared is named in #450's acceptance criteria, and its rule is the
- *     narrow one on purpose: the suite cannot spawn one at all (every server
- *     is pointed at a missing binary, e2e/support/cloudflared.ts) and a
- *     Studio-spawned tunnel publishes the port that Studio is bound to
- *     (lib/tunnel.ts `getTunnelTarget`), which is 2999 under `npm run dev`
- *     and never a suite port. So the only cloudflared this can reap is one
- *     holding a suite port AND publishing one, and the tunnel a developer
- *     started deliberately over `npm run dev` survives by construction.
+ *     narrow one on purpose, for two separate reasons. The suite cannot
+ *     spawn one at all: every server it starts is pointed at a missing
+ *     binary (e2e/support/cloudflared.ts), even though those servers are
+ *     bound to suite ports and a tunnel from one would now publish that port.
+ *     And a developer's Studio publishes the port it was started on
+ *     (lib/tunnel.ts `getTunnelTarget`), which is 2999 under `npm run dev`,
+ *     outside the window e2e/support/ports.ts derives (E2E_PORT, descending
+ *     from 3999). So the only cloudflared this can reap is one holding a
+ *     suite port AND publishing one, and the tunnel a developer started
+ *     deliberately survives by construction only while their `-p` stays
+ *     outside that window. A developer who moves Studio into it collides
+ *     with the suite on Studio's own port first, and that holder is
+ *     judged by the `next start` rule above, not by this one.
  *
  * Anything else holding a suite port is NOT killed. The run stops instead,
  * naming the port, the PID and the command line, which is #450's option 2
