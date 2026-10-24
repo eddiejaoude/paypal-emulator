@@ -9,8 +9,9 @@
  * skimmable. `tokenizeSnippet` reads the hand-written integration samples in
  * the connect wizard and every fenced block in the docs, which need template
  * literals, block comments, class and type names, a shell dialect that
- * knows a command from its arguments, and an HTML one for the v6 SDK shim's
- * script tag swap. `tokenizeJson` reads the bodies Studio
+ * knows a command from its arguments, an HTML one for the v6 SDK shim's
+ * script tag swap, and a Python one for the Python SDK's host override on
+ * the HTTP flavor (#1031). `tokenizeJson` reads the bodies Studio
  * shows a developer — an API response, a webhook payload, the diagnostic
  * bundle — where the object key is the thing worth a colour of its own, and
  * where the input is regularly not JSON at all.
@@ -194,7 +195,7 @@ export function tokenizeTs(code: string): Token[] {
 // ─── Snippet dialect ─────────────────────────────────────────────────────────
 
 /** The language a hand-written snippet is in. */
-export type SnippetLang = "ts" | "bash" | "html";
+export type SnippetLang = "ts" | "bash" | "html" | "python";
 
 /**
  * Split `code` on `re`, typing each match by which capture group fired.
@@ -442,17 +443,30 @@ const HTML_RE = /(<!--[\s\S]*?-->)|((?<==)(?:"[^"]*"|'[^']*'))/g;
 const HTML_GROUPS = ["comment", "string"] as const;
 
 /**
+ * The Python SDK override on Connect's HTTP flavor (#1031): `#` comments,
+ * quoted strings (triple-quoted first, so a docstring is one string),
+ * numbers, keywords, `True`/`False`/`None`, and capitalised names. The same
+ * types the TypeScript dialect emits and no others, so a Python card paints
+ * exactly like the cards beside it; a call such as `print(` stays plain, as
+ * it does in TypeScript, because `fn` is the shell dialect's command word.
+ */
+const PY_RE =
+  /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(\b\d+(?:\.\d+)?\b)|(\b(?:and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b)|(\b(?:True|False|None)\b)|(\b[A-Z][A-Za-z0-9_]*\b)/g;
+
+/**
  * Tokenize a hand-written snippet — the connect wizard's integration samples,
  * the `.env` blocks beside them, and every fenced block in the docs.
  *
  * `lang` picks the dialect: `bash` reads a shell block, command word included
  * ({@link tokenizeShell}); `html` colours comments and attribute values only;
- * `ts` knows template literals, block comments, numbers, the full keyword
- * set, literals and capitalised types.
+ * `python` reads `#` comments and Python's keywords; `ts` knows template
+ * literals, block comments, numbers, the full keyword set, literals and
+ * capitalised types.
  */
 export function tokenizeSnippet(code: string, lang: SnippetLang): Token[] {
   if (lang === "bash") return tokenizeShell(code);
   if (lang === "html") return splitByRegex(code, HTML_RE, HTML_GROUPS);
+  if (lang === "python") return splitByRegex(code, PY_RE, TS_GROUPS);
   return splitByRegex(code, TS_RE, TS_GROUPS);
 }
 
