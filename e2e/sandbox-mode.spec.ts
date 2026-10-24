@@ -881,7 +881,9 @@ test.describe("Sandbox mode", () => {
     );
     await expect(statusLink).toHaveAttribute("target", "_blank");
     await expect(
-      explainer.getByRole("link", { name: "PayPal docs →" }),
+      explainer.getByRole("link", {
+        name: "PayPal docs (opens in a new tab)",
+      }),
     ).toBeVisible();
     expect(statusRequests).toEqual([]);
 

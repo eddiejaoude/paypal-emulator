@@ -1,5 +1,6 @@
 import {
   ErrorExplanationCard,
+  ExternalLink,
   SandboxStatusLink,
 } from "@/components/dashboard/error-explanation-card";
 import { methodStyle } from "@/components/dashboard/request-styles";
@@ -86,7 +87,7 @@ function Trend({ trend }: { trend: readonly number[] }) {
  * unknown shape is never handed guessed advice).
  *
  * A group of sandbox calls PayPal did not answer, or answered with a 5xx,
- * links PayPal's sandbox status page in every branch but Studio's own
+ * links PayPal's sandbox status page once, in every branch but Studio's own
  * refusal (#1033). That is not a guess about the body: the group's key holds
  * its target and status, so every call in it went to the sandbox and got
  * that answer, and a 502 gateway page is the unknown shape an outage most
@@ -106,6 +107,7 @@ function Guidance({ group }: { group: ErrorGroup }) {
       </section>
     );
   }
+  const statusLink = linksSandboxStatus(group.target, group.status);
   if (group.explanations.length > 0) {
     return (
       <section>
@@ -117,16 +119,18 @@ function Guidance({ group }: { group: ErrorGroup }) {
             <ErrorExplanationCard
               key={explanation.code}
               explanation={explanation}
-              target={group.target}
-              status={group.status}
             />
           ))}
         </div>
+        {statusLink && (
+          <p className="mt-2">
+            <SandboxStatusLink />
+          </p>
+        )}
       </section>
     );
   }
   const named = group.identifiers.length > 0;
-  const statusLink = linksSandboxStatus(group.target, group.status);
   return (
     <section>
       <SectionLabel as="p" className="mb-1.5">
@@ -140,14 +144,9 @@ function Guidance({ group }: { group: ErrorGroup }) {
       {(named || statusLink) && (
         <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
           {named && (
-            <a
-              href={RESPONSES_DOCS}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
-            >
-              PayPal error reference →
-            </a>
+            <ExternalLink href={RESPONSES_DOCS}>
+              PayPal error reference
+            </ExternalLink>
           )}
           {statusLink && <SandboxStatusLink />}
         </p>

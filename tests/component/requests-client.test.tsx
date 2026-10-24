@@ -395,7 +395,7 @@ describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)
     ],
     ["no answer at all (status 0)", 0, "Target did not answer within 30s"],
   ])(
-    "links it beside PayPal's docs for a sandbox call with %s, in a new tab",
+    "links it once for a sandbox call with %s, in a new tab",
     (_, status, responseBody) => {
       expandFailed({ target: "sandbox", status, responseBody });
 
@@ -405,6 +405,29 @@ describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)
       expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
     },
   );
+
+  it("boundary: links it once for a call whose body names two catalogued issues", () => {
+    expandFailed({
+      target: "sandbox",
+      status: 500,
+      responseBody: JSON.stringify({
+        name: "INTERNAL_SERVICE_ERROR",
+        details: [{ issue: "INSTRUMENT_DECLINED" }],
+      }),
+    });
+
+    // Two explanation cards, each with PayPal's docs, and one status link.
+    expect(
+      screen.getAllByRole("link", {
+        name: "PayPal docs (opens in a new tab)",
+      }),
+    ).toHaveLength(2);
+    expect(
+      screen.getAllByRole("link", {
+        name: "PayPal sandbox status (opens in a new tab)",
+      }),
+    ).toHaveLength(1);
+  });
 
   it.each([
     ["sandbox", 499],

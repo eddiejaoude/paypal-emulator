@@ -222,7 +222,7 @@ test.describe("Recording API proxy", () => {
     await expect(panel.getByText(/Likely cause:/)).toBeVisible();
     await expect(panel.getByText(/approve link/)).toBeVisible();
     await expect(
-      panel.getByRole("link", { name: "PayPal docs →" }),
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
     ).toBeVisible();
   });
 
