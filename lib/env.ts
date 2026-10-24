@@ -1,16 +1,62 @@
 import "server-only";
 
 import type { StudioMode } from "@/lib/mode-copy";
-import { resolveDbEnv } from "@/lib/state-store";
+import { resolveDbEnv, storedForwardUrlSync } from "@/lib/state-store";
 import { isLocalOrigin } from "@/lib/request-origin";
 import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
 
 /**
- * The port Studio runs on in dev — the one place it is written down. The
- * emulator URLs below and the tunnel's local target (lib/tunnel.ts) both
- * derive from it.
+ * The port Studio runs on when nothing says otherwise: the `-p 2999` the npm
+ * scripts pass, and the one place the number is written down in code.
  */
-export const DEFAULT_PORT = "2999";
+const DEFAULT_PORT = "2999";
+
+/** A TCP port as digits only: anything else could rewrite the URL around it. */
+const PORT_PATTERN = /^\d{1,5}$/;
+const MAX_PORT = 65_535;
+
+/**
+ * The port Studio is bound to, read per call.
+ *
+ * `next dev` and `next start` write the port they are listening on to
+ * `process.env.PORT` inside the server's `listening` handler ("expose it to
+ * render workers", node_modules/next/dist/server/lib/start-server.js), and
+ * the same handler only then prepares the app and runs `register()`. So
+ * every route handler, server component, server action and the startup
+ * wiring block (instrumentation.ts, lib/startup-wiring.ts) reads the bound
+ * port: checked under both commands with `-p 4000`, where all four logged
+ * 4000 in one pid (#1037,
+ * https://github.com/eddiejaoude/paypal-dev-studio/issues/1037#issuecomment-6382374914).
+ * The value is the port actually bound, so `-p` decides it and a PORT line
+ * in .env.local changes nothing. A Studio started on another port therefore
+ * names and dials that port, with no second setting to keep in step. Unset
+ * or blank (a unit test, a script outside Next) falls back to the default.
+ *
+ * Fenced like STUDIO_MOCK_URL (`getMockUrlOverride` below): the answer is
+ * spliced into the self-call and public URLs, so a value that is not a port
+ * in 1..65535 is ignored with a warning. `80@evil.example` would otherwise
+ * turn `http://127.0.0.1:${port}` into a URL whose host is evil.example.
+ * Inside Next it cannot happen (Next writes a number), but any other process
+ * that imports this module reads whatever its environment holds.
+ *
+ * Read per call, never captured at load, like every environment answer in
+ * this file (check:docs `env-lazy`, #286).
+ */
+export function getStudioPort(): string {
+  const raw = process.env.PORT?.trim();
+  if (!raw) return DEFAULT_PORT;
+  const port = Number(raw);
+  if (!PORT_PATTERN.test(raw) || port < 1 || port > MAX_PORT) {
+    warnOnce(
+      "invalid-port",
+      `[studio] Ignoring PORT=${raw}: only a port number from 1 to ` +
+        `${MAX_PORT} is accepted, so Studio's own URLs cannot be redirected ` +
+        `off this machine. Using ${DEFAULT_PORT} instead.`,
+    );
+    return DEFAULT_PORT;
+  }
+  return String(port);
+}
 
 /**
  * Studio's two operating modes:
@@ -60,10 +106,10 @@ export async function getMode(): Promise<StudioMode> {
  *
  * Same fence, and for the same reason, as STUDIO_PAYPAL_API_BASE (see
  * `getApiBaseOverride` below): this value is where Studio's own PayPal client
- * points in offline mode, and it is also the URL the Connect wizard tells the
- * developer to configure in their app. A non-loopback value would redirect
+ * points in offline mode, and its origin is the one Connect hands out as the
+ * recording proxy for the developer's app. A non-loopback value would send
  * both off this machine, so it is ignored with a warning and the loopback
- * default is used instead.
+ * address on the port Studio is bound to (`getStudioPort`) is used instead.
  */
 function getMockUrlOverride(): string | null {
   const raw = process.env.STUDIO_MOCK_URL?.trim();
@@ -95,13 +141,14 @@ const LOOPBACK_HOST = "127.0.0.1";
  */
 export function getMockBaseUrl(): string {
   return (
-    getMockUrlOverride() ?? `http://${LOOPBACK_HOST}:${DEFAULT_PORT}/api/mock`
+    getMockUrlOverride() ??
+    `http://${LOOPBACK_HOST}:${getStudioPort()}/api/mock`
   );
 }
 
-/** Human-friendly emulator URL shown in the Connect wizard and docs. */
+/** Emulator URL for its HATEOAS links; Connect and the target card hand out the proxy (#1016, #1044). */
 export function getMockPublicUrl(): string {
-  return getMockUrlOverride() ?? `http://localhost:${DEFAULT_PORT}/api/mock`;
+  return getMockUrlOverride() ?? `http://localhost:${getStudioPort()}/api/mock`;
 }
 
 /** Studio's buyer-approval interstitial (app/approve/page.tsx). */
@@ -110,7 +157,7 @@ const APPROVE_PATH = "/approve";
 /**
  * Studio's own origin, as the developer reaches it. Taken from STUDIO_MOCK_URL
  * when one is set (it is loopback-fenced above and names the port Studio is
- * actually served on), otherwise the dev default.
+ * actually served on), otherwise the port Studio is bound to.
  */
 export function getStudioOrigin(): string {
   const override = getMockUrlOverride();
@@ -121,7 +168,7 @@ export function getStudioOrigin(): string {
       // Not parseable — fall through to the default below.
     }
   }
-  return `http://localhost:${DEFAULT_PORT}`;
+  return `http://localhost:${getStudioPort()}`;
 }
 
 /** The path Studio's recording proxy answers on, under Studio's own origin. */
@@ -233,18 +280,111 @@ export function warnOnce(key: string, message: string): void {
   console.warn(message);
 }
 
+/** Where the forward target in effect came from. */
+export type ForwardUrlSource = "env" | "settings";
+
+/** Longest forward target Settings stores. */
+export const MAX_FORWARD_URL_LENGTH = 2048;
+
 /**
- * Returns the URL Studio forwards received PayPal webhooks to.
- * Optional — if unset, Studio still receives and logs events but doesn't forward.
+ * Why `value` cannot be stored as the forward target from Settings, or null
+ * when it can (#1015). The sentence is the refusal the field shows, so each
+ * one says what to do instead.
+ *
+ * LOOPBACK ONLY, on the fixed allowlist `isLocalOrigin` keeps: the same fence
+ * STUDIO_MOCK_URL and STUDIO_PAYPAL_API_BASE sit behind above. A browser
+ * session must not be able to send Studio's deliveries, which can carry payer
+ * details, off this machine. A LAN or container host stays possible through
+ * STUDIO_FORWARD_URL, which only whoever starts the process can set.
+ *
+ * "" is not judged here: it is how a caller asks to clear the target. Only
+ * a value with something in it is a URL to check, and whitespace is refused
+ * rather than trimmed, so a field holding only spaces can never clear the
+ * target by accident.
+ */
+export function forwardTargetProblem(value: string): string | null {
+  if (value.trim() === "") {
+    return "That field holds only spaces. Enter your handler's URL, or use Clear target to stop forwarding.";
+  }
+  if (/\s/.test(value)) {
+    return "A URL cannot contain spaces. Remove them and save again.";
+  }
+  if (value.length > MAX_FORWARD_URL_LENGTH) {
+    return `Keep the URL to ${MAX_FORWARD_URL_LENGTH} characters or fewer.`;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return "Studio cannot read that as a URL. Enter the full address, for example http://localhost:3000/api/webhooks/paypal.";
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return "Studio delivers webhooks over HTTP, so the URL has to start with http:// or https://.";
+  }
+  if (!isLocalOrigin(value)) {
+    return `Settings only forwards to this machine: localhost, 127.0.0.1 or [::1]. To forward to ${url.hostname}, set STUDIO_FORWARD_URL in Studio's environment and restart Studio.`;
+  }
+  return null;
+}
+
+/**
+ * The forward target in effect and where it came from, or null when none is.
+ *
+ * STUDIO_FORWARD_URL wins whenever it is set: whoever starts the process has
+ * the last word, the way STUDIO_OFFLINE=1 outranks the sidebar's API target.
+ * Set but empty counts as unset, as it always has (`hasForwardUrl` read it
+ * with `!!`), which is what lets the e2e servers write `STUDIO_FORWARD_URL:
+ * ""` to mean "no target". Otherwise the target saved in Settings, read from
+ * .studio/state.json on every call, so a save reaches the next delivery with
+ * no restart.
+ *
+ * The stored value is checked again on the way out. Settings only ever
+ * writes a loopback URL, but state.json is a file, and a value that did not
+ * come through that check must not become a delivery target either.
+ */
+export function forwardUrlSetting(): {
+  url: string;
+  source: ForwardUrlSource;
+} | null {
+  const fromEnv = process.env.STUDIO_FORWARD_URL;
+  if (fromEnv) return { url: fromEnv, source: "env" };
+  const stored = storedForwardUrlSync();
+  if (!stored) return null;
+  const problem = forwardTargetProblem(stored);
+  if (problem) {
+    warnOnce(
+      "stored-forward-url-refused",
+      `[studio] Ignoring the forward target stored in state.json: ${problem}`,
+    );
+    return null;
+  }
+  return { url: stored, source: "settings" };
+}
+
+/**
+ * Returns the URL Studio forwards received PayPal webhooks to, or "" when
+ * none is set. Optional: with no target, Studio still receives and logs
+ * events but doesn't forward them.
  * Example: http://localhost:3000/api/webhooks/paypal (your app on the default port)
  */
 export function getForwardUrl(): string {
-  return process.env.STUDIO_FORWARD_URL ?? "";
+  return forwardUrlSetting()?.url ?? "";
 }
 
 /** Returns whether a forward target is configured. */
 export function hasForwardUrl(): boolean {
-  return !!process.env.STUDIO_FORWARD_URL;
+  return forwardUrlSetting() !== null;
+}
+
+/**
+ * The target saved in Settings that STUDIO_FORWARD_URL is outranking, or
+ * null. The locked Settings field names it, because it takes over deliveries
+ * again the moment the variable is unset, and nothing else would say so.
+ */
+export function shadowedForwardUrl(): string | null {
+  if (!process.env.STUDIO_FORWARD_URL) return null;
+  const stored = storedForwardUrlSync();
+  return stored && forwardTargetProblem(stored) === null ? stored : null;
 }
 
 /**
@@ -261,4 +401,24 @@ export function getUnverifiedForwardOverride(): boolean {
   return resolveUnverifiedForwardOverride(
     process.env.STUDIO_FORWARD_UNVERIFIED,
   );
+}
+
+/**
+ * Whether `url` is Studio's own approval page: the origin and path
+ * {@link getApprovalReturnUrls} hands out, whatever query follows, so the
+ * cancel leg's `?cancelled=1` matches too. The approval card reads it so the
+ * dashboard overlay can settle in place instead of hard-navigating to the
+ * page it already shows (#1022). Exact by construction: the same function
+ * that built the URL decides, however the developer typed the host.
+ */
+export function isStudioApprovalPage(url: string | undefined): boolean {
+  if (!url) return false;
+  const page = new URL(getApprovalReturnUrls().returnUrl);
+  try {
+    const target = new URL(url);
+    return target.origin === page.origin && target.pathname === page.pathname;
+  } catch {
+    // A stored URL that does not parse is not this page.
+    return false;
+  }
 }

@@ -6,8 +6,8 @@ import {
 import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
- * Whether STUDIO_FORWARD_URL is configured and the server at that address is
- * responding.
+ * Whether a forward target is configured (in Settings, or by
+ * STUDIO_FORWARD_URL) and the server at that address is responding.
  *
  * The configuration half is server-rendered into the header by the dashboard
  * layout (lib/forward-target.ts), so this endpoint exists for the one field

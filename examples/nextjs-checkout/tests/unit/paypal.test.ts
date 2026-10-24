@@ -169,6 +169,24 @@ describe("PayPal client boundaries", () => {
     expect(
       new Headers(fetchMock.mock.calls[3]?.[1]?.headers).get("Authorization"),
     ).toBe("Bearer sandbox-token");
+
+    // Studio is told the call is its own example store's, token exchange
+    // included, so its Overview and Health never count the demo as the
+    // reader's app. PayPal's sandbox is never sent Studio's header.
+    for (const index of [0, 1]) {
+      expect(
+        new Headers(fetchMock.mock.calls[index]?.[1]?.headers).get(
+          "x-studio-origin",
+        ),
+      ).toBe("example-store");
+    }
+    for (const index of [2, 3]) {
+      expect(
+        new Headers(fetchMock.mock.calls[index]?.[1]?.headers).has(
+          "x-studio-origin",
+        ),
+      ).toBe(false);
+    }
   });
 
   it("verifies a forwarded delivery through Studio and any other against PayPal", () => {

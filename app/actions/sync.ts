@@ -87,6 +87,7 @@ import { envDbExists, withDbEnv } from "@/lib/db";
 import { getTunnelState, withTunnelWebhookHandover } from "@/lib/tunnel";
 import { getPollerState } from "@/lib/poller";
 import { emitTransfer } from "@/lib/event-bus";
+import { isPayPalSideFailure } from "@/lib/paypal-http";
 import {
   NO_SANDBOX_CREDENTIALS_MESSAGE,
   listProfileSummaries,
@@ -132,6 +133,15 @@ export type SyncResult = ActionResult<{
    * running one does not cover waits for it too, then starts its own run.
    */
   joined?: true;
+  /**
+   * Present when a failure this run reports was PayPal not answering, or
+   * answering with a 5xx (isPayPalSideFailure, lib/paypal-http.ts): the
+   * token exchange, or any type a full or partial run lost. A surface that
+   * shows the failure links PayPal's sandbox status page on it (#1033), so a
+   * developer can tell an outage from their own mistake. Absent for every
+   * other failure, the Transaction Search 403 included.
+   */
+  paypalSideFailure?: true;
 }>;
 
 /**
@@ -670,6 +680,17 @@ type PullOutcome =
   | { ok: false; type: SyncDataType; error: string };
 
 /**
+ * {@link attemptPull}'s outcome: a failed one also says whether PayPal's side
+ * caused it, read off the error before it is flattened into a sentence. Only
+ * `runFullSync` reads it, for `SyncResult.paypalSideFailure`; the stored
+ * profile sync keeps the plain {@link PullOutcome}, because nothing it
+ * reports carries the flag.
+ */
+type AttemptedPull =
+  | Extract<PullOutcome, { ok: true }>
+  | (Extract<PullOutcome, { ok: false }> & { paypalSide: boolean });
+
+/**
  * One unit, settled. This never rejects, which is what lets the four run
  * under a plain `Promise.all` and still all be attempted. `allSettled` would
  * do the same job but hands back reasons with nothing attached to them, and
@@ -679,7 +700,7 @@ type PullOutcome =
 async function attemptPull(
   type: SyncDataType,
   token: string,
-): Promise<PullOutcome> {
+): Promise<AttemptedPull> {
   try {
     return { ok: true, type, ...(await pullDataType(type, token)) };
   } catch (err) {
@@ -687,6 +708,7 @@ async function attemptPull(
       ok: false,
       type,
       error: err instanceof Error ? err.message : `Could not sync ${type}`,
+      paypalSide: isPayPalSideFailure(err),
     };
   }
 }
@@ -899,7 +921,10 @@ async function abandonRun(
   run: RunRecord,
   prevSource: DataSource | null,
   error: string,
-  counts: SyncRunCounts = {},
+  {
+    counts = {},
+    paypalSide = false,
+  }: { counts?: SyncRunCounts; paypalSide?: boolean } = {},
 ): Promise<SyncResult> {
   await addSyncRun({
     ...run,
@@ -919,7 +944,9 @@ async function abandonRun(
   // signal open tabs get that the pull died.
   emitTransfer({ kind: "sync", direction: "inbound", outcome: "failed" });
 
-  return { success: false, error };
+  return paypalSide
+    ? { success: false, error, paypalSideFailure: true }
+    : { success: false, error };
 }
 
 /** The body of {@link syncAll}, pinned to one environment by its caller. */
@@ -939,7 +966,9 @@ async function runFullSync(
       err,
       SYNC_NEXT_STEP,
     );
-    return abandonRun(run, prevSource, error);
+    return abandonRun(run, prevSource, error, {
+      paypalSide: isPayPalSideFailure(err),
+    });
   }
 
   const outcomes = await Promise.all(
@@ -949,17 +978,23 @@ async function runFullSync(
   const counts: SyncRunCounts = {};
   const failures: SyncTypeFailure[] = [];
   let changed = 0;
+  let paypalSide = false;
   for (const outcome of outcomes) {
     if (outcome.ok) {
       Object.assign(counts, outcome.counts);
       changed += outcome.changed;
-    } else failures.push({ type: outcome.type, error: outcome.error });
+    } else {
+      failures.push({ type: outcome.type, error: outcome.error });
+      paypalSide ||= outcome.paypalSide;
+    }
   }
 
   // Nothing landed at all: the total failure this action has always reported,
   // revert included.
   if (failures.length === SYNC_DATA_TYPES.length) {
-    return abandonRun(run, prevSource, describeSyncFailures(failures));
+    return abandonRun(run, prevSource, describeSyncFailures(failures), {
+      paypalSide,
+    });
   }
 
   // ONE run for one click, holding what actually landed. A partial run is
@@ -988,9 +1023,10 @@ async function runFullSync(
   // The data source is NOT reverted here, even though something failed:
   // PayPal was reached and rows were written, so going back to the emulator
   // would hide the data this run just landed behind the sample set.
-  return failures.length > 0
-    ? { success: true, counts, failures }
-    : { success: true, counts };
+  if (failures.length === 0) return { success: true, counts };
+  return paypalSide
+    ? { success: true, counts, failures, paypalSideFailure: true }
+    : { success: true, counts, failures };
 }
 
 /**
@@ -1078,7 +1114,7 @@ async function runTypeSync(
       run,
       prevSource,
       thrownMessage(`sync ${type}`, err, SYNC_NEXT_STEP),
-      { [type]: 0 },
+      { counts: { [type]: 0 }, paypalSide: isPayPalSideFailure(err) },
     );
   }
 }

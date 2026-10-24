@@ -38,9 +38,11 @@
  *     with the catch-all pattern `^[\S\s]*$`, so `usd` and `€€€` pass it.
  *     PayPal wants the ISO-4217 code, upper case, except on the fields
  *     sandbox was measured taking `usd` on: Invoicing v2's
- *     `detail.currency_code` (PR #259) and the Orders v2 amount, breakdown
- *     and item money (#741). Those pass CURRENCY_CODE_ANY_CASE from
- *     lib/money.ts, which refuses only digits, symbols and blanks.
+ *     `detail.currency_code` (PR #259) and the Orders v2 breakdown and item
+ *     money (#741). Those pass CURRENCY_CODE_ANY_CASE from lib/money.ts,
+ *     which refuses only digits, symbols and blanks. An Orders v2 unit's own
+ *     `amount` passes CURRENCY_CODE_ANY_TEXT, which refuses only blanks:
+ *     sandbox answers a digit or a symbol there at 422 (#763).
  *
  * A request that breaks both a schema rule and a hand rule never reports the
  * same field twice: `validationError` de-duplicates on (field, issue).

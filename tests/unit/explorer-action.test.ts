@@ -28,6 +28,7 @@ import type { ExplorerDraft } from "@/lib/explorer/request";
 import { clearPayPalToken } from "@/lib/paypal-api";
 import { tempDataDir } from "../support/temp-data-dir";
 import { at } from "../support/at";
+import { loopbackRequest } from "../support/loopback-request";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
@@ -623,5 +624,60 @@ describe("sendExplorerRequest", () => {
       explorer.sendExplorerRequest(draft("POST /v2/checkout/orders")),
     ).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("an Explorer send, recorded by the real proxy (#1052)", () => {
+  it("is logged as the Explorer's and never counted as the developer's app", async () => {
+    // The loopback hop reaches the real recording proxy route, and only its
+    // forward to the emulator is answered by a stub. So the header the action
+    // sets, the column the proxy stores and the readers that mean "your app"
+    // are all the real ones, end to end.
+    const route = await import("@/app/api/paypal/[...path]/route");
+    fetchMock.mockImplementation(
+      async (input: string, init: RequestInit | undefined) => {
+        const url = String(input);
+        if (url.includes("/v1/oauth2/token")) {
+          return new Response(
+            JSON.stringify({ access_token: "test-token", expires_in: 32000 }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url.startsWith(`http://${LOCAL_HOST}/api/paypal/`)) {
+          // Addressed to localhost, as the real loopback hop is, so the
+          // proxy's Host gate lets it through.
+          const { method = "GET", ...rest } = init ?? {};
+          const { pathname, search } = new URL(url);
+          return route.GET(
+            loopbackRequest(`${pathname}${search}`, method, rest),
+          );
+        }
+        return new Response(JSON.stringify({ products: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    );
+
+    const result = await explorer.sendExplorerRequest(
+      draft("GET /v1/catalogs/products"),
+    );
+    expect(result).toMatchObject({ success: true, status: 200 });
+
+    const { getApiLogs, hasDeveloperProxyCall } =
+      await import("@/lib/api-log-store");
+    const recorded = (await getApiLogs(50)).filter((log) =>
+      log.path.startsWith("/v1/catalogs/products"),
+    );
+    expect(recorded.map((log) => log.origin)).toEqual(["explorer"]);
+
+    // Connect your app stays unticked, and Health's API card is empty.
+    expect(await hasDeveloperProxyCall()).toBe(false);
+    const { readFirstSessionFacts } = await import("@/lib/first-session");
+    expect((await readFirstSessionFacts()).developerCall).toBe(false);
+    const { getHealthHistory } = await import("@/lib/health-history-store");
+    const { metrics } = await getHealthHistory("1h");
+    expect(metrics.api.current).toEqual({});
+    expect(metrics["api-latency"].current).toEqual({});
   });
 });

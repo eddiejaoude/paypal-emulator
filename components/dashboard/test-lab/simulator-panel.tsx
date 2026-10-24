@@ -7,7 +7,8 @@
  */
 
 import React, { useState, useTransition } from "react";
-import { orderIntent } from "@/types";
+import Link from "next/link";
+import { customerLabelFor, orderIntent } from "@/types";
 import type { PaymentRecord, Subscriber } from "@/types";
 import { Select } from "@/components/ui/select";
 import type { SimulatableEvent } from "@/app/dashboard/sandbox/page";
@@ -27,6 +28,10 @@ import {
   SandboxSection,
 } from "@/components/dashboard/test-lab/section";
 import type { Report } from "@/components/dashboard/test-lab/response-console";
+import {
+  FORWARD_TARGET_HREF,
+  SET_FORWARD_TARGET_ACTION,
+} from "@/lib/mode-copy";
 
 // ─── Resource picker helpers ──────────────────────────────────────────────────
 
@@ -49,21 +54,28 @@ function buildResourceOptions(
   subscribers: Subscriber[],
 ): ResourceOption[] {
   if (category === "order") {
-    return payments.map((p): ResourceOption => ({
-      value: p.id,
-      label: `…${p.id.slice(-10)}  ·  ${p.customer.length > 28 ? p.customer.slice(0, 28) + "…" : p.customer}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
-      data: {
-        id: p.id,
-        type: "order",
-        // Only an Orders v2 order carries an intent — a reporting row
-        // leaves it unset rather than claiming CAPTURE.
-        intent: orderIntent(p),
-        amount: p.amount,
-        currency: p.currency,
-        customer: p.customer,
-        status: p.status,
-      },
-    }));
+    return payments.map((p): ResourceOption => {
+      const customerLabel = customerLabelFor(p);
+      return {
+        value: p.id,
+        label: `…${p.id.slice(-10)}  ·  ${customerLabel.length > 28 ? customerLabel.slice(0, 28) + "…" : customerLabel}  ·  ${p.currency} ${p.amount.toFixed(2)}`,
+        data: {
+          id: p.id,
+          type: "order",
+          // Only an Orders v2 order carries an intent — a reporting row
+          // leaves it unset rather than claiming CAPTURE.
+          intent: orderIntent(p),
+          amount: p.amount,
+          currency: p.currency,
+          // The raw email, not the label: a handler looks the customer up
+          // by it, so "unknown" must never reach the payload. An empty one
+          // stays empty, and the console's chips drop it
+          // (app/actions/sandbox.ts, resourceMeta).
+          customer: p.customer,
+          status: p.status,
+        },
+      };
+    });
   }
 
   return subscribers.map((s): ResourceOption => ({
@@ -385,8 +397,14 @@ export function WebhookSection({
             </p>
           ) : (
             <p className="mt-1.5 text-[11px] text-amber-600">
-              Set <code className="font-mono">STUDIO_FORWARD_URL</code> in your
-              .env so Studio knows where to deliver this event.
+              No forward target is set, so Studio has nowhere to deliver this
+              event.{" "}
+              <Link
+                href={FORWARD_TARGET_HREF}
+                className="underline underline-offset-2 hover:text-amber-500"
+              >
+                {SET_FORWARD_TARGET_ACTION}
+              </Link>
             </p>
           )}
         </div>

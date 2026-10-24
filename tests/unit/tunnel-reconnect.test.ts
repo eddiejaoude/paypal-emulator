@@ -56,11 +56,12 @@ const hoisted = vi.hoisted(() => {
   return {
     FakeTunnel,
     spawned,
-    quick: () => {
+    // A spy, so a test can read the origin each spawn was asked to dial.
+    quick: vi.fn((_target: string) => {
       const t = new FakeTunnel();
       spawned.push(t);
       return t;
-    },
+    }),
     existsSync: vi.fn(() => true),
     // The registration answer carries the profile whose app holds the
     // endpoint, so deliveries can be filed against that account.
@@ -96,6 +97,7 @@ vi.mock("@/lib/tunnel-webhook", () => ({
 import {
   getRegisteredTunnelWebhook,
   getTunnelState,
+  getTunnelTarget,
   setTunnelWebhookId,
   startCloudflared,
   stopCloudflared,
@@ -134,6 +136,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe("startup", () => {
@@ -146,6 +149,25 @@ describe("startup", () => {
       reconnectAttempt: 0,
       error: null,
     });
+  });
+
+  // The header's "Forwarding to" line renders getTunnelTarget(), so it is
+  // only true while that is the origin the process is spawned against (#1020).
+  it("dials the target the header names, on Studio's default port", async () => {
+    await startActive();
+    expect(getTunnelTarget()).toBe("http://127.0.0.1:2999");
+    expect(hoisted.quick).toHaveBeenCalledTimes(1);
+    expect(hoisted.quick).toHaveBeenCalledWith(getTunnelTarget());
+  });
+
+  // A Studio started with `-p 4000`: Next writes the bound port to PORT, and
+  // the tunnel has to publish that port rather than a 2999 nothing answers
+  // on (#1037). Read when the tunnel starts, not when the module loaded.
+  it("dials the port Studio is bound to", async () => {
+    vi.stubEnv("PORT", "4000");
+    await startActive();
+    expect(getTunnelTarget()).toBe("http://127.0.0.1:4000");
+    expect(hoisted.quick).toHaveBeenCalledWith("http://127.0.0.1:4000");
   });
 
   it("refuses to start when the binary is not installed", async () => {

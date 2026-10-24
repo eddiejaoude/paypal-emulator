@@ -23,6 +23,7 @@
 
 import { headers } from "next/headers";
 import { getPayPalToken } from "@/lib/paypal-api";
+import { ORIGIN_HEADER, studioOriginHeader } from "@/lib/proxy-headers";
 import { redactForStorage } from "@/lib/redact";
 import {
   assertLocalRequest,
@@ -40,7 +41,6 @@ import {
   isTokenExchange,
   normaliseReplayPath,
   parseHeaderLines,
-  TOKEN_EXCHANGE_PATH,
 } from "@/lib/replay";
 import { deleteRequestView, saveRequestView } from "@/lib/request-view-store";
 import { REQUESTS_PATH } from "@/lib/request-filters";
@@ -86,9 +86,10 @@ export async function replayRecordedRequest(
   }
   if (isTokenExchange(path)) {
     return fail(
-      `${TOKEN_EXCHANGE_PATH} cannot be replayed: its credential is a Basic ` +
-        "pair Studio never stores. Studio mints the bearer token for every " +
-        "other replay itself.",
+      `${path.split("?")[0]} cannot be replayed: PayPal's token calls take ` +
+        "a Basic pair Studio never stores, and a terminate's token is masked " +
+        "in the log. Studio mints the bearer token for every other replay " +
+        "itself.",
     );
   }
 
@@ -127,8 +128,16 @@ export async function replayRecordedRequest(
     res = await fetch(`http://${host}/api/paypal${path}`, {
       method,
       headers: {
-        ...replayHeaders,
+        // An edited line naming the origin in any case is dropped: two
+        // spellings of one header are joined into one value by fetch, and
+        // "replay" is the only answer for a call this action sends (#1052).
+        ...Object.fromEntries(
+          Object.entries(replayHeaders).filter(
+            ([name]) => name.toLowerCase() !== ORIGIN_HEADER,
+          ),
+        ),
         authorization: `Bearer ${token}`,
+        ...studioOriginHeader("replay"),
       },
       ...(sendBody ? { body: input.body } : {}),
       cache: "no-store",

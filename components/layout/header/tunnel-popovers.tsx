@@ -6,6 +6,7 @@
  * behind. Presentational — the toggle owns the tunnel state and the actions.
  */
 
+import { SandboxStatusLink } from "@/components/dashboard/error-explanation-card";
 import { Button } from "@/components/ui/button";
 import { IconX } from "@/components/ui/icons";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
@@ -15,17 +16,23 @@ const WEBHOOK_PATH = "/api/webhooks/paypal";
 /** A live tunnel: its public URL, what it forwards to, and its PayPal registration. */
 export function TunnelDetails({
   url,
+  target,
   webhookId,
   webhookError,
   syncError,
+  syncStatusLink,
   isPending,
   onClose,
   onStop,
 }: {
   url: string;
+  /** The origin cloudflared dials (lib/tunnel.ts `getTunnelTarget`). */
+  target: string;
   webhookId: string | null;
   webhookError: string | null;
   syncError: string | null;
+  /** The auto-sync failed on PayPal's side: link its sandbox status page. */
+  syncStatusLink: boolean;
   isPending: boolean;
   onClose: () => void;
   onStop: () => void;
@@ -55,8 +62,9 @@ export function TunnelDetails({
         </div>
         <div>
           <p className="text-xs text-zinc-400">Forwarding to</p>
-          <p className="mt-0.5 font-mono text-xs text-zinc-300">
-            localhost:2999{WEBHOOK_PATH}
+          <p className="mt-0.5 font-mono text-xs text-zinc-300 break-all">
+            {target}
+            {WEBHOOK_PATH}
           </p>
         </div>
         <div>
@@ -89,6 +97,12 @@ export function TunnelDetails({
           <p className="text-xs text-amber-400 break-words">
             Auto-sync failed: {syncError}. The dashboard may be showing stale
             data. Use the Sync button to retry.
+            {syncStatusLink && (
+              <>
+                {" "}
+                <SandboxStatusLink />
+              </>
+            )}
           </p>
         )}
       </div>

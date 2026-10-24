@@ -72,6 +72,15 @@ export function ResponseConsole({
 
   const result = entry?.result ?? null;
 
+  // On the emulator the approve step is the panel's in-place control
+  // (buyer-approval.tsx, #1022). A chip linking the emulator's absolute
+  // approve URL would be a second route to the standalone page, in a new tab,
+  // whose "Back to Studio" skips the capture step (#1091). On PayPal's sandbox
+  // that URL is the only route, so the chip stays there.
+  const chips = Object.entries(result?.meta ?? {}).filter(
+    ([k]) => !(target === "emulator" && k === "approveUrl"),
+  );
+
   // 204 is a success PayPal answers with for void — labelling it "Error"
   // (the old fallback) contradicted the green status and the response body.
   const statusText = !result
@@ -126,10 +135,10 @@ export function ResponseConsole({
             </span>
           </div>
 
-          {/* Meta chips (orderId, approveUrl, etc.) */}
-          {result.meta && Object.entries(result.meta).length > 0 && (
+          {/* Meta chips (orderId, sandbox approveUrl, etc.) */}
+          {chips.length > 0 && (
             <div className="flex flex-wrap gap-2 border-b border-zinc-800 px-4 py-2.5">
-              {Object.entries(result.meta).map(([k, v]) => (
+              {chips.map(([k, v]) => (
                 <div
                   key={k}
                   className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1"

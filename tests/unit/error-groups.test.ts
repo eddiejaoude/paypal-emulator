@@ -20,10 +20,12 @@ import {
   errorGroupHref,
   groupFailures,
   isErrorGroupId,
+  REQUEST_SOURCE_LABELS,
   trendSummary,
   TREND_BUCKETS,
   type InboxCall,
 } from "@/lib/error-groups";
+import { STUDIO_ORIGINS } from "@/lib/proxy-headers";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 
 tempDataDir("error-groups", {
@@ -114,6 +116,31 @@ describe("grouping failed calls", () => {
     ).toBe("sample");
   });
 
+  it("never merges a failure Studio sent itself with the same failure from the app", () => {
+    // #1052: an Explorer send and the app's own call to the same endpoint
+    // can fail identically, and "your traffic" would be false for one.
+    const inbox = groupFailures([
+      call({ id: "req-app" }),
+      call({ id: "req-explorer", origin: "explorer" }),
+      call({ id: "req-example", origin: "example-store" }),
+      // A later build's sender read back by this one: still not the app.
+      call({ id: "req-unlisted", origin: "unlisted" }),
+    ]);
+
+    expect(inbox.groups).toHaveLength(4);
+    const sourceOf = (id: string) =>
+      inbox.groups.find((g) => g.members[0]?.id === id)?.source;
+    expect(sourceOf("req-app")).toBe("proxy");
+    expect(sourceOf("req-explorer")).toBe("explorer");
+    expect(sourceOf("req-example")).toBe("example-store");
+    expect(sourceOf("req-unlisted")).toBe("unlisted");
+    // The inbox renders REQUEST_SOURCE_LABELS[group.source], so every
+    // sender it can be handed has to have a name there.
+    for (const origin of [...STUDIO_ORIGINS, "unlisted"] as const) {
+      expect(REQUEST_SOURCE_LABELS[origin], origin).toBeTruthy();
+    }
+  });
+
   it("gives an unrecognized error shape no advice, and names no identifier", () => {
     const inbox = groupFailures([
       call({
@@ -198,6 +225,96 @@ describe("grouping failed calls", () => {
     expect(inbox.groups[0]?.identifiers).toEqual([]);
     expect(inbox.groups[0]?.explanations.map((e) => e.code)).toEqual([
       "NO_RESPONSE",
+    ]);
+  });
+
+  it("explains a 404 on a Payments v1 path as that API, in its own group, with its identifiers kept", () => {
+    const unserved = JSON.stringify({
+      name: "RESOURCE_NOT_FOUND",
+      details: [{ issue: "INVALID_RESOURCE_ID" }],
+    });
+    const inbox = groupFailures([
+      call({
+        id: "req-v1-1",
+        path: "/v1/payments/payment",
+        status: 404,
+        responseBody: unserved,
+      }),
+      call({
+        id: "req-v1-2",
+        path: "/v1/payments/payment",
+        status: 404,
+        responseBody: unserved,
+      }),
+      call({
+        id: "req-stale",
+        path: "/v2/checkout/orders/ORDER-GONE",
+        method: "GET",
+        status: 404,
+        responseBody: unserved,
+      }),
+    ]);
+    const v1 = inbox.groups.find((g) => g.endpoint === "/v1/payments/payment");
+    expect(v1?.count).toBe(2);
+    expect(v1?.failureClass).toBe("not-found");
+    expect(v1?.identifiers).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
+    ]);
+    expect(v1?.explanations.map((e) => e.code)).toEqual(["Payments v1"]);
+
+    // Boundary: a stale Orders v2 id with the same body keeps the id's
+    // explanation, and never shares the v1 group.
+    const stale = inbox.groups.find((g) => g.endpoint !== v1?.endpoint);
+    expect(stale?.explanations.map((e) => e.code)).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
+    ]);
+  });
+
+  it("boundary: a non-404 on a Payments v1 path is explained by its identifiers", () => {
+    const inbox = groupFailures([
+      call({ id: "req-v1-422", path: "/v1/payments/payment" }),
+    ]);
+    expect(inbox.groups[0]?.explanations.map((e) => e.code)).toEqual([
+      "ORDER_NOT_APPROVED",
+    ]);
+  });
+
+  it("explains a sale 404 as Payments v1 only where the emulator answered it", () => {
+    const unserved = JSON.stringify({
+      name: "RESOURCE_NOT_FOUND",
+      details: [{ issue: "INVALID_RESOURCE_ID" }],
+    });
+    const sale = "/v1/payments/sale/8AB12345CD678901E";
+    const inbox = groupFailures([
+      call({
+        id: "req-sale-emulator",
+        method: "GET",
+        path: sale,
+        status: 404,
+        responseBody: unserved,
+        target: "emulator",
+      }),
+      call({
+        id: "req-sale-sandbox",
+        method: "GET",
+        path: sale,
+        status: 404,
+        responseBody: unserved,
+        target: "sandbox",
+      }),
+    ]);
+    const explained = (target: string) =>
+      inbox.groups
+        .find((g) => g.target === target)
+        ?.explanations.map((e) => e.code);
+    expect(explained("emulator")).toEqual(["Payments v1"]);
+    // Boundary: on the sandbox a sale 404 is a wrong id, which current
+    // subscription code can hit, so the id's own explanation stands.
+    expect(explained("sandbox")).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
     ]);
   });
 

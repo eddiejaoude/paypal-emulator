@@ -55,3 +55,89 @@ export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
  * local file. Here rather than in the route for the reason above.
  */
 export const LOG_ID_HEADER = "x-studio-log-id";
+
+/**
+ * The REQUEST header a sender inside Studio names itself with when it calls
+ * the recording proxy (#1052). The proxy records the value in
+ * `api_logs.origin`, the way it records `x-studio-scenario` in
+ * `scenario_id`, and every reader that means "the developer's app" (Health's
+ * API counts, the Overview's Connect your app tick, the recurring-errors
+ * source) leaves a row that carries one out.
+ *
+ * Studio's alone: it is not in FORWARD_REQUEST_HEADERS and must never be
+ * added there, so PayPal is never told which part of Studio sent a call. A
+ * call with no header, which is every call the developer's app makes and
+ * every row recorded before the column existed, stores NULL and is the
+ * developer's.
+ *
+ * Any local caller can send it. That is acceptable because the only thing it
+ * can do is take the sender's own calls out of the "your app" counts, which
+ * is what it is for.
+ */
+export const ORIGIN_HEADER = "x-studio-origin";
+
+/**
+ * Every sender inside Studio that dials the proxy, and the bundled example
+ * store (examples/nextjs-checkout), which is not the developer's app either.
+ * A value outside this list is not recorded: a stored origin is a claim about
+ * who sent the call, and an unknown word claims nothing a reader can name.
+ */
+export const STUDIO_ORIGINS = [
+  "explorer",
+  "replay",
+  "workflow",
+  "test-lab",
+  "example-store",
+] as const;
+
+export type StudioOrigin = (typeof STUDIO_ORIGINS)[number];
+
+/**
+ * What a stored `api_logs.origin` reads back as: one of STUDIO_ORIGINS, or
+ * `unlisted` for a value this build does not know, which a later build that
+ * added a sender wrote into the same data directory. Unlisted is still
+ * Studio's: the SQL readers leave every non-NULL origin out of "your app",
+ * and the in-memory readers (the error inbox, the request detail) must agree
+ * rather than fall back to filing the row as the developer's.
+ */
+export type RecordedOrigin = StudioOrigin | "unlisted";
+
+/** How each sender is named wherever a recorded call says who sent it. */
+export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
+  explorer: "API Explorer",
+  replay: "Request replay",
+  workflow: "Workflow run",
+  "test-lab": "Test Lab scenario",
+  "example-store": "Example store",
+  unlisted: "Unlisted Studio sender",
+};
+
+/** The sender a header names, or undefined for none or an unknown word. */
+export function parseStudioOrigin(
+  value: string | null | undefined,
+): StudioOrigin | undefined {
+  return STUDIO_ORIGINS.find((origin) => origin === value);
+}
+
+/**
+ * The sender a stored column names. NULL (any non-string) is the
+ * developer's app; any string is Studio's, known or not, exactly as the SQL
+ * readers' `origin IS NULL` draws the line.
+ */
+export function parseRecordedOrigin(
+  value: unknown,
+): RecordedOrigin | undefined {
+  if (typeof value !== "string") return undefined;
+  return parseStudioOrigin(value) ?? "unlisted";
+}
+
+/**
+ * The header a Studio sender adds to its call through the proxy. Spread
+ * LAST into the request's headers, so no header a draft, a replay's edited
+ * lines or a workflow step carried can name a different sender.
+ */
+export function studioOriginHeader(
+  origin: StudioOrigin,
+): Record<typeof ORIGIN_HEADER, StudioOrigin> {
+  return { [ORIGIN_HEADER]: origin };
+}

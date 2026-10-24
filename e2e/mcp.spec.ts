@@ -269,9 +269,10 @@ test.describe("MCP endpoint", () => {
     expect(byId.environment?.status).toBe("pass");
     expect(byId.environment?.detail).toBe(OFFLINE_PIN_HINT);
 
-    // Offline, an absent sandbox app is a warning and not a failure: the
-    // emulator authenticates nothing. Online the same id fails instead.
-    expect(byId.credentials?.status).toBe("warn");
+    // Offline, an absent sandbox app passes: the emulator authenticates
+    // nothing, so it is a supported state, not a warning (#1018). Online the
+    // same id fails instead.
+    expect(byId.credentials?.status).toBe("pass");
 
     // The one reachability claim offline is measured for real — the check
     // POSTs to the emulator's token endpoint, the call a developer's app

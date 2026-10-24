@@ -1,11 +1,13 @@
+import { SandboxLimits } from "@/components/landing/sandbox-limits";
 import { StepHeading } from "@/app/setup/steps/step-heading";
 
 /**
- * Step 1 of the wizard: what Studio is, and a pointer at the offline door out
- * of it. The door itself is the wizard's own "Start offline instead" control,
- * on every step until a sandbox is connected: it has to RECORD the choice
- * (the dashboard bounces an unchosen data source straight back here), which a
- * plain link cannot do.
+ * Step 1 of the wizard: what Studio is, what PayPal's own webhook simulator
+ * cannot do that it does (#1026), and why the offline door beside
+ * Continue is a real first choice. The door itself is the wizard's own "Start
+ * offline instead" control, on every step until a sandbox is connected: it has
+ * to RECORD the choice (the dashboard bounces an unchosen data source straight
+ * back here), which a plain link cannot do.
  */
 
 export function Step0({
@@ -25,6 +27,10 @@ export function Step0({
           orders, subscriptions, webhooks, and sandbox tooling, all in one
           place.
         </p>
+        <SandboxLimits
+          className="mt-2 text-xs leading-relaxed text-zinc-400"
+          linkClassName="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+        />
       </div>
 
       <div className="space-y-3">
@@ -72,8 +78,7 @@ export function Step0({
         </p>
         <p className="mt-0.5 text-xs text-violet-300/70">
           The dashboard runs fully offline against a built-in PayPal emulator
-          with sample data. Build first, add a sandbox app later. Use{" "}
-          <span className="font-medium">Start offline instead</span>, below.
+          with sample data. Build first, add a sandbox app later.
         </p>
       </div>
 

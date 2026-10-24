@@ -16,7 +16,9 @@
  * Guidance comes only from the catalog in lib/paypal-errors.ts. A body that
  * names no identifier is an unknown shape and is left without advice, rather
  * than handed the HTTP-status fallback the per-request explainer uses: an
- * inbox that ranks failures must not rank a guess alongside a diagnosis.
+ * inbox that ranks failures must not rank a guess alongside a diagnosis. The
+ * one reading of a PATH it shares with that explainer is a 404 on the
+ * deprecated Payments v1 API, which is a diagnosis too (#1032).
  *
  * Pure and free of "server-only", like lib/request-correlation.ts: the store
  * builds the inbox on the server, the page renders its labels, and the unit
@@ -28,6 +30,7 @@ import {
   errorBodyMessage,
   errorIdentifiers,
   NO_RESPONSE_EXPLANATION,
+  paymentsV1Explanation,
   type ErrorExplanation,
 } from "@/lib/paypal-errors";
 import {
@@ -36,22 +39,38 @@ import {
   type ResourceRef,
 } from "@/lib/request-correlation";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
+import {
+  RECORDED_ORIGIN_LABELS,
+  type RecordedOrigin,
+} from "@/lib/proxy-headers";
 
 /**
- * The id prefix of the row Studio's own credential check records
- * (app/actions/credentials.ts). Studio's row key, never PayPal's id: it is
- * read here for the same reason MOCK_REQUEST_ID_PREFIX is read by the store,
- * to say which writer produced the row.
+ * The id prefix of the rows Studio's own credential calls record
+ * (lib/credential-exchange.ts, for the Test credentials button and the
+ * save-time proof, and app/actions/credentials.ts `mintNewToken`, for the
+ * token terminate call; Health's check records nothing). Studio's row key,
+ * never PayPal's id: it is read here for the same reason
+ * MOCK_REQUEST_ID_PREFIX is read by the store, to say which writer produced
+ * the row.
  */
 export const CONNECTION_TEST_LOG_ID_PREFIX = "test-";
 
-/** Who made a recorded call, where the row says so. */
-export type RequestSource = "proxy" | "connection-test" | "sample";
+/**
+ * Who made a recorded call, where the row says so. `proxy` is the
+ * developer's own traffic; a sender inside Studio that went through the
+ * proxy is named by the origin it recorded (#1052), an unlisted one
+ * included, so its failures never share a group with the app's.
+ */
+export type RequestSource =
+  "proxy" | "connection-test" | "sample" | RecordedOrigin;
 
 export const REQUEST_SOURCE_LABELS: Record<RequestSource, string> = {
-  proxy: "Recording proxy",
+  // Studio's own senders reach the recording proxy too, so this label says
+  // whose traffic it is rather than which route recorded it.
+  proxy: "Your app (recording proxy)",
   "connection-test": "Studio connection test",
   sample: "Sample data",
+  ...RECORDED_ORIGIN_LABELS,
 };
 
 /**
@@ -115,6 +134,8 @@ export interface InboxCall {
   status: number;
   target: string;
   debugId?: string;
+  /** The sender inside Studio that made the call, when one did (#1052). */
+  origin?: RecordedOrigin;
   createdAt: string;
   /** The stored response. Only read for a failed call; empty otherwise. */
   responseBody: string;
@@ -138,7 +159,10 @@ export interface ErrorGroup {
   status: number;
   /** Every identifier the bodies carried, details first; empty = unknown. */
   identifiers: string[];
-  /** The catalog's explanations of those identifiers, and nothing else. */
+  /**
+   * The catalog's explanations of those identifiers, and nothing else; or,
+   * for a 404 on a Payments v1 path, the one explanation of that API.
+   */
   explanations: ErrorExplanation[];
   /** The sentence the newest body carried, when it carried one. */
   message?: string;
@@ -166,12 +190,12 @@ export function isFailedStatus(status: number): boolean {
   return status === 0 || status >= 400;
 }
 
-function requestSource(logId: string): RequestSource {
-  if (logId.startsWith(MOCK_REQUEST_ID_PREFIX)) return "sample";
-  if (logId.startsWith(CONNECTION_TEST_LOG_ID_PREFIX)) {
+function requestSource(call: Pick<InboxCall, "id" | "origin">): RequestSource {
+  if (call.id.startsWith(MOCK_REQUEST_ID_PREFIX)) return "sample";
+  if (call.id.startsWith(CONNECTION_TEST_LOG_ID_PREFIX)) {
     return "connection-test";
   }
-  return "proxy";
+  return call.origin ?? "proxy";
 }
 
 function failureClass(status: number, identifiers: string[]): FailureClass {
@@ -296,7 +320,7 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
   let failedCalls = 0;
 
   for (const call of ordered) {
-    const source = requestSource(call.id);
+    const source = requestSource(call);
     const endpoint = endpointTemplate(call.path);
     const endpointKey = JSON.stringify([
       source,
@@ -322,6 +346,11 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
     let group = groups.get(key)?.group;
     if (!group) {
       const message = errorBodyMessage(parseBody(responseBody), "");
+      const paymentsV1 = paymentsV1Explanation(
+        call.status,
+        endpoint,
+        call.target,
+      );
       group = {
         id: groupId(key),
         failureClass: failureClass(call.status, identifiers),
@@ -331,13 +360,18 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
         endpoint,
         status: call.status,
         identifiers,
+        // A 404 on a Payments v1 path gets the per-request explainer's own
+        // reading of it, not the id its body blames (#1032). The group key
+        // already keeps these apart: the endpoint is in it.
         explanations:
           call.status === 0
             ? [NO_RESPONSE_EXPLANATION]
-            : identifiers.flatMap((code) => {
-                const explanation = catalogExplanation(code);
-                return explanation ? [explanation] : [];
-              }),
+            : paymentsV1 !== undefined
+              ? [paymentsV1]
+              : identifiers.flatMap((code) => {
+                  const explanation = catalogExplanation(code);
+                  return explanation ? [explanation] : [];
+                }),
         ...(message ? { message } : {}),
         count: 0,
         firstSeen: call.createdAt,

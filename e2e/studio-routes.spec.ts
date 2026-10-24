@@ -102,7 +102,12 @@ test.describe("/api/studio/activity", () => {
         },
         { timeout: 10_000 },
       )
-      .toEqual({ sub: "buyer", amount: { amount: 31, currency: "EUR" } });
+      .toEqual({
+        // The Payments list's label (customerLabelFor, #1003): the
+        // emulator's buyer has an email and no name.
+        sub: "buyer@personal.example.com",
+        amount: { amount: 31, currency: "EUR" },
+      });
   });
 
   test("answers the exact feed shape and nothing else", async ({ request }) => {
@@ -187,6 +192,9 @@ test.describe("/api/studio/sync-status", () => {
       // (#298). Kept as an exact key set on purpose: it is what caught the
       // field arriving with no spec change.
       "offlinePinned",
+      // PayPal refused a reporting read with a scopeless token, so the sync
+      // menu offers "Mint a new token" (#1024).
+      "reportingScopeRefused",
       // How old plans and webhook endpoints may get before a returning tab
       // re-syncs them, so the chip and the server read one number (#334).
       "resumeDueMs",
@@ -260,7 +268,7 @@ test.describe("/api/studio/stream", () => {
 });
 
 test.describe("/api/health/forward-target", () => {
-  test("says not-configured, with no bypass, when STUDIO_FORWARD_URL is empty", async ({
+  test("says not-configured, with no bypass, when no forward target is set", async ({
     request,
   }) => {
     const res = await request.get("/api/health/forward-target");

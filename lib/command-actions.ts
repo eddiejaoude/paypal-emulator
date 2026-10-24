@@ -471,7 +471,7 @@ export function commandOutcome(
             ok: false,
             message:
               result.error ||
-              `Studio could not fire ${eventType}, so your app may not have received it. Check STUDIO_FORWARD_URL and your handler, then try again.`,
+              `Studio could not fire ${eventType}, so your app may not have received it. Check the forward target in Settings and your handler, then try again.`,
           };
     }
     case "journey": {

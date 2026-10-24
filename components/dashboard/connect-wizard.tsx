@@ -10,6 +10,8 @@ import {
   envOffline,
   fetchClient,
   forwardEnv,
+  httpRecipe,
+  pythonSdkOverride,
   sandboxAppEnv,
   sdkInit,
   sdkOfflineRun,
@@ -19,14 +21,17 @@ import {
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
+import { navLabel } from "@/components/layout/nav-items";
 import type { StudioMode } from "@/lib/mode-copy";
 import { Card } from "@/components/ui/card";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
 interface Props {
   mode: StudioMode;
-  mockUrl: string;
-  /** Studio's recording proxy, where the SDK preload sends PayPal calls. */
+  /**
+   * Studio's recording proxy: the one base URL every tab and step hands out,
+   * and where the SDK preload sends PayPal calls.
+   */
   proxyUrl: string;
   /** Studio's v6 web SDK shim, the script a page swaps in to click PayPal's button offline. */
   sdkShimUrl: string;
@@ -50,7 +55,7 @@ function StepHeading({
         {n}
       </span>
       <div>
-        <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
+        <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
         <p className="mt-0.5 text-xs text-zinc-400">{sub}</p>
       </div>
     </div>
@@ -65,12 +70,15 @@ const STEPS = [
   { id: 2, label: "Switch to sandbox" },
 ] as const;
 
-type Lang = "sdk" | "fetch" | "action";
+type Lang = "sdk" | "fetch" | "action" | "http";
 
+// The SDK leads and stays the default (#308); the HTTP recipe for every other
+// language goes last (#1031).
 const FLAVORS = [
   ["sdk", "Official SDK"],
   ["fetch", "Fetch client (offline)"],
   ["action", "Server Action"],
+  ["http", "HTTP (any language)"],
 ] as const;
 
 const stepTabId = (id: number) => `connect-step-tab-${id}`;
@@ -83,7 +91,6 @@ const flavorPanelId = (value: Lang) => `connect-flavor-panel-${value}`;
 
 export function ConnectWizard({
   mode,
-  mockUrl,
   proxyUrl,
   sdkShimUrl,
   forwardUrl,
@@ -119,16 +126,18 @@ export function ConnectWizard({
         <p className="text-xs text-zinc-400">
           {mode === "offline" ? (
             <>
-              Studio is serving a PayPal API emulator at{" "}
-              <code className="font-mono text-zinc-200">{mockUrl}</code>. Build
-              against it with the official SDK and a small preload, or with the
-              Fetch client below (no account needed), then switch to
-              PayPal&apos;s sandbox in step 3.
+              Studio is serving a PayPal API emulator behind its recording proxy
+              at <code className="font-mono text-zinc-200">{proxyUrl}</code>.
+              Point your app there and every call lands on{" "}
+              {navLabel("requests")}. Build against it with the official SDK and
+              a small preload, or with the Fetch client below (no account
+              needed), then switch to PayPal&apos;s sandbox in step 3.
             </>
           ) : (
             <>
-              Studio&apos;s API target is PayPal&apos;s sandbox, so the{" "}
-              <code className="font-mono text-zinc-200">/api/paypal</code> proxy
+              Studio&apos;s API target is PayPal&apos;s sandbox, so the
+              recording proxy at{" "}
+              <code className="font-mono text-zinc-200">{proxyUrl}</code>{" "}
               forwards there and the emulator at{" "}
               <code className="font-mono text-zinc-200">/api/mock</code> is
               disabled. Switch back with{" "}
@@ -186,7 +195,16 @@ export function ConnectWizard({
           <StepHeading
             n={1}
             title="Set up your PayPal client"
-            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Neither needs an account."
+            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Any other language calls that base URL over HTTP. No offline path needs an account."
+          />
+
+          {/* One base URL for every flavor below: the recording proxy, so a
+              call made from any tab is recorded (#1016). */}
+          <SnippetCard
+            code={envOffline(proxyUrl)}
+            label=".env (your app)"
+            lang="bash"
+            copyAriaLabel="Copy .env (your app)"
           />
 
           {/* Client-flavor sub-tabs */}
@@ -297,18 +315,11 @@ export function ConnectWizard({
               </>
             )}
             {lang === "fetch" && (
-              <>
-                <SnippetCard
-                  code={envOffline(mockUrl)}
-                  label=".env"
-                  lang="bash"
-                />
-                <SnippetCard
-                  code={fetchClient}
-                  label="lib/paypal-offline.ts"
-                  lang="ts"
-                />
-              </>
+              <SnippetCard
+                code={fetchClient}
+                label="lib/paypal-offline.ts"
+                lang="ts"
+              />
             )}
             {lang === "action" && (
               <SnippetCard
@@ -317,17 +328,75 @@ export function ConnectWizard({
                 lang="ts"
               />
             )}
+            {lang === "http" && (
+              <>
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    Any language, over HTTP
+                  </p>
+                  <p className="mt-1.5">
+                    Studio&apos;s emulator speaks PayPal&apos;s REST API, so any
+                    HTTP client works against the recording proxy. These two
+                    calls are the whole handshake, a token and then an order,
+                    and both land on {navLabel("requests")}. Paste them into a
+                    terminal with curl and jq installed. PayPal&apos;s server
+                    SDKs fix their hosts in code, so the notes below say which
+                    one can be pointed at Studio, and what to do for the rest.
+                  </p>
+                </div>
+                <SnippetCard
+                  code={httpRecipe(proxyUrl)}
+                  label="terminal"
+                  lang="bash"
+                  copyAriaLabel="Copy terminal recipe"
+                />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    PayPal&apos;s Python SDK
+                  </p>
+                  <p className="mt-1.5">
+                    It has no base URL option, but its host table is a public
+                    class setting. One assignment before you build the client
+                    points the token exchange and every API call at{" "}
+                    <code className="font-mono">PAYPAL_API_BASE</code>.
+                  </p>
+                </div>
+                <SnippetCard
+                  code={pythonSdkOverride}
+                  label="app.py"
+                  lang="python"
+                  copyAriaLabel="Copy app.py"
+                />
+                <p className="text-xs text-zinc-400">
+                  PayPal&apos;s PHP, Java and .NET SDKs keep their hosts in
+                  private code with no setting to change them, so call the REST
+                  API with your language&apos;s HTTP client against{" "}
+                  <code className="font-mono text-zinc-300">
+                    PAYPAL_API_BASE
+                  </code>
+                  , the same two requests as the curl above.
+                </p>
+              </>
+            )}
           </div>
 
           <p className="text-xs text-zinc-400">
-            Orders you create land in the{" "}
+            Orders you create land on{" "}
             <Link
               href="/dashboard/payments"
               className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
             >
-              Orders
+              {navLabel("payments")}
             </Link>{" "}
-            tab in real time, right next to the seeded sample data.
+            in real time, right next to the seeded sample data, and every call
+            your app makes is listed on{" "}
+            <Link
+              href="/dashboard/requests"
+              className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+            >
+              {navLabel("requests")}
+            </Link>
+            .
           </p>
         </div>
       )}
@@ -483,17 +552,31 @@ export function ConnectWizard({
             <li className="flex gap-2">
               <span className="font-mono text-zinc-400">3.</span>
               <span>
-                Swap the three values in your app&apos;s{" "}
-                <code className="font-mono text-zinc-300">.env</code> and
-                restart. This is YOUR app&apos;s configuration: pointing it
-                straight at PayPal bypasses Studio, and Studio never rewrites
-                it. Keep{" "}
+                Swap the client id and secret in your app&apos;s{" "}
+                <code className="font-mono text-zinc-300">.env</code> for that
+                pair and restart. Keep{" "}
                 <code className="font-mono text-zinc-300">
-                  PAYPAL_API_BASE=http://localhost:2999/api/paypal
-                </code>{" "}
-                instead and the proxy follows Studio&apos;s own API target, so
-                the calls stay recorded. But the client id and secret above are
-                still the ones your app sends. The proxy relays your{" "}
+                  PAYPAL_API_BASE={proxyUrl}
+                </code>
+                , the base URL from step 1. This is YOUR app&apos;s
+                configuration, and Studio never rewrites it.
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <span className="font-mono text-zinc-400">4.</span>
+              <span>
+                Add the same app to Studio {ADD_SANDBOX_HINT}, then switch
+                Studio&apos;s own API target with{" "}
+                <span className="font-mono text-zinc-300">
+                  {MODE_CONTROL_LABEL}
+                </span>{" "}
+                in the sidebar. Adding an app stores and selects it, and does
+                not move Studio off the emulator by itself. Until you switch,
+                your app&apos;s calls, real credentials and all, still reach the
+                emulator. The proxy follows that target, so the same base URL
+                now reaches PayPal&apos;s sandbox, every call stays recorded,
+                and this dashboard shows your sandbox data. The proxy relays
+                your{" "}
                 <code className="font-mono text-zinc-300">Authorization</code>{" "}
                 header unchanged; it never signs a call with the sandbox app
                 selected in the header.
@@ -502,28 +585,25 @@ export function ConnectWizard({
           </ol>
 
           <SnippetCard
-            code={sandboxAppEnv}
+            code={sandboxAppEnv(proxyUrl)}
             label=".env (your app)"
             lang="bash"
+            copyAriaLabel="Copy .env (your app)"
           />
 
           <p className="text-xs text-zinc-400">
-            Want this dashboard to show your real sandbox data too? Add the same
-            app to Studio {ADD_SANDBOX_HINT}, then switch Studio&apos;s own API
-            target with{" "}
-            <span className="font-mono text-zinc-300">
-              {MODE_CONTROL_LABEL}
-            </span>{" "}
-            in the sidebar. Adding an app stores and selects it, and does not
-            move Studio off the emulator by itself. Studio keeps its own copy of
-            the credentials, so there is no second .env file to edit and nothing
-            to restart.
+            The snippet&apos;s second option points your app straight at
+            PayPal&apos;s sandbox. It works whatever Studio&apos;s API target
+            is, but it bypasses Studio, so calls made that way are not recorded
+            on {navLabel("requests")}. Studio keeps its own copy of the
+            credentials either way, so there is no second .env file to edit and
+            nothing to restart.
           </p>
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
-            The calls are identical across environments: only the credentials
-            and <code className="font-mono text-zinc-200">PAYPAL_API_BASE</code>{" "}
-            differ. Nothing in your integration code changes.
+            The calls are identical across environments: through the proxy, only
+            the client id and secret change. Nothing in your integration code
+            changes.
           </div>
         </div>
       )}

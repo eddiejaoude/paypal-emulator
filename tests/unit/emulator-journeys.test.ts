@@ -40,6 +40,7 @@ import {
 import type { MockInstance } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
+import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 import type * as JourneysModule from "@/lib/emulator/journeys";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import { at } from "../support/at";
@@ -106,10 +107,14 @@ beforeAll(async () => {
       if (!handler) {
         throw new Error(`Nothing in this suite answers ${method} ${url}`);
       }
+      // A real fetch sends the Host its URL names, and the emulator and the
+      // proxy refuse a request without a loopback one (#944).
+      const headers = new Headers(init.headers);
+      headers.set("host", new URL(url).host);
       return handler(
         new Request(url, {
           method,
-          ...(init.headers ? { headers: init.headers } : {}),
+          headers,
           ...(init.body ? { body: init.body } : {}),
         }),
       );
@@ -250,6 +255,19 @@ describe("purchase-refund", () => {
       customer: "journey.buyer@email.com",
       intent: "CAPTURE",
     });
+
+    // Every call the scenario made went through the real proxy, which
+    // recorded it as the Test Lab's and so never as the app's (#1052).
+    const { getApiLogs, hasDeveloperProxyCall } =
+      await import("@/lib/api-log-store");
+    const calls = (await getApiLogs(500)).filter(
+      (log) => !log.id.startsWith(MOCK_REQUEST_ID_PREFIX),
+    );
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls.map((log) => log.origin))).toEqual(
+      new Set(["test-lab"]),
+    );
+    expect(await hasDeveloperProxyCall()).toBe(false);
   });
 });
 

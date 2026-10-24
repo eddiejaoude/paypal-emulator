@@ -1,4 +1,55 @@
-import type { ErrorExplanation } from "@/lib/paypal-errors";
+import type { ReactNode } from "react";
+import {
+  PAYPAL_SANDBOX_STATUS_URL,
+  type ErrorExplanation,
+} from "@/lib/paypal-errors";
+
+/**
+ * A link to one of PayPal's pages, in a new tab so the failure being read
+ * stays open. The `↗` says so to the eye and the `sr-only` text to a screen
+ * reader before it is followed, with a visible focus outline: the pattern the
+ * explorer's "PayPal reference" link set. One component, so the three links
+ * an error explanation carries (PayPal's docs, its error reference, its
+ * sandbox status) cannot drift into three styles again (#1033 review).
+ */
+export function ExternalLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="rounded text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+    >
+      {children} <span aria-hidden="true">↗</span>
+      <span className="sr-only">(opens in a new tab)</span>
+    </a>
+  );
+}
+
+/**
+ * PayPal's sandbox status page, for a failure that may be PayPal's rather
+ * than the developer's (#1033). A plain link: the page is never fetched, so
+ * nothing reaches paypal-status.com until it is followed.
+ *
+ * It belongs to the CALL, not to any one explanation of it (its target and
+ * status decide it, linksSandboxStatus), so each surface renders it once:
+ * after the cards in the API Requests inspector and in the error inbox, and
+ * after the auto-sync failure sentence in the relay popovers
+ * (components/layout/header).
+ */
+export function SandboxStatusLink() {
+  return (
+    <ExternalLink href={PAYPAL_SANDBOX_STATUS_URL}>
+      PayPal sandbox status
+    </ExternalLink>
+  );
+}
 
 /**
  * One catalog explanation of a PayPal error: the identifier, what it means,
@@ -27,14 +78,9 @@ export function ErrorExplanationCard({
         <span className="text-zinc-400">Fix:</span> {explanation.fix}
       </p>
       {explanation.docsUrl && (
-        <a
-          href={explanation.docsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-2 inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
-        >
-          PayPal docs →
-        </a>
+        <p className="mt-2">
+          <ExternalLink href={explanation.docsUrl}>PayPal docs</ExternalLink>
+        </p>
       )}
     </div>
   );

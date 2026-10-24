@@ -285,6 +285,24 @@ export function paypalIdFor(payment: PaymentRecord): string {
   return isPaymentTransaction(payment) ? payment.transactionId : payment.id;
 }
 
+/**
+ * The customer to SHOW for a row: the payer's name, else their email, else
+ * the word "unknown". An order Studio observed before a payer approved it
+ * names neither (lib/order-mapping.ts stores `customer: ""`), and an empty
+ * string on screen reads as nothing at all, to a screen reader most of all
+ * (#552). Only `customer` addresses a customer page, so a caller links this
+ * label only when `customer` is non-empty.
+ *
+ * Takes the two fields it reads rather than a whole record, so a narrower
+ * read (the dispute simulator's order choices, #1090) names a customer the
+ * same way without a second helper.
+ */
+export function customerLabelFor(
+  payment: Pick<PaymentRecord, "customer" | "customerName">,
+): string {
+  return payment.customerName || payment.customer || "unknown";
+}
+
 // Subscription / billing types
 export type PlanStatus = "ACTIVE" | "INACTIVE";
 /**

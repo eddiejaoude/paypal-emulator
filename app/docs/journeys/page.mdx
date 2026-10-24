@@ -12,6 +12,8 @@ The Journeys index keeps three different learning tools separate:
 
 You can also [inspect a journey you did not record](#inspect-a-journey-you-did-not-record) on demand from any id Studio already has records for.
 
+The Overview's **First session** card points a new install here. It has four rows, each a link with a tick Studio derives from what it already stores: **Connect your app** ticks on a call from your app through the proxy (the seeded sample requests, **Test credentials**, [calls Studio sends itself](/docs/api-proxy#calls-studio-sends-itself) such as an API Explorer send, and calls captured by an example store or Test Lab recording do not count), **Record a journey** ticks on a saved journey recorded from your application (example store and Test Lab recordings are named instead, because they prove Studio and PayPal, not your UI), **Forward webhooks to your handler** ticks on a forward target, and **Add a sandbox app** ticks on a stored sandbox app. **Hide this card** hides it for good, across restarts and sandbox apps.
+
 ## Record one
 
 1. Open Journeys in the dashboard sidebar and press **Record a journey**. The chooser asks what Studio should watch: your own application, the bundled example store, or a Test Lab scenario.
@@ -47,7 +49,7 @@ Four states carry an unsettled step, and they are not synonyms:
 
 - **Waiting** means the evidence is still due. Webhook delivery is asynchronous and can take minutes, so a long wait is still a wait: that it has been a while is not evidence. No timer on the page can change a step, and Studio offers to save the journey rather than invent a verdict.
 - **Failed** means the evidence arrived and says the step did not pass. That is a finished step with a reason in it, and it carries the recorded response that says so.
-- **Not configured** means Studio cannot observe the step yet. Today that is the handler step with no `STUDIO_FORWARD_URL` set. Every event is still stored and shown, so nothing is lost while it is unset.
+- **Not configured** means Studio cannot observe the step yet. Today that is the handler step with no forward target set, in [Settings](/dashboard/settings?tab=webhooks#forward-target) or by `STUDIO_FORWARD_URL`. Every event is still stored and shown, so nothing is lost while it is unset.
 - **Not expected** means nothing is due at all. A capture PayPal refused mints no capture webhook, so the webhook step is not waiting for one, and a delivery that failed verification is never forwarded, so the handler step is not waiting either.
 
 ## What each source proves, and what it does not

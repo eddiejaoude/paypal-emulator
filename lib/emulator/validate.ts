@@ -354,9 +354,10 @@ function inDomain(
  * `pattern` defaults to PayPal's upper-case form. A field measured taking
  * another case passes its own, the way `moneyValue` takes the caller's:
  * Invoicing v2's `detail.currency_code` (PR #259, #265) and the Orders v2
- * amount, breakdown and item money (#741) answer 201 to `"usd"`, where
+ * breakdown and item money (#741) answer 201 to `"usd"`, where
  * Subscriptions v1 refuses the same value. Those pass
- * CURRENCY_CODE_ANY_CASE from lib/money.ts.
+ * CURRENCY_CODE_ANY_CASE from lib/money.ts, and the Orders v2 unit's own
+ * amount the wider CURRENCY_CODE_ANY_TEXT (#763).
  */
 export function currencyCode(
   field: string,
@@ -574,9 +575,9 @@ export function validationFailure(detail: ValidationDetail): EmulatorResponse {
  * (`WEBHOOK_PATCH_REQUEST_NO_CHANGE` in #418, `INVALID_WEBHOOK_PATCH_REQUEST`
  * in #613), and #692's probe found it APPLYING `move` and `copy` rather
  * than refusing them by name: a `move` of `/url` onto itself is a
- * no-change there. Its handler keeps the refusal it has always answered
- * until #760 decides those rows, rather than borrowing this name from a
- * route that answers them differently.
+ * no-change there. Its handler applies all four of `remove`, `test`, `move`
+ * and `copy` as RFC 6902 does (#760), rather than borrowing this name from
+ * a route that answers them differently.
  */
 export function unsupportedPatchOperation(
   operations: readonly unknown[],

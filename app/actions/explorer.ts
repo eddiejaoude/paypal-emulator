@@ -37,6 +37,7 @@ import {
 } from "@/app/actions/result";
 import { isOffline } from "@/lib/env";
 import { getPayPalToken } from "@/lib/paypal-api";
+import { studioOriginHeader } from "@/lib/proxy-headers";
 import { redactForStorage } from "@/lib/redact";
 import {
   CATALOG_INDEX,
@@ -465,6 +466,9 @@ export async function sendExplorerRequest(
         ...request.headers,
         authorization: `Bearer ${token}`,
         ...(draft.scenarioId ? { [SCENARIO_HEADER]: draft.scenarioId } : {}),
+        // Studio sent this, not the developer's app, so Health and the
+        // Overview leave it out of "your app" (#1052).
+        ...studioOriginHeader("explorer"),
       },
       ...(request.body === undefined ? {} : { body: request.body }),
       cache: "no-store",

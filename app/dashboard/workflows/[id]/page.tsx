@@ -10,7 +10,7 @@ import {
   StepOutline,
 } from "@/components/dashboard/workflows/run-view";
 import { RunStatusChip } from "@/components/dashboard/workflows/status";
-import { getMockPublicUrl, isOffline } from "@/lib/env";
+import { getProxyBaseUrl, isOffline } from "@/lib/env";
 import { fmtDateTimeMedium } from "@/lib/format";
 import { resolveTestLabMode } from "@/lib/test-lab";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
@@ -100,7 +100,7 @@ export default async function WorkflowPage({
 
       <TargetIndicator
         target={target}
-        mockUrl={getMockPublicUrl()}
+        proxyUrl={getProxyBaseUrl()}
         testId="workflow-target"
       />
 

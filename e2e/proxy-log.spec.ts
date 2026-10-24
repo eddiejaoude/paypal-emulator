@@ -13,6 +13,7 @@ import {
   PAYMENT_SEARCH_LABEL,
 } from "@/lib/request-correlation";
 import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
+import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
@@ -113,12 +114,14 @@ test.describe("Recording API proxy", () => {
 
     await page.goto("/dashboard/requests");
 
-    // The failed capture is the newest row: 422, with a debug id
+    // The failed capture is the newest row: 422, with a debug id. Exact,
+    // because getByText is a substring match and a random debug id such as
+    // mock-ZYRI4227PM3D (or a 422ms latency) contains the status too (#1087).
     const row = page
       .locator("tbody tr")
       .filter({ hasText: `/v2/checkout/orders/${id}/capture` })
       .first();
-    await expect(row.getByText("422")).toBeVisible();
+    await expect(row.getByText("422", { exact: true })).toBeVisible();
     await expect(row.getByText(/mock-/)).toBeVisible();
 
     // Expand: redacted auth header, request path, and the PayPal error body
@@ -184,7 +187,7 @@ test.describe("Recording API proxy", () => {
       .locator("tbody tr")
       .filter({ hasText: "/v2/checkout/orders?e2e-big=1" })
       .first();
-    await expect(row.getByText("413")).toBeVisible();
+    await expect(row.getByText("413", { exact: true })).toBeVisible();
   });
 
   test("failed requests get an inline plain-language explanation", async ({
@@ -220,8 +223,59 @@ test.describe("Recording API proxy", () => {
     await expect(panel.getByText(/Likely cause:/)).toBeVisible();
     await expect(panel.getByText(/approve link/)).toBeVisible();
     await expect(
-      panel.getByRole("link", { name: "PayPal docs →" }),
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
     ).toBeVisible();
+  });
+
+  test("a Payments v1 call is explained as the deprecated API, not as a bad id", async ({
+    page,
+    request,
+  }) => {
+    // What paypal-rest-sdk's Payment.create sends (#1032). The emulator does
+    // not serve Payments v1, and its 404 stays the unserved-route answer.
+    const path = "/v1/payments/payment?e2e-legacy-v1=1";
+    const res = await request.post(`${PROXY}${path}`, {
+      headers: await authed(request),
+      data: { intent: "sale", payer: { payment_method: "paypal" } },
+    });
+    expect(res.status()).toBe(404);
+    const body = (await res.json()) as {
+      name: string;
+      message: string;
+      details: Array<{ issue: string }>;
+    };
+    expect(body.name).toBe("RESOURCE_NOT_FOUND");
+    expect(body.details.map((d) => d.issue)).toEqual(["INVALID_RESOURCE_ID"]);
+    expect(
+      body.message.startsWith("No mock handler for POST /v1/payments/payment."),
+    ).toBe(true);
+    expect(body.message).toContain("deprecated Payments v1");
+
+    await page.goto("/dashboard/requests");
+    const row = page.locator("tbody tr").filter({ hasText: path }).first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+
+    const panel = page
+      .locator("section", { hasText: "What this error means" })
+      .first();
+    await expect(panel.getByText("Payments v1", { exact: true })).toBeVisible();
+    await expect(panel.getByText(/deprecated Payments v1/)).toBeVisible();
+    await expect(
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
+    ).toHaveAttribute("href", PAYMENTS_V1_UPGRADE_GUIDE);
+    // One explanation, and none of them blames the id.
+    await expect(
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
+    ).toHaveCount(1);
+    await expect(
+      panel.getByText("INVALID_RESOURCE_ID", { exact: true }),
+    ).toHaveCount(0);
+    await expect(panel.getByText(/id is malformed/)).toHaveCount(0);
+    // Offline the explanation says it; the sandbox chip is for the call that
+    // succeeds there, so an emulator row carries none.
+    await expect(
+      row.getByRole("link", { name: /^Legacy Payments v1/ }),
+    ).toHaveCount(0);
   });
 
   test("recurring failures group into one inbox entry that opens exactly its calls", async ({
@@ -252,7 +306,7 @@ test.describe("Recording API proxy", () => {
       .getByTestId("error-group")
       .filter({ hasText: "/v2/checkout/orders/{id}/capture" })
       .filter({ hasText: "ORDER_NOT_APPROVED" })
-      .filter({ hasText: "Recording proxy" });
+      .filter({ hasText: "Your app (recording proxy)" });
     await expect(group).toHaveCount(1);
     // Keyboard first: the summary is the disclosure's control.
     await group.locator("summary").focus();
@@ -315,11 +369,17 @@ test.describe("Recording API proxy", () => {
     ).toHaveAttribute("href", "/dashboard/requests/errors");
   });
 
-  test("the setup callout shows the one-URL config", async ({ page }) => {
+  test("the setup callout shows the one-URL config on Studio's own port", async ({
+    page,
+  }) => {
     await page.goto("/dashboard/requests");
-    await expect(
-      page.getByText("PAYPAL_API_BASE=http://localhost:2999/api/paypal"),
-    ).toBeVisible();
+    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // (playwright.config.ts), and the callout is composed from it by
+    // getProxyBaseUrl (lib/env.ts) rather than written as a literal (#1020).
+    const port = new URL(page.url()).port;
+    expect(port).not.toBe("2999");
+    const snippet = `PAYPAL_API_BASE=http://127.0.0.1:${port}/api/paypal`;
+    await expect(page.getByText(snippet, { exact: true })).toBeVisible();
     await expect(page.getByText("the emulator", { exact: true })).toBeVisible();
   });
 });
@@ -882,7 +942,7 @@ test.describe("Edit and resend", () => {
     await editor.getByRole("button", { name: "Send replay" }).click();
 
     // The emulator answered the edited request, and the answer is shown here.
-    await expect(editor.getByText("201")).toBeVisible();
+    await expect(editor.getByText("201", { exact: true })).toBeVisible();
     await expect(editor.getByText(/"status": "CREATED"/)).toBeVisible();
 
     // …and the replay itself was recorded: the newest POST row carries the

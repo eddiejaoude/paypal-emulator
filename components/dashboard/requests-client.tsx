@@ -24,13 +24,23 @@ import {
   type ResourceRef,
 } from "@/lib/request-correlation";
 import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
+import { RECORDED_ORIGIN_LABELS } from "@/lib/proxy-headers";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
 import { ERROR_INBOX_HREF } from "@/lib/error-groups";
-import { explainPayPalError } from "@/lib/paypal-errors";
+import {
+  explainPayPalError,
+  linksSandboxStatus,
+  PAYMENTS_V1_UPGRADE_GUIDE,
+  showsLegacyPaymentsV1Chip,
+} from "@/lib/paypal-errors";
+import { chipStyles } from "@/components/ui/badge";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
-import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
+import {
+  ErrorExplanationCard,
+  SandboxStatusLink,
+} from "@/components/dashboard/error-explanation-card";
 import { methodStyle } from "@/components/dashboard/request-styles";
 import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
@@ -132,10 +142,16 @@ function pretty(text: string): string {
 /**
  * Plain-language explanation of a failed request, rendered under the
  * response body: what the error means, the likely cause, and the fix —
- * so deciphering INSTRUMENT_DECLINED never needs a search engine.
+ * so deciphering INSTRUMENT_DECLINED never needs a search engine. A sandbox
+ * call PayPal did not answer, or answered with a 5xx, links PayPal's status
+ * page once, after every card: it is a fact about the call, not about any
+ * one identifier its body named (#1033).
  */
 function ErrorExplainer({ log }: { log: ApiLogEntry }) {
-  const explanations = explainPayPalError(log.status, log.responseBody);
+  const explanations = explainPayPalError(log.status, log.responseBody, {
+    path: log.path,
+    target: log.target,
+  });
   if (explanations.length === 0) return null;
 
   return (
@@ -148,6 +164,11 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
           <ErrorExplanationCard key={e.code} explanation={e} />
         ))}
       </div>
+      {linksSandboxStatus(log.target, log.status) && (
+        <p className="mt-2">
+          <SandboxStatusLink />
+        </p>
+      )}
     </section>
   );
 }
@@ -254,6 +275,19 @@ function Correlation({
                 , which this version of Studio no longer lists.
               </>
             )}
+          </p>
+        )}
+        {/* Who sent it, when it was Studio (#1052): the reason this row is
+            missing from Health's API card and does not tick the Overview's
+            Connect your app step. A sender this build does not know is
+            still Studio's, and says so the way an unlisted scenario does. */}
+        {log.origin && (
+          <p className="text-zinc-400">
+            {log.origin === "unlisted"
+              ? "Sent by a part of Studio this version does not list"
+              : `Sent by Studio (${RECORDED_ORIGIN_LABELS[log.origin]})`}
+            , not by your app, so Health and the Overview&apos;s first session
+            card do not count it.
           </p>
         )}
         {refs.length === 0 ? (
@@ -875,6 +909,26 @@ export function RequestsClient({
                         <span className="font-mono text-xs text-zinc-300">
                           {log.path}
                         </span>
+                        {/* On the sandbox, or a cassette replaying it, a v1
+                            payment call succeeds, so nothing else on the row
+                            says PayPal is retiring the API it uses (#1032).
+                            Offline the 404's own explanation says it instead.
+                            stopPropagation keeps following the link from
+                            toggling the row. */}
+                        {showsLegacyPaymentsV1Chip(log.target, log.path) && (
+                          <a
+                            href={PAYMENTS_V1_UPGRADE_GUIDE}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className={`ml-2 inline-flex min-h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-medium underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 ${chipStyles.waiting}`}
+                          >
+                            Legacy Payments v1 <span aria-hidden="true">↗</span>
+                            <span className="sr-only">
+                              (opens in a new tab)
+                            </span>
+                          </a>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         <span
@@ -959,7 +1013,7 @@ export function RequestsClient({
                                   {isTokenExchange(log.path) ? (
                                     <span
                                       className="text-xs text-zinc-400"
-                                      title="The token exchange authenticates with a Basic pair Studio never stores, so it cannot be replayed from the log."
+                                      title="PayPal's token calls authenticate with a Basic pair Studio never stores, and the token a terminate ends is masked in the log, so neither can be replayed from it."
                                     >
                                       Not replayable
                                     </span>

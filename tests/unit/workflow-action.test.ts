@@ -466,6 +466,10 @@ describe("running", () => {
     expect((call?.init.headers as Record<string, string>).authorization).toBe(
       "Bearer minted-token",
     );
+    // A run is Studio's call, so the proxy keeps it out of "your app" (#1052).
+    expect(
+      (call?.init.headers as Record<string, string>)["x-studio-origin"],
+    ).toBe("workflow");
 
     const run = await store.getRun(result.runId ?? "");
     expect(run).toMatchObject({ status: "passed", target: "emulator" });

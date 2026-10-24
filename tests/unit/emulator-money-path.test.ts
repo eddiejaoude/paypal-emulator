@@ -498,11 +498,12 @@ describe("POST /v2/checkout/orders — request validation", () => {
   };
 
   // Each money object this change widens, by the path the 400 names it and a
-  // setter that puts the bad code on it in an otherwise valid unit.
+  // setter that puts the bad code on it in an otherwise valid unit. The
+  // unit's own amount is not here: sandbox answers a digit, a symbol or a
+  // space there with 422 INVALID_CURRENCY_CODE (#763), held below.
   const WIDENED_FIELDS: Array<
     [string, (unit: MoneyUnit, code: string) => void]
   > = [
-    ["amount", (u, code) => (u.amount.currency_code = code)],
     [
       "amount/breakdown/item_total",
       (u, code) => (u.amount.breakdown.item_total.currency_code = code),
@@ -578,9 +579,8 @@ describe("POST /v2/checkout/orders — request validation", () => {
     // with `value: "true"`.
     ["a number", 29, "INVALID_STRING_LENGTH"],
     ["a boolean", true, "INVALID_STRING_LENGTH"],
-    ["a digit", "us1", "INVALID_PARAMETER_SYNTAX"],
-    ["a symbol", "US$", "INVALID_PARAMETER_SYNTAX"],
-    ["a space inside", "U D", "INVALID_PARAMETER_SYNTAX"],
+    // A digit, a symbol or a space inside passes this 400 and is a 422
+    // INVALID_CURRENCY_CODE instead (#763): see the tests after this block.
     ["four characters", "USDD", "INVALID_STRING_LENGTH"],
   ];
 
@@ -624,6 +624,272 @@ describe("POST /v2/checkout/orders — request validation", () => {
       });
     }
   }
+
+  // ─── Currency codes sandbox refuses (#763) ─────────────────────────────────
+  //
+  // Credentialed on 2026-10-02 against the contract app's account, body
+  // `{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":
+  // <code>,"value":"10"}}]}`, except `us1`, `US$` and `U D`, which were
+  // sent with `"value":"1.00"` (the issue's comment). A row sandbox answered
+  // as written says nothing more; a row the emulator answers by inference
+  // starts `inferred:` and names what it rests on.
+  const UNIT = "/purchase_units/@reference_id=='default'";
+
+  function inCurrency(currency_code: string, value = "10") {
+    return create({
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code, value } }],
+    });
+  }
+
+  it.each([
+    ..."AUD BRL CAD CHF CZK DKK EUR GBP HKD HUF ILS JPY".split(" "),
+    ..."MXN MYR NOK NZD PHP PLN RUB SEK SGD THB TWD USD".split(" "),
+  ])(
+    "happy path: creates an order in %s, a code the account takes",
+    async (code) => {
+      const res = await inCurrency(code);
+      expect(res.status).toBe(201);
+      expect(
+        at(body(res).purchase_units as Array<{ amount: unknown }>, 0),
+      ).toMatchObject({ amount: { currency_code: code } });
+    },
+  );
+
+  it.each([
+    ["a code ISO-4217 never had", "XYZ", "10"],
+    ["a crypto ticker", "BTC", "10"],
+    ["an ISO code sandbox's runtime does not know", "UYW", "10"],
+    ["a digit", "us1", "1.00"],
+    ["a symbol", "US$", "1.00"],
+    ["a space inside", "U D", "1.00"],
+    [
+      "inferred: an unknown code in lower case, echoed as sent, read case-blind as `usd` is (#741)",
+      "xyz",
+      "10",
+    ],
+  ])(
+    "boundary: refuses %s (%s) with 422 INVALID_CURRENCY_CODE",
+    async (_name, code, value) => {
+      const res = await inCurrency(code, value);
+      expect(res.status).toBe(422);
+      expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+      expect(details(res)).toEqual([
+        {
+          field: `${UNIT}/amount/currency_code`,
+          value: code,
+          issue: "INVALID_CURRENCY_CODE",
+          description:
+            "Currency code is invalid. Please refer https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ for list of supported currency codes.",
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["INR", "INR"],
+    ["ZAR", "ZAR"],
+    ["AED", "AED"],
+    ["KRW", "KRW"],
+    ["DEM", "DEM"],
+    ["CNY", "CNY"],
+    ["inferred: inr, read case-blind as `usd` is (#741)", "inr"],
+  ])(
+    "boundary: refuses %s, an ISO code the account does not take, with 422 CURRENCY_NOT_SUPPORTED and no field",
+    async (_name, code) => {
+      const res = await inCurrency(code);
+      expect(res.status).toBe(422);
+      expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+      expect(details(res)).toEqual([
+        {
+          issue: "CURRENCY_NOT_SUPPORTED",
+          description:
+            "Currency code is not currently supported. Please refer https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ for list of supported currency codes.",
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["XAU", "XAU", "10"],
+    ["XXX", "XXX", "10"],
+    ["inferred: XAU with zero decimals, from XAU `10`", "XAU", "10.00"],
+    [
+      "inferred: XAG, from the `java.util.Currency` set with no minor unit",
+      "XAG",
+      "1",
+    ],
+  ])(
+    "boundary: refuses %s (%s %s), a code with no minor unit, with DECIMALS_NOT_SUPPORTED alone",
+    async (_name, code, value) => {
+      const res = await inCurrency(code, value);
+      expect(res.status).toBe(422);
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+        [`${UNIT}/amount/value`, "DECIMALS_NOT_SUPPORTED"],
+      ]);
+    },
+  );
+
+  it("inferred: a zero XAU amount is refused for the floor, not its decimals, as a zero total is in every currency (#748)", async () => {
+    const res = await inCurrency("XAU", "0");
+    expect(details(res).map((d) => d.issue)).toEqual([
+      "CANNOT_BE_ZERO_OR_NEGATIVE",
+    ]);
+  });
+
+  it("boundary: three blanks stay the 400 they were, where sandbox answers 500", async () => {
+    const res = await inCurrency("   ");
+    expect(res.status).toBe(400);
+    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+      [`${UNIT}/amount/currency_code`, "INVALID_PARAMETER_SYNTAX"],
+    ]);
+  });
+
+  // The order between the layers. One ordering is measured: the decimals
+  // rule answers before CURRENCY_NOT_SUPPORTED (sandbox's XAU "10" answer).
+  // Every row below is inferred. A 400 before a 422 is the emulator's own
+  // layering, and no body breaking both was sent to sandbox. An unknown
+  // code answers before the value's rules because a value's decimals are
+  // its currency's, and the floor and the sums are read the same way as the
+  // decimals against CURRENCY_NOT_SUPPORTED. The contract steps `create an
+  // order in an unknown currency with three decimals` and `... in an
+  // unsupported currency with three decimals` measure two of these rows on
+  // the next credentialed run; the others stay unmeasured.
+  it.each([
+    [
+      "an unknown code beside a value that is not money",
+      "XYZ",
+      "abc",
+      400,
+      [[`${UNIT}/amount/value`, "INVALID_PARAMETER_SYNTAX"]],
+    ],
+    [
+      "an unknown code beside three decimals",
+      "XYZ",
+      "12.345",
+      422,
+      [[`${UNIT}/amount/currency_code`, "INVALID_CURRENCY_CODE"]],
+    ],
+    [
+      "an unknown code beside a negative value",
+      "XYZ",
+      "-5.00",
+      422,
+      [[`${UNIT}/amount/currency_code`, "INVALID_CURRENCY_CODE"]],
+    ],
+    [
+      "an unsupported code beside three decimals",
+      "INR",
+      "12.345",
+      422,
+      [[`${UNIT}/amount/value`, "DECIMAL_PRECISION"]],
+    ],
+    [
+      "an unsupported code beside a zero value",
+      "INR",
+      "0",
+      422,
+      [[`${UNIT}/amount/value`, "CANNOT_BE_ZERO_OR_NEGATIVE"]],
+    ],
+  ] as const)(
+    "inferred precedence: %s answers one layer",
+    async (_name, code, value, status, expected) => {
+      const res = await inCurrency(code, value);
+      expect(res.status).toBe(status);
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual(expected);
+    },
+  );
+
+  it("inferred precedence: an unsupported code beside a breakdown that does not add up answers the sum", async () => {
+    const res = await create({
+      intent: "CAPTURE",
+      purchase_units: [
+        {
+          amount: {
+            currency_code: "INR",
+            value: "10.00",
+            breakdown: { item_total: { currency_code: "INR", value: "9.00" } },
+          },
+        },
+      ],
+    });
+    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+      [`${UNIT}/amount/value`, "AMOUNT_MISMATCH"],
+    ]);
+  });
+
+  // Unmeasured (#1005): the answers ORDERS_PART_CURRENCIES records in
+  // lib/emulator/compatibility-matrix.ts, held here until a credentialed run
+  // of the contract steps that send the same bodies measures sandbox's.
+  // The bodies are the contract steps' (unmeasuredCurrencySteps in
+  // tests/contract/support/scenarios.ts): every other money field USD and
+  // every sum adding up, so the code under test is the only thing wrong.
+  const PART_BODIES = {
+    item_total: (code: string) => ({
+      amount: {
+        currency_code: "USD",
+        value: "10.00",
+        breakdown: { item_total: { currency_code: code, value: "10.00" } },
+      },
+    }),
+    unit_amount: (code: string) => ({
+      amount: {
+        currency_code: "USD",
+        value: "10.00",
+        breakdown: { item_total: usd("10.00") },
+      },
+      items: [
+        {
+          name: "Item",
+          quantity: "1",
+          unit_amount: { currency_code: code, value: "10.00" },
+        },
+      ],
+    }),
+    tax: (code: string) => ({
+      amount: {
+        currency_code: "USD",
+        value: "11.00",
+        breakdown: { item_total: usd("10.00"), tax_total: usd("1.00") },
+      },
+      items: [
+        {
+          name: "Item",
+          quantity: "1",
+          unit_amount: usd("10.00"),
+          tax: { currency_code: code, value: "1.00" },
+        },
+      ],
+    }),
+  } as const;
+  const PART_FIELDS = {
+    item_total: `${UNIT}/amount/breakdown/item_total/currency_code`,
+    unit_amount: `${UNIT}/items/0/unit_amount/currency_code`,
+    tax: `${UNIT}/items/0/tax/currency_code`,
+  } as const;
+  it.each([
+    ["item_total", "us1", 400, "INVALID_PARAMETER_SYNTAX"],
+    ["item_total", "XYZ", 422, "MULTI_CURRENCY_ORDER"],
+    ["item_total", "INR", 422, "MULTI_CURRENCY_ORDER"],
+    ["unit_amount", "us1", 400, "INVALID_PARAMETER_SYNTAX"],
+    ["unit_amount", "XYZ", 422, "MULTI_CURRENCY_ORDER"],
+    ["unit_amount", "INR", 422, "MULTI_CURRENCY_ORDER"],
+    ["tax", "us1", 400, "INVALID_PARAMETER_SYNTAX"],
+    ["tax", "XYZ", 422, "MULTI_CURRENCY_ORDER"],
+    ["tax", "INR", 422, "MULTI_CURRENCY_ORDER"],
+  ] as const)(
+    "boundary: %s in %s beside a USD amount answers the part's own rule, not the unit amount's",
+    async (where, code, status, expected) => {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: [PART_BODIES[where](code)],
+      });
+      expect(res.status).toBe(status);
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+        [PART_FIELDS[where], expected],
+      ]);
+    },
+  );
 
   it("answers a structure on either money field as the parser's refusal, by index", async () => {
     // An object or array where the document says string fails PayPal's
@@ -1697,9 +1963,15 @@ describe("the AUTHORIZE flow", () => {
 describe("partial and repeated authorization captures", () => {
   const USD = (value: string) => ({ currency_code: "USD", value });
 
-  /** An authorized USD order. Returns [orderId, authorizationId]. */
-  async function authorized(value: string): Promise<[string, string]> {
-    const id = await approvedOrder(value, "AUTHORIZE");
+  /**
+   * An authorized order, USD unless a currency is named. Returns
+   * [orderId, authorizationId].
+   */
+  async function authorized(
+    value: string,
+    currency = "USD",
+  ): Promise<[string, string]> {
+    const id = await approvedOrder(value, "AUTHORIZE", currency);
     expect((await authorize(id)).status).toBe(201);
     return [id, `AUTH-${id.slice(4)}`];
   }
@@ -1985,6 +2257,167 @@ describe("partial and repeated authorization captures", () => {
       expect(await authorizationStatus(authId)).toBe("CREATED");
     },
   );
+
+  // ── Decimals a currency does not take (#968) ───────────────────────────
+  //
+  // Measured credentialed against sandbox on 2026-10-09 (#968), on a JPY
+  // 1000 card authorization, each sent with `final_capture` false:
+  //   JPY "10.5", "10.000", "0.001"   → 422 DECIMALS_NOT_SUPPORTED
+  //   USD "10.000"                    → 422 DECIMALS_NOT_SUPPORTED, not the
+  //                                     currency mismatch
+  // each with one detail: `field` "/amount/value", the `value` as sent,
+  // `location` "body", and Orders v2's description, full stop included.
+  // The route reads Orders v2's rule in the amount's own currency
+  // (`readCaptureRequest` says why). The rest of this block is inferred:
+  // the floor winning, the whole-yen 201s, HUF and TWD sharing JPY's rule,
+  // the trailing-zero half and its zero-whole-part line on a USD
+  // authorization, and two precedence rows a sandbox measurement may flip:
+  // USD "10.5" on a JPY authorization answering the mismatch, and JPY
+  // "10.5" on a USD authorization answering DECIMALS_NOT_SUPPORTED (the
+  // refund measured that shape so, #912).
+  const ORDERS_V2_DECIMALS_DESCRIPTION =
+    "Currency does not support decimals. Please refer to " +
+    "https://developer.paypal.com/docs/integration/direct/rest/currency-codes/ " +
+    "for more information.";
+
+  it.each([
+    ["JPY", "10.5", "a fraction"],
+    ["JPY", "10.000", "three zero places"],
+    ["JPY", "0.001", "three places, not DECIMAL_PRECISION"],
+    ["JPY", "10.50", "two places, one non-zero"],
+    ["jpy", "10.5", "a lower-case code"],
+    ["HUF", "10.5", "a fraction"],
+    ["TWD", "10.5", "a fraction"],
+    ["USD", "10.000", "three places ending in zero"],
+    ["USD", "1.230", "three places ending in zero"],
+  ])(
+    "boundary: %s %s on its own authorization, %s, is refused DECIMALS_NOT_SUPPORTED and captures nothing",
+    async (currency_code, value) => {
+      const [id, authId] = await authorized(
+        currency_code === "USD" ? "100.00" : "1000",
+        currency_code.toUpperCase(),
+      );
+      const res = await captureAuthorization(authId, {
+        amount: { currency_code, value },
+        final_capture: false,
+      });
+      expect(res.status).toBe(422);
+      expect(details(res)).toStrictEqual([
+        {
+          field: "/amount/value",
+          value,
+          location: "body",
+          issue: "DECIMALS_NOT_SUPPORTED",
+          description: ORDERS_V2_DECIMALS_DESCRIPTION,
+        },
+      ]);
+      expect(linkShape(res)).toStrictEqual({
+        rel: "information_link",
+        encType: "application/json",
+      });
+      expect(await authorizationStatus(authId)).toBe("CREATED");
+      expect(
+        capturesInOrder(await call("GET", ["v2", "checkout", "orders", id])),
+      ).toHaveLength(0);
+    },
+  );
+
+  it.each([["10"], ["10.0"], ["10.00"]])(
+    "happy path: JPY %s, a whole amount, captures 10 yen",
+    async (value) => {
+      const [, authId] = await authorized("1000", "JPY");
+      const res = await captureAuthorization(authId, {
+        amount: { currency_code: "JPY", value },
+        final_capture: false,
+      });
+      expect(res.status).toBe(201);
+      const amount = body(res).amount as Record<string, unknown>;
+      expect(amount.currency_code).toBe("JPY");
+      expect(Number(amount.value)).toBe(10);
+      expect(await authorizationStatus(authId)).toBe("PARTIALLY_CAPTURED");
+    },
+  );
+
+  it.each([
+    [
+      "three USD places on a JPY authorization are the currency's, not the mismatch's",
+      "JPY",
+      "1000",
+      { currency_code: "USD", value: "10.000" },
+      "DECIMALS_NOT_SUPPORTED",
+    ],
+    [
+      "USD cents on a JPY authorization are the mismatch's",
+      "JPY",
+      "1000",
+      { currency_code: "USD", value: "10.5" },
+      "AUTH_CAPTURE_CURRENCY_MISMATCH",
+    ],
+    [
+      "whole USD on a JPY authorization is the mismatch's",
+      "JPY",
+      "1000",
+      { currency_code: "USD", value: "10" },
+      "AUTH_CAPTURE_CURRENCY_MISMATCH",
+    ],
+    [
+      "JPY decimals on a USD authorization are the currency's, not the mismatch's",
+      "USD",
+      "100.00",
+      { currency_code: "JPY", value: "10.5" },
+      "DECIMALS_NOT_SUPPORTED",
+    ],
+    [
+      "whole yen on a USD authorization is the mismatch's",
+      "USD",
+      "100.00",
+      { currency_code: "JPY", value: "10" },
+      "AUTH_CAPTURE_CURRENCY_MISMATCH",
+    ],
+    [
+      "zero yen with three places is the floor's",
+      "JPY",
+      "1000",
+      { currency_code: "JPY", value: "0.000" },
+      "CANNOT_BE_ZERO_OR_NEGATIVE",
+    ],
+    [
+      "a negative fraction of a yen is the floor's",
+      "JPY",
+      "1000",
+      { currency_code: "JPY", value: "-0.5" },
+      "CANNOT_BE_ZERO_OR_NEGATIVE",
+    ],
+    [
+      "three USD places on a zero whole part stay DECIMAL_PRECISION",
+      "USD",
+      "100.00",
+      { currency_code: "USD", value: "0.010" },
+      "DECIMAL_PRECISION",
+    ],
+  ])(
+    "boundary: %s",
+    async (_boundary, currency, authorizedValue, amount, expected) => {
+      const [, authId] = await authorized(authorizedValue, currency);
+      const res = await captureAuthorization(authId, {
+        amount,
+        final_capture: false,
+      });
+      expect(res.status).toBe(422);
+      expect(details(res).map((detail) => detail.issue)).toEqual([expected]);
+      expect(await authorizationStatus(authId)).toBe("CREATED");
+    },
+  );
+
+  it("happy path: two places on a two-decimal currency still capture, USD 10.50 on a USD authorization", async () => {
+    const [, authId] = await authorized("100.00");
+    const res = await captureAuthorization(authId, {
+      amount: USD("10.50"),
+      final_capture: false,
+    });
+    expect(res.status).toBe(201);
+    expect(body(res).amount).toEqual(USD("10.50"));
+  });
 
   it("refunds each capture separately, by its own id", async () => {
     const [id, authId] = await authorized("100.00");
@@ -3069,6 +3502,46 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
       [`${AT}/amount/value`, "DECIMALS_NOT_SUPPORTED"],
     ]);
     expect((await readUnit(id)).amount).toEqual(usd("100.00"));
+  });
+
+  // Create and PATCH share the currency rules too (#763): unmeasured on
+  // PATCH, which shares create's 400 and case rules as measured in #741.
+  it.each([
+    ["us1", [`${AT}/amount/currency_code`, "INVALID_CURRENCY_CODE"]],
+    ["xyz", [`${AT}/amount/currency_code`, "INVALID_CURRENCY_CODE"]],
+    ["INR", [undefined, "CURRENCY_NOT_SUPPORTED"]],
+  ] as const)(
+    "boundary: refuses a replaced amount in %s, changing nothing",
+    async (code, expected) => {
+      const id = await createOrder("100.00");
+      const res = await patch(id, [
+        {
+          op: "replace",
+          path: `${AT}/amount`,
+          value: { currency_code: code, value: "10.00" },
+        },
+      ]);
+      expect(res.status).toBe(422);
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual([expected]);
+      expect((await readUnit(id)).amount).toEqual(usd("100.00"));
+      expect((await store.getOrderById(id))?.currency).toBe("USD");
+    },
+  );
+
+  it("happy path: takes a replaced amount in another currency the account takes", async () => {
+    const id = await createOrder("100.00");
+    const res = await patch(id, [
+      {
+        op: "replace",
+        path: `${AT}/amount`,
+        value: { currency_code: "eur", value: "10.00" },
+      },
+    ]);
+    expect(res.status).toBe(204);
+    expect((await readUnit(id)).amount).toEqual({
+      currency_code: "EUR",
+      value: "10.00",
+    });
   });
 
   it("re-validates the money AFTER the document is applied", async () => {

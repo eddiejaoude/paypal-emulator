@@ -1,13 +1,20 @@
 /**
- * `describeSyncCoverage` — the sentence the dashboard's data-source strip
- * puts on every page while this sandbox app's payments are still missing.
+ * The sync copy in lib/mode-copy.ts, in three parts:
  *
- * It exists because the strip made a claim that was false in the ordinary
- * case: it read "nothing synced yet" whenever the transactions type had never
- * landed, and a run that loses transactions to a Transaction Search 403 and
- * lands the other three is exactly that case. Plans and webhook endpoints
- * were synced, on screen, and listed as synced by the menu two hundred pixels
- * above the strip.
+ *   - `describeSyncCoverage`, the sentence the dashboard's data-source strip
+ *     puts on every page while this sandbox app's payments are still missing;
+ *   - `syncFailureNotice`, the one reading of a finished sync that every
+ *     surface needing only a string shares;
+ *   - `describeSyncPartial` and `describeSyncFailures`, the partial sync
+ *     banner and the sentence join that must not print two full stops after
+ *     a PayPal refusal's reference (#1066).
+ *
+ * The coverage sentence exists because the strip made a claim that was false
+ * in the ordinary case: it read "nothing synced yet" whenever the
+ * transactions type had never landed, and a run that loses transactions to a
+ * Transaction Search 403 and lands the other three is exactly that case.
+ * Plans and webhook endpoints were synced, on screen, and listed as synced by
+ * the menu two hundred pixels above the strip.
  *
  * So the guard is on the claim, not on the wording: a state with something
  * synced must never produce a sentence that says nothing is.
@@ -15,6 +22,8 @@
 import { describe, expect, it } from "vitest";
 import {
   describeSyncCoverage,
+  describeSyncFailures,
+  describeSyncPartial,
   SYNC_NEXT_STEP,
   syncFailureNotice,
 } from "@/lib/mode-copy";
@@ -147,5 +156,59 @@ describe("syncFailureNotice", () => {
 
     expect(notice).not.toBeNull();
     expect(notice).toContain("transactions");
+  });
+});
+
+/**
+ * The full stop between a failure and the next sentence (#1066).
+ *
+ * A PayPal refusal routed through `logRefusal` (lib/paypal-http.ts) already
+ * ends in a full stop ("…under reference abcd1234."), and the partial banner
+ * appended `. Every other data type…` after it regardless, so the banner
+ * read "abcd1234.. Every other". A message without a full stop of its own
+ * still needs one added, so both endings are pinned.
+ */
+describe("describeSyncPartial", () => {
+  const NEXT =
+    "Every other data type was updated: retry the failed ones from the sync menu.";
+  const REFUSAL =
+    "PayPal refused Transaction Search for this app (403), so Studio could " +
+    "not read its transactions. PayPal's full answer is in the terminal " +
+    "running Studio, under reference abcd1234.";
+
+  it("adds no second full stop after a message that ends in one", () => {
+    const sentence = describeSyncPartial([
+      { type: "transactions", error: REFUSAL },
+    ]);
+
+    expect(sentence).toBe(`transactions did not sync: ${REFUSAL} ${NEXT}`);
+    expect(sentence).toContain("under reference abcd1234. Every other");
+    expect(sentence).not.toContain("..");
+  });
+
+  it("ends a message that has no full stop of its own", () => {
+    const sentence = describeSyncPartial([
+      { type: "transactions", error: "Transaction Search 403" },
+    ]);
+
+    expect(sentence).toBe(
+      `transactions did not sync: Transaction Search 403. ${NEXT}`,
+    );
+  });
+
+  it("joins distinct failures the same way, whichever way each ends", () => {
+    // describeSyncFailures joins one sentence per type when their reasons
+    // differ, so the same doubled stop was waiting between two types.
+    const failures = [
+      { type: "transactions", error: REFUSAL },
+      { type: "plans", error: "PayPal is unreachable" },
+    ] as const;
+
+    expect(describeSyncFailures(failures)).toBe(
+      `transactions did not sync: ${REFUSAL} plans did not sync: PayPal is unreachable`,
+    );
+    expect(describeSyncPartial(failures)).toBe(
+      `transactions did not sync: ${REFUSAL} plans did not sync: PayPal is unreachable. ${NEXT}`,
+    );
   });
 });

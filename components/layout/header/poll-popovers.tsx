@@ -6,6 +6,7 @@
  * actions these fire.
  */
 
+import { SandboxStatusLink } from "@/components/dashboard/error-explanation-card";
 import { Button } from "@/components/ui/button";
 import { IconX } from "@/components/ui/icons";
 import { fmtTimeWithSeconds } from "@/lib/format";
@@ -15,12 +16,15 @@ import type { PollerState } from "@/lib/poller";
 export function PollingDetails({
   polling,
   syncError,
+  syncStatusLink,
   isPending,
   onClose,
   onStop,
 }: {
   polling: PollerState;
   syncError: string | null;
+  /** The auto-sync failed on PayPal's side: link its sandbox status page. */
+  syncStatusLink: boolean;
   isPending: boolean;
   onClose: () => void;
   onStop: () => void;
@@ -73,6 +77,12 @@ export function PollingDetails({
           <p className="text-xs text-amber-400 break-words">
             Auto-sync failed: {syncError}. The dashboard may be showing stale
             data. Use the Sync button to retry.
+            {syncStatusLink && (
+              <>
+                {" "}
+                <SandboxStatusLink />
+              </>
+            )}
           </p>
         )}
       </div>

@@ -14,6 +14,7 @@
 import { describe, expect, it } from "vitest";
 import { orderFromResponseBody } from "@/lib/order-mapping";
 import { SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
+import { customerLabelFor } from "@/types";
 
 const ORDER_ID = SAMPLE_TRANSACTIONS.referencedOrder;
 
@@ -296,5 +297,61 @@ describe("orderFromResponseBody", () => {
     );
 
     expect(Number.isFinite(Date.parse(row?.createdAt ?? ""))).toBe(true);
+  });
+});
+
+/**
+ * What the Payments list and a payment's own page show for the customer of a
+ * mapped row (#552). An order seen before a payer approved it names nobody,
+ * and the label must still be a word rather than an empty string.
+ */
+describe("customerLabelFor", () => {
+  /** A completed order whose answer carried `payer`, verbatim. */
+  function rowWithPayer(payer: unknown) {
+    const row = orderFromResponseBody(
+      JSON.stringify({
+        id: ORDER_ID,
+        status: "COMPLETED",
+        purchase_units: [{ amount: { value: "10.00", currency_code: "USD" } }],
+        ...(payer === undefined ? {} : { payer }),
+      }),
+    );
+    if (!row) throw new Error("the fixture order did not map to a row");
+    return row;
+  }
+
+  it.each([
+    [
+      "a payer with a name and an email",
+      {
+        email_address: "buyer@example.com",
+        name: { given_name: "Ada", surname: "Lovelace" },
+      },
+      "Ada Lovelace",
+    ],
+    [
+      "a payer with only an email",
+      { email_address: "buyer@example.com" },
+      "buyer@example.com",
+    ],
+    ["a payer with only a name", { name: { surname: "Lovelace" } }, "Lovelace"],
+    ["no payer at all (before approval)", undefined, "unknown"],
+    ["an empty payer object", {}, "unknown"],
+    [
+      "payer fields that are not text",
+      { email_address: 42, name: { given_name: 7, surname: null } },
+      "unknown",
+    ],
+  ])("shows %s as %j", (_case, payer, expected) => {
+    expect(customerLabelFor(rowWithPayer(payer))).toBe(expected);
+  });
+
+  it("treats an empty stored name as no name", () => {
+    const row = { ...rowWithPayer(undefined), customerName: "" };
+
+    expect(customerLabelFor(row)).toBe("unknown");
+    expect(customerLabelFor({ ...row, customer: "buyer@example.com" })).toBe(
+      "buyer@example.com",
+    );
   });
 });

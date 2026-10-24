@@ -532,9 +532,12 @@ const WEBHOOK_PATCH_PROBE: SandboxComparison = {
     "`400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`. The emulator now answers every " +
     "one of those, and the four contract steps that send them passed a " +
     "credentialed run on #692's branch with every webhook step green. The " +
-    "rows the same probe measured and the emulator does not yet answer " +
-    "(`remove`, `test`, `move`, `copy`, pointers into `/event_types`, an " +
-    "unknown event name, a member with no `op`) are #760's. #613's probe " +
+    "same probe measured the rows #760 answers: `add /event_types/-` " +
+    "appends and `replace /event_types/0/name` renames (both `200`); a " +
+    "member with no `op`, a `remove` of `/nope` and a failed `test` are " +
+    "`400 INVALID_WEBHOOK_PATCH_REQUEST`; a `remove` of `/id` and a `move` " +
+    "or `copy` of `/url` onto itself are the no-change. An unknown event " +
+    "name is still accepted, pending the choice on #760. #613's probe " +
     "(0ac8d11, 2026-10-01) measured the non-string `path`, which this " +
     "probe's `path: {}` re-read with its `links: []`; #418's probe " +
     "(c2971cc, 2026-09-15) the no-op code; contract run five (f6a31c0, " +
@@ -694,7 +697,11 @@ const AUTHORIZATION_CAPTURE_RUN_848: SandboxComparison = {
     "and DECIMAL_PRECISION, and each capture's `up` link names the " +
     "authorization where the emulator's names the order (#916). Measured " +
     "by hand on #691: capturing a DENIED card authorization is 422 " +
-    "AUTHORIZATION_DENIED, as the emulator answers",
+    "AUTHORIZATION_DENIED, as the emulator answers. Measured by hand on " +
+    "#968 (2026-10-09), on a JPY 1000 authorization: JPY 10.5, 10.000 and " +
+    "0.001, and USD 10.000, are each 422 DECIMALS_NOT_SUPPORTED on " +
+    "/amount/value, not DECIMAL_PRECISION or the currency mismatch, as the " +
+    "emulator answers",
 };
 
 const AUTHORIZATION_READ_RUN_848: SandboxComparison = {
@@ -961,20 +968,20 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "refusals. A sixth round (#706, 95 requests) measured that path: its " +
     "answer with and without a country and beside each constraint, every " +
     "field rule with its full path, location and description, the order " +
-    "between its layers, its payment_sources cap (100, found by bisection " +
-    "on both paths: #758), C2, and repeated bodies, whose detail order " +
-    "changes between requests on both paths. Every body it measured " +
-    "answered eligible_in_paypal_network and recommended false, and none " +
-    "named a buyer's email or phone. Each refusal is pinned in " +
-    "tests/unit/emulator-find-eligible-methods.test.ts. Not compared: the " +
-    "`links` decoration on the structure layer's MALFORMED_REQUEST_JSON and " +
-    "the constraint's INVALID_PARAMETER_VALUE refusals, the email, phone " +
-    "and channel rules, which well-formed currency codes sandbox supports " +
-    "(#703), and the three structural refusals under " +
-    "payment_source_constraint that no round sent (the constraint that is " +
-    "not an object, payment_sources that is not an array, and a " +
-    "constraint_type or payment source that is an object or array), which " +
-    "follow the measured MALFORMED_REQUEST_JSON answers and are marked " +
+    "between its layers, its payment_sources cap (100 on both paths, found " +
+    "by bisection, where the document says 75: #758), C2, and repeated " +
+    "bodies, whose detail order changes between requests on both paths. " +
+    "Every body it measured answered eligible_in_paypal_network and " +
+    "recommended false, and none named a buyer's email or phone. Each " +
+    "refusal is pinned in tests/unit/emulator-find-eligible-methods.test.ts. " +
+    "Not compared: the `links` decoration on the structure layer's " +
+    "MALFORMED_REQUEST_JSON and the constraint's INVALID_PARAMETER_VALUE " +
+    "refusals, the email, phone and channel rules, which well-formed " +
+    "currency codes sandbox supports (#703), and the three structural " +
+    "refusals under payment_source_constraint that no round sent (the " +
+    "constraint that is not an object, payment_sources that is not an array, " +
+    "and a constraint_type or payment source that is an object or array), " +
+    "which follow the measured MALFORMED_REQUEST_JSON answers and are marked " +
     '"Not measured" in the handler',
 };
 
@@ -1076,6 +1083,34 @@ const ORDERS_FREE_TEXT_STRUCTURE =
   "amount MISSING_REQUIRED_PARAMETER, measured for #662), which names a " +
   "field the request did send.";
 
+const ORDERS_ACCOUNT_CURRENCIES =
+  "The currencies an order takes are the contract app's sandbox account's, " +
+  "measured on 2026-10-02 (#763): every code PayPal's currency codes page " +
+  "lists but CNY. Every other code PayPal knows answers 422 " +
+  "CURRENCY_NOT_SUPPORTED, as INR, ZAR, AED, KRW, DEM and CNY did there, " +
+  "while PayPal decides that set per merchant account and the emulator has " +
+  "one merchant. An amount.currency_code of three blanks is refused 400 " +
+  "INVALID_PARAMETER_SYNTAX, where sandbox answers 500 " +
+  "INTERNAL_SERVICE_ERROR with no details: a 500 tells a client to retry a " +
+  "request that can never succeed.";
+
+const ORDERS_PART_CURRENCIES =
+  "A currency code on a breakdown part, an item's unit_amount or an item's " +
+  "tax meets the 400 syntax rule and the one-currency rule, not the rules " +
+  "#763 measured on a unit's own amount. Beside a unit amount in USD, us1 " +
+  "is refused 400 INVALID_PARAMETER_SYNTAX at that field, and XYZ or INR " +
+  "422 MULTI_CURRENCY_ORDER at that field. Sandbox's answer to each is not " +
+  "measured (#1005); the Orders v2 contract steps send all nine, so the " +
+  "next credentialed run measures them.";
+
+const ORDERS_PATCH_CURRENCIES =
+  "A patched amount meets create's currency rules: 422 " +
+  "INVALID_CURRENCY_CODE for a code PayPal does not know (us1 and XYZ), 422 " +
+  "CURRENCY_NOT_SUPPORTED for one the contract app's account does not " +
+  "take (INR), and 400 INVALID_PARAMETER_SYNTAX for three blanks. Sandbox's " +
+  "answer to each on PATCH is not measured (#1005); the Orders v2 contract " +
+  "steps send us1, XYZ and INR, so the next credentialed run measures them.";
+
 export const STUDIO_APPROVAL =
   "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
@@ -1139,9 +1174,23 @@ const WEBHOOK_PATCH_FAULTS_NOT_COPIED =
   "removing /url or /event_types is 400 INVALID_PATCH_OPERATION where " +
   "sandbox answers 500 INTERNAL_SERVICE_ERROR, an event type list holding " +
   "null is 400 INVALID_WEBHOOK_PATCH_REQUEST where sandbox answers a " +
-  "plain-text 500, and an /id replace beside a real change is a 200 where " +
-  "sandbox stores the change and then answers 404 INVALID_RESOURCE_ID " +
-  "(#692, measured; #760 decides each).";
+  "plain-text 500, a javascript: url is 400 VALIDATION_ERROR where " +
+  "sandbox's gateway answers 406 with an empty body, and an /id replace " +
+  "beside a real change is a 200 where sandbox stores the change and then " +
+  "answers 404 INVALID_RESOURCE_ID (#692, measured; #760 records each). A " +
+  "move off /url or /event_types is refused the same way as removing it, " +
+  "inferred from RFC 6902's remove-then-add rather than measured.";
+
+const WEBHOOK_PATCH_HTTP_LOCALHOST =
+  "A webhook patch accepts an http:// url, as the create does for " +
+  "localhost work, where sandbox answers 400 VALIDATION_ERROR url " +
+  '"Not a valid webhook URL" (#692, measured; #760 records it).';
+
+const WEBHOOK_CREATE_HTTP_LOCALHOST =
+  "A webhook create accepts an http:// url for localhost work. Sandbox's " +
+  "create answer for one has not been measured; it is inferred to be a " +
+  "refusal from the patch, which sandbox answers 400 VALIDATION_ERROR url " +
+  '"Not a valid webhook URL" (#692, measured; #760 records it).';
 
 const WEBHOOK_FORGED_TEST_UNKNOWN =
   "A tampered body or invalid signature Test Lab fault test answers 404 " +
@@ -1258,8 +1307,9 @@ const ELIGIBILITY_NULL_UNIT =
 
 const ELIGIBILITY_SUPPORTED_CURRENCY =
   "A well-formed currency code PayPal does not support (`XYZ`) answers 200, " +
-  "where sandbox answers 422 INVALID_CURRENCY_CODE: Studio holds no list of " +
-  "supported currencies (#703).";
+  "where sandbox answers 422 INVALID_CURRENCY_CODE: this handler does not " +
+  "check the code against the ISO-4217 list Orders v2 create checks it " +
+  "against (#703).";
 
 // ─── The rows ────────────────────────────────────────────────────────────────
 
@@ -1395,6 +1445,8 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [
       ORDERS_ONE_UNIT,
       ORDERS_FREE_TEXT_STRUCTURE,
+      ORDERS_ACCOUNT_CURRENCIES,
+      ORDERS_PART_CURRENCIES,
       PREFER_REFUSED_BEFORE_REPLAY,
     ],
     scenarios: [ORDERS],
@@ -1436,7 +1488,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "PATCH /v2/checkout/orders/{id}",
     ungated: null,
-    differences: [ORDERS_ONE_UNIT],
+    differences: [ORDERS_ONE_UNIT, ORDERS_PATCH_CURRENCIES],
     scenarios: [ORDERS],
     driftFields: ["error.details", "keyPaths"],
     sandbox: ORDERS_PATCH_RUN_612,
@@ -1699,7 +1751,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v1/notifications/webhooks",
     ungated: null,
-    differences: [WEBHOOK_NO_DELIVERY],
+    differences: [WEBHOOK_NO_DELIVERY, WEBHOOK_CREATE_HTTP_LOCALHOST],
     scenarios: [WEBHOOKS],
     driftFields: [],
     sandbox: CONTRACT_RUN_FIVE,
@@ -1723,7 +1775,11 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "PATCH /v1/notifications/webhooks/{id}",
     ungated: null,
-    differences: [WEBHOOK_NO_DELIVERY, WEBHOOK_PATCH_FAULTS_NOT_COPIED],
+    differences: [
+      WEBHOOK_NO_DELIVERY,
+      WEBHOOK_PATCH_FAULTS_NOT_COPIED,
+      WEBHOOK_PATCH_HTTP_LOCALHOST,
+    ],
     scenarios: [WEBHOOKS],
     driftFields: [],
     // The latest of four readings: contract run five compared the

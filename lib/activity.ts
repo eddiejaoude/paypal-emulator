@@ -23,7 +23,7 @@ import { groupActivity, type ActivityEntry } from "@/lib/activity-groups";
 import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { subscriberHref } from "@/lib/subscriber-href";
-import { paypalIdFor } from "@/types";
+import { customerLabelFor, paypalIdFor } from "@/types";
 import type { ActivityGroup, ActivityItem, ActivityStatus } from "@/types";
 
 /** Max items shown in the sidebar feed. */
@@ -91,7 +91,7 @@ async function readActivityEntries(limit: number): Promise<ActivityEntry[]> {
         // The row key keys the feed item, but it is not what a developer
         // recognises at a glance.
         label: paypalIdFor(p),
-        sub: p.customer.split("@")[0] ?? p.customer,
+        sub: customerLabelFor(p),
         // The money travels with its currency and is formatted where it is
         // drawn (#987): a hand-built "$" read a EUR order as "$31".
         amount: { amount: p.amount, currency: p.currency },

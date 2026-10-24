@@ -557,7 +557,7 @@ export function EventDrawer({
             ) : retryRefused ? (
               refusedFooter
             ) : (
-              "Re-sends the raw payload to your configured forward target (STUDIO_FORWARD_URL)."
+              "Re-sends the raw payload to your configured forward target."
             )}
           </p>
         </div>

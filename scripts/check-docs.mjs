@@ -216,7 +216,7 @@ const ALLOWLIST = {
     GITHUB_EVENT_PATH: "GitHub Actions runner variable (coverage gate).",
     COVERAGE_PR_IS_FORK:
       "Set by CI for fork PRs, where the gate cannot comment; not a Studio setting.",
-    CI: "Set by the runner; playwright.config.ts reads it for retries and reporters.",
+    CI: "Set by the runner; playwright.config.ts reads it for retries and reporters, and lib/startup-wiring.ts to keep the startup wiring block out of CI logs.",
     VITEST_WORKER_ID:
       "Set by vitest inside a test worker; vitest.config.ts reads it so the notice for a run with no coverage (and so no unit floor) is armed in the main process only.",
     COVERAGE:
@@ -231,6 +231,8 @@ const ALLOWLIST = {
       "Set by playwright.config.ts for the visual server's frozen clock.",
     STUDIO_E2E_VISUAL_PLATFORM:
       "Test seam in e2e/visual.spec.ts so the baseline-platform guard can be exercised on a Mac; nothing in the app reads it.",
+    INIT_CWD:
+      "Set by npm itself to the shell's directory; scripts/workflows-run.mjs reads it to resolve the paths a developer typed. Nobody configures it.",
   },
 
   /**
@@ -268,6 +270,7 @@ const ALLOWLIST = {
       "Read by `npm run tunnel:install`, from the shell, not from .env.local.",
     E2E_PORT:
       "Exported for a test run; playwright.config.ts reads the shell, not .env.local.",
+    PORT: "Written by Next.js once it is listening, from `-p` (lib/env.ts getStudioPort, #1037). Next's CLI reads the port before any .env file loads, and a PORT=4001 in .env.local beside `next dev -p 4000` left process.env.PORT at 4000, so offering it there would advertise a line that does nothing. .env.example says how to change the port instead.",
     PW_PR_EVIDENCE:
       "Exported only for focused Playwright evidence capture; e2e specs read the shell, not .env.local.",
     PW_PR_EVIDENCE_PHASE:

@@ -229,8 +229,9 @@ describe("what the reaper may kill", () => {
       "a cloudflared publishing port 3699",
     ]);
 
-    // The developer's own tunnel: lib/tunnel.ts publishes DEFAULT_PORT, which
-    // is 2999. It must survive, and the run must stop instead.
+    // The developer's own tunnel: lib/tunnel.ts publishes the port Studio is
+    // bound to, 2999 under `npm run dev`. It must survive, and the run must
+    // stop instead.
     const developers = classifyHolders(
       [{ pid: 62, port: 3697 }],
       [row(62, 1, "/opt/cloudflared tunnel --url http://127.0.0.1:2999")],

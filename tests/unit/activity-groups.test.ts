@@ -20,7 +20,12 @@ import {
   getActivityItems,
 } from "@/lib/activity";
 import { groupActivity, type ActivityEntry } from "@/lib/activity-groups";
-import { SAMPLE_ORDERS, SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_NAMES,
+  SAMPLE_ORDERS,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
 import type { ActivityGroup } from "@/types";
 
 tempDataDir("activity-groups", { environment: "offline", credentials: false });
@@ -457,7 +462,8 @@ describe("getActivityGroups over the offline sample data", () => {
 describe("the flat feed's payment line", () => {
   // The sidebar and the Overview panel draw `sub` and `amount` side by side
   // (components/layout/activity-sub.tsx), so these two fields are what a
-  // developer reads about a payment there (#987).
+  // developer reads about a payment there (#987). `sub` is the customer
+  // label every payments surface shares (customerLabelFor, #1003).
   async function lineOf(orderId: string) {
     const items = await getActivityItems(ACTIVITY_FEED_MAX);
     const item = items.find((i) => i.id === `payment-${orderId}`);
@@ -466,14 +472,14 @@ describe("the flat feed's payment line", () => {
 
   it("carries a USD payment's money with its currency, apart from the customer", async () => {
     expect(await lineOf(SAMPLE_ORDERS.chenCaptured)).toEqual({
-      sub: "sarah.chen",
+      sub: SAMPLE_EMAILS.chen,
       amount: { amount: 149.99, currency: "USD" },
     });
   });
 
   it("boundary, a non-USD payment carries its own currency, never an assumed dollar", async () => {
     expect(await lineOf(SAMPLE_ORDERS.euro)).toEqual({
-      sub: "lena.fischer",
+      sub: SAMPLE_NAMES.fischer,
       amount: { amount: 129.5, currency: "EUR" },
     });
   });

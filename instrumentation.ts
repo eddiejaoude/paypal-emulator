@@ -5,7 +5,10 @@
  *
  * WHEN it runs differs by command, and both the refusal and the seed below
  * depend on it:
- *   • `next dev` — eagerly, while the dev server prepares, before it listens;
+ *   • `next dev` — eagerly, while the dev server prepares, which it does
+ *     inside the socket's `listening` handler: after the port is bound and
+ *     written to process.env.PORT, before the first request is served
+ *     (node_modules/next/dist/server/lib/start-server.js);
  *   • `next start` — lazily, on the FIRST request: production skips the eager
  *     prepare (next.js "We shouldn't prepare the server in production"), so
  *     the process prints `✓ Ready` first and the hook fires from
@@ -16,10 +19,11 @@
  * prepare() resolves — route handlers, Server Actions, pages and proxy.ts all
  * sit behind it, and the router serves only public/ and /_next/static without
  * it — so no request can reach PayPal, and no render can read the database,
- * from a process this hook has not cleared. Under `next start` that is
- * "before the first request is answered", not "before the port is bound".
+ * from a process this hook has not cleared. Under both commands that is
+ * "before the first request is answered", not "before the port is bound":
+ * the port is bound first in each.
  *
- * Three jobs. First the refusals, which share one `catch` because both end the
+ * Four jobs. First the refusals, which share one `catch` because both end the
  * process: live intent, because Studio targets PayPal's sandbox or its own
  * offline emulator and nothing else, so a process started with the variables
  * that used to select production must not run — reading them as "sandbox"
@@ -58,6 +62,21 @@
  * server answers a request, so no render can observe a half-seeded offline
  * database. The layout's call stays as the self-heal for a store emptied
  * while the process lives.
+ *
+ * Last, the wiring block (`printStartupWiring` in lib/startup-wiring.ts,
+ * #1025): the dashboard, the `PAYPAL_API_BASE` to point an app at, the
+ * credentials that target accepts, the emulator base, the API target, the
+ * forward target and the MCP endpoint, so a developer or a coding agent that
+ * only reads the terminal can wire an app without opening Connect. It comes
+ * last so a refused boot never prints it (the refusal stays the last word)
+ * and so it follows the seed. Its URLs come from the port Studio is bound
+ * to (lib/env.ts `getStudioPort`, unless STUDIO_MOCK_URL overrides it), and
+ * they are right under both commands because Next writes that port in the
+ * `listening` handler before it prepares and runs this hook (#1037, the
+ * ordering is argued once beside `getStudioPort`). Under `next start` it
+ * prints on the first request, after `✓ Ready`, which is later still. It is
+ * information, so a failure to build it is logged and the boot carries on.
+ * Silent on CI runners and on the e2e server that sets STUDIO_E2E=1.
  *
  * The refusal's message is printed and the process exited rather than left to
  * the thrown error alone: Next wraps a register() rejection in its own
@@ -128,6 +147,23 @@ export async function register(): Promise<void> {
         `[studio] Could not load the offline sample data at startup: ` +
           `${err instanceof Error ? err.message : err}. Studio will retry on ` +
           `the next dashboard load.`,
+      );
+    }
+
+    // The wiring block (#1025): the URLs and credentials a developer points
+    // their app at, printed once so the terminal answers what Connect does.
+    // Last, so a refusal above has already exited and stays the last word,
+    // and after the seed, so the block is the final thing the boot says.
+    // Informational, so a failure is logged rather than fatal. Dynamic for
+    // the reason given above: it reaches lib/state-store and `node:fs`.
+    const { printStartupWiring } = await import("@/lib/startup-wiring");
+    try {
+      await printStartupWiring();
+    } catch (err) {
+      console.error(
+        `[studio] Could not print Studio's wiring at startup: ` +
+          `${err instanceof Error ? err.message : err}. The same values are ` +
+          `on the dashboard's Connect page.`,
       );
     }
   }

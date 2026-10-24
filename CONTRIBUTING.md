@@ -334,7 +334,9 @@ A hit is a decision, never a line to delete:
   `.gitleaks.toml`, scoped to one rule, to the files it names (never a
   directory or a glob) and, where it has one, the value's shape, with the
   reason in `description`. The existing entries are the triage of the 14 hits
-  the first full-history scan found.
+  the first full-history scan found. A later file that hits for the same cause
+  widens the matching entry's `paths` rather than adding a second entry; the
+  MCP docs page (#1036) was the first.
 
 The acceptance check for the config, which `tests/unit/secret-scan.test.ts`
 also runs over HEAD's history, with `--remerge-diff` so merge resolutions are
@@ -408,10 +410,14 @@ documents, pinned to one commit in `scripts/vendor-openapi.mjs` (`SPEC_COMMIT`)
 and vendored under `lib/emulator/openapi/specs/`. Two different claims are made
 about that pin, by two different checks, and keeping them apart is the point:
 
-- **The slices match the pin.** `npm run paypal:check` is
-  offline, byte-exact, and runs nowhere near a network. It proves the committed
-  slices, the Explorer catalog and `upstream.json` are what the pinned commit
-  generates.
+- **The slices match the pin.** `npm run paypal:check` downloads the documents
+  at the pinned commit and compares, byte for byte, the committed slices, the
+  Explorer catalog and `upstream.json` with what that commit generates. It
+  reads the pin, never upstream `main`, so the answer is deterministic, but it
+  needs the network. The offline guard is the unit suite:
+  `tests/unit/emulator-openapi.test.ts` checks the shape of the committed
+  slices, and `tests/unit/vendor-openapi.test.ts` holds the generated slices
+  README to its template (`readmeOf`).
 - **The pin matches upstream.** `npm run paypal:drift` resolves
   PayPal's `main` to an immutable SHA and compares the git blob id of the ten
   documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
@@ -1136,12 +1142,31 @@ test in the project each time. The count is deliberately not written here: it
 has been wrong twice, once per shot added since.
 
 Be exact about what the Linux set is. It is bytes that reproduce in
-`mcr.microsoft.com/playwright`: five fresh containers from the recipe below
-wrote or matched them, one of those with no `--update-snapshots` at all and
-the last two under the #379 timezone pins, one of which had the container
-clock on `Asia/Tokyo`. That is why the Linux set needed no regeneration when
-the macOS one did. It is not yet a measured match for the runner this
-repository would compare it on.
+`mcr.microsoft.com/playwright`. For `landing-visual-linux.png`, five fresh
+containers from the recipe below wrote or matched it, one of those with no
+`--update-snapshots` at all and the last two under the #379 timezone pins, one
+of which had the container clock on `Asia/Tokyo`. That is why the Linux set
+needed no regeneration when the macOS one did. It stopped being true for
+`payments-table-visual-linux.png` at #493, which gave the empty Actions cell
+the words `no actions` in place of a dash and regenerated only the darwin
+file, so the recipe below rewrote the Linux one on every run until #1065
+committed the rewrite. That file has two measurements of its own, and they
+are different claims. A second recipe run on the committed file wrote
+nothing, which is a match within Playwright's `threshold` only, because plain
+`--update-snapshots` rewrites a shot only when it fails. A separate render of
+the committed tree with `--update-snapshots=all`, which rewrites any shot whose
+bytes differ, wrote nothing either, and its output matched the file under
+`cmp`: that is the reproduction this paragraph means. The rewrite also
+carries the one pixel row #549 added to the top of the table: the
+`.bg-zinc-900` hairline in `app/globals.css`, which on its own sits under that
+`threshold` and so never failed the shot. `payments-table-visual-darwin.png`
+missed it the same way: written at #493, two days before #549, its row 1 was
+the plain card background, `srgb(24,24,27)`, until #1099 rewrote it on macOS
+with `--update-snapshots=all`. Row 1 is now the hairline's `srgb(33,33,35)`, as
+in the Linux file, and the 1000 pixels that rewrite changed all sit in rows 1
+to 7: the hairline and the rounded corners it follows, each one lighter by at
+most 9 per channel. The Linux set is still not a measured match for the
+runner this repository would compare it on.
 `.github/workflows/ci.yml` runs the e2e job on a bare `ubuntu-latest` and
 installs browsers with `npx playwright install --with-deps chromium webkit`, so
 the Chromium build is the same one while the font packages and the fontconfig
@@ -1185,7 +1210,11 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
   | docker run -i --rm --platform linux/amd64 --ipc=host \
       -v "$OUT":/out "mcr.microsoft.com/playwright:v$PW" bash -c '
     mkdir /work && tar -C /work -xf - && cd /work &&
-    ! find . \( -name ".env*" -o -name ".studio*" -o -name .npmrc -o -name "*.key" -o -name node_modules \) -print | grep . &&
+    ! find . \( -name ".env*" -o -name ".studio*" -o -name "*.key" -o -name node_modules -o \
+      \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \) \) -print | grep . &&
+    ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc &&
+    { command -v lsof >/dev/null ||
+      { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends lsof; }; } &&
     git init -q && git add -A &&
     git -c user.email=b@l -c user.name=baseline commit -qm copied &&
     npm ci --ignore-scripts && npx next build &&
@@ -1194,7 +1223,7 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
   && cp "$OUT"/*-linux.png e2e/visual.spec.ts-snapshots/
 ```
 
-Seven things in that command are load-bearing. The first four are about the
+Eight things in that command are load-bearing. The first four are about the
 copy: what goes into it, what is proven about it, why those names and not
 others, and why the container gets a copy rather than the working tree itself.
 
@@ -1215,19 +1244,30 @@ others, and why the container gets a copy rather than the working tree itself.
   while `tar` recurses into the directory, so a tree with submodules needs a
   second thought here. There is no `.gitmodules` today.
 - **What the gate proves, in its own terms**: that nothing in the copy is named
-  `.env*`, `.studio*`, `.npmrc` or `*.key`, and that no directory in it is
-  called `node_modules`. That is the `! find ... | grep .` line, and it runs
-  inside the chain before the install and exits 1 printing every offender,
-  rather than being a check somebody might remember to run. It is narrower than
-  "no credential can enter", and the difference is `--others`: every untracked
-  file that no ignore rule covers travels, and `git check-ignore` answers NOT
-  ignored for `.npmrc`, `service-account.json`, `id_rsa` and `*.key` in this
-  tree. `.npmrc` and `*.key` are named in the gate for the same reason: a
-  stray `.npmrc` carrying an `_authToken` would be copied AND then read by the
-  `npm ci` inside the copy, which is what makes it worth a clause rather than
-  a footnote. Neither file exists in this tree today, and the rest of that
-  uncovered set is why the **precondition** is that `git status --short` is
-  empty, or that you know what is in it.
+  `.env*`, `.studio*` or `*.key`, that no `.npmrc` is in it other than the two
+  tracked ones, that neither of those two carries a credential key, and that
+  no directory in it is called `node_modules`. That is the
+  `! find ... | grep .` line and the `! grep -lE` line after it, and they run
+  inside the chain before the install and exit 1 printing every offender,
+  rather than being a check somebody might remember to run. It is narrower
+  than "no credential can enter", and the difference is `--others`: every
+  untracked file that no ignore rule covers travels, and `git check-ignore`
+  answers NOT ignored for `.npmrc`, `service-account.json`, `id_rsa` and
+  `*.key` in this tree. `.npmrc` and `*.key` are named in the gate for the
+  same reason: a stray `.npmrc` carrying an `_authToken` would be copied AND
+  then read by the `npm ci` inside the copy, which is what makes it worth a
+  clause rather than a footnote. No `*.key` exists in this tree today. Two
+  `.npmrc` files are tracked since #898, `./.npmrc` and
+  `./examples/nextjs-checkout/.npmrc`, and each sets only `engine-strict=true`
+  (#836). The name test exempts those two exact paths with `! -path` rather
+  than dropping the clause, because without the exemption it refused every
+  run on a clean `main` (#1040) and without the clause the untracked `.npmrc`
+  it exists for would travel. The two exempt files are checked by content
+  instead, for `_auth` (which `_authToken` contains) and `_password`, because
+  they are exactly where a project-scoped `npm login` or
+  `npm config set ... --location=project` writes. The rest of that uncovered
+  set is why the **precondition** is that `git status --short` is empty, or
+  that you know what is in it.
 - **Why those names in particular.** `.gitignore` covers `.env*` (with
   `!.env.example` negated back), `.studio/`, `.studio-*/` and `node_modules`,
   and each of those has already bitten: this tree has a second application
@@ -1244,6 +1284,19 @@ others, and why the container gets a copy rather than the working tree itself.
   (`e2e/support/clean-tree-reporter.ts`), and a linked worktree's `.git` is a
   pointer to a path the container cannot see. `git init` in the copy answers
   that without the real repository being reachable at all.
+- **`lsof` is installed in the container when the image lacks it**, because
+  this one has none (`ps` is there, `lsof` is not) and the e2e preflight
+  refuses to start a run when it cannot ask `lsof` which processes hold the
+  suite's ports (`e2e/support/orphan-reaper.ts`, #450). A fresh container has
+  nothing on those ports, but the reaper is deliberately not taught to assume
+  so: telling a fresh container from one with a server still up would be a
+  guess, and a wrong guess turns its refusal into a silent skip (#1040). The
+  `command -v lsof` test skips the apt round trip on a future tag that ships
+  it. The image runs as root, so apt needs no `sudo`; an image that does not
+  run as root fails at this step. The step comes after `tar` has read the copy
+  off stdin, so nothing apt or dpkg starts can consume the piped tree, and
+  after the gate, so a refused copy stops before the container touches the
+  network.
 - `--ignore-scripts`, because the `cloudflared` package's own install script
   downloads an unverified binary (`scripts/postinstall.cjs` says why that is
   not wanted) and every server in the suite is pointed at a missing
@@ -1309,6 +1362,35 @@ server under `NODE_V8_COVERAGE`, and (because `next start`'s SIGTERM handler
 flushes the dump) relies on Playwright's `gracefulShutdown: SIGTERM`. The report
 is generated by `scripts/coverage-e2e.mjs` AFTER the run, once the servers have
 been stopped and their dumps written.
+
+Before it generates anything, that script checks that both halves arrived
+whole, and exits 1 naming what is missing instead of reporting over what is
+left (#1007):
+
+- every Studio server in `e2e/support/data-dirs.mjs` left a dump written by
+  `next start` itself in `.coverage/e2e-v8/<server>`. The directory is not
+  enough: the reset helper, the wait-for-build step and the npx wrapper write
+  three dumps into it whatever happens to the server, and a server Playwright
+  had to SIGKILL after its 15 second `gracefulShutdown` timeout writes none.
+- every page the coverage fixture measured has a record in
+  `.coverage/e2e-browser` whose coverage reached monocart's cache, with no
+  interim snapshot lost before a navigation and no final snapshot cut short
+  by teardown's 10 second deadline (#1074). An attempt with any of those
+  problems is a loss only when no later retry of the same test in the same
+  project finished, because a retry measured the same test. Playwright
+  retries only a test that failed, so a test that passed and then stalled at
+  teardown is not retried, and its loss refuses the run.
+
+Every `COVERAGE=1` Playwright run empties those inputs, and monocart's cache
+in `coverage/e2e/.cache`, before any server boots
+(`e2e/support/coverage-inputs-reset.ts`), so the script only ever reads what
+the run it follows wrote. A focused coverage run
+(`COVERAGE=1 npx playwright test <spec>`, then
+`node scripts/coverage-e2e.mjs`) boots only the servers its specs reach, so
+the script refuses it, listing every other server as not started in this run:
+only the whole suite measures the population the merge gates. When the check
+fires on a full run, copy `.coverage/` and `coverage/e2e/` aside before
+running again, because the next run deletes them.
 
 ### Writing an e2e spec
 

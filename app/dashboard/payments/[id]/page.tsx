@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyPanel } from "@/components/ui/empty-state";
 import {
+  customerLabelFor,
   isOrder,
   isPaymentTransaction,
   OBSERVED_PAYMENT_SOURCES,
@@ -221,12 +222,16 @@ export default async function PaymentDetailPage({ params }: PageProps) {
         <p className="text-sm text-zinc-400">
           {fmtDateTimeMedium(payment.createdAt)}
           {" · "}
-          <Link
-            href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
-            className="text-zinc-400 hover:text-blue-400 transition-colors"
-          >
-            {payment.customer}
-          </Link>
+          {payment.customer ? (
+            <Link
+              href={`/dashboard/customers/${encodeURIComponent(payment.customer)}`}
+              className="text-zinc-400 hover:text-blue-400 transition-colors"
+            >
+              {payment.customer}
+            </Link>
+          ) : (
+            customerLabelFor(payment)
+          )}
           {isPaymentTransaction(payment) && payment.paypalReferenceId && (
             <>
               {" · "}
@@ -297,10 +302,17 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             sub="Reported by Transaction Search: no order intent"
           />
         )}
+        {/* The email's local part, with the whole address beneath it; with no
+            email, the same label the Payments list shows and nothing under
+            it (#552). */}
         <StatCard
           label="Customer"
-          value={payment.customer.split("@")[0] ?? payment.customer}
-          sub={payment.customer}
+          value={
+            payment.customer
+              ? (payment.customer.split("@")[0] ?? payment.customer)
+              : customerLabelFor(payment)
+          }
+          sub={payment.customer || undefined}
         />
       </div>
 

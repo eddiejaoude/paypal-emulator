@@ -104,15 +104,21 @@ function maskJsonValue(value: unknown, parentKey: string | null): unknown {
  * `a=1&client_secret=shh` → `a=1&client_secret=••••••••`. Split by hand
  * rather than through URLSearchParams so every untouched pair keeps the exact
  * bytes the caller sent — Copy-as-curl replays this body.
+ *
+ * `alsoSecret` names a key that is a credential on this path only: `token`
+ * in a terminate body is the bearer itself, while `token` elsewhere is
+ * ordinary data (an approval token, a vault `payment_source.token`).
  */
-function maskFormBody(body: string): string {
+function maskFormBody(body: string, alsoSecret: string | null): string {
   return body
     .split("&")
     .map((pair) => {
       const eq = pair.indexOf("=");
       if (eq === -1) return pair;
       const key = pair.slice(0, eq);
-      return isSecretKey(key, null) ? `${key}=${MASK}` : pair;
+      return isSecretKey(key, null) || key.toLowerCase() === alsoSecret
+        ? `${key}=${MASK}`
+        : pair;
     })
     .join("&");
 }
@@ -148,7 +154,11 @@ function maskLooseText(text: string): string {
     );
 }
 
-function maskBody(body: string, tokenResponse: boolean): string {
+function maskBody(
+  body: string,
+  tokenResponse: boolean,
+  alsoSecret: string | null = null,
+): string {
   if (!body) return body;
 
   let parsed: unknown;
@@ -163,7 +173,9 @@ function maskBody(body: string, tokenResponse: boolean): string {
       for (const [key, child] of Object.entries(
         parsed as Record<string, unknown>,
       )) {
-        out[key] = TOKEN_RESPONSE_VISIBLE_KEYS[key.toLowerCase()]
+        // Own keys only, as in isSecretKey: a bare index found Object's
+        // `constructor` and let that field through unmasked.
+        out[key] = Object.hasOwn(TOKEN_RESPONSE_VISIBLE_KEYS, key.toLowerCase())
           ? maskJsonValue(child, key)
           : MASK;
       }
@@ -175,7 +187,9 @@ function maskBody(body: string, tokenResponse: boolean): string {
   // A placeholder the proxy wrote for a body it did not decode ("<binary …>")
   // holds no credentials and must survive verbatim.
   if (body.startsWith("<")) return body;
-  return maskLooseText(body.includes("=") ? maskFormBody(body) : body);
+  return maskLooseText(
+    body.includes("=") ? maskFormBody(body, alsoSecret) : body,
+  );
 }
 
 /**
@@ -188,6 +202,9 @@ function maskBody(body: string, tokenResponse: boolean): string {
  * routing_number and iban, and any Authorization value. The response to
  * POST /v1/oauth2/token is masked by allow-list instead — only token_type,
  * expires_in, scope, app_id, nonce and the OAuth error fields survive it.
+ * POST /v1/oauth2/token/terminate names the token it ends in a `token`
+ * form field, so that field is masked on that path, and its response gets
+ * the same allow-list as the exchange's (#1024).
  */
 export function redactForStorage(entry: {
   /** Path as recorded, leading slash and query string optional. */
@@ -195,10 +212,17 @@ export function redactForStorage(entry: {
   requestBody: string;
   responseBody: string;
 }): { requestBody: string; responseBody: string } {
-  const tokenExchange =
-    entry.path.replace(/^\//, "").split("?")[0] === "v1/oauth2/token";
+  const bare = entry.path.replace(/^\//, "").split("?")[0];
+  const terminate = bare === "v1/oauth2/token/terminate";
+  const tokenExchange = bare === "v1/oauth2/token" || terminate;
   return {
-    requestBody: maskBody(entry.requestBody, false),
+    // A terminate request sent as JSON instead of a form gets the token
+    // response's allow-list, which has no `token` in it.
+    requestBody: maskBody(
+      entry.requestBody,
+      terminate,
+      terminate ? "token" : null,
+    ),
     responseBody: maskBody(entry.responseBody, tokenExchange),
   };
 }

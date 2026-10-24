@@ -45,6 +45,7 @@ import {
 } from "@/lib/explorer/request";
 import { nowIso } from "@/lib/now";
 import { getPayPalToken } from "@/lib/paypal-api";
+import { studioOriginHeader } from "@/lib/proxy-headers";
 import { MASK } from "@/lib/redact";
 import { isReplayableMethod, normaliseReplayPath } from "@/lib/replay";
 import { sleep } from "@/lib/sleep";
@@ -531,7 +532,13 @@ async function studioPorts(): Promise<RunnerPorts> {
       try {
         const res = await fetch(`http://${host}/api/paypal${request.path}`, {
           method: request.method,
-          headers: { ...request.headers, authorization: `Bearer ${token}` },
+          // A workflow run is Studio's call, never the developer's app's, so
+          // it stays out of "your app" on Health and the Overview (#1052).
+          headers: {
+            ...request.headers,
+            authorization: `Bearer ${token}`,
+            ...studioOriginHeader("workflow"),
+          },
           ...(request.body === undefined ? {} : { body: request.body }),
           cache: "no-store",
           signal: AbortSignal.timeout(LOOPBACK_TIMEOUT_MS),

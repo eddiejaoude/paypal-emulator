@@ -37,7 +37,7 @@ import {
   type RegisteredTunnelWebhook,
 } from "@/lib/tunnel-webhook";
 import { activeProfileIdSync } from "@/lib/state-store";
-import { DEFAULT_PORT } from "@/lib/env";
+import { getStudioPort } from "@/lib/env";
 
 /** Backoff schedule: 1s, 2s, 4s, 8s, 16s, then 30s — ~2 minutes total. */
 const MAX_RECONNECT_ATTEMPTS = 8;
@@ -46,10 +46,19 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
 const SPAWN_TIMEOUT_MS = 30_000;
 
 /**
- * What cloudflared publishes: Studio itself, on the one port lib/env.ts
- * defines. 127.0.0.1 (not localhost) keeps it off IPv6 resolution.
+ * What cloudflared publishes, and what the header's "Forwarding to" line
+ * names: Studio itself, on the port it is bound to (lib/env.ts
+ * `getStudioPort`). One function for both, so the line names what
+ * `spawnTunnel` actually dials instead of a copy that can drift (#1020).
+ *
+ * Evaluated per call, never captured at module load (check:docs `env-lazy`,
+ * #286): the constant this replaced was built from a hard-coded 2999, so a
+ * Studio started on another port published a port nothing answered (#1037).
+ * 127.0.0.1 (not localhost) keeps it off IPv6 resolution.
  */
-const TUNNEL_TARGET = `http://127.0.0.1:${DEFAULT_PORT}`;
+export function getTunnelTarget(): string {
+  return `http://127.0.0.1:${getStudioPort()}`;
+}
 
 interface TunnelGlobal {
   instance: Tunnel | null;
@@ -397,7 +406,7 @@ function spawnTunnel(
   g: TunnelGlobal,
   generation: number,
 ): { tunnel: Tunnel; url: Promise<string> } {
-  const t = Tunnel.quick(TUNNEL_TARGET);
+  const t = Tunnel.quick(getTunnelTarget());
   g.instance = t;
 
   const url = new Promise<string>((resolve, reject) => {

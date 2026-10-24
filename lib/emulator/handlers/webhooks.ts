@@ -16,6 +16,7 @@
  *     delivery, so an untampered one verifies and any modification fails.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import {
   getSyncedWebhookEndpoints,
   insertWebhookEndpoint,
@@ -178,9 +179,6 @@ const PATCH_OPERATIONS: Record<string, true> = {
   test: true,
 };
 
-/** One pointer segment below the root: `/nope`, not `/url/x` or `url`. */
-const TOP_LEVEL_MEMBER = /^\/[^/]+$/;
-
 /**
  * Studio's own sentence for both no-change answers, an empty array and a
  * patch whose result equals what is stored. Sandbox says "No change in
@@ -221,12 +219,265 @@ function malformedMember(field: string): EmulatorResponse {
 }
 
 /**
+ * Where a patch pointer lands on the endpoint's own JSON, `{ id, url,
+ * event_types: [{ name }] }`, the document sandbox applies the patch to as
+ * RFC 6902 (#692's probe, recorded on #760): `/event_types/-` and
+ * `/event_types/0/name` both answered 200 there. `unknown` is a top-level
+ * member the endpoint does not have (`/nope`); `null` from `targetOf` is a
+ * pointer that cannot be applied at all (`url`, `""`, `/url/x`, an index
+ * with a leading zero, or an entry member other than `name`, which no probe
+ * reached).
+ */
+type PatchTarget =
+  | { kind: "id" | "url" | "eventTypes" | "unknown" }
+  | { kind: "entry"; index: number | "-" }
+  | { kind: "name"; index: number };
+
+/** RFC 6901's array index: `0`, or digits with no leading zero. */
+const ARRAY_INDEX = /^(0|[1-9][0-9]*)$/;
+
+function targetOf(pointer: string): PatchTarget | null {
+  if (!pointer.startsWith("/")) return null;
+  // RFC 6901 unescapes `~1` before `~0`, so `~01` reads as `~1`, not `/`.
+  const segments = pointer
+    .slice(1)
+    .split("/")
+    .map((segment) => segment.replaceAll("~1", "/").replaceAll("~0", "~"));
+  const [member = "", index, field, ...below] = segments;
+  if (index === undefined) {
+    if (member === "id") return { kind: "id" };
+    if (member === "url") return { kind: "url" };
+    if (member === "event_types") return { kind: "eventTypes" };
+    return member === "" ? null : { kind: "unknown" };
+  }
+  if (member !== "event_types" || below.length > 0) return null;
+  if (index === "-" && field === undefined) return { kind: "entry", index };
+  if (!ARRAY_INDEX.test(index)) return null;
+  if (field === undefined) return { kind: "entry", index: Number(index) };
+  return field === "name" ? { kind: "name", index: Number(index) } : null;
+}
+
+/**
+ * The endpoint as the patch is applied to it, still unvalidated: `url` may
+ * hold a number until rule 3 refuses it. A `copy` of an entry leaves the
+ * same object in the list twice. That is harmless only because entries are
+ * replaced, never mutated in place (`addAt` and `removeAt` build a new
+ * object for a `name` change), so keep it that way.
+ */
+interface PatchDraft {
+  readonly id: string;
+  url: unknown;
+  eventTypes: unknown[];
+}
+
+/** `valueAt`'s answer for a pointer the draft does not hold. */
+const ABSENT: unique symbol = Symbol("absent");
+
+function valueAt(draft: PatchDraft, target: PatchTarget): unknown {
+  switch (target.kind) {
+    case "id":
+      return draft.id;
+    case "url":
+      return draft.url;
+    case "eventTypes":
+      return draft.eventTypes;
+    case "unknown":
+      return ABSENT;
+    case "entry":
+      return target.index !== "-" && target.index < draft.eventTypes.length
+        ? draft.eventTypes[target.index]
+        : ABSENT;
+    case "name": {
+      if (target.index >= draft.eventTypes.length) return ABSENT;
+      const entry = asObject(draft.eventTypes[target.index]);
+      return Object.hasOwn(entry, "name") ? entry.name : ABSENT;
+    }
+  }
+}
+
+/**
+ * An event type entry sandbox can read: an object whose `name` is not
+ * itself a structure. `42`, a string, an array and `{ name: {} }` all
+ * measured malformed as `/event_types` entries (#692).
+ */
+function isReadableEntry(entry: unknown): boolean {
+  return (
+    isStructure(entry) &&
+    !Array.isArray(entry) &&
+    !isStructure(asObject(entry).name)
+  );
+}
+
+/**
+ * RFC 6902 `add`. A `value` that is `null` or absent never arrives here
+ * (#692 measured both malformed whatever the path).
+ */
+function addAt(
+  draft: PatchDraft,
+  target: PatchTarget,
+  value: unknown,
+): EmulatorResponse | null {
+  switch (target.kind) {
+    // The id is read, never written: a scalar is dropped, so on its own it
+    // is a no-change; a structure is malformed.
+    case "id":
+      return isStructure(value) ? malformedPatch() : null;
+    // A number or a boolean reaches validation as the URL it is not
+    // (`Not a valid webhook URL`); an object or an array cannot be read as
+    // a url at all.
+    case "url":
+      if (isStructure(value)) return malformedPatch();
+      draft.url = value;
+      return null;
+    // A list of readable entries or nothing. `[null]` is inferred into the
+    // same answer: sandbox fails it with a plain-text 500, a fault
+    // WEBHOOK_PATCH_FAULTS_NOT_COPIED records rather than copies.
+    case "eventTypes":
+      if (!Array.isArray(value) || !value.every(isReadableEntry)) {
+        return malformedPatch();
+      }
+      draft.eventTypes = [...value];
+      return null;
+    // Dropped on the way back to the endpoint (`/nope` alone is a
+    // no-change, beside a url replace it is a 200).
+    case "unknown":
+      return null;
+    case "entry": {
+      const at = target.index === "-" ? draft.eventTypes.length : target.index;
+      if (at > draft.eventTypes.length || !isReadableEntry(value)) {
+        return malformedPatch();
+      }
+      draft.eventTypes.splice(at, 0, value);
+      return null;
+    }
+    case "name":
+      if (target.index >= draft.eventTypes.length || isStructure(value)) {
+        return malformedPatch();
+      }
+      draft.eventTypes[target.index] = {
+        ...asObject(draft.eventTypes[target.index]),
+        name: value,
+      };
+      return null;
+  }
+}
+
+/** RFC 6902 `replace`: an `add` at a pointer that must already exist. */
+function replaceAt(
+  draft: PatchDraft,
+  target: PatchTarget,
+  value: unknown,
+): EmulatorResponse | null {
+  if (valueAt(draft, target) === ABSENT) return malformedPatch();
+  if (target.kind === "entry" && target.index !== "-") {
+    if (!isReadableEntry(value)) return malformedPatch();
+    draft.eventTypes[target.index] = value;
+    return null;
+  }
+  return addAt(draft, target, value);
+}
+
+/**
+ * RFC 6902 `remove`. Removing the id changes nothing, as replacing it does
+ * (`400 WEBHOOK_PATCH_REQUEST_NO_CHANGE`, measured), and a pointer the
+ * endpoint does not have cannot be removed (`/nope`, measured malformed).
+ *
+ * Removing `/url` or `/event_types` is a `500 INTERNAL_SERVICE_ERROR` at
+ * sandbox (measured): a fault, which tells a client to retry a request that
+ * can never succeed. So it keeps the refusal this route has always given,
+ * the nearest 4xx, as `handlePatchTracker` does for its own sandbox 500
+ * (lib/emulator/handlers/tracking.ts), and WEBHOOK_PATCH_FAULTS_NOT_COPIED
+ * in lib/emulator/compatibility-matrix.ts records it. `op` is the member's
+ * own: a `move` off `/url` removes it too, which is inferred from RFC
+ * 6902's remove-then-add rather than measured.
+ */
+function removeAt(
+  draft: PatchDraft,
+  target: PatchTarget,
+  op: string,
+  pointer: string,
+): EmulatorResponse | null {
+  if (valueAt(draft, target) === ABSENT) return malformedPatch();
+  switch (target.kind) {
+    case "url":
+    case "eventTypes":
+      return validationFailure(
+        invalid(
+          "INVALID_PATCH_OPERATION",
+          "op",
+          `The operation cannot be honored: a webhook cannot be left without ${pointer}. Send a replace with the new value instead.`,
+          op,
+        ),
+      );
+    case "entry":
+      if (target.index !== "-") draft.eventTypes.splice(target.index, 1);
+      return null;
+    case "name": {
+      const entry = { ...asObject(draft.eventTypes[target.index]) };
+      delete entry.name;
+      draft.eventTypes[target.index] = entry;
+      return null;
+    }
+    // The id is dropped, like a replace of it. `unknown` never reaches
+    // here, because `valueAt` answered ABSENT for it above.
+    case "id":
+    case "unknown":
+      return null;
+  }
+}
+
+/**
+ * One patch member applied to the draft, or the refusal that ends the
+ * request. Measured on sandbox for #760 (#692's probe): a member with no
+ * `op`, a `remove` of `/nope` and a `test` of a value that is not the
+ * stored one are all INVALID_WEBHOOK_PATCH_REQUEST, and a `move` or `copy`
+ * of `/url` onto itself is a no-change. A `move` onto its own pointer
+ * changes nothing before it removes anything, which is why that row is not
+ * the remove fault. The rest of each operation is RFC 6902, inferred.
+ */
+function applyMember(draft: PatchDraft, member: Json): EmulatorResponse | null {
+  const { op, path, value, from } = member;
+  // A scalar, `null`, or no `path` at all (#613).
+  if (typeof path !== "string") return malformedPatch();
+  const target = targetOf(path);
+  if (target === null) return malformedPatch();
+
+  if (op === "add" || op === "replace" || op === "test") {
+    // A `value` that is `null` or absent, whatever the path (#692).
+    if (value === undefined || value === null) return malformedPatch();
+    if (op === "add") return addAt(draft, target, value);
+    if (op === "replace") return replaceAt(draft, target, value);
+    const current = valueAt(draft, target);
+    return current !== ABSENT && isDeepStrictEqual(current, value)
+      ? null
+      : malformedPatch();
+  }
+  if (op === "remove") return removeAt(draft, target, op, path);
+  if (op === "move" || op === "copy") {
+    const source = typeof from === "string" ? targetOf(from) : null;
+    if (source === null) return malformedPatch();
+    const moved = valueAt(draft, source);
+    if (moved === ABSENT) return malformedPatch();
+    if (op === "move") {
+      if (from === path) return null;
+      // RFC 6902 4.4: a location cannot be moved into one of its children.
+      if (path.startsWith(`${String(from)}/`)) return malformedPatch();
+      const removed = removeAt(draft, source, op, String(from));
+      if (removed) return removed;
+    }
+    return addAt(draft, target, moved);
+  }
+  // No `op` at all: rule 1 let it through, and it cannot be applied.
+  return malformedPatch();
+}
+
+/**
  * Sandbox's `VALIDATION_ERROR` rules for the patched endpoint, in its own
  * prose and its own order, `event_types` ahead of `url` (#692, measured
  * credentialed on 2026-10-02). An entry whose `name` is a string is not
  * checked against PayPal's catalogue here: sandbox refuses an unknown name
  * `event_types[0].name` "Not a valid event name", and the create route
- * accepts one offline too, which #760 tracks.
+ * accepts one offline too, pending the options posted on #760.
  */
 function endpointValidation(
   url: unknown,
@@ -269,16 +520,16 @@ function endpointValidation(
  * PayPal's own description says the endpoint "supports only the `replace`
  * operation", against `/url` (a string) or `/event_types` (a list of
  * `{ name }`). Sandbox is wider than that sentence, and an integration meets
- * sandbox, so the rules below are the MEASURED ones (#613 and #692,
+ * sandbox, so the rules below are the MEASURED ones (#613, #692 and #760,
  * credentialed, up to three probe rounds a row, the same answer every
  * round; the PR for #692 lists each reading):
  *
  *   1. every member is deserialized first, so an `op` outside the RFC 6902
  *      enum or a structured `path` is refused at its own index before any
  *      member is applied;
- *   2. the members are applied in order, `add` exactly as `replace`, and a
- *      member that cannot be applied is the legacy
- *      INVALID_WEBHOOK_PATCH_REQUEST;
+ *   2. the members are applied in order, as RFC 6902 applies them to the
+ *      endpoint's own JSON (`applyMember`), and a member that cannot be
+ *      applied is the legacy INVALID_WEBHOOK_PATCH_REQUEST;
  *   3. the result is validated, in sandbox's VALIDATION_ERROR envelope;
  *   4. a result equal to what is stored is WEBHOOK_PATCH_REQUEST_NO_CHANGE.
  *
@@ -327,94 +578,36 @@ export async function handlePatchWebhookEndpoint(
   // `"Replace"` are all MALFORMED_REQUEST_JSON at `/0/op` at sandbox, where
   // the gate used to say INVALID_PARAMETER_VALUE (#692), and `{}` and
   // `["/url"]` as a `path` are the same refusal at `/0/path` (#613). The
-  // gate still refuses a member that is not an object (`/0`) and one with
-  // no `op` at all before this handler runs; #760 tracks the second.
+  // gate still refuses a member that is not an object (`/0`). A member with
+  // no `op` at all is not this rule's: sandbox answers it the legacy
+  // INVALID_WEBHOOK_PATCH_REQUEST (#760), so rule 2 refuses it in member
+  // order, and the gate no longer requires `op` (`handlerOwnedPresence` in
+  // scripts/vendor-openapi.mjs).
   for (const [index, raw] of operations.entries()) {
     const member = asObject(raw);
     const { op } = member;
-    if (typeof op !== "string" || !Object.hasOwn(PATCH_OPERATIONS, op)) {
+    if (
+      op !== undefined &&
+      (typeof op !== "string" || !Object.hasOwn(PATCH_OPERATIONS, op))
+    ) {
       return malformedMember(`/${index}/op`);
     }
     if (isStructure(member.path)) return malformedMember(`/${index}/path`);
   }
 
-  // Rule 2. The working copy is what sandbox would write, still unvalidated:
-  // `url` may hold a number until rule 3 refuses it.
-  let url: unknown = endpoint.url;
-  let eventTypes: readonly unknown[] = endpoint.events.map((name) => ({
-    name,
-  }));
-
+  // Rule 2.
+  const draft: PatchDraft = {
+    id: endpoint.id,
+    url: endpoint.url,
+    eventTypes: endpoint.events.map((name) => ({ name })),
+  };
   for (const raw of operations) {
-    const { op, path, value } = asObject(raw);
-
-    // `remove`, `test`, `move` and `copy` keep the refusal this route has
-    // always answered. Sandbox answers them several ways, including a 500
-    // for removing `/url`, and #760 tracks each.
-    if (op !== "add" && op !== "replace") {
-      return validationFailure(
-        invalid(
-          "INVALID_PATCH_OPERATION",
-          "op",
-          `The operation cannot be honored: the emulator applies "replace" and "add" to a webhook (got "${String(op)}").`,
-          op,
-        ),
-      );
-    }
-
-    // A scalar, `null`, or no `path` at all (#613), and a `value` that is
-    // `null` or absent whatever the path (#692): `42`, `true`, `null` and an
-    // absent `path` all measured this, and so did a second operation
-    // carrying `path: 42` after a valid first one.
-    if (typeof path !== "string" || value === undefined || value === null) {
-      return malformedPatch();
-    }
-
-    // A number or a boolean reaches validation as the URL it is not
-    // (`Not a valid webhook URL`); an object or an array cannot be read
-    // as a url at all.
-    if (path === "/url") {
-      if (isStructure(value)) return malformedPatch();
-      url = value;
-      continue;
-    }
-
-    // A list of objects or nothing: `42`, a string, one object and `[42]`
-    // all measured malformed, and so did an entry whose `name` is an object.
-    // `[null]` is inferred into the same answer: sandbox fails it with a
-    // plain-text 500 (#760).
-    if (path === "/event_types") {
-      const readable =
-        Array.isArray(value) &&
-        value.every(
-          (entry) =>
-            isStructure(entry) &&
-            !Array.isArray(entry) &&
-            !isStructure(asObject(entry).name),
-        );
-      if (!readable) return malformedPatch();
-      eventTypes = value;
-      continue;
-    }
-
-    // The id is read, never written: a scalar is dropped, so on its own it
-    // is a no-change; a structure is malformed.
-    if (path === "/id") {
-      if (isStructure(value)) return malformedPatch();
-      continue;
-    }
-
-    // An `add` of an unknown top-level member is dropped the same way
-    // (`/nope` alone is a no-change, beside a url replace it is a 200). A
-    // `replace` of one, a pointer below a member (`/url/x`), and a path
-    // that is not a pointer at all (`url`, `""`) cannot be applied. A
-    // pointer into `/event_types` is a 200 at sandbox, #760 tracks it.
-    if (op === "add" && TOP_LEVEL_MEMBER.test(path)) continue;
-    return malformedPatch();
+    const refusal = applyMember(draft, asObject(raw));
+    if (refusal) return refusal;
   }
 
   // Rule 3.
-  const details = endpointValidation(url, eventTypes);
+  const details = endpointValidation(draft.url, draft.eventTypes);
   if (details.length > 0) {
     return legacyRefusal(
       400,
@@ -425,8 +618,10 @@ export async function handlePatchWebhookEndpoint(
   }
 
   // Rule 4. Validation has proved every value a string by now.
-  const nextUrl = asString(url);
-  const nextEvents = eventTypes.map((entry) => asString(asObject(entry).name));
+  const nextUrl = asString(draft.url);
+  const nextEvents = draft.eventTypes.map((entry) =>
+    asString(asObject(entry).name),
+  );
   const unchanged =
     nextUrl === endpoint.url &&
     nextEvents.length === endpoint.events.length &&

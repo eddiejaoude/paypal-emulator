@@ -9,6 +9,11 @@
  * behind a disclosure so the response is what you see first. The bodies
  * themselves now render through `JsonBlock` (#400), so this also covers the
  * disclosure actually producing the JSON it hides.
+ *
+ * And one per target (#1091): on the emulator the create response's approve
+ * URL is not a chip, because the panel's in-place control is the approve
+ * step and the chip was a new-tab route around it; on PayPal's sandbox the
+ * chip still links PayPal's approve URL, the only route there is.
  */
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -177,5 +182,112 @@ describe("ResponseConsole", () => {
       />,
     );
     expect(console_().textContent).toContain("Error");
+  });
+
+  /** A create response the way sandboxCreateOrder/Subscription reports it. */
+  const created = (
+    meta: Record<string, string>,
+    endpoint = "/v2/checkout/orders",
+  ): ConsoleEntry => ({
+    from: "Orders",
+    result: {
+      success: true,
+      statusCode: 201,
+      method: "POST",
+      endpoint,
+      meta,
+    },
+  });
+
+  const newTabLinks = () =>
+    Array.from(console_().querySelectorAll("a")).filter(
+      (a) => a.getAttribute("target") === "_blank",
+    );
+
+  it.each([
+    [
+      "order",
+      "/v2/checkout/orders",
+      "ORD-1",
+      {
+        orderId: "ORD-1",
+        approveUrl: "http://127.0.0.1:4000/api/mock/approve?token=ORD-1",
+      },
+    ],
+    [
+      "subscription",
+      "/v1/billing/subscriptions",
+      "I-SUB1",
+      {
+        subscriptionId: "I-SUB1",
+        approveUrl: "http://127.0.0.1:4000/api/mock/approve?token=I-SUB1",
+      },
+    ],
+  ])(
+    "emulator: the %s create response keeps its id chip and opens nothing in a new tab",
+    (_what, endpoint, id, meta) => {
+      render(
+        <ResponseConsole entry={created(meta, endpoint)} target="emulator" />,
+      );
+
+      // getByRole throws when the id chip is missing.
+      screen.getByRole("link", { name: new RegExp(id) });
+      expect(screen.queryByRole("link", { name: /approval page/ })).toBeNull();
+      expect(console_().textContent).not.toContain("approveUrl");
+      expect(newTabLinks()).toEqual([]);
+    },
+  );
+
+  it("emulator: a create response whose only meta is the approve URL renders no empty chip strip", () => {
+    const entry = created({
+      approveUrl: "http://127.0.0.1:4000/api/mock/approve?token=ORD-2",
+    });
+    render(
+      <ResponseConsole
+        entry={{
+          ...entry,
+          result: { ...entry.result, requestBody: { intent: "CAPTURE" } },
+        }}
+        target="emulator"
+      />,
+    );
+
+    // With every chip filtered out, the strip itself has to go too: the
+    // status bar is followed directly by the request body disclosure, not by
+    // an empty bordered row.
+    const statusBar = screen.getByText("201 Created").parentElement;
+    const next = statusBar?.nextElementSibling ?? null;
+    expect(next?.contains(requestToggle())).toBe(true);
+  });
+
+  it("sandbox: the create response still links PayPal's approve URL in a new tab", () => {
+    const href = "https://www.sandbox.paypal.com/checkoutnow?token=ORD-3";
+    render(
+      <ResponseConsole
+        entry={created({ orderId: "ORD-3", approveUrl: href })}
+        target="sandbox"
+      />,
+    );
+
+    const approve = screen.getByRole("link", { name: /Open approval page/ });
+    expect(approve.getAttribute("href")).toBe(href);
+    expect(approve.getAttribute("target")).toBe("_blank");
+    expect(approve.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(newTabLinks()).toEqual([approve]);
+  });
+
+  it("sandbox: an approve URL that is not http(s) prints as text, never a link", () => {
+    render(
+      <ResponseConsole
+        entry={created({ orderId: "ORD-4", approveUrl: "javascript:alert(1)" })}
+        target="sandbox"
+      />,
+    );
+
+    expect(console_().textContent).toContain("javascript:alert(1)");
+    expect(
+      screen.queryByRole("link", { name: /Open approval page/ }),
+    ).toBeNull();
+    expect(newTabLinks()).toEqual([]);
   });
 });

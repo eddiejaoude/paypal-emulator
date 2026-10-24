@@ -2,12 +2,12 @@
  * PayPal API emulator endpoint — POST/GET to /api/mock/* behaves like PayPal's
  * REST API, backed by Studio's seeded SQLite store.
  *
- * Point a server-side integration here to build with no PayPal account and no
- * internet:
- *
- *   PAYPAL_API_BASE=http://localhost:2999/api/mock
- *
- * See the Connect wizard (/dashboard/connect) for copy-paste setup.
+ * This is the emulator's direct route: it answers like PayPal with no account
+ * and no internet, but records nothing. A developer's app should point at the
+ * recording proxy in front of it instead, which the Connect wizard
+ * (/dashboard/connect) hands out (#1016):
+ *   PAYPAL_API_BASE=http://localhost:2999/api/paypal
+ * Calls made straight here never appear on API Requests or Journeys.
  */
 
 import { NextResponse } from "next/server";
@@ -35,7 +35,7 @@ import {
 import { isOffline } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { sandboxSnapshotActive } from "@/lib/state-store";
-import { forbiddenOrigin } from "@/lib/request-origin";
+import { forbiddenLocalControl, forbiddenTunnel } from "@/lib/request-origin";
 import { chaosFailure, getChaosSettings } from "@/lib/emulator/chaos";
 import { serverError, type EmulatorResponse } from "@/lib/emulator/wire";
 import { sleep } from "@/lib/sleep";
@@ -65,6 +65,12 @@ export const runtime = "nodejs";
 //      permission first, so refusing them forces a preflight — and the
 //      deliberately CORS-header-free OPTIONS answer below fails it, so the
 //      request is never sent at all.
+//
+// Ahead of both, every verb refuses a request that did not come from this
+// machine: a non-loopback Host or a Cloudflare edge header (#944). proxy.ts
+// already answers a tunneled request with an empty 404, but that is one gate
+// and not the authorization: a regression in it would otherwise put the
+// emulator, and the signed webhooks it fires, behind the public tunnel URL.
 
 // ─── PayPal-Request-Id idempotency ───────────────────────────────────────────
 //
@@ -669,9 +675,10 @@ async function routerAnswer(
 }
 
 async function handle(req: Request): Promise<Response> {
-  // Before anything else, and before any body is read: refuse a drive-by.
-  const crossOrigin = forbiddenOrigin(req, "emulator");
-  if (crossOrigin) return crossOrigin;
+  // Before anything else, and before any body is read: refuse a request from
+  // off this machine, then a drive-by.
+  const forbidden = forbiddenLocalControl(req, "emulator");
+  if (forbidden) return forbidden;
 
   // The emulator writes orders and subscribers into the same tables as synced
   // PayPal data, so serving it while Studio shows real data would mix fake
@@ -906,6 +913,13 @@ export async function PATCH(req: Request): Promise<Response> {
 export async function DELETE(req: Request): Promise<Response> {
   return handle(req);
 }
-export function OPTIONS(): NextResponse {
-  return new NextResponse(null, { status: 204 });
+/**
+ * The Host gate only: the bare, CORS-free 204 is what fails a cross-origin
+ * page's preflight, so a loopback Origin check here would refuse nothing that
+ * answer does not already stop.
+ */
+export function OPTIONS(req: Request): Response {
+  return (
+    forbiddenTunnel(req, "emulator") ?? new NextResponse(null, { status: 204 })
+  );
 }

@@ -25,6 +25,12 @@ Every call lands on the **API Requests** page, newest first:
 - Expandable request/response bodies, pretty-printed, with copy buttons
 - A **Correlation** panel under each expanded row: the request id, and every PayPal resource the call named
 
+### Calls Studio sends itself
+
+Some calls on the page are not your app's. The [API Explorer](/docs/api-explorer), **Replay**, a [workflow](/docs/workflows) run, a Test Lab scenario and the bundled [example store](/docs/examples/nextjs-checkout) all go through the same proxy, so they are recorded the same way, and each one names itself with an `x-studio-origin` header. The proxy stores that name beside the call and never forwards the header to PayPal. The row's Correlation panel then says which part of Studio sent it.
+
+A call Studio sent is left out of everything that describes your app: the API card under **Integration behavior** on the Health page, the calls each of its counts links to, and the **Connect your app** step on the Overview's first session card. A failed one gets its own group in [Recurring errors](#recurring-errors), named after the part of Studio that sent it, so it is never merged with the same failure from your app. A call recorded before Studio stored this name has none, and is counted as your app's, as it always was.
+
 ### Searching and filtering the log
 
 The **Search and filter** panel at the top of the API Requests page narrows the log to the calls you are looking for. Every filter is answered over every call Studio keeps (the newest 500), not just the rows on screen, and every filter you add narrows the list further: they combine, they never widen it. Matches come back 20 to a page, and the pager keeps your filters.
@@ -67,13 +73,15 @@ A payment PayPal never reports keeps its row, and two ordinary cases produce one
 
 Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix, with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognizable it explains the HTTP status class instead. A network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
 
+A call to the sandbox that got no answer, or a 5xx, also links [PayPal's sandbox status page](https://www.paypal-status.com/product/sandbox) once, under its explanations, so you can tell an incident on PayPal's side from a bug in your own code. It is a plain link that opens in a new tab, like every PayPal link in the panel: Studio never fetches the page, so nothing is sent to paypal-status.com until you follow it. A 4xx never gets it, and neither does anything the emulator or a cassette answered, because PayPal's page cannot explain a local answer.
+
 ## Recurring errors
 
 The API Requests table is in time order, so the same failure repeated twenty times reads as twenty unrelated rows. **Group recurring errors**, under the page header, opens [`/dashboard/requests/errors`](/dashboard/requests/errors): the failed calls from the newest 500 recorded requests, grouped and ranked by how often they happened.
 
 Two calls land in one group only when every one of these matches:
 
-- **Source**: your traffic through the recording proxy, Studio's own connection test, or the seeded sample session
+- **Source**: your app's traffic through the recording proxy (labeled **Your app (recording proxy)**), a call Studio sent itself (the API Explorer, a replay, a workflow run, a Test Lab scenario or the example store, each its own source), Studio's own connection test, or the seeded sample session
 - **Target**: `emulator`, `sandbox` or `cassette`, so a difference between the emulator and the sandbox stays visible as two groups
 - **Method and endpoint**: the id in a known collection's id position is folded, so `/v2/checkout/orders/{id}/capture` is one endpoint across every order, and anything else in the path is kept exactly as recorded
 - **HTTP status**, and **every PayPal identifier** in the body: each `details[].issue`, the top-level `name`, and OAuth's `error`. Two errors are never merged because they share a status.
@@ -82,7 +90,7 @@ Each group names its failure class (network failure, Studio refusal, authenticat
 
 The group combines with every other filter on that page like any filter does, so a search, a status or a time window narrows it further, and **Remove the group filter** keeps the rest and drops the group.
 
-Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
+Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. A group of sandbox calls that got no answer, or a 5xx, links PayPal's sandbox status page whatever its body, as the inline explainer does: the group's target and status are part of what it matched on, so the link is true of every call in it. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
 
 ## Comparing a sandbox answer with the emulator
 
@@ -113,7 +121,7 @@ Every percentage states the count it is out of. A window with fewer than 20 samp
 
 Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way. On API Requests the count combines with every other filter like any filter does, and **Remove the health filter** keeps the rest and drops the count with its window.
 
-Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data and Studio's own connection test are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
+Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data, Studio's own connection test and [calls Studio sends itself](#calls-studio-sends-itself) are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
 
 ## Replaying a request: Copy as curl, or edit and resend
 
@@ -158,6 +166,17 @@ The toolbar above the table exports what you are looking at. Tick rows to export
 
 Both files are built in the browser from rows the page already has (no endpoint, no upload), and both put every body back through the same redaction that stored it (`lib/redact.ts`, idempotent) and rewrite every `Authorization` header. A support ticket cannot carry your token by accident.
 
+### Use PayPal's Postman collection
+
+PayPal publishes its own Postman collections in [paypal/postman-collections](https://github.com/paypal/postman-collections), and its testing guides point to them. Every request in them is built on one collection variable, `base_url`, which defaults to `https://api-m.sandbox.paypal.com`, and the pre-request script that mints the collection's access token posts to `base_url` too. Point that one variable at the proxy and the whole collection, token exchange included, goes through Studio and lands on API Requests:
+
+1. **Fork the collection and set `base_url` in an environment.** Add `base_url` with the value `http://localhost:2999/api/paypal` to a Postman environment and select it. An environment value wins over the collection's own, so the collection's default stays untouched, and changing the selected environment moves you between Studio and PayPal.
+2. **Send from the Postman desktop app, or from the web app with the Desktop Agent.** Both send from your machine rather than from a web page, so the call carries no browser `Origin` header and the proxy accepts it. The web app's Browser Agent sends from your browser tab instead: the proxy answers the browser's preflight with no CORS headers, so the browser never sends the request and it never reaches Studio, and a cross-origin call that does arrive is refused with `403 STUDIO_FORBIDDEN_ORIGIN` (see [forwarded headers](#forwarded-headers)). The Cloud Agent sends from Postman's servers, which cannot reach your machine.
+3. **Keep the bundled credentials offline, and bring your own for the sandbox.** The emulator accepts any non-empty client id and secret, so the `client_id` and `client_secret` the collection ships with work as they are. Against PayPal's sandbox the proxy forwards your `Authorization` header unchanged, so set `client_id` and `client_secret` in the same environment to your own sandbox app's pair; left alone, the calls run as the public app PayPal ships in the collection. The collection reuses the token it minted, kept in the collection variable `access_token`, until it expires or `client_id` changes; it does not notice that `base_url` changed, and the emulator forgets its tokens when Studio restarts. So after a Studio restart, or when you switch between Studio and the sandbox with the same `client_id`, clear `access_token` first, or every call answers `401 invalid_token` until the token expires.
+4. **Expect the token terminate request to fail offline.** **Authorization / Terminate access_token**, in the **PayPal APIs** collection, posts a form body to `/v1/oauth2/token/terminate`, which the emulator does not serve. The emulator refuses a form body on every path except the token exchange, so the request gets `415 UNSUPPORTED_MEDIA_TYPE` rather than a 404 ([#1131](https://github.com/eddiejaoude/paypal-dev-studio/issues/1131)).
+
+Some requests read a collection variable that nothing sets until you do. **PayPal + Expanded Checkout / Create order** sends `"intent": "{{order_intent}}"`, so with `order_intent` empty the emulator answers `400 INVALID_REQUEST` naming `/intent`. That is the request's body, not the proxy: **Expanded Checkout - Save Payment Methods / Recurring Revenue with Saved Payment Method / Create order**, in the **PayPal Checkout Flows** collection, needs nothing set and creates an order on the first send.
+
 ## Recording a session for later: cassettes
 
 The log answers "what happened". A **cassette** goes further: record a sandbox session to a file and replay it offline, byte-for-byte, so your tests run against your own account's real response shapes with no sandbox in the loop. See [cassettes](/docs/cassettes).
@@ -175,6 +194,6 @@ Every answer the proxy gives also carries `x-studio-log-id`, the id of the row i
 
 Like everything in Studio, the proxy is localhost-only: the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.
 
-> Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point Studio at PayPal's sandbox and it answers `409 STUDIO_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. Studio's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour, plus, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
+> Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point Studio at PayPal's sandbox and it answers `409 STUDIO_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. Studio's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour, plus the [calls Studio sends itself](#calls-studio-sends-itself) through the proxy, each marked as Studio's, and, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
 
 > The proxy is the only thing that records, on either target: offline it forwards to the emulator and writes one row with the `emulator` badge, and the emulator route itself writes nothing. So the request id and the resource links come from calls that went through `/api/paypal`, and a call sent straight to `/api/mock` has neither. Recording in both places would count every offline call twice and would log Studio's own sync traffic as your app's.

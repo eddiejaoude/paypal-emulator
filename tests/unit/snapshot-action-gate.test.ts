@@ -116,6 +116,10 @@ const ALLOWED: Readonly<Record<string, string>> = {
   removeCassette: "deletes a cassette file, which is not the database",
   saveCatalogAction: "writes paypal.catalog.ts, the developer's source file",
   toggleMcp: "stores whether the MCP endpoint answers",
+  saveForwardTarget:
+    "stores the webhook forward target in state.json; nothing is sent",
+  dismissFirstSessionCard:
+    "stores the Overview card's dismissal in state.json; nothing is sent",
   // Workflow authoring (#361): a definition is a file in <data dir>/workflows,
   // not a database row, and none of these sends anything.
   createWorkflow: "writes one workflow file; the database is untouched",

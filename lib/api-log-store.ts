@@ -29,6 +29,7 @@ import {
   type ErrorInbox,
 } from "./error-groups";
 import type { ApiOutcome, TimeRange } from "./health-history";
+import { parseRecordedOrigin, type RecordedOrigin } from "./proxy-headers";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -74,6 +75,15 @@ export interface ApiLogEntry {
    * values a body carries.
    */
   scenarioId?: string;
+  /**
+   * Which sender inside Studio made this call through the proxy, from its
+   * `x-studio-origin` header (lib/proxy-headers.ts, #1052). Absent means the
+   * developer's app sent it, and so does a row recorded before the column
+   * existed: the readers that mean "your app" count exactly the absent ones.
+   * `unlisted` is a stored value this build does not know (a later build's
+   * sender), still Studio's (parseRecordedOrigin).
+   */
+  origin?: RecordedOrigin;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
   requestBody: string;
@@ -121,7 +131,20 @@ function rowToEntry(row: Row): ApiLogEntry {
     createdAt: String(row.created_at),
     ...(row.session_id ? { sessionId: String(row.session_id) } : {}),
     ...(row.scenario_id ? { scenarioId: String(row.scenario_id) } : {}),
+    ...withOrigin(row.origin),
   };
+}
+
+/**
+ * The stored origin as a spreadable field. A value this build does not know
+ * (written by a later one) reads back as `unlisted` rather than as absent,
+ * because absent is the developer's app: the SQL readers below already treat
+ * any stored value as Studio's, and the in-memory readers (the error inbox,
+ * the request detail) must draw the same line.
+ */
+function withOrigin(value: unknown): { origin?: RecordedOrigin } {
+  const origin = parseRecordedOrigin(value);
+  return origin ? { origin } : {};
 }
 
 /**
@@ -183,8 +206,8 @@ function apiLogStatements(entry: ApiLogEntry) {
       sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
              request_headers, request_body, response_body, created_at,
-             request_id, session_id, scenario_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             request_id, session_id, scenario_id, origin)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         entry.id,
         entry.method,
@@ -200,6 +223,7 @@ function apiLogStatements(entry: ApiLogEntry) {
         entry.requestId ?? null,
         entry.sessionId ?? null,
         entry.scenarioId ?? null,
+        entry.origin ?? null,
       ],
     },
     ...refs.map((ref, position) => ({
@@ -625,8 +649,10 @@ export async function getApiLogPage(
  * Classified here with the same rule the count was (callOutcome), and in
  * memory for the reason the error inbox groups in memory: the class reads
  * the identifiers inside a failed response body, which no column holds. The
- * window is a range on idx_al_created_at. Studio's own connection test and
- * the seeded samples are left out, as they are from the counts.
+ * window is a range on idx_al_created_at. Studio's own connection test, the
+ * seeded samples and every call a sender inside Studio made (`origin`, set
+ * from `x-studio-origin`, #1052) are left out, as they are from the counts:
+ * the proxy records no health sample for a call that carries an origin.
  *
  * No LIMIT: the range and the table's own bound (pruneApiLogs) already cap
  * the read, and a fixed row limit would be smaller than what the table can
@@ -652,6 +678,7 @@ async function healthMemberIds(
            WHERE created_at >= ? AND created_at < ?
              AND id NOT LIKE ? ${LIKE_ESCAPE}
              AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND origin IS NULL
            ORDER BY created_at DESC, id`,
     args: [
       range.from,
@@ -668,6 +695,47 @@ async function healthMemberIds(
           outcome,
     )
     .map((row) => String(row.id));
+}
+
+/**
+ * Whether any retained call reached the recording proxy from the developer's
+ * side: the first-session card's "Connect your app" tick on the Overview
+ * (#1027).
+ *
+ * Three kinds of row are left out the way the Health counts leave them out
+ * (healthMemberIds above): the seeded samples; Studio's own credential test,
+ * which writes a row of its own without the developer's app sending
+ * anything; and a call a sender inside Studio made through the proxy (the API
+ * Explorer, a replay, a workflow run, a Test Lab scenario, the example
+ * store), which the proxy recorded with its `origin` (#1052). A fourth is
+ * left out because the developer already said where it came from: a call
+ * stamped with a recording opened for the example store or a Test Lab
+ * scenario. Those recordings say outright that no request comes from the
+ * developer's application (SOURCES in lib/journey-model.ts), so a call they
+ * captured cannot tick "your app". A row recorded before the origin column
+ * existed is NULL there, so it counts exactly as it did before.
+ *
+ * Raw SQL against `journeys` for the reason pruneApiLogs gives: the journey
+ * store reads this module, so importing it back would be a cycle. `LIMIT 1`
+ * on an existence check: the answer is one row or none.
+ */
+export async function hasDeveloperProxyCall(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM api_logs
+           WHERE id NOT LIKE ? ${LIKE_ESCAPE}
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND origin IS NULL
+             AND (session_id IS NULL
+                  OR session_id NOT IN (SELECT recording_id FROM journeys
+                                         WHERE source <> 'app'))
+           LIMIT 1`,
+    args: [
+      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
+      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
+    ],
+  });
+  return result.rows.length > 0;
 }
 
 /** Enough of a recorded call to list it beside the resource it named. */
@@ -815,7 +883,7 @@ export const ERROR_INBOX_WINDOW = MAX_LOGS;
 export const getErrorInbox = cache(async (): Promise<ErrorInbox> => {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT id, method, path, status, target, debug_id, created_at,
+    sql: `SELECT id, method, path, status, target, debug_id, created_at, origin,
                  CASE WHEN status = 0 OR status >= 400
                       THEN response_body ELSE '' END AS response_body
             FROM api_logs
@@ -837,6 +905,7 @@ export const getErrorInbox = cache(async (): Promise<ErrorInbox> => {
         status: Number(row.status),
         target: String(row.target),
         ...(row.debug_id ? { debugId: String(row.debug_id) } : {}),
+        ...withOrigin(row.origin),
         createdAt: String(row.created_at),
         responseBody: String(row.response_body ?? ""),
         resourceRefs: refs[id] ?? [],
@@ -867,13 +936,16 @@ export const TOKEN_EXCHANGE_PATH = "/v1/oauth2/token";
 /**
  * The recorded token exchanges, newest first — what the Settings token
  * inspector reads (lib/token-inspector.ts). Selected in SQL rather than by
- * pulling the whole log and filtering in JS: the exchange happens once every
- * nine hours while ordinary calls happen constantly, so the rows wanted here
- * are a sliver of a 500-row table.
+ * pulling the whole log and filtering in JS: a recorded exchange is rare (a
+ * cached token lasts up to nine hours, and Health's live auth check writes
+ * no row, lib/paypal.ts `apiAuthCheck`) while ordinary calls happen
+ * constantly, so the rows wanted here are a sliver of a 500-row table.
  *
- * `likeStartsWith`, not equality: the proxy stores the path with its query
- * string, and PayPal's own examples append none — but a client that does
- * must still show up in its own inspector.
+ * Equality, or the path followed by its query string: the proxy stores the
+ * path with its query string, and PayPal's own examples append none, but a
+ * client that does must still show up in its own inspector. A bare prefix
+ * match is not enough, because `/v1/oauth2/token/terminate` starts with the
+ * exchange's path and ends a token rather than issuing one (#1024).
  */
 export async function getTokenExchangeLogs(
   limit: number,
@@ -881,9 +953,14 @@ export async function getTokenExchangeLogs(
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT * FROM api_logs
-           WHERE method = 'POST' AND path LIKE ? ${LIKE_ESCAPE}
+           WHERE method = 'POST'
+             AND (path = ? OR path LIKE ? ${LIKE_ESCAPE})
            ORDER BY created_at DESC LIMIT ?`,
-    args: [likeStartsWith(TOKEN_EXCHANGE_PATH), limit],
+    args: [
+      TOKEN_EXCHANGE_PATH,
+      likeStartsWith(`${TOKEN_EXCHANGE_PATH}?`),
+      limit,
+    ],
   });
   return result.rows.map(rowToEntry);
 }

@@ -7,7 +7,7 @@ import {
   startPollingAction,
   stopPollingAction,
 } from "@/app/actions/poller";
-import { syncAll } from "@/app/actions/sync";
+import { syncAll, type SyncResult } from "@/app/actions/sync";
 import { syncFailureNotice } from "@/lib/mode-copy";
 import { useOutsideClick } from "@/lib/use-outside-click";
 import type { TunnelState } from "@/types";
@@ -28,7 +28,8 @@ import {
 
 /**
  * Spawns a Cloudflare Quick Tunnel via the `startTunnel` server action, which:
- *   1. Runs `cloudflared tunnel --url http://127.0.0.1:2999`
+ *   1. Runs `cloudflared tunnel --url http://127.0.0.1:<port>`, on the port
+ *      Studio is bound to (lib/tunnel.ts `getTunnelTarget`; 2999 in dev)
  *   2. Parses stdout/stderr for the trycloudflare.com URL
  *   3. Registers the URL as a PayPal webhook (if credentials are set)
  *   4. Stores the webhook ID for cleanup on stop
@@ -49,9 +50,12 @@ import {
 export function TunnelToggle({
   initialTunnel,
   initialPolling,
+  tunnelTarget,
 }: {
   initialTunnel: TunnelState;
   initialPolling: PollerState;
+  /** What the tunnel forwards to, read on the server (lib/tunnel.ts). */
+  tunnelTarget: string;
 }) {
   const [tunnel, setTunnel] = useState<TunnelState>(initialTunnel);
   const [polling, setPolling] = useState<PollerState>(initialPolling);
@@ -69,8 +73,26 @@ export function TunnelToggle({
   >("idle");
   // The relay can start fine while the follow-up auto-sync fails (expired
   // credentials, a PayPal outage). Surface that instead of
-  // silently showing sample data as freshly synced.
-  const [syncError, setSyncError] = useState<string | null>(null);
+  // silently showing sample data as freshly synced. `paypalSide` is the
+  // result's flag that PayPal did not answer or answered 5xx, which links
+  // PayPal's sandbox status page beside the sentence (#1033). One state, so
+  // the link can never outlive the failure it belongs to.
+  const [syncFailure, setSyncFailure] = useState<{
+    message: string;
+    paypalSide: boolean;
+  } | null>(null);
+
+  /** The auto-sync's verdict as `syncFailure` holds it. */
+  function noteAutoSync(sync: SyncResult) {
+    // `syncFailureNotice` gives the failure and the partial one sentence,
+    // and null when everything landed.
+    const message = syncFailureNotice(sync);
+    setSyncFailure(
+      message === null
+        ? null
+        : { message, paypalSide: sync.paypalSideFailure === true },
+    );
+  }
 
   // Poll while the tunnel is up or recovering: auto-recovery (respawn +
   // webhook re-registration after an unexpected process death) happens
@@ -106,9 +128,8 @@ export function TunnelToggle({
         setSyncPhase("syncing");
         const sync = await syncAll("auto");
         // The auto-sync attempts every data type independently, so it can
-        // land rows AND lose a type: `syncFailureNotice` gives the failure
-        // and the partial one sentence, and null when everything landed.
-        setSyncError(syncFailureNotice(sync));
+        // land rows AND lose a type.
+        noteAutoSync(sync);
         if (sync.success) window.dispatchEvent(new Event("paypal:synced"));
       }
       setSyncPhase("idle");
@@ -117,7 +138,7 @@ export function TunnelToggle({
 
   function handleStop() {
     setShowDetails(false);
-    setSyncError(null);
+    setSyncFailure(null);
     setSyncPhase("stopping");
     startTransition(async () => {
       const state = await stopTunnel();
@@ -137,7 +158,7 @@ export function TunnelToggle({
       if (state.active) {
         setSyncPhase("syncing");
         const sync = await syncAll("auto");
-        setSyncError(syncFailureNotice(sync));
+        noteAutoSync(sync);
         if (sync.success) window.dispatchEvent(new Event("paypal:synced"));
       }
       setSyncPhase("idle");
@@ -146,7 +167,7 @@ export function TunnelToggle({
 
   function handleStopPolling() {
     setShowDetails(false);
-    setSyncError(null);
+    setSyncFailure(null);
     setSyncPhase("stopping");
     startTransition(async () => {
       setPolling(await stopPollingAction());
@@ -212,7 +233,7 @@ export function TunnelToggle({
         polling={polling}
         isPending={isPending}
         syncPhase={syncPhase}
-        syncError={syncError}
+        syncError={syncFailure?.message ?? null}
         pollingFailed={pollingFailed}
         idle={idle}
         showMenu={showMenu}
@@ -235,7 +256,8 @@ export function TunnelToggle({
       {polling.active && showDetails && (
         <PollingDetails
           polling={polling}
-          syncError={syncError}
+          syncError={syncFailure?.message ?? null}
+          syncStatusLink={syncFailure?.paypalSide === true}
           isPending={isPending}
           onClose={() => setShowDetails(false)}
           onStop={handleStopPolling}
@@ -256,9 +278,11 @@ export function TunnelToggle({
       {active && showDetails && url && (
         <TunnelDetails
           url={url}
+          target={tunnelTarget}
           webhookId={webhookId}
           webhookError={webhookError}
-          syncError={syncError}
+          syncError={syncFailure?.message ?? null}
+          syncStatusLink={syncFailure?.paypalSide === true}
           isPending={isPending}
           onClose={() => setShowDetails(false)}
           onStop={handleStop}

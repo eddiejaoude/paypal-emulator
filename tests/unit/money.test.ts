@@ -7,25 +7,89 @@
  * CURRENCY_CODE, so this table is the contract every one of those sites
  * inherits, except the fields sandbox was measured taking "usd" on
  * (Invoicing v2's `detail.currency_code`, PR #259 and #265; the Orders v2
- * amount, breakdown and item money, #741). Those pass the case-blind
- * CURRENCY_CODE_ANY_CASE instead, so the `refuses "usd"` row below does not
- * describe them.
+ * breakdown and item money, #741). Those pass the case-blind
+ * CURRENCY_CODE_ANY_CASE instead, and the Orders v2 unit's own amount the
+ * wider CURRENCY_CODE_ANY_TEXT (#763), so the `refuses "usd"` row below
+ * describes none of them.
  * Three upper-case letters and nothing more: not a supported currency list,
  * and nothing that is not a string.
  *
  * It also pins the one currency exponent table (#839): HUF, JPY and TWD take
  * no decimal places, every other code two. currencyExponent, toMinorUnits,
  * fitsCurrencyExponent and formatWireValue are tested here; the catalog and
- * plan wire tests only exercise them through their callers.
+ * plan wire tests only exercise them through their callers. So are the
+ * ISO-4217 list, the codes with no minor unit and the Orders v2 unit
+ * amount's 400 pattern (#763), which the find-eligible-methods handler is
+ * to reuse (#703).
  */
 import { describe, expect, it } from "vitest";
 import {
+  CURRENCY_CODE_ANY_TEXT,
   currencyExponent,
   fitsCurrencyExponent,
   formatWireValue,
+  hasMinorUnit,
   isCurrencyCode,
+  isIsoCurrencyCode,
+  ISO_CURRENCY_CODES,
   toMinorUnits,
 } from "@/lib/money";
+
+describe("isIsoCurrencyCode", () => {
+  it("holds the 232 codes sandbox accepted on find-eligible-methods (#703)", () => {
+    expect(Object.keys(ISO_CURRENCY_CODES)).toHaveLength(232);
+  });
+
+  it.each(["USD", "EUR", "JPY", "INR", "DEM", "XAU", "XXX", "ZWR", "ADP"])(
+    "happy path: knows %s",
+    (code) => {
+      expect(isIsoCurrencyCode(code)).toBe(true);
+    },
+  );
+
+  it.each(["usd", "Usd", "xau"])("boundary: knows %s in any case", (code) => {
+    expect(isIsoCurrencyCode(code)).toBe(true);
+  });
+
+  it.each(["XAD", "XYZ", "BTC", "UYW", "xyz", "US1", "", "USDD"])(
+    "boundary: does not know %o",
+    (code) => {
+      expect(isIsoCurrencyCode(code)).toBe(false);
+    },
+  );
+});
+
+describe("hasMinorUnit", () => {
+  it.each(["USD", "JPY", "HUF", "EUR"])(
+    "happy path: %s has a minor unit, even with an exponent of 0",
+    (code) => {
+      expect(hasMinorUnit(code)).toBe(true);
+    },
+  );
+
+  it.each([
+    ..."XAG XAU XBA XBB XBC XBD XDR XFO XFU XPD XPT XSU XTS XUA XXX".split(" "),
+    "xau",
+  ])("boundary: %s has none", (code) => {
+    expect(hasMinorUnit(code)).toBe(false);
+  });
+});
+
+describe("CURRENCY_CODE_ANY_TEXT", () => {
+  it.each(["USD", "usd", "us1", "US$", "U D", "XYZ", "€€€"])(
+    "happy path: passes %o to the 422 rules",
+    (code) => {
+      expect(CURRENCY_CODE_ANY_TEXT.test(code)).toBe(true);
+    },
+  );
+
+  it.each(["   ", "\t\t\t", "", "US", "USDD"])(
+    "boundary: refuses %o",
+    (code) => {
+      expect(CURRENCY_CODE_ANY_TEXT.test(code)).toBe(false);
+    },
+  );
+});
 
 describe("isCurrencyCode", () => {
   it.each(["USD", "EUR", "GBP", "JPY", "HUF"])("accepts %s", (code) => {

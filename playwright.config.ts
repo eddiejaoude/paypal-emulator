@@ -4,6 +4,7 @@ import {
   E2E_CATALOG_FILE,
   E2E_CATALOG_LOCKFILE,
   E2E_DATA_DIRS,
+  serverCoverageDir,
 } from "./e2e/support/data-dirs.mjs";
 import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
 import {
@@ -274,8 +275,10 @@ function studioServer({ name, port, profile, env }: StudioServerSpec) {
       // Ahead of `env`, so a server that pins its own (visual) keeps them.
       ...(PR_EVIDENCE ? EVIDENCE_SERVER_ENV : {}),
       ...env,
-      // Each server writes its dump to its own sub-dir so they don't clobber.
-      ...(COVERAGE ? { NODE_V8_COVERAGE: `.coverage/e2e-v8/${name}` } : {}),
+      // Each server writes its dump to its own sub-dir so they don't clobber,
+      // named in e2e/support/data-dirs.mjs because scripts/coverage-e2e.mjs
+      // checks that every one of them wrote a dump (#1007).
+      ...(COVERAGE ? { NODE_V8_COVERAGE: serverCoverageDir(name) } : {}),
     },
   };
 }
@@ -598,12 +601,18 @@ const suite = defineConfig({
   // The JSON reporter feeds the CI "retried-but-passed" flake report; keep list
   // and html as before.
   //
-  // orphan-reaper is FIRST, and it is the only entry here that does its work
-  // in its constructor: reporters are constructed before the webServer
-  // plugins start, which is the last moment a port a previous run left held
-  // can still be cleared (e2e/support/orphan-reaper.ts, #450). Before
-  // clean-tree as well as before the servers, so that a server it stops has
-  // finished writing by the time the tree is recorded.
+  // orphan-reaper is FIRST, and it does its work in its constructor:
+  // reporters are constructed before the webServer plugins start, which is
+  // the last moment a port a previous run left held can still be cleared
+  // (e2e/support/orphan-reaper.ts, #450). Before clean-tree as well as before
+  // the servers, so that a server it stops has finished writing by the time
+  // the tree is recorded.
+  //
+  // coverage-inputs-reset is SECOND, also in its constructor: under
+  // COVERAGE=1 it empties the dump, ledger and cache directories
+  // scripts/coverage-e2e.mjs checks, so the report step reads only this
+  // run's (e2e/support/coverage-inputs-reset.ts, #1007). After the reaper,
+  // because a server the reaper stops writes its dump there as it exits.
   //
   // clean-tree runs everywhere, CI or not: it is the assertion that the run
   // left the working tree alone, and it fails the run when it did not
@@ -615,6 +624,7 @@ const suite = defineConfig({
   reporter: process.env.CI
     ? [
         ["./e2e/support/orphan-reaper.ts"],
+        ["./e2e/support/coverage-inputs-reset.ts", { root: __dirname }],
         ["./e2e/support/clean-tree-reporter.ts"],
         ["list"],
         ["html"],
@@ -622,6 +632,7 @@ const suite = defineConfig({
       ]
     : [
         ["./e2e/support/orphan-reaper.ts"],
+        ["./e2e/support/coverage-inputs-reset.ts", { root: __dirname }],
         ["./e2e/support/clean-tree-reporter.ts"],
         ["list"],
       ],

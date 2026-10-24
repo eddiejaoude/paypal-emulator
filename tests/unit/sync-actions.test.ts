@@ -1565,3 +1565,89 @@ describe("syncDueOnResume (#334)", () => {
     return urls;
   }
 });
+
+describe("a failure on PayPal's side is flagged for the status page (#1033)", () => {
+  it("flags a partial run whose lost type PayPal answered with a 500", async () => {
+    stubPayPal("/v1/billing/plans");
+
+    const result = await syncAll("auto");
+
+    expect(result.success).toBe(true);
+    expect(result.failures?.map((f) => f.type)).toEqual(["plans"]);
+    expect(result.paypalSideFailure).toBe(true);
+  });
+
+  it("flags a run that lost every type to 5xx answers", async () => {
+    stubPayPal("/v1/");
+
+    const result = await syncAll("auto");
+
+    expect(result.success).toBe(false);
+    expect(result.paypalSideFailure).toBe(true);
+  });
+
+  it("flags a run whose token exchange PayPal never answered", async () => {
+    // Every call fails at the transport, the token exchange first: a
+    // timeout or a refused connection reaches the client the same way, as a
+    // PayPalApiError with no status.
+    recordFetch(() => {
+      throw new TypeError("fetch failed");
+    });
+
+    const result = await syncAll("auto");
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBeTruthy();
+    expect(result.paypalSideFailure).toBe(true);
+  });
+
+  it("flags a type sync PayPal answered with a 502", async () => {
+    recordFetch((call) => {
+      if (call.url.includes("/v1/oauth2/token")) {
+        return json(200, { access_token: "A21AA-token", expires_in: 0 });
+      }
+      return json(502, { name: "BAD_GATEWAY" });
+    });
+
+    const result = await syncDataType("plans", "manual");
+
+    expect(result.success).toBe(false);
+    expect(result.paypalSideFailure).toBe(true);
+  });
+
+  it("boundary: the Transaction Search 403 is the app's setting, not an outage", async () => {
+    recordFetch((call) => {
+      const target = call.url;
+      if (target.includes("/v1/oauth2/token")) {
+        return json(200, { access_token: "A21AA-token", expires_in: 0 });
+      }
+      if (target.includes("/v1/reporting/transactions")) {
+        return json(403, { name: "NOT_AUTHORIZED" });
+      }
+      if (target.includes("/v1/notifications/webhooks-events")) {
+        return json(200, EVENT_PAGE);
+      }
+      if (target.includes("/v1/notifications/webhooks")) {
+        return json(200, ENDPOINT_PAGE);
+      }
+      if (target.includes("/v1/billing/plans")) return json(200, PLAN_PAGE);
+      throw new Error(`no stubbed answer for ${target}`);
+    });
+
+    const result = await syncAll("auto");
+
+    expect(result.failures?.map((f) => f.type)).toEqual(["transactions"]);
+    expect(result.failures?.[0]?.error).toContain(
+      "PayPal refused Transaction Search for this app (403)",
+    );
+    expect(result).not.toHaveProperty("paypalSideFailure");
+  });
+
+  it("boundary: a clean run carries no flag", async () => {
+    stubPayPal();
+
+    const result = await syncAll("auto");
+
+    expect(result).toEqual({ success: true, counts: expect.any(Object) });
+  });
+});

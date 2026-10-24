@@ -1,10 +1,20 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, type Page } from "@playwright/test";
-import { MODE_LABEL, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
+import { envBase } from "./support/snippet-card";
+import {
+  MINT_TOKEN_ACTION,
+  MODE_LABEL,
+  SYNC_SANDBOX_ACTION,
+} from "@/lib/mode-copy";
+import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import {
+  expectNoSeriousA11yViolations,
+  expectNoViolationsOfRule,
+} from "./support/axe";
+import { focusByTab, tabStops } from "./support/focus";
 import { settingsUrl } from "./support/settings";
 import { openSyncPanel } from "./support/sync-chip";
 import { at } from "@/tests/support/at";
@@ -38,6 +48,7 @@ import { at } from "@/tests/support/at";
  * @action updateSyncDays
  * @action updateTransactionFilters
  * @action testCredentials
+ * @action mintNewToken
  * @action updateWebhookEndpointEvents
  * @action removeObservedPayment
  * @route /api/paypal/[...path]
@@ -271,6 +282,93 @@ test.describe("Sandbox mode", () => {
     }
   });
 
+  test("a Transaction Search 403 names the token, and Mint a new token ends it (#1024)", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // PayPal keeps handing out a token minted before the feature was
+    // enabled: no reporting scope, and every reporting read is a 403.
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_stale-token`, {
+      data: { stale: true },
+    });
+    try {
+      await page.goto("/dashboard/payments");
+      await openSyncPanel(page);
+      await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).click();
+
+      // The sync error names the case: the token lacks the scope, when it
+      // was minted, and PayPal's cache. Not "wait a few minutes".
+      const banner = page.getByRole("status").filter({
+        hasText: "does not carry the reporting scope",
+      });
+      await expect(banner).toBeVisible({ timeout: 60_000 });
+      await expect(banner).toContainText("(Europe/London)");
+      await expect(banner).toContainText("up to nine hours");
+      await expect(banner).not.toContainText("a few minutes");
+      const mint = page.getByRole("button", { name: MINT_TOKEN_ACTION });
+      await expect(mint).toBeVisible();
+
+      // The issue's audit: /dashboard/payments with the sync error shown.
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/payments with the Transaction Search 403 shown",
+      );
+
+      // Keyboard only: from the sync button, Tab reaches the new control,
+      // and Enter presses it.
+      await page.getByRole("button", { name: SYNC_SANDBOX_ACTION }).focus();
+      for (let step = 0; step < 20; step += 1) {
+        if (await mint.evaluate((el) => el === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+      }
+      await expect(mint).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      await expect(
+        page.getByRole("status").filter({
+          hasText: "the new one carries the reporting scope",
+        }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(mint).toHaveCount(0);
+      // The control is gone, so focus lands on the next step: syncing again.
+      const syncAll = page.getByRole("button", { name: SYNC_SANDBOX_ACTION });
+      await expect(syncAll).toBeFocused();
+
+      // PayPal was asked to end THAT token, with the app's own pair.
+      const ended = (await (
+        await request.get(`${SANDBOX_FAKE_PAYPAL_URL}/_terminations`)
+      ).json()) as Array<{ authorization: string; body: string }>;
+      expect(ended).toEqual([
+        { authorization: "Basic", body: "token=FAKE-TOKEN-UNSCOPED" },
+      ]);
+
+      await page.keyboard.press("Enter");
+      await expect
+        .poll(
+          async () =>
+            (await syncStatus(request)).meta.find(
+              (m) => m.dataType === "transactions",
+            )?.recordCount,
+          { timeout: 60_000 },
+        )
+        .toBe(2);
+
+      // The call is on API Requests, with the bearer it ended masked.
+      await page.goto("/dashboard/requests");
+      await expect(
+        page.getByText("/v1/oauth2/token/terminate").first(),
+      ).toBeVisible();
+      await expect(page.locator("body")).not.toContainText(
+        "FAKE-TOKEN-UNSCOPED",
+      );
+    } finally {
+      await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_stale-token`, {
+        data: { stale: false },
+      });
+    }
+  });
+
   test("the Subscriptions form creates a subscription at PayPal", async ({
     page,
   }) => {
@@ -294,6 +392,57 @@ test.describe("Sandbox mode", () => {
     // creating a subscription does not activate it.
     await expect(page.getByText(/I-FAKE\d+/).first()).toBeVisible();
     await expect(page.getByText("APPROVAL_PENDING").first()).toBeVisible();
+
+    // The buyer is a real sandbox account on paypal.com, so approval stays
+    // PayPal's link in a new tab rather than Studio's emulator overlay.
+    await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
+    const approve = page.getByRole("link", { name: "approve it" });
+    await expect(approve).toHaveAttribute("target", "_blank");
+    await expect(approve).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/webapps\/billing\/subscriptions\?ba_token=I-FAKE\d+$/,
+    );
+    await expect(
+      page.getByRole("button", { name: "Approve as the buyer" }),
+    ).toHaveCount(0);
+  });
+
+  test("an order's approve step is PayPal's link in a new tab, and no magic amounts", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandbox");
+    // PayPal's sandbox ignores the cents, so the emulator's chips are absent.
+    await expect(
+      page.getByRole("group", { name: "Emulator scenarios" }),
+    ).toHaveCount(0);
+    await page.getByLabel("Amount").fill("10.19");
+    await page
+      .getByRole("button", { name: "POST /v2/checkout/orders", exact: true })
+      .click();
+    await expect(page.getByText("201 Created").first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
+    const approve = page.getByRole("link", { name: "approve it" });
+    await expect(approve).toHaveAttribute("target", "_blank");
+    await expect(approve).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=/,
+    );
+    await expect(
+      page.getByRole("button", { name: "Approve as the buyer" }),
+    ).toHaveCount(0);
+    // The console keeps PayPal's approve URL too: on the sandbox it is the
+    // only route, unlike the emulator, where the chip is gone (#1091).
+    const consoleApprove = page
+      .getByRole("region", { name: "Response" })
+      .getByRole("link", { name: /Open approval page/ });
+    await expect(consoleApprove).toHaveAttribute("target", "_blank");
+    await expect(consoleApprove).toHaveAttribute(
+      "href",
+      /^https:\/\/www\.sandbox\.paypal\.com\/checkoutnow\?token=/,
+    );
   });
 
   test("an authorization can be voided, and only once", async ({ page }) => {
@@ -415,18 +564,152 @@ test.describe("Sandbox mode", () => {
     await expect(page.getByText(/Magic Amounts/)).toHaveCount(0);
   });
 
+  test("Connect's step 3 keeps the step 1 base URL, and a call through it is still recorded", async ({
+    page,
+    request,
+  }) => {
+    // The first variant step 3 hands out is the recording proxy, unchanged
+    // from step 1, because the proxy follows Studio's API target: this
+    // server is on the sandbox, so a call through it reaches the fake PayPal
+    // and is recorded on the way (#1016).
+    await page.goto("/dashboard/connect");
+    const step1 = await envBase(page, ".env (your app)");
+    await page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "3. Switch to sandbox" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Switch to PayPal's sandbox" }),
+    ).toBeVisible();
+    const step3 = await envBase(page, ".env (your app)");
+    expect(new URL(step3).pathname).toBe("/api/paypal");
+    expect(step3).toBe(step1);
+
+    const res = await request.post(`${step3}/v1/oauth2/token?e2e-connect=1`, {
+      headers: {
+        authorization: `Basic ${Buffer.from("e2e-connect:e2e-connect").toString("base64")}`,
+      },
+      form: { grant_type: "client_credentials" },
+    });
+    expect(res.status()).toBe(200);
+    await page.goto("/dashboard/requests");
+    await expect(
+      page
+        .locator("tbody tr")
+        .filter({ hasText: "/v1/oauth2/token?e2e-connect=1" })
+        .first(),
+    ).toBeVisible();
+  });
+
+  test("a Payments v1 call on the sandbox is chipped as legacy, and the chip is a keyboard link to the upgrade guide", async ({
+    page,
+    request,
+  }) => {
+    // On the sandbox a v1 payment call succeeds, so nothing but this chip
+    // says PayPal is retiring the API (#1032). A sale is left alone:
+    // subscription payments are still v1 sales in production. This server's
+    // fake answers all three, and what it answers does not decide the chip.
+    // The Orders v2 call is a read, so it writes no observed payment that a
+    // later test here would have to count.
+    const legacy = "/v1/payments/payment?e2e-legacy-chip=1";
+    const sale = "/v1/payments/sale/8AB12345CD678901E?e2e-legacy-chip=1";
+    const orders = "/v2/checkout/orders/ORDER-LEGACY-CHIP?e2e-legacy-chip=1";
+    await request.post(`/api/paypal${legacy}`, {
+      headers: PROXY_HEADERS,
+      data: { intent: "sale", payer: { payment_method: "paypal" } },
+    });
+    await request.get(`/api/paypal${sale}`, { headers: PROXY_HEADERS });
+    await request.get(`/api/paypal${orders}`, { headers: PROXY_HEADERS });
+
+    await page.goto("/dashboard/requests");
+    const rowFor = (path: string) =>
+      page.locator("tbody tr").filter({ hasText: path }).first();
+    // The visible ↗ is aria-hidden, so the name is the words plus the
+    // new-tab note every external link here carries.
+    const chipName = /^Legacy Payments v1\s*\(opens in a new tab\)$/;
+    const chip = rowFor(legacy).getByRole("link", { name: chipName });
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveAttribute("href", PAYMENTS_V1_UPGRADE_GUIDE);
+    // Absence is matched loosely, so a renamed chip cannot pass it by accident.
+    await expect(
+      rowFor(sale).getByRole("link", { name: /Legacy Payments v1/ }),
+    ).toHaveCount(0);
+    await expect(
+      rowFor(orders).getByRole("link", { name: /Legacy Payments v1/ }),
+    ).toHaveCount(0);
+
+    // A sandbox 404 on a sale is a wrong id, which current subscription code
+    // can hit: it keeps the id's explanation, not the migration advice.
+    await rowFor(sale)
+      .getByRole("button", { name: /Expand request GET/ })
+      .click();
+    const saleExplainer = page
+      .locator("section", { hasText: "What this error means" })
+      .first();
+    await expect(
+      saleExplainer.getByText("RESOURCE_NOT_FOUND", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      saleExplainer.getByText("Payments v1", { exact: true }),
+    ).toHaveCount(0);
+
+    // The chipped row selected (expanded), then audited as it stands.
+    const expand = rowFor(legacy).getByRole("button", {
+      name: /Expand request POST/,
+    });
+    await expand.click();
+    const collapse = rowFor(legacy).getByRole("button", {
+      name: /Collapse request POST/,
+    });
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    // The detail panel fades in over 200ms, and an audit taken mid-fade
+    // measures half-transparent text: wait for its transitions to end.
+    // Transitions only, since an infinite animation elsewhere never does,
+    // and settled rather than fulfilled, since a cancelled one has ended too.
+    await page.evaluate(() =>
+      Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((animation) => animation instanceof CSSTransition)
+          .map((animation) => animation.finished),
+      ),
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with a Legacy Payments v1 row expanded",
+    );
+
+    // Keyboard only: Tab reaches the chip from the row's own control, shows
+    // a focus ring, and Enter follows the link without toggling the row. The
+    // guide is answered locally, so the test never reaches PayPal.
+    await page.context().route(PAYMENTS_V1_UPGRADE_GUIDE, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<title>guide</title>",
+      }),
+    );
+    await collapse.focus();
+    await focusByTab(page, chip);
+    await expect(chip).toBeFocused();
+    await expect(chip).toHaveCSS("outline-style", "solid");
+    const guide = page.waitForEvent("popup");
+    await page.keyboard.press("Enter");
+    expect((await guide).url()).toBe(PAYMENTS_V1_UPGRADE_GUIDE);
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  });
+
   test("the mock-webhook simulator refuses with no forward URL", async ({
     page,
   }) => {
     await page.goto("/dashboard/sandbox?tab=webhooks");
-    // This server has STUDIO_FORWARD_URL unset, and the refusal has to name
-    // the variable rather than reporting a delivery that never left.
+    // This server has no forward target, and the refusal has to say where
+    // to set one rather than reporting a delivery that never left.
     await expect(
-      page.getByText(/Set .*STUDIO_FORWARD_URL.* in your/),
+      page.getByText(/No forward target is set, so Studio has nowhere/),
     ).toBeVisible();
     await page.getByRole("button", { name: "Send mock event" }).click();
     await expect(
-      page.getByText(/No STUDIO_FORWARD_URL configured/),
+      page.getByText(/nowhere to deliver this event\. Set your handler's URL/),
     ).toBeVisible({ timeout: 30_000 });
   });
 
@@ -581,6 +864,165 @@ test.describe("Sandbox mode", () => {
     } finally {
       await fakeMode(request, "SUCCESS");
     }
+  });
+
+  test("Health asks PayPal on every run, and tells a refused pair from a missing answer", async ({
+    page,
+    request,
+  }) => {
+    test.slow();
+    // The pass first, then the same page as PayPal's answer changes (#1023).
+    // The fake's 60-second token is shorter than Studio's five-minute expiry
+    // margin, so nothing here is ever served from the token cache; the
+    // warm-cache case is tests/unit/health-api-auth.test.ts's.
+    await page.goto("/dashboard/health");
+    await expect(
+      page.getByText(/^Token exchange succeeded in \d+ms$/),
+    ).toBeVisible({ timeout: 30_000 });
+
+    await fakeMode(request, "TOKEN_ERROR");
+    try {
+      // PayPal failing on its side is not a verdict on the credentials: a
+      // warning, PayPal's status page, and no word about the Client ID.
+      await page.reload();
+      await expect(
+        page.getByText(
+          /^PayPal answered the token request on .+ with 500, an error on its side, so Studio could not check the credentials in "E2E sandbox"\./,
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(
+        page.getByRole("link", { name: "PayPal sandbox status" }),
+      ).toHaveAttribute(
+        "href",
+        "https://www.paypal-status.com/product/sandbox",
+      );
+      await expect(page.getByText(/Client ID and Secret/)).toHaveCount(0);
+
+      // A refused pair is the credentials' fault, and the fix is the place
+      // a sandbox app is added again.
+      await fakeMode(request, "BAD_CREDENTIALS");
+      await page.reload();
+      await expect(
+        page.getByText(
+          'PayPal refused the credentials in "E2E sandbox" (401), so Studio cannot read from or send to that sandbox with them.',
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      const fix = page.getByRole("link", { name: "Open sandbox profiles" });
+      await expect(fix).toHaveAttribute(
+        "href",
+        "/dashboard/settings?tab=sandbox#sandbox-profiles",
+      );
+      await expectNoSeriousA11yViolations(
+        page,
+        "/dashboard/health with a refused sandbox pair",
+      );
+      await focusByTab(page, fix);
+      await expect(fix).toBeFocused();
+    } finally {
+      await fakeMode(request, "SUCCESS");
+    }
+  });
+
+  test("a sandbox 5xx on API Requests links PayPal's status page, unfetched until followed (#1033)", async ({
+    page,
+    context,
+    request,
+  }) => {
+    // The trace panel fades in (requests-client.tsx, motion-safe only), and
+    // axe sampling mid-fade measures blended, lower-contrast text. Reduced
+    // motion renders the same panel settled, which is what is audited.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // The status page is unreachable for the whole test, as it is behind a
+    // blocked network: the inspector has to render without it, and the only
+    // request toward it may be the one following the link makes.
+    const statusRequests: string[] = [];
+    await context.route(/paypal-status\.com/, (route) => {
+      statusRequests.push(route.request().url());
+      return route.abort("blockedbyclient");
+    });
+
+    // PayPal's side failing: the developer's own token exchange, through
+    // the recording proxy, answered 500.
+    const outageId = `e2e-1033-outage-${Date.now()}`;
+    await fakeMode(request, "TOKEN_ERROR");
+    try {
+      const exchange = await request.post("/api/paypal/v1/oauth2/token", {
+        headers: {
+          authorization: "Basic ZTJlLWNsaWVudDplMmUtc2VjcmV0",
+          "content-type": "application/x-www-form-urlencoded",
+          "paypal-request-id": outageId,
+        },
+        data: "grant_type=client_credentials",
+      });
+      expect(exchange.status()).toBe(500);
+    } finally {
+      await fakeMode(request, "SUCCESS");
+    }
+
+    await page.goto(
+      `/dashboard/requests?requestId=${encodeURIComponent(outageId)}`,
+    );
+    await page
+      .getByRole("button", { name: "Expand request POST /v1/oauth2/token" })
+      .click();
+    const explainer = page.locator("section", {
+      hasText: "What this error means",
+    });
+    await expect(explainer.getByText("HTTP 500")).toBeVisible();
+    // The name says where it goes before it is followed (#1033 acceptance).
+    const statusLink = explainer.getByRole("link", {
+      name: "PayPal sandbox status (opens in a new tab)",
+    });
+    await expect(statusLink).toHaveAttribute(
+      "href",
+      "https://www.paypal-status.com/product/sandbox",
+    );
+    await expect(statusLink).toHaveAttribute("target", "_blank");
+    await expect(
+      explainer.getByRole("link", {
+        name: "PayPal docs (opens in a new tab)",
+      }),
+    ).toBeVisible();
+    expect(statusRequests).toEqual([]);
+
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with a failed sandbox row selected",
+    );
+
+    // Keyboard only: Tab reaches it, Enter follows it into a new tab.
+    await focusByTab(page, statusLink);
+    await expect(statusLink).toBeFocused();
+    const popup = page.waitForEvent("popup");
+    await page.keyboard.press("Enter");
+    // The new tab is where the first request toward the page comes from.
+    const tab = await popup;
+    await expect
+      .poll(() => statusRequests)
+      .toEqual(["https://www.paypal-status.com/product/sandbox"]);
+    await tab.close();
+
+    // Boundary: a 4xx on the same sandbox is the request's, not PayPal's.
+    const missingId = `e2e-1033-missing-${Date.now()}`;
+    const missing = await request.get(
+      "/api/paypal/v1/billing/plans/P-E2E-1033-MISSING",
+      { headers: { ...PROXY_HEADERS, "paypal-request-id": missingId } },
+    );
+    expect(missing.status()).toBe(404);
+    await page.goto(
+      `/dashboard/requests?requestId=${encodeURIComponent(missingId)}`,
+    );
+    await page
+      .getByRole("button", {
+        name: "Expand request GET /v1/billing/plans/P-E2E-1033-MISSING",
+      })
+      .click();
+    await expect(
+      explainer.getByText("RESOURCE_NOT_FOUND", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /PayPal sandbox status/ }),
+    ).toHaveCount(0);
   });
 
   test("a saved transaction filter is sent to PayPal on the next sync", async ({
@@ -777,13 +1219,12 @@ test.describe("Sandbox mode", () => {
     await emulatorOnly.focus();
     await expect(emulatorOnly).toBeFocused();
     await expect(tooltip).toBeVisible();
-    // This is a whole-page audit except for the payer-less customer link,
-    // whose empty accessible name predates this change and is tracked in #552.
-    // The tooltip trigger and its focused state remain inside the scan.
+    // A whole-page audit: the tooltip trigger and its focused state are inside
+    // the scan, and so is the payer-less customer cell, which used to be a
+    // link with nothing to read (#552).
     await expectNoSeriousA11yViolations(
       page,
       "sandbox payment emulator-only tooltip",
-      'a[title=""]',
     );
     // …and the figures did not move. An observation carries no PayPal fee
     // and is not the account's ledger, so counting it here would count the
@@ -800,6 +1241,182 @@ test.describe("Sandbox mode", () => {
         .filter({ hasText: observedOrderId })
         .filter({ hasText: "proxied" }),
     ).toHaveCount(1);
+  });
+
+  /**
+   * The order observed above was never approved by a payer, so PayPal's
+   * answer named no email and no name (lib/order-mapping.ts orderFromDetail).
+   * Both payments surfaces say so in a word rather than offering a link with
+   * nothing to read, which axe reports as `link-name` and a keyboard user
+   * meets as a silent tab stop (#552).
+   */
+  test("a payment with no customer reads unknown, with no empty link", async ({
+    page,
+  }) => {
+    expect(observedOrderId).not.toBe("");
+
+    await page.goto("/dashboard/payments");
+    const row = page.getByRole("row", { name: `Payment ${observedOrderId}` });
+    await expect(row.getByText("unknown", { exact: true })).toBeVisible();
+    await expect(row.getByRole("link", { name: "unknown" })).toHaveCount(0);
+    await expectNoViolationsOfRule(page, "payments list", "link-name");
+    // Keyboard only, through the row: every stop has something to read, and
+    // the walk still reaches the row's last control.
+    const listStops = await tabStops(
+      page,
+      row,
+      row.getByRole("button", { name: /^Expand timeline for payment/ }),
+    );
+    expect(listStops).not.toContain("");
+    expect(listStops).not.toContain("unknown");
+    expect(listStops).toContain("Remove");
+
+    await page.goto(
+      `/dashboard/payments/${encodeURIComponent(observedOrderId)}`,
+    );
+    const main = page.getByRole("main");
+    await expect(
+      page
+        .locator('[data-testid="stat-card"][data-label="Customer"]')
+        .getByTestId("stat-card-value"),
+    ).toHaveText("unknown");
+    await expect(main.getByRole("link", { name: "unknown" })).toHaveCount(0);
+    await expectNoViolationsOfRule(page, "payment detail", "link-name");
+    await expectNoSeriousA11yViolations(page, "payment detail, no customer");
+    const detailStops = await tabStops(
+      page,
+      main,
+      main.getByRole("button", { name: "Copy Studio row key" }),
+    );
+    expect(detailStops).not.toContain("");
+    expect(detailStops).not.toContain("unknown");
+  });
+
+  /**
+   * The same payer-less order everywhere else a payment names its customer
+   * (#1003). The Overview's Recent payments printed an empty line for it,
+   * the command palette's line opened on a bare separator, and the Test lab's
+   * simulator picker left an empty segment between two. Each reads the label
+   * the Payments list reads now (customerLabelFor).
+   */
+  test("a payment with no customer reads unknown on the Overview, in search and in the Test lab", async ({
+    page,
+  }) => {
+    expect(observedOrderId).not.toBe("");
+
+    await page.goto("/dashboard");
+    const recent = page.locator(
+      '[data-testid="overview-panel"][data-label="Recent Payments"]',
+    );
+    const row = recent.getByRole("link").filter({ hasText: observedOrderId });
+    await expect(row.getByText("unknown", { exact: true })).toBeVisible();
+    // Keyboard only: Tab reaches the row, and what it reads names the
+    // customer in a word right after the order id.
+    await focusByTab(page, row);
+    await expect(row).toBeFocused();
+    await expect(row).toHaveAccessibleName(
+      new RegExp(`^${observedOrderId}\\s*unknown\\s`),
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "overview, payment with no customer",
+    );
+
+    // The palette, opened from the keyboard the way search.spec.ts opens it:
+    // the chord only works once the header trigger reports it is hydrated.
+    await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+      "data-hydrated",
+      "true",
+    );
+    await page.keyboard.press("Meta+k");
+    await page
+      .getByRole("combobox", { name: /Search pages/ })
+      .fill(observedOrderId);
+    await expect(
+      page.getByRole("option").filter({ hasText: observedOrderId }),
+    ).toContainText(/unknown · \$42\.00 · /);
+
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    const picker = page.getByRole("combobox", { name: /^Order/ });
+    await expect(
+      picker.getByRole("option", {
+        name: new RegExp(observedOrderId.slice(-10)),
+      }),
+    ).toHaveText(/·\s+unknown\s+·\s+USD 42\.00$/);
+  });
+
+  /**
+   * The same row carries the `proxied` mark, and the mark used to come out of
+   * the id's width: at 1280 px the order id read `OR…` and the customer
+   * `un…` (#1071). Each width is a boundary of the Overview's panel grid
+   * (app/dashboard/page.tsx): 1280 is where three panels go across, so the
+   * narrowest panel the row ever sits in on a desktop; 1024 is where two do;
+   * 412 is the mobile project's Pixel 7 and 320 the narrowest reflow width.
+   * "Readable" is measured, not eyeballed: a `truncate` line clips exactly
+   * when its text is wider than its box. The fake's id is ten characters and
+   * an Orders v2 id is seventeen, so the id line is also held to the width
+   * of seventeen characters in its own computed font: a squeeze that still
+   * fits `ORD-FAKE-1` but would cut a real order id fails here.
+   */
+  test("a proxied order's id and customer stay readable beside the mark on the Overview", async ({
+    page,
+  }) => {
+    expect(observedOrderId).not.toBe("");
+
+    await page.goto("/dashboard");
+    const row = page
+      .locator('[data-testid="overview-panel"][data-label="Recent Payments"]')
+      .getByRole("link")
+      .filter({ hasText: observedOrderId });
+    await expect(row).toContainText("proxied");
+    const id = row.getByText(observedOrderId, { exact: true });
+    const customer = row.getByText("unknown", { exact: true });
+
+    for (const width of [1280, 1024, 412, 320]) {
+      await page.setViewportSize({ width, height: 839 });
+      for (const [name, line] of [
+        ["order id", id],
+        ["customer", customer],
+      ] as const) {
+        await expect(line).toBeVisible();
+        const box = await line.evaluate((el) => {
+          // A hidden probe in the line's own font, so the floor follows
+          // whatever font the row renders rather than a hard-coded pixel
+          // count. A monospace digit is as wide as any id character.
+          const font = getComputedStyle(el);
+          const probe = document.createElement("span");
+          probe.textContent = "0".repeat(17);
+          Object.assign(probe.style, {
+            position: "absolute",
+            visibility: "hidden",
+            whiteSpace: "pre",
+            fontFamily: font.fontFamily,
+            fontSize: font.fontSize,
+            fontWeight: font.fontWeight,
+            letterSpacing: font.letterSpacing,
+          });
+          document.body.append(probe);
+          const need = probe.getBoundingClientRect().width;
+          probe.remove();
+          return { client: el.clientWidth, scroll: el.scrollWidth, need };
+        });
+        expect(
+          box.scroll,
+          `the ${name} is clipped at ${width} px: ${box.scroll} px of text in a ${box.client} px box`,
+        ).toBeLessThanOrEqual(box.client);
+        if (name === "order id") {
+          expect(
+            box.client,
+            `the order id's box at ${width} px is ${box.client} px, short of the ${box.need} px a seventeen-character Orders v2 id needs`,
+          ).toBeGreaterThanOrEqual(box.need);
+        }
+      }
+    }
+    // The scan at the narrowest width, where the row is tightest.
+    await expectNoSeriousA11yViolations(
+      page,
+      "overview, proxied row at 320 px",
+    );
   });
 
   test("PayPal publishing the order supersedes the observation and counts it", async ({
