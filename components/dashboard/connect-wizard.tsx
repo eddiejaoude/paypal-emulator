@@ -338,15 +338,17 @@ export function ConnectWizard({
                     Studio&apos;s emulator speaks PayPal&apos;s REST API, so any
                     HTTP client works against the recording proxy. These two
                     calls are the whole handshake, a token and then an order,
-                    and both land on {navLabel("requests")}. PayPal&apos;s
-                    server SDKs fix their hosts in code, so the notes below say
-                    how each one reaches Studio.
+                    and both land on {navLabel("requests")}. Paste them into a
+                    terminal with curl and jq installed. PayPal&apos;s server
+                    SDKs fix their hosts in code, so the notes below say which
+                    one can be pointed at Studio, and what to do for the rest.
                   </p>
                 </div>
                 <SnippetCard
                   code={httpRecipe(proxyUrl)}
                   label="terminal"
                   lang="bash"
+                  copyAriaLabel="Copy terminal recipe"
                 />
                 <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
                   <p className="font-medium text-zinc-200">
@@ -363,6 +365,7 @@ export function ConnectWizard({
                   code={pythonSdkOverride}
                   label="app.py"
                   lang="python"
+                  copyAriaLabel="Copy app.py"
                 />
                 <p className="text-xs text-zinc-400">
                   PayPal&apos;s PHP, Java and .NET SDKs keep their hosts in

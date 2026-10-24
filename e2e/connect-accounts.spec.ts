@@ -172,9 +172,19 @@ test.describe("Connect wizard", () => {
     await expect(curl).toContainText('"$PAYPAL_API_BASE/v1/oauth2/token"');
     await expect(curl).toContainText('"$PAYPAL_API_BASE/v2/checkout/orders"');
     await expect(curl).not.toContainText("api-m.sandbox.paypal.com");
-    await expect(snippetCard(page, "app.py")).toContainText(
+    // The tool the token step needs is named on the card itself.
+    await expect(curl).toContainText("# Needs curl and jq.");
+    const python = snippetCard(page, "app.py");
+    await expect(python).toContainText(
       'Configuration.environments[Environment.SANDBOX][Server.DEFAULT] = os.environ["PAYPAL_API_BASE"]',
     );
+    // Two Copy buttons on one panel, told apart by what they copy.
+    await expect(
+      curl.getByRole("button", { name: "Copy terminal recipe" }),
+    ).toBeVisible();
+    await expect(
+      python.getByRole("button", { name: "Copy app.py" }),
+    ).toBeVisible();
     await expect(page.getByText("PHP, Java and .NET SDKs")).toBeVisible();
   });
 
