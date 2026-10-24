@@ -605,6 +605,20 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByText("201 Created").first()).toBeVisible();
 
+    // The console showing that create response: axe over it, and by
+    // keyboard its order chip leads straight to the request body toggle,
+    // with no new-tab approve link between them on the emulator (#1091).
+    await expectNoSeriousA11yViolations(
+      page,
+      `${url} with the create response in the console`,
+    );
+    const response = page.getByRole("region", { name: "Response" });
+    await response.getByRole("link", { name: /ORD-/ }).focus();
+    await page.keyboard.press("Tab");
+    await expect(
+      response.getByRole("button", { name: /Request body/ }),
+    ).toBeFocused();
+
     // Approve: the hint's control opens the overlay, focus moves into it,
     // and axe sees the dialog over the page.
     const approve = page.getByRole("button", { name: "Approve as the buyer" });

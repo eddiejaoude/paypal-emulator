@@ -348,6 +348,13 @@ test.describe("Test Lab", () => {
     await expect(page.getByText(/sandbox buyer/)).toHaveCount(0);
     const approve = page.getByRole("button", { name: "Approve as the buyer" });
     await expect(approve).toHaveCount(1);
+    // Nor does the console offer a way around it: its chips name the order
+    // and nothing in it opens the standalone approve page in a new tab
+    // (#1091).
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response.getByRole("link", { name: /ORD-/ })).toBeVisible();
+    await expect(response.getByText("approveUrl")).toHaveCount(0);
+    await expect(response.locator('a[target="_blank"]')).toHaveCount(0);
     const pages = page.context().pages().length;
     await approve.click();
 
@@ -420,6 +427,11 @@ test.describe("Test Lab", () => {
       .click();
     await expect(page.getByText("201 Created").first()).toBeVisible();
     await expect(page.getByText(/sandbox buyer/)).toHaveCount(0);
+    // The console names the subscription and opens nothing in a new tab: the
+    // panel's own control is the one route to approval offline (#1091).
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response.getByRole("link", { name: /I-/ })).toBeVisible();
+    await expect(response.locator('a[target="_blank"]')).toHaveCount(0);
 
     const approve = page.getByRole("button", { name: "Approve as the buyer" });
     await approve.click();
