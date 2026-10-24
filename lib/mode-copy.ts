@@ -302,6 +302,24 @@ function namedSyncTypes(failures: readonly SyncTypeFailure[]): string {
 }
 
 /**
+ * Sentences, joined into one message, each ended with a full stop unless it
+ * already ends in terminal punctuation. The last one is left as it came.
+ *
+ * A failure's message is often a whole sentence already: `logRefusal`
+ * (lib/paypal-http.ts) ends every PayPal refusal with "…under reference
+ * abcd1234.", and a blind `. ` after it printed two full stops (#1066).
+ */
+function joinSentences(sentences: readonly string[]): string {
+  return sentences
+    .map((sentence, i) =>
+      i === sentences.length - 1 || /[.!?]$/.test(sentence)
+        ? sentence
+        : `${sentence}.`,
+    )
+    .join(" ");
+}
+
+/**
  * Which types a sync run lost, and why.
  *
  * The types are named as the sync API names them (`webhook_endpoints`, not
@@ -320,7 +338,7 @@ export function describeSyncFailures(
   const shared = distinct.size === 1 ? failures[0]?.error : undefined;
   return shared
     ? `${namedSyncTypes(failures)} did not sync: ${shared}`
-    : failures.map((f) => `${f.type} did not sync: ${f.error}`).join(". ");
+    : joinSentences(failures.map((f) => `${f.type} did not sync: ${f.error}`));
 }
 
 /**
@@ -334,10 +352,10 @@ export function describeSyncFailures(
 export function describeSyncPartial(
   failures: readonly SyncTypeFailure[],
 ): string {
-  return (
-    `${describeSyncFailures(failures)}. Every other data type was updated: ` +
-    "retry the failed ones from the sync menu."
-  );
+  return joinSentences([
+    describeSyncFailures(failures),
+    "Every other data type was updated: retry the failed ones from the sync menu.",
+  ]);
 }
 
 /**
