@@ -73,6 +73,8 @@ A payment PayPal never reports keeps its row, and two ordinary cases produce one
 
 Any failed request gets a **"What this error means"** panel under its response body: the matched error code, what it actually means, the likely cause, and the fix, with a PayPal docs link. It decodes the specific `details[].issue` (like `INSTRUMENT_DECLINED` or `ORDER_NOT_APPROVED`), falls back to the top-level error name or OAuth `error`, and when nothing in the body is recognizable it explains the HTTP status class instead. A network-level failure (no response at all) gets its own explanation too. Every business error the emulator can emit is covered, so the unhappy paths you rehearse offline come pre-explained.
 
+A call to the sandbox that got no answer, or a 5xx, also links [PayPal's sandbox status page](https://www.paypal-status.com/product/sandbox) beside the docs link, so you can tell an incident on PayPal's side from a bug in your own code. It is a plain link that opens in a new tab: Studio never fetches the page, so nothing is sent to paypal-status.com until you follow it. A 4xx never gets it, and neither does anything the emulator or a cassette answered, because PayPal's page cannot explain a local answer.
+
 ## Recurring errors
 
 The API Requests table is in time order, so the same failure repeated twenty times reads as twenty unrelated rows. **Group recurring errors**, under the page header, opens [`/dashboard/requests/errors`](/dashboard/requests/errors): the failed calls from the newest 500 recorded requests, grouped and ranked by how often they happened.
@@ -88,7 +90,7 @@ Each group names its failure class (network failure, Studio refusal, authenticat
 
 The group combines with every other filter on that page like any filter does, so a search, a status or a time window narrows it further, and **Remove the group filter** keeps the rest and drops the group.
 
-Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
+Guidance only ever comes from the same catalog the inline explainer uses. A response that names no identifier stays **unknown** and gets no advice, and an identifier the catalog does not cover says so and links PayPal's error reference, rather than falling back to a generic explanation of the status. A group of sandbox calls that got no answer, or a 5xx, links PayPal's sandbox status page whatever its body, as the inline explainer does: the group's target and status are part of what it matched on, so the link is true of every call in it. The inbox is read-only and shows no headers or bodies; credentials are redacted in the log before anything is stored.
 
 ## Comparing a sandbox answer with the emulator
 

@@ -3,6 +3,7 @@ import {
   catalogExplanation,
   errorBodyMessage,
   explainPayPalError,
+  linksSandboxStatus,
 } from "@/lib/paypal-errors";
 import { at } from "../support/at";
 
@@ -250,5 +251,35 @@ describe("errorBodyMessage", () => {
     ["a message that is not a string", { message: 7 }, REFUSAL],
   ])("boundary: %s", (_label, body, expected) => {
     expect(errorBodyMessage(body, REFUSAL)).toBe(expected);
+  });
+});
+
+describe("linksSandboxStatus (#1033)", () => {
+  it.each([
+    ["sandbox", 0],
+    ["sandbox", 500],
+    ["sandbox", 502],
+    ["sandbox", 503],
+    ["sandbox", 599],
+  ])(
+    "links PayPal's status page for a %s call answered %i",
+    (target, status) => {
+      expect(linksSandboxStatus(target, status)).toBe(true);
+    },
+  );
+
+  it.each([
+    ["sandbox", 499, "one below the 5xx range"],
+    ["sandbox", 429, "a rate limit, which is the caller's to back off"],
+    ["sandbox", 422, "a business refusal"],
+    ["sandbox", 403, "a scope refusal"],
+    ["sandbox", 200, "a success"],
+    ["sandbox", Number.NaN, "a status that is not a number"],
+    ["emulator", 500, "the emulator's own 5xx (a .59 amount)"],
+    ["emulator", 0, "a stopped Studio"],
+    ["cassette", 503, "a replayed recording"],
+    ["", 503, "no target recorded"],
+  ])("boundary: no link for a %s call answered %d: %s", (target, status) => {
+    expect(linksSandboxStatus(target, status)).toBe(false);
   });
 });

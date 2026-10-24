@@ -1,4 +1,7 @@
-import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
+import {
+  ErrorExplanationCard,
+  SandboxStatusLink,
+} from "@/components/dashboard/error-explanation-card";
 import { methodStyle } from "@/components/dashboard/request-styles";
 import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { ButtonLink } from "@/components/ui/button";
@@ -16,7 +19,7 @@ import {
   type ErrorInbox,
 } from "@/lib/error-groups";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
-import { RESPONSES_DOCS } from "@/lib/paypal-errors";
+import { linksSandboxStatus, RESPONSES_DOCS } from "@/lib/paypal-errors";
 import {
   RESOURCE_KIND_LABELS,
   resourceRefKey,
@@ -81,6 +84,13 @@ function Trend({ trend }: { trend: readonly number[] }) {
  * reference, where the identifier is real but uncatalogued; and nothing but
  * "unknown" where the body named no identifier at all (#355 acceptance: an
  * unknown shape is never handed guessed advice).
+ *
+ * A group of sandbox calls PayPal did not answer, or answered with a 5xx,
+ * links PayPal's sandbox status page in every branch but Studio's own
+ * refusal (#1033). That is not a guess about the body: the group's key holds
+ * its target and status, so every call in it went to the sandbox and got
+ * that answer, and a 502 gateway page is the unknown shape an outage most
+ * often has.
  */
 function Guidance({ group }: { group: ErrorGroup }) {
   if (group.failureClass === "studio-refusal") {
@@ -107,31 +117,40 @@ function Guidance({ group }: { group: ErrorGroup }) {
             <ErrorExplanationCard
               key={explanation.code}
               explanation={explanation}
+              target={group.target}
+              status={group.status}
             />
           ))}
         </div>
       </section>
     );
   }
+  const named = group.identifiers.length > 0;
+  const statusLink = linksSandboxStatus(group.target, group.status);
   return (
     <section>
       <SectionLabel as="p" className="mb-1.5">
         What this error means
       </SectionLabel>
       <p className="text-xs text-zinc-300">
-        {group.identifiers.length > 0
+        {named
           ? `Studio has no guidance for ${group.identifiers.join(", ")}. Read the raw responses below, and PayPal's error reference for the identifier.`
           : "Unknown error shape. The response names no PayPal issue, so Studio offers no advice for it. Read the raw responses below."}
       </p>
-      {group.identifiers.length > 0 && (
-        <a
-          href={RESPONSES_DOCS}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-2 inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
-        >
-          PayPal error reference →
-        </a>
+      {(named || statusLink) && (
+        <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          {named && (
+            <a
+              href={RESPONSES_DOCS}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
+            >
+              PayPal error reference →
+            </a>
+          )}
+          {statusLink && <SandboxStatusLink />}
+        </p>
       )}
     </section>
   );

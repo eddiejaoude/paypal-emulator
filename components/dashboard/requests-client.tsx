@@ -146,7 +146,12 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
       </SectionLabel>
       <div className="space-y-2">
         {explanations.map((e) => (
-          <ErrorExplanationCard key={e.code} explanation={e} />
+          <ErrorExplanationCard
+            key={e.code}
+            explanation={e}
+            target={log.target}
+            status={log.status}
+          />
         ))}
       </div>
     </section>

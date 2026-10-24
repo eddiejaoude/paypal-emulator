@@ -67,6 +67,29 @@ export const PAYPAL_SANDBOX_STATUS_URL =
   "https://www.paypal-status.com/product/sandbox";
 
 /**
+ * Whether a status says PayPal's side failed rather than the request: no
+ * answer at all (0, how a call that got no response is recorded) or a 5xx.
+ * The one rule the API Requests inspector, the error inbox and the sync
+ * popovers point at the status page by, so no two of them disagree about
+ * what a sandbox outage looks like (#1033).
+ */
+export function isPayPalSideStatus(status: number): boolean {
+  return status === 0 || status >= 500;
+}
+
+/**
+ * Whether a recorded call's failure links PayPal's sandbox status page: it
+ * went to the sandbox, and PayPal did not answer or answered with a 5xx.
+ * Never for the emulator or a cassette: a `.59` magic-amount 500 and a
+ * status 0 from a stopped Studio are local, and PayPal's page cannot
+ * explain them. A link only: nothing fetches the page, so it adds no row to
+ * what leaves the machine (SECURITY.md).
+ */
+export function linksSandboxStatus(target: string, status: number): boolean {
+  return target === "sandbox" && isPayPalSideStatus(status);
+}
+
+/**
  * The two entries that appear in both tables below, named so each is written
  * once and read as a value — the tables themselves are keyed by identifiers
  * PayPal sends, so a lookup in them can always miss.
