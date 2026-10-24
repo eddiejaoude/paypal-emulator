@@ -53,13 +53,14 @@ function verifiedMarker(version = PINNED_VERSION) {
   };
 }
 
-/** Collects everything the audit prints, whichever sink it used. */
+/** Collects what the audit prints, kept apart per channel. */
 function sinks() {
-  const lines: string[] = [];
+  const log: string[] = [];
+  const warn: string[] = [];
   return {
-    lines,
-    log: (line: string) => lines.push(line),
-    warn: (line: string) => lines.push(line),
+    printed: { log, warn },
+    log: (line: string) => log.push(line),
+    warn: (line: string) => warn.push(line),
   };
 }
 
@@ -72,33 +73,39 @@ describe("deciding whether an installed cloudflared is trusted", () => {
     });
   });
 
-  it("distrusts a binary with no marker, naming the reason", () => {
+  it("distrusts a binary with no marker as the routine case", () => {
     // Exactly what upstream's unverified `bin install` leaves behind.
-    const { trusted, reason } = trustReason(planted(), PINNED_VERSION);
+    const { trusted, routine, reason } = trustReason(planted(), PINNED_VERSION);
     expect(trusted).toBe(false);
+    expect(routine).toBe(true);
     expect(reason).toMatch(/never verified/);
   });
 
-  it("distrusts a marker that is not readable JSON", () => {
+  it("distrusts a marker that is not readable JSON, and not as routine", () => {
     const binPath = planted();
     writeFileSync(markerPathFor(binPath), "{ truncated");
-    expect(trustReason(binPath, PINNED_VERSION).trusted).toBe(false);
+    expect(trustReason(binPath, PINNED_VERSION)).toMatchObject({
+      trusted: false,
+      routine: false,
+    });
   });
 
   it("distrusts bytes that changed after verification", () => {
     const binPath = planted(verifiedMarker());
     writeFileSync(binPath, `${BYTES}!`);
 
-    const { trusted, reason } = trustReason(binPath, PINNED_VERSION);
+    const { trusted, routine, reason } = trustReason(binPath, PINNED_VERSION);
     expect(trusted).toBe(false);
+    expect(routine).toBe(false);
     expect(reason).toMatch(/bytes changed after verification/);
     expect(reason).toContain(sha256(Buffer.from(`${BYTES}!`)));
   });
 
   it("distrusts a marker for a different release", () => {
     const binPath = planted(verifiedMarker("2026.8.3"));
-    const { trusted, reason } = trustReason(binPath, PINNED_VERSION);
+    const { trusted, routine, reason } = trustReason(binPath, PINNED_VERSION);
     expect(trusted).toBe(false);
+    expect(routine).toBe(false);
     expect(reason).toContain("2026.8.3");
     expect(reason).toContain(PINNED_VERSION);
   });
@@ -111,80 +118,127 @@ describe("deciding whether an installed cloudflared is trusted", () => {
 });
 
 describe("auditing a cloudflared that is already installed", () => {
-  it("keeps a verified binary and its marker", () => {
+  it("keeps a verified binary and its marker, on the log channel", () => {
     const binPath = planted(verifiedMarker());
-    const { lines, log, warn } = sinks();
+    const { printed, log, warn } = sinks();
 
     expect(auditExistingBinary(PINNED_VERSION, { binPath, log, warn })).toBe(
       "kept",
     );
     expect(existsSync(binPath)).toBe(true);
     expect(existsSync(markerPathFor(binPath))).toBe(true);
-    expect(lines.join("\n")).toContain(PINNED_VERSION);
+    expect(printed.log).toHaveLength(1);
+    expect(printed.log[0]).toContain(PINNED_VERSION);
+    expect(printed.warn).toEqual([]);
   });
 
-  it("deletes an unverified binary, without ever running it", () => {
-    // A hostile release only needs `--version` to be an entry point, so the
-    // audit must reach its verdict from the marker alone. `planted()` writes a
-    // file that is not executable at all: an audit that spawned it would fail.
-    const binPath = planted();
-    const { lines, log, warn } = sinks();
+  // Every untrusted reason deletes the binary and its marker; only the channel
+  // differs. No marker is what every fresh install leaves behind, so it is one
+  // log line and never stderr. The rest mean a verified install was changed.
+  const untrusted: {
+    reason: string;
+    plant: () => string;
+    channel: "log" | "warn";
+  }[] = [
+    {
+      reason: "no marker (upstream's download, every fresh install)",
+      plant: () => planted(),
+      channel: "log",
+    },
+    {
+      reason: "a marker for another release",
+      plant: () => planted(verifiedMarker("2026.8.3")),
+      channel: "warn",
+    },
+    {
+      reason: "bytes changed after verification",
+      plant: () => {
+        const binPath = planted(verifiedMarker());
+        writeFileSync(binPath, "swapped after verification");
+        return binPath;
+      },
+      channel: "warn",
+    },
+    {
+      reason: "a marker that is not readable JSON",
+      plant: () => {
+        const binPath = planted();
+        writeFileSync(markerPathFor(binPath), "{ truncated");
+        return binPath;
+      },
+      channel: "warn",
+    },
+  ];
 
-    expect(auditExistingBinary(PINNED_VERSION, { binPath, log, warn })).toBe(
-      "removed",
-    );
-    expect(existsSync(binPath)).toBe(false);
-    expect(lines.join("\n")).toMatch(/Removing untrusted cloudflared/);
+  it.each(untrusted)(
+    "deletes the binary and marker for $reason, reporting on $channel only",
+    ({ plant, channel }) => {
+      // A hostile release only needs `--version` to be an entry point, so the
+      // audit must reach its verdict from the marker alone. `planted()` writes
+      // a file that is not executable at all: an audit that spawned it would
+      // fail.
+      const binPath = plant();
+      const { printed, log, warn } = sinks();
+
+      expect(auditExistingBinary(PINNED_VERSION, { binPath, log, warn })).toBe(
+        "removed",
+      );
+      expect(existsSync(binPath)).toBe(false);
+      // A stale marker left behind would vouch for the next file to land there.
+      expect(existsSync(markerPathFor(binPath))).toBe(false);
+      const silent = channel === "log" ? "warn" : "log";
+      expect(printed[channel].length).toBeGreaterThan(0);
+      expect(printed[silent]).toEqual([]);
+    },
+  );
+
+  it("prints the routine removal as exactly one line", () => {
+    const { printed, log, warn } = sinks();
+    auditExistingBinary(PINNED_VERSION, { binPath: planted(), log, warn });
+    expect(printed.log).toHaveLength(1);
   });
 
-  it("deletes a binary whose bytes no longer match its marker", () => {
-    const binPath = planted(verifiedMarker());
-    writeFileSync(binPath, "swapped after verification");
-    const { log, warn } = sinks();
+  it.each([
+    { reason: "no marker", marker: undefined },
+    { reason: "a marker for another release", marker: "2026.8.3" },
+  ])(
+    "fails loudly when an untrusted binary with $reason cannot be removed",
+    ({ marker }) => {
+      // Silently continuing would re-bless it on the next run, so a failed
+      // delete has to stop the command. A directory stands in for any path
+      // unlink refuses (a locked or root-owned file on the developer's box).
+      const binPath = mkdtempSync(path.join(tmpdir(), "cloudflared-audit-"));
+      if (marker) {
+        writeFileSync(
+          markerPathFor(binPath),
+          JSON.stringify(verifiedMarker(marker)),
+        );
+      }
+      const { printed, log, warn } = sinks();
+      const audit = () =>
+        auditExistingBinary(PINNED_VERSION, { binPath, log, warn });
 
-    expect(auditExistingBinary(PINNED_VERSION, { binPath, log, warn })).toBe(
-      "removed",
-    );
-    expect(existsSync(binPath)).toBe(false);
-  });
-
-  it("deletes a binary verified as another release, and its marker with it", () => {
-    // A stale marker left behind would vouch for the next file to land there.
-    const binPath = planted(verifiedMarker("2026.8.3"));
-    const { lines, log, warn } = sinks();
-
-    expect(auditExistingBinary(PINNED_VERSION, { binPath, log, warn })).toBe(
-      "removed",
-    );
-    expect(existsSync(binPath)).toBe(false);
-    expect(existsSync(markerPathFor(binPath))).toBe(false);
-    expect(lines.join("\n")).toContain("2026.8.3");
-  });
-
-  it("fails loudly when an untrusted binary cannot be removed", () => {
-    // Silently continuing would re-bless it on the next run, so a failed
-    // delete has to stop the command. A directory stands in for any path
-    // unlink refuses (a locked or root-owned file on the developer's box).
-    const binPath = mkdtempSync(path.join(tmpdir(), "cloudflared-audit-"));
-    const { log, warn } = sinks();
-
-    expect(() =>
-      auditExistingBinary(PINNED_VERSION, { binPath, log, warn }),
-    ).toThrowError(VerificationError);
-    expect(existsSync(binPath)).toBe(true);
-  });
+      expect(audit).toThrowError(VerificationError);
+      expect(audit).toThrowError(
+        "Delete that file, then run npm run tunnel:install.",
+      );
+      expect(existsSync(binPath)).toBe(true);
+      // Nothing claims the removal happened when it did not.
+      expect(printed.log).toEqual([]);
+    },
+  );
 
   it("reports an absent binary instead of installing anything", () => {
     const binPath = path.join(
       mkdtempSync(path.join(tmpdir(), "cloudflared-audit-")),
       "cloudflared",
     );
-    const { lines, log, warn } = sinks();
+    const { printed, log, warn } = sinks();
 
     expect(auditExistingBinary(PINNED_VERSION, { binPath, log, warn })).toBe(
       "absent",
     );
-    expect(lines).toEqual([]);
+    expect(printed).toEqual({ log: [], warn: [] });
   });
 });
 

@@ -279,17 +279,38 @@ function optInHint(version) {
  * verifying a download, plus a re-hash of the file to prove those are still
  * the bytes it wrote. Hashing 38 MB costs a few tens of milliseconds; the
  * exec it replaces could hang an `npm install` outright.
+ *
+ * `routine` marks the one untrusted case every fresh install produces: no
+ * marker at all, because upstream's own install script just downloaded it. A
+ * marker that exists but cannot be read, names another release, or no longer
+ * matches the bytes means something changed since a verified install, and is
+ * not routine.
+ *
+ * @returns {{ trusted: true, reason: string }
+ *         | { trusted: false, routine: boolean, reason: string }}
  */
 function trustReason(binPath, version) {
   let marker;
   try {
     marker = JSON.parse(readFileSync(markerPathFor(binPath), "utf8"));
-  } catch {
-    return { trusted: false, reason: "Studio never verified it (no marker)" };
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      return {
+        trusted: false,
+        routine: true,
+        reason: "Studio never verified it (no marker)",
+      };
+    }
+    return {
+      trusted: false,
+      routine: false,
+      reason: `its marker could not be read (${err.message})`,
+    };
   }
   if (marker?.version !== version) {
     return {
       trusted: false,
+      routine: false,
       reason: `it was verified as ${marker?.version ?? "an unrecorded version"}, not the pinned ${version}`,
     };
   }
@@ -297,6 +318,7 @@ function trustReason(binPath, version) {
   if (actual !== marker.binaryDigest) {
     return {
       trusted: false,
+      routine: false,
       reason:
         `its bytes changed after verification (sha256 ${actual}, ` +
         `marker ${marker.binaryDigest})`,
@@ -315,6 +337,12 @@ function trustReason(binPath, version) {
  * re-hash — and everything else is removed, marker included, because nothing
  * on disk distinguishes a deliberate off-pin install from an unverified one.
  *
+ * The removal is identical for every untrusted reason; only the voice differs.
+ * The routine one (upstream's download, no marker) happens on every fresh
+ * install, so it is one `log` line printed after the delete succeeds: a
+ * warning there would read as an incident in a developer's first minute.
+ * The other reasons mean a verified install was changed, so they `warn`.
+ *
  * @param   {string} version              the release this run trusts
  * @returns {"absent"|"kept"|"removed"}
  */
@@ -324,17 +352,18 @@ function auditExistingBinary(
 ) {
   if (!existsSync(binPath)) return "absent";
 
-  const { trusted, reason } = trustReason(binPath, version);
+  const { trusted, routine, reason } = trustReason(binPath, version);
   if (trusted) {
     log(`  ✓ cloudflared ${version} already present and verified (${reason})`);
     return "kept";
   }
 
-  warn(`  ⚠ Removing untrusted cloudflared at ${binPath}: ${reason}.`);
-  warn(
-    `  ⚠ The cloudflared npm package's own install script downloads the` +
-      ` latest release with no checksum, so those bytes are never trusted here.`,
-  );
+  if (!routine) {
+    warn(`  ⚠ Removing untrusted cloudflared at ${binPath}: ${reason}.`);
+    warn(
+      `  ⚠ Studio keeps only the bytes it verified against the pinned SHA-256.`,
+    );
+  }
   try {
     unlinkSync(binPath);
   } catch (err) {
@@ -350,6 +379,11 @@ function auditExistingBinary(
     unlinkSync(markerPathFor(binPath));
   } catch {
     // Nothing to clean up, which is the common case.
+  }
+  if (routine) {
+    log(
+      `  ℹ Removed the cloudflared npm package's unverified download: Studio only keeps a build it checked against a pinned SHA-256.`,
+    );
   }
   return "removed";
 }
