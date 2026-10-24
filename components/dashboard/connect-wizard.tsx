@@ -10,6 +10,8 @@ import {
   envOffline,
   fetchClient,
   forwardEnv,
+  httpRecipe,
+  pythonSdkOverride,
   sandboxAppEnv,
   sdkInit,
   sdkOfflineRun,
@@ -68,12 +70,15 @@ const STEPS = [
   { id: 2, label: "Switch to sandbox" },
 ] as const;
 
-type Lang = "sdk" | "fetch" | "action";
+type Lang = "sdk" | "fetch" | "action" | "http";
 
+// The SDK leads and stays the default (#308); the HTTP recipe for every other
+// language goes last (#1031).
 const FLAVORS = [
   ["sdk", "Official SDK"],
   ["fetch", "Fetch client (offline)"],
   ["action", "Server Action"],
+  ["http", "HTTP (any language)"],
 ] as const;
 
 const stepTabId = (id: number) => `connect-step-tab-${id}`;
@@ -190,7 +195,7 @@ export function ConnectWizard({
           <StepHeading
             n={1}
             title="Set up your PayPal client"
-            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Neither needs an account."
+            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Any other language calls that base URL over HTTP. No offline path needs an account."
           />
 
           {/* One base URL for every flavor below: the recording proxy, so a
@@ -322,6 +327,53 @@ export function ConnectWizard({
                 label="app/checkout/actions.ts"
                 lang="ts"
               />
+            )}
+            {lang === "http" && (
+              <>
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    Any language, over HTTP
+                  </p>
+                  <p className="mt-1.5">
+                    Studio&apos;s emulator speaks PayPal&apos;s REST API, so any
+                    HTTP client works against the recording proxy. These two
+                    calls are the whole handshake, a token and then an order,
+                    and both land on {navLabel("requests")}. PayPal&apos;s
+                    server SDKs fix their hosts in code, so the notes below say
+                    how each one reaches Studio.
+                  </p>
+                </div>
+                <SnippetCard
+                  code={httpRecipe(proxyUrl)}
+                  label="terminal"
+                  lang="bash"
+                />
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">
+                  <p className="font-medium text-zinc-200">
+                    PayPal&apos;s Python SDK
+                  </p>
+                  <p className="mt-1.5">
+                    It has no base URL option, but its host table is a public
+                    class setting. One assignment before you build the client
+                    points the token exchange and every API call at{" "}
+                    <code className="font-mono">PAYPAL_API_BASE</code>.
+                  </p>
+                </div>
+                <SnippetCard
+                  code={pythonSdkOverride}
+                  label="app.py"
+                  lang="python"
+                />
+                <p className="text-xs text-zinc-400">
+                  PayPal&apos;s PHP, Java and .NET SDKs keep their hosts in
+                  private code with no setting to change them, so call the REST
+                  API with your language&apos;s HTTP client against{" "}
+                  <code className="font-mono text-zinc-300">
+                    PAYPAL_API_BASE
+                  </code>
+                  , the same two requests as the curl above.
+                </p>
+              </>
             )}
           </div>
 
