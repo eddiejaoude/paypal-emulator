@@ -346,7 +346,11 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
     let group = groups.get(key)?.group;
     if (!group) {
       const message = errorBodyMessage(parseBody(responseBody), "");
-      const paymentsV1 = paymentsV1Explanation(call.status, endpoint);
+      const paymentsV1 = paymentsV1Explanation(
+        call.status,
+        endpoint,
+        call.target,
+      );
       group = {
         id: groupId(key),
         failureClass: failureClass(call.status, identifiers),

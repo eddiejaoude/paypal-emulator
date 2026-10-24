@@ -533,32 +533,73 @@ const PAYMENTS_V1_RESOURCES = [
 export type PaymentsV1Resource = (typeof PAYMENTS_V1_RESOURCES)[number];
 
 /**
- * Which Payments v1 resource `path` addresses, or undefined for any other
- * path. Matched on whole segments, never on a prefix, so `/v1/payments/payouts`
- * and `/v1/payments/paymentx` are not v1 payments. `path` is a recorded or
- * routed path with or without its leading slash, and its query is ignored.
- * Case-sensitive, as PayPal's routes and the emulator's router are.
+ * Which Payments v1 resource a path's segments address, or undefined for
+ * any other path. Matched on whole segments, never on a prefix, so
+ * `payouts` and `paymentx` are not v1 payments. Case-sensitive, as PayPal's
+ * routes and the emulator's router are. `segments` are already decoded and
+ * have no empty entries, as the emulator route hands them to the router.
  */
-export function paymentsV1Resource(
-  path: string,
+function paymentsV1ResourceOf(
+  segments: readonly string[],
 ): PaymentsV1Resource | undefined {
-  const [version, api, resource] = (path.split("?")[0] ?? "")
-    .replace(/^\/+/, "")
-    .split("/");
+  const [version, api, resource] = segments;
   if (version !== "v1" || api !== "payments") return undefined;
   return PAYMENTS_V1_RESOURCES.find((known) => known === resource);
 }
 
-/** Whether `path` is a call to the deprecated Payments v1 API. */
+/**
+ * One recorded segment as the emulator route reads it. A malformed escape
+ * (`%E0%A4%A`) cannot decode, and cannot spell a resource name either, so it
+ * is compared as it stands.
+ */
+function decodedSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch (error) {
+    if (error instanceof URIError) return raw;
+    throw error;
+  }
+}
+
+/**
+ * Which Payments v1 resource a recorded `path` addresses, or undefined. The
+ * path is read the way the emulator route reads it before dispatch
+ * (app/api/mock/[...path]/route.ts, `segmentsFrom`): query dropped, empty
+ * segments skipped, each segment percent-decoded. So the router's 404 and
+ * the explainer of the recorded call agree even on `/v1/payments/%70ayment`,
+ * which the proxy records exactly as sent.
+ */
+export function paymentsV1Resource(
+  path: string,
+): PaymentsV1Resource | undefined {
+  return paymentsV1ResourceOf(
+    (path.split("?")[0] ?? "").split("/").filter(Boolean).map(decodedSegment),
+  );
+}
+
+/** Whether a recorded `path` is a call to the deprecated Payments v1 API. */
 export function isLegacyPaymentsV1Path(path: string): boolean {
   return paymentsV1Resource(path) !== undefined;
 }
 
 /**
+ * The same question for the router, which holds the segments already
+ * decoded: decoding them a second time would read `%2570ayment`, sent as
+ * such, as `payment`.
+ */
+export function isLegacyPaymentsV1Segments(
+  segments: readonly string[],
+): boolean {
+  return paymentsV1ResourceOf(segments) !== undefined;
+}
+
+/**
  * Whether a recorded call earns the "Legacy Payments v1" chip on API
- * Requests: a sandbox call that creates, reads or executes a v1 payment.
- * Offline the call fails and its 404 explanation already says so; on the
- * sandbox it succeeds, and this chip is the only thing that flags it.
+ * Requests: a call that creates, reads or executes a v1 payment and was
+ * answered by PayPal's sandbox, or by a cassette replaying a sandbox answer
+ * (app/api/paypal/[...path]/route.ts records a replay as `cassette`). Both
+ * succeed where the emulator would 404, and this chip is the only thing that
+ * flags them. An emulator row needs none: its 404 explanation says it.
  *
  * Only the `payment` family (`/v1/payments/payment` and everything under
  * it): every v1 checkout starts there, and nothing current calls it, so the
@@ -572,7 +613,10 @@ export function showsLegacyPaymentsV1Chip(
   target: string,
   path: string,
 ): boolean {
-  return target === "sandbox" && paymentsV1Resource(path) === "payment";
+  return (
+    (target === "sandbox" || target === "cassette") &&
+    paymentsV1Resource(path) === "payment"
+  );
 }
 
 const PAYMENTS_V1: CatalogEntry = {
@@ -596,11 +640,31 @@ const PAYMENTS_V1_SALE: CatalogEntry = {
 };
 
 /**
+ * Whether current code can still call each family (see
+ * showsLegacyPaymentsV1Chip): a 404 on one that can is only the unserved
+ * route when the emulator answered it. Anywhere else it is PayPal saying the
+ * id does not exist, and the body's identifiers are the accurate advice.
+ */
+const STILL_CALLED: Record<PaymentsV1Resource, boolean> = {
+  payment: false,
+  sale: true,
+  authorization: false,
+  orders: false,
+  capture: false,
+  refund: true,
+};
+
+/**
  * The one explanation a 404 on a Payments v1 path gets, or undefined for any
  * other status or path. A 404 there blames an id the developer may never have
- * got wrong: offline the emulator answers every v1 call that way, and the
- * body's INVALID_RESOURCE_ID would otherwise be explained as a stale id. Any
- * other status on a v1 path is explained by its body, as before.
+ * got wrong: the emulator answers every v1 call that way, and the body's
+ * INVALID_RESOURCE_ID would otherwise be explained as a stale id. Any other
+ * status on a v1 path is explained by its body, as before.
+ *
+ * `target` is where the call went (the recorded row's `target`). A `sale` or
+ * `refund` 404 is overridden only on the emulator: against the sandbox, or a
+ * cassette replaying it, a subscription integration reading a wrong sale id
+ * needs "check the id", not a migration guide (#1139 review).
  *
  * Shared by the per-request explainer below and the recurring-error inbox
  * (lib/error-groups.ts), so a v1 call reads the same in both.
@@ -608,14 +672,25 @@ const PAYMENTS_V1_SALE: CatalogEntry = {
 export function paymentsV1Explanation(
   httpStatus: number,
   path: string,
+  target: string,
 ): ErrorExplanation | undefined {
   if (httpStatus !== 404) return undefined;
   const resource = paymentsV1Resource(path);
   if (resource === undefined) return undefined;
+  if (STILL_CALLED[resource] && target !== "emulator") {
+    return undefined;
+  }
   return {
     code: "Payments v1",
     ...(resource === "sale" ? PAYMENTS_V1_SALE : PAYMENTS_V1),
   };
+}
+
+/** The recorded request an explanation can read, when the caller has it. */
+export interface ExplainedRequest {
+  path: string;
+  /** Where the call went: `emulator`, `sandbox`, `cassette`. */
+  target: string;
 }
 
 /**
@@ -623,14 +698,14 @@ export function paymentsV1Explanation(
  * identifier (deduped, details-first), or a single HTTP-status fallback when
  * nothing in the body is recognisable. Non-error statuses return [].
  *
- * `path` is the request's path, when the caller has it. A 404 on a Payments
- * v1 path is explained as the deprecated API it is, instead of by the id the
- * body blames (paymentsV1Explanation).
+ * `request` is the call's path and target, when the caller has them. A 404
+ * on a Payments v1 path is explained as the deprecated API it is, instead of
+ * by the id the body blames (paymentsV1Explanation).
  */
 export function explainPayPalError(
   httpStatus: number,
   responseBody: string,
-  path?: string,
+  request?: ExplainedRequest,
 ): ErrorExplanation[] {
   if (httpStatus !== 0 && (httpStatus < 400 || Number.isNaN(httpStatus))) {
     return [];
@@ -639,7 +714,9 @@ export function explainPayPalError(
     return [NO_RESPONSE_EXPLANATION];
   }
   const paymentsV1 =
-    path === undefined ? undefined : paymentsV1Explanation(httpStatus, path);
+    request === undefined
+      ? undefined
+      : paymentsV1Explanation(httpStatus, request.path, request.target);
   if (paymentsV1) return [paymentsV1];
 
   // Candidates are collected details-first, so specific issues explain

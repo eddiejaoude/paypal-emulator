@@ -624,16 +624,33 @@ test.describe("Sandbox mode", () => {
     await page.goto("/dashboard/requests");
     const rowFor = (path: string) =>
       page.locator("tbody tr").filter({ hasText: path }).first();
-    const chipName = /^Legacy Payments v1/;
+    // The visible ↗ is aria-hidden, so the name is the words plus the
+    // new-tab note every external link here carries.
+    const chipName = /^Legacy Payments v1\s*\(opens in a new tab\)$/;
     const chip = rowFor(legacy).getByRole("link", { name: chipName });
     await expect(chip).toBeVisible();
     await expect(chip).toHaveAttribute("href", PAYMENTS_V1_UPGRADE_GUIDE);
-    await expect(chip).toHaveAttribute("target", "_blank");
+    // Absence is matched loosely, so a renamed chip cannot pass it by accident.
     await expect(
-      rowFor(sale).getByRole("link", { name: chipName }),
+      rowFor(sale).getByRole("link", { name: /Legacy Payments v1/ }),
     ).toHaveCount(0);
     await expect(
-      rowFor(orders).getByRole("link", { name: chipName }),
+      rowFor(orders).getByRole("link", { name: /Legacy Payments v1/ }),
+    ).toHaveCount(0);
+
+    // A sandbox 404 on a sale is a wrong id, which current subscription code
+    // can hit: it keeps the id's explanation, not the migration advice.
+    await rowFor(sale)
+      .getByRole("button", { name: /Expand request GET/ })
+      .click();
+    const saleExplainer = page
+      .locator("section", { hasText: "What this error means" })
+      .first();
+    await expect(
+      saleExplainer.getByText("RESOURCE_NOT_FOUND", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      saleExplainer.getByText("Payments v1", { exact: true }),
     ).toHaveCount(0);
 
     // The chipped row selected (expanded), then audited as it stands.

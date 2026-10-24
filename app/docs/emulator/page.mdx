@@ -22,9 +22,11 @@ Payments v1 is not served either, because PayPal has deprecated it and will
 remove it. A call under `/v1/payments/payment`, `sale`, `authorization`,
 `orders`, `capture` or `refund` gets the same `404`, and its message goes on
 to say that Orders v2 and Payments v2 replace it. API Requests explains that
-404 as a Payments v1 call rather than as a bad id, and on the sandbox target,
-where the call succeeds, a `/v1/payments/payment` row carries a **Legacy
-Payments v1** chip. Both link PayPal's
+404 as a Payments v1 call rather than as a bad id. On the sandbox target, or
+a cassette replaying it, the call succeeds, so a `/v1/payments/payment` row
+carries a **Legacy Payments v1** chip instead; a sandbox 404 on a `sale` or
+`refund` path, which subscription integrations still call, keeps its "check
+the id" explanation. The explanation and the chip link PayPal's
 [upgrade guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration),
 which maps each v1 call to its replacement. Payouts v1, under
 `/v1/payments/payouts`, is a current API and is served.

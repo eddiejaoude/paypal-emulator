@@ -413,7 +413,7 @@ function requestCandidate(call: JourneyCall, position: number): Candidate {
       errorExplanations: explainPayPalError(
         call.status,
         responseForExplanation,
-        call.path,
+        { path: call.path, target: call.target },
       ).map((explanation) => ({
         code: explanation.code,
         meaning: explanation.meaning,

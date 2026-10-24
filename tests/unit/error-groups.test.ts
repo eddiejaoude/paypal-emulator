@@ -281,6 +281,43 @@ describe("grouping failed calls", () => {
     ]);
   });
 
+  it("explains a sale 404 as Payments v1 only where the emulator answered it", () => {
+    const unserved = JSON.stringify({
+      name: "RESOURCE_NOT_FOUND",
+      details: [{ issue: "INVALID_RESOURCE_ID" }],
+    });
+    const sale = "/v1/payments/sale/8AB12345CD678901E";
+    const inbox = groupFailures([
+      call({
+        id: "req-sale-emulator",
+        method: "GET",
+        path: sale,
+        status: 404,
+        responseBody: unserved,
+        target: "emulator",
+      }),
+      call({
+        id: "req-sale-sandbox",
+        method: "GET",
+        path: sale,
+        status: 404,
+        responseBody: unserved,
+        target: "sandbox",
+      }),
+    ]);
+    const explained = (target: string) =>
+      inbox.groups
+        .find((g) => g.target === target)
+        ?.explanations.map((e) => e.code);
+    expect(explained("emulator")).toEqual(["Payments v1"]);
+    // Boundary: on the sandbox a sale 404 is a wrong id, which current
+    // subscription code can hit, so the id's own explanation stands.
+    expect(explained("sandbox")).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
+    ]);
+  });
+
   it("counts successes into the endpoint's calls but never into a group", () => {
     const inbox = groupFailures([
       call({ id: "req-ok-1", status: 201, responseBody: "" }),

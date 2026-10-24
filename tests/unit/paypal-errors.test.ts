@@ -7,6 +7,7 @@ import {
   PAYMENTS_V1_UPGRADE_GUIDE,
   paymentsV1Resource,
   showsLegacyPaymentsV1Chip,
+  isLegacyPaymentsV1Segments,
 } from "@/lib/paypal-errors";
 import { notFound } from "@/lib/emulator/wire";
 import { at } from "../support/at";
@@ -215,6 +216,35 @@ describe("isLegacyPaymentsV1Path", () => {
     expect(paymentsV1Resource(path)).toBeUndefined();
     expect(isLegacyPaymentsV1Path(path)).toBe(false);
   });
+
+  it("reads a percent-encoded segment as the emulator route does", () => {
+    expect(paymentsV1Resource("/v1/payments/%70ayment")).toBe("payment");
+    expect(paymentsV1Resource("/v1/%70ayments/sale/1")).toBe("sale");
+  });
+
+  it.each([
+    ["a malformed escape", "/v1/payments/%E0%A4%A"],
+    ["an escape that decodes to another name", "/v1/payments/%70ayouts"],
+    ["a double-encoded segment", "/v1/payments/%2570ayment"],
+  ])("boundary: %s (%s) is not Payments v1", (_name, path) => {
+    expect(paymentsV1Resource(path)).toBeUndefined();
+  });
+});
+
+describe("isLegacyPaymentsV1Segments", () => {
+  it("matches the router's already-decoded segments", () => {
+    expect(isLegacyPaymentsV1Segments(["v1", "payments", "payment"])).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["Payouts v1", ["v1", "payments", "payouts"]],
+    ["a segment still holding an escape", ["v1", "payments", "%70ayment"]],
+    ["too few segments", ["v1", "payments"]],
+  ])("boundary: %s is not Payments v1", (_name, segments) => {
+    expect(isLegacyPaymentsV1Segments(segments)).toBe(false);
+  });
 });
 
 describe("explainPayPalError with a Payments v1 path", () => {
@@ -222,37 +252,78 @@ describe("explainPayPalError with a Payments v1 path", () => {
   const unserved = body(
     notFound("No mock handler for POST /v1/payments/payment").body,
   );
+  const emulator = (path: string) => ({ path, target: "emulator" });
 
-  it("explains a 404 as Payments v1 once, linking the upgrade guide, with no id explanation", () => {
-    const out = explainPayPalError(404, unserved, "/v1/payments/payment");
-    expect(out).toHaveLength(1);
-    expect(at(out, 0).code).toBe("Payments v1");
-    expect(at(out, 0).meaning).toMatch(/deprecated Payments v1/);
-    expect(at(out, 0).fix).toMatch(/\/v2\/checkout\/orders/);
-    expect(at(out, 0).docsUrl).toBe(PAYMENTS_V1_UPGRADE_GUIDE);
-    expect(out.map((e) => e.code)).not.toContain("INVALID_RESOURCE_ID");
-    expect(out.map((e) => e.code)).not.toContain("RESOURCE_NOT_FOUND");
-  });
+  it.each(["emulator", "sandbox", "cassette"])(
+    "explains a %s 404 on a v1 payment as Payments v1 once, linking the upgrade guide, with no id explanation",
+    (target) => {
+      const out = explainPayPalError(404, unserved, {
+        path: "/v1/payments/payment",
+        target,
+      });
+      expect(out).toHaveLength(1);
+      expect(at(out, 0).code).toBe("Payments v1");
+      expect(at(out, 0).meaning).toMatch(/deprecated Payments v1/);
+      expect(at(out, 0).fix).toMatch(/\/v2\/checkout\/orders/);
+      expect(at(out, 0).docsUrl).toBe(PAYMENTS_V1_UPGRADE_GUIDE);
+      expect(out.map((e) => e.code)).not.toContain("INVALID_RESOURCE_ID");
+      expect(out.map((e) => e.code)).not.toContain("RESOURCE_NOT_FOUND");
+    },
+  );
 
-  it("points a sale's fix at the subscription row's refund control", () => {
+  it("points an emulator sale's fix at the subscription row's refund control", () => {
     const [sale] = explainPayPalError(
       404,
       unserved,
-      "/v1/payments/sale/8AB12345CD678901E/refund",
+      emulator("/v1/payments/sale/8AB12345CD678901E/refund"),
     );
     expect(sale?.code).toBe("Payments v1");
     expect(sale?.fix).toMatch(/Refund last payment/);
     expect(sale?.fix).toMatch(/\/v2\/payments\/captures\/\{id\}\/refund/);
-    const [payment] = explainPayPalError(404, unserved, "/v1/payments/payment");
+    const [payment] = explainPayPalError(
+      404,
+      unserved,
+      emulator("/v1/payments/payment"),
+    );
     expect(payment?.fix).not.toMatch(/Refund last payment/);
   });
+
+  it("explains an emulator 404 on a v1 refund read as Payments v1", () => {
+    const out = explainPayPalError(
+      404,
+      unserved,
+      emulator("/v1/payments/refund/1JU08902781691411"),
+    );
+    expect(out.map((e) => e.code)).toEqual(["Payments v1"]);
+  });
+
+  it.each([
+    ["a sandbox sale", "sandbox", "/v1/payments/sale/8AB12345CD678901E"],
+    [
+      "a sandbox sale refund",
+      "sandbox",
+      "/v1/payments/sale/8AB12345CD678901E/refund",
+    ],
+    ["a sandbox v1 refund", "sandbox", "/v1/payments/refund/1JU08902781691411"],
+    ["a replayed sale", "cassette", "/v1/payments/sale/8AB12345CD678901E"],
+    ["an unknown target's sale", "", "/v1/payments/sale/8AB12345CD678901E"],
+  ])(
+    "boundary: %s 404 keeps the id explanation, since current subscription code calls it",
+    (_name, target, path) => {
+      const out = explainPayPalError(404, unserved, { path, target });
+      expect(out.map((e) => e.code)).toEqual([
+        "INVALID_RESOURCE_ID",
+        "RESOURCE_NOT_FOUND",
+      ]);
+    },
+  );
 
   it.each([
     ["a longer segment", "/v1/payments/paymentx"],
     ["the router's catch-all example", "/v9/not/a/real/endpoint"],
     ["a Payouts v1 item", "/v1/payments/payouts-item/8AELMXH8UB2P8"],
   ])("boundary: a 404 on %s keeps the body's explanation", (_name, path) => {
-    const out = explainPayPalError(404, unserved, path);
+    const out = explainPayPalError(404, unserved, emulator(path));
     expect(out.map((e) => e.code)).toEqual([
       "INVALID_RESOURCE_ID",
       "RESOURCE_NOT_FOUND",
@@ -263,7 +334,7 @@ describe("explainPayPalError with a Payments v1 path", () => {
     const out = explainPayPalError(
       404,
       body({ name: "RESOURCE_NOT_FOUND", message: "Order X not found" }),
-      "/v2/checkout/orders/ORDER-NEVER-CREATED",
+      emulator("/v2/checkout/orders/ORDER-NEVER-CREATED"),
     );
     expect(out.map((e) => e.code)).toEqual(["RESOURCE_NOT_FOUND"]);
   });
@@ -272,24 +343,36 @@ describe("explainPayPalError with a Payments v1 path", () => {
     "boundary: a %i on a v1 path is explained by its body, as before",
     (status) => {
       const sent = body({ name: "INTERNAL_SERVICE_ERROR" });
-      const withPath = explainPayPalError(status, sent, "/v1/payments/payment");
+      const withPath = explainPayPalError(
+        status,
+        sent,
+        emulator("/v1/payments/payment"),
+      );
       expect(withPath).toEqual(explainPayPalError(status, sent));
       expect(withPath.map((e) => e.code)).not.toContain("Payments v1");
     },
   );
 
   it("boundary: a v1 call that got no response is still a network failure", () => {
-    const out = explainPayPalError(0, "fetch failed", "/v1/payments/payment");
+    const out = explainPayPalError(
+      0,
+      "fetch failed",
+      emulator("/v1/payments/payment"),
+    );
     expect(out.map((e) => e.code)).toEqual(["NO_RESPONSE"]);
   });
 
   it("boundary: a successful v1 call explains nothing", () => {
     expect(
-      explainPayPalError(201, body({ id: "PAY-1" }), "/v1/payments/payment"),
+      explainPayPalError(
+        201,
+        body({ id: "PAY-1" }),
+        emulator("/v1/payments/payment"),
+      ),
     ).toEqual([]);
   });
 
-  it("boundary: no path is the explanation it always was", () => {
+  it("boundary: no request is the explanation it always was", () => {
     expect(explainPayPalError(404, unserved).map((e) => e.code)).toEqual([
       "INVALID_RESOURCE_ID",
       "RESOURCE_NOT_FOUND",
@@ -298,15 +381,18 @@ describe("explainPayPalError with a Payments v1 path", () => {
 });
 
 describe("showsLegacyPaymentsV1Chip", () => {
-  it("chips a sandbox call that creates, reads or executes a v1 payment", () => {
-    for (const path of [
-      "/v1/payments/payment",
-      "/v1/payments/payment/PAY-1AB23456CD789012E",
-      "/v1/payments/payment/PAY-1AB23456CD789012E/execute",
-    ]) {
-      expect(showsLegacyPaymentsV1Chip("sandbox", path), path).toBe(true);
-    }
-  });
+  it.each(["sandbox", "cassette"])(
+    "chips a %s call that creates, reads or executes a v1 payment",
+    (target) => {
+      for (const path of [
+        "/v1/payments/payment",
+        "/v1/payments/payment/PAY-1AB23456CD789012E",
+        "/v1/payments/payment/PAY-1AB23456CD789012E/execute",
+      ]) {
+        expect(showsLegacyPaymentsV1Chip(target, path), path).toBe(true);
+      }
+    },
+  );
 
   it.each([
     [
@@ -316,6 +402,7 @@ describe("showsLegacyPaymentsV1Chip", () => {
     ],
     ["a sale refund", "sandbox", "/v1/payments/sale/8AB12345CD678901E/refund"],
     ["a v1 refund read", "sandbox", "/v1/payments/refund/1JU08902781691411"],
+    ["a replayed sale", "cassette", "/v1/payments/sale/8AB12345CD678901E"],
     ["Orders v2", "sandbox", "/v2/checkout/orders"],
     ["Payouts v1", "sandbox", "/v1/payments/payouts"],
     [
@@ -323,7 +410,6 @@ describe("showsLegacyPaymentsV1Chip", () => {
       "emulator",
       "/v1/payments/payment",
     ],
-    ["a cassette replay", "cassette", "/v1/payments/payment"],
     ["an unknown target", "", "/v1/payments/payment"],
   ])("boundary: %s is not chipped", (_name, target, path) => {
     expect(showsLegacyPaymentsV1Chip(target, path)).toBe(false);

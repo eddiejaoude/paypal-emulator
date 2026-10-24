@@ -20,7 +20,7 @@ import {
 import { CERT_PATH } from "@/lib/emulator/cert";
 import { asObject, notFound, type EmulatorResponse } from "@/lib/emulator/wire";
 import {
-  isLegacyPaymentsV1Path,
+  isLegacyPaymentsV1Segments,
   PAYMENTS_V1_UPGRADE_GUIDE,
 } from "@/lib/paypal-errors";
 import {
@@ -863,7 +863,7 @@ async function dispatch(
   // only goes on to say why, because a 404 alone reads as a bad id (#1032).
   const unserved = `No mock handler for ${method} /${path}`;
   return notFound(
-    isLegacyPaymentsV1Path(path)
+    isLegacyPaymentsV1Segments(segments)
       ? `${unserved}. PayPal has deprecated Payments v1 and the emulator does not serve it: Orders v2 and Payments v2 replace it. Upgrade guide: ${PAYMENTS_V1_UPGRADE_GUIDE}`
       : unserved,
   );
