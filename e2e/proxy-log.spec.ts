@@ -113,12 +113,14 @@ test.describe("Recording API proxy", () => {
 
     await page.goto("/dashboard/requests");
 
-    // The failed capture is the newest row: 422, with a debug id
+    // The failed capture is the newest row: 422, with a debug id. Exact,
+    // because getByText is a substring match and a random debug id such as
+    // mock-ZYRI4227PM3D (or a 422ms latency) contains the status too (#1087).
     const row = page
       .locator("tbody tr")
       .filter({ hasText: `/v2/checkout/orders/${id}/capture` })
       .first();
-    await expect(row.getByText("422")).toBeVisible();
+    await expect(row.getByText("422", { exact: true })).toBeVisible();
     await expect(row.getByText(/mock-/)).toBeVisible();
 
     // Expand: redacted auth header, request path, and the PayPal error body
@@ -184,7 +186,7 @@ test.describe("Recording API proxy", () => {
       .locator("tbody tr")
       .filter({ hasText: "/v2/checkout/orders?e2e-big=1" })
       .first();
-    await expect(row.getByText("413")).toBeVisible();
+    await expect(row.getByText("413", { exact: true })).toBeVisible();
   });
 
   test("failed requests get an inline plain-language explanation", async ({
@@ -888,7 +890,7 @@ test.describe("Edit and resend", () => {
     await editor.getByRole("button", { name: "Send replay" }).click();
 
     // The emulator answered the edited request, and the answer is shown here.
-    await expect(editor.getByText("201")).toBeVisible();
+    await expect(editor.getByText("201", { exact: true })).toBeVisible();
     await expect(editor.getByText(/"status": "CREATED"/)).toBeVisible();
 
     // …and the replay itself was recorded: the newest POST row carries the
