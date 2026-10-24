@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import {
   envOffline,
   httpRecipe,
@@ -12,8 +11,9 @@ import {
 
 /**
  * The HTTP flavor on Connect (#1031) is a block a Python, PHP, Java or .NET
- * developer pastes into a terminal, so it is run here the way they run it:
- * the `.env` step 1 shows is written to disk, the recipe's own text goes to
+ * developer pastes into a terminal, so it is run here the two ways they run
+ * it: saved and run as a script, and pasted at an interactive prompt. The
+ * `.env` step 1 shows is written to disk, the recipe's own text goes to
  * `bash`, and a stand-in server answers the token exchange and the order the
  * way the emulator does. The real offline Studio run (token, then 201, both
  * on API Requests) is recorded on the pull request; what this pins is the
@@ -23,7 +23,14 @@ import {
  * Needs `bash`, `curl` and `jq` on PATH, the three tools the recipe names.
  */
 
-const run = promisify(execFile);
+interface ShellRun {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** How the developer runs the block: saved to a file, or pasted at a prompt. */
+type Mode = "script" | "paste";
 
 interface Received {
   method: string;
@@ -76,67 +83,122 @@ afterAll(async () => {
 });
 
 /**
- * Writes `env` as the app's `.env` and runs the recipe in that folder with
- * nothing inherited but PATH, so a PAYPAL_API_BASE in the test runner's own
- * environment cannot stand in for the one the recipe is meant to load.
+ * Writes `env` as the app's `.env` and runs the recipe in that folder.
+ *
+ * `spawn`, called directly, so the child launch goes through the data dir
+ * guard in tests/setup.ts. The environment is the runner's own, inherited
+ * so the quarantine data dir comes along, minus the three variables the
+ * recipe loads from `.env`: one left in the runner's shell must not stand
+ * in for the file. Async rather than `spawnSync` because the stand-in
+ * server answers on this process's event loop, which a sync launch blocks.
  */
-async function runRecipe(env: string) {
+async function runRecipe(env: string, mode: Mode): Promise<ShellRun> {
   received = [];
   writeFileSync(join(dir, ".env"), env);
-  return run("bash", ["-c", httpRecipe(base)], {
-    cwd: dir,
-    env: { PATH: process.env.PATH ?? "", NODE_ENV: process.env.NODE_ENV },
-  });
+  writeFileSync(join(dir, "recipe.sh"), httpRecipe(base));
+  const child = spawn(
+    "bash",
+    mode === "script"
+      ? ["recipe.sh"]
+      : // A prompt with no rc files, reading the block as typed input.
+        ["--norc", "--noprofile", "-i"],
+    {
+      cwd: dir,
+      env: {
+        ...process.env,
+        PAYPAL_API_BASE: undefined,
+        PAYPAL_CLIENT_ID: undefined,
+        PAYPAL_CLIENT_SECRET: undefined,
+      },
+    },
+  );
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+  child.stdin.end(mode === "paste" ? `${httpRecipe(base)}\n` : "");
+  const closed = Promise.withResolvers<ShellRun>();
+  child.on("error", closed.reject);
+  child.on("close", (code) => closed.resolve({ code, stdout, stderr }));
+  return closed.promise;
 }
 
-describe("the HTTP recipe on Connect (#1031)", () => {
-  it("exchanges the .env pair for a token, then creates an order with it", async () => {
-    const { stdout } = await runRecipe(envOffline(base));
+/** The `.env` with no `PAYPAL_API_BASE` line at all. */
+const unsetEnv = () =>
+  envOffline(base)
+    .split("\n")
+    .filter((line) => !line.startsWith("PAYPAL_API_BASE="))
+    .join("\n");
 
-    expect(received.map((r) => `${r.method} ${r.url}`)).toEqual([
-      "POST /api/paypal/v1/oauth2/token",
-      "POST /api/paypal/v2/checkout/orders",
-    ]);
-    const [token, order] = received;
-    // Basic auth from the .env pair, and the grant PayPal requires.
-    expect(token?.authorization).toBe(
-      `Basic ${Buffer.from("studio-mock:studio-mock").toString("base64")}`,
-    );
-    expect(token?.body).toBe("grant_type=client_credentials");
-    // The token jq read out of the first answer is the one the order sends.
-    expect(order?.authorization).toBe("Bearer A21AA-stand-in");
-    expect(JSON.parse(order?.body ?? "")).toEqual({
-      intent: "CAPTURE",
-      purchase_units: [{ amount: { currency_code: "USD", value: "10.00" } }],
-    });
-    // What the developer sees: the order's id, then the status line.
-    expect(stdout).toContain('"id":"ORDER-STAND-IN"');
-    expect(stdout.trimEnd().endsWith("HTTP 201")).toBe(true);
-  });
+describe("the HTTP recipe on Connect (#1031)", () => {
+  it.each<Mode>(["script", "paste"])(
+    "exchanges the .env pair for a token, then creates an order with it (%s)",
+    async (mode) => {
+      const { stdout } = await runRecipe(envOffline(base), mode);
+
+      expect(received.map((r) => `${r.method} ${r.url}`)).toEqual([
+        "POST /api/paypal/v1/oauth2/token",
+        "POST /api/paypal/v2/checkout/orders",
+      ]);
+      const [token, order] = received;
+      // Basic auth from the .env pair, and the grant PayPal requires.
+      expect(token?.authorization).toBe(
+        `Basic ${Buffer.from("studio-mock:studio-mock").toString("base64")}`,
+      );
+      expect(token?.body).toBe("grant_type=client_credentials");
+      // The token jq read out of the first answer is the one the order sends.
+      expect(order?.authorization).toBe("Bearer A21AA-stand-in");
+      expect(JSON.parse(order?.body ?? "")).toEqual({
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "10.00" } }],
+      });
+      // What the developer sees: the order's id, then the status line.
+      expect(stdout).toContain('"id":"ORDER-STAND-IN"');
+      expect(stdout).toContain("HTTP 201");
+    },
+  );
 
   it.each([
-    ["empty", envOffline("")],
-    [
-      "unset",
-      envOffline(base)
-        .split("\n")
-        .filter((line) => !line.startsWith("PAYPAL_API_BASE="))
-        .join("\n"),
-    ],
+    ["empty", () => envOffline("")],
+    ["unset", unsetEnv],
   ])(
-    "stops at the guard with PAYPAL_API_BASE %s, and sends nothing",
+    "run as a script, stops at the guard with PAYPAL_API_BASE %s and sends nothing",
     async (_case, env) => {
-      const failed = await runRecipe(env).then(
-        () => null,
-        (error: unknown) => error,
-      );
-      // A non-zero exit (bash uses 127 for a `:?` failure, zsh 1), with a
-      // message naming the variable and the value to use.
-      expect(failed).toMatchObject({
-        code: expect.any(Number),
-        stderr: expect.stringContaining(`PAYPAL_API_BASE: set it to ${base}`),
-      });
+      const run = await runRecipe(env(), "script");
+      // bash exits 1 when a `:?` expansion fails in a script, with a message
+      // naming the variable and the value to use.
+      expect(run.code).toBe(1);
+      expect(run.stderr).toContain(`PAYPAL_API_BASE: set it to ${base}`);
       expect(received).toEqual([]);
     },
   );
+
+  it.each([
+    ["empty", () => envOffline("")],
+    ["unset", unsetEnv],
+  ])(
+    "pasted at a prompt, stops at the guard with PAYPAL_API_BASE %s and runs no curl",
+    async (_case, env) => {
+      // At a prompt a failed expansion aborts only the command it is in, so
+      // this is what the `&&` list is for: without it the order call ran
+      // anyway and curl printed "No host part" after the guard's message.
+      const run = await runRecipe(env(), "paste");
+      expect(run.stderr).toContain(`PAYPAL_API_BASE: set it to ${base}`);
+      expect(run.stderr).not.toContain("curl:");
+      expect(run.stdout).not.toContain("HTTP ");
+      expect(received).toEqual([]);
+    },
+  );
+
+  it("has no quote character in a comment line, so a default macOS zsh can take the paste", () => {
+    // zsh ships with `interactivecomments` off, so at its prompt a `#` line
+    // is a command, and a quote in it opens a string that swallows the lines
+    // after it: an apostrophe in "app's" once ate the guard and the token
+    // exchange. A shell with comments on (bash, a script) cannot show that.
+    const comments = httpRecipe(base)
+      .split("\n")
+      .filter((line) => line.trimStart().startsWith("#"));
+    expect(comments.length).toBeGreaterThan(0);
+    for (const line of comments) expect(line).not.toMatch(/['"`]/);
+  });
 });
