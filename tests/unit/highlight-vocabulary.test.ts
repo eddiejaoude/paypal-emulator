@@ -12,6 +12,8 @@ import {
   envOffline,
   fetchClient,
   forwardEnv,
+  httpRecipe,
+  pythonSdkOverride,
   sandboxAppEnv,
   sdkInit,
   sdkOfflineRun,
@@ -57,6 +59,8 @@ const SNIPPETS: Record<string, [string, SnippetLang]> = {
   forwardEnv: [forwardEnv("http://localhost:3000/api/webhooks/paypal"), "bash"],
   webhookHandler: [webhookHandler, "ts"],
   sandboxAppEnv: [sandboxAppEnv("http://localhost:2999/api/paypal"), "bash"],
+  httpRecipe: [httpRecipe("http://localhost:2999/api/paypal"), "bash"],
+  pythonSdkOverride: [pythonSdkOverride, "python"],
 };
 
 /**
@@ -124,9 +128,9 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
       const types = typesIn(tokenizeSnippet(code, lang));
       expect(types, name).not.toContain("punct");
-      // `fn` is the shell dialect's command word. The TypeScript and HTML
-      // snippets must never emit it; the shell ones may, and since #308 one
-      // does: the preload's start line runs `npm`.
+      // `fn` is the shell dialect's command word. The TypeScript, HTML and
+      // Python snippets must never emit it; the shell ones may, and since
+      // #308 one does: the preload's start line runs `npm`.
       if (lang !== "bash") expect(types, name).not.toContain("fn");
       for (const t of types) seen.add(t);
     }
@@ -566,6 +570,49 @@ describe("the shell dialect (#400)", () => {
     // shapes the quote is the only thing between an open slot and `npm`.
     expect(shellType('"./run me.sh" npm', "npm")).toBe("plain");
     expect(shellType('FOO=1 "./run me.sh" npm', "npm")).toBe("plain");
+  });
+});
+
+/** The type the Python dialect gave `text` in `code`. */
+function pythonType(code: string, text: string): TokenType | undefined {
+  return tokenizeSnippet(code, "python").find((t) => t.text === text)?.type;
+}
+
+describe("the Python dialect (#1031)", () => {
+  it("colours the SDK override the way the TypeScript cards beside it are coloured", () => {
+    const code = pythonSdkOverride;
+    expect(pythonType(code, "import")).toBe("keyword");
+    expect(pythonType(code, "from")).toBe("keyword");
+    expect(pythonType(code, "Configuration")).toBe("type");
+    expect(pythonType(code, '"PAYPAL_API_BASE"')).toBe("string");
+    expect(
+      tokenizeSnippet(code, "python").find((t) => t.text.startsWith("# The"))
+        ?.type,
+    ).toBe("comment");
+  });
+
+  it("reads literals, numbers and triple-quoted strings, and calls stay plain", () => {
+    const code =
+      'def f(x=None):\n    """A # in here."""\n    return [True, 4.5]\nprint(f())';
+    expect(pythonType(code, "def")).toBe("keyword");
+    expect(pythonType(code, "None")).toBe("literal");
+    expect(pythonType(code, "True")).toBe("literal");
+    expect(pythonType(code, "4.5")).toBe("number");
+    // Boundary: a `#` inside a string is the string's, not a comment.
+    expect(pythonType(code, '"""A # in here."""')).toBe("string");
+    expect(
+      tokenizeSnippet(code, "python").some((t) => t.type === "comment"),
+    ).toBe(false);
+    // `fn` is the shell's command word; a Python call is plain, as in TS.
+    expect(typesIn(tokenizeSnippet(code, "python"))).not.toContain("fn");
+  });
+
+  it("does not mistake TypeScript's comment syntax for Python's", () => {
+    // Boundary: `//` is floor division in Python, so it opens no comment.
+    expect(
+      typesIn(tokenizeSnippet("half = total // 2", "python")),
+    ).not.toContain("comment");
+    expect(typesIn(tokenizeSnippet("", "python"))).toEqual([]);
   });
 });
 

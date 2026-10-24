@@ -57,13 +57,15 @@ keywords = ["a21aa"]
 # ------------------------------------------------------------- triaged hits
 # The 14 hits a full-history scan reported at f9594a4c (gitleaks 8.30.1,
 # default rules), one entry per cause. Each was read before it was listed and
-# none is a credential.
+# none is a credential. A later file that hits for the same cause widens the
+# matching entry's `paths` rather than adding a second entry; the mcp docs
+# page (#1036) was the first.
 
 [[allowlists]]
-description = "Docs: the invoicing, payouts and vault pages' emulator token request sends `-u \"any:any\"`, because the emulator accepts any non-empty pair."
+description = "Docs: the invoicing, mcp, payouts and vault pages' emulator token request sends `-u \"any:any\"`, because the emulator accepts any non-empty pair."
 targetRules = ["curl-auth-user"]
 condition = "AND"
-paths = ['''^app/docs/(?:invoicing|payouts|vault)/page\.mdx$''']
+paths = ['''^app/docs/(?:invoicing|mcp|payouts|vault)/page\.mdx$''']
 regexes = ['''^"?any:any"?$''']
 
 [[allowlists]]

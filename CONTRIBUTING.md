@@ -334,7 +334,9 @@ A hit is a decision, never a line to delete:
   `.gitleaks.toml`, scoped to one rule, to the files it names (never a
   directory or a glob) and, where it has one, the value's shape, with the
   reason in `description`. The existing entries are the triage of the 14 hits
-  the first full-history scan found.
+  the first full-history scan found. A later file that hits for the same cause
+  widens the matching entry's `paths` rather than adding a second entry; the
+  MCP docs page (#1036) was the first.
 
 The acceptance check for the config, which `tests/unit/secret-scan.test.ts`
 also runs over HEAD's history, with `--remerge-diff` so merge resolutions are

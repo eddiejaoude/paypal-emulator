@@ -10,11 +10,23 @@ import { snippetCard } from "./support/snippet-card";
 
 /**
  * The two onboarding pages no spec ever opened (#73 §2.5): the Connect wizard
- * — three step tabs, three client flavours, and the copy buttons that are the
+ * — three step tabs, its client flavours, and the copy buttons that are the
  * whole point of a page made of code samples — and the Sandbox Accounts page,
  * which exists to say the honest thing (PayPal has no REST endpoint for test
  * accounts) rather than render an empty list.
  */
+
+/**
+ * The client-flavor tabs in order. The SDK leads (#308) and the HTTP recipe
+ * for every other language is last (#1031). Walked by name, so a fifth
+ * flavor fails the order assertion rather than a hard-coded count.
+ */
+const FLAVOR_NAMES = [
+  "Official SDK",
+  "Fetch client (offline)",
+  "Server Action",
+  "HTTP (any language)",
+] as const;
 
 /**
  * Every `PAYPAL_API_BASE=` value the page currently shows a developer, from
@@ -152,6 +164,28 @@ test.describe("Connect wizard", () => {
     await expect(
       page.getByText("app/checkout/actions.ts", { exact: true }),
     ).toBeVisible();
+
+    // Every other language (#1031): the curl pair against the same base,
+    // and the Python SDK's one host override, both reading the .env above.
+    await flavours.getByRole("tab", { name: "HTTP (any language)" }).click();
+    const curl = snippetCard(page, "terminal");
+    await expect(curl).toContainText('"$PAYPAL_API_BASE/v1/oauth2/token"');
+    await expect(curl).toContainText('"$PAYPAL_API_BASE/v2/checkout/orders"');
+    await expect(curl).not.toContainText("api-m.sandbox.paypal.com");
+    // The tool the token step needs is named on the card itself.
+    await expect(curl).toContainText("# Needs curl and jq.");
+    const python = snippetCard(page, "app.py");
+    await expect(python).toContainText(
+      'Configuration.environments[Environment.SANDBOX][Server.DEFAULT] = os.environ["PAYPAL_API_BASE"]',
+    );
+    // Two Copy buttons on one panel, told apart by what they copy.
+    await expect(
+      curl.getByRole("button", { name: "Copy terminal recipe" }),
+    ).toBeVisible();
+    await expect(
+      python.getByRole("button", { name: "Copy app.py" }),
+    ).toBeVisible();
+    await expect(page.getByText("PHP, Java and .NET SDKs")).toBeVisible();
   });
 
   test("Copy puts the sample on the clipboard, not just a label", async ({
@@ -194,16 +228,18 @@ test.describe("Connect wizard", () => {
 
     const shown: string[] = [];
     const flavours = page.getByRole("tablist", { name: "Client flavor" });
-    for (const flavour of [
-      "Official SDK",
-      "Fetch client (offline)",
-      "Server Action",
-    ]) {
+    for (const flavour of FLAVOR_NAMES) {
       const tab = flavours.getByRole("tab", { name: flavour });
       await tab.click();
       await expect(tab).toHaveAttribute("aria-selected", "true");
       shown.push(...(await baseUrlsShown(page)));
     }
+    // The HTTP recipe reads PAYPAL_API_BASE rather than repeating it, and its
+    // guard names the value to set, so that value is the served proxy too.
+    const guard = /set it to (\S+), as in the \.env above/.exec(
+      await snippetCard(page, "terminal").innerText(),
+    );
+    expect(isProxyOnPort(guard?.[1] ?? ""), guard?.[0]).toBe(true);
     await page
       .getByRole("tablist", { name: "Connect steps" })
       .getByRole("tab", { name: "3. Switch to sandbox" })
@@ -215,9 +251,9 @@ test.describe("Connect wizard", () => {
     await expect(step3).toBeVisible();
     shown.push(...(await baseUrlsShown(page)));
 
-    // Step 1's block on three tabs, the SDK start line, and step 3's prose and
+    // Step 1's block on four tabs, the SDK start line, and step 3's prose and
     // snippet: one value, the proxy on the port this Studio is served on.
-    expect(shown.length).toBeGreaterThanOrEqual(6);
+    expect(shown.length).toBeGreaterThanOrEqual(7);
     expect(new Set(shown).size).toBe(1);
     expect(shown.every(isProxyOnPort), shown.join("\n")).toBe(true);
 
@@ -288,19 +324,23 @@ test.describe("Connect wizard", () => {
     // Step 1, one flavor at a time: arrow to the flavor, then Tab through.
     const flavours = page.getByRole("tablist", { name: "Client flavor" });
     const flavourTabs = flavours.getByRole("tab");
-    await expect(flavourTabs).toHaveCount(3);
-    for (let i = 0; i < 3; i++) {
+    await expect(flavourTabs).toHaveText([...FLAVOR_NAMES]);
+    for (const [i, name] of FLAVOR_NAMES.entries()) {
       if (i > 0) {
+        // ArrowRight from the previous flavor, so the last step of the walk
+        // is Server Action to the HTTP recipe (#1031).
         await flavourTabs.nth(i - 1).press("ArrowRight");
+        await expect(flavours.getByRole("tab", { name })).toBeFocused();
       }
-      await expect(flavourTabs.nth(i)).toHaveAttribute("aria-selected", "true");
+      const tab = flavours.getByRole("tab", { name });
+      await expect(tab).toHaveAttribute("aria-selected", "true");
       await steps.getByRole("tab", { selected: true }).focus();
       const copyButtons = await panel
         .getByRole("button", { name: "Copy" })
         .count();
       expect(copyButtons).toBeGreaterThan(0);
       expect(await copyButtonsReachedByTab(page, panel)).toBe(copyButtons);
-      const label = `/dashboard/connect step 1, ${await flavourTabs.nth(i).innerText()}`;
+      const label = `/dashboard/connect step 1, ${name}`;
       await expectNoSeriousA11yViolations(page, label);
       await expectStepOutline(label, panel, "Set up your PayPal client");
     }

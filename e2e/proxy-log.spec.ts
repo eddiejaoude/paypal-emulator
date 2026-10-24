@@ -13,6 +13,7 @@ import {
   PAYMENT_SEARCH_LABEL,
 } from "@/lib/request-correlation";
 import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
+import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
@@ -224,6 +225,57 @@ test.describe("Recording API proxy", () => {
     await expect(
       panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
     ).toBeVisible();
+  });
+
+  test("a Payments v1 call is explained as the deprecated API, not as a bad id", async ({
+    page,
+    request,
+  }) => {
+    // What paypal-rest-sdk's Payment.create sends (#1032). The emulator does
+    // not serve Payments v1, and its 404 stays the unserved-route answer.
+    const path = "/v1/payments/payment?e2e-legacy-v1=1";
+    const res = await request.post(`${PROXY}${path}`, {
+      headers: await authed(request),
+      data: { intent: "sale", payer: { payment_method: "paypal" } },
+    });
+    expect(res.status()).toBe(404);
+    const body = (await res.json()) as {
+      name: string;
+      message: string;
+      details: Array<{ issue: string }>;
+    };
+    expect(body.name).toBe("RESOURCE_NOT_FOUND");
+    expect(body.details.map((d) => d.issue)).toEqual(["INVALID_RESOURCE_ID"]);
+    expect(
+      body.message.startsWith("No mock handler for POST /v1/payments/payment."),
+    ).toBe(true);
+    expect(body.message).toContain("deprecated Payments v1");
+
+    await page.goto("/dashboard/requests");
+    const row = page.locator("tbody tr").filter({ hasText: path }).first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+
+    const panel = page
+      .locator("section", { hasText: "What this error means" })
+      .first();
+    await expect(panel.getByText("Payments v1", { exact: true })).toBeVisible();
+    await expect(panel.getByText(/deprecated Payments v1/)).toBeVisible();
+    await expect(
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
+    ).toHaveAttribute("href", PAYMENTS_V1_UPGRADE_GUIDE);
+    // One explanation, and none of them blames the id.
+    await expect(
+      panel.getByRole("link", { name: "PayPal docs (opens in a new tab)" }),
+    ).toHaveCount(1);
+    await expect(
+      panel.getByText("INVALID_RESOURCE_ID", { exact: true }),
+    ).toHaveCount(0);
+    await expect(panel.getByText(/id is malformed/)).toHaveCount(0);
+    // Offline the explanation says it; the sandbox chip is for the call that
+    // succeeds there, so an emulator row carries none.
+    await expect(
+      row.getByRole("link", { name: /^Legacy Payments v1/ }),
+    ).toHaveCount(0);
   });
 
   test("recurring failures group into one inbox entry that opens exactly its calls", async ({
