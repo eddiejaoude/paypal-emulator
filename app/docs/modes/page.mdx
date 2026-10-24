@@ -76,11 +76,12 @@ Adding or choosing a sandbox app **activates** it; it does not move you off the 
 
 Two controls change the target, and the menu names both: **API target** at the foot of the sidebar, or **Switch to PayPal sandbox & sync** in the sync menu (top-right), which switches _and_ pulls the first batch. With `STUDIO_OFFLINE=1` there is no route out from the UI at all, so the note names that variable instead of pointing at a control that would refuse you.
 
-`.env.local` holds no credentials at all. The only thing worth putting in it for a normal setup is the webhook forward target:
+`.env.local` holds no credentials at all, and a normal setup needs nothing in it. The webhook forward target is the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target): it takes a handler on this machine (`localhost`, `127.0.0.1` or `[::1]`) and applies to the next event with no restart. `STUDIO_FORWARD_URL` is the override for a host Settings will not accept, such as one on your LAN or in a container. When it is set it takes precedence, and the Settings field is locked with the reason beside it:
 
 ```bash
 # .env.local in Studio
-STUDIO_FORWARD_URL=http://localhost:3000/api/webhooks/paypal
+# Optional: forward to a host Settings will not accept (overrides Settings)
+STUDIO_FORWARD_URL=http://192.168.1.20:3000/api/webhooks/paypal
 
 # Optional: pin the local emulator, whatever sandbox apps are stored
 STUDIO_OFFLINE=1
