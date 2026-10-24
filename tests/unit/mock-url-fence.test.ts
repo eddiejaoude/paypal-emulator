@@ -93,11 +93,13 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
     port: string | undefined;
     origin: string;
     internal: string;
-    warns: boolean;
+    /** The warning expected, by its opening words, or null for none. */
+    warns: string | null;
   };
 
   // The precedence table: a loopback STUDIO_MOCK_URL wins, then the port Next
-  // is bound to, then 2999.
+  // is bound to, then 2999. A PORT that is not a port in 1..65535 is fenced
+  // like a non-loopback STUDIO_MOCK_URL: ignored, loudly, for 2999.
   it.each<[string, Row]>([
     [
       "PORT unset falls back to 2999",
@@ -106,7 +108,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
         port: undefined,
         origin: "http://localhost:2999",
         internal: DEFAULT_INTERNAL,
-        warns: false,
+        warns: null,
       },
     ],
     [
@@ -116,7 +118,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
         port: "",
         origin: "http://localhost:2999",
         internal: DEFAULT_INTERNAL,
-        warns: false,
+        warns: null,
       },
     ],
     [
@@ -126,7 +128,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
         port: "   ",
         origin: "http://localhost:2999",
         internal: DEFAULT_INTERNAL,
-        warns: false,
+        warns: null,
       },
     ],
     [
@@ -136,7 +138,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
         port: "4000",
         origin: "http://localhost:4000",
         internal: "http://127.0.0.1:4000/api/mock",
-        warns: false,
+        warns: null,
       },
     ],
     [
@@ -146,7 +148,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
         port: "4000",
         origin: "http://127.0.0.1:4100",
         internal: "http://127.0.0.1:4100/api/mock",
-        warns: false,
+        warns: null,
       },
     ],
     [
@@ -156,7 +158,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
         port: "4000",
         origin: "http://localhost:4000",
         internal: "http://127.0.0.1:4000/api/mock",
-        warns: true,
+        warns: "Ignoring STUDIO_MOCK_URL",
       },
     ],
     [
@@ -166,9 +168,48 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
         port: "4000",
         origin: "http://localhost:4000",
         internal: "http://127.0.0.1:4000/api/mock",
-        warns: false,
+        warns: null,
       },
     ],
+    [
+      "PORT 1, the lowest port, is accepted",
+      {
+        mockUrl: undefined,
+        port: "1",
+        origin: "http://localhost:1",
+        internal: "http://127.0.0.1:1/api/mock",
+        warns: null,
+      },
+    ],
+    [
+      "PORT 65535, the highest port, is accepted",
+      {
+        mockUrl: undefined,
+        port: "65535",
+        origin: "http://localhost:65535",
+        internal: "http://127.0.0.1:65535/api/mock",
+        warns: null,
+      },
+    ],
+    ...[
+      ["non-numeric", "abc"],
+      ["zero", "0"],
+      ["one past the highest port", "65536"],
+      ["negative", "-1"],
+      ["fractional", "4000.5"],
+      // Spliced raw, this is userinfo 127.0.0.1:80 on the host evil.example.
+      ["a userinfo injection", "80@evil.example"],
+      ["a path injection", "4000/evil"],
+    ].map(([kind, port]): [string, Row] => [
+      `PORT ${kind} (${port}) is ignored, with a warning, for 2999`,
+      {
+        mockUrl: undefined,
+        port,
+        origin: "http://localhost:2999",
+        internal: DEFAULT_INTERNAL,
+        warns: "Ignoring PORT",
+      },
+    ]),
   ])("%s", async (_, { mockUrl, port, origin, internal, warns }) => {
     const env = await loadEnv(mockUrl, port);
     expect(env.getStudioOrigin()).toBe(origin);
@@ -176,9 +217,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
     expect(env.getMockBaseUrl()).toBe(internal);
     expect(env.getApprovalReturnUrls().returnUrl).toBe(`${origin}/approve`);
     if (warns) {
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining("Ignoring STUDIO_MOCK_URL"),
-      );
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(warns));
     } else {
       expect(warn).not.toHaveBeenCalled();
     }

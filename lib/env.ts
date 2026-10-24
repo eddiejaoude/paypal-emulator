@@ -11,25 +11,51 @@ import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
  */
 const DEFAULT_PORT = "2999";
 
+/** A TCP port as digits only: anything else could rewrite the URL around it. */
+const PORT_PATTERN = /^\d{1,5}$/;
+const MAX_PORT = 65_535;
+
 /**
  * The port Studio is bound to, read per call.
  *
  * `next dev` and `next start` write the port they are listening on to
- * `process.env.PORT` once the socket is bound ("expose it to render workers",
- * node_modules/next/dist/server/lib/start-server.js), and every route
- * handler, server component, server action and `register()` runs after that
- * write in the same process; that was checked under both commands with
- * `-p 4000` (#1037). The value is the port actually bound, so `-p` decides
- * it and a PORT line in .env.local changes nothing. A Studio started on
- * another port therefore names and dials that port, with no second setting
- * to keep in step. Unset or blank (a unit test, a script outside Next) falls
- * back to the default.
+ * `process.env.PORT` inside the server's `listening` handler ("expose it to
+ * render workers", node_modules/next/dist/server/lib/start-server.js), and
+ * the same handler only then prepares the app and runs `register()`. So
+ * every route handler, server component, server action and the startup
+ * wiring block (instrumentation.ts, lib/startup-wiring.ts) reads the bound
+ * port: checked under both commands with `-p 4000`, where all four logged
+ * 4000 in one pid (#1037,
+ * https://github.com/eddiejaoude/paypal-dev-studio/issues/1037#issuecomment-6382374914).
+ * The value is the port actually bound, so `-p` decides it and a PORT line
+ * in .env.local changes nothing. A Studio started on another port therefore
+ * names and dials that port, with no second setting to keep in step. Unset
+ * or blank (a unit test, a script outside Next) falls back to the default.
+ *
+ * Fenced like STUDIO_MOCK_URL (`getMockUrlOverride` below): the answer is
+ * spliced into the self-call and public URLs, so a value that is not a port
+ * in 1..65535 is ignored with a warning. `80@evil.example` would otherwise
+ * turn `http://127.0.0.1:${port}` into a URL whose host is evil.example.
+ * Inside Next it cannot happen (Next writes a number), but any other process
+ * that imports this module reads whatever its environment holds.
  *
  * Read per call, never captured at load, like every environment answer in
  * this file (check:docs `env-lazy`, #286).
  */
 export function getStudioPort(): string {
-  return process.env.PORT?.trim() || DEFAULT_PORT;
+  const raw = process.env.PORT?.trim();
+  if (!raw) return DEFAULT_PORT;
+  const port = Number(raw);
+  if (!PORT_PATTERN.test(raw) || port < 1 || port > MAX_PORT) {
+    warnOnce(
+      "invalid-port",
+      `[studio] Ignoring PORT=${raw}: only a port number from 1 to ` +
+        `${MAX_PORT} is accepted, so Studio's own URLs cannot be redirected ` +
+        `off this machine. Using ${DEFAULT_PORT} instead.`,
+    );
+    return DEFAULT_PORT;
+  }
+  return String(port);
 }
 
 /**
