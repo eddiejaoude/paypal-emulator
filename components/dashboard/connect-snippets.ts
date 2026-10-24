@@ -282,6 +282,87 @@ export async function finishCheckout(orderId: string) {
   return capture;
 }`;
 
+/**
+ * The HTTP flavor (#1031): the token exchange and one create-order call in
+ * curl, the two requests any language's HTTP client reproduces. It reads the
+ * `.env` above the flavor tabs instead of repeating it, and it has no
+ * fallback host: the guard stops an empty or unset `PAYPAL_API_BASE` with a
+ * message naming the value to use, so the calls can never reach PayPal's
+ * sandbox with `studio-mock` credentials. `proxyUrl` is the served recording
+ * proxy, never a hard-coded port (#1020).
+ *
+ * Written to be PASTED, not only run as a script, which constrains it:
+ * - The guard, the token exchange and the order are one `&&` list. Pasted at
+ *   a prompt, a failed `:?` expansion aborts only the command it is in, so
+ *   separate lines would carry on to a curl with no host after the message.
+ * - One comment line, with no quote character in it. macOS zsh ships with
+ *   `interactivecomments` off, so at a prompt a `#` line is a command, and
+ *   an apostrophe in it opens a quote that swallows the lines after it.
+ *   The card's prose explains the two calls instead.
+ * - jq reads the token out of the first answer so the block runs as pasted,
+ *   and the comment line names it, because without it the order goes out
+ *   with an empty bearer token and the 401 reads as Studio's fault.
+ */
+export function httpRecipe(proxyUrl: string): string {
+  return `# Needs curl and jq. Run it from the app folder, next to the .env above.
+set -a; . ./.env; set +a
+: "\${PAYPAL_API_BASE:?set it to ${proxyUrl}, as in the .env above}" &&
+ACCESS_TOKEN=$(curl -sS -X POST "$PAYPAL_API_BASE/v1/oauth2/token" \\
+  -u "$PAYPAL_CLIENT_ID:$PAYPAL_CLIENT_SECRET" \\
+  -d grant_type=client_credentials | jq -r .access_token) &&
+curl -sS -X POST "$PAYPAL_API_BASE/v2/checkout/orders" \\
+  -H "Authorization: Bearer $ACCESS_TOKEN" \\
+  -H "Content-Type: application/json" \\
+  -d '{"intent":"CAPTURE","purchase_units":[{"amount":{"currency_code":"USD","value":"10.00"}}]}' \\
+  -w '\\nHTTP %{http_code}\\n'`;
+}
+
+/**
+ * PayPal's Python server SDK pointed at Studio (#1031). Like every PayPal
+ * server SDK it has no base URL option, but unlike the PHP, Java and .NET
+ * ones its host table is a public class-level dict
+ * (`paypalserversdk/configuration.py`, `Configuration.environments`), and the
+ * token exchange reads the same `Server.DEFAULT` entry as the API calls. So
+ * one assignment before the client is built is the whole change. Checked
+ * against paypal-server-sdk 2.4.0 and an offline Studio, as #1031 records.
+ */
+export const pythonSdkOverride = `# app.py: PayPal's Python server SDK (pip install paypal-server-sdk).
+# Run: set -a; . ./.env; set +a; python app.py
+import os
+
+from paypalserversdk.configuration import Configuration, Environment, Server
+from paypalserversdk.http.auth.o_auth_2 import ClientCredentialsAuthCredentials
+from paypalserversdk.models.amount_with_breakdown import AmountWithBreakdown
+from paypalserversdk.models.checkout_payment_intent import CheckoutPaymentIntent
+from paypalserversdk.models.order_request import OrderRequest
+from paypalserversdk.models.purchase_unit_request import PurchaseUnitRequest
+from paypalserversdk.paypal_serversdk_client import PaypalServersdkClient
+
+# The one Studio line. The SDK has no base URL option, so point its sandbox
+# host at PAYPAL_API_BASE before building the client: the token exchange and
+# every API call then go to Studio.
+Configuration.environments[Environment.SANDBOX][Server.DEFAULT] = os.environ["PAYPAL_API_BASE"]
+
+client = PaypalServersdkClient(
+    client_credentials_auth_credentials=ClientCredentialsAuthCredentials(
+        o_auth_client_id=os.environ["PAYPAL_CLIENT_ID"],
+        o_auth_client_secret=os.environ["PAYPAL_CLIENT_SECRET"],
+    ),
+    environment=Environment.SANDBOX,
+)
+
+order = client.orders.create_order({
+    "body": OrderRequest(
+        intent=CheckoutPaymentIntent.CAPTURE,
+        purchase_units=[
+            PurchaseUnitRequest(
+                amount=AmountWithBreakdown(currency_code="USD", value="10.00"),
+            ),
+        ],
+    ),
+})
+print(order.status_code, order.body.id)`;
+
 export function forwardEnv(forwardUrl: string): string {
   return `# .env (Studio): where Studio delivers webhook events
 STUDIO_FORWARD_URL=${forwardUrl}`;
