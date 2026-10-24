@@ -361,8 +361,7 @@ function auditExistingBinary(
   if (!routine) {
     warn(`  ⚠ Removing untrusted cloudflared at ${binPath}: ${reason}.`);
     warn(
-      `  ⚠ The cloudflared npm package's own install script downloads the` +
-        ` latest release with no checksum, so those bytes are never trusted here.`,
+      `  ⚠ Studio keeps only the bytes it verified against the pinned SHA-256.`,
     );
   }
   try {
