@@ -6,6 +6,7 @@ import {
   MODE_LABEL,
   SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
+import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
@@ -598,6 +599,86 @@ test.describe("Sandbox mode", () => {
         .filter({ hasText: "/v1/oauth2/token?e2e-connect=1" })
         .first(),
     ).toBeVisible();
+  });
+
+  test("a Payments v1 call on the sandbox is chipped as legacy, and the chip is a keyboard link to the upgrade guide", async ({
+    page,
+    request,
+  }) => {
+    // On the sandbox a v1 payment call succeeds, so nothing but this chip
+    // says PayPal is retiring the API (#1032). A sale is left alone:
+    // subscription payments are still v1 sales in production. This server's
+    // fake answers all three, and what it answers does not decide the chip.
+    // The Orders v2 call is a read, so it writes no observed payment that a
+    // later test here would have to count.
+    const legacy = "/v1/payments/payment?e2e-legacy-chip=1";
+    const sale = "/v1/payments/sale/8AB12345CD678901E?e2e-legacy-chip=1";
+    const orders = "/v2/checkout/orders/ORDER-LEGACY-CHIP?e2e-legacy-chip=1";
+    await request.post(`/api/paypal${legacy}`, {
+      headers: PROXY_HEADERS,
+      data: { intent: "sale", payer: { payment_method: "paypal" } },
+    });
+    await request.get(`/api/paypal${sale}`, { headers: PROXY_HEADERS });
+    await request.get(`/api/paypal${orders}`, { headers: PROXY_HEADERS });
+
+    await page.goto("/dashboard/requests");
+    const rowFor = (path: string) =>
+      page.locator("tbody tr").filter({ hasText: path }).first();
+    const chipName = /^Legacy Payments v1/;
+    const chip = rowFor(legacy).getByRole("link", { name: chipName });
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveAttribute("href", PAYMENTS_V1_UPGRADE_GUIDE);
+    await expect(chip).toHaveAttribute("target", "_blank");
+    await expect(
+      rowFor(sale).getByRole("link", { name: chipName }),
+    ).toHaveCount(0);
+    await expect(
+      rowFor(orders).getByRole("link", { name: chipName }),
+    ).toHaveCount(0);
+
+    // The chipped row selected (expanded), then audited as it stands.
+    const expand = rowFor(legacy).getByRole("button", {
+      name: /Expand request POST/,
+    });
+    await expand.click();
+    const collapse = rowFor(legacy).getByRole("button", {
+      name: /Collapse request POST/,
+    });
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    // The detail panel fades in over 200ms, and an audit taken mid-fade
+    // measures half-transparent text: wait for its transitions to end.
+    // Transitions only, since an infinite animation elsewhere never does,
+    // and settled rather than fulfilled, since a cancelled one has ended too.
+    await page.evaluate(() =>
+      Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((animation) => animation instanceof CSSTransition)
+          .map((animation) => animation.finished),
+      ),
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with a Legacy Payments v1 row expanded",
+    );
+
+    // Keyboard only: Tab reaches the chip from the row's own control, shows
+    // a focus ring, and Enter follows the link without toggling the row. The
+    // guide is answered locally, so the test never reaches PayPal.
+    await page.context().route(PAYMENTS_V1_UPGRADE_GUIDE, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<title>guide</title>",
+      }),
+    );
+    await collapse.focus();
+    await focusByTab(page, chip);
+    await expect(chip).toBeFocused();
+    await expect(chip).toHaveCSS("outline-style", "solid");
+    const guide = page.waitForEvent("popup");
+    await page.keyboard.press("Enter");
+    expect((await guide).url()).toBe(PAYMENTS_V1_UPGRADE_GUIDE);
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
   });
 
   test("the mock-webhook simulator refuses with no forward URL", async ({
