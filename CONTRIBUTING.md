@@ -1454,9 +1454,12 @@ the union is 14177 outcomes and every scope's branch figure rose (`total`
 shows its double count.
 
 The branch floors in `coverage-floors.json` were set against monocart's
-double-counted population and were not changed with it, so they sit well
-below what the union measures. Whether to re-base them is Eddie's decision,
-recorded on #976 with the options.
+double-counted population, so the union left them well below what it
+measures. They were re-based to the union population in #1011, as decided on
+#976, by the ratchet rule below, from the gate run on `a5d20b76`: `total`
+87.59% to a floor of 87 (was 75), `lib/**` 89.99% to 89 (was 77), `app/**`
+81.30% to 81 (was 69) and `components/**` 85.04% to 84 (was 75). The line
+floors were not part of that decision and were left as they were.
 
 Functions are **not** gated. They were 89% when #309 measured them, and a third
 metric per scope is three more numbers to maintain without a failure named that
