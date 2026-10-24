@@ -5,7 +5,7 @@
   },
   "cloudflare-tunnel": {
     "Tunnel lifecycle": "Cloudflare Quick Tunnel manager, with automatic recovery.",
-    "Loopback target": "const TUNNEL_TARGET = `http://127.0.0.1:${DEFAULT_PORT}`;"
+    "Loopback target": "return `http://127.0.0.1:${getStudioPort()}`;"
   },
   "webhook-route": {
     "Origin and profile routing": "const owner = registered.profileId ?? activeProfileIdSync();",
