@@ -26,10 +26,13 @@ import { sandboxSnapshotActive } from "@/lib/state-store";
  * Connect.
  *
  * Each value comes from the one helper that already composes it for the UI
- * (lib/env.ts), so the terminal and Connect cannot disagree. Nothing here
- * binds or probes a port: the URLs follow STUDIO_MOCK_URL exactly as the
- * dashboard's do, so they are the same whether the block prints before the
- * server listens or, under `next start`, on its first request.
+ * (lib/env.ts), so the terminal and Connect cannot disagree. The URLs follow
+ * the port Studio is bound to (`getStudioPort`, unless STUDIO_MOCK_URL
+ * overrides it), exactly as the dashboard's do. That is only right because
+ * Next writes the bound port to process.env.PORT in its `listening` handler
+ * before it prepares the app and runs `register()`, under `next dev` and
+ * `next start` alike; under `next start` the block prints on the first
+ * request, later still (#1037, argued once beside `getStudioPort`).
  *
  * Split into a reader and a pure formatter so the wording is testable without
  * a data dir, and so the reader is the only half that touches state.

@@ -5,7 +5,10 @@
  *
  * WHEN it runs differs by command, and both the refusal and the seed below
  * depend on it:
- *   • `next dev` — eagerly, while the dev server prepares, before it listens;
+ *   • `next dev` — eagerly, while the dev server prepares, which it does
+ *     inside the socket's `listening` handler: after the port is bound and
+ *     written to process.env.PORT, before the first request is served
+ *     (node_modules/next/dist/server/lib/start-server.js);
  *   • `next start` — lazily, on the FIRST request: production skips the eager
  *     prepare (next.js "We shouldn't prepare the server in production"), so
  *     the process prints `✓ Ready` first and the hook fires from
@@ -16,8 +19,9 @@
  * prepare() resolves — route handlers, Server Actions, pages and proxy.ts all
  * sit behind it, and the router serves only public/ and /_next/static without
  * it — so no request can reach PayPal, and no render can read the database,
- * from a process this hook has not cleared. Under `next start` that is
- * "before the first request is answered", not "before the port is bound".
+ * from a process this hook has not cleared. Under both commands that is
+ * "before the first request is answered", not "before the port is bound":
+ * the port is bound first in each.
  *
  * Four jobs. First the refusals, which share one `catch` because both end the
  * process: live intent, because Studio targets PayPal's sandbox or its own
@@ -65,9 +69,12 @@
  * forward target and the MCP endpoint, so a developer or a coding agent that
  * only reads the terminal can wire an app without opening Connect. It comes
  * last so a refused boot never prints it (the refusal stays the last word)
- * and so it follows the seed. Its URLs come from STUDIO_MOCK_URL, never from
- * a bound port, which is why the timing above does not change them: under
- * `next start` it prints on the first request, after `✓ Ready`. It is
+ * and so it follows the seed. Its URLs come from the port Studio is bound
+ * to (lib/env.ts `getStudioPort`, unless STUDIO_MOCK_URL overrides it), and
+ * they are right under both commands because Next writes that port in the
+ * `listening` handler before it prepares and runs this hook (#1037, the
+ * ordering is argued once beside `getStudioPort`). Under `next start` it
+ * prints on the first request, after `✓ Ready`, which is later still. It is
  * information, so a failure to build it is logged and the boot carries on.
  * Silent on CI runners and on the e2e server that sets STUDIO_E2E=1.
  *
