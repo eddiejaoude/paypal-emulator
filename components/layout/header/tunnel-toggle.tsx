@@ -28,7 +28,8 @@ import {
 
 /**
  * Spawns a Cloudflare Quick Tunnel via the `startTunnel` server action, which:
- *   1. Runs `cloudflared tunnel --url http://127.0.0.1:2999`
+ *   1. Runs `cloudflared tunnel --url http://127.0.0.1:<port>`, on the port
+ *      Studio is bound to (lib/tunnel.ts `getTunnelTarget`; 2999 in dev)
  *   2. Parses stdout/stderr for the trycloudflare.com URL
  *   3. Registers the URL as a PayPal webhook (if credentials are set)
  *   4. Stores the webhook ID for cleanup on stop

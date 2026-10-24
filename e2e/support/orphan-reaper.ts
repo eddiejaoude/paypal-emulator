@@ -73,9 +73,10 @@ import * as PORT_MAP from "./ports";
  *   • cloudflared is named in #450's acceptance criteria, and its rule is the
  *     narrow one on purpose: the suite cannot spawn one at all (every server
  *     is pointed at a missing binary, e2e/support/cloudflared.ts) and a
- *     Studio-spawned tunnel publishes `DEFAULT_PORT` (lib/env.ts), which is
- *     2999 and never a suite port. So the only cloudflared this can reap is
- *     one holding a suite port AND publishing one, and the tunnel a developer
+ *     Studio-spawned tunnel publishes the port that Studio is bound to
+ *     (lib/tunnel.ts `getTunnelTarget`), which is 2999 under `npm run dev`
+ *     and never a suite port. So the only cloudflared this can reap is one
+ *     holding a suite port AND publishing one, and the tunnel a developer
  *     started deliberately over `npm run dev` survives by construction.
  *
  * Anything else holding a suite port is NOT killed. The run stops instead,

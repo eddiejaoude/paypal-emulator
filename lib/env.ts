@@ -6,11 +6,31 @@ import { isLocalOrigin } from "@/lib/request-origin";
 import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
 
 /**
- * The port Studio runs on in dev — the one place it is written down. The
- * emulator URLs below and the tunnel's local target (lib/tunnel.ts) both
- * derive from it.
+ * The port Studio runs on when nothing says otherwise: the `-p 2999` the npm
+ * scripts pass, and the one place the number is written down in code.
  */
-export const DEFAULT_PORT = "2999";
+const DEFAULT_PORT = "2999";
+
+/**
+ * The port Studio is bound to, read per call.
+ *
+ * `next dev` and `next start` write the port they are listening on to
+ * `process.env.PORT` once the socket is bound ("expose it to render workers",
+ * node_modules/next/dist/server/lib/start-server.js), and every route
+ * handler, server component, server action and `register()` runs after that
+ * write in the same process; that was checked under both commands with
+ * `-p 4000` (#1037). The value is the port actually bound, so `-p` decides
+ * it and a PORT line in .env.local changes nothing. A Studio started on
+ * another port therefore names and dials that port, with no second setting
+ * to keep in step. Unset or blank (a unit test, a script outside Next) falls
+ * back to the default.
+ *
+ * Read per call, never captured at load, like every environment answer in
+ * this file (check:docs `env-lazy`, #286).
+ */
+export function getStudioPort(): string {
+  return process.env.PORT?.trim() || DEFAULT_PORT;
+}
 
 /**
  * Studio's two operating modes:
@@ -63,7 +83,7 @@ export async function getMode(): Promise<StudioMode> {
  * points in offline mode, and its origin is the one Connect hands out as the
  * recording proxy for the developer's app. A non-loopback value would send
  * both off this machine, so it is ignored with a warning and the loopback
- * default is used instead.
+ * address on the port Studio is bound to (`getStudioPort`) is used instead.
  */
 function getMockUrlOverride(): string | null {
   const raw = process.env.STUDIO_MOCK_URL?.trim();
@@ -95,13 +115,14 @@ const LOOPBACK_HOST = "127.0.0.1";
  */
 export function getMockBaseUrl(): string {
   return (
-    getMockUrlOverride() ?? `http://${LOOPBACK_HOST}:${DEFAULT_PORT}/api/mock`
+    getMockUrlOverride() ??
+    `http://${LOOPBACK_HOST}:${getStudioPort()}/api/mock`
   );
 }
 
 /** Emulator URL for its HATEOAS links; Connect and the target card hand out the proxy (#1016, #1044). */
 export function getMockPublicUrl(): string {
-  return getMockUrlOverride() ?? `http://localhost:${DEFAULT_PORT}/api/mock`;
+  return getMockUrlOverride() ?? `http://localhost:${getStudioPort()}/api/mock`;
 }
 
 /** Studio's buyer-approval interstitial (app/approve/page.tsx). */
@@ -110,7 +131,7 @@ const APPROVE_PATH = "/approve";
 /**
  * Studio's own origin, as the developer reaches it. Taken from STUDIO_MOCK_URL
  * when one is set (it is loopback-fenced above and names the port Studio is
- * actually served on), otherwise the dev default.
+ * actually served on), otherwise the port Studio is bound to.
  */
 export function getStudioOrigin(): string {
   const override = getMockUrlOverride();
@@ -121,7 +142,7 @@ export function getStudioOrigin(): string {
       // Not parseable — fall through to the default below.
     }
   }
-  return `http://localhost:${DEFAULT_PORT}`;
+  return `http://localhost:${getStudioPort()}`;
 }
 
 /** The path Studio's recording proxy answers on, under Studio's own origin. */

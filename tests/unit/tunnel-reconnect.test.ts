@@ -136,6 +136,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe("startup", () => {
@@ -157,6 +158,16 @@ describe("startup", () => {
     expect(getTunnelTarget()).toBe("http://127.0.0.1:2999");
     expect(hoisted.quick).toHaveBeenCalledTimes(1);
     expect(hoisted.quick).toHaveBeenCalledWith(getTunnelTarget());
+  });
+
+  // A Studio started with `-p 4000`: Next writes the bound port to PORT, and
+  // the tunnel has to publish that port rather than a 2999 nothing answers
+  // on (#1037). Read when the tunnel starts, not when the module loaded.
+  it("dials the port Studio is bound to", async () => {
+    vi.stubEnv("PORT", "4000");
+    await startActive();
+    expect(getTunnelTarget()).toBe("http://127.0.0.1:4000");
+    expect(hoisted.quick).toHaveBeenCalledWith("http://127.0.0.1:4000");
   });
 
   it("refuses to start when the binary is not installed", async () => {

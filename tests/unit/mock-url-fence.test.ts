@@ -1,13 +1,19 @@
 /**
- * The STUDIO_MOCK_URL loopback fence (lib/env.ts).
+ * The STUDIO_MOCK_URL loopback fence (lib/env.ts), and the bound port beneath
+ * it (#1037).
  *
  * STUDIO_MOCK_URL is where Studio's own PayPal client points in offline mode,
  * and its origin is the one the recording proxy URL is built on: the
  * PAYPAL_API_BASE that Connect and the target card on Test Lab, API Explorer
  * and Workflows hand the developer to paste into their app (#1016, #1044). A
  * non-loopback value would redirect both off this machine, so it gets the same
- * fence STUDIO_PAYPAL_API_BASE has: ignored with a warning, and the loopback
- * default used instead.
+ * fence STUDIO_PAYPAL_API_BASE has: ignored with a warning, and Studio's own
+ * address used instead.
+ *
+ * "Studio's own address" is the port Next is bound to, which `next dev` and
+ * `next start` write to `process.env.PORT` once listening, and 2999 when
+ * nothing has (#1037). Every case stubs PORT itself, so a value exported in
+ * the developer's shell cannot decide one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
@@ -19,12 +25,13 @@ const DEFAULT_PROXY = "http://localhost:2999/api/paypal";
 
 /**
  * env.ts warns once per process, so each case needs a fresh module instance
- * to observe (or not observe) its own warning.
+ * to observe (or not observe) its own warning. `undefined` removes the
+ * variable for the case; vi.unstubAllEnvs restores whatever the shell had.
  */
-async function loadEnv(mockUrl?: string) {
+async function loadEnv(mockUrl?: string, port?: string) {
   vi.resetModules();
-  if (mockUrl === undefined) delete process.env.STUDIO_MOCK_URL;
-  else process.env.STUDIO_MOCK_URL = mockUrl;
+  vi.stubEnv("STUDIO_MOCK_URL", mockUrl);
+  vi.stubEnv("PORT", port);
   return import("@/lib/env");
 }
 
@@ -36,7 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   warn.mockRestore();
-  delete process.env.STUDIO_MOCK_URL;
+  vi.unstubAllEnvs();
 });
 
 describe("STUDIO_MOCK_URL", () => {
@@ -80,6 +87,120 @@ describe("STUDIO_MOCK_URL", () => {
   });
 });
 
+describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
+  type Row = {
+    mockUrl: string | undefined;
+    port: string | undefined;
+    origin: string;
+    internal: string;
+    warns: boolean;
+  };
+
+  // The precedence table: a loopback STUDIO_MOCK_URL wins, then the port Next
+  // is bound to, then 2999.
+  it.each<[string, Row]>([
+    [
+      "PORT unset falls back to 2999",
+      {
+        mockUrl: undefined,
+        port: undefined,
+        origin: "http://localhost:2999",
+        internal: DEFAULT_INTERNAL,
+        warns: false,
+      },
+    ],
+    [
+      "PORT empty falls back to 2999",
+      {
+        mockUrl: undefined,
+        port: "",
+        origin: "http://localhost:2999",
+        internal: DEFAULT_INTERNAL,
+        warns: false,
+      },
+    ],
+    [
+      "PORT whitespace falls back to 2999",
+      {
+        mockUrl: undefined,
+        port: "   ",
+        origin: "http://localhost:2999",
+        internal: DEFAULT_INTERNAL,
+        warns: false,
+      },
+    ],
+    [
+      "PORT 4000 moves every self-address to 4000",
+      {
+        mockUrl: undefined,
+        port: "4000",
+        origin: "http://localhost:4000",
+        internal: "http://127.0.0.1:4000/api/mock",
+        warns: false,
+      },
+    ],
+    [
+      "a loopback STUDIO_MOCK_URL wins over PORT",
+      {
+        mockUrl: "http://127.0.0.1:4100/api/mock",
+        port: "4000",
+        origin: "http://127.0.0.1:4100",
+        internal: "http://127.0.0.1:4100/api/mock",
+        warns: false,
+      },
+    ],
+    [
+      "a non-loopback STUDIO_MOCK_URL is ignored, with a warning, for PORT",
+      {
+        mockUrl: "https://evil.example/api/mock",
+        port: "4000",
+        origin: "http://localhost:4000",
+        internal: "http://127.0.0.1:4000/api/mock",
+        warns: true,
+      },
+    ],
+    [
+      "an empty STUDIO_MOCK_URL is no override, so PORT decides",
+      {
+        mockUrl: "",
+        port: "4000",
+        origin: "http://localhost:4000",
+        internal: "http://127.0.0.1:4000/api/mock",
+        warns: false,
+      },
+    ],
+  ])("%s", async (_, { mockUrl, port, origin, internal, warns }) => {
+    const env = await loadEnv(mockUrl, port);
+    expect(env.getStudioOrigin()).toBe(origin);
+    expect(env.getProxyBaseUrl()).toBe(`${origin}/api/paypal`);
+    expect(env.getMockBaseUrl()).toBe(internal);
+    expect(env.getApprovalReturnUrls().returnUrl).toBe(`${origin}/approve`);
+    if (warns) {
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("Ignoring STUDIO_MOCK_URL"),
+      );
+    } else {
+      expect(warn).not.toHaveBeenCalled();
+    }
+  });
+
+  // HATEOAS links and the certificate URL the emulator hands out.
+  it("mints the emulator's public links on the bound port", async () => {
+    const env = await loadEnv(undefined, "4000");
+    expect(env.getMockPublicUrl()).toBe("http://localhost:4000/api/mock");
+  });
+
+  // Next writes PORT after the socket is bound, so the answer is read per
+  // call rather than frozen by whichever value was there when env.ts loaded.
+  it("follows PORT set after the module loaded", async () => {
+    const env = await loadEnv();
+    expect(env.getStudioOrigin()).toBe("http://localhost:2999");
+    vi.stubEnv("PORT", "4000");
+    expect(env.getStudioOrigin()).toBe("http://localhost:4000");
+    expect(env.getStudioPort()).toBe("4000");
+  });
+});
+
 describe("isStudioApprovalPage (#1022)", () => {
   it.each([
     ["the return leg Studio hands out", "http://localhost:2999/approve", true],
@@ -102,6 +223,16 @@ describe("isStudioApprovalPage (#1022)", () => {
   it("follows STUDIO_MOCK_URL's origin, as the return leg does", async () => {
     const env = await loadEnv("http://127.0.0.1:4100/api/mock");
     expect(env.isStudioApprovalPage("http://127.0.0.1:4100/approve")).toBe(
+      true,
+    );
+    expect(env.isStudioApprovalPage("http://localhost:2999/approve")).toBe(
+      false,
+    );
+  });
+
+  it("follows the bound port, as the return leg does", async () => {
+    const env = await loadEnv(undefined, "4000");
+    expect(env.isStudioApprovalPage("http://localhost:4000/approve")).toBe(
       true,
     );
     expect(env.isStudioApprovalPage("http://localhost:2999/approve")).toBe(
