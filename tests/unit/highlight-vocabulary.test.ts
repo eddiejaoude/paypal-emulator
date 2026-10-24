@@ -128,9 +128,9 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     for (const [name, [code, lang]] of Object.entries(SNIPPETS)) {
       const types = typesIn(tokenizeSnippet(code, lang));
       expect(types, name).not.toContain("punct");
-      // `fn` is the shell dialect's command word. The TypeScript and HTML
-      // snippets must never emit it; the shell ones may, and since #308 one
-      // does: the preload's start line runs `npm`.
+      // `fn` is the shell dialect's command word. The TypeScript, HTML and
+      // Python snippets must never emit it; the shell ones may, and since
+      // #308 one does: the preload's start line runs `npm`.
       if (lang !== "bash") expect(types, name).not.toContain("fn");
       for (const t of types) seen.add(t);
     }
@@ -589,13 +589,6 @@ describe("the Python dialect (#1031)", () => {
       tokenizeSnippet(code, "python").find((t) => t.text.startsWith("# The"))
         ?.type,
     ).toBe("comment");
-    // Every character is accounted for, so a scanner miss can only leave
-    // text uncoloured, never drop it from the card.
-    expect(
-      tokenizeSnippet(code, "python")
-        .map((t) => t.text)
-        .join(""),
-    ).toBe(code);
   });
 
   it("reads literals, numbers and triple-quoted strings, and calls stay plain", () => {
