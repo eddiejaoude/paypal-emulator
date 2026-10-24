@@ -270,6 +270,7 @@ const ALLOWLIST = {
       "Read by `npm run tunnel:install`, from the shell, not from .env.local.",
     E2E_PORT:
       "Exported for a test run; playwright.config.ts reads the shell, not .env.local.",
+    PORT: "Written by Next.js once it is listening, from `-p` (lib/env.ts getStudioPort, #1037). Next's CLI reads the port before any .env file loads, and a PORT=4001 in .env.local beside `next dev -p 4000` left process.env.PORT at 4000, so offering it there would advertise a line that does nothing. .env.example says how to change the port instead.",
     PW_PR_EVIDENCE:
       "Exported only for focused Playwright evidence capture; e2e specs read the shell, not .env.local.",
     PW_PR_EVIDENCE_PHASE:

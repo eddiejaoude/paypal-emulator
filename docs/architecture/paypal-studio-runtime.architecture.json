@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-dev-studio",
-      "revision": "bc0258f706a71c3842759d2685c7c127b00d156d"
+      "revision": "af0a8fabe8501c82d8eebdc42f2473546f774395"
     },
     "viewBox": [1600, 680]
   },
@@ -21,7 +21,7 @@
       "sources": [
         {
           "path": "lib/env.ts",
-          "line": 176,
+          "line": 223,
           "label": "Sandbox API base"
         },
         {
@@ -48,7 +48,7 @@
         {
           "path": "lib/tunnel.ts",
           "line": 48,
-          "end_line": 52,
+          "end_line": 61,
           "label": "Loopback target"
         }
       ]
@@ -156,8 +156,8 @@
       "sources": [
         {
           "path": "lib/env.ts",
-          "line": 323,
-          "end_line": 325,
+          "line": 370,
+          "end_line": 372,
           "label": "Forward target"
         },
         {
@@ -220,8 +220,8 @@
       "sources": [
         {
           "path": "lib/env.ts",
-          "line": 15,
-          "end_line": 43,
+          "line": 61,
+          "end_line": 89,
           "label": "Offline mode"
         },
         {

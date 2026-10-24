@@ -3,7 +3,7 @@
  * for the sandbox contract runner as well: vitest.contract.config.ts loads
  * this file too, because that is the one suite carrying real credentials.
  *
- * Three policies, all installed before each test file is evaluated:
+ * Four policies, all installed before each test file is evaluated:
  *
  * 1. The inherited `STUDIO_DATA_DIR` is replaced by a quarantine directory.
  *    A module alias can refuse a data dir Studio resolves in THIS process,
@@ -20,6 +20,11 @@
  * 3. The child-process launchers are patched, for the one case the
  *    quarantine cannot reach: an environment a test builds from scratch
  *    rather than inherits.
+ * 4. An inherited `PORT` is removed. Studio derives its own origin, its
+ *    emulator URLs and its tunnel target from the port Next is bound to
+ *    (lib/env.ts `getStudioPort`), so a `PORT` left in the developer's shell
+ *    would move every expected `localhost:2999` in the suite and fail files
+ *    that never mention a port (#1037). A test that needs one stubs it.
  *
  * The marker lives on the builtin object because Vitest may execute this
  * setup file more than once per worker; the environment reset is repeated
@@ -37,6 +42,7 @@ import {
 } from "./stubs/data-dir-check";
 
 process.env.STUDIO_DATA_DIR = QUARANTINE_DATA_DIR;
+delete process.env.PORT;
 
 const INSTALLED = Symbol.for("studio.test-filesystem-guard");
 
