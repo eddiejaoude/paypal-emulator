@@ -136,6 +136,7 @@ import {
 } from "@/lib/env";
 import { pinnedOfflineByEnv } from "@/lib/env-flags";
 import {
+  ADD_SANDBOX_APP_HREF,
   FORWARD_TARGET_HREF,
   LEAVE_SNAPSHOT_ACTION,
   MODE_CONTROL_LABEL,
@@ -1605,10 +1606,6 @@ function forwardUrlCheck(): HealthCheck {
  */
 const AUTH_CHECK_TIMEOUT_MS = 5_000;
 
-/** The Settings section holding "Add sandbox app" and the profile list. */
-const SANDBOX_PROFILES_HREF =
-  "/dashboard/settings?tab=sandbox#sandbox-profiles";
-
 /**
  * "PayPal API authentication": a real token exchange for the active sandbox
  * app every time Health runs, through the same uncached, single-attempt
@@ -1651,7 +1648,7 @@ async function apiAuthCheck(): Promise<HealthCheck> {
       ...check,
       status: "fail",
       detail: NO_SANDBOX_CREDENTIALS_MESSAGE,
-      fixUrl: SANDBOX_PROFILES_HREF,
+      fixUrl: ADD_SANDBOX_APP_HREF,
       fixLabel: "Open sandbox profiles",
     };
   }
@@ -1713,7 +1710,7 @@ async function apiAuthCheck(): Promise<HealthCheck> {
       ...check,
       status: "fail",
       detail: refusedPairMessage(credentials.label, exchange),
-      fixUrl: SANDBOX_PROFILES_HREF,
+      fixUrl: ADD_SANDBOX_APP_HREF,
       fixLabel: "Open sandbox profiles",
     };
   }
