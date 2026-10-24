@@ -20,6 +20,7 @@ import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as PayoutActionsModule from "@/app/actions/payout";
 import type * as PayoutStoreModule from "@/lib/payout-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
+import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
 
 // The actions refuse a non-local caller (assertLocalRequest, #525), which
 // needs a request context to read a Host from: the dashboard's own loopback.
@@ -347,5 +348,71 @@ describe("payout items", () => {
       (await call("GET", ["v1", "payments", "payouts-item", "ITEM-NOPE"]))
         .status,
     ).toBe(404);
+  });
+});
+
+/**
+ * Payments v1 shares `/v1/payments` with Payouts v1 and is not served (#1032):
+ * the router's 404 for it is the ordinary unserved-route answer, byte for byte
+ * apart from a message that goes on to say why, and the Payouts routes beside
+ * it are untouched.
+ */
+describe("Payments v1 beside Payouts v1", () => {
+  const UNSERVED_PREFIX = "No mock handler";
+
+  it("404s a v1 payment like any unserved route, and its message says why", async () => {
+    const legacy = await call("POST", ["v1", "payments", "payment"], {
+      intent: "sale",
+    });
+    const generic = await call("POST", ["v9", "not", "a", "real", "endpoint"]);
+
+    expect(legacy.status).toBe(404);
+    // Same envelope as any unserved route: the same fields, and the same
+    // name, details and links. Only the message (and the per-call debug_id)
+    // differ.
+    const answer = body(legacy);
+    const unserved = body(generic);
+    expect(Object.keys(answer).sort()).toEqual(Object.keys(unserved).sort());
+    expect(answer.name).toBe("RESOURCE_NOT_FOUND");
+    expect(answer.name).toBe(unserved.name);
+    expect(answer.details).toEqual(unserved.details);
+    expect(answer.links).toEqual(unserved.links);
+
+    const text = String(answer.message);
+    expect(
+      text.startsWith(`${UNSERVED_PREFIX} for POST /v1/payments/payment.`),
+    ).toBe(true);
+    expect(text).toMatch(/deprecated Payments v1/);
+    expect(text).toMatch(/emulator does not serve it/);
+    expect(text).toMatch(/Orders v2/);
+    expect(text).toContain(PAYMENTS_V1_UPGRADE_GUIDE);
+  });
+
+  it.each([
+    ["a longer segment", ["v1", "payments", "paymentx"]],
+    ["the catch-all example", ["v9", "not", "a", "real", "endpoint"]],
+  ])(
+    "boundary: %s keeps the plain unserved message",
+    async (_name, segments) => {
+      const answer = await call("POST", segments);
+      expect(answer.status).toBe(404);
+      expect(body(answer).message).toBe(
+        `${UNSERVED_PREFIX} for POST /${segments.join("/")}`,
+      );
+    },
+  );
+
+  it("boundary: Payouts v1 is still served, and its own 404 names no deprecation", async () => {
+    const id = await createBatch(["12.00"]);
+    const batch = await call("GET", ["v1", "payments", "payouts", id]);
+    expect(batch.status).toBe(200);
+    const item = await call("GET", [
+      "v1",
+      "payments",
+      "payouts-item",
+      "ITEM-NOPE",
+    ]);
+    expect(item.status).toBe(404);
+    expect(String(body(item).message)).not.toMatch(/Payments v1/);
   });
 });

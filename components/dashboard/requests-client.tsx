@@ -29,7 +29,12 @@ import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
 import { ERROR_INBOX_HREF } from "@/lib/error-groups";
-import { explainPayPalError } from "@/lib/paypal-errors";
+import {
+  explainPayPalError,
+  PAYMENTS_V1_UPGRADE_GUIDE,
+  showsLegacyPaymentsV1Chip,
+} from "@/lib/paypal-errors";
+import { chipStyles } from "@/components/ui/badge";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { ErrorExplanationCard } from "@/components/dashboard/error-explanation-card";
 import { methodStyle } from "@/components/dashboard/request-styles";
@@ -136,7 +141,11 @@ function pretty(text: string): string {
  * so deciphering INSTRUMENT_DECLINED never needs a search engine.
  */
 function ErrorExplainer({ log }: { log: ApiLogEntry }) {
-  const explanations = explainPayPalError(log.status, log.responseBody);
+  const explanations = explainPayPalError(
+    log.status,
+    log.responseBody,
+    log.path,
+  );
   if (explanations.length === 0) return null;
 
   return (
@@ -889,6 +898,26 @@ export function RequestsClient({
                         <span className="font-mono text-xs text-zinc-300">
                           {log.path}
                         </span>
+                        {/* On the sandbox a v1 payment call succeeds, so
+                            nothing else on the row says PayPal is retiring
+                            the API it uses (#1032). Offline the 404's own
+                            explanation says it instead. stopPropagation
+                            keeps following the link from toggling the row. */}
+                        {showsLegacyPaymentsV1Chip(log.target, log.path) && (
+                          <a
+                            href={PAYMENTS_V1_UPGRADE_GUIDE}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className={`ml-2 inline-flex min-h-6 items-center rounded border px-1.5 text-[10px] font-medium underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 ${chipStyles.waiting}`}
+                          >
+                            Legacy Payments v1
+                            <span className="sr-only">
+                              : read PayPal&apos;s upgrade guide (opens in a new
+                              tab)
+                            </span>
+                          </a>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         <span

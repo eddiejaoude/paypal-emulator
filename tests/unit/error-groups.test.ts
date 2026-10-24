@@ -228,6 +228,59 @@ describe("grouping failed calls", () => {
     ]);
   });
 
+  it("explains a 404 on a Payments v1 path as that API, in its own group, with its identifiers kept", () => {
+    const unserved = JSON.stringify({
+      name: "RESOURCE_NOT_FOUND",
+      details: [{ issue: "INVALID_RESOURCE_ID" }],
+    });
+    const inbox = groupFailures([
+      call({
+        id: "req-v1-1",
+        path: "/v1/payments/payment",
+        status: 404,
+        responseBody: unserved,
+      }),
+      call({
+        id: "req-v1-2",
+        path: "/v1/payments/payment",
+        status: 404,
+        responseBody: unserved,
+      }),
+      call({
+        id: "req-stale",
+        path: "/v2/checkout/orders/ORDER-GONE",
+        method: "GET",
+        status: 404,
+        responseBody: unserved,
+      }),
+    ]);
+    const v1 = inbox.groups.find((g) => g.endpoint === "/v1/payments/payment");
+    expect(v1?.count).toBe(2);
+    expect(v1?.failureClass).toBe("not-found");
+    expect(v1?.identifiers).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
+    ]);
+    expect(v1?.explanations.map((e) => e.code)).toEqual(["Payments v1"]);
+
+    // Boundary: a stale Orders v2 id with the same body keeps the id's
+    // explanation, and never shares the v1 group.
+    const stale = inbox.groups.find((g) => g.endpoint !== v1?.endpoint);
+    expect(stale?.explanations.map((e) => e.code)).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
+    ]);
+  });
+
+  it("boundary: a non-404 on a Payments v1 path is explained by its identifiers", () => {
+    const inbox = groupFailures([
+      call({ id: "req-v1-422", path: "/v1/payments/payment" }),
+    ]);
+    expect(inbox.groups[0]?.explanations.map((e) => e.code)).toEqual([
+      "ORDER_NOT_APPROVED",
+    ]);
+  });
+
   it("counts successes into the endpoint's calls but never into a group", () => {
     const inbox = groupFailures([
       call({ id: "req-ok-1", status: 201, responseBody: "" }),

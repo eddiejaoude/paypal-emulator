@@ -25,6 +25,11 @@
  * have walled the tool bridge out of the extraction and left copy seven
  * standing.
  *
+ * It also holds the one rule for spotting a call to the deprecated Payments
+ * v1 API by its path (`isLegacyPaymentsV1Path`, #1032), because the
+ * explainer, the emulator's own 404 and the API Requests chip all ask it, and
+ * three copies of a path rule would disagree about `payouts` sooner or later.
+ *
  * Client-safe and dependency-free: the only import is a TYPE, erased at
  * compile time, and this module renders in a client component.
  */
@@ -33,7 +38,7 @@ import type { UnprocessableDetail } from "@/lib/emulator/wire";
 import { MINT_TOKEN_ACTION } from "@/lib/mode-copy";
 
 export interface ErrorExplanation {
-  /** The identifier that matched (issue, name, or HTTP status). */
+  /** What matched: an issue, a name, an HTTP status, or the API a path is in. */
   code: string;
   /** What the error actually means. */
   meaning: string;
@@ -55,6 +60,14 @@ const SUBSCRIPTIONS_DOCS =
 const AUTH_DOCS = "https://developer.paypal.com/api/rest/authentication/";
 const FUNDING_FAILURE_DOCS =
   "https://developer.paypal.com/docs/checkout/standard/customize/handle-funding-failures/";
+
+/**
+ * PayPal's Payments v1 to v2 upgrade guide, which maps every v1 call to its
+ * Orders v2 or Payments v2 replacement: where a legacy Payments v1 call is
+ * sent, whichever surface spotted it (#1032).
+ */
+export const PAYMENTS_V1_UPGRADE_GUIDE =
+  "https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration";
 
 /**
  * PayPal's own status page for the sandbox: where a call that got no answer,
@@ -502,13 +515,122 @@ export const NO_RESPONSE_EXPLANATION: ErrorExplanation = {
 };
 
 /**
+ * The Payments v1 resource families PayPal's upgrade guide maps to Orders v2
+ * and Payments v2 (PAYMENTS_V1_UPGRADE_GUIDE, "Endpoint mapping"). Payouts
+ * also live under `/v1/payments`, as `payouts` and `payouts-item`, and are
+ * NOT here: they are Payouts v1, a current API the emulator serves
+ * (lib/emulator/handlers/router.ts, "Payouts v1").
+ */
+const PAYMENTS_V1_RESOURCES = [
+  "payment",
+  "sale",
+  "authorization",
+  "orders",
+  "capture",
+  "refund",
+] as const;
+
+export type PaymentsV1Resource = (typeof PAYMENTS_V1_RESOURCES)[number];
+
+/**
+ * Which Payments v1 resource `path` addresses, or undefined for any other
+ * path. Matched on whole segments, never on a prefix, so `/v1/payments/payouts`
+ * and `/v1/payments/paymentx` are not v1 payments. `path` is a recorded or
+ * routed path with or without its leading slash, and its query is ignored.
+ * Case-sensitive, as PayPal's routes and the emulator's router are.
+ */
+export function paymentsV1Resource(
+  path: string,
+): PaymentsV1Resource | undefined {
+  const [version, api, resource] = (path.split("?")[0] ?? "")
+    .replace(/^\/+/, "")
+    .split("/");
+  if (version !== "v1" || api !== "payments") return undefined;
+  return PAYMENTS_V1_RESOURCES.find((known) => known === resource);
+}
+
+/** Whether `path` is a call to the deprecated Payments v1 API. */
+export function isLegacyPaymentsV1Path(path: string): boolean {
+  return paymentsV1Resource(path) !== undefined;
+}
+
+/**
+ * Whether a recorded call earns the "Legacy Payments v1" chip on API
+ * Requests: a sandbox call that creates, reads or executes a v1 payment.
+ * Offline the call fails and its 404 explanation already says so; on the
+ * sandbox it succeeds, and this chip is the only thing that flags it.
+ *
+ * Only the `payment` family (`/v1/payments/payment` and everything under
+ * it): every v1 checkout starts there, and nothing current calls it, so the
+ * chip is never wrong. A `sale` is excluded because subscription payments are
+ * still v1 sales in production (lib/emulator/wire.ts, buildSaleRefund), so a
+ * sale call can be current code; `refund` for the same reason, since a sale
+ * refund is read back as a v1 refund. The other families only exist behind a
+ * v1 payment, whose own row carries the chip.
+ */
+export function showsLegacyPaymentsV1Chip(
+  target: string,
+  path: string,
+): boolean {
+  return target === "sandbox" && paymentsV1Resource(path) === "payment";
+}
+
+const PAYMENTS_V1: CatalogEntry = {
+  meaning:
+    "This is a Payments v1 call. PayPal has deprecated Payments v1 and will remove it: Orders v2 and Payments v2 replace it.",
+  cause:
+    "Offline, Studio's emulator does not serve Payments v1, so every v1 call answers 404 whatever id it names. Against PayPal's sandbox, a 404 here means the id does not exist. Code built on paypal-rest-sdk, an older tutorial or generated code often still calls v1.",
+  fix: "Create the payment with POST /v2/checkout/orders and capture or authorize it there, then use /v2/payments for captures, refunds and authorizations. PayPal's upgrade guide maps every v1 call to its replacement.",
+  docsUrl: PAYMENTS_V1_UPGRADE_GUIDE,
+};
+
+/**
+ * A sale is how a subscription payment is still recorded in production, so
+ * its fix names both readers: the one refunding a subscription payment, who
+ * rehearses that offline from the subscription's row, and the one-time
+ * payment, which has a Payments v2 home.
+ */
+const PAYMENTS_V1_SALE: CatalogEntry = {
+  ...PAYMENTS_V1,
+  fix: "Refunding a subscription payment is still a v1 sale refund in production. Offline, rehearse it from the subscription's row on Subscriptions: Simulate, then Refund last payment fires PAYMENT.SALE.REFUNDED as PayPal does. For a one-time payment, read and refund the capture with Payments v2: GET /v2/payments/captures/{id} and POST /v2/payments/captures/{id}/refund.",
+};
+
+/**
+ * The one explanation a 404 on a Payments v1 path gets, or undefined for any
+ * other status or path. A 404 there blames an id the developer may never have
+ * got wrong: offline the emulator answers every v1 call that way, and the
+ * body's INVALID_RESOURCE_ID would otherwise be explained as a stale id. Any
+ * other status on a v1 path is explained by its body, as before.
+ *
+ * Shared by the per-request explainer below and the recurring-error inbox
+ * (lib/error-groups.ts), so a v1 call reads the same in both.
+ */
+export function paymentsV1Explanation(
+  httpStatus: number,
+  path: string,
+): ErrorExplanation | undefined {
+  if (httpStatus !== 404) return undefined;
+  const resource = paymentsV1Resource(path);
+  if (resource === undefined) return undefined;
+  return {
+    code: "Payments v1",
+    ...(resource === "sale" ? PAYMENTS_V1_SALE : PAYMENTS_V1),
+  };
+}
+
+/**
  * Explain a failed API request. Returns one explanation per recognised
  * identifier (deduped, details-first), or a single HTTP-status fallback when
  * nothing in the body is recognisable. Non-error statuses return [].
+ *
+ * `path` is the request's path, when the caller has it. A 404 on a Payments
+ * v1 path is explained as the deprecated API it is, instead of by the id the
+ * body blames (paymentsV1Explanation).
  */
 export function explainPayPalError(
   httpStatus: number,
   responseBody: string,
+  path?: string,
 ): ErrorExplanation[] {
   if (httpStatus !== 0 && (httpStatus < 400 || Number.isNaN(httpStatus))) {
     return [];
@@ -516,6 +638,9 @@ export function explainPayPalError(
   if (httpStatus === 0) {
     return [NO_RESPONSE_EXPLANATION];
   }
+  const paymentsV1 =
+    path === undefined ? undefined : paymentsV1Explanation(httpStatus, path);
+  if (paymentsV1) return [paymentsV1];
 
   // Candidates are collected details-first, so specific issues explain
   // before generic top-level names; codes without a catalog entry (like the

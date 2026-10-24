@@ -531,6 +531,44 @@ describe("what the manifest says is missing", () => {
   });
 });
 
+describe("the error explanations a request file carries", () => {
+  /** The emulator's unserved-route body: a 404 that blames an id. */
+  const UNSERVED = JSON.stringify({
+    name: "RESOURCE_NOT_FOUND",
+    message: "No mock handler for POST /v1/payments/payment",
+    details: [{ issue: "INVALID_RESOURCE_ID" }],
+  });
+
+  function explanationCodes(path: string): string[] {
+    const session = buildDebugSession(
+      sources({
+        evidence: {
+          ...checkoutEvidence(),
+          calls: [
+            call({ id: "log-404", path, status: 404, responseBody: UNSERVED }),
+          ],
+          deliveries: [],
+        },
+      }),
+    );
+    const request = JSON.parse(fileMatching(session, /^requests\/001-/)) as {
+      errorExplanations: Array<{ code: string }>;
+    };
+    return request.errorExplanations.map((e) => e.code);
+  }
+
+  it("explains a 404 on a Payments v1 path as that API, not as a bad id (#1032)", () => {
+    expect(explanationCodes("/v1/payments/payment")).toEqual(["Payments v1"]);
+  });
+
+  it("boundary: the same body on an Orders v2 path keeps the id's explanation", () => {
+    expect(explanationCodes(`/v2/checkout/orders/${ORDER_ID}`)).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
+    ]);
+  });
+});
+
 describe("the order records are listed and kept in", () => {
   it("follows the trace, so a webhook minted during its capture reads after it", () => {
     /* The emulator mints the delivery while it answers the capture, and the

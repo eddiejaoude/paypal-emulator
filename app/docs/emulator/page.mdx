@@ -18,6 +18,17 @@ evidence](/docs/compatibility) answers "what is known about this one
 operation", row by row, and says `not verified` where the repository holds no
 evidence.
 
+Payments v1 is not served either, because PayPal has deprecated it and will
+remove it. A call under `/v1/payments/payment`, `sale`, `authorization`,
+`orders`, `capture` or `refund` gets the same `404`, and its message goes on
+to say that Orders v2 and Payments v2 replace it. API Requests explains that
+404 as a Payments v1 call rather than as a bad id, and on the sandbox target,
+where the call succeeds, a `/v1/payments/payment` row carries a **Legacy
+Payments v1** chip. Both link PayPal's
+[upgrade guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration),
+which maps each v1 call to its replacement. Payouts v1, under
+`/v1/payments/payouts`, is a current API and is served.
+
 | PayPal API                             | Emulator coverage                                                                                                                            | What still requires PayPal sandbox                                                                                         |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | **OAuth 2.0 token exchange**           | **Workflow only.** The emulator requires Basic credentials, mints a bearer token, and requires that token on every protected route.          | Real credential rejection, granted scopes, app permissions, account eligibility, and token behavior tied to a PayPal app.  |

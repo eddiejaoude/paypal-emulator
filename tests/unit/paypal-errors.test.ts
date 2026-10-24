@@ -3,7 +3,12 @@ import {
   catalogExplanation,
   errorBodyMessage,
   explainPayPalError,
+  isLegacyPaymentsV1Path,
+  PAYMENTS_V1_UPGRADE_GUIDE,
+  paymentsV1Resource,
+  showsLegacyPaymentsV1Chip,
 } from "@/lib/paypal-errors";
+import { notFound } from "@/lib/emulator/wire";
 import { at } from "../support/at";
 
 const body = (obj: unknown) => JSON.stringify(obj);
@@ -161,6 +166,168 @@ describe("catalogExplanation", () => {
       expect(out.map((e) => e.code)).toEqual(["HTTP 422"]);
     },
   );
+});
+
+/**
+ * Payments v1 (#1032): a path rule on whole segments, so the Payouts v1 routes
+ * that share `/v1/payments` are never mistaken for it, and a 404 on it is
+ * explained as the deprecated API rather than as the id its body blames.
+ */
+describe("isLegacyPaymentsV1Path", () => {
+  it.each([
+    ["/v1/payments/payment", "payment"],
+    ["v1/payments/payment", "payment"],
+    ["/v1/payments/payment/", "payment"],
+    ["/v1/payments/payment/PAY-1AB23456CD789012E/execute", "payment"],
+    ["/v1/payments/payment?count=10", "payment"],
+    ["//v1/payments/payment", "payment"],
+    ["/v1/payments/sale/8AB12345CD678901E/refund", "sale"],
+    ["/v1/payments/authorization/2DC87612EK520411B/capture", "authorization"],
+    ["/v1/payments/orders/O-3SP845109F051535C/do-void", "orders"],
+    ["/v1/payments/capture/8F148933LY9388354", "capture"],
+    ["/v1/payments/refund/1JU08902781691411", "refund"],
+  ])("matches %s as the %s family", (path, resource) => {
+    expect(paymentsV1Resource(path)).toBe(resource);
+    expect(isLegacyPaymentsV1Path(path)).toBe(true);
+  });
+
+  it.each([
+    ["Payouts v1 batches", "/v1/payments/payouts"],
+    ["a Payouts v1 batch", "/v1/payments/payouts/5UXD2E8A7EBQJ"],
+    ["a Payouts v1 item", "/v1/payments/payouts-item/8AELMXH8UB2P8"],
+    ["a Payouts v1 item cancel", "/v1/payments/payouts-item/8AELMXH8/cancel"],
+    ["a longer segment", "/v1/payments/paymentx"],
+    ["a plural segment", "/v1/payments/payments"],
+    ["a segment that only starts the same", "/v1/payments/sales/1"],
+    ["another case", "/v1/payments/Payment"],
+    ["another version", "/v2/payments/payment"],
+    ["Payments v2", "/v2/payments/captures/8F148933LY9388354"],
+    ["Orders v2", "/v2/checkout/orders"],
+    ["the bare API root", "/v1/payments"],
+    ["the router's catch-all example", "/v9/not/a/real/endpoint"],
+    [
+      "the family in the query only",
+      "/v1/oauth2/token?next=/v1/payments/payment",
+    ],
+    ["an empty path", ""],
+    ["a lone slash", "/"],
+  ])("boundary: %s (%s) is not Payments v1", (_name, path) => {
+    expect(paymentsV1Resource(path)).toBeUndefined();
+    expect(isLegacyPaymentsV1Path(path)).toBe(false);
+  });
+});
+
+describe("explainPayPalError with a Payments v1 path", () => {
+  /** The emulator's own unserved-route answer, exactly as the router builds it. */
+  const unserved = body(
+    notFound("No mock handler for POST /v1/payments/payment").body,
+  );
+
+  it("explains a 404 as Payments v1 once, linking the upgrade guide, with no id explanation", () => {
+    const out = explainPayPalError(404, unserved, "/v1/payments/payment");
+    expect(out).toHaveLength(1);
+    expect(at(out, 0).code).toBe("Payments v1");
+    expect(at(out, 0).meaning).toMatch(/deprecated Payments v1/);
+    expect(at(out, 0).fix).toMatch(/\/v2\/checkout\/orders/);
+    expect(at(out, 0).docsUrl).toBe(PAYMENTS_V1_UPGRADE_GUIDE);
+    expect(out.map((e) => e.code)).not.toContain("INVALID_RESOURCE_ID");
+    expect(out.map((e) => e.code)).not.toContain("RESOURCE_NOT_FOUND");
+  });
+
+  it("points a sale's fix at the subscription row's refund control", () => {
+    const [sale] = explainPayPalError(
+      404,
+      unserved,
+      "/v1/payments/sale/8AB12345CD678901E/refund",
+    );
+    expect(sale?.code).toBe("Payments v1");
+    expect(sale?.fix).toMatch(/Refund last payment/);
+    expect(sale?.fix).toMatch(/\/v2\/payments\/captures\/\{id\}\/refund/);
+    const [payment] = explainPayPalError(404, unserved, "/v1/payments/payment");
+    expect(payment?.fix).not.toMatch(/Refund last payment/);
+  });
+
+  it.each([
+    ["a longer segment", "/v1/payments/paymentx"],
+    ["the router's catch-all example", "/v9/not/a/real/endpoint"],
+    ["a Payouts v1 item", "/v1/payments/payouts-item/8AELMXH8UB2P8"],
+  ])("boundary: a 404 on %s keeps the body's explanation", (_name, path) => {
+    const out = explainPayPalError(404, unserved, path);
+    expect(out.map((e) => e.code)).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
+    ]);
+  });
+
+  it("boundary: an unknown Orders v2 id keeps RESOURCE_NOT_FOUND", () => {
+    const out = explainPayPalError(
+      404,
+      body({ name: "RESOURCE_NOT_FOUND", message: "Order X not found" }),
+      "/v2/checkout/orders/ORDER-NEVER-CREATED",
+    );
+    expect(out.map((e) => e.code)).toEqual(["RESOURCE_NOT_FOUND"]);
+  });
+
+  it.each([400, 401, 422, 500])(
+    "boundary: a %i on a v1 path is explained by its body, as before",
+    (status) => {
+      const sent = body({ name: "INTERNAL_SERVICE_ERROR" });
+      const withPath = explainPayPalError(status, sent, "/v1/payments/payment");
+      expect(withPath).toEqual(explainPayPalError(status, sent));
+      expect(withPath.map((e) => e.code)).not.toContain("Payments v1");
+    },
+  );
+
+  it("boundary: a v1 call that got no response is still a network failure", () => {
+    const out = explainPayPalError(0, "fetch failed", "/v1/payments/payment");
+    expect(out.map((e) => e.code)).toEqual(["NO_RESPONSE"]);
+  });
+
+  it("boundary: a successful v1 call explains nothing", () => {
+    expect(
+      explainPayPalError(201, body({ id: "PAY-1" }), "/v1/payments/payment"),
+    ).toEqual([]);
+  });
+
+  it("boundary: no path is the explanation it always was", () => {
+    expect(explainPayPalError(404, unserved).map((e) => e.code)).toEqual([
+      "INVALID_RESOURCE_ID",
+      "RESOURCE_NOT_FOUND",
+    ]);
+  });
+});
+
+describe("showsLegacyPaymentsV1Chip", () => {
+  it("chips a sandbox call that creates, reads or executes a v1 payment", () => {
+    for (const path of [
+      "/v1/payments/payment",
+      "/v1/payments/payment/PAY-1AB23456CD789012E",
+      "/v1/payments/payment/PAY-1AB23456CD789012E/execute",
+    ]) {
+      expect(showsLegacyPaymentsV1Chip("sandbox", path), path).toBe(true);
+    }
+  });
+
+  it.each([
+    [
+      "a sale, which subscription payments still are",
+      "sandbox",
+      "/v1/payments/sale/8AB12345CD678901E",
+    ],
+    ["a sale refund", "sandbox", "/v1/payments/sale/8AB12345CD678901E/refund"],
+    ["a v1 refund read", "sandbox", "/v1/payments/refund/1JU08902781691411"],
+    ["Orders v2", "sandbox", "/v2/checkout/orders"],
+    ["Payouts v1", "sandbox", "/v1/payments/payouts"],
+    [
+      "the emulator, whose 404 explains itself",
+      "emulator",
+      "/v1/payments/payment",
+    ],
+    ["a cassette replay", "cassette", "/v1/payments/payment"],
+    ["an unknown target", "", "/v1/payments/payment"],
+  ])("boundary: %s is not chipped", (_name, target, path) => {
+    expect(showsLegacyPaymentsV1Chip(target, path)).toBe(false);
+  });
 });
 
 /**

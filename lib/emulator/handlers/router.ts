@@ -20,6 +20,10 @@ import {
 import { CERT_PATH } from "@/lib/emulator/cert";
 import { asObject, notFound, type EmulatorResponse } from "@/lib/emulator/wire";
 import {
+  isLegacyPaymentsV1Path,
+  PAYMENTS_V1_UPGRADE_GUIDE,
+} from "@/lib/paypal-errors";
+import {
   documentedBody,
   findOperation,
   operationLinkDecoration,
@@ -854,5 +858,13 @@ async function dispatch(
     return handleApprove(query.get("token") ?? "", options.wantsHtml ?? false);
   }
 
-  return notFound(`No mock handler for ${method} /${path}`);
+  // A Payments v1 call keeps the same 404, name, details and links, and the
+  // message keeps its prefix (tests and the docs detect "unserved" by it); it
+  // only goes on to say why, because a 404 alone reads as a bad id (#1032).
+  const unserved = `No mock handler for ${method} /${path}`;
+  return notFound(
+    isLegacyPaymentsV1Path(path)
+      ? `${unserved}. PayPal has deprecated Payments v1 and the emulator does not serve it: Orders v2 and Payments v2 replace it. Upgrade guide: ${PAYMENTS_V1_UPGRADE_GUIDE}`
+      : unserved,
+  );
 }

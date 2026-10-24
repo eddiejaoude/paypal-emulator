@@ -16,7 +16,9 @@
  * Guidance comes only from the catalog in lib/paypal-errors.ts. A body that
  * names no identifier is an unknown shape and is left without advice, rather
  * than handed the HTTP-status fallback the per-request explainer uses: an
- * inbox that ranks failures must not rank a guess alongside a diagnosis.
+ * inbox that ranks failures must not rank a guess alongside a diagnosis. The
+ * one reading of a PATH it shares with that explainer is a 404 on the
+ * deprecated Payments v1 API, which is a diagnosis too (#1032).
  *
  * Pure and free of "server-only", like lib/request-correlation.ts: the store
  * builds the inbox on the server, the page renders its labels, and the unit
@@ -28,6 +30,7 @@ import {
   errorBodyMessage,
   errorIdentifiers,
   NO_RESPONSE_EXPLANATION,
+  paymentsV1Explanation,
   type ErrorExplanation,
 } from "@/lib/paypal-errors";
 import {
@@ -156,7 +159,10 @@ export interface ErrorGroup {
   status: number;
   /** Every identifier the bodies carried, details first; empty = unknown. */
   identifiers: string[];
-  /** The catalog's explanations of those identifiers, and nothing else. */
+  /**
+   * The catalog's explanations of those identifiers, and nothing else; or,
+   * for a 404 on a Payments v1 path, the one explanation of that API.
+   */
   explanations: ErrorExplanation[];
   /** The sentence the newest body carried, when it carried one. */
   message?: string;
@@ -340,6 +346,7 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
     let group = groups.get(key)?.group;
     if (!group) {
       const message = errorBodyMessage(parseBody(responseBody), "");
+      const paymentsV1 = paymentsV1Explanation(call.status, endpoint);
       group = {
         id: groupId(key),
         failureClass: failureClass(call.status, identifiers),
@@ -349,13 +356,18 @@ export function groupFailures(calls: readonly InboxCall[]): ErrorInbox {
         endpoint,
         status: call.status,
         identifiers,
+        // A 404 on a Payments v1 path gets the per-request explainer's own
+        // reading of it, not the id its body blames (#1032). The group key
+        // already keeps these apart: the endpoint is in it.
         explanations:
           call.status === 0
             ? [NO_RESPONSE_EXPLANATION]
-            : identifiers.flatMap((code) => {
-                const explanation = catalogExplanation(code);
-                return explanation ? [explanation] : [];
-              }),
+            : paymentsV1 !== undefined
+              ? [paymentsV1]
+              : identifiers.flatMap((code) => {
+                  const explanation = catalogExplanation(code);
+                  return explanation ? [explanation] : [];
+                }),
         ...(message ? { message } : {}),
         count: 0,
         firstSeen: call.createdAt,
