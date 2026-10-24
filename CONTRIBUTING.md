@@ -1427,8 +1427,8 @@ uncovered, so the patch gate fails the author of the component instead.
 branch coverage sat at 74%, and a line floor cannot tell the difference. The
 clearest case in the tree at the time was `lib/tunnel-webhook.ts`, taken from
 18.9% to 100% lines by tests that left it at 44.7% branches: they covered every
-path and fewer than half the decisions. Branch floors are set the same way as
-line floors, at the integer below measured, and are compared against
+path and fewer than half the decisions. Branch floors are set by the same
+ratchet rule as line floors (below), and are compared against
 `branchesPct` in `scripts/coverage-common.mjs`, which counts one outcome per
 `BRDA:` record and treats an outcome the run never reached as missed.
 
@@ -1459,7 +1459,8 @@ measures. They were re-based to the union population in #1011, as decided on
 #976, by the ratchet rule below, from the gate run on `a5d20b76`: `total`
 87.59% to a floor of 87 (was 75), `lib/**` 89.99% to 89 (was 77), `app/**`
 81.30% to 81 (was 69) and `components/**` 85.04% to 84 (was 75). The line
-floors were not part of that decision and were left as they were.
+floors were not part of that decision and were left as they were; raising
+`app/**` and `components/**` lines by the same rule is #1145.
 
 Functions are **not** gated. They were 89% when #309 measured them, and a third
 metric per scope is three more numbers to maintain without a failure named that
