@@ -7,9 +7,9 @@
  * It now renders the target the server passes down, so it cannot name a port
  * the tunnel is not forwarding to (#1020).
  *
- * An auto-sync that failed on PayPal's side (no answer, or a 5xx) links
+ * An auto-sync whose result is flagged as failing on PayPal's side links
  * PayPal's sandbox status page after the failure sentence, in both popovers,
- * and one that failed for any other reason does not (#1033).
+ * and one whose result carries no flag does not (#1033).
  */
 import { describe, expect, it } from "vitest";
 import { render, within } from "@testing-library/react";
@@ -109,13 +109,11 @@ describe("the auto-sync failure links PayPal's sandbox status page (#1033)", () 
   );
 
   it.each(Object.entries(views))(
-    "%s boundary: no link for a failure that is not PayPal's side, such as the Transaction Search 403",
+    "%s boundary: no link when the sync result carries no flag",
     (_, view) => {
-      const popover = view({
-        syncError:
-          "PayPal refused Transaction Search for this app (403), so Studio could not read its transactions",
-        syncStatusLink: false,
-      });
+      // Which failures earn the flag is isPayPalSideFailure's rule, held in
+      // tests/unit/paypal-api-error.test.ts and sync-actions.test.ts.
+      const popover = view({ syncError: TIMEOUT, syncStatusLink: false });
 
       expect(popover.getByText(/^Auto-sync failed:/)).toBeTruthy();
       expect(popover.queryByRole("link", { name: STATUS_LINK })).toBeNull();
