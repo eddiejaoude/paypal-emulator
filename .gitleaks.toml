@@ -60,10 +60,10 @@ keywords = ["a21aa"]
 # none is a credential.
 
 [[allowlists]]
-description = "Docs: the invoicing, payouts and vault pages' emulator token request sends `-u \"any:any\"`, because the emulator accepts any non-empty pair."
+description = "Docs: the invoicing, mcp, payouts and vault pages' emulator token request sends `-u \"any:any\"`, because the emulator accepts any non-empty pair."
 targetRules = ["curl-auth-user"]
 condition = "AND"
-paths = ['''^app/docs/(?:invoicing|payouts|vault)/page\.mdx$''']
+paths = ['''^app/docs/(?:invoicing|mcp|payouts|vault)/page\.mdx$''']
 regexes = ['''^"?any:any"?$''']
 
 [[allowlists]]
