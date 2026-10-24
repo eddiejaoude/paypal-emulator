@@ -20,10 +20,12 @@ import {
   errorGroupHref,
   groupFailures,
   isErrorGroupId,
+  REQUEST_SOURCE_LABELS,
   trendSummary,
   TREND_BUCKETS,
   type InboxCall,
 } from "@/lib/error-groups";
+import { STUDIO_ORIGINS } from "@/lib/proxy-headers";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 
 tempDataDir("error-groups", {
@@ -112,6 +114,31 @@ describe("grouping failed calls", () => {
         (g) => g.members[0]?.id === `${MOCK_REQUEST_ID_PREFIX}900`,
       )?.source,
     ).toBe("sample");
+  });
+
+  it("never merges a failure Studio sent itself with the same failure from the app", () => {
+    // #1052: an Explorer send and the app's own call to the same endpoint
+    // can fail identically, and "your traffic" would be false for one.
+    const inbox = groupFailures([
+      call({ id: "req-app" }),
+      call({ id: "req-explorer", origin: "explorer" }),
+      call({ id: "req-example", origin: "example-store" }),
+      // A later build's sender read back by this one: still not the app.
+      call({ id: "req-unlisted", origin: "unlisted" }),
+    ]);
+
+    expect(inbox.groups).toHaveLength(4);
+    const sourceOf = (id: string) =>
+      inbox.groups.find((g) => g.members[0]?.id === id)?.source;
+    expect(sourceOf("req-app")).toBe("proxy");
+    expect(sourceOf("req-explorer")).toBe("explorer");
+    expect(sourceOf("req-example")).toBe("example-store");
+    expect(sourceOf("req-unlisted")).toBe("unlisted");
+    // The inbox renders REQUEST_SOURCE_LABELS[group.source], so every
+    // sender it can be handed has to have a name there.
+    for (const origin of [...STUDIO_ORIGINS, "unlisted"] as const) {
+      expect(REQUEST_SOURCE_LABELS[origin], origin).toBeTruthy();
+    }
   });
 
   it("gives an unrecognized error shape no advice, and names no identifier", () => {

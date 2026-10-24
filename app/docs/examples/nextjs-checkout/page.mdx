@@ -53,6 +53,8 @@ Two guards in that file are worth copying into a real integration:
 - The approval link is taken from the order's own approve relation and then checked: a loopback host on Studio's port, or `www.sandbox.paypal.com`. Anything else is refused rather than redirected to.
 - `PayPal-Request-Id` is generated once per checkout attempt and reused for the capture, so a retry [replays that call's outcome](/docs/failure-simulation) instead of creating a second order.
 
+One line is the opposite, and stays behind when you copy the file: every call to Studio carries `x-studio-origin: example-store`. Studio records it and leaves the store's calls out of what it counts as your app (the Overview's **Connect your app** step and the Health page's API card), because a demo checkout does not prove your own app is wired up. See [calls Studio sends itself](/docs/api-proxy#calls-studio-sends-itself). The header is never sent to PayPal's sandbox, and Studio never forwards it.
+
 The demo does not load PayPal's hosted browser SDK. That SDK validates order ids against paypal.com, which an emulator-created id cannot satisfy, so the demo follows the approval URL Orders v2 returns. Studio issue #308 records the investigation.
 
 ### Why the order request still uses `application_context`

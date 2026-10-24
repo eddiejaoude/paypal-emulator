@@ -385,11 +385,13 @@ export function HealthHistorySection({ history }: { history: HealthHistory }) {
 
       <p className="text-xs text-zinc-400">
         Counts are kept in {HEALTH_BUCKET_MS / 60_000}-minute buckets for{" "}
-        {HEALTH_RETENTION_DAYS} days, then deleted. Seeded sample data and
-        Studio&apos;s own connection test are never counted. A count links to
-        the calls or deliveries Studio still holds. The request log keeps only
-        the newest calls, and only the newest failed or unverified tunnel
-        deliveries are kept, so an older count can list fewer than it counted.
+        {HEALTH_RETENTION_DAYS} days, then deleted. Seeded sample data,
+        Studio&apos;s own connection test and calls Studio sends itself (the API
+        Explorer, a replay, a workflow run, a Test Lab scenario or the example
+        store) are never counted. A count links to the calls or deliveries
+        Studio still holds. The request log keeps only the newest calls, and
+        only the newest failed or unverified tunnel deliveries are kept, so an
+        older count can list fewer than it counted.
       </p>
     </section>
   );

@@ -13,14 +13,22 @@
  *   api             one per call the recording proxy recorded, classed as
  *                   success or as the failure class the recurring-error inbox
  *                   would file it under (callOutcome in lib/error-groups.ts).
- *                   Studio's own connection test and the seeded sample
- *                   requests never count: neither is the developer's app.
+ *                   Studio's own connection test, the seeded sample
+ *                   requests and every call a sender inside Studio made
+ *                   through the proxy (the API Explorer, a replay, a
+ *                   workflow run, a Test Lab scenario, the example store:
+ *                   `x-studio-origin`, #1052) never count: none of them is
+ *                   the developer's app. The proxy records no sample for an
+ *                   origin-stamped call (the `if (!origin)` guard in
+ *                   app/api/paypal/[...path]/route.ts), and healthMemberIds
+ *                   in lib/api-log-store.ts leaves the same rows out of the
+ *                   calls behind a count.
  *   api-latency     the target round trip the proxy already measured
- *                   (app/api/paypal/[...path]/route.ts), for calls the target
- *                   answered. Studio's own SQLite writes are outside that
- *                   clock, and calls Studio answered itself (a cassette, a
- *                   refusal, a poll-mode signature check) have no round trip
- *                   and add no sample.
+ *                   (app/api/paypal/[...path]/route.ts), for the calls `api`
+ *                   counts that the target answered. Studio's own SQLite
+ *                   writes are outside that clock, and calls Studio
+ *                   answered itself (a cassette, a refusal, a poll-mode
+ *                   signature check) have no round trip and add no sample.
  *   verification    one per real webhook delivery, when its verdict settles,
  *                   in the bucket of the moment Studio received it.
  *   forward-policy  the same deliveries again: allowed to forward, or refused

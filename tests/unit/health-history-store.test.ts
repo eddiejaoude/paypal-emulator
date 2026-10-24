@@ -172,6 +172,71 @@ describe("API calls through the proxy", () => {
     });
   });
 
+  it("leaves a call Studio sent itself out of the counts and the calls behind them", async () => {
+    // #1052: an API Explorer send, a replay, a workflow run, a Test Lab
+    // scenario and the example store all go through this same proxy, and
+    // none of them is the developer's app. Each is still recorded, so the
+    // log can show it; none is counted or listed as the app's.
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes("MISSING")
+        ? answer(404, { name: "RESOURCE_NOT_FOUND", message: "Not found" })
+        : answer(200, { id: "ORDER-OK", status: "CREATED" }),
+    );
+    const origins = [
+      "explorer",
+      "replay",
+      "workflow",
+      "test-lab",
+      "example-store",
+    ];
+    for (const origin of origins) {
+      await proxy(`v2/checkout/orders/MISSING-${origin}`, {
+        headers: { "x-studio-origin": origin },
+      });
+    }
+    await proxy("v2/checkout/orders/ORDER-OK", {
+      headers: { "x-studio-origin": "explorer" },
+    });
+    // The developer's app, for contrast: no header at all.
+    await proxy("v2/checkout/orders/MISSING-APP");
+
+    const { metrics, ranges } = await history();
+    // The app's one call, and nothing Studio sent: no failures, no success,
+    // and one latency sample (the app's round trip) rather than seven.
+    expect(metrics.api.current).toEqual({ "not-found": 1 });
+    expect(
+      Object.values(metrics["api-latency"].current).reduce(
+        (sum, count) => sum + (count ?? 0),
+        0,
+      ),
+    ).toBe(1);
+
+    // The log still holds all seven, each marked with its sender.
+    const { getApiLogPage, getApiLogs } = await import("@/lib/api-log-store");
+    const logs = await getApiLogs(20);
+    expect(logs).toHaveLength(7);
+    expect(
+      logs
+        .map((log) => log.origin)
+        .filter((origin) => origin !== undefined)
+        .sort(),
+    ).toEqual([...origins, "explorer"].sort());
+
+    // And the calls behind each count are the app's alone.
+    for (const outcome of ["not-found", "success", "all"] as const) {
+      const page = await getApiLogPage(
+        { health: `api:${outcome}`, ...ranges.current },
+        { limit: 20, offset: 0 },
+      );
+      expect(
+        page.logs.map((log) => log.path),
+        outcome,
+      ).toEqual(
+        outcome === "success" ? [] : ["/v2/checkout/orders/MISSING-APP"],
+      );
+    }
+  });
+
   it("lists every retained call in the window, past the log's cap, when a journey holds them", async () => {
     // A recording's calls are exempt from the log's 500-row cap
     // (pruneApiLogs), so one window can hold more rows than the cap plus a

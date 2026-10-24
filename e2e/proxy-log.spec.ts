@@ -254,7 +254,7 @@ test.describe("Recording API proxy", () => {
       .getByTestId("error-group")
       .filter({ hasText: "/v2/checkout/orders/{id}/capture" })
       .filter({ hasText: "ORDER_NOT_APPROVED" })
-      .filter({ hasText: "Recording proxy" });
+      .filter({ hasText: "Your app (recording proxy)" });
     await expect(group).toHaveCount(1);
     // Keyboard first: the summary is the disclosure's control.
     await group.locator("summary").focus();

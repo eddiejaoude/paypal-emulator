@@ -25,6 +25,12 @@ Every call lands on the **API Requests** page, newest first:
 - Expandable request/response bodies, pretty-printed, with copy buttons
 - A **Correlation** panel under each expanded row: the request id, and every PayPal resource the call named
 
+### Calls Studio sends itself
+
+Some calls on the page are not your app's. The [API Explorer](/docs/api-explorer), **Replay**, a [workflow](/docs/workflows) run, a Test Lab scenario and the bundled [example store](/docs/examples/nextjs-checkout) all go through the same proxy, so they are recorded the same way, and each one names itself with an `x-studio-origin` header. The proxy stores that name beside the call and never forwards the header to PayPal. The row's Correlation panel then says which part of Studio sent it.
+
+A call Studio sent is left out of everything that describes your app: the API card under **Integration behavior** on the Health page, the calls each of its counts links to, and the **Connect your app** step on the Overview's first session card. A failed one gets its own group in [Recurring errors](#recurring-errors), named after the part of Studio that sent it, so it is never merged with the same failure from your app. A call recorded before Studio stored this name has none, and is counted as your app's, as it always was.
+
 ### Searching and filtering the log
 
 The **Search and filter** panel at the top of the API Requests page narrows the log to the calls you are looking for. Every filter is answered over every call Studio keeps (the newest 500), not just the rows on screen, and every filter you add narrows the list further: they combine, they never widen it. Matches come back 20 to a page, and the pager keeps your filters.
@@ -73,7 +79,7 @@ The API Requests table is in time order, so the same failure repeated twenty tim
 
 Two calls land in one group only when every one of these matches:
 
-- **Source**: your traffic through the recording proxy, Studio's own connection test, or the seeded sample session
+- **Source**: your app's traffic through the recording proxy (labeled **Your app (recording proxy)**), a call Studio sent itself (the API Explorer, a replay, a workflow run, a Test Lab scenario or the example store, each its own source), Studio's own connection test, or the seeded sample session
 - **Target**: `emulator`, `sandbox` or `cassette`, so a difference between the emulator and the sandbox stays visible as two groups
 - **Method and endpoint**: the id in a known collection's id position is folded, so `/v2/checkout/orders/{id}/capture` is one endpoint across every order, and anything else in the path is kept exactly as recorded
 - **HTTP status**, and **every PayPal identifier** in the body: each `details[].issue`, the top-level `name`, and OAuth's `error`. Two errors are never merged because they share a status.
@@ -113,7 +119,7 @@ Every percentage states the count it is out of. A window with fewer than 20 samp
 
 Every count links to what it counted: an API class opens API Requests filtered to that class in that window (`?health=api:<class>&from=&to=`), and a webhook count opens the Webhooks feed filtered the same way. On API Requests the count combines with every other filter like any filter does, and **Remove the health filter** keeps the rest and drops the count with its window.
 
-Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data and Studio's own connection test are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
+Counts are kept per environment, so the emulator and each sandbox profile have separate histories, in 10-minute buckets for **14 days**; older buckets are deleted on the next write, and a factory reset empties them. Seeded sample data, Studio's own connection test and [calls Studio sends itself](#calls-studio-sends-itself) are never counted. The request log keeps only the newest 500 calls (plus every call an open recording or a saved journey depends on), and Studio keeps only the newest 5,000 failed or unverified tunnel deliveries, so an older count can link to fewer calls or deliveries than it counted, and the filtered page says so.
 
 ## Replaying a request: Copy as curl, or edit and resend
 
@@ -175,6 +181,6 @@ Every answer the proxy gives also carries `x-studio-log-id`, the id of the row i
 
 Like everything in Studio, the proxy is localhost-only: the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 STUDIO_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.
 
-> Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point Studio at PayPal's sandbox and it answers `409 STUDIO_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. Studio's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour, plus, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
+> Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point Studio at PayPal's sandbox and it answers `409 STUDIO_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. Studio's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour, plus the [calls Studio sends itself](#calls-studio-sends-itself) through the proxy, each marked as Studio's, and, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
 
 > The proxy is the only thing that records, on either target: offline it forwards to the emulator and writes one row with the `emulator` badge, and the emulator route itself writes nothing. So the request id and the resource links come from calls that went through `/api/paypal`, and a call sent straight to `/api/mock` has neither. Recording in both places would count every offline call twice and would log Studio's own sync traffic as your app's.

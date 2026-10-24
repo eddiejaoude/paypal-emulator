@@ -1149,6 +1149,10 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- Studio-local id never sent to PayPal (#351). Added by ALTER below
         -- as well, for a file created before it existed.
         scenario_id      TEXT,
+        -- Which sender inside Studio made the call (x-studio-origin,
+        -- lib/proxy-headers.ts, #1052); NULL is the developer's app. Added
+        -- by ALTER below as well, for a file created before it existed.
+        origin           TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
@@ -1574,6 +1578,14 @@ export async function ensureSchema(db: Client): Promise<void> {
   // developer picked, never one inferred from the values a body happens to
   // carry. Same shape as session_id above.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN scenario_id TEXT`);
+
+  // Which sender inside Studio made a call (#1052). Never backfilled, and
+  // nothing could be: an older row carries no trace of who sent it (the
+  // header was never recorded), so it stays NULL and every "your app"
+  // reader counts it exactly as it did before this column existed. Guessing
+  // from a path or a body would move a developer's own call out of their
+  // counts. Same shape as session_id above.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN origin TEXT`);
 
   // The journey summary columns (Decision B, #444 review). Nullable and
   // never backfilled: a journey saved before this build has them NULL, and

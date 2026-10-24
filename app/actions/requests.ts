@@ -23,6 +23,7 @@
 
 import { headers } from "next/headers";
 import { getPayPalToken } from "@/lib/paypal-api";
+import { ORIGIN_HEADER, studioOriginHeader } from "@/lib/proxy-headers";
 import { redactForStorage } from "@/lib/redact";
 import {
   assertLocalRequest,
@@ -127,8 +128,16 @@ export async function replayRecordedRequest(
     res = await fetch(`http://${host}/api/paypal${path}`, {
       method,
       headers: {
-        ...replayHeaders,
+        // An edited line naming the origin in any case is dropped: two
+        // spellings of one header are joined into one value by fetch, and
+        // "replay" is the only answer for a call this action sends (#1052).
+        ...Object.fromEntries(
+          Object.entries(replayHeaders).filter(
+            ([name]) => name.toLowerCase() !== ORIGIN_HEADER,
+          ),
+        ),
         authorization: `Bearer ${token}`,
+        ...studioOriginHeader("replay"),
       },
       ...(sendBody ? { body: input.body } : {}),
       cache: "no-store",

@@ -591,6 +591,10 @@ describe("a data directory written before this build", () => {
     // No header, no id. Not a placeholder, which a later reader could match
     // on as though it were an idempotency key.
     expect(at(rows.rows, 1).request_id).toBeNull();
+    // Who sent an older call was never recorded, so neither row is given an
+    // origin: NULL is the developer's app, which is what every "your app"
+    // reader counted these rows as before the column existed (#1052).
+    expect(rows.rows.map((one) => one.origin)).toEqual([null, null]);
 
     // The links are recovered by the same rule a fresh row gets: the order in
     // the path and the capture in the response body, and nothing inferred.
