@@ -388,7 +388,6 @@ async function syncStoredProfile(
             ok: false,
             type,
             error: safeProfileError(error, `Studio could not sync ${type}.`),
-            paypalSide: isPayPalSideFailure(error),
           });
         }
       }
@@ -675,14 +674,21 @@ function refreshAfterRun(
   refreshDashboard({ ...(paths && { paths }), broadcast });
 }
 
-/**
- * One unit's outcome, kept attached to the type it belongs to. A failed one
- * says whether PayPal's side caused it, read off the error before it is
- * flattened into a sentence.
- */
+/** One unit's outcome, kept attached to the type it belongs to. */
 type PullOutcome =
   | ({ ok: true; type: SyncDataType } & PullResult)
-  | { ok: false; type: SyncDataType; error: string; paypalSide: boolean };
+  | { ok: false; type: SyncDataType; error: string };
+
+/**
+ * {@link attemptPull}'s outcome: a failed one also says whether PayPal's side
+ * caused it, read off the error before it is flattened into a sentence. Only
+ * `runFullSync` reads it, for `SyncResult.paypalSideFailure`; the stored
+ * profile sync keeps the plain {@link PullOutcome}, because nothing it
+ * reports carries the flag.
+ */
+type AttemptedPull =
+  | Extract<PullOutcome, { ok: true }>
+  | (Extract<PullOutcome, { ok: false }> & { paypalSide: boolean });
 
 /**
  * One unit, settled. This never rejects, which is what lets the four run
@@ -694,7 +700,7 @@ type PullOutcome =
 async function attemptPull(
   type: SyncDataType,
   token: string,
-): Promise<PullOutcome> {
+): Promise<AttemptedPull> {
   try {
     return { ok: true, type, ...(await pullDataType(type, token)) };
   } catch (err) {
