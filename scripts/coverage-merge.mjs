@@ -4,14 +4,24 @@
 // `all` runs HERE and only here: it injects every never-covered source file at
 // 0%, after the merge's tested-file map is built from the real unit+e2e data, so
 // it can't clobber coverage either suite actually measured.
+//
+// Lines are monocart's merge. Branches are not: monocart keeps both halves'
+// copy of a branch whenever their mapped offsets differ by a character, so
+// the lcov's branches are rebuilt per source construct after it is written
+// (#976, `unionBranches` in coverage-common.mjs).
 
+import fs from "node:fs";
 import { CoverageReport } from "monocart-coverage-reports";
 import {
   emptyRawInputs,
   isMeasuredSource,
   normalizeTurbopackSourcePath,
+  unionBranches,
   untestedAll,
+  withUnionedBranches,
 } from "./coverage-common.mjs";
+
+const OUTPUT_DIR = "coverage/merged";
 
 /** The two halves, and the command that writes each. Both are required. */
 const INPUTS = [
@@ -56,7 +66,7 @@ if (empty.length > 0) {
 const report = new CoverageReport({
   name: "Studio merged coverage",
   baseDir: process.cwd(),
-  outputDir: "coverage/merged",
+  outputDir: OUTPUT_DIR,
   // The two raw dirs written by the unit provider and coverage-e2e.mjs.
   inputDir: INPUTS.map((input) => input.dir),
   // The raw source maps are re-read here, so the client chunks' Turbopack
@@ -82,15 +92,50 @@ if (!results) {
   process.exit(1);
 }
 
+// The branch population is rebuilt from each file's own source, so it is the
+// same on every run of one tree, and the halves only decide which outcomes
+// were taken. `unplaced` counts the reported locations that credited no
+// source outcome, which monocart would have added as branches of their own,
+// split by count: a positive one is a hit the union discarded, so a rise in
+// that number is the merged figure under-counting and has to be visible on
+// its own rather than inside one total (#976 review).
+const unioned = new Map();
+const unplaced = { taken: 0, missed: 0 };
+for (const file of results.files) {
+  const union = unionBranches({
+    sourcePath: file.sourcePath,
+    source: file.source ?? "",
+    locations: file.data?.branches ?? [],
+    ignores: file.data?.ignores ?? [],
+  });
+  unioned.set(file.sourcePath, union.branches);
+  unplaced.taken += union.unplaced.taken;
+  unplaced.missed += union.unplaced.missed;
+}
+const lcovPath = `${OUTPUT_DIR}/lcov.info`;
+fs.writeFileSync(
+  lcovPath,
+  withUnionedBranches(fs.readFileSync(lcovPath, "utf8"), unioned),
+);
+const outcomes = [...unioned.values()].reduce(
+  (sum, branches) =>
+    sum + branches.reduce((n, branch) => n + branch.counts.length, 0),
+  0,
+);
+
 // Labelled with its source, because the gate prints its own line percentage
 // seconds later from `coverage/merged/lcov.info` and the two differ by over a
 // point: monocart counts the lines its v8-to-source mapping produced, the
 // gate counts `DA:` records. Two unlabelled figures in one step teach a
-// reader to trust neither (#309).
+// reader to trust neither (#309). monocart's branch percentage is not
+// printed: it is over the double-counted population the lcov no longer has.
 console.log(
   `\u2713 Merged coverage, by monocart's own count: ` +
-    `${results.summary.lines.pct}% lines, ` +
-    `${results.summary.branches.pct}% branches \u2192 ${results.reportPath}\n` +
-    `  The floors are enforced against coverage/merged/lcov.info by ` +
+    `${results.summary.lines.pct}% lines \u2192 ${results.reportPath}\n` +
+    `  Branches unioned per source construct (#976): ${outcomes} outcomes in ` +
+    `${lcovPath}. Reported locations that matched no outcome and were not ` +
+    `counted: ${unplaced.taken} with a positive count (hits discarded), ` +
+    `${unplaced.missed} with a count of 0.\n` +
+    `  The floors are enforced against ${lcovPath} by ` +
     `\`npm run coverage:gate\`, whose percentages are the authoritative ones.`,
 );

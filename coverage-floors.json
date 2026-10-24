@@ -1,7 +1,7 @@
 {
   "unit": { "lines": 94 },
-  "total": { "lines": 95, "branches": 75 },
-  "lib/**": { "lines": 96, "branches": 77 },
-  "app/**": { "lines": 91, "branches": 69 },
-  "components/**": { "lines": 93, "branches": 75 }
+  "total": { "lines": 95, "branches": 87 },
+  "lib/**": { "lines": 96, "branches": 89 },
+  "app/**": { "lines": 91, "branches": 81 },
+  "components/**": { "lines": 93, "branches": 84 }
 }

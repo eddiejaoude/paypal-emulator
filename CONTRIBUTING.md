@@ -1427,10 +1427,40 @@ uncovered, so the patch gate fails the author of the component instead.
 branch coverage sat at 74%, and a line floor cannot tell the difference. The
 clearest case in the tree at the time was `lib/tunnel-webhook.ts`, taken from
 18.9% to 100% lines by tests that left it at 44.7% branches: they covered every
-path and fewer than half the decisions. Branch floors are set the same way as
-line floors, at the integer below measured, and are compared against
+path and fewer than half the decisions. Branch floors are set by the same
+ratchet rule as line floors (below), and are compared against
 `branchesPct` in `scripts/coverage-common.mjs`, which counts one outcome per
 `BRDA:` record and treats an outcome the run never reached as missed.
+
+**How the two halves' branches are merged** (#976): by source construct, not
+by monocart. monocart keeps both halves' copy of a branch unless the offsets
+each half mapped back to the source match exactly, and the unit half (Vitest's
+transform) and the e2e half (a minified Turbopack build) rarely agree, so the
+merged report counted about unit plus e2e branches: 21742 against 12477 and
+13391 on one real run, and a branch floor that moved with what the e2e half
+happened to hit. `coverage:merge` therefore rebuilds the `BRDA:` records of
+`coverage/merged/lcov.info` with `unionBranches` in
+`scripts/coverage-common.mjs`. The population comes from each file's own
+syntax tree (if/else, ternaries, logical operands, switch cases, default
+values), so one tree always has the same count. It is close to monocart's
+count but not identical: `branchConstructs` names the two shapes where they
+differ. An outcome is taken when either half reported a taken branch inside
+it. The skipped body of an `if` is also taken when a taken branch lies inside
+the statement after it, if the `if` sits in a statement list and its body
+always leaves. Reported locations that fit no outcome are dropped, and the
+merge step prints how many of those had a positive count. On that run's data
+the union is 14177 outcomes and every scope's branch figure rose (`total`
+77.50 to 86.01); `DA:` records are untouched. monocart's own HTML report still
+shows its double count.
+
+The branch floors in `coverage-floors.json` were set against monocart's
+double-counted population, so the union left them well below what it
+measures. They were re-based to the union population in #1011, as decided on
+#976, by the ratchet rule below, from the gate run on `a5d20b76`: `total`
+87.59% to a floor of 87 (was 75), `lib/**` 89.99% to 89 (was 77), `app/**`
+81.30% to 81 (was 69) and `components/**` 85.04% to 84 (was 75). The line
+floors were not part of that decision and were left as they were; raising
+`app/**` and `components/**` lines by the same rule is #1145.
 
 Functions are **not** gated. They were 89% when #309 measured them, and a third
 metric per scope is three more numbers to maintain without a failure named that
@@ -1497,10 +1527,11 @@ separate constants (`UNIT_HEADROOM_POINTS` and `MERGED_HEADROOM_POINTS`) so a
 later measurement can move one without the other.
 
 The gate's table names the metric per row and says which file it read, because
-`coverage:merge` prints monocart's own percentages in the same step and the two
-differ by over a point: monocart counts the lines its v8-to-source mapping
+`coverage:merge` prints monocart's own line percentage in the same step and the
+two differ by over a point: monocart counts the lines its v8-to-source mapping
 produced, the gate counts `DA:` records from `coverage/merged/lcov.info`. The
-gate's numbers are the authoritative ones.
+gate's numbers are the authoritative ones. monocart's branch percentage is not
+printed at all, because the lcov's branches are the union above, not monocart's.
 
 ### Patch gate
 

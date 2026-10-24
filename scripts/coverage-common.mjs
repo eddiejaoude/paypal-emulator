@@ -320,6 +320,320 @@ export const branchesPct = (files, predicate = () => true) => {
   return Math.round((hit / found) * 10000) / 100;
 };
 
+// --------------------------------------------------------------- branch union
+// Why the merged report's branches are rebuilt here rather than taken from
+// monocart (#976).
+//
+// monocart maps each half's branches from the GENERATED code back to the
+// source and merges two halves' copies of a branch only when their mapped
+// start AND end offsets are identical (`mergeV8Data`, node_modules/
+// monocart-coverage-reports/lib/converter/converter.js, the same in 2.13.2 and
+// 3.0.0). The unit half is Vitest's transform and the e2e half is a minified
+// Turbopack build, and they rarely agree: `if (guard) return guard;` in
+// app/actions/approval.ts mapped to 1886-1910 from one and 1886-1914 from the
+// other, and the minifier also rewrites `if (x) return a; return b` into a
+// ternary. Every copy that does not match is kept, so a file's branch count
+// came out near unit plus e2e (21742 merged against 12477 and 13391) instead
+// of their union, and the e2e half's share of hits decided a merged figure it
+// should only have added to.
+//
+// So the population comes from the source file's own syntax tree (if/else,
+// ternary, a logical chain's operands, switch cases, default values), and is
+// the same whatever either half did. It is close to monocart's own count
+// but not identical: `branchConstructs` names the two shapes where they
+// differ. The halves only answer which of those outcomes ran: an outcome is
+// taken when any reported branch location with a positive count starts
+// inside it, and every outcome holding that start is credited, because code
+// inside an outcome's span only runs once the outcome has been taken. That is
+// sound for a rewritten construct too. The one location that starts outside
+// every outcome and still says something is the minifier's: an
+// `if (x) return a; return b;` turned into a ternary whose alternate maps to
+// `b`, inside the statement after the `if`. That statement is the `if`'s
+// fall-through, and is credited as such when the tree says it is one.
+
+/** The operators monocart reads as one LogicalExpression branch group. */
+const LOGICAL_OPERATORS = new Set([
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
+
+/**
+ * @param {ts.Node} node
+ * @returns {node is ts.BinaryExpression}
+ */
+const isLogical = (node) =>
+  ts.isBinaryExpression(node) && LOGICAL_OPERATORS.has(node.operatorToken.kind);
+
+/** @param {ts.Node} node */
+const unwrapParens = (node) =>
+  ts.isParenthesizedExpression(node) ? unwrapParens(node.expression) : node;
+
+/**
+ * @typedef {{start: number, end: number}} SourceSpan
+ * @typedef {{line: number, start: number, end: number, arms: (SourceSpan | null)[], fallThrough: SourceSpan | null}} BranchConstruct
+ *   One branch point and its outcomes, in source offsets. A `null` arm is the
+ *   outcome with no code of its own: the skipped body of an `if` with no
+ *   `else`, which monocart reports as a `none` location. `fallThrough` is the
+ *   statement after such an `if` when that statement starts only if the
+ *   condition was false: the `if`'s body always leaves (its last statement is
+ *   a return, throw, break or continue), and the `if` sits in a statement
+ *   list (a block, a file, a `case`), so nothing else leads to the next
+ *   statement. An `if` that is an `else` branch or a brace-less loop body
+ *   gets `null`: the statement after it also runs on the other branch, or on
+ *   loop exit. So does one followed by a function declaration, which is
+ *   hoisted and runs nothing in place, and every other construct.
+ * @typedef {{start: number, end: number, count: number, none?: boolean, ignored?: boolean}} BranchLocation
+ *   One outcome as monocart reports it (`CoverageFile.data.branches`).
+ * @typedef {{line: number, counts: number[]}} UnionedBranch
+ *   One branch point of the merged report, with a count per outcome.
+ */
+
+/**
+ * The branch points of one source file, read from its own syntax tree: two
+ * outcomes for an `if` and a ternary, one per case, one per default value,
+ * and one per operand of a logical chain, a chain being one group across its
+ * operators and parentheses.
+ *
+ * That is the population monocart's visitor (`collectNodes` in
+ * node_modules/monocart-coverage-reports/lib/converter/ast-visitor.js) gives
+ * too, except in two shapes where its count follows acorn's tree rather than
+ * the source: a logical chain that starts where another group already has a
+ * location is linked into that group (`x ? a : b ?? c` is three outcomes
+ * there, two plus two here), and a parenthesised first operand of a chain is
+ * a group of its own plus a location for the paren. Measured in review of
+ * #976 over one run's 376 sources, 346 files agree and the totals are 14177
+ * here against 14134 there. Those shapes are one reason `unionBranches` has
+ * to tolerate a location that fits no outcome.
+ *
+ * @param {string} sourcePath decides TSX parsing
+ * @param {string} source
+ * @returns {BranchConstruct[]} in source order
+ */
+export const branchConstructs = (sourcePath, source) => {
+  const file = ts.createSourceFile(
+    sourcePath,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    sourcePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  /** @param {ts.Node} node @returns {SourceSpan} */
+  const span = (node) => ({ start: node.getStart(file), end: node.getEnd() });
+  /** @param {ts.Node} node @returns {SourceSpan[]} */
+  const operands = (node) => {
+    const inner = unwrapParens(node);
+    return isLogical(inner)
+      ? [...operands(inner.left), ...operands(inner.right)]
+      : [span(inner)];
+  };
+  /** @param {ts.Node} node @returns {(SourceSpan | null)[] | null} */
+  const armsOf = (node) => {
+    if (ts.isIfStatement(node))
+      return [
+        span(node.thenStatement),
+        node.elseStatement ? span(node.elseStatement) : null,
+      ];
+    if (ts.isConditionalExpression(node))
+      return [span(node.whenTrue), span(node.whenFalse)];
+    if (ts.isSwitchStatement(node)) return node.caseBlock.clauses.map(span);
+    if (
+      ((ts.isParameter(node) || ts.isBindingElement(node)) &&
+        node.initializer) ||
+      (ts.isShorthandPropertyAssignment(node) &&
+        node.objectAssignmentInitializer)
+    )
+      return [span(node)];
+    if (isLogical(node)) return operands(node);
+    return null;
+  };
+  /** @type {BranchConstruct[]} */
+  const constructs = [];
+  /** @param {ts.Node} node @param {boolean} inChain an operand of a logical chain already counted */
+  const visit = (node, inChain) => {
+    const arms = inChain && isLogical(node) ? null : armsOf(node);
+    if (arms) {
+      const { start, end } = span(node);
+      const line = file.getLineAndCharacterOfPosition(start).line + 1;
+      /** @type {SourceSpan | null} */
+      let fallThrough = null;
+      const { parent } = node;
+      if (
+        ts.isIfStatement(node) &&
+        !node.elseStatement &&
+        (ts.isBlock(parent) ||
+          ts.isSourceFile(parent) ||
+          ts.isCaseClause(parent) ||
+          ts.isDefaultClause(parent))
+      ) {
+        const body = node.thenStatement;
+        const last = ts.isBlock(body) ? body.statements.at(-1) : body;
+        const leaves =
+          last !== undefined &&
+          (ts.isReturnStatement(last) ||
+            ts.isThrowStatement(last) ||
+            ts.isBreakStatement(last) ||
+            ts.isContinueStatement(last));
+        const next = parent.statements[parent.statements.indexOf(node) + 1];
+        if (leaves && next && !ts.isFunctionDeclaration(next))
+          fallThrough = span(next);
+      }
+      constructs.push({ line, start, end, arms, fallThrough });
+    }
+    const chain =
+      isLogical(node) || (inChain && ts.isParenthesizedExpression(node));
+    ts.forEachChild(node, (child) => visit(child, chain));
+  };
+  visit(file, false);
+  return constructs;
+};
+
+/**
+ * The merged branch outcomes of one file: the population from
+ * `branchConstructs`, each outcome's count the largest any location reported
+ * inside it. A location credits every outcome whose span holds its start,
+ * not only the innermost: the source's arm can start at a parenthesis acorn
+ * drops, so a narrower operand inside it would otherwise take the location
+ * and leave the arm missed. A `none` location credits the skipped body of
+ * the innermost `if` with no `else` around it. A location that starts inside
+ * an `if`'s `fallThrough` statement also credits that `if`'s skipped body:
+ * the statement began, so the condition was false.
+ *
+ * A location that credits nothing adds nothing, where monocart would have
+ * added a branch. `unplaced` counts those apart by count: a `taken` one is a
+ * hit the union discarded, a `missed` one said nothing either way.
+ *
+ * The count is a floor on how often the outcome ran, not a sum: two halves'
+ * copies of one outcome and a rewritten construct's locations inside it would
+ * otherwise be added together. Taken or not is what the gate reads.
+ *
+ * Outcomes inside a range monocart reports as ignored (`v8 ignore`
+ * comments, `CoverageFile.data.ignores`) are left out, as monocart leaves
+ * them out of its own lcov.
+ *
+ * @param {{sourcePath: string, source: string, locations: BranchLocation[], ignores?: SourceSpan[]}} file
+ * @returns {{branches: UnionedBranch[], unplaced: {taken: number, missed: number}}}
+ */
+export const unionBranches = ({
+  sourcePath,
+  source,
+  locations,
+  ignores = [],
+}) => {
+  const constructs = branchConstructs(sourcePath, source).map((construct) => ({
+    ...construct,
+    counts: construct.arms.map(() => 0),
+  }));
+  const spans = constructs.flatMap((construct) =>
+    construct.arms.flatMap((arm, index) =>
+      arm ? [{ construct, index, arm }] : [],
+    ),
+  );
+  const elseless = constructs.filter((construct) =>
+    construct.arms.includes(null),
+  );
+  const fallThroughs = elseless.filter((construct) => construct.fallThrough);
+
+  const unplaced = { taken: 0, missed: 0 };
+  for (const location of locations) {
+    if (location.ignored) continue;
+    /** @type {{construct: (typeof constructs)[number], index: number}[]} */
+    const targets = [];
+    if (location.none) {
+      let innermost;
+      for (const construct of elseless) {
+        if (location.start < construct.start || location.start >= construct.end)
+          continue;
+        if (!innermost || construct.start > innermost.start)
+          innermost = construct;
+      }
+      if (innermost)
+        targets.push({
+          construct: innermost,
+          index: innermost.arms.indexOf(null),
+        });
+    } else {
+      for (const { construct, index, arm } of spans) {
+        if (location.start >= arm.start && location.start < arm.end)
+          targets.push({ construct, index });
+      }
+      for (const construct of fallThroughs) {
+        const next = construct.fallThrough;
+        if (next && location.start >= next.start && location.start < next.end)
+          targets.push({ construct, index: construct.arms.indexOf(null) });
+      }
+    }
+    if (targets.length === 0) {
+      if (location.count > 0) unplaced.taken += 1;
+      else unplaced.missed += 1;
+      continue;
+    }
+    for (const { construct, index } of targets) {
+      construct.counts[index] = Math.max(
+        construct.counts[index] ?? 0,
+        location.count,
+      );
+    }
+  }
+
+  const branches = constructs.flatMap(({ line, arms, counts, ...whole }) => {
+    const kept = counts.filter((_, index) => {
+      const outcome = arms[index] ?? whole;
+      return !ignores.some(
+        (range) => outcome.start >= range.start && outcome.end <= range.end,
+      );
+    });
+    return kept.length ? [{ line, counts: kept }] : [];
+  });
+  return { branches, unplaced };
+};
+
+/**
+ * `lcov` with every record's `BRDA:`, `BRF:` and `BRH:` lines replaced by the
+ * unioned branches for its `SF:` path, in the lcovonly writer's own format
+ * (`BRDA:<line>,<block>,<outcome>,<count>`). Every other line is kept as it
+ * was, so the line figures stay monocart's.
+ *
+ * A record with no unioned entry throws rather than keeping its old
+ * branches: half a report rebuilt is the double count again, in fewer files.
+ *
+ * @param {string} lcov
+ * @param {Map<string, UnionedBranch[]>} unioned keyed by normalized source path
+ * @returns {string}
+ */
+export const withUnionedBranches = (lcov, unioned) => {
+  const out = [];
+  /** @type {UnionedBranch[] | undefined} */
+  let current;
+  for (const line of lcov.split("\n")) {
+    if (line.startsWith("SF:")) {
+      const sourcePath = line.slice(3).replace(/\\/g, "/");
+      current = unioned.get(sourcePath);
+      if (!current)
+        throw new Error(
+          `No unioned branches for ${sourcePath}: the merged lcov names a ` +
+            "file the merge's own results do not.",
+        );
+    } else if (/^(BRDA|BRF|BRH):/.test(line)) {
+      continue;
+    } else if (line === "end_of_record" && current) {
+      let found = 0;
+      let hit = 0;
+      current.forEach(({ line: at, counts }, block) => {
+        counts.forEach((count, outcome) => {
+          out.push(`BRDA:${at},${block},${outcome},${count}`);
+          found += 1;
+          if (count > 0) hit += 1;
+        });
+      });
+      out.push(`BRF:${found}`, `BRH:${hit}`);
+      current = undefined;
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+};
+
 // ------------------------------------------------------------ floor headroom
 // A passing figure is three states, not one, on both floors this repository
 // enforces. `ok` used to cover everything from "0.00 points clear" to "1.00
