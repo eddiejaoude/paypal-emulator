@@ -2,7 +2,7 @@
 
 Studio exposes its tools to AI coding agents over the **Model Context Protocol (MCP)**. Turn it on from the toolbar, point your agent at the endpoint, and it can drive the same things you drive from the dashboard (sync, switch modes, run the tunnel, create and capture orders, manage subscriptions, apply your catalog), plus read back what your integration actually did.
 
-It covers the offline-and-observability side: it drives the emulator or your sandbox, and it answers **what did my integration do, and does my sandbox match my code**. PayPal's own MCP server, `@paypal/mcp`, is built for working on a real sandbox account, and plenty of setups run both. Five tool names exist on each, so [beside PayPal's MCP server](#beside-paypals-mcp-server) says which one to use for what.
+It covers the offline-and-observability side: it drives the emulator or your sandbox, and it answers **what did my integration do, and does my sandbox match my code**. PayPal's own MCP server, `@paypal/mcp`, is built for working on a real sandbox account, and plenty of setups run both. The two share five tool names, and [beside PayPal's MCP server](#beside-paypals-mcp-server) says which one to use for what.
 
 ## Enable it
 
@@ -82,7 +82,7 @@ Your client keeps the two apart by the name you registered each server under. Cl
 
 ### Run PayPal's server against the emulator
 
-To try PayPal's server with no sandbox account, point it at Studio's emulator. Its calls then show on **API Requests** like your app's. Studio has to be offline, because only the emulator mints the token below. Checked with `@paypal/mcp` 1.8.1 (agent toolkit 1.8.0 and 1.11.0) on Node 24.
+To try PayPal's server with no sandbox account, point it at Studio's emulator. Its calls then show on **API Requests** like your app's. Studio has to be offline, and stay offline while PayPal's server runs: only the emulator mints the token below, and only the emulator accepts it. Checked with `@paypal/mcp` 1.8.1 (agent toolkit 1.8.0 and 1.11.0) on Node 24.
 
 1. Get a token from the emulator through the recording proxy. Offline, any non-empty client id and secret pass:
 
@@ -123,7 +123,7 @@ To try PayPal's server with no sandbox account, point it at Studio's emulator. I
 
 A token from anywhere else is refused: one from your sandbox app, an earlier Studio run, or a teammate. The emulator accepts only tokens it minted itself, so the call answers `401` and PayPal's server reports `The token passed in was not found in the system`. Mint a fresh one with step 1.
 
-Studio will not hand PayPal's server a sandbox token: no button, MCP tool or route reads one out. Studio never stores the token it gets for your sandbox profile (the token inspector in [Settings, under Sandbox profiles](/dashboard/settings?tab=sandbox#sandbox-profiles), shows the app id, scopes and expiry, never the token), and a sandbox credential is still a credential. To use PayPal's server on your real sandbox, give it a token from your own sandbox app, as [PayPal's instructions for generating an access token](https://github.com/paypal/paypal-mcp-server#generating-an-access-token) describe.
+Studio will not hand PayPal's server a sandbox token: no button, MCP tool or route reads one out. Studio holds the token it gets for your sandbox profile in memory for its own calls only, and never writes it down or reads it out: the proxy redacts token answers before it records them, and the token inspector in [Settings, under Sandbox profiles](/dashboard/settings?tab=sandbox#sandbox-profiles), shows the app id, scopes and expiry, never the token. A sandbox credential is still a credential. To use PayPal's server on your real sandbox, give it a token from your own sandbox app, as [PayPal's instructions for generating an access token](https://github.com/paypal/paypal-mcp-server#generating-an-access-token) describe.
 
 ## Troubleshooting
 
