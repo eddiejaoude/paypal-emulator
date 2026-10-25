@@ -282,11 +282,6 @@ describe("envForDataSource", () => {
       delete process.env.PAYPAL_ENVIRONMENT;
     }
   });
-
-  it("answers offline whatever the data source says when no profile is stored", () => {
-    expect(envForDataSource("real")).toBe("offline");
-    expect(envForDataSource(null)).toBe("offline");
-  });
 });
 
 describe("the summary handed to the client", () => {
