@@ -12,7 +12,7 @@
  * server runs and nothing listens there. Their `/paypal-api/*` calls are
  * answered by a stand-in for the sample's Node server: each route sends the
  * request body that the sample's own handler sends (server/node/src/routes at
- * the same commit) to PayPal Emulator's emulator. Not through the recording proxy the
+ * the same commit) to the local emulator. Not through the recording proxy the
  * sample's `paypal-emulator-redirect.mjs` preload uses (#308): every call there lands
  * on the shared server's API Requests log, and e2e/seed-showcase.spec.ts,
  * which runs later on the same server, looks for the seeded rows on its first

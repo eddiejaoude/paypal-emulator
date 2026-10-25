@@ -148,7 +148,7 @@ export async function simulateDispute(
  * what happened: the call was answered, and the answer said no.
  */
 const EMULATOR_REFUSED =
-  "PayPal Emulator's emulator refused that dispute action and gave no reason. " +
+  "The local emulator refused that dispute action and gave no reason. " +
   "Reload the page to see whether the dispute moved, then try again.";
 
 /** Accept liability — resolves in the buyer's favour and refunds. */

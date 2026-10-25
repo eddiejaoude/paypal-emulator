@@ -1,6 +1,6 @@
 /**
  * The connect wizard's snippet templates: the code a developer copies into
- * their own app to talk to PayPal Emulator's emulator, then to PayPal's sandbox.
+ * their own app to talk to the local emulator, then to PayPal's sandbox.
  *
  * Prose, not logic — lifted out of the wizard component (#189) so the file
  * that draws three tabbed steps is not also 200 lines of sample application.
@@ -30,7 +30,7 @@ export const ${SDK_CLIENT_EXPORT} = new Client({
 export const sdkInit = `${sdkClient}
 
 // The SDK has no base URL setting: it always calls PayPal's own hosts. To run
-// it offline against PayPal Emulator's emulator, start your app with the
+// it offline against the local emulator, start your app with the
 // paypal-emulator-redirect.mjs preload shown below. Your code stays as it is.`;
 
 /**
@@ -271,7 +271,7 @@ export const serverAction = `// app/checkout/actions.ts: a Next.js Server Action
 import { createOrder, captureOrder } from "@/lib/paypal-offline";
 
 export async function startCheckout(amount: string) {
-  const order = await createOrder(amount); // hits PayPal Emulator's emulator offline
+  const order = await createOrder(amount); // hits the local emulator offline
   // persist order.id against the user's cart, then send them to approve it…
   return { id: order.id, status: order.status };
 }

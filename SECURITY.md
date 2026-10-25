@@ -72,7 +72,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
 - **A profile must authenticate against PayPal's sandbox before it can be
   saved.** Adding a sandbox runs a real `POST /v1/oauth2/token` against
   `api-m.sandbox.paypal.com` (never the current mode's base, which offline is
-  PayPal Emulator's own emulator and would accept anything), and nothing is persisted
+  the local emulator and would accept anything), and nothing is persisted
   unless PayPal issues a token. Live credentials earn `invalid_client` there,
   so they are refused with a sandbox-only message rather than stored and left
   to fail later. Every profile PayPal Emulator holds is therefore a pair PayPal itself

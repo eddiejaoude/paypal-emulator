@@ -396,7 +396,7 @@ test.describe("Sandbox mode", () => {
     await expect(page.getByText("APPROVAL_PENDING").first()).toBeVisible();
 
     // The buyer is a real sandbox account on paypal.com, so approval stays
-    // PayPal's link in a new tab rather than PayPal Emulator's emulator overlay.
+    // PayPal's link in a new tab rather than the local emulator overlay.
     await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
     const approve = page.getByRole("link", { name: "approve it" });
     await expect(approve).toHaveAttribute("target", "_blank");

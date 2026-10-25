@@ -793,7 +793,7 @@ export function approvalUrl(
     url.protocol === "https:" &&
     url.hostname === SANDBOX_APPROVAL_HOSTNAME &&
     url.port === "";
-  // PayPal Emulator's emulator builds its HATEOAS links from `localhost` while this
+  // The local emulator builds its HATEOAS links from `localhost` while this
   // demo's default base is `127.0.0.1` (both are PayPal Emulator, on one machine), so
   // the check is "loopback host on PayPal Emulator's port" rather than string-equal
   // origins — the latter refused the emulator's own approve link. A PayPal Emulator

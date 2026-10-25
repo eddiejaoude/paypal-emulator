@@ -1968,7 +1968,7 @@ async function normalizeStoredTimestamps(db: Client): Promise<void> {
  * mid-way leaves the old table intact.
  *
  * How rows are classified: `kind` when the file already has it, otherwise by
- * id prefix — PayPal Emulator's emulator is the only writer of Orders v2 rows and
+ * id prefix — the local emulator is the only writer of Orders v2 rows and
  * always mints `ORD-<suffix>` ids, while Transaction Search ids are PayPal's
  * own (never prefixed). The codebase already relied on exactly this
  * distinction to decide which timeline to render, so it reclassifies existing

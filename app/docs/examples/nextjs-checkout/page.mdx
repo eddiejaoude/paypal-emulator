@@ -61,7 +61,7 @@ The demo does not load PayPal's hosted browser SDK. That SDK validates order ids
 
 PayPal has deprecated the top-level `application_context` field in Orders v2. New integrations should put these redirect settings under `payment_source.paypal.experience_context`, as described in PayPal's [Payments v1 to v2 migration guide](https://developer.paypal.com/api/rest/integration/payments-api/v1-v2-migration).
 
-This demo still sends `application_context`, which both PayPal Emulator's emulator and PayPal's sandbox honor, and reads the order's `approve` link. PayPal Emulator's emulator now serves the current shape too: a create with `payment_source.paypal.experience_context` answers `PAYER_ACTION_REQUIRED` with a `payer-action` link, as sandbox does, and its approval page redirects to that context's `return_url` and `cancel_url`. Moving the demo to that shape is PayPal Emulator issue #894; until it lands, do not copy the deprecated request shape into a new PayPal integration.
+This demo still sends `application_context`, which both the local emulator and PayPal's sandbox honor, and reads the order's `approve` link. The local emulator now serves the current shape too: a create with `payment_source.paypal.experience_context` answers `PAYER_ACTION_REQUIRED` with a `payer-action` link, as sandbox does, and its approval page redirects to that context's `return_url` and `cancel_url`. Moving the demo to that shape is PayPal Emulator issue #894; until it lands, do not copy the deprecated request shape into a new PayPal integration.
 
 ### The webhook handler
 

@@ -196,7 +196,7 @@ export function ConnectWizard({
           <StepHeading
             n={1}
             title="Set up your PayPal client"
-            sub="Use the official SDK for what you ship. To build offline against PayPal Emulator's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Any other language calls that base URL over HTTP. No offline path needs an account."
+            sub="Use the official SDK for what you ship. To build offline against the local emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Any other language calls that base URL over HTTP. No offline path needs an account."
           />
 
           {/* One base URL for every flavor below: the recording proxy, so a

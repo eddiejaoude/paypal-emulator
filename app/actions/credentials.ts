@@ -140,7 +140,7 @@ async function failedTestMessage(
     );
     const host = new URL(await getApiBase()).host;
     return offline
-      ? `PayPal Emulator's own emulator on ${host} did not answer the credential ` +
+      ? `The local emulator on ${host} did not answer the credential ` +
           "test. Check that the dev server is still running, then test again."
       : `PayPal did not answer the credential test for "${profile}" on ` +
           `${host}, so PayPal Emulator recorded nothing about those credentials. ` +

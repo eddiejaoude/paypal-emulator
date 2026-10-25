@@ -206,7 +206,7 @@ describe("what a response's top-level id actually is", () => {
   });
 
   it("keeps the subscription link when the capture answers with no body", () => {
-    // What PayPal Emulator's own emulator does: 202 and nothing to read. The path is
+    // What the local emulator does: 202 and nothing to read. The path is
     // still evidence, and it is all there is.
     expect(
       refs(

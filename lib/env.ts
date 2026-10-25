@@ -118,7 +118,7 @@ function getMockUrlOverride(): string | null {
     warnOnce(
       "remote-mock-url",
       `[paypal-emulator] Ignoring PAYPAL_EMULATOR_MOCK_URL=${raw}: only a loopback address is ` +
-        "accepted, so PayPal Emulator's emulator calls cannot be redirected off this " +
+        "accepted, so the local emulator calls cannot be redirected off this " +
         "machine. Using the default instead.",
     );
     return null;
@@ -216,7 +216,7 @@ export function getApprovalReturnUrls(): {
 
 /**
  * Returns the base API URL for the current mode. In offline mode this points at
- * PayPal Emulator's own emulator so no network or PayPal account is required. Async
+ * The local emulator so no network or PayPal account is required. Async
  * because offline detection consults the persisted data-source flag.
  */
 export async function getApiBase(): Promise<string> {

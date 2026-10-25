@@ -689,7 +689,7 @@ export async function handlePatchPlan(
         "INVALID_PATCH_PATH",
         `Path "${String(op.path)}" is not patchable on a plan. PayPal ` +
           "accepts /name and /description (plus payment_preferences and taxes, " +
-          "which PayPal Emulator's emulator does not model).",
+          "which the local emulator does not model).",
       );
     }
   }

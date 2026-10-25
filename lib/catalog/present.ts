@@ -24,7 +24,7 @@ import {
 import { CatalogError } from "@/lib/catalog/errors";
 
 /**
- * What Apply reconciles, in words. Offline it's PayPal Emulator's own emulator and
+ * What Apply reconciles, in words. Offline it's the local emulator and
  * nothing leaves the machine; in sandbox it's the developer's real PayPal
  * sandbox account — the button and the status banner both have to say which,
  * because "in sync" means nothing without naming what with.

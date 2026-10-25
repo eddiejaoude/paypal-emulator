@@ -110,7 +110,7 @@ export function linksSandboxStatus(target: string, status: number): boolean {
 const RATE_LIMIT_REACHED: CatalogEntry = {
   meaning: "Too many requests: PayPal is throttling this app.",
   cause: "Request bursts, tight retry loops, or polling without backoff.",
-  fix: "Honor the Retry-After header, back off exponentially, and KEEP the same PayPal-Request-Id on the retry so it can't double-create. (PayPal Emulator's emulator simulates this with amounts ending in .29.)",
+  fix: "Honor the Retry-After header, back off exponentially, and KEEP the same PayPal-Request-Id on the retry so it can't double-create. (The local emulator simulates this with amounts ending in .29.)",
   docsUrl: RESPONSES_DOCS,
 };
 
@@ -128,7 +128,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning:
       "The buyer's funding source (card, balance, or bank) declined the payment.",
     cause:
-      "Insufficient funds, card restrictions, or a risk decline. In PayPal Emulator's emulator: any amount ending in .19.",
+      "Insufficient funds, card restrictions, or a risk decline. In the local emulator: any amount ending in .19.",
     fix: "Restart the approval so the buyer can pick another funding source, then capture again. Never blind-retry the same instrument. This is the documented recoverable decline.",
     docsUrl: FUNDING_FAILURE_DOCS,
   },
@@ -646,7 +646,7 @@ const PAYMENTS_V1: CatalogEntry = {
   meaning:
     "This is a Payments v1 call. PayPal has deprecated Payments v1 and will remove it: Orders v2 and Payments v2 replace it.",
   cause:
-    "Offline, PayPal Emulator's emulator does not serve Payments v1, so every v1 call answers 404 whatever id it names. Against PayPal's sandbox, a 404 here means the id does not exist. Code built on paypal-rest-sdk, an older tutorial or generated code often still calls v1.",
+    "Offline, the local emulator does not serve Payments v1, so every v1 call answers 404 whatever id it names. Against PayPal's sandbox, a 404 here means the id does not exist. Code built on paypal-rest-sdk, an older tutorial or generated code often still calls v1.",
   fix: "Create the payment with POST /v2/checkout/orders and capture or authorize it there, then use /v2/payments for captures, refunds and authorizations. PayPal's upgrade guide maps every v1 call to its replacement.",
   docsUrl: PAYMENTS_V1_UPGRADE_GUIDE,
 };

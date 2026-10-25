@@ -77,7 +77,7 @@ function invoiceLink(id: string): { href: string; hrefLabel: string } {
  * call was answered (#426).
  */
 const EMULATOR_REFUSED =
-  "PayPal Emulator's emulator refused that invoice action and gave no reason. " +
+  "The local emulator refused that invoice action and gave no reason. " +
   "Reload the page to see the invoice's status, then try again.";
 
 async function run(

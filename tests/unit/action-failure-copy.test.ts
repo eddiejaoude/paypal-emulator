@@ -778,7 +778,7 @@ const EXPLAINERS: readonly (readonly [
 ])[] = [
   [
     "buyer approval",
-    "PayPal Emulator's emulator refused that approval and gave no reason. Reload " +
+    "The local emulator refused that approval and gave no reason. Reload " +
       "the page to see whether it was already approved, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
@@ -796,7 +796,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "dispute actions",
-    "PayPal Emulator's emulator refused that dispute action and gave no reason. " +
+    "The local emulator refused that dispute action and gave no reason. " +
       "Reload the page to see whether the dispute moved, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
@@ -812,7 +812,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "subscription actions",
-    "PayPal Emulator's emulator refused that subscription action and gave no reason. " +
+    "The local emulator refused that subscription action and gave no reason. " +
       "Reload the page to see the subscription's status, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
@@ -828,7 +828,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "invoice actions",
-    "PayPal Emulator's emulator refused that invoice action and gave no reason. " +
+    "The local emulator refused that invoice action and gave no reason. " +
       "Reload the page to see the invoice's status, then try again.",
     (body) => {
       vi.mocked(invoicing.handleSendInvoice).mockImplementationOnce(
@@ -844,7 +844,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "vault delete",
-    "PayPal Emulator's emulator refused to forget that payment method and gave no " +
+    "The local emulator refused to forget that payment method and gave no " +
       "reason. Reload the page to see whether it went, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
@@ -859,7 +859,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "payout item cancel",
-    "PayPal Emulator's emulator refused to cancel that payout item and gave no " +
+    "The local emulator refused to cancel that payout item and gave no " +
       "reason. Reload the page to see the item's status, then try again.",
     (body) => {
       vi.mocked(payoutHandlers.handleCancelPayoutItem).mockImplementationOnce(
@@ -947,7 +947,7 @@ describe("the MCP tool bridge's refusal", () => {
         amount: "480.00",
       }),
     ).rejects.toThrow(
-      "PayPal Emulator's emulator refused to create that invoice and gave no reason. " +
+      "The local emulator refused to create that invoice and gave no reason. " +
         "Check the amount and the recipient, then call again.",
     );
   });

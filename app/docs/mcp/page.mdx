@@ -82,7 +82,7 @@ Your client keeps the two apart by the name you registered each server under. Cl
 
 ### Run PayPal's server against the emulator
 
-To try PayPal's server with no sandbox account, point it at PayPal Emulator's emulator. Its calls then show on **API Requests** like your app's. PayPal Emulator has to be offline, and stay offline while PayPal's server runs: only the emulator mints the token below, and only the emulator accepts it. Checked with `@paypal/mcp` 1.8.1 (agent toolkit 1.8.0 and 1.11.0) on Node 24.
+To try PayPal's server with no sandbox account, point it at the local emulator. Its calls then show on **API Requests** like your app's. PayPal Emulator has to be offline, and stay offline while PayPal's server runs: only the emulator mints the token below, and only the emulator accepts it. Checked with `@paypal/mcp` 1.8.1 (agent toolkit 1.8.0 and 1.11.0) on Node 24.
 
 1. Get a token from the emulator through the recording proxy. Offline, any non-empty client id and secret pass:
 
@@ -135,4 +135,4 @@ PayPal Emulator will not hand PayPal's server a sandbox token: no button, MCP to
 - **`sync` refuses with "parked in offline mode"**: PayPal Emulator has a sandbox profile but is showing samples. Pass `exitOffline: true` to confirm leaving offline and calling real PayPal.
 - **`No sandbox credentials: add a sandbox with + in the header.`**: no sandbox profile is stored, so there is nothing to authenticate as. `sync` and `set_mode: "sandbox"` both refuse with this, and a browser gets the identical sentence. Add one from the **+** beside the sandbox chip in the header, or from the **Settings** page; PayPal has to accept the pair before it is stored, and no restart is involved.
 - **`PAYPAL_EMULATOR_OFFLINE=1 pins offline mode`**: the process was started with offline pinned, so `set_mode: "sandbox"` cannot be honored whatever is stored. Remove the variable and restart PayPal Emulator.
-- **PayPal's server answers `The token passed in was not found in the system`**: its `PAYPAL_ACCESS_TOKEN` did not come from this PayPal Emulator's emulator, or PayPal Emulator has restarted since it did. Mint a new one as [run PayPal's server against the emulator](#run-paypals-server-against-the-emulator) shows, and restart the server from your client.
+- **PayPal's server answers `The token passed in was not found in the system`**: its `PAYPAL_ACCESS_TOKEN` did not come from this local emulator, or PayPal Emulator has restarted since it did. Mint a new one as [run PayPal's server against the emulator](#run-paypals-server-against-the-emulator) shows, and restart the server from your client.

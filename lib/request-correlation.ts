@@ -353,7 +353,7 @@ export function endpointTemplate(path: string): string {
  * answer as a transaction
  * (https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_capture),
  * so its id is filed as one and not as the subscription in the path, which
- * gets its own link from there. PayPal Emulator's emulator answers 202 with no body,
+ * gets its own link from there. The local emulator answers 202 with no body,
  * so this only bites against the sandbox, which is exactly the case a
  * developer would then not be able to explain (found in review).
  */

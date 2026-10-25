@@ -430,7 +430,7 @@ describe("showsLegacyPaymentsV1Chip", () => {
  */
 describe("errorBodyMessage", () => {
   const REFUSAL =
-    "PayPal Emulator's emulator refused that action and gave no reason. Reload the " +
+    "The local emulator refused that action and gave no reason. Reload the " +
     "page, then try again.";
 
   it("happy path: the detail's description wins over the envelope message", () => {

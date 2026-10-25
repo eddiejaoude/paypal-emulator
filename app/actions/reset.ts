@@ -70,7 +70,7 @@ const LEDGER_OWNER: Record<"reporting" | "emulator", string> = {
     "To clear reported rows, use Settings, Maintenance, Danger zone, Reset " +
     "all data.",
   emulator:
-    "PayPal Emulator's own emulator created this payment, so the offline dataset " +
+    "The local emulator created this payment, so the offline dataset " +
     "owns the row. Reload the samples to rebuild that dataset from scratch.",
 };
 

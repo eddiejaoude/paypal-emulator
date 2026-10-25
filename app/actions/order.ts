@@ -81,7 +81,7 @@ function paymentLink(orderId: string): { href: string; hrefLabel: string } {
 }
 
 const OFFLINE_ONLY =
-  "Order actions are offline-only: they drive PayPal Emulator's emulator, whose " +
+  "Order actions are offline-only: they drive the local emulator, whose " +
   "capture and authorization ids are derived from the order id and mean " +
   "nothing to real PayPal. Manage real payments from your PayPal account.";
 

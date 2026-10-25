@@ -318,7 +318,7 @@ export function isEmulatorCandidate(
 // ─── Normalisation ───────────────────────────────────────────────────────────
 
 /**
- * PayPal Emulator's emulator path prefix, which every link the emulator mints carries
+ * The local emulator path prefix, which every link the emulator mints carries
  * (lib/env.ts `getMockBaseUrl`). The recording proxy at /api/paypal rewrites
  * no link, so no recorded answer carries that prefix.
  */

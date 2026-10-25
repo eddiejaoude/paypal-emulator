@@ -198,7 +198,7 @@ export async function handleCreateSetupToken(
       invalid(
         "MISSING_REQUIRED_PARAMETER",
         "/payment_source",
-        "The payment method to vault with the instrument details. PayPal Emulator's emulator vaults `card` and `paypal`.",
+        "The payment method to vault with the instrument details. The local emulator vaults `card` and `paypal`.",
       ),
     );
   }

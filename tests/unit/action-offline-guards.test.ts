@@ -7,7 +7,7 @@
  * Two guarantees per action:
  *
  *   1. It refuses outside offline mode, before anything reaches the network.
- *      Every one of these actions drives PayPal Emulator's own emulator (or simulates
+ *      Every one of these actions drives the local emulator (or simulates
  *      the passage of time), so pointing it at a real PayPal base URL is
  *      never a legitimate thing to do — hiding the button is not enforcement.
  *   2. The refusal is the `ActionResult` shape and carries THAT feature's

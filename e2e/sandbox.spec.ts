@@ -93,9 +93,7 @@ test.describe("Test Lab", () => {
     await expect(page.getByText(new RegExp(MODE_LABEL.sandbox))).toHaveCount(0);
 
     // What the dashboard strip cannot say: where the calls actually go.
-    await expect(target).toContainText(
-      "hits PayPal Emulator's built-in emulator",
-    );
+    await expect(target).toContainText("hits the built-in emulator");
 
     // PayPal's card guidance is sandbox-only — those cards are declined by
     // the emulator, which has its own mechanism (magic amounts).

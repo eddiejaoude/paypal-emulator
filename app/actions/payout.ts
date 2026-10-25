@@ -64,7 +64,7 @@ export type PayoutActionResult = ActionResult<{
 const SURFACE = "payout action";
 
 const OFFLINE_ONLY =
-  "Payout actions are offline-only: they advance PayPal Emulator's emulator, whose " +
+  "Payout actions are offline-only: they advance the local emulator, whose " +
   "payout batches exist only in the offline database. Real payouts are " +
   "processed by PayPal on its own clock.";
 
@@ -77,7 +77,7 @@ const OFFLINE_ONLY =
  * would name (#431).
  */
 const ITEM_CANCEL_REFUSED =
-  "PayPal Emulator's emulator refused to cancel that payout item and gave no reason. " +
+  "The local emulator refused to cancel that payout item and gave no reason. " +
   "Reload the page to see the item's status, then try again.";
 
 function batchLink(id: string): { href: string; hrefLabel: string } {

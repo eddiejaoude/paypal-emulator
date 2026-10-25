@@ -317,7 +317,7 @@ function distinguishedName(): Buffer {
   return der(
     DER_SEQUENCE,
     attribute("2.5.4.10", "PayPal Emulator"),
-    attribute("2.5.4.3", "PayPal Emulator Emulator Webhook Signing"),
+    attribute("2.5.4.3", "PayPal Emulator Webhook Signing"),
   );
 }
 

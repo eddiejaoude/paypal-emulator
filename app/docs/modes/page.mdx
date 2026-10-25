@@ -2,20 +2,20 @@
 
 PayPal Emulator makes **two separate choices**, and one action that changes both at once. They are the thing to get straight before anything else on this page:
 
-| The choice                                         | What it decides                                                                           | The control                                                       |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| **API target**: Local emulator or PayPal sandbox   | **Where** a PayPal request goes: PayPal Emulator's built-in emulator, or PayPal's sandbox | **API target**, at the foot of the sidebar                        |
-| **Sandbox app**: which stored credential profile   | **Who** a request to PayPal authenticates as                                              | The **Sandbox app** chip in the header, and its **+**             |
-| _(the action)_ **Switch to PayPal sandbox & sync** | Changes the API target **and** pulls that app's data in one click                         | The sync chip's menu, top-right, while the emulator is the target |
+| The choice                                         | What it decides                                                             | The control                                                       |
+| -------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| **API target**: Local emulator or PayPal sandbox   | **Where** a PayPal request goes: the built-in emulator, or PayPal's sandbox | **API target**, at the foot of the sidebar                        |
+| **Sandbox app**: which stored credential profile   | **Who** a request to PayPal authenticates as                                | The **Sandbox app** chip in the header, and its **+**             |
+| _(the action)_ **Switch to PayPal sandbox & sync** | Changes the API target **and** pulls that app's data in one click           | The sync chip's menu, top-right, while the emulator is the target |
 
 Choosing or adding a sandbox app does **not** change the API target. That is deliberate: a demo running on sample data must not start making real calls because someone added an app to a list. The one exception is the **first run**: the setup wizard's "Add a sandbox" both stores the app and switches PayPal Emulator to PayPal's sandbox, because at that moment you have said what you came for. Every later add, from the header **+** or from **Settings → Sandbox**, stores and selects and leaves the target alone.
 
 ## The two API targets
 
-| API target                  | When                                                                     | What it means                                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Local emulator** (violet) | No sandbox app saved, `PAYPAL_EMULATOR_OFFLINE=1`, or you switched to it | PayPal Emulator's built-in emulator answers its supported PayPal routes, backed by `offline.db` and sample data. No PayPal account |
-| **PayPal sandbox** (green)  | A saved sandbox app is selected and the emulator is not pinned           | Real API calls to `api-m.sandbox.paypal.com` as that app: **simulated money**, never real money                                    |
+| API target                  | When                                                                     | What it means                                                                                                        |
+| --------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator** (violet) | No sandbox app saved, `PAYPAL_EMULATOR_OFFLINE=1`, or you switched to it | The built-in emulator answers its supported PayPal routes, backed by `offline.db` and sample data. No PayPal account |
+| **PayPal sandbox** (green)  | A saved sandbox app is selected and the emulator is not pinned           | Real API calls to `api-m.sandbox.paypal.com` as that app: **simulated money**, never real money                      |
 
 `offline` and `sandbox` are still the identifiers in the state file, the API and the MCP tools; **Local emulator** and **PayPal sandbox** are what those two values are called on screen.
 
@@ -170,10 +170,10 @@ Two consequences worth knowing before you switch:
 
 The **Test Lab** (`/dashboard/sandbox`) is the one page whose every control makes a call, so it names its target twice, in a card above the forms and on the chip beside the shared response console:
 
-| Target             | When                                 | What it means                                                                      |
-| ------------------ | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| **Local emulator** | The API target is the local emulator | Calls hit PayPal Emulator's own emulator at `PAYPAL_EMULATOR_MOCK_URL`; no account |
-| **PayPal sandbox** | The API target is PayPal's sandbox   | Real calls against PayPal's sandbox; simulated money                               |
+| Target             | When                                 | What it means                                                          |
+| ------------------ | ------------------------------------ | ---------------------------------------------------------------------- |
+| **Local emulator** | The API target is the local emulator | Calls hit the local emulator at `PAYPAL_EMULATOR_MOCK_URL`; no account |
+| **PayPal sandbox** | The API target is PayPal's sandbox   | Real calls against PayPal's sandbox; simulated money                   |
 
 The tools follow the target rather than the page: magic amounts, the `PayPal-Request-Id` idempotency card and the [scripted scenarios](/docs/scenarios) render only for the emulator, and PayPal's test cards and rejection triggers only on the sandbox.
 

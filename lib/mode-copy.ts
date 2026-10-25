@@ -20,7 +20,7 @@ import type { SyncDataType, SyncTypeFailure } from "@/lib/sync-data-types";
  * PayPal Emulator's two operating modes. Defined here rather than in lib/env.ts, which
  * is `server-only` and so cannot be the shared home; env.ts re-exports it.
  *
- *   offline — every PayPal call is answered by PayPal Emulator's built-in emulator.
+ *   offline — every PayPal call is answered by the built-in emulator.
  *   sandbox — calls go to PayPal's sandbox as the active credential profile.
  *
  * There is no third mode: live intent is refused at boot (lib/env-flags.ts).
@@ -140,7 +140,7 @@ export const VERIFIED_MEANING =
  * without going through those actions (#668).
  */
 export const INVOICE_OFFLINE_ONLY =
-  "Invoice actions are offline-only: they drive PayPal Emulator's emulator, whose " +
+  "Invoice actions are offline-only: they drive the local emulator, whose " +
   "invoices exist only in the offline database. Manage real invoices from " +
   "your PayPal account.";
 

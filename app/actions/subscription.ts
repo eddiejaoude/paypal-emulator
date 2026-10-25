@@ -98,7 +98,7 @@ const FEED_LINK = {
  * answer said no.
  */
 const EMULATOR_REFUSED =
-  "PayPal Emulator's emulator refused that subscription action and gave no reason. " +
+  "The local emulator refused that subscription action and gave no reason. " +
   "Reload the page to see the subscription's status, then try again.";
 
 /**

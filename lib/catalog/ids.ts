@@ -12,7 +12,7 @@
  *
  *   • Offline plan ids — PayPal generates plan ids (create ignores any id you
  *     send), so sandbox ids must be captured in a lockfile (a later
- *     phase). Offline is PayPal Emulator's own emulator, so there we derive the id and
+ *     phase). Offline is the local emulator, so there we derive the id and
  *     the emulator honors it — making offline reproducible with zero shared
  *     state.
  *

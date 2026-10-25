@@ -165,7 +165,7 @@ export type VerificationOutcome = (typeof VERIFICATION_OUTCOMES)[number];
 
 export const VERIFICATION_LABELS: Record<VerificationOutcome, string> = {
   verified: "Verified by PayPal",
-  "paypal-emulator-signed": "Signed by PayPal Emulator's emulator",
+  "paypal-emulator-signed": "Signed by the local emulator",
   polled: "Fetched by polling",
   failed: "Signature failed",
   unverified: "Could not be verified",

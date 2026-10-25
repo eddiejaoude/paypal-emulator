@@ -42,7 +42,7 @@ const OFFLINE_ONLY =
  * is looking at the row it names (#426).
  */
 const EMULATOR_REFUSED =
-  "PayPal Emulator's emulator refused to forget that payment method and gave no " +
+  "The local emulator refused to forget that payment method and gave no " +
   "reason. Reload the page to see whether it went, then try again.";
 
 /** Delete one payment token; fires VAULT.PAYMENT-TOKEN.DELETED. */

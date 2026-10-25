@@ -1,6 +1,6 @@
 /**
  * The credentialed run: every contract in tests/contract/support/scenarios.ts
- * against PayPal's sandbox AND against PayPal Emulator's emulator, then the diff.
+ * against PayPal's sandbox AND against the local emulator, then the diff.
  *
  * One vitest test per step, in order, so a failure names the call rather than
  * the scenario. Each test does three things:

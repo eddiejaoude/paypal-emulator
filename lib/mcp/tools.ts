@@ -111,7 +111,7 @@ function idTool(
  * (#495 review, 4046799932).
  */
 const EMULATOR_REFUSED =
-  "PayPal Emulator's emulator refused to create that invoice and gave no reason. " +
+  "The local emulator refused to create that invoice and gave no reason. " +
   "Check the amount and the recipient, then call again.";
 
 /**
@@ -528,7 +528,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "refund_order",
     description:
-      "Offline only. Refunds a captured payment in PayPal Emulator's emulator, fully " +
+      "Offline only. Refunds a captured payment in the local emulator, fully " +
       "or (with `amount`) partially. Pass the Orders v2 id of an order " +
       "already in PayPal Emulator's store. The capture id is derived from the order " +
       "id by the emulator, so this never runs against real PayPal; refund a " +

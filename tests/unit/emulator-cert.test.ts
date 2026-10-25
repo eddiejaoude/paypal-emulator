@@ -212,9 +212,7 @@ describe("the signing certificate", () => {
     const { certPem, privateKey } = cert.signingMaterial();
     const parsed = new crypto.X509Certificate(certPem);
 
-    expect(parsed.subject).toContain(
-      "PayPal Emulator Emulator Webhook Signing",
-    );
+    expect(parsed.subject).toContain("PayPal Emulator Webhook Signing");
     // Self-signed: it is its own issuer, and its own key verifies it.
     expect(parsed.issuer).toBe(parsed.subject);
     expect(parsed.verify(parsed.publicKey)).toBe(true);

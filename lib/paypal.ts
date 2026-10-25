@@ -1796,7 +1796,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       id: "emulator",
       label: "PayPal API emulator",
       description:
-        "Verifies PayPal Emulator's built-in emulator answers an OAuth token request.",
+        "Verifies the built-in emulator answers an OAuth token request.",
       status: emulatorOk ? "pass" : "fail",
       detail: emulatorOk
         ? `Token endpoint responded in ${emulatorLatency}ms`

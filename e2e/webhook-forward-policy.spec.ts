@@ -430,7 +430,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     // handler that branches on them treated offline events as un-PayPal Emulator
     // traffic. Capturing an emulator order is the shortest route to a real
     // emulator delivery.
-    // PayPal Emulator's own emulator, answering this test's own request — the shape is
+    // The local emulator, answering this test's own request — the shape is
     // fixed by e2e/emulator-api.spec.ts, not by anything external.
     const orderId = await capturedOrder(request, { amount: "31.00" });
 

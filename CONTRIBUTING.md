@@ -791,7 +791,7 @@ because a red test feels like proof.
 ## PayPal sandbox contract suite
 
 `npm run test:contract` is a fourth, **opt-in** layer: it runs the same
-contracts against **PayPal's sandbox** and against PayPal Emulator's emulator and
+contracts against **PayPal's sandbox** and against the local emulator and
 diffs the two answers, so the emulator's fidelity is measured against the real
 API instead of against our reading of the docs.
 

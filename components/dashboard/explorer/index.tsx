@@ -111,7 +111,7 @@ const MOCK_RESPONSE_PARAMETER: CatalogParameter = {
   in: "header",
   required: false,
   description:
-    "PayPal's negative-testing switch: the sandbox, and PayPal Emulator's emulator, " +
+    "PayPal's negative-testing switch: the sandbox, and the local emulator, " +
     'answer with the error it names, as in {"mock_application_codes":' +
     '"INSTRUMENT_DECLINED"}. Leave it empty for a normal answer.',
   schema: { type: "string" },

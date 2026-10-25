@@ -39,7 +39,7 @@ function withQuery(url: string, params: Record<string, string>): string {
  * body carrying neither `details[0].description` nor `message` (#431).
  */
 const APPROVAL_REFUSED =
-  "PayPal Emulator's emulator refused that approval and gave no reason. Reload the " +
+  "The local emulator refused that approval and gave no reason. Reload the " +
   "page to see whether it was already approved, then try again.";
 
 export async function approveOrderAction(
