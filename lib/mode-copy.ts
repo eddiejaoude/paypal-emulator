@@ -80,10 +80,16 @@ export const SYNC_STATE_LABEL = {
  * locked control, the sandbox menu, the sync menu, Settings, Health and
  * `switchToSandbox`'s refusal, so none of them can offer a click that the pin
  * would refuse.
+ *
+ * Its length is a layout budget, not only wording: one more wrapped line in
+ * the sidebar's API target card pushes the rail's Accounts link out of the
+ * nav's visible area (so Next stops prefetching it), and one more in the
+ * phone's sandbox menu lets "Add sandbox app" scroll the page behind it.
+ * e2e/a11y.spec.ts and e2e/mobile-shell.spec.ts fail when it grows past that.
  */
 export const OFFLINE_PIN_HINT =
-  "PAYPAL_EMULATOR_OFFLINE=1 pins the local emulator. Remove it from your environment " +
-  "and restart PayPal Emulator to reach PayPal's sandbox.";
+  "PAYPAL_EMULATOR_OFFLINE=1 pins the local emulator; unset it and restart " +
+  "for PayPal's sandbox.";
 
 /** What a stored profile is FOR while the emulator is answering. */
 export const PROFILE_IDLE_HINT =

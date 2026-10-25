@@ -346,8 +346,7 @@ test.describe("Dashboard shell & offline mode", () => {
     await page.goto("/dashboard");
 
     const rail = page.locator("aside");
-    const notRunning =
-      "Not running. Stop PayPal Emulator, then run npm run demo to start both.";
+    const notRunning = "Not running. Restart with npm run demo to start both.";
     const status = rail.getByText(notRunning);
     const storeLink = rail.getByRole("link", {
       name: "Open example store in a new tab",

@@ -46,7 +46,7 @@ export function FirstSessionCard({ steps }: { steps: FirstSessionStep[] }) {
             data-testid="first-session-step"
             data-step={step.id}
             data-done={step.done ? "true" : "false"}
-            className="flex min-w-0 items-start gap-2.5"
+            className="relative flex min-w-0 items-start gap-2.5"
           >
             <StepMark done={step.done} />
             <div className="min-w-0">

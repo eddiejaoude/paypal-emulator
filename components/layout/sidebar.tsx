@@ -681,7 +681,7 @@ function SidebarPanel({
               id={storeStatusId}
               className="mt-1 px-2 text-[11px] leading-snug text-zinc-400"
             >
-              Not running. Stop PayPal Emulator, then run{" "}
+              Not running. Restart with{" "}
               <code className="font-mono text-zinc-300">npm run demo</code> to
               start both.
             </p>
