@@ -212,7 +212,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
     ]),
   ])("%s", async (_, { mockUrl, port, origin, internal, warns }) => {
     const env = await loadEnv(mockUrl, port);
-    expect(env.getStudioOrigin()).toBe(origin);
+    expect(env.getPayPalEmulatorOrigin()).toBe(origin);
     expect(env.getProxyBaseUrl()).toBe(`${origin}/api/paypal`);
     expect(env.getMockBaseUrl()).toBe(internal);
     expect(env.getApprovalReturnUrls().returnUrl).toBe(`${origin}/approve`);
@@ -233,14 +233,14 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
   // call rather than frozen by whichever value was there when env.ts loaded.
   it("follows PORT set after the module loaded", async () => {
     const env = await loadEnv();
-    expect(env.getStudioOrigin()).toBe("http://localhost:2999");
+    expect(env.getPayPalEmulatorOrigin()).toBe("http://localhost:2999");
     vi.stubEnv("PORT", "4000");
-    expect(env.getStudioOrigin()).toBe("http://localhost:4000");
-    expect(env.getStudioPort()).toBe("4000");
+    expect(env.getPayPalEmulatorOrigin()).toBe("http://localhost:4000");
+    expect(env.getPayPalEmulatorPort()).toBe("4000");
   });
 });
 
-describe("isStudioApprovalPage (#1022)", () => {
+describe("isPayPalEmulatorApprovalPage (#1022)", () => {
   it.each([
     [
       "the return leg PayPal Emulator hands out",
@@ -260,26 +260,26 @@ describe("isStudioApprovalPage (#1022)", () => {
     ["no url at all", undefined, false],
   ])("%s", async (_, url, expected) => {
     const env = await loadEnv();
-    expect(env.isStudioApprovalPage(url)).toBe(expected);
+    expect(env.isPayPalEmulatorApprovalPage(url)).toBe(expected);
   });
 
   it("follows STUDIO_MOCK_URL's origin, as the return leg does", async () => {
     const env = await loadEnv("http://127.0.0.1:4100/api/mock");
-    expect(env.isStudioApprovalPage("http://127.0.0.1:4100/approve")).toBe(
-      true,
-    );
-    expect(env.isStudioApprovalPage("http://localhost:2999/approve")).toBe(
-      false,
-    );
+    expect(
+      env.isPayPalEmulatorApprovalPage("http://127.0.0.1:4100/approve"),
+    ).toBe(true);
+    expect(
+      env.isPayPalEmulatorApprovalPage("http://localhost:2999/approve"),
+    ).toBe(false);
   });
 
   it("follows the bound port, as the return leg does", async () => {
     const env = await loadEnv(undefined, "4000");
-    expect(env.isStudioApprovalPage("http://localhost:4000/approve")).toBe(
-      true,
-    );
-    expect(env.isStudioApprovalPage("http://localhost:2999/approve")).toBe(
-      false,
-    );
+    expect(
+      env.isPayPalEmulatorApprovalPage("http://localhost:4000/approve"),
+    ).toBe(true);
+    expect(
+      env.isPayPalEmulatorApprovalPage("http://localhost:2999/approve"),
+    ).toBe(false);
   });
 });

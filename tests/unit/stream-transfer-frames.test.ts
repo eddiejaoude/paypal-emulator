@@ -1,5 +1,5 @@
 /**
- * The typed half of GET /api/studio/stream (#523), beside the generic frame
+ * The typed half of GET /api/paypal-emulator/stream (#523), beside the generic frame
  * contract tests/unit/stream-listener-cleanup.test.ts already pins.
  *
  * Three rules worth a wire each:
@@ -22,12 +22,12 @@ import {
   STUDIO_TRANSFER,
   WEBHOOK_RECEIVED,
 } from "@/lib/event-bus";
-import { GET } from "@/app/api/studio/stream/route";
+import { GET } from "@/app/api/paypal-emulator/stream/route";
 import { loopbackRequest } from "../support/loopback-request";
 
 /** Connect and hand back a decoded frame reader plus the closer. */
 async function connect() {
-  const res = await GET(loopbackRequest("/api/studio/stream"));
+  const res = await GET(loopbackRequest("/api/paypal-emulator/stream"));
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   const frame = async () => decoder.decode((await reader.read()).value);

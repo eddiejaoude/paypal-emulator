@@ -24,13 +24,13 @@ import {
 
 /** Both stores live on globalThis so dev-server HMR keeps them. */
 const globals = globalThis as unknown as {
-  __studioApprovalContext?: Map<string, unknown>;
-  __studioPendingRevise?: Map<string, unknown>;
+  __paypalEmulatorApprovalContext?: Map<string, unknown>;
+  __paypalEmulatorPendingRevise?: Map<string, unknown>;
 };
 
 beforeEach(() => {
-  globals.__studioApprovalContext?.clear();
-  globals.__studioPendingRevise?.clear();
+  globals.__paypalEmulatorApprovalContext?.clear();
+  globals.__paypalEmulatorPendingRevise?.clear();
 });
 
 describe("rememberApprovalContext / getApprovalContext", () => {
@@ -85,7 +85,7 @@ describe("rememberApprovalContext / getApprovalContext", () => {
     rememberApprovalContext("ORD-CTX6", {});
     rememberApprovalContext("ORD-CTX7", undefined);
     rememberApprovalContext("ORD-CTX8", "not an object");
-    expect(globals.__studioApprovalContext?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorApprovalContext?.size ?? 0).toBe(0);
   });
 
   it("takes each url from the first context that supplies a usable one (#838)", () => {
@@ -124,7 +124,7 @@ describe("rememberApprovalContext / getApprovalContext", () => {
   it("remembers nothing when no context supplies a usable url", () => {
     rememberApprovalContext("ORD-CTX12", {}, undefined);
     rememberApprovalContext("ORD-CTX13");
-    expect(globals.__studioApprovalContext?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorApprovalContext?.size ?? 0).toBe(0);
   });
 
   it("returns an empty context for an order it never saw", () => {
@@ -149,7 +149,7 @@ describe("rememberApprovalContext / getApprovalContext", () => {
         return_url: `https://app.example.com/${i}`,
       });
     }
-    expect(globals.__studioApprovalContext?.size).toBe(500);
+    expect(globals.__paypalEmulatorApprovalContext?.size).toBe(500);
     // The first five are gone; the newest survive.
     expect(getApprovalContext("ORD-BOUND-0")).toEqual({});
     expect(getApprovalContext("ORD-BOUND-4")).toEqual({});
@@ -200,7 +200,7 @@ describe("rememberPendingRevise / getPendingRevise / clearPendingRevise", () => 
     for (let i = 0; i < 505; i++) {
       rememberPendingRevise(`I-BOUND-${i}`, { ...revise, planId: `P-${i}` });
     }
-    expect(globals.__studioPendingRevise?.size).toBe(500);
+    expect(globals.__paypalEmulatorPendingRevise?.size).toBe(500);
     expect(getPendingRevise("I-BOUND-0")).toBeNull();
     expect(getPendingRevise("I-BOUND-4")).toBeNull();
     expect(getPendingRevise("I-BOUND-5")?.planId).toBe("P-5");

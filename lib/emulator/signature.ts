@@ -191,7 +191,9 @@ export function signWebhookDelivery(
  * carries a PayPal signature that only PayPal can verify, and must not be
  * mistaken for a tampered PayPal Emulator one.
  */
-export function isStudioTransmissionId(transmissionId: string): boolean {
+export function isPayPalEmulatorTransmissionId(
+  transmissionId: string,
+): boolean {
   return (
     transmissionId.startsWith(POLL_TRANSMISSION_PREFIX) ||
     transmissionId.startsWith(MOCK_DELIVERY_ID_PREFIX) ||

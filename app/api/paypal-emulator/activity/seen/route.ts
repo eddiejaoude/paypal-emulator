@@ -3,7 +3,7 @@ import { markActivitySeen } from "@/lib/activity-store";
 import { forbiddenLocalControl } from "@/lib/request-origin";
 
 /**
- * POST /api/studio/activity/seen — move the activity watermark to now.
+ * POST /api/paypal-emulator/activity/seen — move the activity watermark to now.
  *
  * Called by the Activity page on mount, and again on every `paypal:synced`
  * while that page is open and visible: the feed counts activity the developer

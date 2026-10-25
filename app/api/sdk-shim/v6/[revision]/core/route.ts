@@ -44,12 +44,12 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     "Cache-Control": "no-store",
     [SDK_SHIM_HEADER]: SDK_SHIM_ID,
   };
-  const studioOrigin = new URL(req.url).origin;
+  const paypalEmulatorOrigin = new URL(req.url).origin;
 
   if (revision !== SDK_SHIM_REVISION) {
     return new Response(
       `PayPal Emulator serves its v6 SDK shim at revision ${SDK_SHIM_REVISION} only. ` +
-        `Load ${studioOrigin}${SDK_SHIM_CORE_PATH}.`,
+        `Load ${paypalEmulatorOrigin}${SDK_SHIM_CORE_PATH}.`,
       {
         status: 404,
         headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" },
@@ -67,9 +67,9 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     renderShimScript({
       revision: SDK_SHIM_REVISION,
       shimId: SDK_SHIM_ID,
-      studioOrigin,
+      paypalEmulatorOrigin,
       approvePath: "/approve",
-      approvalUrl: `${studioOrigin}${SDK_SHIM_APPROVAL_PATH}`,
+      approvalUrl: `${paypalEmulatorOrigin}${SDK_SHIM_APPROVAL_PATH}`,
       messageSource: SDK_SHIM_MESSAGE_SOURCE,
       params: SDK_SHIM_PARAMS,
       unavailable,

@@ -10,7 +10,7 @@
  * Two mechanical rules keep it from drifting back:
  *
  *   1. No P-shaped glyph in any SVG under app/, components/ or public/.
- *   2. The four surfaces that show a mark render `IconStudioMark`, rather than
+ *   2. The four surfaces that show a mark render `IconPayPalEmulatorMark`, rather than
  *      each inlining its own SVG — which is how they drifted apart.
  */
 import { describe, expect, it } from "vitest";
@@ -31,7 +31,7 @@ const CONSUMERS = [
 ];
 
 const MARK_MODULE = "@/components/ui/icons";
-const MARK = "IconStudioMark";
+const MARK = "IconPayPalEmulatorMark";
 
 /**
  * The monogram this test exists to keep out, verbatim from
@@ -140,7 +140,7 @@ describe("the PayPal Emulator mark", () => {
     ).toEqual([]);
   });
 
-  it.each(CONSUMERS)("%s renders IconStudioMark", (consumer) => {
+  it.each(CONSUMERS)("%s renders IconPayPalEmulatorMark", (consumer) => {
     const source = readFileSync(path.join(REPO, consumer), "utf8");
 
     expect(

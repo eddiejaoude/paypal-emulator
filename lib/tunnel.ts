@@ -37,7 +37,7 @@ import {
   type RegisteredTunnelWebhook,
 } from "@/lib/tunnel-webhook";
 import { activeProfileIdSync } from "@/lib/state-store";
-import { getStudioPort } from "@/lib/env";
+import { getPayPalEmulatorPort } from "@/lib/env";
 
 /** Backoff schedule: 1s, 2s, 4s, 8s, 16s, then 30s — ~2 minutes total. */
 const MAX_RECONNECT_ATTEMPTS = 8;
@@ -48,7 +48,7 @@ const SPAWN_TIMEOUT_MS = 30_000;
 /**
  * What cloudflared publishes, and what the header's "Forwarding to" line
  * names: PayPal Emulator itself, on the port it is bound to (lib/env.ts
- * `getStudioPort`). One function for both, so the line names what
+ * `getPayPalEmulatorPort`). One function for both, so the line names what
  * `spawnTunnel` actually dials instead of a copy that can drift (#1020).
  *
  * Evaluated per call, never captured at module load (check:docs `env-lazy`,
@@ -57,7 +57,7 @@ const SPAWN_TIMEOUT_MS = 30_000;
  * 127.0.0.1 (not localhost) keeps it off IPv6 resolution.
  */
 export function getTunnelTarget(): string {
-  return `http://127.0.0.1:${getStudioPort()}`;
+  return `http://127.0.0.1:${getPayPalEmulatorPort()}`;
 }
 
 interface TunnelGlobal {
@@ -80,7 +80,7 @@ interface TunnelGlobal {
 }
 
 declare global {
-  var __studioTunnel: TunnelGlobal | undefined;
+  var __paypalEmulatorTunnel: TunnelGlobal | undefined;
 }
 
 function emptyState(): TunnelState {
@@ -96,8 +96,8 @@ function emptyState(): TunnelState {
 }
 
 function getGlobal(): TunnelGlobal {
-  if (!globalThis.__studioTunnel) {
-    globalThis.__studioTunnel = {
+  if (!globalThis.__paypalEmulatorTunnel) {
+    globalThis.__paypalEmulatorTunnel = {
       instance: null,
       state: emptyState(),
       webhookProfileId: null,
@@ -105,7 +105,7 @@ function getGlobal(): TunnelGlobal {
       reconnectTimer: null,
     };
   }
-  return globalThis.__studioTunnel;
+  return globalThis.__paypalEmulatorTunnel;
 }
 
 /**
@@ -548,7 +548,7 @@ export async function startCloudflared(): Promise<string> {
   if (!existsSync(bin)) {
     const message =
       "cloudflared binary not installed: the download is opt-in. Run " +
-      "`npm run tunnel:install` in the studio directory (downloads the " +
+      "`npm run tunnel:install` in the paypal-emulator directory (downloads the " +
       "pinned cloudflared release from GitHub), then start the tunnel again.";
     g.state = { ...emptyState(), error: message };
     throw new Error(message);

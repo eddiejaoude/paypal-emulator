@@ -23,7 +23,7 @@
 
 import { headers } from "next/headers";
 import { getPayPalToken } from "@/lib/paypal-api";
-import { ORIGIN_HEADER, studioOriginHeader } from "@/lib/proxy-headers";
+import { ORIGIN_HEADER, paypalEmulatorOriginHeader } from "@/lib/proxy-headers";
 import { redactForStorage } from "@/lib/redact";
 import {
   assertLocalRequest,
@@ -137,7 +137,7 @@ export async function replayRecordedRequest(
           ),
         ),
         authorization: `Bearer ${token}`,
-        ...studioOriginHeader("replay"),
+        ...paypalEmulatorOriginHeader("replay"),
       },
       ...(sendBody ? { body: input.body } : {}),
       cache: "no-store",

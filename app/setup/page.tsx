@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, ButtonLink, type ButtonProps } from "@/components/ui/button";
-import { IconStudioMark } from "@/components/ui/icons";
+import { IconPayPalEmulatorMark } from "@/components/ui/icons";
 import { loadMockData } from "@/app/actions/sync";
 import { Step0 } from "@/app/setup/steps/step-0";
 import { Step1 } from "@/app/setup/steps/step-1";
@@ -145,7 +145,7 @@ export default function SetupPage() {
             {/* PayPal Emulator's own mark, same as the rail's — the first screen a new
                 developer sees must not echo PayPal's logo (#100). */}
             <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
-              <IconStudioMark />
+              <IconPayPalEmulatorMark />
             </div>
             <span className="text-sm font-semibold text-zinc-50">
               PayPal Emulator

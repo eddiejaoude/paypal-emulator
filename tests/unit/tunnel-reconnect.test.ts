@@ -131,7 +131,8 @@ beforeEach(() => {
   // file never registered.
   delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
   // All manager state lives on globalThis — reset it for full isolation.
-  delete (globalThis as { __studioTunnel?: unknown }).__studioTunnel;
+  delete (globalThis as { __paypalEmulatorTunnel?: unknown })
+    .__paypalEmulatorTunnel;
 });
 
 afterEach(() => {

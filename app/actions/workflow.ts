@@ -45,7 +45,7 @@ import {
 } from "@/lib/explorer/request";
 import { nowIso } from "@/lib/now";
 import { getPayPalToken } from "@/lib/paypal-api";
-import { studioOriginHeader } from "@/lib/proxy-headers";
+import { paypalEmulatorOriginHeader } from "@/lib/proxy-headers";
 import { MASK } from "@/lib/redact";
 import { isReplayableMethod, normaliseReplayPath } from "@/lib/replay";
 import { sleep } from "@/lib/sleep";
@@ -521,7 +521,7 @@ export type RunActionResult = ActionResult<{ runId?: string }>;
  * here, the way the replay and the Explorer mint theirs, and never enters
  * the run record: it is added to each outgoing request and nowhere else.
  */
-async function studioPorts(): Promise<RunnerPorts> {
+async function paypalEmulatorPorts(): Promise<RunnerPorts> {
   const token = await getPayPalToken();
   // Loopback, and validated as such by assertLocalRequest: the proxy of this
   // PayPal Emulator, whatever port it runs on.
@@ -537,7 +537,7 @@ async function studioPorts(): Promise<RunnerPorts> {
           headers: {
             ...request.headers,
             authorization: `Bearer ${token}`,
-            ...studioOriginHeader("workflow"),
+            ...paypalEmulatorOriginHeader("workflow"),
           },
           ...(request.body === undefined ? {} : { body: request.body }),
           cache: "no-store",
@@ -644,7 +644,7 @@ export async function runWorkflow(
 
   let ports: RunnerPorts;
   try {
-    ports = await studioPorts();
+    ports = await paypalEmulatorPorts();
   } catch (err) {
     return await failMint("the workflow run", err);
   }
@@ -688,7 +688,7 @@ async function transition(
 
   let ports: RunnerPorts;
   try {
-    ports = await studioPorts();
+    ports = await paypalEmulatorPorts();
   } catch (err) {
     return await failMint("the workflow run", err);
   }

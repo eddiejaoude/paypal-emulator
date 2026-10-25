@@ -3,7 +3,7 @@ import { buildSyncStatus, type SyncStatus } from "@/lib/sync-status";
 import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
- * GET /api/studio/sync-status
+ * GET /api/paypal-emulator/sync-status
  *
  * Sync metadata for all four data types plus a computed global status, built
  * by lib/sync-status.ts — the same builder the dashboard layout uses to

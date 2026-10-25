@@ -273,11 +273,11 @@ describe("dependabot-groups: react pins in PayPal Emulator and the checkout demo
   });
 
   it("pins all four exact, to one version", () => {
-    const studioReact = pins.find((pin) => pin.key === "/ react")?.spec;
-    expect(studioReact).toBeDefined();
+    const paypalEmulatorReact = pins.find((pin) => pin.key === "/ react")?.spec;
+    expect(paypalEmulatorReact).toBeDefined();
     expect(pins.filter((pin) => !isExactVersion(pin.spec))).toEqual([]);
     expect(Object.fromEntries(pins.map((pin) => [pin.key, pin.spec]))).toEqual(
-      Object.fromEntries(pins.map((pin) => [pin.key, studioReact])),
+      Object.fromEntries(pins.map((pin) => [pin.key, paypalEmulatorReact])),
     );
   });
 });

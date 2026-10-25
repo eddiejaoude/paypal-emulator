@@ -17,17 +17,17 @@ import {
   sdkOfflineRun,
   sdkShimScriptTag,
   serverAction,
-  studioRedirect,
+  paypalEmulatorRedirect,
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 import { MODE_CONTROL_LABEL, MODE_LABEL } from "@/lib/mode-copy";
 import { navLabel } from "@/components/layout/nav-items";
-import type { StudioMode } from "@/lib/mode-copy";
+import type { PayPalEmulatorMode } from "@/lib/mode-copy";
 import { Card } from "@/components/ui/card";
 import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 
 interface Props {
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
   /**
    * PayPal Emulator's recording proxy: the one base URL every tab and step hands out,
    * and where the SDK preload sends PayPal calls.
@@ -261,8 +261,8 @@ export function ConnectWizard({
                   </p>
                 </div>
                 <SnippetCard
-                  code={studioRedirect}
-                  label="studio-redirect.mjs"
+                  code={paypalEmulatorRedirect}
+                  label="paypal-emulator-redirect.mjs"
                   lang="ts"
                 />
                 <SnippetCard

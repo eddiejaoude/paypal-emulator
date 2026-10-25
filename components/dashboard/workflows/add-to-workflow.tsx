@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { addStepToWorkflow, type AddStepResult } from "@/app/actions/workflow";
-import type { WorkflowChoice } from "@/app/api/studio/workflows/route";
+import type { WorkflowChoice } from "@/app/api/paypal-emulator/workflows/route";
 import type { ExplorerDraft } from "@/lib/explorer/request";
 import { MAX_WORKFLOW_NAME } from "@/lib/workflow";
 
@@ -23,7 +23,7 @@ const NEW = "new";
  *
  * The saved workflows are read when the form mounts, which is when a row's
  * or the Explorer's "Add to workflow" is opened, rather than by every render
- * of the page around it (GET /api/studio/workflows says why).
+ * of the page around it (GET /api/paypal-emulator/workflows says why).
  */
 export function AddToWorkflow({
   source,
@@ -51,7 +51,7 @@ export function AddToWorkflow({
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/studio/workflows")
+    fetch("/api/paypal-emulator/workflows")
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return (await res.json()) as WorkflowChoice[];

@@ -198,7 +198,7 @@
       "size": [165, 70],
       "sources": [
         {
-          "path": "app/api/studio/stream/route.ts",
+          "path": "app/api/paypal-emulator/stream/route.ts",
           "line": 14,
           "end_line": 24,
           "label": "SSE refresh contract"

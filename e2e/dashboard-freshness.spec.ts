@@ -89,7 +89,7 @@ async function lastSynced(
   type: string,
 ): Promise<string | null> {
   const status = (await (
-    await request.get("/api/studio/sync-status")
+    await request.get("/api/paypal-emulator/sync-status")
   ).json()) as SyncStatus;
   return status.meta.find((m) => m.dataType === type)?.lastSynced ?? null;
 }

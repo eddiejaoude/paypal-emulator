@@ -209,7 +209,8 @@ beforeEach(() => {
   delete process.env.STUDIO_POLL_INTERVAL_MS;
   // A fresh "disk": no persisted cursor unless a test writes one.
   hoisted.config.clear();
-  delete (globalThis as { __studioPoller?: unknown }).__studioPoller;
+  delete (globalThis as { __paypalEmulatorPoller?: unknown })
+    .__paypalEmulatorPoller;
 });
 
 afterEach(() => {
@@ -752,7 +753,8 @@ describe("windows, pagination and the persisted cursor", () => {
     // PayPal Emulator is down for an hour: the module global goes away, the config
     // store (a file on disk in production) does not.
     stopPolling();
-    delete (globalThis as { __studioPoller?: unknown }).__studioPoller;
+    delete (globalThis as { __paypalEmulatorPoller?: unknown })
+      .__paypalEmulatorPoller;
     hoisted.paypalRequest.mockClear();
     vi.setSystemTime(Date.now() + 3_600_000);
 

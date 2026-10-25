@@ -141,7 +141,7 @@ describe("exportDebugSession", () => {
         "webhook:WH-CAPTURE",
       ]),
     );
-    expect(session?.manifest.studio.profile).toBe(TEST_PROFILE_LABEL);
+    expect(session?.manifest.paypalEmulator.profile).toBe(TEST_PROFILE_LABEL);
 
     const zip = Buffer.from(session?.base64 ?? "", "base64").toString("latin1");
     expect(zip).toContain("manifest.json");

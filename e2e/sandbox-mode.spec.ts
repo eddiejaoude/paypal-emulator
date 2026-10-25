@@ -59,7 +59,7 @@ test.describe.configure({ mode: "serial" });
 /** This server's state file — the data source and config, on disk. */
 const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
 
-interface StudioState {
+interface PayPalEmulatorState {
   dataSource: "mock" | "real" | null;
   config: Record<string, string>;
 }
@@ -77,7 +77,7 @@ interface SyncStatus {
 }
 
 async function syncStatus(request: APIRequestContext): Promise<SyncStatus> {
-  const res = await request.get("/api/studio/sync-status");
+  const res = await request.get("/api/paypal-emulator/sync-status");
   expect(res.status()).toBe(200);
   return (await res.json()) as SyncStatus;
 }
@@ -186,7 +186,9 @@ test.describe("Sandbox mode", () => {
 
     // 1. The data source flipped — this is the exit from mock mode, recorded
     //    where every store reads it from.
-    const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+    const state = JSON.parse(
+      readFileSync(STATE_FILE, "utf8"),
+    ) as PayPalEmulatorState;
     expect(state.dataSource).toBe("real");
 
     // 2. Rows were written, and counted per type. Both Transaction Search
@@ -1641,7 +1643,7 @@ test.describe("Sandbox mode", () => {
     );
     const afterMock = JSON.parse(
       readFileSync(STATE_FILE, "utf8"),
-    ) as StudioState;
+    ) as PayPalEmulatorState;
     expect(afterMock.dataSource).toBe("mock");
     // The window survived the mode change — it is shared settings, not
     // per-environment data.

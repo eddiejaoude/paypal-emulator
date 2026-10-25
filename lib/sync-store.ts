@@ -2432,7 +2432,7 @@ export async function getSyncRunTotals(): Promise<{
  * when state.json cannot say which profiles exist: the sweep then refuses to
  * guess and says so (removeOrphanedEnvDbs in lib/db.ts).
  */
-export async function resetAllStudioData(): Promise<void> {
+export async function resetAllPayPalEmulatorData(): Promise<void> {
   const db = await getDb();
   await db.batch(
     [

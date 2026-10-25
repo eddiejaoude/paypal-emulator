@@ -8,7 +8,7 @@ import { authed, capturedOrder } from "./support/api";
  * keep the public tunnel, and any web page the developer happens to visit,
  * from driving PayPal Emulator.
  *
- * @route /api/studio/activity/seen
+ * @route /api/paypal-emulator/activity/seen
  */
 
 const TUNNEL_HOST = "e2e-test.trycloudflare.com";
@@ -23,7 +23,7 @@ const ORDER_BODY = {
 
 /** The activity badge's count, read where the rail reads it. */
 async function unseen(request: APIRequestContext): Promise<number> {
-  const res = await request.get("/api/studio/activity");
+  const res = await request.get("/api/paypal-emulator/activity");
   expect(res.status()).toBe(200);
   const feed = (await res.json()) as { unseen: number };
   return feed.unseen;
@@ -243,7 +243,7 @@ test.describe("Cross-origin drive-by guard", () => {
     const before = await settledUnseen(request);
     expect(before).toBeGreaterThan(0);
 
-    const res = await request.post("/api/studio/activity/seen", {
+    const res = await request.post("/api/paypal-emulator/activity/seen", {
       headers: { origin: DRIVE_BY_ORIGIN },
     });
     expect(res.status()).toBe(403);
@@ -262,7 +262,7 @@ test.describe("Cross-origin drive-by guard", () => {
     await capturedOrder(request);
     expect(await settledUnseen(request)).toBeGreaterThan(0);
 
-    const res = await request.post("/api/studio/activity/seen", {
+    const res = await request.post("/api/paypal-emulator/activity/seen", {
       headers: { origin: baseURL as string },
     });
     expect(res.status()).toBe(200);

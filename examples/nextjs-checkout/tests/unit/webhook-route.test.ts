@@ -401,7 +401,7 @@ describe("PayPal webhook route diagnostics", () => {
     expect(consoleError).toHaveBeenCalledExactlyOnceWith({
       event: "paypal_api_error",
       requestId: requestIds[0],
-      target: "studio",
+      target: "paypalEmulator",
       path: "/v1/notifications/verify-webhook-signature",
       status: 400,
       errorName: "VALIDATION_ERROR",

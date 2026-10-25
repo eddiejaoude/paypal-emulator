@@ -174,7 +174,7 @@ describe("a tab that is visible", () => {
     render(<SyncIndicator initialStatus={status({ plans: 10 * MINUTE })} />);
 
     await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith("/api/studio/sync-status"),
+      expect(fetch).toHaveBeenCalledWith("/api/paypal-emulator/sync-status"),
     );
   });
 

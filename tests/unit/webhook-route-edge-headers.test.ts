@@ -179,7 +179,7 @@ describe("POST: a delivery", () => {
       // case, classified local, stored, and relayed unverified.
       const id = nextId("post-unregistered");
       const seeded = process.env.STUDIO_TUNNEL_WEBHOOK_ID;
-      delete globalThis.__studioTunnel;
+      delete globalThis.__paypalEmulatorTunnel;
       delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
 
       try {

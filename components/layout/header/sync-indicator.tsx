@@ -103,7 +103,7 @@ export function SyncIndicator({
 
   const fetchStatus = useCallback(async () => {
     try {
-      const res = await fetch("/api/studio/sync-status");
+      const res = await fetch("/api/paypal-emulator/sync-status");
       const data = (await res.json()) as SyncStatus;
       setStatus(data);
     } catch {

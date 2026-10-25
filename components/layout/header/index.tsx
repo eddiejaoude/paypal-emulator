@@ -35,7 +35,7 @@ import {
   streamUrl,
   STUDIO_TRANSFER_EVENT,
   STUDIO_TRANSFER_SSE,
-} from "@/lib/studio-stream";
+} from "@/lib/paypal-emulator-stream";
 
 // ─── Header ───────────────────────────────────────────────────────────────────
 
@@ -147,7 +147,7 @@ export function Header({
       }, 300);
     };
     // The typed half of the same stream (#523): named "transfer" frames carry
-    // a StudioTransferEvent the motion layer listens for as "studio:transfer".
+    // a PayPalEmulatorTransferEvent the motion layer listens for as "studio:transfer".
     // Kept off onmessage entirely — the refresh contract above is unchanged,
     // and a generic frame never becomes a transfer by inference.
     es.addEventListener(STUDIO_TRANSFER_SSE, (event) => {

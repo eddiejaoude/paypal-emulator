@@ -1,4 +1,4 @@
-import { isOffline, isStudioApprovalPage } from "@/lib/env";
+import { isOffline, isPayPalEmulatorApprovalPage } from "@/lib/env";
 import {
   getOrderById,
   getSubscriberById,
@@ -186,8 +186,12 @@ export async function ApprovalCard({
               kind="plan-change"
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
-              returnsToStudio={isStudioApprovalPage(subContext.returnUrl)}
-              cancelsToStudio={isStudioApprovalPage(subContext.cancelUrl)}
+              returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+                subContext.returnUrl,
+              )}
+              cancelsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+                subContext.cancelUrl,
+              )}
               shimOpenerOrigin={shimOpenerOrigin}
             />
           </div>
@@ -228,8 +232,12 @@ export async function ApprovalCard({
               kind="subscription"
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
-              returnsToStudio={isStudioApprovalPage(subContext.returnUrl)}
-              cancelsToStudio={isStudioApprovalPage(subContext.cancelUrl)}
+              returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+                subContext.returnUrl,
+              )}
+              cancelsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+                subContext.cancelUrl,
+              )}
               shimOpenerOrigin={shimOpenerOrigin}
             />
           ) : (
@@ -297,8 +305,12 @@ export async function ApprovalCard({
             token={order.id}
             cancelUrl={context.cancelUrl}
             hasReturnUrl={!!context.returnUrl}
-            returnsToStudio={isStudioApprovalPage(context.returnUrl)}
-            cancelsToStudio={isStudioApprovalPage(context.cancelUrl)}
+            returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+              context.returnUrl,
+            )}
+            cancelsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+              context.cancelUrl,
+            )}
             shimOpenerOrigin={shimOpenerOrigin}
           />
         ) : (

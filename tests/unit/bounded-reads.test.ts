@@ -2,7 +2,7 @@
  * Read-discipline regression tests: the pages that show a handful of rows
  * must READ a handful of rows.
  *
- * The store's own rule (app/api/studio/search/route.ts) is that nothing loads
+ * The store's own rule (app/api/paypal-emulator/search/route.ts) is that nothing loads
  * a whole table to slice it, and four places broke it: the Overview read
  * every payment and every event to render five of each, the sidebar activity
  * feed read three whole tables to render six items, every event read pulled

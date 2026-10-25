@@ -196,7 +196,7 @@ export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
 // Note: synthetic events (MOCK-RCV-* / WH-MOCK-*) no longer need a bulk purge.
 // With one database file per environment, offline artifacts live in offline.db
 // and never sit next to real sandbox data, so switching modes can't mix
-// them. The factory reset in Settings (resetAllStudioData) still wipes an
+// them. The factory reset in Settings (resetAllPayPalEmulatorData) still wipes an
 // environment wholesale; re-seeding only ever touches the samples.
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -975,7 +975,7 @@ export async function getEventCount(): Promise<number> {
  * never hand back. Same rule as clearSampleApiLogs().
  *
  * The factory reset in Settings is the one thing that wipes the table
- * wholesale — see resetAllStudioData() in lib/sync-store.
+ * wholesale — see resetAllPayPalEmulatorData() in lib/sync-store.
  */
 export async function clearSampleEvents(): Promise<void> {
   const db = await getDb();

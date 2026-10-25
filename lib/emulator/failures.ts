@@ -124,7 +124,7 @@ export function scenarioFailure(scenario: ErrorScenario): EmulatorResponse {
 // and a restart simply re-arms them. globalThis keeps the set across dev HMR.
 
 const globalForTransient = globalThis as unknown as {
-  __studioTransientFailures?: Set<string>;
+  __paypalEmulatorTransientFailures?: Set<string>;
 };
 
 /**
@@ -132,7 +132,8 @@ const globalForTransient = globalThis as unknown as {
  * (fail this attempt); every later call returns false (let the retry pass).
  */
 export function shouldFailOnce(key: string): boolean {
-  const seen = (globalForTransient.__studioTransientFailures ??= new Set());
+  const seen = (globalForTransient.__paypalEmulatorTransientFailures ??=
+    new Set());
   if (seen.has(key)) return false;
   seen.add(key);
   return true;

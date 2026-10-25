@@ -502,7 +502,7 @@ let index: {
 } | null = null;
 
 const globalForCursors = globalThis as unknown as {
-  __studioCassetteCursors?: Map<string, number>;
+  __paypalEmulatorCassetteCursors?: Map<string, number>;
 };
 
 /**
@@ -530,7 +530,7 @@ const globalForCursors = globalThis as unknown as {
  * rather than resuming wherever the last run stopped.
  */
 function cursors(): Map<string, number> {
-  return (globalForCursors.__studioCassetteCursors ??= new Map());
+  return (globalForCursors.__paypalEmulatorCassetteCursors ??= new Map());
 }
 
 /**

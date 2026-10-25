@@ -34,12 +34,12 @@ export const TOKEN_TTL_SECONDS = 32400;
 const MAX_TOKENS = 500;
 
 const globalForTokens = globalThis as unknown as {
-  __studioEmulatorTokens?: Map<string, number>;
+  __paypalEmulatorEmulatorTokens?: Map<string, number>;
 };
 
 /** token → expiry in epoch ms. On globalThis so dev-server HMR keeps it. */
 function tokenStore(): Map<string, number> {
-  return (globalForTokens.__studioEmulatorTokens ??= new Map());
+  return (globalForTokens.__paypalEmulatorEmulatorTokens ??= new Map());
 }
 
 /**

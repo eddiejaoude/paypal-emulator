@@ -3,7 +3,7 @@
  * and a fetch that stands in for PayPal Emulator's own recording proxy, as
  * workflow-action.test.ts drives the Run button's Server Action.
  *
- * @route /api/studio/workflows/run
+ * @route /api/paypal-emulator/workflows/run
  *
  * What a caller of the endpoint observes: a saved workflow runs through the
  * same Server Action the Run button calls and answers a bounded result; a
@@ -15,7 +15,7 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import type * as RunRoute from "@/app/api/studio/workflows/run/route";
+import type * as RunRoute from "@/app/api/paypal-emulator/workflows/run/route";
 import type * as WorkflowStore from "@/lib/workflow-store";
 import { clearPayPalToken } from "@/lib/paypal-api";
 import {
@@ -78,7 +78,7 @@ function post(
   headers: Record<string, string> = {},
 ): Promise<Response> {
   return route.POST(
-    new Request("http://localhost:2999/api/studio/workflows/run", {
+    new Request("http://localhost:2999/api/paypal-emulator/workflows/run", {
       method: "POST",
       headers: { host: "localhost:2999", ...headers },
       body,
@@ -102,7 +102,7 @@ beforeEach(async () => {
   // Imported after tempDataDir has pointed STUDIO_DATA_DIR at this file's
   // directory and fetch is stubbed, as workflow-action.test.ts does: a
   // static import would load the stores first (#285).
-  route = await import("@/app/api/studio/workflows/run/route");
+  route = await import("@/app/api/paypal-emulator/workflows/run/route");
   store = await import("@/lib/workflow-store");
 });
 

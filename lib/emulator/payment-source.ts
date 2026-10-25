@@ -349,11 +349,11 @@ export function processorResponseFor(
 const MAX_ENTRIES = 500;
 
 const globalForSources = globalThis as unknown as {
-  __studioPaymentSources?: Map<string, StoredPaymentSource>;
+  __paypalEmulatorPaymentSources?: Map<string, StoredPaymentSource>;
 };
 
 function store(): Map<string, StoredPaymentSource> {
-  return (globalForSources.__studioPaymentSources ??= new Map());
+  return (globalForSources.__paypalEmulatorPaymentSources ??= new Map());
 }
 
 export function rememberPaymentSource(

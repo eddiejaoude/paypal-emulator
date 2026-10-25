@@ -1,7 +1,7 @@
 /**
  * The test-only route gate (proxy.ts).
  *
- * /studio-throw and /dashboard/studio-throw force a throw so the two error
+ * /paypal-emulator-throw and /dashboard/paypal-emulator-throw force a throw so the two error
  * boundaries can be driven (see e2e/error-boundary.spec.ts). Off STUDIO_E2E
  * they must be indistinguishable from routes that do not exist — otherwise
  * the seam is a way to crash somebody's PayPal Emulator.
@@ -21,7 +21,10 @@ import { NextRequest } from "next/server";
 
 import { proxy } from "@/proxy";
 
-const THROW_PATHS = ["/studio-throw", "/dashboard/studio-throw"];
+const THROW_PATHS = [
+  "/paypal-emulator-throw",
+  "/dashboard/paypal-emulator-throw",
+];
 
 function localRequest(path: string): NextRequest {
   return new NextRequest(new URL(`http://localhost:2999${path}`), {
@@ -81,8 +84,8 @@ describe("proxy — the throw routes off STUDIO_E2E", () => {
     for (const path of [
       "/dashboard",
       "/dashboard/payments",
-      "/studio-throwing",
-      "/dashboard/studio-throw-not",
+      "/paypal-emulator-throwing",
+      "/dashboard/paypal-emulator-throw-not",
     ]) {
       expect(passesThrough(proxy(localRequest(path))), path).toBe(true);
     }

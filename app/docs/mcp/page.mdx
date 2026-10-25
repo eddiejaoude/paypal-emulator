@@ -19,7 +19,7 @@ It implements **protocol revision `2025-06-18`**, the one that removed JSON-RPC 
 **Claude Code:**
 
 ```bash
-claude mcp add --transport http studio http://127.0.0.1:2999/api/mcp
+claude mcp add --transport http paypal-emulator http://127.0.0.1:2999/api/mcp
 ```
 
 **Anything that reads an `mcp.json` (Cursor, etc.):**
@@ -93,7 +93,7 @@ To try PayPal's server with no sandbox account, point it at PayPal Emulator's em
 
    It prints the token. The token is valid for nine hours, only against this PayPal Emulator, and PayPal Emulator forgets it when it restarts.
 
-2. Save `studio-redirect.mjs` from the **Connect** page (the **Official SDK** tab). PayPal's toolkit has the sandbox host built in and no base URL setting, so this preload is what sends its calls to PayPal Emulator.
+2. Save `paypal-emulator-redirect.mjs` from the **Connect** page (the **Official SDK** tab). PayPal's toolkit has the sandbox host built in and no base URL setting, so this preload is what sends its calls to PayPal Emulator.
 
 3. Add PayPal's server beside PayPal Emulator's in your `mcp.json`, with the token and the absolute path to the preload:
 
@@ -110,14 +110,14 @@ To try PayPal's server with no sandbox account, point it at PayPal Emulator's em
            "PAYPAL_ACCESS_TOKEN": "<access_token from step 1>",
            "PAYPAL_ENVIRONMENT": "SANDBOX",
            "PAYPAL_API_BASE": "http://localhost:2999/api/paypal",
-           "NODE_OPTIONS": "--import=/absolute/path/to/studio-redirect.mjs"
+           "NODE_OPTIONS": "--import=/absolute/path/to/paypal-emulator-redirect.mjs"
          }
        }
      }
    }
    ```
 
-   `@paypal/mcp` refuses to start without `--tools`. The path has to be absolute: the client starts the server in a folder of its own choosing, and a `./studio-redirect.mjs` path then fails with `ERR_MODULE_NOT_FOUND`. The server's log shows `[studio-redirect] PayPal sandbox API calls go to http://localhost:2999/api/paypal`, twice (once for `npx`, once for the server).
+   `@paypal/mcp` refuses to start without `--tools`. The path has to be absolute: the client starts the server in a folder of its own choosing, and a `./paypal-emulator-redirect.mjs` path then fails with `ERR_MODULE_NOT_FOUND`. The server's log shows `[paypal-emulator-redirect] PayPal sandbox API calls go to http://localhost:2999/api/paypal`, twice (once for `npx`, once for the server).
 
 4. Ask the agent to create an order with PayPal's server. The answer carries an emulator order id (`ORD-…`) with `status: PAYER_ACTION_REQUIRED`, and the call is on **API Requests** with the `emulator` badge.
 

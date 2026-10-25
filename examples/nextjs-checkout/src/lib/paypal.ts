@@ -19,11 +19,11 @@ const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1_000;
 
 // The allow-list is the type: two targets, and a third cannot be named. The
 // page selects between them, the webhook route derives one per delivery.
-export const CHECKOUT_TARGETS = ["studio", "sandbox"] as const;
+export const CHECKOUT_TARGETS = ["paypalEmulator", "sandbox"] as const;
 
 export type CheckoutTarget = (typeof CHECKOUT_TARGETS)[number];
 
-export const DEFAULT_CHECKOUT_TARGET: CheckoutTarget = "studio";
+export const DEFAULT_CHECKOUT_TARGET: CheckoutTarget = "paypalEmulator";
 
 /**
  * Why a request never produced a response. The address is the host the demo
@@ -58,7 +58,7 @@ export type CheckoutTargetCopy = {
 
 export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
   {
-    studio: {
+    paypalEmulator: {
       name: "PayPal Emulator",
       label: "PayPal Emulator recording proxy",
       activeNote:
@@ -266,7 +266,7 @@ function requestHeaders(
   headers: HeadersInit | undefined,
 ): Headers {
   const merged = new Headers(headers);
-  if (target === "studio") merged.set(STUDIO_ORIGIN_HEADER, STUDIO_ORIGIN);
+  if (target === "paypalEmulator") merged.set(STUDIO_ORIGIN_HEADER, STUDIO_ORIGIN);
   return merged;
 }
 
@@ -276,7 +276,7 @@ function requestHeaders(
  * names the variable that is missing.
  */
 function credentials(target: CheckoutTarget): PayPalResult<Credentials> {
-  if (target === "studio") {
+  if (target === "paypalEmulator") {
     return {
       ok: true,
       value: {
@@ -800,7 +800,7 @@ export function approvalUrl(
   // that is proxying rather than emulating hands back the sandbox link, so
   // PayPal Emulator accepts both; the sandbox target accepts only PayPal's own host.
   const localApproval =
-    target === "studio" &&
+    target === "paypalEmulator" &&
     hasNoCredentials &&
     isLocalHttpUrl(url) &&
     url.port === checkoutApiBase(target).port;
@@ -881,7 +881,7 @@ export function webhookSignatureDiagnostics(
  * nothing else; a delivery PayPal made itself can be verified only by PayPal.
  */
 export function webhookVerificationTarget(headers: Headers): CheckoutTarget {
-  return headers.get("x-studio-forwarded") ? "studio" : "sandbox";
+  return headers.get("x-studio-forwarded") ? "paypalEmulator" : "sandbox";
 }
 
 export async function verifyWebhookDelivery(input: {

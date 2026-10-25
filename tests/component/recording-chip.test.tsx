@@ -18,12 +18,12 @@ import { act, render, screen } from "@testing-library/react";
 import { RecordingChip } from "@/components/layout/header/recording-chip";
 import {
   STUDIO_TRANSFER_EVENT,
-  type StudioTransferEvent,
-} from "@/lib/studio-stream";
+  type PayPalEmulatorTransferEvent,
+} from "@/lib/paypal-emulator-stream";
 
 const OPEN = { id: "journey-1", startedAt: new Date().toISOString() };
 
-function transfer(detail: StudioTransferEvent) {
+function transfer(detail: PayPalEmulatorTransferEvent) {
   act(() => {
     window.dispatchEvent(new CustomEvent(STUDIO_TRANSFER_EVENT, { detail }));
   });

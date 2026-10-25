@@ -83,7 +83,7 @@ const scripts = manifest.scripts;
 // The config's own once-per-realm latch for the "no floor ran" notice. Cast
 // because globalThis carries no declaration for it — nothing is validated
 // here, the property is this repo's and the config sets it two files away.
-const realm = globalThis as { __studioUnitFloorArmed?: boolean };
+const realm = globalThis as { __paypalEmulatorUnitFloorArmed?: boolean };
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -128,14 +128,14 @@ describe("unit coverage", () => {
     // The latch is cleared first because an import above already tripped it:
     // what has to be measured is the arming DECISION, not the latch. Seeded
     // by removing the worker guard, which turns this red.
-    delete realm.__studioUnitFloorArmed;
+    delete realm.__paypalEmulatorUnitFloorArmed;
     try {
       const before = process.listenerCount("exit");
       await coverageEnabledWith(undefined);
       expect(process.listenerCount("exit")).toBe(before);
     } finally {
       // Latched again so no later import in this worker can arm one either.
-      realm.__studioUnitFloorArmed = true;
+      realm.__paypalEmulatorUnitFloorArmed = true;
     }
   });
 });

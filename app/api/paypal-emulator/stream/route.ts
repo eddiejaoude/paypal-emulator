@@ -8,12 +8,12 @@ import {
 import {
   STREAM_SINCE_PARAM,
   transferFrame,
-  type StudioTransferEvent,
-} from "@/lib/studio-stream";
+  type PayPalEmulatorTransferEvent,
+} from "@/lib/paypal-emulator-stream";
 import { forbiddenTunnel } from "@/lib/request-origin";
 
 /**
- * GET /api/studio/stream
+ * GET /api/paypal-emulator/stream
  *
  * Server-Sent Events endpoint. Each connected browser tab holds one open
  * HTTP connection here. When a webhook arrives at /api/webhooks/paypal the
@@ -27,7 +27,7 @@ import { forbiddenTunnel } from "@/lib/request-origin";
  * Two frame shapes coexist on purpose (#523). The generic "data: webhook"
  * frame is the old refresh contract. Every client behaviour hangs off it, so
  * WEBHOOK_RECEIVED still sends it unchanged. Beside it, named
- * "event: transfer" frames carry a typed StudioTransferEvent emitted by the
+ * "event: transfer" frames carry a typed PayPalEmulatorTransferEvent emitted by the
  * producer that knows what moved, in which direction, and whether it worked.
  * Direction is never inferred from a generic frame: REFRESH_UI and
  * WEBHOOK_RECEIVED map to refresh frames and nothing else.
@@ -102,7 +102,7 @@ export async function GET(req: Request): Promise<Response> {
       // Generic refresh — no kind or direction is implied by it, ever.
       subscribe(REFRESH_UI, () => send("data: webhook\n\n"));
       // The typed channel: producers emit the union verbatim.
-      subscribe(STUDIO_TRANSFER, (transfer: StudioTransferEvent) => {
+      subscribe(STUDIO_TRANSFER, (transfer: PayPalEmulatorTransferEvent) => {
         send(transferFrame(transfer));
       });
 

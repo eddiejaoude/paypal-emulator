@@ -36,13 +36,13 @@ const DATA_DIR = E2E_DATA_DIRS.destructive;
 /** This server's state file — where the data source and config actually live. */
 const STATE_FILE = `${DATA_DIR}/state.json`;
 
-interface StudioState {
+interface PayPalEmulatorState {
   dataSource: "mock" | "real" | null;
   config: Record<string, string>;
 }
 
-function readState(): StudioState {
-  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+function readState(): PayPalEmulatorState {
+  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as PayPalEmulatorState;
 }
 
 /** Store a unique delivery, so "it was deleted" is about a known row. */
@@ -152,7 +152,7 @@ test.describe("Sync window", () => {
     await expect(page.locator('input[type="number"][max="31"]')).toHaveValue(
       "13",
     );
-    const status = await page.request.get("/api/studio/sync-status");
+    const status = await page.request.get("/api/paypal-emulator/sync-status");
     expect(((await status.json()) as { syncDays: number }).syncDays).toBe(13);
   });
 

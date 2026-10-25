@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   STUDIO_TRANSFER_EVENT,
-  type StudioTransferEvent,
-} from "@/lib/studio-stream";
+  type PayPalEmulatorTransferEvent,
+} from "@/lib/paypal-emulator-stream";
 import type { ForwardTargetHealth } from "@/lib/forward-target";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 import { FORWARD_TARGET_HREF, FORWARD_TARGET_LOCATION } from "@/lib/mode-copy";
@@ -49,12 +49,14 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     setHealth(initial);
   }
   const needsProbe = initial.configured && !initial.unverifiedBypass;
-  const [transfer, setTransfer] = useState<StudioTransferEvent | null>(null);
+  const [transfer, setTransfer] = useState<PayPalEmulatorTransferEvent | null>(
+    null,
+  );
   const transferTimer = useRef<number | null>(null);
 
   useEffect(() => {
     function onTransfer(event: Event) {
-      const detail = (event as CustomEvent<StudioTransferEvent>).detail;
+      const detail = (event as CustomEvent<PayPalEmulatorTransferEvent>).detail;
       if (!detail) return;
       setTransfer(detail);
       clearTimeout(transferTimer.current ?? undefined);

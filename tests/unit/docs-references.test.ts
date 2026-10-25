@@ -955,7 +955,7 @@ describe("dashes an architecture diagram renders", () => {
   it("no architecture spec carries an em dash or an en dash", () => {
     // A list that matches nothing passes vacuously, so hold the input too.
     expect(ARCHITECTURE_SPECS).toContain(
-      "docs/architecture/paypal-studio-runtime.architecture.json",
+      "docs/architecture/paypal-emulator-runtime.architecture.json",
     );
     const hits = ARCHITECTURE_SPECS.flatMap((file) =>
       jsonDashes(read(file)).map(

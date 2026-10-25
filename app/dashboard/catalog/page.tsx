@@ -5,7 +5,7 @@ import { CatalogEditor } from "@/components/dashboard/catalog";
 import { fmtCurrency } from "@/lib/format";
 import { catalogTargetLabel } from "@/lib/catalog/present";
 import { LEAVE_SNAPSHOT_ACTION, SNAPSHOT_LABEL } from "@/lib/mode-copy";
-import type { StudioMode } from "@/lib/env";
+import type { PayPalEmulatorMode } from "@/lib/env";
 import type { NormalizedPlan } from "@/lib/catalog/schema";
 import type { Change } from "@/lib/catalog/diff";
 
@@ -34,7 +34,7 @@ function StatusBanner({
 }: {
   status: string;
   counts?: { create: number; update: number; blocked: number };
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
 }) {
   const target = catalogTargetLabel(mode);
   // The fallback is a value, not a second lookup, so an unknown status still

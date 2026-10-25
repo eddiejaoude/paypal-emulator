@@ -107,7 +107,7 @@ describe("a path that would leave the API base", () => {
     // parser, leaving PayPal Emulator's own routes on the same loopback origin — the
     // emulator bypassed, an origin check alone would have allowed it.
     await expect(
-      paypalRequest("/../api/studio/reset", { token: "TOKEN" }),
+      paypalRequest("/../api/paypal-emulator/reset", { token: "TOKEN" }),
     ).rejects.toThrow("does not resolve inside the configured PayPal API base");
     // And the same-origin variant of the non-special-scheme case: a sibling
     // of the prefix rather than a path under it (`/api/mockevil.example/…`).

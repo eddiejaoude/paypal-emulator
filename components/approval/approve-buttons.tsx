@@ -26,11 +26,11 @@ interface Props {
   hasReturnUrl: boolean;
   /**
    * Whether the return_url / cancel_url is PayPal Emulator's own approval page
-   * (lib/env.ts isStudioApprovalPage), decided on the server by the
+   * (lib/env.ts isPayPalEmulatorApprovalPage), decided on the server by the
    * function that builds that URL. The Test Lab's subscriptions send it.
    */
-  returnsToStudio?: boolean;
-  cancelsToStudio?: boolean;
+  returnsToPayPalEmulator?: boolean;
+  cancelsToPayPalEmulator?: boolean;
   /**
    * Set when PayPal Emulator's v6 SDK shim opened this page as its checkout popup: the
    * app window's (loopback) origin, which hears about the buyer's choice
@@ -66,8 +66,8 @@ export function ApproveButtons({
   kind = "order",
   cancelUrl,
   hasReturnUrl,
-  returnsToStudio = false,
-  cancelsToStudio = false,
+  returnsToPayPalEmulator = false,
+  cancelsToPayPalEmulator = false,
   shimOpenerOrigin,
 }: Props) {
   const [state, setState] = useState<State>("idle");
@@ -80,8 +80,8 @@ export function ApproveButtons({
   // page still follows it: a workflow run reads the PayerID that return leg
   // carries (e2e/workflows.spec.ts).
   const inOverlay = useContext(InRouteModal);
-  const settleApprove = inOverlay && returnsToStudio;
-  const settleCancel = inOverlay && cancelsToStudio;
+  const settleApprove = inOverlay && returnsToPayPalEmulator;
+  const settleCancel = inOverlay && cancelsToPayPalEmulator;
   // Whether a window opened this one. A shim URL pasted into a tab carries
   // the opener origin but has no opener, so it falls back to the ordinary
   // redirect or end state, and the return_url hint below must say so. Read

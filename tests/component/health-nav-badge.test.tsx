@@ -61,7 +61,7 @@ function mockHealthResponses(
 ): void {
   let nextHealthResponse = 0;
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
-    if (String(input) === "/api/studio/activity") {
+    if (String(input) === "/api/paypal-emulator/activity") {
       return Promise.resolve(activityResponse());
     }
     if (String(input) === "/api/health/example-store") {
@@ -80,7 +80,7 @@ function mockHealthResponses(
 
 function healthRequestCount(): number {
   return fetchMock.mock.calls.filter(
-    ([input]) => String(input) === "/api/studio/health",
+    ([input]) => String(input) === "/api/paypal-emulator/health",
   ).length;
 }
 

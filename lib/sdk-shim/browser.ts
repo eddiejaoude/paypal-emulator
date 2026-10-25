@@ -26,7 +26,7 @@
  *     with the documented data shapes.
  *   - `<paypal-button>`, so the sample pages have something to click.
  *
- * Every other `create*` method throws a `StudioSdkShimError` that names the
+ * Every other `create*` method throws a `PayPalEmulatorSdkShimError` that names the
  * method and says to test it against PayPal's sandbox, rather than
  * returning something that pretends.
  *
@@ -46,7 +46,7 @@ export interface ShimConfig {
   /** SDK_SHIM_ID, sent as the popup's `shim` parameter. */
   shimId: string;
   /** The origin the script was loaded from: where /approve and the approval endpoint live. */
-  studioOrigin: string;
+  paypalEmulatorOrigin: string;
   /** "/approve". */
   approvePath: string;
   /** Absolute URL of the approval endpoint. */
@@ -112,7 +112,7 @@ export function installPayPalShim(config: ShimConfig): void {
   if (
     typeof existing === "object" &&
     existing !== null &&
-    Reflect.get(existing, "studioShim") !== undefined
+    Reflect.get(existing, "paypalEmulatorShim") !== undefined
   ) {
     return;
   }
@@ -123,7 +123,7 @@ export function installPayPalShim(config: ShimConfig): void {
 
   function shimError(code: string, message: string): Error {
     return Object.assign(new Error(message), {
-      name: "StudioSdkShimError",
+      name: "PayPalEmulatorSdkShimError",
       code,
       isRecoverable: false,
     });
@@ -279,7 +279,7 @@ export function installPayPalShim(config: ShimConfig): void {
         );
       }
 
-      const url = new URL(config.approvePath, config.studioOrigin);
+      const url = new URL(config.approvePath, config.paypalEmulatorOrigin);
       url.searchParams.set("token", id);
       url.searchParams.set(config.params.shim, config.shimId);
       url.searchParams.set(config.params.openerOrigin, window.location.origin);
@@ -292,7 +292,7 @@ export function installPayPalShim(config: ShimConfig): void {
           resolve,
           timer: 0,
           onMessage: (event: MessageEvent) => {
-            if (event.origin !== config.studioOrigin) return;
+            if (event.origin !== config.paypalEmulatorOrigin) return;
             if (event.source !== popup) return;
             const data: unknown = event.data;
             if (typeof data !== "object" || data === null) return;
@@ -438,7 +438,7 @@ export function installPayPalShim(config: ShimConfig): void {
     subscribe: "Subscribe with PayPal",
   };
 
-  class StudioPayPalButton extends HTMLElement {
+  class PayPalEmulatorPayPalButton extends HTMLElement {
     static get observedAttributes(): string[] {
       return ["type", "disabled"];
     }
@@ -500,7 +500,7 @@ export function installPayPalShim(config: ShimConfig): void {
   }
 
   if (!customElements.get("paypal-button")) {
-    customElements.define("paypal-button", StudioPayPalButton);
+    customElements.define("paypal-button", PayPalEmulatorPayPalButton);
   }
 
   if (existing !== undefined) {
@@ -509,14 +509,14 @@ export function installPayPalShim(config: ShimConfig): void {
   Reflect.set(window, "paypal", {
     version: `6.0.0-studio.${config.revision}`,
     createInstance,
-    studioShim: {
+    paypalEmulatorShim: {
       revision: config.revision,
-      studioOrigin: config.studioOrigin,
+      paypalEmulatorOrigin: config.paypalEmulatorOrigin,
     },
   });
   notice(
     `This page runs PayPal Emulator's offline stand-in for PayPal's v6 web SDK ` +
-      `(revision ${config.revision}, from ${config.studioOrigin}), not ` +
+      `(revision ${config.revision}, from ${config.paypalEmulatorOrigin}), not ` +
       `PayPal's SDK. It covers PayPal one-time payments, subscriptions and ` +
       `saving PayPal; every other payment method reports ineligible. Load ` +
       `${SANDBOX_SDK} to use PayPal's sandbox.`,
@@ -528,7 +528,7 @@ export function renderShimScript(config: ShimConfig): string {
   return (
     `/* PayPal Emulator's offline stand-in for PayPal's v6 web SDK, revision ` +
     `${config.revision}. Not PayPal's SDK. ` +
-    `${config.studioOrigin}/docs/examples/paypal-v6-sample */\n` +
+    `${config.paypalEmulatorOrigin}/docs/examples/paypal-v6-sample */\n` +
     `(${installPayPalShim.toString()})(${JSON.stringify(config)});\n`
   );
 }

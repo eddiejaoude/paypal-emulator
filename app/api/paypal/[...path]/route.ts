@@ -18,7 +18,7 @@ import {
   FORWARD_REQUEST_HEADERS,
   LOG_ID_HEADER,
   ORIGIN_HEADER,
-  parseStudioOrigin,
+  parsePayPalEmulatorOrigin,
 } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
@@ -305,7 +305,7 @@ async function handle(req: Request): Promise<Response> {
    * header. PayPal Emulator's alone like the two stamps above, and a value outside
    * STUDIO_ORIGINS is not recorded.
    */
-  const origin = parseStudioOrigin(req.headers.get(ORIGIN_HEADER));
+  const origin = parsePayPalEmulatorOrigin(req.headers.get(ORIGIN_HEADER));
 
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";

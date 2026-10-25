@@ -17,7 +17,7 @@ import { tempDataDir } from "../support/temp-data-dir";
  * way (#858, #944).
  *
  * proxy.ts answers a tunneled request with an empty 404 before any route
- * runs, and for the read-only routes under app/api/studio, the emulator, the
+ * runs, and for the read-only routes under app/api/paypal-emulator, the emulator, the
  * recording proxy and the SDK shim that used to be the only gate: a matcher
  * added to the proxy, or a regression in it, would have published the search
  * index (payer emails, order and transaction ids), the activity feed and the
@@ -115,7 +115,7 @@ function isRouteHandler(value: unknown): value is RouteHandler {
 }
 
 interface Exported {
-  /** `GET /api/studio/search`: what NOT_HOST_GATED and PARAMS key on. */
+  /** `GET /api/paypal-emulator/search`: what NOT_HOST_GATED and PARAMS key on. */
   key: string;
   path: string;
   verb: Verb;
@@ -185,14 +185,14 @@ const EDGE_HEADER = {
 
 /** The handlers #858 named, which must never move to NOT_HOST_GATED. */
 const ISSUE_858_HANDLERS = [
-  "GET /api/studio/search",
-  "GET /api/studio/activity",
-  "POST /api/studio/activity/seen",
-  "POST /api/studio/requests/seen",
-  "GET /api/studio/health",
-  "GET /api/studio/stream",
-  "GET /api/studio/sync-status",
-  "GET /api/studio/workflows",
+  "GET /api/paypal-emulator/search",
+  "GET /api/paypal-emulator/activity",
+  "POST /api/paypal-emulator/activity/seen",
+  "POST /api/paypal-emulator/requests/seen",
+  "GET /api/paypal-emulator/health",
+  "GET /api/paypal-emulator/stream",
+  "GET /api/paypal-emulator/sync-status",
+  "GET /api/paypal-emulator/workflows",
   "GET /api/health/forward-target",
 ];
 
@@ -289,8 +289,8 @@ describe("the route handler enumeration", () => {
     // An enumeration that stopped finding routes or verbs would make every
     // case below vacuous, so a plain, a nested and a dynamic route are pinned.
     const keys = gated.map(({ key }) => key);
-    expect(keys).toContain("GET /api/studio/search");
-    expect(keys).toContain("POST /api/studio/activity/seen");
+    expect(keys).toContain("GET /api/paypal-emulator/search");
+    expect(keys).toContain("POST /api/paypal-emulator/activity/seen");
     expect(keys).toContain("GET /api/catalog/[action]");
     expect(gated.length).toBeGreaterThanOrEqual(12);
   });
@@ -337,10 +337,10 @@ describe.each(gated)("$key", (entry) => {
   });
 });
 
-describe("GET /api/studio/stream", () => {
+describe("GET /api/paypal-emulator/stream", () => {
   it("refuses before it registers a bus listener", async () => {
     const before = streamListeners();
-    const stream = handlerFor("GET /api/studio/stream");
+    const stream = handlerFor("GET /api/paypal-emulator/stream");
 
     const res = await call(stream, offMachineRequest(stream, TUNNELED));
 

@@ -2,7 +2,7 @@
  * The typed half of the live channel (#523). One discriminated union names a
  * data movement PayPal Emulator can paint as a pulse, carried end to end:
  *
- *   producer ── eventBus "studio:transfer" ──▶ /api/studio/stream
+ *   producer ── eventBus "studio:transfer" ──▶ /api/paypal-emulator/stream
  *      ── SSE frame "event: transfer" ──▶ header EventSource
  *      ── window CustomEvent "studio:transfer" ──▶ pulse consumers
  *
@@ -17,18 +17,18 @@
  */
 
 /** What moved through the system. */
-export type StudioTransferKind = "api-request" | "webhook" | "sync";
+export type PayPalEmulatorTransferKind = "api-request" | "webhook" | "sync";
 
 /** Which way it moved, from PayPal Emulator's seat in the middle. */
-export type StudioTransferDirection = "outbound" | "inbound";
+export type PayPalEmulatorTransferDirection = "outbound" | "inbound";
 
 /** How it ended, when the producer knows. */
-export type StudioTransferOutcome = "ok" | "failed";
+export type PayPalEmulatorTransferOutcome = "ok" | "failed";
 
-export interface StudioTransferEvent {
-  kind: StudioTransferKind;
-  direction: StudioTransferDirection;
-  outcome?: StudioTransferOutcome;
+export interface PayPalEmulatorTransferEvent {
+  kind: PayPalEmulatorTransferKind;
+  direction: PayPalEmulatorTransferDirection;
+  outcome?: PayPalEmulatorTransferOutcome;
 }
 
 /** The window CustomEvent name the header re-broadcasts a frame as. */
@@ -47,15 +47,17 @@ export const STREAM_SINCE_PARAM = "since";
 
 /** The URL a tab opens its live stream on, given the version it rendered. */
 export function streamUrl(since: string): string {
-  return `/api/studio/stream?${new URLSearchParams({ [STREAM_SINCE_PARAM]: since })}`;
+  return `/api/paypal-emulator/stream?${new URLSearchParams({ [STREAM_SINCE_PARAM]: since })}`;
 }
 
 const KINDS = new Set<string>(["api-request", "webhook", "sync"]);
 const DIRECTIONS = new Set<string>(["outbound", "inbound"]);
 const OUTCOMES = new Set<string>(["ok", "failed"]);
 
-/** Coerce an unknown payload into a StudioTransferEvent, or null. */
-export function asTransferEvent(value: unknown): StudioTransferEvent | null {
+/** Coerce an unknown payload into a PayPalEmulatorTransferEvent, or null. */
+export function asTransferEvent(
+  value: unknown,
+): PayPalEmulatorTransferEvent | null {
   if (typeof value !== "object" || value === null) return null;
   const e = value as Record<string, unknown>;
   if (!KINDS.has(e.kind as string)) return null;
@@ -64,16 +66,16 @@ export function asTransferEvent(value: unknown): StudioTransferEvent | null {
     return null;
   }
   return {
-    kind: e.kind as StudioTransferKind,
-    direction: e.direction as StudioTransferDirection,
+    kind: e.kind as PayPalEmulatorTransferKind,
+    direction: e.direction as PayPalEmulatorTransferDirection,
     ...(e.outcome !== undefined
-      ? { outcome: e.outcome as StudioTransferOutcome }
+      ? { outcome: e.outcome as PayPalEmulatorTransferOutcome }
       : {}),
   };
 }
 
 /** Serialize one event to its named SSE frame. */
-export function transferFrame(event: StudioTransferEvent): string {
+export function transferFrame(event: PayPalEmulatorTransferEvent): string {
   return `event: ${STUDIO_TRANSFER_SSE}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
@@ -82,7 +84,9 @@ export function transferFrame(event: StudioTransferEvent): string {
  * message ("webhook") or any malformed payload returns null — callers treat
  * null as "not a transfer", never as a transfer with no direction.
  */
-export function parseTransferData(data: string): StudioTransferEvent | null {
+export function parseTransferData(
+  data: string,
+): PayPalEmulatorTransferEvent | null {
   try {
     return asTransferEvent(JSON.parse(data));
   } catch {

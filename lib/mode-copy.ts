@@ -25,10 +25,10 @@ import type { SyncDataType, SyncTypeFailure } from "@/lib/sync-data-types";
  *
  * There is no third mode: live intent is refused at boot (lib/env-flags.ts).
  */
-export type StudioMode = "offline" | "sandbox";
+export type PayPalEmulatorMode = "offline" | "sandbox";
 
 /** The mode, as the developer reads it. */
-export const MODE_LABEL: Record<StudioMode, string> = {
+export const MODE_LABEL: Record<PayPalEmulatorMode, string> = {
   offline: "Local emulator",
   sandbox: "PayPal sandbox",
 };
@@ -94,7 +94,7 @@ export const PROFILE_IDLE_HINT =
 
 /**
  * The third state, as the developer reads it: the active sandbox app's
- * last-synced data, shown with no network calls. Not a third `StudioMode`:
+ * last-synced data, shown with no network calls. Not a third `PayPalEmulatorMode`:
  * the rows, the file and every reader are the sandbox's, and only the calls
  * and writes differ, so the mode stays "sandbox" and this names the state.
  */

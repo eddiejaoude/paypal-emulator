@@ -61,7 +61,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await store.resetAllStudioData();
+  await store.resetAllPayPalEmulatorData();
 });
 
 /** The one id string PayPal used for an order AND reported as a transaction. */

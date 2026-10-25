@@ -52,7 +52,7 @@ import {
  * lane of its own, which is what keeps one API call on one row (#356 review
  * item 8).
  */
-export type LaneId = "customer" | "app" | "studio" | "paypal";
+export type LaneId = "customer" | "app" | "paypalEmulator" | "paypal";
 
 export type Outcome = "success" | "error" | "missing";
 
@@ -72,7 +72,7 @@ export interface ResourceTouch {
   kind: string;
   from?: string;
   to: string;
-  voice: "api" | "studio";
+  voice: "api" | "paypalEmulator";
   tone: Tone;
   absent?: boolean;
 }
@@ -86,7 +86,7 @@ export interface JourneyEvent {
   from: LaneId;
   to: LaneId;
   /** Draws the "via PayPal Emulator" suffix instead of a PayPal Emulator lane hop. */
-  viaStudio?: boolean;
+  viaPayPalEmulator?: boolean;
   title: string;
   /** Request line of a call. */
   request?: { method: string; path: string };
@@ -1183,7 +1183,7 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
       durationMs: call.durationMs,
       from: "app",
       to: "paypal",
-      viaStudio: true,
+      viaPayPalEmulator: true,
       title: callTitle(call, failed),
       request: {
         method: call.method,
@@ -1425,7 +1425,7 @@ function project(input: ProjectInput): Built {
       durationMs: focusCall.durationMs,
       from: "app",
       to: "paypal",
-      viaStudio: true,
+      viaPayPalEmulator: true,
       title: failed ? "Create order refused" : "Create order",
       request: {
         method: focusCall.method,
@@ -1706,7 +1706,7 @@ function project(input: ProjectInput): Built {
       durationMs: captureCall.durationMs,
       from: "app",
       to: "paypal",
-      viaStudio: true,
+      viaPayPalEmulator: true,
       title: failed ? "Capture rejected" : "Capture order",
       request: {
         method: captureCall.method,
@@ -1733,7 +1733,7 @@ function project(input: ProjectInput): Built {
             {
               kind: "Capture",
               to: "Not created",
-              voice: "studio",
+              voice: "paypalEmulator",
               tone: "red",
               absent: true,
             },
@@ -1905,7 +1905,7 @@ function project(input: ProjectInput): Built {
       at:
         since(startedAt, refusedCapture.createdAt) + refusedCapture.durationMs,
       from: "paypal",
-      to: "studio",
+      to: "paypalEmulator",
       title: "No capture webhook expected",
       detail: "No capture was created",
       outcome: "missing",
@@ -1918,7 +1918,7 @@ function project(input: ProjectInput): Built {
         {
           kind: "Webhook",
           to: "Not expected",
-          voice: "studio",
+          voice: "paypalEmulator",
           tone: "zinc",
           absent: true,
         },
@@ -1947,7 +1947,7 @@ function project(input: ProjectInput): Built {
         since(startedAt, successfulCapture.createdAt) +
         successfulCapture.durationMs,
       from: "paypal",
-      to: "studio",
+      to: "paypalEmulator",
       title: "No webhook received yet",
       detail: "Waiting for a delivery naming this capture",
       outcome: "missing",
@@ -1966,7 +1966,7 @@ function project(input: ProjectInput): Built {
         {
           kind: "Webhook",
           to: "Not received",
-          voice: "studio",
+          voice: "paypalEmulator",
           /* Blue, not amber: PayPal Emulator is still listening for this, which is the
              same thing the checklist's waiting chip says. */
           tone: "blue",
@@ -2072,7 +2072,7 @@ function project(input: ProjectInput): Built {
       id: `reported-${reported.transactionId}`,
       at: since(startedAt, reported.createdAt),
       from: "paypal",
-      to: "studio",
+      to: "paypalEmulator",
       title: "Reported as a transaction",
       detail: `Transaction Search ${reported.status}`,
       note: "A later match, not merged with the order",
@@ -2162,7 +2162,7 @@ function approvalEvent(
       at: since(startedAt, approval.delivery.receivedAt),
       from: "customer",
       to: "paypal",
-      viaStudio: true,
+      viaPayPalEmulator: true,
       title: "Buyer approved",
       detail: approval.delivery.type,
       note: "An event, not an elapsed-time guess",
@@ -2181,7 +2181,7 @@ function approvalEvent(
       at: afterMs,
       from: "customer",
       to: "paypal",
-      viaStudio: true,
+      viaPayPalEmulator: true,
       title: "Buyer approved",
       detail: `Order recorded as ${approval.status} now`,
       note: "A resource state, so no arrival time was recorded",
@@ -2203,7 +2203,7 @@ function approvalEvent(
     at: since(startedAt, approval.call.createdAt),
     from: "customer",
     to: "paypal",
-    viaStudio: true,
+    viaPayPalEmulator: true,
     title: "Buyer approved",
     detail: "Proven by the accepted capture",
     note: "A later capture, not an elapsed-time guess",
@@ -2303,7 +2303,7 @@ function deliveryEvent(
     id: delivery.id,
     at: since(startedAt, delivery.receivedAt),
     from: "paypal",
-    to: "studio",
+    to: "paypalEmulator",
     title: verified ? "Webhook received and verified" : "Webhook not verified",
     detail: delivery.type,
     note: VERIFICATION_LABELS[delivery.verification],
@@ -2330,7 +2330,7 @@ function deliveryEvent(
       {
         kind: "Webhook",
         to: verified ? "Received" : pending ? "Held" : "Not verified",
-        voice: "studio",
+        voice: "paypalEmulator",
         tone: verified ? "green" : pending ? "blue" : "red",
         ...(verified ? {} : { absent: !pending }),
       },
@@ -2603,7 +2603,7 @@ function attemptEvent(
     id: `${delivery.id}-attempt-${index + 1}`,
     at: since(startedAt, attempt.timestamp),
     durationMs: attempt.latencyMs,
-    from: "studio",
+    from: "paypalEmulator",
     to: "app",
     title: ok ? "Handler accepted" : "Handler rejected",
     request: { method: "POST", path: pathOf(attempt.targetUrl) },
@@ -2629,7 +2629,7 @@ function attemptEvent(
         kind: "Webhook",
         from: "Received",
         to: ok ? "Forwarded" : "Not accepted",
-        voice: "studio",
+        voice: "paypalEmulator",
         tone: ok ? "green" : "red",
         ...(ok ? {} : { absent: true }),
       },

@@ -2,7 +2,7 @@ import {
   getMode,
   getForwardUrl,
   getProxyBaseUrl,
-  getStudioOrigin,
+  getPayPalEmulatorOrigin,
 } from "@/lib/env";
 import { SDK_SHIM_CORE_PATH } from "@/lib/sdk-shim/protocol";
 import { getTunnelState } from "@/lib/tunnel";
@@ -32,7 +32,7 @@ export default async function ConnectPage() {
       <ConnectWizard
         mode={await getMode()}
         proxyUrl={getProxyBaseUrl()}
-        sdkShimUrl={`${getStudioOrigin()}${SDK_SHIM_CORE_PATH}`}
+        sdkShimUrl={`${getPayPalEmulatorOrigin()}${SDK_SHIM_CORE_PATH}`}
         forwardUrl={getForwardUrl()}
         tunnelWebhookId={getTunnelState().webhookId}
       />

@@ -11,7 +11,7 @@ import {
 } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { SAMPLE_PLANS } from "@/lib/sample-ids";
-import type { SearchItem } from "@/app/api/studio/search/route";
+import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 
 /**
  * The journey inspector, end to end (#356, #447, #448).
@@ -47,7 +47,7 @@ import type { SearchItem } from "@/app/api/studio/search/route";
  * really drives are.
  *
  * @route /api/paypal/[...path]
- * @route /api/studio/search
+ * @route /api/paypal-emulator/search
  *
  * The export panel at the foot of the page drives one Server Action: the
  * debugging session export (#360), previewed and then saved as a zip.
@@ -98,7 +98,7 @@ async function deliveryNaming(
 ): Promise<string> {
   let eventId = "";
   await expect(async () => {
-    const res = await request.get("/api/studio/search");
+    const res = await request.get("/api/paypal-emulator/search");
     expect(res.status()).toBe(200);
     const items = (await res.json()) as SearchItem[];
     const hit = items.find(

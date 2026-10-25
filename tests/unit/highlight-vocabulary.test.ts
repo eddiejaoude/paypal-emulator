@@ -19,7 +19,7 @@ import {
   sdkOfflineRun,
   sdkShimScriptTag,
   serverAction,
-  studioRedirect,
+  paypalEmulatorRedirect,
   webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 
@@ -47,7 +47,7 @@ import {
 
 const SNIPPETS: Record<string, [string, SnippetLang]> = {
   sdkInit: [sdkInit, "ts"],
-  studioRedirect: [studioRedirect, "ts"],
+  paypalEmulatorRedirect: [paypalEmulatorRedirect, "ts"],
   sdkOfflineRun: [sdkOfflineRun("http://localhost:2999/api/paypal"), "bash"],
   sdkShimScriptTag: [
     sdkShimScriptTag("http://localhost:2999/api/sdk-shim/v6/1/core"),
@@ -520,7 +520,7 @@ describe("the shell dialect (#400)", () => {
     // as the command left `npm` plain.
     const code =
       "PAYPAL_API_BASE=http://localhost:2999/api/paypal \\\n" +
-      'NODE_OPTIONS="--import ./studio-redirect.mjs" \\\n' +
+      'NODE_OPTIONS="--import ./paypal-emulator-redirect.mjs" \\\n' +
       "npm run dev";
     const tokens = tokenizeSnippet(code, "bash");
     expect(tokens.filter((t) => t.type === "fn").map((t) => t.text)).toEqual([
@@ -530,7 +530,9 @@ describe("the shell dialect (#400)", () => {
       "plain",
       "plain",
     ]);
-    expect(shellType(code, '"--import ./studio-redirect.mjs"')).toBe("string");
+    expect(shellType(code, '"--import ./paypal-emulator-redirect.mjs"')).toBe(
+      "string",
+    );
     // Windows line endings continue a line too.
     expect(shellType(code.replaceAll("\n", "\r\n"), "npm")).toBe("fn");
   });

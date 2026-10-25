@@ -135,7 +135,7 @@ test.describe("Connect wizard", () => {
     // The SDK has no base URL, so its offline path is the preload (#308):
     // the file itself, and the start line that aims it at PayPal Emulator's proxy.
     await expect(
-      page.getByText("studio-redirect.mjs", { exact: true }),
+      page.getByText("paypal-emulator-redirect.mjs", { exact: true }),
     ).toBeVisible();
     await expect(
       page
@@ -145,7 +145,9 @@ test.describe("Connect wizard", () => {
           hasText: "npm run dev",
         })
         .last(),
-    ).toContainText("/api/paypal NODE_OPTIONS=--import=./studio-redirect.mjs");
+    ).toContainText(
+      "/api/paypal NODE_OPTIONS=--import=./paypal-emulator-redirect.mjs",
+    );
 
     await flavours.getByRole("tab", { name: "Fetch client (offline)" }).click();
     await expect(

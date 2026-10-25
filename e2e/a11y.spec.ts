@@ -75,8 +75,8 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   // sets STUDIO_E2E (lib/e2e-only.ts) — which is not this project's. The
   // boundaries they render are audited where they actually render, in
   // e2e/error-boundary.spec.ts.
-  "/studio-throw": "audited in e2e/error-boundary.spec.ts",
-  "/dashboard/studio-throw": "audited in e2e/error-boundary.spec.ts",
+  "/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",
+  "/dashboard/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",
 };
 
 test.describe("Accessibility", () => {

@@ -29,7 +29,7 @@ export interface SearchItem {
 const MAX_INDEX_ROWS_PER_SOURCE = 500;
 
 /**
- * GET /api/studio/search
+ * GET /api/paypal-emulator/search
  *
  * The searchable index for the Cmd+K overlay, built through the same
  * lib/paypal readers the pages use — so results always match what the

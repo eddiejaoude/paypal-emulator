@@ -19,10 +19,10 @@ import type { HealthSummary } from "@/lib/health-summary";
  * every page, offline mode clearly badged, sidebar navigation working.
  *
  * The navigation's health summary is driven from here rather than from
- * studio-routes.spec.ts: what it has to agree with is the Health PAGE's own
+ * paypal-emulator-routes.spec.ts: what it has to agree with is the Health PAGE's own
  * render of the same checks, and that page is part of this shell.
  *
- * @route /api/studio/health
+ * @route /api/paypal-emulator/health
  */
 
 test.describe("Dashboard shell & offline mode", () => {
@@ -320,7 +320,7 @@ test.describe("Dashboard shell & offline mode", () => {
     });
     await page.goto("/dashboard");
 
-    const studioUrl = page.url();
+    const paypalEmulatorUrl = page.url();
     const storeLink = page
       .locator("aside")
       .getByRole("link", { name: "Open example store in a new tab" });
@@ -329,7 +329,7 @@ test.describe("Dashboard shell & offline mode", () => {
     const store = await popupPromise;
 
     await expect(store).toHaveURL("http://127.0.0.1:2998/");
-    await expect(page).toHaveURL(studioUrl);
+    await expect(page).toHaveURL(paypalEmulatorUrl);
     await store.close();
   });
 
@@ -693,7 +693,7 @@ test.describe("Dashboard shell & offline mode", () => {
     );
     await expect(deliveries).not.toContainText("rejected by your handler");
 
-    const response = await request.get("/api/studio/health");
+    const response = await request.get("/api/paypal-emulator/health");
     expect(response.status()).toBe(200);
     const summary = (await response.json()) as HealthSummary;
 
@@ -753,7 +753,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // on a refusal.
     let streamOpened = false;
     page.on("response", (res) => {
-      if (new URL(res.url()).pathname === "/api/studio/stream")
+      if (new URL(res.url()).pathname === "/api/paypal-emulator/stream")
         streamOpened = true;
     });
 

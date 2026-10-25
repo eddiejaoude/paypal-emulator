@@ -3,7 +3,7 @@ import Link from "next/link";
 import pkg from "@/package.json";
 import { FlowDiagram } from "@/components/landing/flow-diagram";
 import { SandboxLimits } from "@/components/landing/sandbox-limits";
-import { IconStudioMark } from "@/components/ui/icons";
+import { IconPayPalEmulatorMark } from "@/components/ui/icons";
 import { LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
 
@@ -121,7 +121,7 @@ function Wordmark() {
   return (
     <span className="flex items-center gap-2.5">
       <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-900 text-zinc-300">
-        <IconStudioMark />
+        <IconPayPalEmulatorMark />
       </span>
       <span className="text-sm font-semibold text-zinc-100">
         PayPal Emulator

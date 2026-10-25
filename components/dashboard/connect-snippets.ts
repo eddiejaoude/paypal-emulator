@@ -31,7 +31,7 @@ export const sdkInit = `${sdkClient}
 
 // The SDK has no base URL setting: it always calls PayPal's own hosts. To run
 // it offline against PayPal Emulator's emulator, start your app with the
-// studio-redirect.mjs preload shown below. Your code stays as it is.`;
+// paypal-emulator-redirect.mjs preload shown below. Your code stays as it is.`;
 
 /**
  * The preload that runs PayPal's official server SDK against PayPal Emulator (#308).
@@ -49,15 +49,15 @@ export const sdkInit = `${sdkClient}
  * quietly sent to a live base URL left in the environment.
  *
  * Shipped as text the developer copies, so it is plain JavaScript with no
- * template literals of its own. tests/unit/studio-redirect.test.ts loads this
+ * template literals of its own. tests/unit/paypal-emulator-redirect.test.ts loads this
  * exact string with `node --import`.
  */
-export const studioRedirect = `// studio-redirect.mjs: sends your app's PayPal sandbox API calls to PayPal
+export const paypalEmulatorRedirect = `// paypal-emulator-redirect.mjs: sends your app's PayPal sandbox API calls to PayPal
 // PayPal Emulator, with no change to your code. For clients with no base URL setting,
 // such as PayPal's official server SDK or a hard-coded sandbox URL.
 //
 // Load it before your app (Node 20.6 or later):
-//   NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev
+//   NODE_OPTIONS=--import=./paypal-emulator-redirect.mjs npm run dev
 //
 // It wraps https.request, https.get and fetch. A call to a PayPal sandbox API
 // host goes to PAYPAL_API_BASE instead, with the same method, path, query,
@@ -153,7 +153,7 @@ if (!/(^|\\.)paypal\\.com$/.test(target.hostname)) {
     return realFetch(input instanceof Request ? new Request(to, input) : to, init);
   };
 
-  console.error("[studio-redirect] PayPal sandbox API calls go to " + target.href);
+  console.error("[paypal-emulator-redirect] PayPal sandbox API calls go to " + target.href);
 }
 `;
 
@@ -170,7 +170,7 @@ export function sdkOfflineRun(proxyUrl: string): string {
 # line because the preload reads it before your framework loads .env.
 # ${SDK_CLIENT_FILE} reads PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET from the
 # .env shown above (PayPal Emulator accepts any non-empty pair).
-PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev`;
+PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./paypal-emulator-redirect.mjs npm run dev`;
 }
 
 /**

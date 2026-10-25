@@ -18,7 +18,7 @@ import { loopbackRequest } from "../support/loopback-request";
 import { ACTIVITY_FEED_MAX, getActivityItems } from "@/lib/activity";
 import { fmtCurrency } from "@/lib/format";
 import { insertPayment, setSyncMeta } from "@/lib/sync-store";
-import { GET as searchGet } from "@/app/api/studio/search/route";
+import { GET as searchGet } from "@/app/api/paypal-emulator/search/route";
 import type { Order } from "@/types";
 
 tempDataDir("customer-label-surfaces", {
@@ -82,7 +82,7 @@ describe("the activity feed's payment line", () => {
 
 describe("the command palette's payment line", () => {
   it.each(CASES)("names $case as $label", async ({ row, label }) => {
-    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    const res = await searchGet(loopbackRequest("/api/paypal-emulator/search"));
     expect(res.status).toBe(200);
     const items = (await res.json()) as { id: string; sub: string }[];
     const item = items.find((i) => i.id === row.id);

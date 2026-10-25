@@ -2,8 +2,8 @@
  * `components/approval/approve-buttons` inside the dashboard overlay (#1022).
  *
  * In the overlay the URL already is /approve. A return_url or cancel_url that
- * the server found to be PayPal Emulator's own approval page (`returnsToStudio`,
- * `cancelsToStudio`, from lib/env.ts isStudioApprovalPage) must settle in
+ * the server found to be PayPal Emulator's own approval page (`returnsToPayPalEmulator`,
+ * `cancelsToPayPalEmulator`, from lib/env.ts isPayPalEmulatorApprovalPage) must settle in
  * place, and the copy must say so rather than promise a redirect. An app's
  * own URL, a loopback /approve included, is still followed; and the
  * standalone page keeps following PayPal Emulator's own, because a workflow run's
@@ -33,7 +33,11 @@ beforeEach(() => {
   });
 });
 
-function buttons(inOverlay: boolean, toStudio: boolean, cancelUrl?: string) {
+function buttons(
+  inOverlay: boolean,
+  toPayPalEmulator: boolean,
+  cancelUrl?: string,
+) {
   return (
     <InRouteModal value={inOverlay}>
       <ApproveButtons
@@ -41,8 +45,8 @@ function buttons(inOverlay: boolean, toStudio: boolean, cancelUrl?: string) {
         kind="subscription"
         hasReturnUrl
         cancelUrl={cancelUrl}
-        returnsToStudio={toStudio}
-        cancelsToStudio={toStudio}
+        returnsToPayPalEmulator={toPayPalEmulator}
+        cancelsToPayPalEmulator={toPayPalEmulator}
       />
     </InRouteModal>
   );

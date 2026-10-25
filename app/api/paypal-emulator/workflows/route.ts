@@ -10,7 +10,7 @@ export interface WorkflowChoice {
 }
 
 /**
- * GET /api/studio/workflows
+ * GET /api/paypal-emulator/workflows
  *
  * The saved workflows a request can be added to, as the "Add to workflow"
  * picker lists them (#361). Read when the picker opens rather than on every

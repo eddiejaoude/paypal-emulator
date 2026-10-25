@@ -49,7 +49,7 @@ const SUPPORT_SCRIPTS = [
   "e2e/support/forward-sink.mjs",
 ];
 
-const studioServers = servers.filter(
+const paypalEmulatorServers = servers.filter(
   (server) =>
     !SUPPORT_SCRIPTS.some((script) => server.command.includes(script)),
 );
@@ -69,7 +69,7 @@ describe("e2e PayPal Emulator servers", () => {
     // A 13th is fine — but playwright.config.ts's header, README's e2e
     // paragraph, e2e/support/ports.ts's map and e2e/support/data-dirs.mjs
     // all count them, so adding one is a documentation change too.
-    expect(studioServers).toHaveLength(12);
+    expect(paypalEmulatorServers).toHaveLength(12);
   });
 
   it("each wipe a distinct strict child of the one .studio-e2e root", () => {
@@ -77,10 +77,12 @@ describe("e2e PayPal Emulator servers", () => {
     // directory share a database; and every one of them beneath .studio-e2e,
     // because a 13th server that typed `.studio-thirteen` would be back to
     // a root-level directory nothing lists (#830).
-    const wiped = studioServers.map(
+    const wiped = paypalEmulatorServers.map(
       (server) => resetArgs(server.command)?.[0] ?? "",
     );
-    expect(new Set(wiped).size, wiped.join(", ")).toBe(studioServers.length);
+    expect(new Set(wiped).size, wiped.join(", ")).toBe(
+      paypalEmulatorServers.length,
+    );
     expect([...wiped].sort()).toEqual(Object.values(E2E_DATA_DIRS).sort());
     for (const dir of wiped) {
       const [root, child, ...deeper] = dir.split("/");
@@ -103,7 +105,7 @@ describe("e2e PayPal Emulator servers", () => {
     // The on-disk refusals are tests/unit/e2e-reset-data-dir.test.ts's.
     const root = mkdtempSync(join(tmpdir(), "studio-isolation-"));
     try {
-      for (const server of studioServers) {
+      for (const server of paypalEmulatorServers) {
         const dir = resetArgs(server.command)?.[0];
         expect(checkResetTarget(dir, root), server.url).toEqual({
           ok: true,
@@ -121,7 +123,7 @@ describe("e2e PayPal Emulator servers", () => {
     // same directory only while no entry sets `cwd` (Playwright's default is
     // the config file's directory, the repository root), so an entry that
     // set one would wipe one directory and boot on another.
-    for (const server of studioServers) {
+    for (const server of paypalEmulatorServers) {
       expect(server.cwd, server.url).toBeUndefined();
     }
   });
@@ -158,7 +160,7 @@ describe("e2e PayPal Emulator servers", () => {
     // Only a value present and falsy shuts that door. (Credentials need no
     // entry of their own: they come from a stored profile in the data dir
     // the command wipes, and no environment variable can supply one.)
-    for (const server of studioServers) {
+    for (const server of paypalEmulatorServers) {
       expect(
         server.env.PAYPAL_ENVIRONMENT,
         `${server.url} leaves PAYPAL_ENVIRONMENT to .env.local`,
@@ -167,7 +169,9 @@ describe("e2e PayPal Emulator servers", () => {
     // The support scripts are plain node, not Next: they read no .env file
     // and not this variable, so for them the rule is the simple one — it is
     // never handed to them at all.
-    for (const server of servers.filter((s) => !studioServers.includes(s))) {
+    for (const server of servers.filter(
+      (s) => !paypalEmulatorServers.includes(s),
+    )) {
       expect(
         server.env.PAYPAL_ENVIRONMENT,
         `${server.url} is handed PAYPAL_ENVIRONMENT`,
@@ -183,7 +187,7 @@ describe("e2e PayPal Emulator servers", () => {
     "STUDIO_CATALOG_FILE",
     "STUDIO_CATALOG_LOCKFILE",
   ])("each keep %s inside their own throwaway data dir", (variable) => {
-    for (const server of studioServers) {
+    for (const server of paypalEmulatorServers) {
       const wiped = resetArgs(server.command)?.[0];
       expect(
         wiped,
@@ -208,7 +212,7 @@ describe("e2e PayPal Emulator servers", () => {
     // must imply "has a loopback base": that is the check the switch server
     // escaped. The pair is read off the seeding command now, because that is
     // where a credential is given to a server (e2e/support/reset-data-dir.mjs).
-    const credentialed = studioServers.filter((server) => {
+    const credentialed = paypalEmulatorServers.filter((server) => {
       const args = resetArgs(server.command)?.filter(
         (a) => !a.startsWith("--"),
       );
@@ -229,7 +233,7 @@ describe("e2e PayPal Emulator servers", () => {
     // chosen AND nothing pinning offline. Any other server in that state
     // boots into the wizard and every spec on it fails on an unexpected
     // redirect, so this is the check that keeps a new entry honest.
-    const armed = studioServers.filter((server) => {
+    const armed = paypalEmulatorServers.filter((server) => {
       const args = resetArgs(server.command)?.filter(
         (a) => !a.startsWith("--"),
       );

@@ -90,7 +90,7 @@ test.describe("Payments page actions", () => {
     // the button, and the only other thing that could produce one here.
     // Matched by path: the stream URL carries a `since` query (#1067).
     await page.route(
-      (url) => url.pathname === "/api/studio/stream",
+      (url) => url.pathname === "/api/paypal-emulator/stream",
       (route) => route.abort(),
     );
 

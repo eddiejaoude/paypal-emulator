@@ -55,7 +55,7 @@ beforeEach(() => {
       const [body, status] =
         path === "/api/health/example-store"
           ? [store.body, store.status]
-          : path === "/api/studio/health"
+          : path === "/api/paypal-emulator/health"
             ? [{ pass: 1, warn: 0, fail: 0, overallStatus: "pass" }, 200]
             : [{ items: [], unseen: 0, unseenRequests: 0 }, 200];
       return Promise.resolve(

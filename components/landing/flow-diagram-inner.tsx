@@ -64,7 +64,7 @@ type CardData = {
 };
 type CardNodeType = Node<CardData, "card">;
 type GroupData = { label: string; sub: string };
-type GroupNodeType = Node<GroupData, "studio">;
+type GroupNodeType = Node<GroupData, "paypalEmulator">;
 type LandingNode = CardNodeType | GroupNodeType;
 
 const HIDDEN_HANDLE: React.CSSProperties = {
@@ -150,7 +150,7 @@ export function CardNode({ data }: NodeProps<CardNodeType>) {
   );
 }
 
-function StudioGroupNode({ data }: NodeProps<GroupNodeType>) {
+function PayPalEmulatorGroupNode({ data }: NodeProps<GroupNodeType>) {
   return (
     <div className="h-full w-full rounded-xl border border-zinc-700/70 bg-zinc-900/30">
       <div className="flex items-baseline gap-2 px-4 pt-3">
@@ -162,7 +162,7 @@ function StudioGroupNode({ data }: NodeProps<GroupNodeType>) {
 }
 
 // nodeTypes must be referentially stable across renders — module scope.
-const NODE_TYPES = { card: CardNode, studio: StudioGroupNode };
+const NODE_TYPES = { card: CardNode, paypalEmulator: PayPalEmulatorGroupNode };
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -186,8 +186,8 @@ export function buildNodes(mode: Mode): LandingNode[] {
   const nodes: LandingNode[] = [
     // Parents must precede children in the array.
     {
-      id: "studio",
-      type: "studio",
+      id: "paypalEmulator",
+      type: "paypalEmulator",
       position: { x: 330, y: 0 },
       style: { width: 300, height: 448 },
       data: { label: "PayPal Emulator", sub: "localhost:2999" },
@@ -206,7 +206,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       id: "proxy",
       type: "card",
       position: { x: 32, y: 56 },
-      parentId: "studio",
+      parentId: "paypalEmulator",
       data: {
         title: "Recording API proxy",
         sub: "/api/paypal logs every call: status, latency, debug_id",
@@ -217,7 +217,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       id: "emulator",
       type: "card",
       position: { x: 32, y: 156 },
-      parentId: "studio",
+      parentId: "paypalEmulator",
       data: {
         title: "PayPal emulator",
         sub: "/api/mock: stateful orders, subscriptions, disputes",
@@ -229,7 +229,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       id: "relay",
       type: "card",
       position: { x: 32, y: 256 },
-      parentId: "studio",
+      parentId: "paypalEmulator",
       data: {
         title: "Webhook relay",
         sub: "signed deliveries, verification included",
@@ -240,7 +240,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       id: "dash",
       type: "card",
       position: { x: 32, y: 356 },
-      parentId: "studio",
+      parentId: "paypalEmulator",
       data: {
         title: "Dashboard · SQLite",
         sub: "payments, subscribers, disputes, events (⌘K searchable)",

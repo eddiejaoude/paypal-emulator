@@ -1,6 +1,6 @@
 /**
  * `components/dashboard/workflows/add-to-workflow` (#361): the picker reads
- * the saved workflows from GET /api/studio/workflows when it opens, rather
+ * the saved workflows from GET /api/paypal-emulator/workflows when it opens, rather
  * than being handed them by every render of the page around it.
  *
  * The seam is `fetch`, since turning that one answer into the choices is the
@@ -49,7 +49,7 @@ describe("AddToWorkflow", () => {
     );
     renderForm();
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/studio/workflows");
+    expect(fetchMock).toHaveBeenCalledWith("/api/paypal-emulator/workflows");
     expect(picker().disabled).toBe(true);
     expect(screen.getByRole("option").textContent).toBe(
       "Loading saved workflows…",

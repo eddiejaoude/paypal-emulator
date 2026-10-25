@@ -1214,7 +1214,7 @@ describe("headless runs (#352)", () => {
   };
 
   /** What advanceAndSave (app/actions/workflow.ts) records when the runner throws. */
-  function stoppedByStudio(run: WorkflowRun, index: number): void {
+  function stoppedByPayPalEmulator(run: WorkflowRun, index: number): void {
     run.status = "failed";
     run.firstFailure = {
       index,
@@ -1235,7 +1235,7 @@ describe("headless runs (#352)", () => {
     });
     const run = start(oneStep({}, [listStep]));
     await expect(advanceRun(run, ports)).rejects.toThrow("the store went away");
-    stoppedByStudio(run, run.nextStep);
+    stoppedByPayPalEmulator(run, run.nextStep);
     // The stored record of the step in flight is still not run.
     expect(run.steps[1]?.status).toBe("not-run");
 
@@ -1253,7 +1253,7 @@ describe("headless runs (#352)", () => {
   it("marks nothing for a failure past the last step, or when a step already failed", async () => {
     const passed = await advanceRun(start(oneStep({})), fake().ports);
     expect(passed.status).toBe("passed");
-    stoppedByStudio(passed, 1);
+    stoppedByPayPalEmulator(passed, 1);
     expect(headlessResult(passed, "").steps.map((step) => step.status)).toEqual(
       ["passed"],
     );

@@ -6,7 +6,7 @@
  *   • app/dashboard/layout.tsx      — server render for first paint
  *   • app/dashboard/page.tsx        — the Overview's compact panel
  *   • app/dashboard/activity/page   — the full feed, grouped (#984)
- *   • app/api/studio/activity/route — client re-fetch after a sync / mock load
+ *   • app/api/paypal-emulator/activity/route — client re-fetch after a sync / mock load
  *
  * Keeping the shaping logic here (rather than copy-pasted in each consumer)
  * means the feed can never drift between the server-rendered version, the

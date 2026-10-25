@@ -37,7 +37,7 @@ import {
 } from "@/app/actions/result";
 import { isOffline } from "@/lib/env";
 import { getPayPalToken } from "@/lib/paypal-api";
-import { studioOriginHeader } from "@/lib/proxy-headers";
+import { paypalEmulatorOriginHeader } from "@/lib/proxy-headers";
 import { redactForStorage } from "@/lib/redact";
 import {
   CATALOG_INDEX,
@@ -468,7 +468,7 @@ export async function sendExplorerRequest(
         ...(draft.scenarioId ? { [SCENARIO_HEADER]: draft.scenarioId } : {}),
         // PayPal Emulator sent this, not the developer's app, so Health and the
         // Overview leave it out of "your app" (#1052).
-        ...studioOriginHeader("explorer"),
+        ...paypalEmulatorOriginHeader("explorer"),
       },
       ...(request.body === undefined ? {} : { body: request.body }),
       cache: "no-store",

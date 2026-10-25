@@ -107,7 +107,7 @@ export type DbEnv = "offline" | { sandbox: string };
  */
 export type DataSource = "mock" | "real" | "snapshot";
 
-interface StudioState {
+interface PayPalEmulatorState {
   dataSource: DataSource | null;
   /** Shared key/value settings (sync_days, owned tunnel webhook ids, …). */
   config: Record<string, string>;
@@ -123,9 +123,13 @@ interface StudioState {
 // the millisecond, and an mtime-only key would then serve one directory's
 // state for the other's — the frozen-path bug (#285) rebuilt inside the
 // cache.
-let cache: { file: string; mtimeMs: number; state: StudioState } | null = null;
+let cache: {
+  file: string;
+  mtimeMs: number;
+  state: PayPalEmulatorState;
+} | null = null;
 
-function copyOf(state: StudioState): StudioState {
+function copyOf(state: PayPalEmulatorState): PayPalEmulatorState {
   return { dataSource: state.dataSource, config: { ...state.config } };
 }
 
@@ -221,7 +225,7 @@ function preserveUnreadableState(reason: string): void {
   );
 }
 
-function readState(): StudioState {
+function readState(): PayPalEmulatorState {
   const file = paths().file;
   let raw: string;
   let mtimeMs: number;
@@ -286,9 +290,9 @@ function readState(): StudioState {
     return { dataSource: null, config: {} };
   }
 
-  const shape = parsed as Partial<StudioState>;
+  const shape = parsed as Partial<PayPalEmulatorState>;
   const ds = shape.dataSource;
-  const state: StudioState = {
+  const state: PayPalEmulatorState = {
     dataSource: ds === "mock" || ds === "real" || ds === "snapshot" ? ds : null,
     config:
       shape.config && typeof shape.config === "object"
@@ -356,7 +360,7 @@ export function writeSecretFileAtomic(file: string, contents: string): void {
   }
 }
 
-function writeState(state: StudioState): void {
+function writeState(state: PayPalEmulatorState): void {
   const { dir, file } = paths();
   mkdirSync(dir, { recursive: true });
   // A torn state.json reads as corrupt: readState sets it aside as

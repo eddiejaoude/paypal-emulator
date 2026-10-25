@@ -19,7 +19,7 @@
 
 import "server-only";
 
-import { getMode, type StudioMode } from "@/lib/env";
+import { getMode, type PayPalEmulatorMode } from "@/lib/env";
 import {
   getPayPalToken,
   createPayPalProduct,
@@ -64,7 +64,7 @@ import { loadCatalogInput } from "@/lib/catalog/load";
  * and overwrite them (see `sandboxSlot`).
  */
 function buildResolver(
-  mode: StudioMode,
+  mode: PayPalEmulatorMode,
   lock: Lockfile,
   slot: string,
 ): ResolveTargetId {
@@ -96,7 +96,7 @@ async function loadLive(token: string): Promise<LiveState> {
  * would create a duplicate AND overwrite its lockfile entry.
  */
 async function reconcileLockedPlans(
-  mode: StudioMode,
+  mode: PayPalEmulatorMode,
   lock: Lockfile,
   slot: string,
   desired: NormalizedCatalog,
@@ -118,7 +118,7 @@ async function reconcileLockedPlans(
 }
 
 export interface CatalogPlanResult {
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
   diff: CatalogDiff;
   /** What the environment actually has right now (for display). */
   live: LiveState;
@@ -161,7 +161,7 @@ export interface AppliedChange {
 }
 
 export interface CatalogApplyResult {
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
   diff: CatalogDiff;
   applied: AppliedChange[];
   /** True when nothing was written because an immutable change blocks apply. */

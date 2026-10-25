@@ -440,7 +440,7 @@ export default async function DashboardLayout({
   // below reads the same meta — one DB read, not one per consumer. The
   // activity feed is built server-side so the sidebar shows current data on
   // first paint and after a revalidate; the client re-fetches the same
-  // builder via /api/studio/activity on every `paypal:synced` event.
+  // builder via /api/paypal-emulator/activity on every `paypal:synced` event.
   //
   // Eight INDEPENDENT reads, so they run together (#24): sequenced, the
   // layout paid the sum of them on every navigation and every refresh, and

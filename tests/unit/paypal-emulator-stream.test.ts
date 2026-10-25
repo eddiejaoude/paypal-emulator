@@ -1,5 +1,5 @@
 /**
- * lib/studio-stream.ts — the typed half of the live channel (#523).
+ * lib/paypal-emulator-stream.ts — the typed half of the live channel (#523).
  *
  * The contract the whole motion layer hangs off: one discriminated union on
  * the wire ("event: transfer" SSE frames) and one CustomEvent name on the
@@ -18,8 +18,8 @@ import {
   STUDIO_TRANSFER_EVENT,
   STUDIO_TRANSFER_SSE,
   transferFrame,
-  type StudioTransferEvent,
-} from "@/lib/studio-stream";
+  type PayPalEmulatorTransferEvent,
+} from "@/lib/paypal-emulator-stream";
 
 describe("the wire and window names", () => {
   it("pins the SSE event name and the CustomEvent name", () => {
@@ -30,7 +30,7 @@ describe("the wire and window names", () => {
 
 describe("transferFrame / parseTransferData round-trip", () => {
   it("serializes a full event to a named SSE frame and back", () => {
-    const event: StudioTransferEvent = {
+    const event: PayPalEmulatorTransferEvent = {
       kind: "api-request",
       direction: "outbound",
       outcome: "failed",
@@ -45,7 +45,7 @@ describe("transferFrame / parseTransferData round-trip", () => {
   });
 
   it("round-trips an event with no outcome", () => {
-    const event: StudioTransferEvent = {
+    const event: PayPalEmulatorTransferEvent = {
       kind: "webhook",
       direction: "inbound",
     };

@@ -24,7 +24,7 @@ import {
 const CONFIG: ShimConfig = {
   revision: "1",
   shimId: "v6/1",
-  studioOrigin: "http://localhost:2999",
+  paypalEmulatorOrigin: "http://localhost:2999",
   approvePath: "/approve",
   approvalUrl: "http://localhost:2999/api/sdk-shim/v6/1/approval",
   messageSource: "paypal-studio-sdk-shim",
@@ -142,7 +142,7 @@ describe("createInstance", () => {
     ["an empty components list", { clientId: "a", components: [] }],
   ])("refuses %s", async (_, options) => {
     await expect(install().createInstance(options)).rejects.toMatchObject({
-      name: "StudioSdkShimError",
+      name: "PayPalEmulatorSdkShimError",
       code: "ERR_INVALID_OPTIONS",
     });
   });
@@ -226,7 +226,7 @@ describe("unimplemented components", () => {
     });
     expect(() => instance.createVenmoOneTimePaymentSession({})).toThrow(
       expect.objectContaining({
-        name: "StudioSdkShimError",
+        name: "PayPalEmulatorSdkShimError",
         code: "ERR_COMPONENT_UNSUPPORTED",
         message: expect.stringContaining(
           "https://www.sandbox.paypal.com/web-sdk/v6/core",
@@ -302,7 +302,7 @@ describe("the approval round trip", () => {
     return popup;
   }
 
-  function studioSays(body: object, status = 200) {
+  function paypalEmulatorSays(body: object, status = 200) {
     return vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(Response.json(body, { status }));
@@ -311,7 +311,7 @@ describe("the approval round trip", () => {
   function choose(popup: Window, token: string): void {
     window.dispatchEvent(
       new MessageEvent("message", {
-        origin: CONFIG.studioOrigin,
+        origin: CONFIG.paypalEmulatorOrigin,
         source: popup,
         data: { source: CONFIG.messageSource, token },
       }),
@@ -337,7 +337,7 @@ describe("the approval round trip", () => {
   ] as const)(
     "%s: onApprove gets the id back once PayPal Emulator says the buyer approved it",
     async (_, factory, field, id) => {
-      const fetched = studioSays({ approved: true });
+      const fetched = paypalEmulatorSays({ approved: true });
       const popup = popupWindow();
       const onApprove = vi.fn();
       const onComplete = vi.fn();
@@ -368,7 +368,7 @@ describe("the approval round trip", () => {
   );
 
   it("runs onCancel, not onApprove, when PayPal Emulator says the buyer did not approve", async () => {
-    studioSays({ approved: false });
+    paypalEmulatorSays({ approved: false });
     popupWindow();
     const onApprove = vi.fn();
     const onCancel = vi.fn();
@@ -397,7 +397,7 @@ describe("the approval round trip", () => {
   });
 
   it("asks PayPal Emulator when the buyer closes the popup without choosing", async () => {
-    studioSays({ approved: false });
+    paypalEmulatorSays({ approved: false });
     const popup = popupWindow();
     let closed = false;
     Object.defineProperty(popup, "closed", { get: () => closed });
@@ -416,7 +416,7 @@ describe("the approval round trip", () => {
   });
 
   it("ignores a message from another origin, another window, or about another token", async () => {
-    const fetched = studioSays({ approved: true });
+    const fetched = paypalEmulatorSays({ approved: true });
     const popup = popupWindow();
     const onApprove = vi.fn();
     const listening = vi.spyOn(window, "addEventListener");
@@ -441,7 +441,7 @@ describe("the approval round trip", () => {
     );
     window.dispatchEvent(
       new MessageEvent("message", {
-        origin: CONFIG.studioOrigin,
+        origin: CONFIG.paypalEmulatorOrigin,
         source: window,
         data,
       }),
@@ -455,7 +455,7 @@ describe("the approval round trip", () => {
   });
 
   it("hands an onApprove failure to onError, and PayPal Emulator's refusal too", async () => {
-    studioSays({ approved: true });
+    paypalEmulatorSays({ approved: true });
     let popup = popupWindow();
     const captureFailed = new Error("Order capture failed");
     const onError = vi.fn();
@@ -478,7 +478,7 @@ describe("the approval round trip", () => {
 
     vi.restoreAllMocks();
     vi.spyOn(console, "info").mockImplementation(() => undefined);
-    studioSays(
+    paypalEmulatorSays(
       {
         name: "STUDIO_TOKEN_NOT_FOUND",
         message: "PayPal Emulator holds no ORD-6.",
@@ -526,7 +526,7 @@ describe("the approval round trip", () => {
   });
 
   it("refuses a second start() while the popup is open, and brings it forward", async () => {
-    studioSays({ approved: false });
+    paypalEmulatorSays({ approved: false });
     const popup = popupWindow();
     const focus = vi.spyOn(popup, "focus").mockImplementation(() => undefined);
     const listening = vi.spyOn(window, "addEventListener");

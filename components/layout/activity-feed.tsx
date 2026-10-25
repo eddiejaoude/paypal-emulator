@@ -34,7 +34,7 @@ import type { ActivityItem } from "@/types";
  * two unseen-feed rows has that the developer has not seen — seeded by the server
  * render and kept current from the client.
  *
- * All three numbers come back from ONE endpoint: /api/studio/activity returns
+ * All three numbers come back from ONE endpoint: /api/paypal-emulator/activity returns
  * `{ items, unseen, unseenRequests }`. Splitting them would mean the rail
  * could show six rows and a badge that disagreed with them, and a second
  * poller for the requests count would double what the rail costs on every
@@ -85,7 +85,7 @@ export function useActivity(
   // "Load sample data" action dispatches it directly — so this single listener
   // keeps the sidebar in step without a full page reload. Nothing is fetched
   // on MOUNT: the layout already rendered these items (#94), and this is the
-  // same builder behind /api/studio/activity.
+  // same builder behind /api/paypal-emulator/activity.
   //
   // The two seen events are each badged page saying it has just moved its own
   // watermark (components/dashboard/seen-marker.tsx), which is what clears
@@ -94,7 +94,9 @@ export function useActivity(
   useEffect(() => {
     const refetch = async () => {
       try {
-        const res = await fetch("/api/studio/activity", { cache: "no-store" });
+        const res = await fetch("/api/paypal-emulator/activity", {
+          cache: "no-store",
+        });
         if (!res.ok) {
           setUnavailable(true);
           return;

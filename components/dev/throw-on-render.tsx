@@ -20,7 +20,7 @@
  *     is recovery a claim about `reset()`.
  */
 export function ThrowOnRender({ label }: { label: string }) {
-  const key = `studio-throw:${label}`;
+  const key = `paypal-emulator-throw:${label}`;
   const armed =
     typeof window !== "undefined" &&
     window.sessionStorage.getItem(key) !== "disarmed";

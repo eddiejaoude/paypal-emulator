@@ -40,7 +40,7 @@ import {
   renderJunit,
   RESULTS_FORMAT,
   seedDataDir,
-  studioEnv,
+  paypalEmulatorEnv,
 } from "../../scripts/workflows-run.mjs";
 import { tempDataDir } from "../support/temp-data-dir";
 
@@ -457,7 +457,7 @@ describe("the isolated data directory", () => {
 
 describe("the isolated PayPal Emulator", () => {
   it("points every file and its emulator at the run's own directory and port", () => {
-    const env = studioEnv(
+    const env = paypalEmulatorEnv(
       {
         PAYPAL_ENVIRONMENT: "sandbox",
         STUDIO_DATA_DIR: ".studio",
@@ -478,7 +478,7 @@ describe("the isolated PayPal Emulator", () => {
 
   it("unpins offline for a sandbox run, overriding a pin in .env.local", () => {
     expect(
-      studioEnv(
+      paypalEmulatorEnv(
         { STUDIO_OFFLINE: "1" },
         { port: 1, dataDir: "/d", sandbox: true },
       ).STUDIO_OFFLINE,

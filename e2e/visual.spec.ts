@@ -608,7 +608,7 @@ test.describe("Visual regression", () => {
     // of its sources (payments, webhooks, subscribers), or that row renders a
     // non-positive "ago" (#487). Asserted on the feed's own answer, because the
     // pin's own derivation cannot fail against itself.
-    const res = await page.request.get("/api/studio/activity");
+    const res = await page.request.get("/api/paypal-emulator/activity");
     expect(res.status()).toBe(200);
     const feed = (await res.json()) as { items: Array<{ timestamp: string }> };
     expect(feed.items.length).toBeGreaterThan(0);

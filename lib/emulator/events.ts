@@ -854,7 +854,7 @@ async function deliverOnce(
   if (stored) {
     await addAttempt(envelope.id, result.attempt).catch(() => undefined);
   } else {
-    const studioEvent: ReceivedEvent = {
+    const paypalEmulatorEvent: ReceivedEvent = {
       id: envelope.id,
       type: envelope.event_type,
       receivedAt: now,
@@ -871,7 +871,7 @@ async function deliverOnce(
       // PayPal Emulator's tables before delivering it.
       processed: true,
     };
-    await addEvent(studioEvent).catch(() => undefined);
+    await addEvent(paypalEmulatorEvent).catch(() => undefined);
   }
   eventBus.emit(WEBHOOK_RECEIVED);
   emitTransfer({
@@ -1057,7 +1057,7 @@ export async function deliverFaultCase(
         )
       : null;
 
-  const studioEvent: ReceivedEvent = {
+  const paypalEmulatorEvent: ReceivedEvent = {
     id: envelope.id,
     type: envelope.event_type,
     receivedAt: now,
@@ -1075,7 +1075,7 @@ export async function deliverFaultCase(
     processed: verification !== "failed",
     faultCase: fault,
   };
-  await addEvent(studioEvent).catch(() => undefined);
+  await addEvent(paypalEmulatorEvent).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
   if (result) {
     emitTransfer({
@@ -1159,7 +1159,7 @@ export async function emitWebhook(
 
   const now = nowIso();
   const rawBody = JSON.stringify(envelope);
-  const studioEvent: ReceivedEvent = {
+  const paypalEmulatorEvent: ReceivedEvent = {
     id: envelope.id,
     type: envelope.event_type,
     receivedAt: now,
@@ -1171,7 +1171,7 @@ export async function emitWebhook(
     origin: "local",
     processed: true,
   };
-  await addEvent(studioEvent).catch(() => undefined);
+  await addEvent(paypalEmulatorEvent).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
   emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
   return null;

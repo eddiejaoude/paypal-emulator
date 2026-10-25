@@ -56,7 +56,7 @@ import {
 import { SAMPLE_PLANS, SAMPLE_PLAN_NAMES } from "@/lib/sample-ids";
 import { openDisputeForOrder } from "@/lib/emulator/handlers";
 import { isTimeout, isUnexpectedRedirect } from "@/lib/paypal-http";
-import { studioOriginHeader } from "@/lib/proxy-headers";
+import { paypalEmulatorOriginHeader } from "@/lib/proxy-headers";
 import { OFFLINE_CLIENT_ID, OFFLINE_CLIENT_SECRET } from "@/lib/paypal-api";
 import { getEventsForResources } from "@/lib/webhook-store";
 import { sleep } from "@/lib/sleep";
@@ -141,7 +141,7 @@ async function proxyCall(
       // Every step of a scenario is PayPal Emulator's call, never the developer's
       // app's, so Health and the Overview leave it out of "your app"
       // (#1052). The recording session still claims it as before.
-      headers: { ...init.headers, ...studioOriginHeader("test-lab") },
+      headers: { ...init.headers, ...paypalEmulatorOriginHeader("test-lab") },
       ...(init.body === undefined ? {} : { body: init.body }),
       // Asked of PayPal Emulator now, and answered by the host it was addressed to:
       // never Next's data cache, and never a redirect somewhere else — the

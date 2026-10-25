@@ -100,7 +100,7 @@ test.describe("Header chrome", () => {
       // own URL and are identified by this header, not by their path.
       if (req.headers()["next-action"]) statusRequests.push(`action ${path}`);
       else if (
-        path === "/api/studio/sync-status" ||
+        path === "/api/paypal-emulator/sync-status" ||
         path === "/api/health/forward-target"
       )
         statusRequests.push(path);

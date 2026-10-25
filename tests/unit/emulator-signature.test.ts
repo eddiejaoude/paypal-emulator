@@ -6,7 +6,7 @@
  * Every verifier here is a security gate, so every gate is exercised from
  * both sides: an untampered delivery verifies, and each single-field change —
  * one byte of the body, the transmission id, the timestamp, the signature, a
- * different key — makes it fail. `isStudioTransmissionId` decides whether the
+ * different key — makes it fail. `isPayPalEmulatorTransmissionId` decides whether the
  * HMAC scheme applies at all; a real PayPal id must never be judged by it.
  *
  * The certificate scheme's own end-to-end proof (PayPal's official Node
@@ -19,7 +19,7 @@ import { createHash, createHmac } from "node:crypto";
 import { tempDataDir } from "../support/temp-data-dir";
 import {
   crc32,
-  isStudioTransmissionId,
+  isPayPalEmulatorTransmissionId,
   paypalSignedString,
   POLL_TRANSMISSION_PREFIX,
   signCertDelivery,
@@ -303,26 +303,36 @@ describe("verifyWebhookDelivery — re-serialised parsed body", () => {
   });
 });
 
-describe("isStudioTransmissionId", () => {
+describe("isPayPalEmulatorTransmissionId", () => {
   it("recognises every id family PayPal Emulator signs", () => {
-    expect(isStudioTransmissionId(`${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(true);
-    expect(isStudioTransmissionId(`${POLL_TRANSMISSION_PREFIX}1`)).toBe(true);
-    expect(isStudioTransmissionId(`${MOCK_EVENT_ID_PREFIX}001`)).toBe(true);
+    expect(isPayPalEmulatorTransmissionId(`${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(
+      true,
+    );
+    expect(isPayPalEmulatorTransmissionId(`${POLL_TRANSMISSION_PREFIX}1`)).toBe(
+      true,
+    );
+    expect(isPayPalEmulatorTransmissionId(`${MOCK_EVENT_ID_PREFIX}001`)).toBe(
+      true,
+    );
   });
 
   it("does not claim a real PayPal transmission id", () => {
     // PayPal ids are UUIDs — a replayed real delivery must not be judged by
     // the offline scheme, whose key is public.
-    expect(isStudioTransmissionId("3a1b2c3d-4e5f-11ee-8c99-0242ac120002")).toBe(
-      false,
-    );
-    expect(isStudioTransmissionId("")).toBe(false);
+    expect(
+      isPayPalEmulatorTransmissionId("3a1b2c3d-4e5f-11ee-8c99-0242ac120002"),
+    ).toBe(false);
+    expect(isPayPalEmulatorTransmissionId("")).toBe(false);
   });
 
   it("matches on prefix only — a PayPal Emulator prefix elsewhere in the id is not enough", () => {
-    expect(isStudioTransmissionId(`x${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(false);
+    expect(isPayPalEmulatorTransmissionId(`x${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(
+      false,
+    );
     expect(
-      isStudioTransmissionId(MOCK_DELIVERY_ID_PREFIX.toLowerCase() + "1"),
+      isPayPalEmulatorTransmissionId(
+        MOCK_DELIVERY_ID_PREFIX.toLowerCase() + "1",
+      ),
     ).toBe(false);
   });
 });

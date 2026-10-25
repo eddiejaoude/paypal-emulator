@@ -5,7 +5,7 @@
   },
   "cloudflare-tunnel": {
     "Tunnel lifecycle": "Cloudflare Quick Tunnel manager, with automatic recovery.",
-    "Loopback target": "return `http://127.0.0.1:${getStudioPort()}`;"
+    "Loopback target": "return `http://127.0.0.1:${getPayPalEmulatorPort()}`;"
   },
   "webhook-route": {
     "Origin and profile routing": "const owner = registered.profileId ?? activeProfileIdSync();",

@@ -36,8 +36,8 @@ const TUNNEL_ALLOWED_PATH = "/api/webhooks/paypal";
  * it is decided here, with the same empty 404 the host gate below uses.
  */
 const TEST_ONLY_PATHS: Record<string, true> = {
-  "/studio-throw": true,
-  "/dashboard/studio-throw": true,
+  "/paypal-emulator-throw": true,
+  "/dashboard/paypal-emulator-throw": true,
 };
 
 /**

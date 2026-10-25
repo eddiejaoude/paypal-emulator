@@ -44,7 +44,7 @@ test.describe("WebKit", () => {
       // The one class of noise this walk creates itself, not a defect:
       // "… cannot load … due to access control checks" is WebKit's wording
       // for a request it CANCELLED, which is every RSC prefetch the Next
-      // router had in flight, and the /api/studio/stream EventSource the
+      // router had in flight, and the /api/paypal-emulator/stream EventSource the
       // header holds open, when the next goto() happened. React #418 used to
       // be exempted here too; it is fixed (#133), so every route in the walk
       // now has to hydrate cleanly.

@@ -10,11 +10,11 @@ import {
   MODE_LABEL,
   SNAPSHOT_LABEL,
   SYNC_SANDBOX_ACTION,
-  type StudioMode,
+  type PayPalEmulatorMode,
 } from "@/lib/mode-copy";
 
 interface Props {
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
   /**
    * True when the UI may flip Local emulator ⇄ PayPal sandbox (a sandbox app
    * is stored, and STUDIO_OFFLINE does not pin the emulator).
@@ -36,11 +36,11 @@ interface Props {
   snapshot?: boolean;
 }
 
-const DOT: Record<StudioMode, string> = {
+const DOT: Record<PayPalEmulatorMode, string> = {
   offline: "bg-violet-400",
   sandbox: "bg-green-400",
 };
-const TEXT: Record<StudioMode, string> = {
+const TEXT: Record<PayPalEmulatorMode, string> = {
   offline: "text-violet-400",
   sandbox: "text-green-400",
 };
@@ -77,7 +77,7 @@ export function EnvToggle({
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
-  const target: StudioMode = mode === "offline" ? "sandbox" : "offline";
+  const target: PayPalEmulatorMode = mode === "offline" ? "sandbox" : "offline";
   const willSync = mode === "offline" && targetNeverSynced;
 
   /**
@@ -88,7 +88,10 @@ export function EnvToggle({
    *
    * Returns false when the switch was refused, having set the inline error.
    */
-  async function flip(to: StudioMode, firstSync: boolean): Promise<boolean> {
+  async function flip(
+    to: PayPalEmulatorMode,
+    firstSync: boolean,
+  ): Promise<boolean> {
     if (to === "sandbox") {
       const res = await switchToSandbox();
       if (!res.success) {
@@ -142,7 +145,10 @@ export function EnvToggle({
    * `undoable` is false for the Undo itself: one step back, no ping-pong and
    * no second sync.
    */
-  function switchTo(to: StudioMode, { undoable }: { undoable: boolean }) {
+  function switchTo(
+    to: PayPalEmulatorMode,
+    { undoable }: { undoable: boolean },
+  ) {
     setError(null);
     startTransition(async () => {
       try {

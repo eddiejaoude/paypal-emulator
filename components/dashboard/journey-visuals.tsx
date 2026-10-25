@@ -66,11 +66,16 @@ import { cn } from "@/lib/cn";
 const LANE_LABELS: Record<LaneId, string> = {
   customer: "Customer",
   app: "Your app",
-  studio: "PayPal Emulator",
+  paypalEmulator: "PayPal Emulator",
   paypal: "PayPal",
 };
 
-const LANE_ORDER: readonly LaneId[] = ["customer", "app", "studio", "paypal"];
+const LANE_ORDER: readonly LaneId[] = [
+  "customer",
+  "app",
+  "paypalEmulator",
+  "paypal",
+];
 
 export const LANES: ReadonlyArray<{ id: LaneId; label: string }> =
   LANE_ORDER.map((id) => ({ id, label: LANE_LABELS[id] }));
@@ -78,7 +83,7 @@ export const LANES: ReadonlyArray<{ id: LaneId; label: string }> =
 const LANE_INDEX: Record<LaneId, number> = {
   customer: 0,
   app: 1,
-  studio: 2,
+  paypalEmulator: 2,
   paypal: 3,
 };
 
@@ -211,9 +216,9 @@ function pillSummary(event: JourneyEvent): string | undefined {
  * 351px the app lane has leaves 20px of the pill for the suffix, which renders
  * as a bare ellipsis, measured.
  */
-function pillShowsViaStudio(event: JourneyEvent): boolean {
+function pillShowsViaPayPalEmulator(event: JourneyEvent): boolean {
   return (
-    Boolean(event.viaStudio) &&
+    Boolean(event.viaPayPalEmulator) &&
     !(event.outcome === "error" && event.statusLabel)
   );
 }
@@ -237,7 +242,7 @@ function eventLabel(event: JourneyEvent): string {
   return [
     event.title,
     summary ?? "",
-    event.viaStudio ? "via PayPal Emulator" : "",
+    event.viaPayPalEmulator ? "via PayPal Emulator" : "",
     event.request && summary !== `${event.request.method} ${event.request.path}`
       ? `path ${event.request.path}`
       : "",
@@ -684,7 +689,7 @@ function EventRow({
                   {secondLine}
                 </span>
               ) : null}{" "}
-              {/* Dropped on a failed call (pillShowsViaStudio). The PayPal Emulator
+              {/* Dropped on a failed call (pillShowsViaPayPalEmulator). The PayPal Emulator
                   hop is still in the row's accessible name, in the step
                   panel and in the lanes the row visibly crosses, and a
                   clipped status label is the defect this review item was
@@ -692,7 +697,7 @@ function EventRow({
               {/* zinc-400, not zinc-500: the hop through PayPal Emulator carries
                   meaning, and zinc-500 on this card measures about 4:1,
                   which axe reports as a serious contrast failure. */}
-              {pillShowsViaStudio(event) ? (
+              {pillShowsViaPayPalEmulator(event) ? (
                 <span className="col-start-3 row-start-1 min-w-0 truncate text-zinc-400">
                   via PayPal Emulator
                 </span>
@@ -861,7 +866,7 @@ function TraceTableRow({
       </th>
       <td className={TRACE_CELL}>{LANE_LABELS[event.from]}</td>
       <td className={TRACE_CELL}>
-        {event.viaStudio
+        {event.viaPayPalEmulator
           ? `${LANE_LABELS[event.to]}, via PayPal Emulator`
           : LANE_LABELS[event.to]}
       </td>

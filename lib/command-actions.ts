@@ -2,7 +2,7 @@
  * The command palette's Action registry.
  *
  * ⌘K offers three kinds of result: `page` (from components/layout/nav-items),
- * `record` (from /api/studio/search), and `action` — the developer verbs that
+ * `record` (from /api/paypal-emulator/search), and `action` — the developer verbs that
  * otherwise live behind a button on some page. This file is the single list of
  * those verbs, each mapped to the SAME Server Action the matching MCP tool
  * calls (lib/mcp/tools.ts), so the palette and an agent drive PayPal Emulator through
@@ -40,23 +40,23 @@ import type { SyncResult } from "@/app/actions/sync";
 import type { SandboxResource, SandboxResult } from "@/app/actions/sandbox";
 import type { JourneyRunResult } from "@/lib/emulator/journeys";
 import type { CatalogApplyActionResult } from "@/app/actions/catalog";
-import type { SearchItem } from "@/app/api/studio/search/route";
+import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 
 /**
  * PayPal Emulator's operating mode as the palette offers verbs for it: the mode
- * /api/studio/sync-status reports, or "snapshot" while that status says the
+ * /api/paypal-emulator/sync-status reports, or "snapshot" while that status says the
  * sandbox snapshot is on (#292). Only the palette needs the third value: the
  * snapshot's rows are the sandbox's, but the verbs it can run are not.
  */
-export type StudioMode = "offline" | "sandbox" | "snapshot";
+export type PayPalEmulatorMode = "offline" | "sandbox" | "snapshot";
 
 /**
  * Both API targets — the default for verbs that work in both. Not the
  * snapshot, which refuses every one of them.
  */
-export const ALL_MODES: readonly StudioMode[] = ["offline", "sandbox"];
+export const ALL_MODES: readonly PayPalEmulatorMode[] = ["offline", "sandbox"];
 /** Modes where the PayPal API is reachable (tunnel, poll, sync). */
-export const ONLINE_MODES: readonly StudioMode[] = ["sandbox"];
+export const ONLINE_MODES: readonly PayPalEmulatorMode[] = ["sandbox"];
 
 /**
  * The Server Actions the palette may invoke, by name.
@@ -108,7 +108,7 @@ export interface CommandActionDef {
   /** The Server Action this verb runs. */
   action: CommandActionName;
   /** Modes the verb is offered in. */
-  modes: readonly StudioMode[];
+  modes: readonly PayPalEmulatorMode[];
   /** Arguments for parameterised verbs; omitted for no-arg actions. */
   params?: CommandActionParams;
 }
@@ -297,7 +297,9 @@ export const COMMAND_ACTION_DEFS: readonly CommandActionDef[] = [
 ];
 
 /** The verbs offered in `mode`. */
-export function commandActionsForMode(mode: StudioMode): CommandActionDef[] {
+export function commandActionsForMode(
+  mode: PayPalEmulatorMode,
+): CommandActionDef[] {
   return COMMAND_ACTION_DEFS.filter((def) => def.modes.includes(mode));
 }
 

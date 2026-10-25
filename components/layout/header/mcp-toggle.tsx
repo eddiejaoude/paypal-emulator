@@ -46,7 +46,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
   // copied command carries the real host:port (127.0.0.1:2999 in dev).
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const endpoint = `${origin}${MCP_PATH}`;
-  const connectCmd = `claude mcp add --transport http studio ${endpoint}`;
+  const connectCmd = `claude mcp add --transport http paypal-emulator ${endpoint}`;
 
   function flip(next: boolean) {
     startTransition(async () => {

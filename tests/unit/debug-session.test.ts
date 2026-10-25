@@ -346,7 +346,7 @@ describe("redaction across every export source", () => {
     expect(session.manifest.records.every((r) => r.source === "emulator")).toBe(
       true,
     );
-    expect(session.manifest.studio).toMatchObject({
+    expect(session.manifest.paypalEmulator).toMatchObject({
       mode: "offline",
       modeLabel: "Local emulator",
       profile: "Test sandbox",

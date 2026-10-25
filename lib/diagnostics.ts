@@ -142,7 +142,7 @@ const SYNC_COUNT_KEYS = [
 
 // ─── Shape ───────────────────────────────────────────────────────────────────
 
-export interface BundleStudio {
+export interface BundlePayPalEmulator {
   version: string;
   mode: string;
   /** True when STUDIO_OFFLINE=1 pinned offline mode for this process. */
@@ -200,7 +200,7 @@ export interface BundleWebhookDelivery {
 export interface DiagnosticBundle {
   schemaVersion: number;
   generatedAt: string;
-  studio: BundleStudio;
+  paypalEmulator: BundlePayPalEmulator;
   /** Presence flags only — one per DIAGNOSTIC_ENV_VARS entry. */
   config: Record<string, boolean>;
   syncRuns: BundleSyncRun[];
@@ -270,7 +270,7 @@ export function redactBundle(sources: DiagnosticSources): DiagnosticBundle {
   return {
     schemaVersion: BUNDLE_SCHEMA_VERSION,
     generatedAt: scrub(sources.generatedAt),
-    studio: {
+    paypalEmulator: {
       version: scrub(sources.version),
       mode: scrub(sources.mode),
       offlinePinned: sources.offlinePinned === true,

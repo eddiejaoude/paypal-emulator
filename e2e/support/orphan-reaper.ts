@@ -170,7 +170,7 @@ export function suitePorts(): readonly number[] {
  * Matches the `-p <port>` the config writes and the `--port`/`-p=`/`-p<port>`
  * spellings of the same flag.
  */
-export function studioStartPort(command: string): number | undefined {
+export function paypalEmulatorStartPort(command: string): number | undefined {
   const match = /\bnext start\b.*?(?:--port|-p)[= ]?(\d{2,5})\b/.exec(command);
   const port = match?.[1];
   return port === undefined ? undefined : Number(port);
@@ -301,7 +301,7 @@ export function classifyHolders(
     for (; depth < chain.length; depth++) {
       const row = chain[depth];
       if (row === undefined) break;
-      if (studioStartPort(row.command) !== holder.port) break;
+      if (paypalEmulatorStartPort(row.command) !== holder.port) break;
       tied.push(row);
       tie ??= `next start -p ${holder.port}`;
     }
@@ -351,7 +351,7 @@ function tieToSuite(
   port: number,
   suite: ReadonlySet<number>,
 ): string | undefined {
-  if (studioStartPort(command) === port) return `next start -p ${port}`;
+  if (paypalEmulatorStartPort(command) === port) return `next start -p ${port}`;
   if (isSupportScript(command)) return "a file under e2e/support/";
   const published = cloudflaredPublishedPorts(command).filter((candidate) =>
     suite.has(candidate),

@@ -13,7 +13,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `node tests/support/studio-stub.mjs ${STUDIO_STUB_PORT}`,
+      command: `node tests/support/paypal-emulator-stub.mjs ${STUDIO_STUB_PORT}`,
       url: `http://127.0.0.1:${STUDIO_STUB_PORT}/health`,
       reuseExistingServer: false,
     },

@@ -71,7 +71,7 @@ const isWindows = process.platform === "win32";
 export function demoChildren(root, env) {
   return [
     {
-      name: "studio",
+      name: "paypal-emulator",
       command: "npm",
       args: ["run", "dev"],
       cwd: root,
@@ -269,12 +269,12 @@ function announceWhenReady(done, out) {
   });
   const poll = async () => {
     if (finished) return;
-    const [studio, store] = await Promise.all([
+    const [paypalEmulator, store] = await Promise.all([
       answers(STUDIO_ORIGIN),
       answers(STORE_ORIGIN),
     ]);
     if (finished) return;
-    if (studio && store) {
+    if (paypalEmulator && store) {
       out.write(
         [
           "",

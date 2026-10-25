@@ -50,7 +50,7 @@ import {
 import { processWebhookEvent } from "@/lib/webhook-processing";
 import {
   isEmulatorCertUrl,
-  isStudioTransmissionId,
+  isPayPalEmulatorTransmissionId,
   PAYPAL_AUTH_ALGO,
   verifyCertDelivery,
   verifyRawDelivery,
@@ -290,7 +290,7 @@ export async function resolveVerification(opts: {
       : "failed";
   }
 
-  if (!isStudioTransmissionId(opts.transmissionId)) return "unverified";
+  if (!isPayPalEmulatorTransmissionId(opts.transmissionId)) return "unverified";
   return verifyRawDelivery({
     transmissionId: opts.transmissionId,
     transmissionTime: opts.headers["paypal-transmission-time"] ?? "",

@@ -1056,7 +1056,7 @@ export async function countApiLogsSince(
 /**
  * The badge's number: requests recorded since the developer last opened the
  * page. Composed here so the rail's two readers — the dashboard layout's
- * first paint and /api/studio/activity's refresh — cannot ask the question
+ * first paint and /api/paypal-emulator/activity's refresh — cannot ask the question
  * two different ways.
  */
 export async function getUnseenRequestCount(): Promise<number> {

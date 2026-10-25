@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import type * as ActivityModule from "@/lib/activity";
 import type * as PayPalModule from "@/lib/paypal";
 import type * as SyncStoreModule from "@/lib/sync-store";
-import { GET as activityGet } from "@/app/api/studio/activity/route";
-import { GET as searchGet } from "@/app/api/studio/search/route";
+import { GET as activityGet } from "@/app/api/paypal-emulator/activity/route";
+import { GET as searchGet } from "@/app/api/paypal-emulator/search/route";
 import { loopbackRequest } from "../support/loopback-request";
 
 /**
- * `api/studio/activity` and `api/studio/search` answering a broken store with
+ * `api/paypal-emulator/activity` and `api/paypal-emulator/search` answering a broken store with
  * `500 { name: "STUDIO_STORE_UNAVAILABLE", message }` instead of the 200-empty
  * body they used to return (#182).
  *
@@ -16,9 +16,9 @@ import { loopbackRequest } from "../support/loopback-request";
  * and the ⌘K palette offered an empty index — the two readings a developer
  * must never be given silently.
  *
- * Asserted here rather than in e2e/studio-routes.spec.ts, which the issue
+ * Asserted here rather than in e2e/paypal-emulator-routes.spec.ts, which the issue
  * suggested: lib/db.ts caches ONE open connection per environment on
- * globalThis (`__studioDbs`), so a data dir made read-only — or a database
+ * globalThis (`__paypalEmulatorDbs`), so a data dir made read-only — or a database
  * file replaced — after the server has booted is still read through the live
  * handle and never throws. Forcing a real store failure against a running
  * `next start` would need a new fault-injection seam reachable over HTTP,
@@ -62,7 +62,9 @@ vi.mock("@/lib/sync-store", async (importOriginal) => ({
 
 describe("store-unavailable envelope", () => {
   it("activity answers 500 STUDIO_STORE_UNAVAILABLE with the failure in the message", async () => {
-    const res = await activityGet(loopbackRequest("/api/studio/activity"));
+    const res = await activityGet(
+      loopbackRequest("/api/paypal-emulator/activity"),
+    );
 
     expect(res.status).toBe(500);
     const body = (await res.json()) as { name: string; message: string };
@@ -75,7 +77,7 @@ describe("store-unavailable envelope", () => {
   });
 
   it("search answers 500 STUDIO_STORE_UNAVAILABLE rather than an empty index", async () => {
-    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    const res = await searchGet(loopbackRequest("/api/paypal-emulator/search"));
 
     expect(res.status).toBe(500);
     const body = (await res.json()) as { name: string; message: string };

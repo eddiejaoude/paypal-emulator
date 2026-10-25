@@ -24,8 +24,8 @@ import {
   STUDIO_TRANSFER,
   WEBHOOK_RECEIVED,
 } from "@/lib/event-bus";
-import { streamUrl } from "@/lib/studio-stream";
-import { GET } from "@/app/api/studio/stream/route";
+import { streamUrl } from "@/lib/paypal-emulator-stream";
+import { GET } from "@/app/api/paypal-emulator/stream/route";
 import { proxy } from "@/proxy";
 import { loopbackRequest } from "../support/loopback-request";
 
@@ -74,7 +74,7 @@ describe("liveVersion()", () => {
   });
 });
 
-describe("GET /api/studio/stream catch-up", () => {
+describe("GET /api/paypal-emulator/stream catch-up", () => {
   it("sends the missed refresh first when the page's version is stale", async () => {
     const since = liveVersion();
     eventBus.emit(WEBHOOK_RECEIVED); // landed before the tab was listening
@@ -102,7 +102,7 @@ describe("GET /api/studio/stream catch-up", () => {
 
   it("sends no catch-up to a request with no `since`, which has no render to compare", async () => {
     eventBus.emit(REFRESH_UI);
-    expect(await framesOnConnect("/api/studio/stream")).toEqual([
+    expect(await framesOnConnect("/api/paypal-emulator/stream")).toEqual([
       TRANSFER_FRAME,
     ]);
   });
@@ -132,7 +132,7 @@ describe("proxy: the live version on a dashboard request", () => {
     expect(stamped(res)).toBe(liveVersion());
   });
 
-  it.each(["/", "/dashboards", "/api/studio/stream", "/docs"])(
+  it.each(["/", "/dashboards", "/api/paypal-emulator/stream", "/docs"])(
     "leaves %s unstamped: only the dashboard layout reads it",
     (path) => {
       const res = proxy(local(path));

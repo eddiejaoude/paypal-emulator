@@ -41,7 +41,7 @@ interface SyncStatus {
 }
 
 async function syncStatus(request: APIRequestContext): Promise<SyncStatus> {
-  const res = await request.get("/api/studio/sync-status");
+  const res = await request.get("/api/paypal-emulator/sync-status");
   expect(res.status()).toBe(200);
   return (await res.json()) as SyncStatus;
 }

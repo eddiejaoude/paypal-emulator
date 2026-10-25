@@ -553,7 +553,7 @@ describe("check:docs — placeholders", () => {
         "# Contributing",
         "",
         "```bash",
-        "git clone <repo-url> && cd studio",
+        "git clone <repo-url> && cd paypal-emulator",
         "```",
       ].join("\n"),
     });
@@ -582,7 +582,10 @@ describe("check:docs — placeholders", () => {
     const root = repo({
       "README.md": readme([]),
       "package.json": JSON.stringify(
-        { name: "studio", homepage: "https://github.com/OWNER/REPO#readme" },
+        {
+          name: "paypal-emulator",
+          homepage: "https://github.com/OWNER/REPO#readme",
+        },
         null,
         2,
       ),

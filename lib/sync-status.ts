@@ -4,7 +4,7 @@
  * state on the server render (#94).
  *
  * One builder, two callers: `app/dashboard/layout.tsx` for the first paint and
- * `GET /api/studio/sync-status` for the refreshes (the 60s tick and every
+ * `GET /api/paypal-emulator/sync-status` for the refreshes (the 60s tick and every
  * `paypal:synced` event). A second computation of "how stale is this data"
  * would be a second source of truth for the chip's colour.
  */

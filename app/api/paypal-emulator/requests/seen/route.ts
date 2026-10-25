@@ -3,9 +3,9 @@ import { markRequestsSeen } from "@/lib/api-log-store";
 import { forbiddenLocalControl } from "@/lib/request-origin";
 
 /**
- * POST /api/studio/requests/seen — move the API Requests watermark to now.
+ * POST /api/paypal-emulator/requests/seen — move the API Requests watermark to now.
  *
- * The sibling of /api/studio/activity/seen, and deliberately its own key:
+ * The sibling of /api/paypal-emulator/activity/seen, and deliberately its own key:
  * the two rails badges count different feeds, so opening one page must not
  * swallow what arrived for the other. Called by the API Requests page on
  * mount, and again on every `paypal:synced` while that page is open and

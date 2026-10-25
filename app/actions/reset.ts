@@ -3,7 +3,7 @@
 import {
   forgetObservedPayment,
   getPaymentById,
-  resetAllStudioData,
+  resetAllPayPalEmulatorData,
 } from "@/lib/sync-store";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import {
@@ -52,7 +52,7 @@ export async function resetAllData(): Promise<ActionResult> {
   await assertLocalRequest("data reset");
   const frozen = refuseInSnapshot("Resetting PayPal Emulator's data");
   if (frozen) return frozen;
-  await resetAllStudioData();
+  await resetAllPayPalEmulatorData();
   await ensureOfflineSeed();
   refreshDashboard({ broadcast: true });
   return { success: true };

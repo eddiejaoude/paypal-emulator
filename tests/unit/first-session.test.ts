@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
-import { STUDIO_ORIGINS, type StudioOrigin } from "@/lib/proxy-headers";
+import { STUDIO_ORIGINS, type PayPalEmulatorOrigin } from "@/lib/proxy-headers";
 
 // The dismiss action refuses a non-local caller (assertLocalRequest), which
 // reads a Host from the request context: the dashboard's own loopback.
@@ -56,7 +56,7 @@ let clock = 0;
 async function recordCall(
   id: string,
   sessionId?: string,
-  origin?: StudioOrigin,
+  origin?: PayPalEmulatorOrigin,
 ): Promise<void> {
   clock += 1;
   await addApiLog({

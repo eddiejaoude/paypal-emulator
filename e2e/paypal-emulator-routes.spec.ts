@@ -12,10 +12,10 @@ import { capturedOrder } from "./support/api";
  * (setInterval / fetch), not through a component that could be showing a
  * cached render.
  *
- * @route /api/studio/activity
- * @route /api/studio/search
- * @route /api/studio/sync-status
- * @route /api/studio/stream
+ * @route /api/paypal-emulator/activity
+ * @route /api/paypal-emulator/search
+ * @route /api/paypal-emulator/sync-status
+ * @route /api/paypal-emulator/stream
  * @route /api/health/forward-target
  */
 
@@ -36,11 +36,11 @@ interface SearchItem {
   href: string;
 }
 
-test.describe("/api/studio/activity", () => {
+test.describe("/api/paypal-emulator/activity", () => {
   test("reports the capture that just happened, newest first", async ({
     request,
   }) => {
-    const before = await request.get("/api/studio/activity");
+    const before = await request.get("/api/paypal-emulator/activity");
     expect(before.status()).toBe(200);
     // Since #158 the route answers `{ items, unseen, unseenRequests }`; the
     // feed is `items` and the two numbers badge two nav rows.
@@ -53,7 +53,7 @@ test.describe("/api/studio/activity", () => {
     await expect
       .poll(
         async () => {
-          const res = await request.get("/api/studio/activity");
+          const res = await request.get("/api/paypal-emulator/activity");
           const { items } = (await res.json()) as { items: ActivityItem[] };
           return items.some((i) => JSON.stringify(i).includes(orderId));
         },
@@ -62,7 +62,7 @@ test.describe("/api/studio/activity", () => {
       .toBe(true);
 
     const after = (
-      (await (await request.get("/api/studio/activity")).json()) as {
+      (await (await request.get("/api/paypal-emulator/activity")).json()) as {
         items: ActivityItem[];
       }
     ).items;
@@ -94,7 +94,7 @@ test.describe("/api/studio/activity", () => {
     await expect
       .poll(
         async () => {
-          const res = await request.get("/api/studio/activity");
+          const res = await request.get("/api/paypal-emulator/activity");
           const { items } = (await res.json()) as { items: ActivityItem[] };
           // A payment item's label is its PayPal id: the order id here.
           const item = items.find((i) => i.label === orderId);
@@ -118,7 +118,7 @@ test.describe("/api/studio/activity", () => {
     // refusal itself is asserted in tests/unit/store-unavailable-routes.test.ts
     // — lib/db.ts caches one open connection per environment, so nothing a
     // spec can do to the data dir makes a BOOTED server's reads throw.
-    const res = await request.get("/api/studio/activity");
+    const res = await request.get("/api/paypal-emulator/activity");
     expect(res.status()).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual([
@@ -132,11 +132,11 @@ test.describe("/api/studio/activity", () => {
   });
 });
 
-test.describe("/api/studio/search", () => {
+test.describe("/api/paypal-emulator/search", () => {
   test("indexes the sample data with hrefs the dashboard can follow", async ({
     request,
   }) => {
-    const res = await request.get("/api/studio/search");
+    const res = await request.get("/api/paypal-emulator/search");
     expect(res.status()).toBe(200);
     const items = (await res.json()) as SearchItem[];
     expect(items.length).toBeGreaterThan(0);
@@ -160,11 +160,11 @@ test.describe("/api/studio/search", () => {
   });
 });
 
-test.describe("/api/studio/sync-status", () => {
+test.describe("/api/paypal-emulator/sync-status", () => {
   test("reports offline mode, the window, and no stored sandbox", async ({
     request,
   }) => {
-    const res = await request.get("/api/studio/sync-status");
+    const res = await request.get("/api/paypal-emulator/sync-status");
     expect(res.status()).toBe(200);
     const status = (await res.json()) as {
       meta: Array<{ dataType: string; lastSynced: string | null }>;
@@ -227,7 +227,7 @@ test.describe("/api/studio/sync-status", () => {
   });
 });
 
-test.describe("/api/studio/stream", () => {
+test.describe("/api/paypal-emulator/stream", () => {
   test("streams an event-stream that opens immediately and is cancellable", async ({
     page,
   }) => {
@@ -240,7 +240,7 @@ test.describe("/api/studio/stream", () => {
     // honest gap. See the PR notes.)
     await page.goto("/dashboard");
     const opened = await page.evaluate(async () => {
-      const res = await fetch("/api/studio/stream");
+      const res = await fetch("/api/paypal-emulator/stream");
       const body = res.body;
       if (!body) return { status: res.status, headers: {}, chunk: "" };
       const reader = body.getReader();

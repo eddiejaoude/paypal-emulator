@@ -4,7 +4,7 @@ import { useState } from "react";
 import { applyCatalogAction } from "@/app/actions/catalog";
 import { catalogApplyLabel, catalogTargetLabel } from "@/lib/catalog/present";
 import type { CatalogStatus } from "@/lib/catalog/view";
-import type { StudioMode } from "@/lib/env";
+import type { PayPalEmulatorMode } from "@/lib/env";
 import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -12,7 +12,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 interface Props {
   status: CatalogStatus;
   /** The mode PayPal Emulator is in — Apply targets it, so the copy names it. */
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
 }
 
 /**

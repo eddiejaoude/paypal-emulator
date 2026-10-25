@@ -62,7 +62,7 @@ const STATE_FILE = `${E2E_DATA_DIRS.setup}/state.json`;
 const CLIENT_ID = `AeSetupClientId${"0".repeat(60)}7890`;
 const SECRET = `ESetupSecret${"0".repeat(63)}1234`;
 
-interface StudioState {
+interface PayPalEmulatorState {
   dataSource: "mock" | "real" | null;
   config: Record<string, string>;
 }
@@ -77,9 +77,9 @@ interface StudioState {
  * environment; nothing can put one there now, so an ENOENT here means the
  * state file came back, not that the wizard is broken.
  */
-function state(): StudioState {
+function state(): PayPalEmulatorState {
   try {
-    return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+    return JSON.parse(readFileSync(STATE_FILE, "utf8")) as PayPalEmulatorState;
   } catch {
     return { dataSource: null, config: {} };
   }

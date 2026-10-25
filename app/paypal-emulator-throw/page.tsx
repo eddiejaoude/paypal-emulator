@@ -9,9 +9,9 @@ export const dynamic = "force-dynamic";
  * Test-only: throws outside the /dashboard segment, so the ROOT boundary
  * (app/error.tsx) is the one that catches it. 404 unless
  * testRoutesEnabled() — see lib/e2e-only.ts. `?on=server` throws on the
- * server instead, for the digest: see app/dashboard/studio-throw/page.tsx.
+ * server instead, for the digest: see app/dashboard/paypal-emulator-throw/page.tsx.
  */
-export default async function StudioThrowPage({
+export default async function PayPalEmulatorThrowPage({
   searchParams,
 }: {
   searchParams: Promise<{ on?: string | string[] }>;

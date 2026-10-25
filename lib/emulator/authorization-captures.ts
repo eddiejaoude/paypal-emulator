@@ -47,11 +47,11 @@ export interface AuthorizationLedger {
 const MAX_ENTRIES = 500;
 
 const globalForLedgers = globalThis as unknown as {
-  __studioAuthorizationCaptures?: Map<string, AuthorizationLedger>;
+  __paypalEmulatorAuthorizationCaptures?: Map<string, AuthorizationLedger>;
 };
 
 function store(): Map<string, AuthorizationLedger> {
-  return (globalForLedgers.__studioAuthorizationCaptures ??= new Map());
+  return (globalForLedgers.__paypalEmulatorAuthorizationCaptures ??= new Map());
 }
 
 function remember(orderId: string, ledger: AuthorizationLedger): void {

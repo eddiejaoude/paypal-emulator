@@ -170,7 +170,7 @@ const COVERAGE = process.env.COVERAGE === "1";
  */
 const FROZEN_NOW = "2026-03-17T14:23:45.000Z";
 
-type StudioServerSpec = {
+type PayPalEmulatorServerSpec = {
   /**
    * stable id, also the NODE_V8_COVERAGE sub-dir for this server's dumps, and
    * the key of its throwaway data dir in e2e/support/data-dirs.mjs: a strict
@@ -205,7 +205,12 @@ type StudioServerSpec = {
  * e2e/support/data-dirs.mjs, which is also the only list the reset helper
  * will wipe and the one the specs read a server's files through (#830).
  */
-function studioServer({ name, port, profile, env }: StudioServerSpec) {
+function paypalEmulatorServer({
+  name,
+  port,
+  profile,
+  env,
+}: PayPalEmulatorServerSpec) {
   const dataDir = E2E_DATA_DIRS[name];
   const seed = profile ? ` ${profile.clientId} ${profile.secret}` : "";
   return {
@@ -696,7 +701,7 @@ const suite = defineConfig({
     })),
   ],
   webServer: [
-    studioServer({
+    paypalEmulatorServer({
       name: "offline",
       port: PORT,
       env: {
@@ -731,7 +736,7 @@ const suite = defineConfig({
         FAKE_PAYPAL_MODE: "BAD_CREDENTIALS",
       },
     },
-    studioServer({
+    paypalEmulatorServer({
       name: "switch",
       port: SWITCH_PORT,
       // Dummy credentials, stored as the one profile in this server's data
@@ -765,7 +770,7 @@ const suite = defineConfig({
       timeout: 30_000,
       env: { FAKE_PAYPAL_PORT: String(SETUP_FAKE_PAYPAL_PORT) },
     },
-    studioServer({
+    paypalEmulatorServer({
       name: "setup",
       port: SETUP_PORT,
       // No `profile` and no STUDIO_OFFLINE, deliberately: zero stored
@@ -789,7 +794,7 @@ const suite = defineConfig({
       timeout: 30_000,
       env: { SINK_PORT: String(SINK_PORT) },
     },
-    studioServer({
+    paypalEmulatorServer({
       name: "forward",
       port: FORWARD_PORT,
       env: {
@@ -799,7 +804,7 @@ const suite = defineConfig({
         STUDIO_MOCK_URL: `http://127.0.0.1:${FORWARD_PORT}/api/mock`,
       },
     }),
-    studioServer({
+    paypalEmulatorServer({
       name: "bypass",
       port: BYPASS_PORT,
       env: {
@@ -819,7 +824,7 @@ const suite = defineConfig({
       timeout: 30_000,
       env: { FAKE_PAYPAL_PORT: String(FAKE_PAYPAL_PORT) },
     },
-    studioServer({
+    paypalEmulatorServer({
       name: "tunnel",
       port: TUNNEL_PORT,
       profile: { clientId: "e2e-tunnel-client", secret: "e2e-tunnel-secret" },
@@ -847,7 +852,7 @@ const suite = defineConfig({
       timeout: 30_000,
       env: { FAKE_PAYPAL_PORT: String(SANDBOX_FAKE_PAYPAL_PORT) },
     },
-    studioServer({
+    paypalEmulatorServer({
       name: "sandbox",
       port: SANDBOX_PORT,
       profile: { clientId: "test-client-id", secret: "test-secret" },
@@ -862,7 +867,7 @@ const suite = defineConfig({
         STUDIO_MOCK_URL: `http://127.0.0.1:${SANDBOX_PORT}/api/mock`,
       },
     }),
-    studioServer({
+    paypalEmulatorServer({
       name: "destructive",
       port: DESTRUCTIVE_PORT,
       env: {
@@ -875,7 +880,7 @@ const suite = defineConfig({
         STUDIO_MOCK_URL: `http://127.0.0.1:${DESTRUCTIVE_PORT}/api/mock`,
       },
     }),
-    studioServer({
+    paypalEmulatorServer({
       name: "surfaces",
       port: SURFACES_PORT,
       env: {
@@ -890,7 +895,7 @@ const suite = defineConfig({
         STUDIO_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,
       },
     }),
-    studioServer({
+    paypalEmulatorServer({
       name: "visual",
       port: VISUAL_PORT,
       env: {
@@ -905,7 +910,7 @@ const suite = defineConfig({
         // (e2e/support/frozen-clock.cjs). Under PW_PR_EVIDENCE=1 every PayPal Emulator
         // server is frozen too, at EVIDENCE_NOW (e2e/support/pr-evidence.ts),
         // and this server keeps FROZEN_NOW because this `env` is spread after
-        // EVIDENCE_SERVER_ENV in studioServer and wins.
+        // EVIDENCE_SERVER_ENV in paypalEmulatorServer and wins.
         NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
         // This freezes the SERVER clock only. Its BROWSER half is not a
         // context option here (no `use.clock` in @playwright/test 1.63,
@@ -924,7 +929,7 @@ const suite = defineConfig({
         TZ: "UTC",
       },
     }),
-    studioServer({
+    paypalEmulatorServer({
       name: "cassette-record",
       port: CASSETTE_RECORD_PORT,
       profile: { clientId: "test-client-id", secret: "test-secret" },
@@ -937,7 +942,7 @@ const suite = defineConfig({
         STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_RECORD_PORT}/api/mock`,
       },
     }),
-    studioServer({
+    paypalEmulatorServer({
       name: "cassette-replay",
       port: CASSETTE_REPLAY_PORT,
       env: {

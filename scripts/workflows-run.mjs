@@ -15,7 +15,7 @@
  * idempotency key (minted per run by the runner) or cassette (copied into
  * each directory), and the developer's own PayPal Emulator and `.studio/` are never
  * touched. The run itself goes through the thin route
- * app/api/studio/workflows/run, which calls the same `runWorkflow` Server
+ * app/api/paypal-emulator/workflows/run, which calls the same `runWorkflow` Server
  * Action as the Run button, so a headless run and an interactive one are
  * judged by one runner.
  *
@@ -400,7 +400,7 @@ export function seedDataDir(dir, { sources, profile, cassettes }) {
  * @param {{ port: number; dataDir: string; sandbox: boolean }} input
  * @returns {Record<string, string | undefined>}
  */
-export function studioEnv(base, { port, dataDir, sandbox }) {
+export function paypalEmulatorEnv(base, { port, dataDir, sandbox }) {
   return {
     ...base,
     PAYPAL_ENVIRONMENT: "",
@@ -436,13 +436,13 @@ export async function freePort() {
  * @param {{ exited: () => boolean }} child
  * @returns {Promise<string | null>} null when ready, else the reason
  */
-async function waitForStudio(base, child) {
+async function waitForPayPalEmulator(base, child) {
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
   let last = "no answer yet";
   while (Date.now() < deadline) {
     if (child.exited()) return "PayPal Emulator exited before it answered.";
     try {
-      const res = await fetch(`${base}/api/studio/workflows`, {
+      const res = await fetch(`${base}/api/paypal-emulator/workflows`, {
         signal: AbortSignal.timeout(2_000),
       });
       if (res.ok) return null;
@@ -903,7 +903,7 @@ async function run(argv, root) {
       ],
       {
         cwd: root,
-        env: studioEnv(process.env, {
+        env: paypalEmulatorEnv(process.env, {
           port,
           dataDir,
           sandbox: options.sandbox,
@@ -925,7 +925,7 @@ async function run(argv, root) {
       markClosed(undefined);
     });
 
-    const problem = await waitForStudio(base, { exited: () => exited });
+    const problem = await waitForPayPalEmulator(base, { exited: () => exited });
     if (stopped.signal.aborted) return INTERRUPTED;
     if (problem) {
       say(`${problem} Last lines of its output:`);
@@ -939,7 +939,7 @@ async function run(argv, root) {
       say(`[${i + 1}/${named.length}] ${workflow.source}`);
       let entry;
       try {
-        const res = await fetch(`${base}/api/studio/workflows/run`, {
+        const res = await fetch(`${base}/api/paypal-emulator/workflows/run`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ workflowId: workflow.workflowId }),

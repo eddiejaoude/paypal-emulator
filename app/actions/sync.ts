@@ -736,12 +736,12 @@ declare global {
   // On globalThis for the same reason as the poller's state (lib/poller.ts):
   // this module is loaded by the Server Action layer AND by the MCP route,
   // and a guard held in module scope would be one guard per copy.
-  var __studioSyncsInFlight: Map<string, InFlightSync> | undefined;
+  var __paypalEmulatorSyncsInFlight: Map<string, InFlightSync> | undefined;
 }
 
 function syncsInFlight(): Map<string, InFlightSync> {
-  globalThis.__studioSyncsInFlight ??= new Map();
-  return globalThis.__studioSyncsInFlight;
+  globalThis.__paypalEmulatorSyncsInFlight ??= new Map();
+  return globalThis.__paypalEmulatorSyncsInFlight;
 }
 
 /**

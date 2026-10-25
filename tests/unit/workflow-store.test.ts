@@ -135,9 +135,9 @@ describe("workflow definitions on disk", () => {
 
     // Deferred like the store above: the route reaches lib/db, which must
     // first read the temporary data dir.
-    const { GET } = await import("@/app/api/studio/workflows/route");
+    const { GET } = await import("@/app/api/paypal-emulator/workflows/route");
     const choices = (await GET(
-      loopbackRequest("/api/studio/workflows"),
+      loopbackRequest("/api/paypal-emulator/workflows"),
     ).json()) as Array<{ id: string; name: string }>;
     expect(choices.map((c) => c.id)).not.toContain("wf-eeeeeeeeeeee");
     expect(choices.length).toBeGreaterThan(0);

@@ -78,14 +78,14 @@ const coverageEnabled = process.env.COVERAGE === "1";
  * this message exists to serve applies to the message itself.
  */
 const realm = globalThis as {
-  __studioUnitFloorArmed?: boolean;
-  __studioUnitFloorChecked?: boolean;
+  __paypalEmulatorUnitFloorArmed?: boolean;
+  __paypalEmulatorUnitFloorChecked?: boolean;
 };
 
-if (!realm.__studioUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
-  realm.__studioUnitFloorArmed = true;
+if (!realm.__paypalEmulatorUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
+  realm.__paypalEmulatorUnitFloorArmed = true;
   process.on("exit", (code) => {
-    if (code !== 0 || realm.__studioUnitFloorChecked) return;
+    if (code !== 0 || realm.__paypalEmulatorUnitFloorChecked) return;
     console.warn(
       `\n[vitest] No coverage was generated, so the ${floors.unit.lines}% unit line floor ` +
         "was NOT checked by this run, and this run did not touch coverage/unit.\n" +
@@ -118,7 +118,7 @@ const coverageReportOptions: CoverageReportOptions = {
     // Reaching here means a report was written and the floor is about to be
     // compared, which is what the exit notice above asks about. Set before the
     // comparison so a FAILING floor still counts as a floor that ran.
-    realm.__studioUnitFloorChecked = true;
+    realm.__paypalEmulatorUnitFloorChecked = true;
     // Read the lcov we just wrote so the unit floor uses the exact same
     // line metric as the merged gate (coverage-gate.mjs) — monocart's own
     // summary counts physical V8 lines, which don't match lcov DA lines.

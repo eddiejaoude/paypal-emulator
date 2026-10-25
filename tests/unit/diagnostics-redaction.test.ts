@@ -212,12 +212,12 @@ describe("the bundle built from planted sources", () => {
   it("still says enough to debug with", () => {
     expect(bundle.schemaVersion).toBe(3);
     expect(bundle.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    expect(bundle.studio.mode).toBe("offline");
+    expect(bundle.paypalEmulator.mode).toBe("offline");
     // The mode is not a declared variable any more, so the bundle carries the
     // two facts that actually decide it.
-    expect(bundle.studio.offlinePinned).toBe(true);
-    expect(bundle.studio.profileCount).toBe(0);
-    expect(bundle.studio.nodeVersion).toBe(process.version);
+    expect(bundle.paypalEmulator.offlinePinned).toBe(true);
+    expect(bundle.paypalEmulator.profileCount).toBe(0);
+    expect(bundle.paypalEmulator.nodeVersion).toBe(process.version);
 
     expect(bundle.apiRequests).toHaveLength(1);
     expect(bundle.apiRequests[0]).toMatchObject({

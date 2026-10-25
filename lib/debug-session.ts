@@ -42,7 +42,7 @@ import {
   type JourneyDelivery,
   type JourneyEvidence,
 } from "@/lib/journey-model";
-import { MODE_LABEL, type StudioMode } from "@/lib/mode-copy";
+import { MODE_LABEL, type PayPalEmulatorMode } from "@/lib/mode-copy";
 import { explainPayPalError } from "@/lib/paypal-errors";
 import { FORWARD_REQUEST_HEADERS } from "@/lib/proxy-headers";
 import { MASK, maskHeaderValue, redactForStorage } from "@/lib/redact";
@@ -166,9 +166,9 @@ export interface DebugSessionManifest {
   format: typeof DEBUG_SESSION_FORMAT;
   schemaVersion: number;
   generatedAt: string;
-  studio: {
+  paypalEmulator: {
     version: string;
-    mode: StudioMode;
+    mode: PayPalEmulatorMode;
     modeLabel: string;
     /** The active sandbox profile's display name. Never its credentials. */
     profile: string | null;
@@ -207,7 +207,7 @@ export interface DebugSession {
 export interface DebugSessionSources {
   generatedAt: string;
   version: string;
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
   profileLabel: string | null;
   evidence: JourneyEvidence;
   /** Reproduction notes, as the developer typed them. */
@@ -746,10 +746,10 @@ function readme(input: {
     "",
     `**${cell(manifest.trace.title)}**`,
     "",
-    `Exported ${manifest.generatedAt} from PayPal Emulator ${manifest.studio.version}. ` +
-      `PayPal Emulator was using the ${manifest.studio.modeLabel}` +
-      (manifest.studio.profile
-        ? `, with the sandbox profile "${cell(manifest.studio.profile)}".`
+    `Exported ${manifest.generatedAt} from PayPal Emulator ${manifest.paypalEmulator.version}. ` +
+      `PayPal Emulator was using the ${manifest.paypalEmulator.modeLabel}` +
+      (manifest.paypalEmulator.profile
+        ? `, with the sandbox profile "${cell(manifest.paypalEmulator.profile)}".`
         : ", with no sandbox profile."),
     `The calls in this trace were answered by: ${manifest.trace.evidenceMode}. ${manifest.trace.recordedFrom}.`,
     "",
@@ -866,7 +866,7 @@ export function buildDebugSession(sources: DebugSessionSources): DebugSession {
     format: DEBUG_SESSION_FORMAT,
     schemaVersion: DEBUG_SESSION_SCHEMA_VERSION,
     generatedAt: sources.generatedAt,
-    studio: {
+    paypalEmulator: {
       version: scrubPathAware(sources.version),
       mode: sources.mode,
       modeLabel: MODE_LABEL[sources.mode],

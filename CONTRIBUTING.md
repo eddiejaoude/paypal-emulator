@@ -20,7 +20,7 @@ has given access to; without access the clone fails at authentication. Over
 SSH, `git@github.com:eddiejaoude/paypal-dev-studio.git` works the same way.
 
 ```bash
-git clone https://github.com/eddiejaoude/paypal-dev-studio.git studio && cd studio
+git clone https://github.com/eddiejaoude/paypal-dev-studio.git studio && cd paypal-emulator
 nvm use                  # or: fnm use. Selects the version in .nvmrc; `nvm install` first if it is missing
 brew install gitleaks    # required: both git hooks scan for secrets with it
 npm install              # must not change package-lock.json
@@ -1061,7 +1061,7 @@ a page added under `app/` is audited whether or not anything links to it. Each
 route runs as its own test named after the route, so a failure says which page
 broke. Routes in `AUDITED_ELSEWHERE` in `e2e/a11y.spec.ts` are skipped by that
 loop because the loop cannot open them as shipped (`/approve` needs an order
-to exist; the two `studio-throw` routes 404 unless the server sets
+to exist; the two `paypal-emulator-throw` routes 404 unless the server sets
 `STUDIO_E2E`), and each entry says where the route is audited instead.
 Dynamic routes (a segment such as `[id]`) are not in the list at all:
 dedicated tests in the same spec open them on seeded sample records,
@@ -1634,8 +1634,8 @@ the script says so as a `! stale allowlist` warning, so delete the entry.
 
 ### Architecture diagram citations
 
-`docs/architecture/paypal-studio-runtime.architecture.json` is the source of
-the runtime diagram, `docs/architecture/paypal-studio-runtime-architecture.html`,
+`docs/architecture/paypal-emulator-runtime.architecture.json` is the source of
+the runtime diagram, `docs/architecture/paypal-emulator-runtime-architecture.html`,
 which the archify diagram skill renders (`<archify>` below is wherever that
 skill is installed). Each component can cite up to
 three `sources`: a repo-relative `path`, a `line` and optional `end_line`, and
@@ -1645,7 +1645,7 @@ so every citation also names a string the range must contain, and
 the string has moved to.
 
 The match strings live in the sibling
-`docs/architecture/paypal-studio-runtime.citations.json`, keyed by component
+`docs/architecture/paypal-emulator-runtime.citations.json`, keyed by component
 id and then by
 source label, not in the spec itself: archify's schema rejects any field it
 does not define on a source, so a `match` field there would stop the diagram
@@ -1670,8 +1670,8 @@ To add or move a citation:
 
 ```bash
 node <archify>/bin/archify.mjs deliver architecture \
-  docs/architecture/paypal-studio-runtime.architecture.json \
-  docs/architecture/paypal-studio-runtime-architecture.html \
+  docs/architecture/paypal-emulator-runtime.architecture.json \
+  docs/architecture/paypal-emulator-runtime-architecture.html \
   --quality showcase --repo-root .
 npm run check:docs
 ```

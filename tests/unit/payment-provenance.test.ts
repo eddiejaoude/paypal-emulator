@@ -37,7 +37,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await store.resetAllStudioData();
+  await store.resetAllPayPalEmulatorData();
 });
 
 const ORDER_ID = SAMPLE_ORDERS.readyToCapture;
@@ -369,7 +369,7 @@ describe("forgetting an observation PayPal will never report", () => {
   // The case (#339): an abandoned checkout, or an order observed while
   // another sandbox profile was selected. No reporting row can ever name
   // either, so nothing supersedes them and the only delete that reached
-  // them was resetAllStudioData, which empties the whole environment.
+  // them was resetAllPayPalEmulatorData, which empties the whole environment.
   it("removes a proxied order and leaves the reported rows alone", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
     await store.replacePayments([reportingRow({ id: "TXN-1" })], "reporting", [

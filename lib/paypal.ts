@@ -1118,7 +1118,7 @@ export interface BalanceCard {
 }
 
 const globalForBalances = globalThis as unknown as {
-  __studioBalanceCache?: { key: string; at: number; card: BalanceCard };
+  __paypalEmulatorBalanceCache?: { key: string; at: number; card: BalanceCard };
 };
 
 /**
@@ -1150,7 +1150,7 @@ export async function getBalanceCard(): Promise<BalanceCard> {
     };
   }
   const [mode, apiBase] = await Promise.all([getMode(), getApiBase()]);
-  const cached = globalForBalances.__studioBalanceCache;
+  const cached = globalForBalances.__paypalEmulatorBalanceCache;
   if (
     cached &&
     cached.key === apiBase &&
@@ -1178,7 +1178,7 @@ export async function getBalanceCard(): Promise<BalanceCard> {
     };
   }
 
-  globalForBalances.__studioBalanceCache = {
+  globalForBalances.__paypalEmulatorBalanceCache = {
     key: apiBase,
     at: Date.now(),
     card,

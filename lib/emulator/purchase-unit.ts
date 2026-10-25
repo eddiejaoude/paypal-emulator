@@ -43,11 +43,11 @@ export const SOFT_DESCRIPTOR_REFLECTED = 22;
 const MAX_ENTRIES = 500;
 
 const globalForUnits = globalThis as unknown as {
-  __studioPurchaseUnits?: Map<string, PurchaseUnitDetail>;
+  __paypalEmulatorPurchaseUnits?: Map<string, PurchaseUnitDetail>;
 };
 
 function store(): Map<string, PurchaseUnitDetail> {
-  return (globalForUnits.__studioPurchaseUnits ??= new Map());
+  return (globalForUnits.__paypalEmulatorPurchaseUnits ??= new Map());
 }
 
 /** The stored detail for an order, or an empty unit when it has none. */

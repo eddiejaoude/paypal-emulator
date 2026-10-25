@@ -79,7 +79,7 @@ async function buyerApproves(id: string): Promise<void> {
 describe("GET core", () => {
   it("serves the shim as JavaScript, uncached, marked as PayPal Emulator's, pointed at the origin that asked", async () => {
     const res = await core.GET(
-      // Built by hand, not with loopbackRequest: the script's studioOrigin
+      // Built by hand, not with loopbackRequest: the script's paypalEmulatorOrigin
       // comes from the requesting URL, and this case asserts that with a
       // 127.0.0.1 address rather than the helper's localhost one.
       new Request("http://127.0.0.1:2999/api/sdk-shim/v6/1/core", {
@@ -95,7 +95,7 @@ describe("GET core", () => {
     expect(res.headers.get("x-studio-sdk-shim")).toBe("v6/1");
     const script = await res.text();
     expect(script).toContain("Not PayPal's SDK");
-    expect(script).toContain('"studioOrigin":"http://127.0.0.1:2999"');
+    expect(script).toContain('"paypalEmulatorOrigin":"http://127.0.0.1:2999"');
     expect(script).toContain(
       '"approvalUrl":"http://127.0.0.1:2999/api/sdk-shim/v6/1/approval"',
     );

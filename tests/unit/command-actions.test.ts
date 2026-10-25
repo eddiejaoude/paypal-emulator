@@ -8,7 +8,7 @@ import {
   commandOutcome,
   resourceForEvent,
   type CommandActionDef,
-  type StudioMode,
+  type PayPalEmulatorMode,
 } from "@/lib/command-actions";
 import { TRACKED_EVENTS } from "@/lib/coverage";
 import { SCENARIO_STOPPED, SYNC_FAILED } from "@/lib/mode-copy";
@@ -57,7 +57,7 @@ function serverActionNames(): Set<string> {
   return names;
 }
 
-const MODES: readonly StudioMode[] = ["offline", "sandbox", "snapshot"];
+const MODES: readonly PayPalEmulatorMode[] = ["offline", "sandbox", "snapshot"];
 
 describe("command action registry", () => {
   it("is non-trivial", () => {
@@ -93,14 +93,14 @@ describe("command action registry", () => {
 
 describe("commandActionsForMode gating", () => {
   it("offers journeys offline but never online", () => {
-    const journeyId = (mode: StudioMode) =>
+    const journeyId = (mode: PayPalEmulatorMode) =>
       commandActionsForMode(mode).some((d) => d.action === "runJourneyAction");
     expect(journeyId("offline")).toBe(true);
     expect(journeyId("sandbox")).toBe(false);
   });
 
   it("offers sync and poll-mode online but never offline", () => {
-    const has = (mode: StudioMode, action: string) =>
+    const has = (mode: PayPalEmulatorMode, action: string) =>
       commandActionsForMode(mode).some((d) => d.action === action);
     for (const action of ["syncAll", "startPollingAction"]) {
       expect(has("offline", action)).toBe(false);
@@ -109,7 +109,7 @@ describe("commandActionsForMode gating", () => {
   });
 
   it("offers 'Switch to Sandbox' only offline, and 'Switch to offline' only online", () => {
-    const ids = (mode: StudioMode) =>
+    const ids = (mode: PayPalEmulatorMode) =>
       commandActionsForMode(mode).map((d) => d.id);
     expect(ids("offline")).toContain("mode-sandbox");
     expect(ids("offline")).not.toContain("mode-offline");
@@ -128,7 +128,7 @@ describe("commandActionsForMode gating", () => {
   });
 
   it("offers the sandbox snapshot only its way out, and its way in only on the sandbox (#292)", () => {
-    const ids = (mode: StudioMode) =>
+    const ids = (mode: PayPalEmulatorMode) =>
       commandActionsForMode(mode).map((d) => d.id);
     expect(ids("snapshot")).toEqual(["snapshot-leave"]);
     expect(ids("sandbox")).toContain("snapshot-enter");

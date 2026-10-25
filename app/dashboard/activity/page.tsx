@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: navLabel("activity") };
  * sequence it happened in.
  *
  * Built from the same reader as `getActivityItems()`, which the sidebar, the
- * Overview and /api/studio/activity call, so the page and the panels can never
+ * Overview and /api/paypal-emulator/activity call, so the page and the panels can never
  * disagree about what happened (#146). The page asks for more items than the
  * rail's six and groups them.
  *

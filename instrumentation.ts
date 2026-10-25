@@ -70,10 +70,10 @@
  * only reads the terminal can wire an app without opening Connect. It comes
  * last so a refused boot never prints it (the refusal stays the last word)
  * and so it follows the seed. Its URLs come from the port PayPal Emulator is bound
- * to (lib/env.ts `getStudioPort`, unless STUDIO_MOCK_URL overrides it), and
+ * to (lib/env.ts `getPayPalEmulatorPort`, unless STUDIO_MOCK_URL overrides it), and
  * they are right under both commands because Next writes that port in the
  * `listening` handler before it prepares and runs this hook (#1037, the
- * ordering is argued once beside `getStudioPort`). Under `next start` it
+ * ordering is argued once beside `getPayPalEmulatorPort`). Under `next start` it
  * prints on the first request, after `✓ Ready`, which is later still. It is
  * information, so a failure to build it is logged and the boot carries on.
  * Silent on CI runners and on the e2e server that sets STUDIO_E2E=1.

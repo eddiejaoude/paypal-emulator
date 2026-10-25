@@ -63,9 +63,9 @@ async function openPalette(page: Page) {
  * press Enter.
  *
  * "Wait for an option" is not enough. The palette lists no Actions until
- * /api/studio/sync-status has answered (actionItems returns [] while the
+ * /api/paypal-emulator/sync-status has answered (actionItems returns [] while the
  * mode is null, components/layout/command-palette.tsx), and Records come
- * from /api/studio/search on a fetch of their own. When the index answers
+ * from /api/paypal-emulator/search on a fetch of their own. When the index answers
  * first and a stored record matches the query, that record is the first
  * option and Enter opens it instead of running the action (#486). Once the
  * mode is known, Actions render above Records, so the first option cannot
@@ -222,7 +222,7 @@ test.describe("Command palette", () => {
     // to now, so their keys — and the query that would find them — differ
     // between this fetch and the palette's own moments later.
     const index = (await (
-      await request.get("/api/studio/search")
+      await request.get("/api/paypal-emulator/search")
     ).json()) as Array<{
       type: string;
       id: string;
@@ -318,7 +318,7 @@ test.describe("Command palette", () => {
     page,
   }) => {
     const mode = Promise.withResolvers<void>();
-    await page.route("**/api/studio/sync-status", async (route) => {
+    await page.route("**/api/paypal-emulator/sync-status", async (route) => {
       await mode.promise;
       await route.continue();
     });

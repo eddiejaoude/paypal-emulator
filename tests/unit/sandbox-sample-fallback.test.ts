@@ -31,7 +31,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 import { loopbackRequest } from "../support/loopback-request";
 import { PAYMENT_SOURCES } from "@/types";
 import type { Order, PaymentTransaction, Subscriber } from "@/types";
-import type { SearchItem } from "@/app/api/studio/search/route";
+import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 import { subscriberHref } from "@/lib/subscriber-href";
 
 tempDataDir("sandbox-sample-fallback", {
@@ -57,11 +57,12 @@ const { emptySyncedDataHint } = await import("@/lib/sync-status");
 const {
   insertPayment,
   replacePayments,
-  resetAllStudioData,
+  resetAllPayPalEmulatorData,
   setSyncMeta,
   upsertSubscriber,
 } = await import("@/lib/sync-store");
-const { GET: searchGet } = await import("@/app/api/studio/search/route");
+const { GET: searchGet } =
+  await import("@/app/api/paypal-emulator/search/route");
 const { SYNC_SANDBOX_ACTION } = await import("@/lib/mode-copy");
 const mock = await import("@/lib/mock");
 
@@ -175,7 +176,7 @@ describe("why an empty page is empty", () => {
 });
 
 /**
- * The Cmd+K index (app/api/studio/search/route.ts) reads through the same
+ * The Cmd+K index (app/api/paypal-emulator/search/route.ts) reads through the same
  * rule as the pages above (#1061). It used to ask only "has this type
  * synced", so an unsynced sandbox app was indexed as the sample set: an order
  * the recording proxy observed was on the Payments list and missing from the
@@ -184,7 +185,7 @@ describe("why an empty page is empty", () => {
 describe("the search index on an unsynced sandbox app", () => {
   /** One fetch of the index, as the palette makes it on open. */
   async function searchIndex(): Promise<SearchItem[]> {
-    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    const res = await searchGet(loopbackRequest("/api/paypal-emulator/search"));
     expect(res.status).toBe(200);
     return (await res.json()) as SearchItem[];
   }
@@ -201,7 +202,7 @@ describe("the search index on an unsynced sandbox app", () => {
     // turn "never synced" into "synced and empty", passing for the wrong
     // reason. Every table is cleared so each case states its own rows:
     // subscribers have no per-table clear, so this is the reset Settings runs.
-    await resetAllStudioData();
+    await resetAllPayPalEmulatorData();
   });
 
   it("indexes the order the proxy observed and no sample payment or subscriber", async () => {

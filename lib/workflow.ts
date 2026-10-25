@@ -204,7 +204,7 @@ export const BUILT_IN_VARIABLES = [
   "studio.cancel_url",
 ] as const;
 
-const RESERVED_PREFIXES = ["run.", "studio."];
+const RESERVED_PREFIXES = ["run.", "paypal-emulator."];
 
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$/;
 const MAX_VARIABLE_NAME = 64;

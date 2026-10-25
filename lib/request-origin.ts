@@ -103,7 +103,7 @@ export function forbiddenOrigin(
  * come from this machine, or null when it may proceed.
  *
  * This is the gate a READ-ONLY route handler runs as its first statement
- * (the GETs under app/api/studio, the forward-target probe). proxy.ts
+ * (the GETs under app/api/paypal-emulator, the forward-target probe). proxy.ts
  * already answers a tunneled request with an empty 404 before any route
  * runs, but that is one gate and not the authorization: a matcher added to
  * the proxy, or a regression in it, would otherwise publish recorded payer

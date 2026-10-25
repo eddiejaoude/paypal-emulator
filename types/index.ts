@@ -711,7 +711,7 @@ export type ActivityStatus =
  * both built by lib/activity.ts.
  *
  * `kind` and `status` are DATA, not presentation: the feed is re-fetched as
- * JSON from /api/studio/activity, so a Tailwind class name (the old `dot`) or
+ * JSON from /api/paypal-emulator/activity, so a Tailwind class name (the old `dot`) or
  * a ReactNode icon could never be a field here. The client maps both to a
  * glyph and a colour (components/layout/activity-icon.tsx), which is also
  * what makes a missing case a type error instead of a blank square.

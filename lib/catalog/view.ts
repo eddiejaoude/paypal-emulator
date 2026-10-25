@@ -7,7 +7,7 @@
 
 import "server-only";
 
-import { getMode, type StudioMode } from "@/lib/env";
+import { getMode, type PayPalEmulatorMode } from "@/lib/env";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import {
   normalizeCatalog,
@@ -53,7 +53,7 @@ export type CatalogStatus =
   | "snapshot";
 
 export interface CatalogView {
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
   status: CatalogStatus;
   /** The committed catalog input — seeds the browse view and the editor. */
   catalog: CatalogInput;

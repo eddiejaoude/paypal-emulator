@@ -51,7 +51,7 @@ import type {
   PaymentTimelineEvent,
   PaymentTransaction,
 } from "@/types";
-import type { SearchItem } from "@/app/api/studio/search/route";
+import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 
 tempDataDir("paypal-read-model", {
   environment: "offline",
@@ -74,7 +74,8 @@ const {
 } = await import("@/lib/paypal");
 const store = await import("@/lib/sync-store");
 const webhooks = await import("@/lib/webhook-store");
-const { GET: searchGet } = await import("@/app/api/studio/search/route");
+const { GET: searchGet } =
+  await import("@/app/api/paypal-emulator/search/route");
 
 /**
  * A stored reporting row. `rowKey` is PayPal Emulator's key, `transactionId` PayPal's.
@@ -252,7 +253,7 @@ describe("which dataset a read answers from", () => {
     // The emulator half of #1061: the search route now reads through
     // listPayments and listSubscribers, so offline and unsynced it must still
     // index the samples rather than an empty store.
-    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    const res = await searchGet(loopbackRequest("/api/paypal-emulator/search"));
     expect(res.status).toBe(200);
     const items = (await res.json()) as SearchItem[];
 
@@ -269,7 +270,7 @@ describe("which dataset a read answers from", () => {
   it("indexes the stored rows for search once a sync has happened, and only those", async () => {
     await afterSync([storedRow("ROW-1", "TXN-1")]);
 
-    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    const res = await searchGet(loopbackRequest("/api/paypal-emulator/search"));
     const items = (await res.json()) as SearchItem[];
 
     expect(

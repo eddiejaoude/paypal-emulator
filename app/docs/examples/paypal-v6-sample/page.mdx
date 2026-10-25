@@ -1,7 +1,7 @@
 import { SnippetCard } from "@/components/ui/snippet-card";
 import {
   sdkShimScriptTag,
-  studioRedirect,
+  paypalEmulatorRedirect,
 } from "@/components/dashboard/connect-snippets";
 import { SDK_SHIM_CORE_PATH } from "@/lib/sdk-shim/protocol";
 
@@ -32,9 +32,13 @@ Start PayPal Emulator as usual (`npm run dev`, API target **Local emulator**), t
    npm install
    ```
 
-2. Save this file as `studio-redirect.mjs` in the sample's root folder, `v6-web-sdk-sample-integration/`. The Connect page offers the same file under **Official SDK**.
+2. Save this file as `paypal-emulator-redirect.mjs` in the sample's root folder, `v6-web-sdk-sample-integration/`. The Connect page offers the same file under **Official SDK**.
 
-<SnippetCard code={studioRedirect} label="studio-redirect.mjs" lang="ts" />
+<SnippetCard
+  code={paypalEmulatorRedirect}
+  label="paypal-emulator-redirect.mjs"
+  lang="ts"
+/>
 
 3. Create the sample's root `.env`:
 
@@ -43,7 +47,7 @@ Start PayPal Emulator as usual (`npm run dev`, API target **Local emulator**), t
    PAYPAL_SANDBOX_CLIENT_ID=studio-mock
    PAYPAL_SANDBOX_CLIENT_SECRET=studio-mock
    PAYPAL_API_BASE=http://localhost:2999/api/paypal
-   NODE_OPTIONS=--import ../../studio-redirect.mjs
+   NODE_OPTIONS=--import ../../paypal-emulator-redirect.mjs
    ```
 
    The sample's `npm start` loads this file with dotenvx and hands every line to the server process, `NODE_OPTIONS` included, so the preload is in place before the SDK loads. The path is relative to `server/node`, where `npm start` runs. The sample refuses to start when either credential is empty; the emulator accepts any non-empty pair, and `studio-mock` is the one PayPal Emulator documents.
@@ -54,7 +58,7 @@ Start PayPal Emulator as usual (`npm run dev`, API target **Local emulator**), t
    npm start
    ```
 
-   The log shows `[studio-redirect] PayPal sandbox API calls go to http://localhost:2999/api/paypal`, once for each Node process `tsx --watch` starts.
+   The log shows `[paypal-emulator-redirect] PayPal sandbox API calls go to http://localhost:2999/api/paypal`, once for each Node process `tsx --watch` starts.
 
 ## Click the PayPal button offline
 
@@ -86,7 +90,7 @@ Every page the shim serves says so: the browser console prints a notice when it 
 | Pay Later and PayPal Credit sessions and buttons                                         | No: reported ineligible           |
 | Every other component and its `create*` method                                           | No: reported ineligible           |
 
-An example that checks eligibility first, which is nearly all of them, renders normally with its button hidden. The few that call a `create*` method without checking (the guest payments, Pay Later messages and SEPA examples) get a `StudioSdkShimError` naming the method, which their own `catch` logs to the console. Test those flows against PayPal's sandbox with PayPal's script tag.
+An example that checks eligibility first, which is nearly all of them, renders normally with its button hidden. The few that call a `create*` method without checking (the guest payments, Pay Later messages and SEPA examples) get a `PayPalEmulatorSdkShimError` naming the method, which their own `catch` logs to the console. Test those flows against PayPal's sandbox with PayPal's script tag.
 
 ### Where it differs from PayPal's SDK
 

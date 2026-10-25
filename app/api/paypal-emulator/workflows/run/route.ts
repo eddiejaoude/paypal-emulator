@@ -1,5 +1,5 @@
 /**
- * POST /api/studio/workflows/run   { workflowId }
+ * POST /api/paypal-emulator/workflows/run   { workflowId }
  *
  * Runs one saved workflow to its end and answers its headless result
  * (#352). The `npm run workflows:run` command (scripts/workflows-run.mjs) is

@@ -135,12 +135,12 @@ interface CachedResponse {
 type InflightReservation = Promise<EmulatorResponse | null>;
 
 const globalForIdempotency = globalThis as unknown as {
-  __studioIdempotencyCache?: Map<string, CachedResponse>;
-  __studioIdempotencyInflight?: Map<string, InflightReservation>;
+  __paypalEmulatorIdempotencyCache?: Map<string, CachedResponse>;
+  __paypalEmulatorIdempotencyInflight?: Map<string, InflightReservation>;
 };
 
 function idempotencyCache(): Map<string, CachedResponse> {
-  return (globalForIdempotency.__studioIdempotencyCache ??= new Map());
+  return (globalForIdempotency.__paypalEmulatorIdempotencyCache ??= new Map());
 }
 
 /**
@@ -150,7 +150,8 @@ function idempotencyCache(): Map<string, CachedResponse> {
  * (see handle), so the map never grows past the requests currently in flight.
  */
 function inflightReservations(): Map<string, InflightReservation> {
-  return (globalForIdempotency.__studioIdempotencyInflight ??= new Map());
+  return (globalForIdempotency.__paypalEmulatorIdempotencyInflight ??=
+    new Map());
 }
 
 /**

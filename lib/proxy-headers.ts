@@ -90,7 +90,7 @@ export const STUDIO_ORIGINS = [
   "example-store",
 ] as const;
 
-export type StudioOrigin = (typeof STUDIO_ORIGINS)[number];
+export type PayPalEmulatorOrigin = (typeof STUDIO_ORIGINS)[number];
 
 /**
  * What a stored `api_logs.origin` reads back as: one of STUDIO_ORIGINS, or
@@ -100,7 +100,7 @@ export type StudioOrigin = (typeof STUDIO_ORIGINS)[number];
  * and the in-memory readers (the error inbox, the request detail) must agree
  * rather than fall back to filing the row as the developer's.
  */
-export type RecordedOrigin = StudioOrigin | "unlisted";
+export type RecordedOrigin = PayPalEmulatorOrigin | "unlisted";
 
 /** How each sender is named wherever a recorded call says who sent it. */
 export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
@@ -113,9 +113,9 @@ export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
 };
 
 /** The sender a header names, or undefined for none or an unknown word. */
-export function parseStudioOrigin(
+export function parsePayPalEmulatorOrigin(
   value: string | null | undefined,
-): StudioOrigin | undefined {
+): PayPalEmulatorOrigin | undefined {
   return STUDIO_ORIGINS.find((origin) => origin === value);
 }
 
@@ -128,7 +128,7 @@ export function parseRecordedOrigin(
   value: unknown,
 ): RecordedOrigin | undefined {
   if (typeof value !== "string") return undefined;
-  return parseStudioOrigin(value) ?? "unlisted";
+  return parsePayPalEmulatorOrigin(value) ?? "unlisted";
 }
 
 /**
@@ -136,8 +136,8 @@ export function parseRecordedOrigin(
  * LAST into the request's headers, so no header a draft, a replay's edited
  * lines or a workflow step carried can name a different sender.
  */
-export function studioOriginHeader(
-  origin: StudioOrigin,
-): Record<typeof ORIGIN_HEADER, StudioOrigin> {
+export function paypalEmulatorOriginHeader(
+  origin: PayPalEmulatorOrigin,
+): Record<typeof ORIGIN_HEADER, PayPalEmulatorOrigin> {
   return { [ORIGIN_HEADER]: origin };
 }

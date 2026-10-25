@@ -28,7 +28,7 @@ import { SWITCH_PORT } from "./support/ports";
 async function disarm(page: Page, label: string): Promise<void> {
   await page.evaluate(
     (key) => window.sessionStorage.setItem(key, "disarmed"),
-    `studio-throw:${label}`,
+    `paypal-emulator-throw:${label}`,
   );
 }
 
@@ -36,7 +36,7 @@ test.describe("Error boundaries", () => {
   test("the dashboard boundary renders, names the failure, and recovers", async ({
     page,
   }) => {
-    await page.goto("/dashboard/studio-throw");
+    await page.goto("/dashboard/paypal-emulator-throw");
 
     const heading = page.getByRole("heading", {
       level: 1,
@@ -107,7 +107,7 @@ test.describe("Error boundaries", () => {
   test("the root boundary renders outside the dashboard, and recovers", async ({
     page,
   }) => {
-    await page.goto("/studio-throw");
+    await page.goto("/paypal-emulator-throw");
 
     const heading = page.getByRole("heading", {
       level: 1,
@@ -162,13 +162,13 @@ test.describe("Error boundaries", () => {
   for (const { boundary, path, heading, message } of [
     {
       boundary: "dashboard",
-      path: "/dashboard/studio-throw?on=server",
+      path: "/dashboard/paypal-emulator-throw?on=server",
       heading: "PayPal Emulator could not load this page",
       message: "Forced dashboard server failure",
     },
     {
       boundary: "root",
-      path: "/studio-throw?on=server",
+      path: "/paypal-emulator-throw?on=server",
       heading: "PayPal Emulator hit an unexpected error",
       message: "Forced root server failure",
     },
@@ -204,7 +204,10 @@ test.describe("Error boundaries", () => {
     // On any other server the routes must be indistinguishable from absent —
     // otherwise this seam would be a way to crash somebody's PayPal Emulator.
     const other = `http://localhost:${SWITCH_PORT}`;
-    for (const path of ["/studio-throw", "/dashboard/studio-throw"]) {
+    for (const path of [
+      "/paypal-emulator-throw",
+      "/dashboard/paypal-emulator-throw",
+    ]) {
       const res = await request.get(`${other}${path}`);
       expect(res.status()).toBe(404);
     }

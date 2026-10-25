@@ -76,7 +76,7 @@ export function emptyLockfile(): Lockfile {
  * STUDIO_CATALOG_LOCKFILE moves it.
  *
  * Every e2e server IS given that variable, pointed inside its own throwaway
- * data dir — playwright.config.ts's `studioServer()` derives it from the same
+ * data dir — playwright.config.ts's `paypalEmulatorServer()` derives it from the same
  * dir it wipes on boot, so a 13th server cannot forget it, and the run is
  * failed if `git status` moves at all. Until #229 this sentence was a claim
  * about a variable nobody set: an apply during a test run wrote the working

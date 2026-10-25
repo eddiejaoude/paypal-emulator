@@ -140,7 +140,7 @@ interface PollerGlobal {
 }
 
 declare global {
-  var __studioPoller: PollerGlobal | undefined;
+  var __paypalEmulatorPoller: PollerGlobal | undefined;
 }
 
 function resolveIntervalMs(): number {
@@ -163,15 +163,15 @@ function idleState(): PollerState {
 }
 
 function getGlobal(): PollerGlobal {
-  if (!globalThis.__studioPoller) {
-    globalThis.__studioPoller = {
+  if (!globalThis.__paypalEmulatorPoller) {
+    globalThis.__paypalEmulatorPoller = {
       state: idleState(),
       generation: 0,
       timer: null,
       newestSeenMs: 0,
     };
   }
-  return globalThis.__studioPoller;
+  return globalThis.__paypalEmulatorPoller;
 }
 
 /** Snapshot of the current poller state. */

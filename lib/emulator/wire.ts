@@ -17,7 +17,10 @@
  */
 
 import { getMockPublicUrl } from "@/lib/env";
-import { roundMinorUnits, type Money as StudioMoney } from "@/lib/money";
+import {
+  roundMinorUnits,
+  type Money as PayPalEmulatorMoney,
+} from "@/lib/money";
 import {
   canPatchSubscription,
   canSubscriptionAction,
@@ -1550,7 +1553,7 @@ export interface SubscriptionInput {
    * `shipping_amount` are then left out, because each would need a currency
    * nothing named.
    */
-  price: StudioMoney | null;
+  price: PayPalEmulatorMoney | null;
   createTime: string;
   updateTime?: string;
   /** When the status last changed; defaults to update_time, like PayPal. */

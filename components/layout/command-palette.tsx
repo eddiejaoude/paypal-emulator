@@ -9,7 +9,7 @@ import {
   useCallback,
 } from "react";
 import { useRouter } from "next/navigation";
-import type { SearchItem } from "@/app/api/studio/search/route";
+import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 import type { SyncStatus } from "@/lib/sync-status";
 import { navItems } from "@/components/layout/nav-items";
 import {
@@ -22,7 +22,7 @@ import {
   resourceForEvent,
   type CommandActionDef,
   type CommandOutcome,
-  type StudioMode,
+  type PayPalEmulatorMode,
 } from "@/lib/command-actions";
 import { useToast } from "@/components/ui/toast";
 import { startTunnel, stopTunnel } from "@/app/actions/tunnel";
@@ -199,7 +199,7 @@ function settingsSectionItems(): PaletteItem[] {
 }
 
 /** Actions offered in the current mode; empty until the mode is known. */
-function actionItems(mode: StudioMode | null): PaletteItem[] {
+function actionItems(mode: PayPalEmulatorMode | null): PaletteItem[] {
   if (!mode) return [];
   return commandActionsForMode(mode).map((def) => ({
     key: `action-${def.id}`,
@@ -332,13 +332,13 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   // half is missing rather than silently offering nothing to search (#182).
   const [indexFailed, setIndexFailed] = useState(false);
   // The mode gates which actions are offered; null until the status arrives.
-  const [mode, setMode] = useState<StudioMode | null>(null);
+  const [mode, setMode] = useState<PayPalEmulatorMode | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/studio/search")
+    fetch("/api/paypal-emulator/search")
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
         return (await res.json()) as SearchItem[];
@@ -351,7 +351,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         setRecords([]);
         setIndexFailed(true);
       });
-    fetch("/api/studio/sync-status")
+    fetch("/api/paypal-emulator/sync-status")
       .then((res) => res.json() as Promise<SyncStatus>)
       .then((status) => {
         // The sandbox snapshot (#292) is offered only the verb that leaves

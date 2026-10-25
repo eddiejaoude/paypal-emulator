@@ -75,8 +75,8 @@ let token: string;
  *  globalThis, so a test reads them from there. */
 const globals = globalThis as unknown as {
   /** Only the field a test touches: when the entry was stored. */
-  __studioIdempotencyCache?: Map<string, { storedAt: number }>;
-  __studioIdempotencyInflight?: Map<string, unknown>;
+  __paypalEmulatorIdempotencyCache?: Map<string, { storedAt: number }>;
+  __paypalEmulatorIdempotencyInflight?: Map<string, unknown>;
 };
 
 beforeAll(async () => {
@@ -88,7 +88,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  globals.__studioIdempotencyCache?.clear();
+  globals.__paypalEmulatorIdempotencyCache?.clear();
 });
 
 interface RequestOptions {
@@ -206,7 +206,8 @@ async function vaultCard(requestId: string): Promise<Response> {
 
 /** Age every cached entry, the way the clock would. */
 function ageCacheBy(ms: number): void {
-  for (const entry of globals.__studioIdempotencyCache?.values() ?? []) {
+  for (const entry of globals.__paypalEmulatorIdempotencyCache?.values() ??
+    []) {
     entry.storedAt -= ms;
   }
 }
@@ -238,7 +239,7 @@ describe("PayPal-Request-Id replay", () => {
     const original = (await first.json()) as { id: string };
 
     // Age the cached entry past the window, the way six hours would.
-    const cache = globals.__studioIdempotencyCache;
+    const cache = globals.__paypalEmulatorIdempotencyCache;
     const key = cache?.keys().next().value;
     const entry = key ? cache?.get(key) : undefined;
     expect(entry).toBeDefined();
@@ -429,7 +430,7 @@ describe("PayPal-Request-Id replay", () => {
     });
     expect(unauthenticated.status).toBe(401);
     // Nothing was cached under that id …
-    expect(globals.__studioIdempotencyCache?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyCache?.size ?? 0).toBe(0);
 
     // … so the retry an SDK makes after refreshing its token — carrying the
     // SAME request id — is executed rather than answered with the refusal.
@@ -467,7 +468,7 @@ describe("PayPal-Request-Id replay", () => {
     for (let i = 0; i < 502; i++) {
       await createOrder({ requestId: `req-bound-${i}` });
     }
-    expect(globals.__studioIdempotencyCache?.size).toBe(500);
+    expect(globals.__paypalEmulatorIdempotencyCache?.size).toBe(500);
 
     // The evicted id re-executes …
     const evicted = await createOrder({ requestId: "req-bound-0" });
@@ -520,7 +521,7 @@ describe("PayPal-Request-Id replay", () => {
     );
 
     // The reservation is gone once both have settled.
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
   });
 
   it("boundary, first of two concurrent duplicates 5xx: the reservation is released so the duplicate re-executes instead of replaying the failure", async () => {
@@ -564,7 +565,7 @@ describe("PayPal-Request-Id replay", () => {
 
     // Nothing left holding the key, and the 500 was never cached: only the
     // re-executed success is, so a later retry replays that success.
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
     const later = await route.POST(
       mockRequest("POST", path, { requestId: "req-concurrent-500" }),
     );
@@ -603,7 +604,7 @@ describe("PayPal-Request-Id replay", () => {
     );
     expect(failed.status).toBe(500);
     // The finally released the reservation: nothing is left holding the key.
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
 
     // A later request with the SAME id is answered rather than blocked on a
     // reservation that never settled. That this await resolves at all is the
@@ -669,7 +670,7 @@ describe("PayPal-Request-Id replay", () => {
       },
       { timeout: 2_000, interval: 20 },
     );
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
   });
 
   it("boundary, concurrent duplicates of a body that will not parse: both re-execute, as a sequential duplicate does", async () => {
@@ -700,7 +701,7 @@ describe("PayPal-Request-Id replay", () => {
     const later = await route.POST(malformed());
     expect(later.status).toBe(400);
     expect(later.headers.get("x-studio-idempotent-replay")).toBeNull();
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
   });
 
   it("boundary, a throw that escapes the handler: the reservation is released, so the same id is not hung by it", async () => {
@@ -755,7 +756,7 @@ describe("PayPal-Request-Id replay", () => {
     // Re-executed rather than handed the throw: a token, and no replay mark.
     expect(waiter.value.status).toBe(200);
     expect(waiter.value.headers.get("x-studio-idempotent-replay")).toBeNull();
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
 
     // And the id is not poisoned for later callers either: this one replays
     // the waiter's token, which is what a cached success is supposed to do.

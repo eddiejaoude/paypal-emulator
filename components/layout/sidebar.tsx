@@ -42,7 +42,7 @@ import {
   SANDBOX_APP_LABEL,
   SNAPSHOT_LABEL,
   VERIFIED_MEANING,
-  type StudioMode,
+  type PayPalEmulatorMode,
 } from "@/lib/mode-copy";
 import {
   IconAccounts,
@@ -68,7 +68,7 @@ import {
   IconChevron,
   IconExternal,
   IconPayments,
-  IconStudioMark,
+  IconPayPalEmulatorMark,
   IconSubscriptions,
   IconWebhooks,
 } from "@/components/ui/icons";
@@ -225,7 +225,7 @@ export type CredentialState = ProfileVerification | "none";
 function credentialTitle(
   state: CredentialState,
   label: string | null,
-  mode: StudioMode,
+  mode: PayPalEmulatorMode,
   /** False when the API target is locked, so no remedy may name a switch. */
   switchable: boolean,
   /** The sandbox snapshot (#292): the sandbox's rows, and no calls at all. */
@@ -270,7 +270,7 @@ function credentialTitle(
 }
 
 interface SidebarProps {
-  environment?: StudioMode;
+  environment?: PayPalEmulatorMode;
   credentialState?: CredentialState;
   /** The active profile's name, for the badge's tooltip. */
   activeProfileLabel?: string | null;
@@ -524,7 +524,7 @@ function SidebarPanel({
       {/* Logo */}
       <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-zinc-800 px-4">
         <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
-          <IconStudioMark />
+          <IconPayPalEmulatorMark />
         </div>
         <span className="text-sm font-semibold tracking-tight text-zinc-50">
           PayPal Emulator

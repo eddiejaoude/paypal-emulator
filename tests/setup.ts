@@ -22,7 +22,7 @@
  *    rather than inherits.
  * 4. An inherited `PORT` is removed. PayPal Emulator derives its own origin, its
  *    emulator URLs and its tunnel target from the port Next is bound to
- *    (lib/env.ts `getStudioPort`), so a `PORT` left in the developer's shell
+ *    (lib/env.ts `getPayPalEmulatorPort`), so a `PORT` left in the developer's shell
  *    would move every expected `localhost:2999` in the suite and fail files
  *    that never mention a port (#1037). A test that needs one stubs it.
  *

@@ -7,7 +7,7 @@
  * this function writes, and nothing pinned the write itself. Same for the
  * subscriber writers behind every BILLING.SUBSCRIPTION.* transition, the
  * plan/product/endpoint writers behind the emulator's catalog endpoints, and
- * `resetAllStudioData`, which must clear every table its database file owns
+ * `resetAllPayPalEmulatorData`, which must clear every table its database file owns
  * or the "Reset all data" button leaves ghosts behind.
  *
  * Real SQLite in a temp dir; the guarantees are about SQL, so they are
@@ -45,7 +45,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await store.resetAllStudioData();
+  await store.resetAllPayPalEmulatorData();
 });
 
 function order(partial: Partial<Order> & Pick<Order, "id">): Order {
@@ -948,7 +948,7 @@ describe("ensureSchema rewrites timestamps an older build stored (#862)", () => 
 
 // ─── Reset ───────────────────────────────────────────────────────────────────
 
-describe("resetAllStudioData", () => {
+describe("resetAllPayPalEmulatorData", () => {
   it("clears every table this environment's database owns", async () => {
     const { addEvent, countEvents } = await import("@/lib/webhook-store");
     const { insertDispute, countDisputes } =
@@ -995,7 +995,7 @@ describe("resetAllStudioData", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
 
-    await store.resetAllStudioData();
+    await store.resetAllPayPalEmulatorData();
 
     expect(await store.getOrderById("ORD-RESET")).toBeNull();
     expect(await store.getSubscribers()).toEqual([]);
@@ -1011,8 +1011,8 @@ describe("resetAllStudioData", () => {
   });
 
   it("is safe to run against an already-empty database", async () => {
-    await store.resetAllStudioData();
-    await store.resetAllStudioData();
+    await store.resetAllPayPalEmulatorData();
+    await store.resetAllPayPalEmulatorData();
     expect(await store.getSubscribers()).toEqual([]);
   });
 
@@ -1029,7 +1029,7 @@ describe("resetAllStudioData", () => {
     for (const path of orphaned) writeFileSync(path, "leftover live rows");
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
 
-    await store.resetAllStudioData();
+    await store.resetAllPayPalEmulatorData();
 
     for (const path of orphaned) expect(existsSync(path)).toBe(false);
     // Announced rather than silent: the developer is told a file they may

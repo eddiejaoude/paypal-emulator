@@ -127,14 +127,14 @@ interface TokenCacheEntry {
 }
 
 const globalForToken = globalThis as unknown as {
-  __studioTokenCache?: Map<string, TokenCacheEntry>;
+  __paypalEmulatorTokenCache?: Map<string, TokenCacheEntry>;
   /**
    * The exchange in flight for each cache key, so every caller that finds
    * no usable token while one is being minted waits for that one instead of
    * starting its own: a burst of webhook verifications on a cold or refused
    * token costs PayPal one token call per pair, not one per delivery.
    */
-  __studioTokenExchanges?: Map<string, Promise<string>>;
+  __paypalEmulatorTokenExchanges?: Map<string, Promise<string>>;
 };
 
 /** Refresh this long before the reported expiry, to absorb clock skew. */
@@ -147,8 +147,8 @@ const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
  * pair's token: see `refreshPayPalToken`.
  */
 export function clearPayPalToken(): void {
-  delete globalForToken.__studioTokenCache;
-  delete globalForToken.__studioTokenExchanges;
+  delete globalForToken.__paypalEmulatorTokenCache;
+  delete globalForToken.__paypalEmulatorTokenExchanges;
 }
 
 /**
@@ -174,7 +174,8 @@ export function clearPayPalToken(): void {
 export async function refreshPayPalToken(
   staleToken: string,
 ): Promise<string | null> {
-  for (const entry of globalForToken.__studioTokenCache?.values() ?? []) {
+  for (const entry of globalForToken.__paypalEmulatorTokenCache?.values() ??
+    []) {
     if (entry.token === staleToken) {
       entry.expiresAt = 0;
       return entry.exchange();
@@ -285,11 +286,12 @@ async function exchangeToken(
 ): Promise<string> {
   const apiBase = baseUrl ?? (await getApiBase());
   const cacheKey = tokenCacheKey(apiBase, clientId, secret);
-  const tokens = (globalForToken.__studioTokenCache ??= new Map());
+  const tokens = (globalForToken.__paypalEmulatorTokenCache ??= new Map());
   const cached = tokens.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) return cached.token;
 
-  const exchanges = (globalForToken.__studioTokenExchanges ??= new Map());
+  const exchanges = (globalForToken.__paypalEmulatorTokenExchanges ??=
+    new Map());
   const pending = exchanges.get(cacheKey);
   if (pending) return pending;
 
@@ -405,7 +407,8 @@ function dropRefusedReportingToken(token: string): {
   mintedAt: number;
   paypalExpiresAt: number | null;
 } | null {
-  for (const entry of globalForToken.__studioTokenCache?.values() ?? []) {
+  for (const entry of globalForToken.__paypalEmulatorTokenCache?.values() ??
+    []) {
     if (entry.token !== token && entry.replaced !== token) continue;
     entry.expiresAt = 0;
     if (!entry.scopes.includes(REPORTING_SCOPE)) entry.reportingRefused = true;
@@ -503,7 +506,10 @@ export async function activeReportingScopeRefused(): Promise<boolean> {
     active.clientId,
     active.secret,
   );
-  return globalForToken.__studioTokenCache?.get(key)?.reportingRefused === true;
+  return (
+    globalForToken.__paypalEmulatorTokenCache?.get(key)?.reportingRefused ===
+    true
+  );
 }
 
 /** What `endActivePayPalToken` did, for the caller to record and report. */
@@ -611,7 +617,7 @@ export async function endActivePayPalToken(): Promise<TokenTermination> {
   // PayPal ended it, so PayPal Emulator's copy is dead too: drop it and mint the
   // replacement now, so the answer can say whether it carries the scope.
   const key = tokenCacheKey(apiBase, active.clientId, active.secret);
-  const ended = globalForToken.__studioTokenCache?.get(key);
+  const ended = globalForToken.__paypalEmulatorTokenCache?.get(key);
   if (ended) ended.expiresAt = 0;
   // A failure here must not lose the terminate: the caller still records it
   // and says the old token was ended.
@@ -624,7 +630,8 @@ export async function endActivePayPalToken(): Promise<TokenTermination> {
       mintError: err instanceof Error ? err : new Error(String(err)),
     };
   }
-  const scopes = globalForToken.__studioTokenCache?.get(key)?.scopes ?? [];
+  const scopes =
+    globalForToken.__paypalEmulatorTokenCache?.get(key)?.scopes ?? [];
   return { ...termination, scopes, mintError: null };
 }
 

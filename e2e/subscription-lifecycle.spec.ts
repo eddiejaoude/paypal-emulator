@@ -613,7 +613,7 @@ test.describe("Subscriptions page actions", () => {
     // Matched by path, not by glob: the stream URL may carry a query (#1067),
     // and a glob is anchored at the end, so it would silently stop matching.
     await page.route(
-      (url) => url.pathname === "/api/studio/stream",
+      (url) => url.pathname === "/api/paypal-emulator/stream",
       (route) => route.abort(),
     );
 

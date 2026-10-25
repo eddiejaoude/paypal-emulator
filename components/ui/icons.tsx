@@ -204,7 +204,7 @@ export function IconWarn({ size = 16 }: { size?: number } = {}) {
   );
 }
 
-// ─── IconStudioMark ───────────────────────────────────────────────────────────
+// ─── IconPayPalEmulatorMark ───────────────────────────────────────────────────────────
 // Consumers: layout/sidebar (rail header), setup/page (wizard header),
 // page (landing wordmark), docs/layout (DocsBrand)
 //
@@ -216,7 +216,7 @@ export function IconWarn({ size = 16 }: { size?: number } = {}) {
 // The glyph is 7:5, so `size` is its width and the height follows; at the
 // default it is the 14x10 the sidebar has always drawn.
 
-export function IconStudioMark({
+export function IconPayPalEmulatorMark({
   size = 14,
   className = "",
   title,

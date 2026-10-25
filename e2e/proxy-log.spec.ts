@@ -27,7 +27,7 @@ import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
  * @action saveRequestViewAction
  * @action deleteRequestViewAction
  * @route /api/paypal/[...path]
- * @route /api/studio/requests/seen
+ * @route /api/paypal-emulator/requests/seen
  */
 
 /** A well-formed Basic header for the token exchange — offline the pair is not
@@ -1133,7 +1133,7 @@ test.describe("Exports", () => {
 test.describe("The API Requests badge", () => {
   /** The rail's requests count, read where the rail reads it. */
   async function unseenRequests(request: APIRequestContext): Promise<number> {
-    const res = await request.get("/api/studio/activity");
+    const res = await request.get("/api/paypal-emulator/activity");
     expect(res.status()).toBe(200);
     const feed = (await res.json()) as { unseenRequests: number };
     return feed.unseenRequests;
@@ -1157,7 +1157,7 @@ test.describe("The API Requests badge", () => {
       .toBeGreaterThan(before);
 
     // Opening the page marks it seen; this is the request that page makes.
-    const seen = await request.post("/api/studio/requests/seen", {
+    const seen = await request.post("/api/paypal-emulator/requests/seen", {
       headers: { origin: baseURL as string },
     });
     expect(seen.status()).toBe(200);
@@ -1175,7 +1175,7 @@ test.describe("The API Requests badge", () => {
     const before = await unseenRequests(request);
     expect(before).toBeGreaterThan(0);
 
-    const res = await request.post("/api/studio/requests/seen", {
+    const res = await request.post("/api/paypal-emulator/requests/seen", {
       headers: { origin: "http://drive-by.example.com" },
     });
     expect(res.status()).toBe(403);

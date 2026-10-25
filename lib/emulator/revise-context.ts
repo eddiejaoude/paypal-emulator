@@ -24,11 +24,11 @@ export interface PendingRevise {
 const MAX_ENTRIES = 500;
 
 const globalForRevise = globalThis as unknown as {
-  __studioPendingRevise?: Map<string, PendingRevise>;
+  __paypalEmulatorPendingRevise?: Map<string, PendingRevise>;
 };
 
 function store(): Map<string, PendingRevise> {
-  return (globalForRevise.__studioPendingRevise ??= new Map());
+  return (globalForRevise.__paypalEmulatorPendingRevise ??= new Map());
 }
 
 export function rememberPendingRevise(

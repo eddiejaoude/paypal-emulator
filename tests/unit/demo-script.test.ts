@@ -96,7 +96,7 @@ const WITH_GRANDCHILD = `
 
 describe("demoChildren", () => {
   it("pins PayPal Emulator offline with the storefront's handler as the forward target", () => {
-    const [studio, store] = demoChildren("/repo", {
+    const [paypalEmulator, store] = demoChildren("/repo", {
       PATH: "/bin",
       STUDIO_OFFLINE: "0",
       STUDIO_FORWARD_URL: "http://127.0.0.1:3000/hook",
@@ -104,8 +104,8 @@ describe("demoChildren", () => {
 
     // A value already in the shell is overridden: the command promises the
     // offline loop whatever the developer's environment says.
-    expect(studio).toMatchObject({
-      name: "studio",
+    expect(paypalEmulator).toMatchObject({
+      name: "paypal-emulator",
       command: "npm",
       args: ["run", "dev"],
       cwd: "/repo",
@@ -142,7 +142,7 @@ describe("supervise", { timeout: 30_000 }, () => {
           "store",
           'console.error("Error: listen EADDRINUSE 127.0.0.1:2998"); process.exit(3)',
         ),
-        node("studio", WITH_GRANDCHILD),
+        node("paypal-emulator", WITH_GRANDCHILD),
       ],
       { stdout: out.stream, stderr: err.stream },
     );
@@ -154,10 +154,10 @@ describe("supervise", { timeout: 30_000 }, () => {
     // the error comes before the line saying the run stopped because of it.
     const errors = err.text();
     expect(errors).toContain(
-      "store  | Error: listen EADDRINUSE 127.0.0.1:2998",
+      "store           | Error: listen EADDRINUSE 127.0.0.1:2998",
     );
     expect(errors.indexOf("EADDRINUSE")).toBeLessThan(
-      errors.indexOf("store  | stopped (exit code 3)"),
+      errors.indexOf("store           | stopped (exit code 3)"),
     );
     for (const pid of run.pids) expect(alive(pid)).toBe(false);
   });
@@ -165,7 +165,7 @@ describe("supervise", { timeout: 30_000 }, () => {
   it("ends non-zero when a dev server exits with code 0 on its own", async () => {
     const quiet = capture();
     const run = supervise(
-      [node("store", "process.exit(0)"), node("studio", FOREVER)],
+      [node("store", "process.exit(0)"), node("paypal-emulator", FOREVER)],
       {
         stdout: quiet.stream,
         stderr: quiet.stream,
@@ -179,7 +179,7 @@ describe("supervise", { timeout: 30_000 }, () => {
   it("leaves no process behind on stop, grandchildren included, and ends with 0", async () => {
     const out = capture();
     const run = supervise(
-      [node("studio", WITH_GRANDCHILD), node("store", FOREVER)],
+      [node("paypal-emulator", WITH_GRANDCHILD), node("store", FOREVER)],
       {
         stdout: out.stream,
         stderr: out.stream,
@@ -188,7 +188,7 @@ describe("supervise", { timeout: 30_000 }, () => {
     pidsToReap.push(...run.pids);
     const grandchild = Number((await out.waitFor(/grandchild (\d+)/))[1]);
     pidsToReap.push(grandchild);
-    expect(out.text()).toContain(`studio | grandchild ${grandchild}`);
+    expect(out.text()).toContain(`paypal-emulator | grandchild ${grandchild}`);
 
     run.stop();
 
@@ -253,14 +253,14 @@ describe("supervise", { timeout: 30_000 }, () => {
           cwd: process.cwd(),
           env: { ...process.env },
         },
-        node("studio", FOREVER),
+        node("paypal-emulator", FOREVER),
       ],
       { stdout: err.stream, stderr: err.stream },
     );
     pidsToReap.push(...run.pids);
 
     expect(await run.done).toBe(1);
-    expect(err.text()).toContain("missing | could not start:");
+    expect(err.text()).toContain("missing         | could not start:");
     for (const pid of run.pids) expect(alive(pid)).toBe(false);
   });
 });

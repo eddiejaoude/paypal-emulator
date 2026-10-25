@@ -110,7 +110,7 @@ Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best prac
 - The sidebar's **API target** and the header sync chip turn **violet** and read **Local emulator** / **Sample data**, so sample data is never mistaken for a fresh sync of real data. Per-type syncs are paused.
 - The header's **Sandbox app** chip still names whichever app is selected, with a violet **not in use** marker beside it: the selection is saved for PayPal sandbox mode and authenticates nothing while the emulator is answering. A **✓** there means those credentials were verified with PayPal when they were last tested; it is not a live connection.
 - The **Webhooks** page and **Activity** feed are pre-populated with sample events that reference the seeded orders and subscribers, so handler lookups resolve against real rows.
-- The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production), offers `studio-redirect.mjs`, a Node preload that runs that same SDK against the emulator with no change to your code, and provides a drop-in fetch client as the other way to talk to the emulator offline. Its last flavor, **HTTP (any language)**, is for everything that is not Node: a curl token exchange and create-order call against the recording proxy, the one assignment that points PayPal's Python server SDK at PayPal Emulator, and plain HTTP for PHP, Java and .NET, whose SDKs fix their hosts in code.
+- The **Connect** tab leads with the official `@paypal/paypal-server-sdk` (what you ship to sandbox/production), offers `paypal-emulator-redirect.mjs`, a Node preload that runs that same SDK against the emulator with no change to your code, and provides a drop-in fetch client as the other way to talk to the emulator offline. Its last flavor, **HTTP (any language)**, is for everything that is not Node: a curl token exchange and create-order call against the recording proxy, the one assignment that points PayPal's Python server SDK at PayPal Emulator, and plain HTTP for PHP, Java and .NET, whose SDKs fix their hosts in code.
 
 ## Run the independent Next.js checkout demo
 
@@ -146,7 +146,7 @@ The storefront runs on port `2998`; PayPal Emulator remains on `2999`. See the [
 
 ## Run PayPal's v6 web SDK sample against PayPal Emulator
 
-PayPal's own [v6 web SDK sample](https://github.com/paypal-examples/v6-web-sdk-sample-integration) hard-codes PayPal's sandbox host, so its server cannot be pointed at a base URL. Its server half still runs against the emulator unmodified: two `studio-mock` credentials and `NODE_OPTIONS=--import ../../studio-redirect.mjs` in the sample's root `.env`. Its PayPal button needs one line changed: PayPal's browser SDK looks the order up on paypal.com, so the page's SDK `<script src>` loads PayPal Emulator's shim from `http://localhost:2999/api/sdk-shim/v6/1/core` instead. The shim covers PayPal one-time payments, subscriptions and saving PayPal, approved on PayPal Emulator's checkout page, and reports every other payment method ineligible. The [docs page](app/docs/examples/paypal-v6-sample/page.mdx) has the recipe, the script swap and its limits, and a create, approve and capture walkthrough.
+PayPal's own [v6 web SDK sample](https://github.com/paypal-examples/v6-web-sdk-sample-integration) hard-codes PayPal's sandbox host, so its server cannot be pointed at a base URL. Its server half still runs against the emulator unmodified: two `studio-mock` credentials and `NODE_OPTIONS=--import ../../paypal-emulator-redirect.mjs` in the sample's root `.env`. Its PayPal button needs one line changed: PayPal's browser SDK looks the order up on paypal.com, so the page's SDK `<script src>` loads PayPal Emulator's shim from `http://localhost:2999/api/sdk-shim/v6/1/core` instead. The shim covers PayPal one-time payments, subscriptions and saving PayPal, approved on PayPal Emulator's checkout page, and reports every other payment method ineligible. The [docs page](app/docs/examples/paypal-v6-sample/page.mdx) has the recipe, the script swap and its limits, and a create, approve and capture walkthrough.
 
 ---
 
@@ -389,7 +389,7 @@ By area:
 PayPal Emulator exposes every tool it has to AI coding agents (Claude Code, Cursor, …) over the **Model Context Protocol**. Click **MCP off** in the header to enable the endpoint, then point your agent at it:
 
 ```bash
-claude mcp add --transport http studio http://127.0.0.1:2999/api/mcp
+claude mcp add --transport http paypal-emulator http://127.0.0.1:2999/api/mcp
 ```
 
 The agent can now drive the same things you drive from the dashboard (`sync`, `set_mode`, `start_tunnel`, `create_order` / `capture_order` / `refund_order`, `create_subscription`, `catalog_apply`) and read back what your integration did (`list_payments`, `list_webhook_events`, `get_status`, `get_health`). It uses the **Streamable HTTP** transport (a route handler in PayPal Emulator's own server, no extra process), mirrors PayPal Emulator's current mode, and is **off by default**. It's bound to `127.0.0.1`, rejects cross-origin requests, and has only offline and sandbox to switch between, so there is no live mode a tool call could reach. Full tool list and details: [`/docs/mcp`](http://localhost:2999/docs/mcp).
@@ -419,7 +419,7 @@ studio/
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
 │   ├── docs/                    # The MDX docs served at /docs — an index plus 23 pages
-│   ├── studio-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
+│   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see STUDIO_E2E
 │   └── dashboard/
 │       ├── page.tsx             # Overview stats
 │       ├── @modal/              # Parallel slot: /approve intercepted as a dialog
@@ -441,7 +441,7 @@ studio/
 │       ├── accounts/            # Sandbox buyer/seller accounts, test cards
 │       ├── health/              # Readiness checks (mode-aware) and behavior history
 │       ├── logs/                # Sync run history
-│       ├── studio-throw/        # The same throw, inside the dashboard layout
+│       ├── paypal-emulator-throw/        # The same throw, inside the dashboard layout
 │       └── settings/            # Credentials, sync controls, chaos, cassettes, data management
 ├── components/
 │   ├── landing/                 # The landing page's flow diagram (@xyflow/react)
@@ -570,7 +570,7 @@ npm run workflows:run -- --cassettes fixtures/cassettes flows/refund.json
 npm run workflows:run -- --sandbox --profile "Checkout app" flows/refund.json
 ```
 
-Each argument is a saved workflow id, read from `.studio/workflows/` (or `--data-dir`), or the path of an exported definition file. Every invocation starts its own PayPal Emulator from the existing build, on a free loopback port with a fresh temporary data directory, so two runs at once share no database, port, idempotency key or cassette, and your own PayPal Emulator and `.studio/` are never touched. The run goes through the same runner as the **Run workflow** button (a thin route, `POST /api/studio/workflows/run`, calls the same Server Action), so it reports the assertions the run page would show.
+Each argument is a saved workflow id, read from `.studio/workflows/` (or `--data-dir`), or the path of an exported definition file. Every invocation starts its own PayPal Emulator from the existing build, on a free loopback port with a fresh temporary data directory, so two runs at once share no database, port, idempotency key or cassette, and your own PayPal Emulator and `.studio/` are never touched. The run goes through the same runner as the **Run workflow** button (a thin route, `POST /api/paypal-emulator/workflows/run`, calls the same Server Action), so it reports the assertions the run page would show.
 
 - **Target.** The Local emulator by default. `--cassettes <dir>` replays a copy of those cassettes in strict mode instead, and a call with no recording fails its step. `--sandbox --profile <id or label>` runs against the PayPal sandbox with that one stored sandbox app; both flags are required. Nothing can target live PayPal: the command loads the `.env` files `next start` would (`.env.local` among them) and refuses to start when `PAYPAL_ENVIRONMENT=live` or `STUDIO_ALLOW_LIVE` is set in the shell or in one of them.
 - **Buyer approval is not headless.** A workflow with an approval step (the checkout example has one) is reported as `unsupported` and nothing is sent. Run it from the Workflows page, where the run pauses for the buyer.

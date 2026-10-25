@@ -204,7 +204,7 @@ function MetricDefinitions({
 /**
  * Rows in each of the two "recent" panels. Passed as the read limit, not
  * sliced off a full-table read: the store's own rule is that nothing loads a
- * whole table to slice it (see app/api/studio/search/route.ts).
+ * whole table to slice it (see app/api/paypal-emulator/search/route.ts).
  */
 const RECENT_ROWS = 5;
 

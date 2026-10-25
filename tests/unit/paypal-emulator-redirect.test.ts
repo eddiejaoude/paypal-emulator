@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { studioRedirect } from "@/components/dashboard/connect-snippets";
+import { paypalEmulatorRedirect } from "@/components/dashboard/connect-snippets";
 
 /**
- * `studio-redirect.mjs` is the file the Connect page and the v6 sample docs
+ * `paypal-emulator-redirect.mjs` is the file the Connect page and the v6 sample docs
  * page tell a developer to load into their own Node process (#308). It is
  * the only thing between PayPal's official SDK, which has no base URL
  * setting, and PayPal Emulator: if it rewrites a call wrongly, the developer's first
@@ -31,8 +31,11 @@ let received: string[] = [];
 let dir = "";
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "studio-redirect-"));
-  writeFileSync(join(dir, "studio-redirect.mjs"), studioRedirect);
+  dir = mkdtempSync(join(tmpdir(), "paypal-emulator-redirect-"));
+  writeFileSync(
+    join(dir, "paypal-emulator-redirect.mjs"),
+    paypalEmulatorRedirect,
+  );
   server = createServer((req, res) => {
     let body = "";
     req.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -63,7 +66,13 @@ async function withPreload(script: string, apiBase: string) {
   received = [];
   return run(
     process.execPath,
-    ["--import", "./studio-redirect.mjs", "--input-type=module", "-e", script],
+    [
+      "--import",
+      "./paypal-emulator-redirect.mjs",
+      "--input-type=module",
+      "-e",
+      script,
+    ],
     { cwd: dir, env: { ...process.env, PAYPAL_API_BASE: apiBase } },
   );
 }
@@ -74,7 +83,7 @@ const DONE = `const done = (req) => new Promise((ok, fail) => {
   req.on("error", fail);
 });`;
 
-describe("studio-redirect.mjs", () => {
+describe("paypal-emulator-redirect.mjs", () => {
   it("sends every Node call shape for both PayPal sandbox hosts to PAYPAL_API_BASE, path, query, method and body intact", async () => {
     const { stderr } = await withPreload(
       `import https, { request, get } from "node:https";
@@ -145,7 +154,7 @@ describe("studio-redirect.mjs", () => {
     async (_, apiBase) => {
       const { stderr } = await withPreload("", apiBase);
 
-      expect(stderr).not.toContain("[studio-redirect]");
+      expect(stderr).not.toContain("[paypal-emulator-redirect]");
     },
   );
 });

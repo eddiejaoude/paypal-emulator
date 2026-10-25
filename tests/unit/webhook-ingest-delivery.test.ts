@@ -997,7 +997,8 @@ describe("handleDelivery — a delivery that reached loopback", () => {
   });
 
   it("refuses to relay a tampered local delivery, and says why", async () => {
-    const { transmissionId, rawBody, headers } = await tamperedStudioDelivery();
+    const { transmissionId, rawBody, headers } =
+      await tamperedPayPalEmulatorDelivery();
 
     const { res, body } = await deliver({
       rawBody,
@@ -1018,7 +1019,8 @@ describe("handleDelivery — a delivery that reached loopback", () => {
   it("relays a rejected delivery when the development bypass is on, marked as such", async () => {
     process.env.STUDIO_FORWARD_UNVERIFIED = "true";
     router.on(FORWARD_URL, { status: 200, json: { ok: true } });
-    const { transmissionId, rawBody, headers } = await tamperedStudioDelivery();
+    const { transmissionId, rawBody, headers } =
+      await tamperedPayPalEmulatorDelivery();
 
     const { body } = await deliver({
       rawBody,
@@ -1063,7 +1065,7 @@ describe("handleDelivery — a delivery that reached loopback", () => {
  * A PayPal Emulator-signed emulator delivery whose body was altered after signing —
  * the one local delivery the policy refuses by default.
  */
-async function tamperedStudioDelivery(): Promise<{
+async function tamperedPayPalEmulatorDelivery(): Promise<{
   transmissionId: string;
   rawBody: string;
   headers: Record<string, string>;
@@ -1072,14 +1074,14 @@ async function tamperedStudioDelivery(): Promise<{
   const { eventId, transmissionId } = ids("tampered");
   const signedBody = eventBody({ id: eventId });
   const time = "2026-01-01T00:00:00Z";
-  const studioId = `WH-MOCK-${transmissionId}`;
+  const paypalEmulatorId = `WH-MOCK-${transmissionId}`;
   return {
-    transmissionId: studioId,
+    transmissionId: paypalEmulatorId,
     rawBody: signedBody.replace("COMPLETED", "DECLINED"),
     headers: paypalHeaders({
-      transmissionId: studioId,
+      transmissionId: paypalEmulatorId,
       time,
-      sig: signWebhookDelivery(studioId, time, signedBody),
+      sig: signWebhookDelivery(paypalEmulatorId, time, signedBody),
     }),
   };
 }
@@ -1512,7 +1514,7 @@ describe("reverifyDelivery asks as the profile that owns the endpoint (#837)", (
 
   afterEach(() => {
     // The registration and its testing seam both outlive a test otherwise.
-    delete globalThis.__studioTunnel;
+    delete globalThis.__paypalEmulatorTunnel;
     delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
   });
 
@@ -1673,21 +1675,21 @@ describe("a capture event writes a payment only when PayPal verified it (#334)",
     const { eventId, transmissionId } = ids("capture-local");
     const orderId = `ORDER-${eventId}`;
     const rawBody = captureBody(eventId, orderId);
-    const studioId = `WH-MOCK-${transmissionId}`;
+    const paypalEmulatorId = `WH-MOCK-${transmissionId}`;
     const time = "2026-01-01T00:00:00Z";
 
     await deliver({
       rawBody,
-      transmissionId: studioId,
+      transmissionId: paypalEmulatorId,
       origin: "local",
       headers: paypalHeaders({
-        transmissionId: studioId,
+        transmissionId: paypalEmulatorId,
         time,
-        sig: signWebhookDelivery(studioId, time, rawBody),
+        sig: signWebhookDelivery(paypalEmulatorId, time, rawBody),
       }),
     });
 
-    expect((await row(studioId)).verification).toBe("studio-signed");
+    expect((await row(paypalEmulatorId)).verification).toBe("studio-signed");
     expect(await payment(orderId)).toBeNull();
   });
 });

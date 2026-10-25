@@ -321,7 +321,7 @@ export function listOrphanedEnvDbs(): {
 
 /**
  * Delete the database files nothing can reach any more, and name the ones
- * that were there. Called by the factory reset (resetAllStudioData in
+ * that were there. Called by the factory reset (resetAllPayPalEmulatorData in
  * lib/sync-store.ts), whose promise to the developer is "delete everything" —
  * these are the files that promise could not otherwise keep.
  *
@@ -393,13 +393,13 @@ export async function removeOrphanedEnvDbs(): Promise<string[]> {
 // freeze moved into the cache.
 
 declare global {
-  var __studioDbs: Map<string, Promise<Client>> | undefined;
+  var __paypalEmulatorDbs: Map<string, Promise<Client>> | undefined;
 }
 
-const clients: Map<string, Promise<Client>> = globalThis.__studioDbs ??
+const clients: Map<string, Promise<Client>> = globalThis.__paypalEmulatorDbs ??
 new Map();
 if (process.env.NODE_ENV !== "production") {
-  globalThis.__studioDbs = clients;
+  globalThis.__paypalEmulatorDbs = clients;
 }
 
 // ─── Explicit-environment override ─────────────────────────────────────────
@@ -520,7 +520,7 @@ async function bootstrapDb(path: string): Promise<Client> {
 // only after a forced `gc()`.
 
 declare global {
-  var __studioLiveDbs: Map<Client, string> | undefined;
+  var __paypalEmulatorLiveDbs: Map<Client, string> | undefined;
 }
 
 /**
@@ -532,7 +532,7 @@ declare global {
  * module scope would checkpoint only the clients of the copy that registered it.
  */
 function liveDbs(): Map<Client, string> {
-  return (globalThis.__studioLiveDbs ??= new Map());
+  return (globalThis.__paypalEmulatorLiveDbs ??= new Map());
 }
 
 /**

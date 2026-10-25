@@ -426,11 +426,11 @@ describe("storage", () => {
 
   it("is emptied by a factory reset", async () => {
     const { recordHealthSamples } = await import("@/lib/health-history-store");
-    const { resetAllStudioData } = await import("@/lib/sync-store");
+    const { resetAllPayPalEmulatorData } = await import("@/lib/sync-store");
     await recordHealthSamples([
       { metric: "handler", outcome: "2xx", at: new Date().toISOString() },
     ]);
-    await resetAllStudioData();
+    await resetAllPayPalEmulatorData();
     expect((await history()).metrics.handler.current).toEqual({});
   });
 });

@@ -17,7 +17,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogDiff, Change, LiveState } from "@/lib/catalog/diff";
 import type { CatalogInput } from "@/lib/catalog/schema";
-import type { StudioMode } from "@/lib/env";
+import type { PayPalEmulatorMode } from "@/lib/env";
 import type * as EnvModule from "@/lib/env";
 import type * as SchemaModule from "@/lib/catalog/schema";
 import type * as StateStoreModule from "@/lib/state-store";
@@ -29,7 +29,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 tempDataDir("catalog-view", { environment: "offline", credentials: false });
 
 const h = vi.hoisted(() => ({
-  mode: "offline" as StudioMode,
+  mode: "offline" as PayPalEmulatorMode,
   loaded: null as {
     catalog: CatalogInput;
     source: "disk" | "compiled";
@@ -37,7 +37,11 @@ const h = vi.hoisted(() => ({
   } | null,
   loadError: null as unknown,
   normalizeError: null as unknown,
-  plan: null as { mode: StudioMode; diff: CatalogDiff; live: LiveState } | null,
+  plan: null as {
+    mode: PayPalEmulatorMode;
+    diff: CatalogDiff;
+    live: LiveState;
+  } | null,
   planError: null as unknown,
   planCalls: { n: 0 },
   snapshot: false,

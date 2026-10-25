@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { StudioMode } from "@/lib/mode-copy";
+import type { PayPalEmulatorMode } from "@/lib/mode-copy";
 import { resolveDbEnv, storedForwardUrlSync } from "@/lib/state-store";
 import { isLocalOrigin } from "@/lib/request-origin";
 import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
@@ -42,7 +42,7 @@ const MAX_PORT = 65_535;
  * Read per call, never captured at load, like every environment answer in
  * this file (check:docs `env-lazy`, #286).
  */
-export function getStudioPort(): string {
+export function getPayPalEmulatorPort(): string {
   const raw = process.env.PORT?.trim();
   if (!raw) return DEFAULT_PORT;
   const port = Number(raw);
@@ -74,7 +74,7 @@ export function getStudioPort(): string {
  * definition with the server that resolves it; this file is `server-only` and
  * could never have been the shared home.
  */
-export type { StudioMode };
+export type { PayPalEmulatorMode };
 
 /**
  * True when PayPal Emulator should run fully offline against the built-in emulator.
@@ -96,7 +96,7 @@ export async function isOffline(): Promise<boolean> {
  * (lib/db.ts), and nothing that renders a mode badge or gates a mutation
  * cares which sandbox app it is.
  */
-export async function getMode(): Promise<StudioMode> {
+export async function getMode(): Promise<PayPalEmulatorMode> {
   return resolveDbEnv() === "offline" ? "offline" : "sandbox";
 }
 
@@ -109,7 +109,7 @@ export async function getMode(): Promise<StudioMode> {
  * points in offline mode, and its origin is the one Connect hands out as the
  * recording proxy for the developer's app. A non-loopback value would send
  * both off this machine, so it is ignored with a warning and the loopback
- * address on the port PayPal Emulator is bound to (`getStudioPort`) is used instead.
+ * address on the port PayPal Emulator is bound to (`getPayPalEmulatorPort`) is used instead.
  */
 function getMockUrlOverride(): string | null {
   const raw = process.env.STUDIO_MOCK_URL?.trim();
@@ -142,13 +142,16 @@ const LOOPBACK_HOST = "127.0.0.1";
 export function getMockBaseUrl(): string {
   return (
     getMockUrlOverride() ??
-    `http://${LOOPBACK_HOST}:${getStudioPort()}/api/mock`
+    `http://${LOOPBACK_HOST}:${getPayPalEmulatorPort()}/api/mock`
   );
 }
 
 /** Emulator URL for its HATEOAS links; Connect and the target card hand out the proxy (#1016, #1044). */
 export function getMockPublicUrl(): string {
-  return getMockUrlOverride() ?? `http://localhost:${getStudioPort()}/api/mock`;
+  return (
+    getMockUrlOverride() ??
+    `http://localhost:${getPayPalEmulatorPort()}/api/mock`
+  );
 }
 
 /** PayPal Emulator's buyer-approval interstitial (app/approve/page.tsx). */
@@ -159,7 +162,7 @@ const APPROVE_PATH = "/approve";
  * when one is set (it is loopback-fenced above and names the port PayPal Emulator is
  * actually served on), otherwise the port PayPal Emulator is bound to.
  */
-export function getStudioOrigin(): string {
+export function getPayPalEmulatorOrigin(): string {
   const override = getMockUrlOverride();
   if (override) {
     try {
@@ -168,7 +171,7 @@ export function getStudioOrigin(): string {
       // Not parseable — fall through to the default below.
     }
   }
-  return `http://localhost:${getStudioPort()}`;
+  return `http://localhost:${getPayPalEmulatorPort()}`;
 }
 
 /** The path PayPal Emulator's recording proxy answers on, under PayPal Emulator's own origin. */
@@ -188,7 +191,7 @@ const PROXY_PATH = "/api/paypal";
  * served on (#444).
  */
 export function getProxyBaseUrl(): string {
-  return `${getStudioOrigin()}${PROXY_PATH}`;
+  return `${getPayPalEmulatorOrigin()}${PROXY_PATH}`;
 }
 
 /**
@@ -207,7 +210,7 @@ export function getApprovalReturnUrls(): {
   returnUrl: string;
   cancelUrl: string;
 } {
-  const approve = `${getStudioOrigin()}${APPROVE_PATH}`;
+  const approve = `${getPayPalEmulatorOrigin()}${APPROVE_PATH}`;
   return { returnUrl: approve, cancelUrl: `${approve}?cancelled=1` };
 }
 
@@ -411,7 +414,7 @@ export function getUnverifiedForwardOverride(): boolean {
  * page it already shows (#1022). Exact by construction: the same function
  * that built the URL decides, however the developer typed the host.
  */
-export function isStudioApprovalPage(url: string | undefined): boolean {
+export function isPayPalEmulatorApprovalPage(url: string | undefined): boolean {
   if (!url) return false;
   const page = new URL(getApprovalReturnUrls().returnUrl);
   try {

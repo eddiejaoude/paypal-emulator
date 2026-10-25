@@ -248,8 +248,10 @@ describe("nodes on the route are emphasised", () => {
       onRoute: false,
     });
     // The group frame is a container, never an endpoint.
-    const studio = buildNodes("offline").find((n) => n.id === "studio");
-    expect(studio?.data).not.toHaveProperty("onRoute");
+    const paypalEmulator = buildNodes("offline").find(
+      (n) => n.id === "paypalEmulator",
+    );
+    expect(paypalEmulator?.data).not.toHaveProperty("onRoute");
   });
 
   it("renders the static emphasis hook and brighter border", () => {

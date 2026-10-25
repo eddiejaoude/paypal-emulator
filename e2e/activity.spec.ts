@@ -311,7 +311,8 @@ test.describe("Activity page and the unseen badge", () => {
     // Held open here on purpose, so the order lands inside the gap every
     // time instead of once in a full gate run.
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    const isStream = (url: URL) => url.pathname === "/api/studio/stream";
+    const isStream = (url: URL) =>
+      url.pathname === "/api/paypal-emulator/stream";
     await page.route(isStream, async (route) => {
       await held;
       await route.continue();
@@ -330,7 +331,7 @@ test.describe("Activity page and the unseen badge", () => {
     await expect
       .poll(async () => {
         const feed = (await (
-          await request.get("/api/studio/activity")
+          await request.get("/api/paypal-emulator/activity")
         ).json()) as { items: ActivityItem[] };
         return feed.items.some(
           (item) => item.kind === "webhook" && item.sub === captureId,
