@@ -192,7 +192,7 @@ A reporting record's relationship to another PayPal resource is the pair PayPal 
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-emulator   # private: needs a GitHub account with access
+git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator   # private: needs a GitHub account with access
 cd paypal-emulator
 npm install
 ```

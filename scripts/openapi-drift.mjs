@@ -176,7 +176,7 @@ async function api(fetchImpl, path, env, report) {
       "x-github-api-version": "2022-11-28",
       // Sent so a rate-limited or blocked request is attributable to this
       // script rather than to "some node process" in a support ticket.
-      "user-agent": "paypal-dev-studio openapi-drift",
+      "user-agent": "paypal-emulator openapi-drift",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
     signal: AbortSignal.timeout(TIMEOUT_MS),

@@ -6,7 +6,7 @@
     "locale": "en",
     "quality_profile": "showcase",
     "repository": {
-      "url": "https://github.com/eddiejaoude/paypal-dev-studio",
+      "url": "https://github.com/eddiejaoude/paypal-emulator",
       "revision": "af0a8fabe8501c82d8eebdc42f2473546f774395"
     },
     "viewBox": [1600, 680]

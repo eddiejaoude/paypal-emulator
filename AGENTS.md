@@ -18,8 +18,8 @@ commits, review, handoff, documentation research, code standards, types, depende
 correctness, security, error handling, performance, secrets, testing, and CI. If you cannot read
 that file, stop and say so rather than guessing.
 
-Repo: `eddiejaoude/paypal-dev-studio` (working directory `studio`, so pass
-`-R eddiejaoude/paypal-dev-studio` to every `gh issue` and `gh pr` command).
+Repo: `eddiejaoude/paypal-emulator` (working directory `paypal-emulator`, so pass
+`-R eddiejaoude/paypal-emulator` to every `gh issue` and `gh pr` command).
 Board: project `21`, addressed as `--owner "@me"`.
 
 <!-- END:house-rules -->

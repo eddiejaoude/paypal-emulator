@@ -17,10 +17,10 @@ stops with `EBADENGINE` instead of warning: Node 20 went end-of-life in March
 
 The repository is private, so cloning needs a GitHub account the maintainer
 has given access to; without access the clone fails at authentication. Over
-SSH, `git@github.com:eddiejaoude/paypal-dev-studio.git` works the same way.
+SSH, `git@github.com:eddiejaoude/paypal-emulator.git` works the same way.
 
 ```bash
-git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-emulator && cd paypal-emulator
+git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator && cd paypal-emulator
 nvm use                  # or: fnm use. Selects the version in .nvmrc; `nvm install` first if it is missing
 brew install gitleaks    # required: both git hooks scan for secrets with it
 npm install              # must not change package-lock.json
@@ -397,7 +397,7 @@ ask, so copy anything you want out of its `.paypal-emulator/` first, including
 branch is merged is not evidence of live work: nothing removes one when its
 pull request merges, so a stale one looks exactly like a busy one. Check the
 pull request's state
-(`gh pr list -R eddiejaoude/paypal-dev-studio --head <branch> --state merged`),
+(`gh pr list -R eddiejaoude/paypal-emulator --head <branch> --state merged`),
 not `git branch --merged`: a pull request squash merged straight to `main`
 never shows as merged to git, and one that went through an integration
 branch shows only when that integration branch reached `main` with a merge
@@ -446,8 +446,8 @@ manual dispatch, and on schedule only once the repository variable
 back:
 
 ```bash
-gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-dev-studio
-gh workflow run openapi-drift.yml -R eddiejaoude/paypal-dev-studio   # or run it now
+gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-emulator
+gh workflow run openapi-drift.yml -R eddiejaoude/paypal-emulator   # or run it now
 ```
 
 When drift is real, the refresh is a reviewed change, because a newly

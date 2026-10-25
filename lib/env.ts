@@ -26,7 +26,7 @@ const MAX_PORT = 65_535;
  * wiring block (instrumentation.ts, lib/startup-wiring.ts) reads the bound
  * port: checked under both commands with `-p 4000`, where all four logged
  * 4000 in one pid (#1037,
- * https://github.com/eddiejaoude/paypal-dev-studio/issues/1037#issuecomment-6382374914).
+ * https://github.com/eddiejaoude/paypal-emulator/issues/1037#issuecomment-6382374914).
  * The value is the port actually bound, so `-p` decides it and a PORT line
  * in .env.local changes nothing. A PayPal Emulator started on another port therefore
  * names and dials that port, with no second setting to keep in step. Unset

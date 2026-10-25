@@ -364,7 +364,7 @@ they only decide who is asked.
 ## Secret scanning
 
 **GitHub secret scanning and push protection are not enabled on this
-repository.** Checked on 2026-10-08: `gh api repos/eddiejaoude/paypal-dev-studio`
+repository.** Checked on 2026-10-08: `gh api repos/eddiejaoude/paypal-emulator`
 reports a private repository with `"security_and_analysis": null`, and the
 secret scanning alerts endpoint answers `404 Secret scanning is disabled on
 this repository.` GitHub documents secret scanning for a private repository as

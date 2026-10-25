@@ -477,7 +477,7 @@ function headLine(): string {
  * the hook's coverage step fetches is the scratch clone's own, which points at
  * the local template.
  */
-const GIT_ARGS = ["origin", "file:///nonexistent/paypal-dev-studio.git"];
+const GIT_ARGS = ["origin", "file:///nonexistent/paypal-emulator.git"];
 
 interface Preamble {
   name: string;

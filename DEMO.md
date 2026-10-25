@@ -20,7 +20,7 @@ Two processes throughout. PayPal Emulator on `127.0.0.1:2999`, the storefront on
 The repository is private, so the clone needs a GitHub account the maintainer has given access to.
 
 ```bash
-git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-emulator
+git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator
 cd paypal-emulator
 nvm use
 npm install
