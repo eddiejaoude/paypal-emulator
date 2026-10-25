@@ -12,7 +12,7 @@
  *      /setup — the developer's sandbox has apparently vanished;
  *   3. they press "Start offline instead", which writes
  *      `{ dataSource: "mock", config: {} }` over the top. Profile secrets,
- *      the active selection, `studio_tunnel_webhook_ids` and the sync window
+ *      the active selection, `paypal_emulator_tunnel_webhook_ids` and the sync window
  *      are all gone, with no copy anywhere.
  *
  * A missing file IS a fresh install; a file that exists but cannot be read is
@@ -123,7 +123,7 @@ function validStateJson(): string {
       config: {
         credential_profiles: JSON.stringify([PROFILE]),
         active_credential_profile: "marketplace",
-        studio_tunnel_webhook_ids: '["WH-OWNED-BY-PAYPAL-EMULATOR"]',
+        paypal_emulator_tunnel_webhook_ids: '["WH-OWNED-BY-PAYPAL-EMULATOR"]',
         sync_days: "7",
       },
     },

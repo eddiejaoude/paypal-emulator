@@ -309,7 +309,7 @@ describe("the idempotency key", () => {
 
     const field = screen.getByLabelText("PayPal-Request-Id (optional)");
     const first = (field as HTMLInputElement).value;
-    expect(first).toMatch(/^studio-/);
+    expect(first).toMatch(/^paypal-emulator-/);
 
     // Stable while the draft is retried: PayPal answers a repeat of the same
     // id with the first answer, which is what makes a second Send safe.
@@ -493,7 +493,7 @@ describe("sending", () => {
       responseBody: '{"id":"ORD-1","status":"CREATED"}',
       durationMs: 42,
       debugId: "abc123",
-      requestId: "studio-fixed",
+      requestId: "paypal-emulator-fixed",
       target: "emulator",
     } satisfies ExplorerSendResult);
 
@@ -509,7 +509,9 @@ describe("sending", () => {
       screen.getByRole("link", { name: "Open in API Requests" }),
     ).toHaveProperty(
       "href",
-      expect.stringContaining("requestId=studio-fixed") as unknown as string,
+      expect.stringContaining(
+        "requestId=paypal-emulator-fixed",
+      ) as unknown as string,
     );
   });
 
@@ -1014,7 +1016,10 @@ describe("what the document itself declares", () => {
 
     const rows = screen.getAllByLabelText("PayPal-Request-Id (optional)");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveProperty("value", expect.stringMatching(/^studio-/));
+    expect(rows[0]).toHaveProperty(
+      "value",
+      expect.stringMatching(/^paypal-emulator-/),
+    );
     // The idempotency help replaces the document's own prose here, because
     // what a developer needs to know about this header is that a retry is
     // safe, not how long PayPal keeps the key.

@@ -1,5 +1,5 @@
 /**
- * Issue #171. `.studio/state.json` holds credential-profile secrets in plain
+ * Issue #171. `.paypal-emulator/state.json` holds credential-profile secrets in plain
  * text, and `writeState()` used to create it with the umask default — observed
  * `-rw-r--r--`, i.e. readable by every account on the machine. It is now
  * created 0600, like the emulator's signing key.

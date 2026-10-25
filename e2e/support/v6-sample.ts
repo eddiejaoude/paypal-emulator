@@ -117,13 +117,13 @@ async function answerSampleApi(
 
   if (apiPath === "auth/browser-safe-client-id") {
     // PAYPAL_SANDBOX_CLIENT_ID from the sample's .env, the pair #308 documents.
-    await route.fulfill({ json: { clientId: "studio-mock" } });
+    await route.fulfill({ json: { clientId: "paypal-emulator-mock" } });
     return;
   }
   if (apiPath === "auth/browser-safe-client-token") {
     const res = await request.post(`${MOCK}/v1/oauth2/token`, {
       headers: {
-        Authorization: `Basic ${Buffer.from("studio-mock:studio-mock").toString("base64")}`,
+        Authorization: `Basic ${Buffer.from("paypal-emulator-mock:paypal-emulator-mock").toString("base64")}`,
       },
       form: { grant_type: "client_credentials", response_type: "client_token" },
     });

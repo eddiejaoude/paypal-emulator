@@ -325,7 +325,7 @@ describe("a refused credential test, in the reader's words (#914)", () => {
     const reference = referenceIn(error);
     const [logged, ...more] = referenceLines();
     expect(more).toEqual([]);
-    expect(logged).toMatch(/^\[studio\] /);
+    expect(logged).toMatch(/^\[paypal-emulator\] /);
     expect(logged).toContain(`reference ${reference}`);
     expect(logged).toContain(
       `PayPal refused the credentials in "${TEST_PROFILE_LABEL}"`,
@@ -402,7 +402,7 @@ describe("a refused credential test, in the reader's words (#914)", () => {
     // The transport's own words go to the terminal instead, as `failMint`
     // logs a missing answer.
     expect(reported).toHaveBeenCalledWith(
-      `[studio] the credential test for "${TEST_PROFILE_LABEL}" got no response.`,
+      `[paypal-emulator] the credential test for "${TEST_PROFILE_LABEL}" got no response.`,
       expect.objectContaining({
         message: expect.stringContaining(cause.message),
       }),

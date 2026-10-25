@@ -147,7 +147,7 @@ export function Header({
       }, 300);
     };
     // The typed half of the same stream (#523): named "transfer" frames carry
-    // a PayPalEmulatorTransferEvent the motion layer listens for as "studio:transfer".
+    // a PayPalEmulatorTransferEvent the motion layer listens for as "paypal-emulator:transfer".
     // Kept off onmessage entirely — the refresh contract above is unchanged,
     // and a generic frame never becomes a transfer by inference.
     es.addEventListener(PAYPAL_EMULATOR_TRANSFER_SSE, (event) => {

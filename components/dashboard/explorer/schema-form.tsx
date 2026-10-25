@@ -79,7 +79,7 @@ const MAX_OPTIONS_SHOWN = 12;
  * Nothing can collide with it: of the 2,296 enum members in the eleven
  * catalog documents, not one contains a colon.
  */
-const NOT_SENT = "studio:not-sent";
+const NOT_SENT = "paypal-emulator:not-sent";
 
 /**
  * What `focusAfterAdd` will hand focus to once the new field has rendered.

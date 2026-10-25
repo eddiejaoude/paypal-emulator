@@ -815,7 +815,7 @@ async function postSignedDelivery(
     buildForwardHeaders(
       headers,
       {
-        "x-studio-signature-verification": "studio-signed",
+        "x-studio-signature-verification": "paypal-emulator-signed",
         "x-studio-mock": "1",
       },
       // The emulator signed this one itself and states the id it signed as
@@ -865,7 +865,7 @@ async function deliverOnce(
       // PayPal Emulator built and signed this delivery with its own offline key, and
       // it never left the machine — the forward policy allows it (a local,
       // PayPal Emulator-signed delivery). See lib/webhook-policy.ts.
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       // The action that fired this event applied the matching transition to
       // PayPal Emulator's tables before delivering it.
@@ -1029,7 +1029,7 @@ export async function deliverFaultCase(
     fault === "tampered-body" ? tamperedBody(envelope) : signedBody;
   const verification: EventVerification = FAULT_CASES[fault].testsRefusal
     ? "failed"
-    : "studio-signed";
+    : "paypal-emulator-signed";
   const decision = decideFaultForward(fault, verification);
   const timeoutSeconds =
     fault === "receiver-timeout"
@@ -1167,7 +1167,7 @@ export async function emitWebhook(
     rawBody,
     forwarded: false,
     attempts: [],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     processed: true,
   };

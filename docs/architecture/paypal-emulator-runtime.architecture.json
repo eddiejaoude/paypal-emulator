@@ -191,7 +191,7 @@
       ]
     },
     {
-      "id": "studio-ui",
+      "id": "paypal-emulator-ui",
       "type": "frontend",
       "label": "PayPal Emulator Dashboard",
       "pos": [945, 105],
@@ -244,7 +244,7 @@
         "forwarder",
         "developer-app",
         "poll-relay",
-        "studio-ui",
+        "paypal-emulator-ui",
         "offline-emulator"
       ],
       "pad": 24
@@ -333,7 +333,7 @@
     {
       "id": "store-to-ui",
       "from": "local-store",
-      "to": "studio-ui",
+      "to": "paypal-emulator-ui",
       "label": "queries + SSE refresh",
       "variant": "default"
     }

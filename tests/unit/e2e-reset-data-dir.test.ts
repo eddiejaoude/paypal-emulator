@@ -2,7 +2,7 @@
  * Tests for e2e/support/reset-data-dir.mjs, the recursive delete every e2e
  * PayPal Emulator server runs before it boots (#830).
  *
- * What it must NOT delete is the contract that matters: `.studio/` holds the
+ * What it must NOT delete is the contract that matters: `.paypal-emulator/` holds the
  * developer's databases, webhook history, cassettes, signing key and
  * plaintext sandbox credentials, none of which can be fetched again. So every
  * refusal is asserted twice, as a verdict and as a tree that is byte for byte
@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 function tempDir(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `studio-reset-${label}-`));
+  const dir = mkdtempSync(join(tmpdir(), `paypal-emulator-reset-${label}-`));
   scratch.push(dir);
   return dir;
 }
@@ -65,7 +65,7 @@ function seedRepo(): string {
     DEVELOPER_DATA_DIR,
     E2E_DATA_DIRS.offline,
     E2E_DATA_DIRS.switch,
-    ".studio-switch",
+    ".paypal-emulator-switch",
     `${E2E_DATA_ROOT}-other`,
   ]) {
     mkdirSync(join(root, dir), { recursive: true });
@@ -150,7 +150,7 @@ describe("reset-data-dir accepts", () => {
     },
   );
 
-  it("a server child on a machine with no .studio-e2e yet, creating nothing", () => {
+  it("a server child on a machine with no .paypal-emulator-e2e yet, creating nothing", () => {
     const root = tempDir("fresh");
 
     resetDataDir(root, E2E_DATA_DIRS.visual, null);
@@ -193,24 +193,28 @@ const REFUSED: ReadonlyArray<
     (root) => join(root, E2E_DATA_ROOT),
     /e2e data root .* itself/,
   ],
-  [".studio", () => DEVELOPER_DATA_DIR, /developer's own data directory/],
   [
-    ".studio with a trailing slash",
+    ".paypal-emulator",
+    () => DEVELOPER_DATA_DIR,
+    /developer's own data directory/,
+  ],
+  [
+    ".paypal-emulator with a trailing slash",
     () => `${DEVELOPER_DATA_DIR}/`,
     /developer's own data directory/,
   ],
   [
-    ".studio, absolute",
+    ".paypal-emulator, absolute",
     (root) => join(root, DEVELOPER_DATA_DIR),
     /developer's own data directory/,
   ],
   [
-    "a directory beneath .studio named like a server dir",
+    "a directory beneath .paypal-emulator named like a server dir",
     () => `${DEVELOPER_DATA_DIR}/offline`,
     /developer's own data directory/,
   ],
   [
-    "a file beneath .studio",
+    "a file beneath .paypal-emulator",
     () => `${DEVELOPER_DATA_DIR}/sentinel.txt`,
     /developer's own data directory/,
   ],
@@ -228,28 +232,28 @@ const REFUSED: ReadonlyArray<
   ["the filesystem root", () => "/", /repository root .*, or above it/],
   [
     "a legacy flat sibling",
-    () => ".studio-switch",
-    /a sibling of .*\.studio-e2e/,
+    () => ".paypal-emulator-switch",
+    /a sibling of .*\.paypal-emulator-e2e/,
   ],
   [
     "a sibling that shares the e2e root's prefix",
     () => `${E2E_DATA_ROOT}-other`,
-    /a sibling of .*\.studio-e2e/,
+    /a sibling of .*\.paypal-emulator-e2e/,
   ],
-  ["an unrelated sibling", () => "app", /a sibling of .*\.studio-e2e/],
+  ["an unrelated sibling", () => "app", /a sibling of .*\.paypal-emulator-e2e/],
   [
     "a path outside the repository",
-    () => join(tmpdir(), "studio-reset-elsewhere"),
-    /not inside .*\.studio-e2e/,
+    () => join(tmpdir(), "paypal-emulator-reset-elsewhere"),
+    /not inside .*\.paypal-emulator-e2e/,
   ],
   ["traversal above the repository", () => "..", /`\.\.` segment/],
   [
-    "traversal out of the e2e root into .studio",
+    "traversal out of the e2e root into .paypal-emulator",
     () => `${E2E_DATA_ROOT}/../${DEVELOPER_DATA_DIR}`,
     /`\.\.` segment/,
   ],
   [
-    "traversal out of a server child into .studio",
+    "traversal out of a server child into .paypal-emulator",
     () => `${E2E_DATA_DIRS.offline}/../../${DEVELOPER_DATA_DIR}`,
     /`\.\.` segment/,
   ],
@@ -279,7 +283,7 @@ const REFUSED: ReadonlyArray<
   [
     "the e2e root in different case, above an assigned child",
     () => `${E2E_DATA_ROOT.toUpperCase()}/offline`,
-    /^it is not inside \/.*\/\.studio-e2e$/,
+    /^it is not inside \/.*\/\.paypal-emulator-e2e$/,
   ],
   [
     "an assigned child in different case",
@@ -287,9 +291,9 @@ const REFUSED: ReadonlyArray<
     /^it is not one of the server directories e2e\/support\/data-dirs\.mjs assigns$/,
   ],
   [
-    ".studio in different case",
+    ".paypal-emulator in different case",
     () => DEVELOPER_DATA_DIR.toUpperCase(),
-    /^it is a sibling of \/.*\/\.studio-e2e, not a child of it$/,
+    /^it is a sibling of \/.*\/\.paypal-emulator-e2e, not a child of it$/,
   ],
 ];
 
@@ -310,7 +314,7 @@ describe("reset-data-dir refuses, before deleting anything,", () => {
   });
 
   describe("a symbolic link that would carry the wipe out of its child", () => {
-    it("at .studio-e2e, pointing at .studio", () => {
+    it("at .paypal-emulator-e2e, pointing at .paypal-emulator", () => {
       const root = tempDir("link-root");
       mkdirSync(join(root, DEVELOPER_DATA_DIR, "offline"), { recursive: true });
       writeFileSync(
@@ -323,7 +327,9 @@ describe("reset-data-dir refuses, before deleting anything,", () => {
       const verdict = checkResetTarget(E2E_DATA_DIRS.offline, root);
       expect(verdict).toEqual({
         ok: false,
-        reason: expect.stringMatching(/\.studio-e2e is a symbolic link/),
+        reason: expect.stringMatching(
+          /\.paypal-emulator-e2e is a symbolic link/,
+        ),
       });
       expect(
         thrown(() => resetDataDir(root, E2E_DATA_DIRS.offline, null)),
@@ -331,7 +337,7 @@ describe("reset-data-dir refuses, before deleting anything,", () => {
       expect(tree(root)).toEqual(before);
     });
 
-    it("at the server child, pointing at .studio", () => {
+    it("at the server child, pointing at .paypal-emulator", () => {
       const root = seedRepo();
       rmSync(join(root, E2E_DATA_DIRS.offline), { recursive: true });
       symlinkSync(
@@ -421,7 +427,7 @@ describe("node e2e/support/reset-data-dir.mjs", () => {
     ]);
   });
 
-  it("exits 1 naming the refusal, with .studio untouched", () => {
+  it("exits 1 naming the refusal, with .paypal-emulator untouched", () => {
     const root = seedRepo();
     const script = installCopy(root);
     const before = tree(join(root, DEVELOPER_DATA_DIR));
@@ -430,7 +436,7 @@ describe("node e2e/support/reset-data-dir.mjs", () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(
-      /^reset-data-dir: refusing "\.studio": it is the developer's own data directory/,
+      /^reset-data-dir: refusing "\.paypal-emulator": it is the developer's own data directory/,
     );
     expect(tree(join(root, DEVELOPER_DATA_DIR))).toEqual(before);
   });

@@ -178,7 +178,7 @@ describe("grouping failed calls", () => {
         name: "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
         message: "Too big",
       }),
-      "studio-refusal",
+      "paypal-emulator-refusal",
     ],
     [
       "a strict cassette miss",
@@ -187,7 +187,7 @@ describe("grouping failed calls", () => {
         name: "PAYPAL_EMULATOR_CASSETTE_MISS",
         details: [{ issue: "CASSETTE_MISS" }],
       }),
-      "studio-refusal",
+      "paypal-emulator-refusal",
     ],
     ["a 401 with an empty body", 401, "", "authentication"],
     [

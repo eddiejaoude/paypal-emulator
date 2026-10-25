@@ -200,8 +200,8 @@ export const REQUEST_ID_HEADER = "PayPal-Request-Id";
  */
 export const BUILT_IN_VARIABLES = [
   "run.id",
-  "studio.return_url",
-  "studio.cancel_url",
+  "paypal-emulator.return_url",
+  "paypal-emulator.cancel_url",
 ] as const;
 
 const RESERVED_PREFIXES = ["run.", "paypal-emulator."];
@@ -1372,8 +1372,8 @@ export function checkoutExampleWorkflow(): WorkflowDefinition {
           // before approval answered 422 UNPROCESSABLE_ENTITY
           // ORDER_NOT_APPROVED on both attempts under one key.
           application_context: {
-            return_url: "{{studio.return_url}}",
-            cancel_url: "{{studio.cancel_url}}",
+            return_url: "{{paypal-emulator.return_url}}",
+            cancel_url: "{{paypal-emulator.cancel_url}}",
           },
         },
         extract: [

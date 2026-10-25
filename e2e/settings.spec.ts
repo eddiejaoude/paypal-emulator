@@ -220,7 +220,7 @@ test.describe("Settings & subscriptions pages", () => {
     const json = (await preview.textContent()) ?? "";
     // Revision 3 (lib/diagnostics.ts): the credential pair left `config` when
     // credentials stopped being environment-sourced, after revision 2 had
-    // already replaced `studio.environment` — the literal PAYPAL_ENVIRONMENT
+    // already replaced `paypal-emulator.environment` — the literal PAYPAL_ENVIRONMENT
     // — with `offlinePinned` + `profileCount`. A bundle still declaring 2
     // would be describing a config table it no longer carries.
     expect(json).toContain('"schemaVersion": 3');

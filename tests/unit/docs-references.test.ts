@@ -249,7 +249,7 @@ function codeSpans(source: string): Array<{ line: number; text: string }> {
  *
  * The test is the first segment: `lib/db.ts` starts with a real top-level
  * name, `@paypal/paypal-server-sdk` and `image/png` do not, and neither does
- * `.studio/offline.db` — runtime data, gitignored, and never in `ls-files`.
+ * `.paypal-emulator/offline.db` — runtime data, gitignored, and never in `ls-files`.
  * `@/lib/forward` is the TypeScript alias for the same thing.
  */
 function repoPathOf(span: string): string | null {
@@ -974,7 +974,7 @@ describe("dashes an architecture diagram renders", () => {
 
 /**
  * No doc hands a reader a command that removes PayPal Emulator's data directory
- * wholesale (#902). README.md's reset advice was `rm -rf .studio`, and that
+ * wholesale (#902). README.md's reset advice was `rm -rf .paypal-emulator`, and that
  * directory also holds state.json, which is every stored sandbox credential,
  * plus every environment's database, including subscribers that only ever
  * arrived by webhook and cannot be fetched again. The error boundaries were
@@ -983,17 +983,17 @@ describe("dashes an architecture diagram renders", () => {
  * What a doc names instead is Reset all data in Settings, or one
  * environment's files (`offline.db`, `sandbox.<profileId>.db` and their
  * `-wal` and `-shm` sidecars), so a path INSIDE the directory is fine. So is
- * `.studio-e2e/`, which is the suite's disposable data and a different
- * directory. What counts as the directory: `.studio` itself, its contents
- * (`.studio/*`, `.studio/.`), and `state.json` inside it, alone or in a
+ * `.paypal-emulator-e2e/`, which is the suite's disposable data and a different
+ * directory. What counts as the directory: `.paypal-emulator` itself, its contents
+ * (`.paypal-emulator/*`, `.paypal-emulator/.`), and `state.json` inside it, alone or in a
  * brace list, because that file IS the credentials. `$PAYPAL_EMULATOR_DATA_DIR` is
  * the same directory moved, so it counts in every shell spelling, the
- * `${PAYPAL_EMULATOR_DATA_DIR:-.studio}` default included. Flags are optional and may
+ * `${PAYPAL_EMULATOR_DATA_DIR:-.paypal-emulator}` default included. Flags are optional and may
  * be long (`--recursive`); the operands before the directory may not cross
- * a shell separator, so `rm -rf .next && cd .studio` is not a removal.
+ * a shell separator, so `rm -rf .next && cd .paypal-emulator` is not a removal.
  */
 const DATA_DIR_REMOVAL =
-  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.studio|\$\{?PAYPAL_EMULATOR_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*{1,2}|\.|state\.json\*?|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
+  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.paypal-emulator|\$\{?PAYPAL_EMULATOR_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*{1,2}|\.|state\.json\*?|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
 
 function dataDirRemovals(
   source: string,
@@ -1008,38 +1008,41 @@ function dataDirRemovals(
 describe("commands that delete the whole data directory", () => {
   it("finds the directory, its contents and state.json, and not one environment's files", () => {
     const CASES: Array<[string, boolean]> = [
-      ["rm -rf .studio", true],
-      ["rm -rf .studio/", true],
-      ["rm -r -f ./.studio && npm run dev", true],
-      ["rm -rf .next .studio", true],
+      ["rm -rf .paypal-emulator", true],
+      ["rm -rf .paypal-emulator/", true],
+      ["rm -r -f ./.paypal-emulator && npm run dev", true],
+      ["rm -rf .next .paypal-emulator", true],
       ['rm -rf "$PAYPAL_EMULATOR_DATA_DIR"', true],
       ["rm -rf ${PAYPAL_EMULATOR_DATA_DIR}/", true],
-      ['rm -rf "${PAYPAL_EMULATOR_DATA_DIR:-.studio}"', true],
-      ["rm -rf .studio/*", true],
-      ["rm -rf .studio/**", true],
-      ["rm -rf .studio/.", true],
-      ["rm --recursive --force .studio", true],
-      ["rm .studio/state.json", true],
-      ["rm -f .studio/state.json*", true],
-      ["rm -f .studio/{offline.db,state.json}", true],
-      ["To reset: `rm -rf .studio`, then sync.", true],
+      ['rm -rf "${PAYPAL_EMULATOR_DATA_DIR:-.paypal-emulator}"', true],
+      ["rm -rf .paypal-emulator/*", true],
+      ["rm -rf .paypal-emulator/**", true],
+      ["rm -rf .paypal-emulator/.", true],
+      ["rm --recursive --force .paypal-emulator", true],
+      ["rm .paypal-emulator/state.json", true],
+      ["rm -f .paypal-emulator/state.json*", true],
+      ["rm -f .paypal-emulator/{offline.db,state.json}", true],
+      ["To reset: `rm -rf .paypal-emulator`, then sync.", true],
       [
-        "rm .studio/offline.db .studio/offline.db-wal .studio/offline.db-shm",
+        "rm .paypal-emulator/offline.db .paypal-emulator/offline.db-wal .paypal-emulator/offline.db-shm",
         false,
       ],
-      ["rm -f .studio/sandbox.<profileId>.db*", false],
-      ["rm -f .studio/{offline.db,offline.db-wal,offline.db-shm}", false],
-      ["rm -rf .next && cd .studio", false],
-      ["rm -rf .studio-e2e/offline", false],
-      ["rm -rf .studio-e2e", false],
-      ["Do not delete the whole data directory (`.studio/`).", false],
+      ["rm -f .paypal-emulator/sandbox.<profileId>.db*", false],
+      [
+        "rm -f .paypal-emulator/{offline.db,offline.db-wal,offline.db-shm}",
+        false,
+      ],
+      ["rm -rf .next && cd .paypal-emulator", false],
+      ["rm -rf .paypal-emulator-e2e/offline", false],
+      ["rm -rf .paypal-emulator-e2e", false],
+      ["Do not delete the whole data directory (`.paypal-emulator/`).", false],
     ];
     for (const [source, expected] of CASES) {
       expect(dataDirRemovals(source).length > 0, source).toBe(expected);
     }
   });
 
-  it("no doc tells a reader to delete .studio/ wholesale", () => {
+  it("no doc tells a reader to delete .paypal-emulator/ wholesale", () => {
     const hits = DOC_FILES.flatMap((file) =>
       dataDirRemovals(read(file)).map(
         ({ line, text }) => `${file}:${line}: ${text.trim().slice(0, 100)}`,

@@ -23,7 +23,7 @@ export interface JourneyExample {
 }
 
 const STARTED_AT = "2026-01-15T10:00:00.000Z";
-const PROXY_BASE = "https://studio.example.invalid/api/paypal";
+const PROXY_BASE = "https://paypal-emulator.example.invalid/api/paypal";
 const HANDLER_TARGET = "https://merchant.example.invalid/webhooks/paypal";
 
 function listeningStep(exampleId: string): JourneyStep {

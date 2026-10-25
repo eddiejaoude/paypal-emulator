@@ -583,7 +583,7 @@ function reportUnreadable(entries: CassetteEntryStat[]): void {
   for (const entry of entries) {
     if (entry.readable) continue;
     const message =
-      `[studio] cassette entry ${entry.name} could not be read: ` +
+      `[paypal-emulator] cassette entry ${entry.name} could not be read: ` +
       `${entry.reason}. Replay is skipping it, so the recorded answers still ` +
       `serve. Delete it on Settings > Testing, or remove ` +
       `${join(cassetteDir(), entry.name)}.`;

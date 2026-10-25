@@ -35,8 +35,8 @@ A workflow is JSON, and the text in the definition editor on the workflow's page
           { "amount": { "currency_code": "USD", "value": "25.00" } }
         ],
         "application_context": {
-          "return_url": "{{studio.return_url}}",
-          "cancel_url": "{{studio.cancel_url}}"
+          "return_url": "{{paypal-emulator.return_url}}",
+          "cancel_url": "{{paypal-emulator.cancel_url}}"
         }
       },
       "extract": [
@@ -67,7 +67,7 @@ A request step names a `method` and a `path` under the proxy (a query string is 
 
 `{{name}}` in a path, a header value, a string anywhere in a body, an approval link or a webhook assertion's resource id is replaced with a value an earlier step extracted. A value put into a path is URL-encoded, so an id can never change which endpoint is called. A step that names a variable no earlier step extracts is refused when you save.
 
-Three variables exist before the first step: `{{run.id}}`, and `{{studio.return_url}}` and `{{studio.cancel_url}}`, which point a buyer back at PayPal Emulator's approval page.
+Three variables exist before the first step: `{{run.id}}`, and `{{paypal-emulator.return_url}}` and `{{paypal-emulator.cancel_url}}`, which point a buyer back at PayPal Emulator's approval page.
 
 ### Extracting values
 

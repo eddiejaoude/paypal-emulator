@@ -237,8 +237,8 @@ const CONTRACT_CARD = {
  * https://developer.paypal.com/docs/api/orders/v2/#definition-paypal_wallet_experience_context
  */
 const PAYPAL_EXPERIENCE = {
-  return_url: "https://example.com/studio-contract/return",
-  cancel_url: "https://example.com/studio-contract/cancel",
+  return_url: "https://example.com/emulator-contract/return",
+  cancel_url: "https://example.com/emulator-contract/cancel",
 };
 
 /**
@@ -1965,7 +1965,7 @@ const billingSteps: ScenarioStep[] = [
       // and read back `"123"` (#313, credentialed). A `type` outside its
       // enum keeps this step a refusal, so a run leaves no product behind:
       // Catalog Products v1 has no DELETE, and a numeric name cannot carry
-      // the `studio-contract` prefix. The refusal names `/type` alone on
+      // the `emulator-contract` prefix. The refusal names `/type` alone on
       // both surfaces, which is the measurement: neither scalar is a
       // syntax error.
       json: { name: 313, description: true, type: "PAYPAL_EMULATOR_CONTRACT" },
@@ -2210,7 +2210,7 @@ const billingSteps: ScenarioStep[] = [
         {
           op: "replace",
           path: "/description",
-          value: "studio-contract wrong-typed from",
+          value: "emulator-contract wrong-typed from",
           from: 42,
         },
       ],
@@ -2232,7 +2232,13 @@ const billingSteps: ScenarioStep[] = [
     request: (context) => ({
       method: "PATCH",
       path: `/v1/billing/plans/${context.get("planId")}`,
-      json: [{ op: "banana", path: "/description", value: "studio-contract" }],
+      json: [
+        {
+          op: "banana",
+          path: "/description",
+          value: "emulator-contract",
+        },
+      ],
       requestId: context.requestId("plan-patch-unpublished-op"),
     }),
     expect: (exchange) => {
@@ -2345,7 +2351,7 @@ const billingSteps: ScenarioStep[] = [
     request: (context) => ({
       method: "PATCH",
       path: `/v1/billing/plans/${context.get("planId")}`,
-      json: [{ op: "replace", path: 42, value: "studio-contract" }],
+      json: [{ op: "replace", path: 42, value: "emulator-contract" }],
       requestId: context.requestId("plan-patch-wrong-typed-path"),
     }),
     expect: (exchange) => {
@@ -2756,7 +2762,7 @@ export const billingScenario: Scenario = {
  * registration identifiable in the sandbox account's webhook list.
  */
 function webhookUrl(runId: string): string {
-  return `https://example.com/studio-contract/${runId}`;
+  return `https://example.com/emulator-contract/${runId}`;
 }
 
 const webhookSteps: ScenarioStep[] = [
@@ -3118,7 +3124,7 @@ export const webhookScenario: Scenario = {
 // no later step, the `{}` control included, has been sent to sandbox yet.
 
 /** A recipient address nothing will ever be delivered to (RFC 2606). */
-const INVOICE_RECIPIENT = "studio-contract-buyer@example.com";
+const INVOICE_RECIPIENT = "emulator-contract-buyer@example.com";
 
 /** One line item, `.00` cents. */
 const INVOICE_ITEM = {

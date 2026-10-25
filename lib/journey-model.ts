@@ -2278,7 +2278,7 @@ function approvalEvidence(
 /** PayPal Emulator's copy for a stored verification verdict. */
 const VERIFICATION_LABELS: Record<EventVerification, string> = {
   verified: "Verified by PayPal",
-  "studio-signed": "Verified against PayPal Emulator's own signature",
+  "paypal-emulator-signed": "Verified against PayPal Emulator's own signature",
   polled: "Fetched by PayPal Emulator over an authenticated connection",
   failed: "Rejected: the signature did not verify",
   unverified: "Not verified",
@@ -2287,7 +2287,7 @@ const VERIFICATION_LABELS: Record<EventVerification, string> = {
 
 const VERIFIED: readonly EventVerification[] = [
   "verified",
-  "studio-signed",
+  "paypal-emulator-signed",
   "polled",
 ];
 

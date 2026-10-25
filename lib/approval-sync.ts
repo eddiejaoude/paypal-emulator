@@ -49,7 +49,7 @@ async function subscriberFromDetail(
     plan = await resolvePlan(planId, async () => token);
   } catch (err) {
     console.warn(
-      `[studio] Could not read plan ${planId} from PayPal for subscription ${detail.id}, so it is stored without the plan's price: ${err instanceof Error ? err.message : String(err)}`,
+      `[paypal-emulator] Could not read plan ${planId} from PayPal for subscription ${detail.id}, so it is stored without the plan's price: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
   const price = subscriptionPrice(

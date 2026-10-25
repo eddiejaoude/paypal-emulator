@@ -192,8 +192,8 @@ export async function refreshPayPalToken(
  * credential test, which performs its own exchange and must send the same
  * pair offline rather than a second invented one.
  */
-export const OFFLINE_CLIENT_ID = "studio-offline-client";
-export const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
+export const OFFLINE_CLIENT_ID = "paypal-emulator-offline-client";
+export const OFFLINE_CLIENT_SECRET = "paypal-emulator-offline-secret";
 
 /**
  * Exchange client credentials for a bearer token, caching it until shortly

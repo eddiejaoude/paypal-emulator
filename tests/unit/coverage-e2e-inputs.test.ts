@@ -603,7 +603,7 @@ describe("a previous run's inputs", () => {
   let root = "";
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), "studio-coverage-inputs-"));
+    root = mkdtempSync(path.join(tmpdir(), "paypal-emulator-coverage-inputs-"));
     for (const server of EXPECTED_SERVERS) {
       const dir = path.join(root, serverCoverageDir(server));
       mkdirSync(dir, { recursive: true });
@@ -691,7 +691,7 @@ describe("the cache directory the reset removes", () => {
   let root = "";
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), "studio-coverage-cache-"));
+    root = mkdtempSync(path.join(tmpdir(), "paypal-emulator-coverage-cache-"));
   });
 
   afterEach(() => {

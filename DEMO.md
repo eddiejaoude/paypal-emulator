@@ -39,7 +39,7 @@ npm ci
 npm run dev
 ```
 
-The storefront serves [127.0.0.1:2998](http://127.0.0.1:2998) and needs no environment file offline. Its defaults are PayPal Emulator's recording proxy at `http://127.0.0.1:2999/api/paypal`, the emulator's documented `studio-mock` credential pair, and `http://127.0.0.1:2998` as the origin the buyer is returned to.
+The storefront serves [127.0.0.1:2998](http://127.0.0.1:2998) and needs no environment file offline. Its defaults are PayPal Emulator's recording proxy at `http://127.0.0.1:2999/api/paypal`, the emulator's documented `paypal-emulator-mock` credential pair, and `http://127.0.0.1:2998` as the origin the buyer is returned to.
 
 Say why the storefront exists while it boots: separate Next.js application, own `package.json`, own lockfile, own configuration, imports nothing from PayPal Emulator. It knows one base URL and nothing about which backend answers it.
 
@@ -66,7 +66,7 @@ Two independent flips. PayPal Emulator first, then the storefront.
 
 ### PayPal Emulator side
 
-1. **Store a sandbox app.** Header **+** opens "Add a sandbox app": name, client id, secret. PayPal Emulator exchanges the pair against PayPal's sandbox before storing anything, so a credential copied from the Live tab is refused there and then instead of failing hours later. Secrets go to `.studio/state.json`, never to `.env.local`.
+1. **Store a sandbox app.** Header **+** opens "Add a sandbox app": name, client id, secret. PayPal Emulator exchanges the pair against PayPal's sandbox before storing anything, so a credential copied from the Live tab is refused there and then instead of failing hours later. Secrets go to `.paypal-emulator/state.json`, never to `.env.local`.
 2. **Move the API target.** Sidebar foot: **API target**, reading **Local emulator**, with **Switch to the PayPal sandbox** under it. The header sync menu offers **Switch to PayPal sandbox & sync**, which switches and runs the first sync in one click. A toast offers **Undo**.
 3. **Do not set `PAYPAL_EMULATOR_OFFLINE=1`** for a demo you intend to switch during. It pins the emulator and locks that control, and the UI prints the reason.
 4. **Sync.** A freshly switched sandbox has empty pages, because each sandbox app owns its own database file and sample rows belong to the emulator. Use **Sync sandbox data** in the sync menu.
@@ -89,7 +89,7 @@ Restart `npm run dev` afterwards: the environment, the cached bearer token and t
 Why each one:
 
 - **The base URL does not change, and cannot.** `examples/nextjs-checkout/src/lib/paypal.ts` refuses any `PAYPAL_API_BASE` that is not loopback HTTP with the message "Production PayPal access is not supported by this demo." The storefront keeps calling `http://127.0.0.1:2999/api/paypal`, and the recording proxy follows PayPal Emulator's own target: emulator before the switch, PayPal's sandbox after it. Nothing in the storefront knows which one answered, which is the property the proxy exists to give an application.
-- **Credentials become yours.** `studio-mock` authenticates against the emulator only. The proxy relays the `Authorization` header verbatim and never substitutes the selected app's, so the storefront has to send a real pair. Use the same app as the selected profile: `verify-webhook-signature` only recognizes a webhook id owned by the app whose token asks about it.
+- **Credentials become yours.** `paypal-emulator-mock` authenticates against the emulator only. The proxy relays the `Authorization` header verbatim and never substitutes the selected app's, so the storefront has to send a real pair. Use the same app as the selected profile: `verify-webhook-signature` only recognizes a webhook id owned by the app whose token asks about it.
 - **`PAYPAL_WEBHOOK_ID` becomes mandatory.** PayPal Emulator attaches `x-studio-webhook-id` to a forwarded delivery only when the source delivery carried one. An emulator delivery does, a real PayPal delivery does not, so without the variable every forwarded sandbox delivery is rejected with "Required PayPal signature headers are missing." Read the id off the Webhooks page after the tunnel registers.
 
 Nothing else changes. The create-order call still uses the deprecated top-level `application_context`, which sandbox honors, as a narrow PayPal Emulator compatibility exception recorded in the [example's docs page](http://localhost:2999/docs/examples/nextjs-checkout). The approval-link allowlist in the same file already accepts `https://www.sandbox.paypal.com`, and refuses a live `www.paypal.com` link.

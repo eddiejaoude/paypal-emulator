@@ -29,7 +29,7 @@ import type { InValue } from "@libsql/client";
  * lib/sample-events.ts daysAgo, lib/sample-requests.ts minutesAgo) so a first
  * boot shows a live-looking dashboard. That relativity is computed once, at
  * seed time, and then persisted: the offline seeder only re-runs when the
- * payments table is empty, so a `.studio/offline.db` created a week ago serves
+ * payments table is empty, so a `.paypal-emulator/offline.db` created a week ago serves
  * a week-old showcase — every activity item reading "11d ago" (#104).
  *
  * So on an offline boot the sample dataset is SHIFTED forward by its own age:

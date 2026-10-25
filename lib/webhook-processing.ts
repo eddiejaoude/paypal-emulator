@@ -168,7 +168,7 @@ async function planChange(
     plan = await resolvePlan(planId, token);
   } catch (err) {
     console.warn(
-      `[studio] Could not read plan ${planId} from PayPal for subscription ${stored.id}, so its price is stored as unknown: ${err instanceof Error ? err.message : String(err)}`,
+      `[paypal-emulator] Could not read plan ${planId} from PayPal for subscription ${stored.id}, so its price is stored as unknown: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
   return {

@@ -864,7 +864,7 @@ export async function runJourney(
     // restarted dev server is told apart from an injected chaos failure.
     const lastStep = steps[steps.length - 1]?.label ?? "no step completed";
     console.error(
-      `[studio] the ${journeyId} scenario stopped after ${steps.length} ` +
+      `[paypal-emulator] the ${journeyId} scenario stopped after ${steps.length} ` +
         `step(s), last: ${lastStep}.`,
       err,
     );

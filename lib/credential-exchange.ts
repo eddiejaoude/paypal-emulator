@@ -171,7 +171,7 @@ export async function exchangeCredentials(args: {
       outcome.error = err.message;
     } else {
       console.error(
-        "[studio] could not complete the token exchange: the failure carried no message.",
+        "[paypal-emulator] could not complete the token exchange: the failure carried no message.",
         err,
       );
       outcome.error =

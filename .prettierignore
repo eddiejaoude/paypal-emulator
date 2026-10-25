@@ -7,7 +7,7 @@ build/
 node_modules/
 
 # PayPal Emulator local data
-.studio/
+.paypal-emulator/
 
 # Generated / lockfiles
 package-lock.json

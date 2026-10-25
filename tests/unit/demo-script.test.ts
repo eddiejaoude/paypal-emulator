@@ -249,7 +249,7 @@ describe("supervise", { timeout: 30_000 }, () => {
       [
         {
           name: "missing",
-          command: join(tmpdir(), "studio-demo-no-such-command"),
+          command: join(tmpdir(), "paypal-emulator-demo-no-such-command"),
           args: [],
           cwd: process.cwd(),
           env: { ...process.env },

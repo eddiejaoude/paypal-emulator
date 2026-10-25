@@ -92,7 +92,7 @@ export class ScenarioContext {
 
   /**
    * A resource name unique to this run and recognisable in the sandbox
-   * account: `studio-contract-<runid>-plan`. Products cannot be deleted
+   * account: `emulator-contract-<runid>-plan`. Products cannot be deleted
    * through PayPal's API, so this prefix is the only handle a human has on
    * what the suite left behind.
    *

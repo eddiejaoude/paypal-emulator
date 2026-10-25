@@ -183,7 +183,7 @@ export default defineConfig({
     alias: [
       // Every database open through a public entrypoint that can reach a
       // local file, checked against the temp data dir the test file asked
-      // for. The suite used to reach the developer's real .studio whenever a
+      // for. The suite used to reach the developer's real .paypal-emulator whenever a
       // static import froze the path (#285). `/sqlite3` is in the list
       // because it is the entrypoint `.` and `/node` delegate a `file:` url
       // to: it opens the database through libSQL's native handle, which no

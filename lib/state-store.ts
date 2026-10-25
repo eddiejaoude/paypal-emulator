@@ -27,7 +27,7 @@ import { dataDir, pinnedOfflineByEnv } from "@/lib/env-flags";
  *   2. Settings like the sync window are shared across offline / sandbox — a
  *      developer sets "14 days" once, not once per environment.
  *
- * It's a tiny JSON file (.studio/state.json). Reads/writes are synchronous so a
+ * It's a tiny JSON file (.paypal-emulator/state.json). Reads/writes are synchronous so a
  * setConfig never interleaves with a concurrent one across an await boundary.
  * The functions stay async to preserve their previous (DB-backed) signatures.
  */
@@ -48,7 +48,7 @@ const PRESERVED_PREFIX = `${STATE_FILE_NAME}.corrupt-`;
 // imports above every statement, so a unit test whose FIRST line redirected
 // PAYPAL_EMULATOR_DATA_DIR was already too late if anything it imported reached this
 // file — and the whole suite then read, and WROTE, the developer's real
-// .studio: unrecoverable webhook-only rows, deleted by tests that DELETE
+// .paypal-emulator: unrecoverable webhook-only rows, deleted by tests that DELETE
 // (#285). The import that armed it was three modules away and added for an
 // unrelated reason, which is the point: nothing must capture a data-dir path
 // at module scope again, here or in lib/db.ts.
@@ -211,7 +211,7 @@ function preserveUnreadableState(reason: string): void {
     if (unmovableStateReported) return;
     unmovableStateReported = true;
     console.error(
-      `[studio] ${file} could not be read as JSON: ${reason}. Moving it ` +
+      `[paypal-emulator] ${file} could not be read as JSON: ${reason}. Moving it ` +
         `aside failed too (${err instanceof Error ? err.message : String(err)}), ` +
         "so PayPal Emulator is starting from an empty state and the next write may " +
         "replace it. Copy the file somewhere safe before using the dashboard.",
@@ -219,7 +219,7 @@ function preserveUnreadableState(reason: string): void {
     return;
   }
   console.error(
-    `[studio] ${file} could not be read as JSON: ${reason}. It has been ` +
+    `[paypal-emulator] ${file} could not be read as JSON: ${reason}. It has been ` +
       `preserved as ${preserved} and PayPal Emulator is starting from an empty state. ` +
       "Fix the JSON and rename it back to keep your sandbox profiles.",
   );
@@ -714,7 +714,7 @@ function parsedProfiles(): readonly CredentialProfile[] {
     if (idCollisionReported !== raw) {
       idCollisionReported = raw;
       console.error(
-        `[studio] ${paths().file} lists two sandbox profiles whose ids differ ` +
+        `[paypal-emulator] ${paths().file} lists two sandbox profiles whose ids differ ` +
           `only by case ("${collision[0]}" and "${collision[1]}"). On a ` +
           "case-insensitive filesystem both name one sandbox database file, " +
           "so two connections would overwrite each other's rows. PayPal Emulator is " +
@@ -729,7 +729,7 @@ function parsedProfiles(): readonly CredentialProfile[] {
   // read the broken entry rather than on every database call.
   if (profilesDropped) {
     console.error(
-      `[studio] ${paths().file} lists ${normalised.length} sandbox profiles ` +
+      `[paypal-emulator] ${paths().file} lists ${normalised.length} sandbox profiles ` +
         `but ${normalised.length - profiles.length} of them could not be ` +
         "read. An entry needs an id PayPal Emulator can name a file with, a client " +
         "id and a secret. PayPal Emulator is carrying on with the " +
@@ -885,7 +885,7 @@ export function firstRunUnanswered(): boolean {
 // record that it is PayPal Emulator's to delete — leaking it against that app's
 // ten-webhook cap forever.
 
-const TUNNEL_WEBHOOKS_KEY = "studio_tunnel_webhook_ids";
+const TUNNEL_WEBHOOKS_KEY = "paypal_emulator_tunnel_webhook_ids";
 
 /** One endpoint PayPal Emulator registered, and the profile whose app holds it. */
 export interface OwnedTunnelWebhook {
@@ -941,7 +941,7 @@ export async function removeOwnedTunnelWebhook(id: string): Promise<void> {
 // ─── Legacy adoption ───────────────────────────────────────────────────────
 
 /**
- * Seed the state file from a legacy events.db's studio_config rows during
+ * Seed the state file from a legacy events.db's paypal_emulator_config rows during
  * migration. Carries the data source and every shared setting across, dropping
  * only the moved data_source key from the generic config bag.
  */

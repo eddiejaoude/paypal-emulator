@@ -79,8 +79,11 @@ export const REQUIRED_OFF = "0";
  * The prefix every resource this suite creates carries, so anything it leaves
  * behind in the sandbox account is identifiable at a glance — products cannot
  * be deleted through the API, so the name is the only cleanup a human has.
+ * Kept short on purpose: a `<prefix>-<runid>-<label>` request id must stay
+ * under the 40-character opaque-run rule in lib/scrub.ts, or failure output
+ * redacts the one id a reader needs to find the call.
  */
-export const RESOURCE_PREFIX = "studio-contract";
+export const RESOURCE_PREFIX = "emulator-contract";
 
 /**
  * What a developer with no sandbox app needs to know, printed by the skip.

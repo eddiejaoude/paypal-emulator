@@ -53,7 +53,7 @@ const CLIENT_SECRET = "EFakeClientSecretValue77";
 const CARD_NUMBER = "4111111111111111";
 const PASSWORD = "hunter2-configured";
 const BUYER_EMAIL = "ada.buyer@personal.example.com";
-const COOKIE = "studio_session=c0ffee";
+const COOKIE = "paypal_emulator_session=c0ffee";
 
 const SECRETS = [
   ACCESS_TOKEN,
@@ -87,7 +87,7 @@ function delivery(
     type: "PAYMENT.CAPTURE.COMPLETED",
     receivedAt: "2026-09-16T09:00:05.000Z",
     resourceId: CAPTURE_ID,
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     forwarded: true,
     attempts: [],
@@ -115,7 +115,7 @@ function checkoutEvidence(): JourneyEvidence {
     },
     proxyBase: "http://localhost:2999/api/paypal",
     targetLabel: "Local emulator",
-    forwardUrl: `https://studio:${PASSWORD}@hooks.example.test/paypal`,
+    forwardUrl: `https://paypal-emulator:${PASSWORD}@hooks.example.test/paypal`,
     calls: [
       call({
         id: "log-token",
@@ -218,7 +218,7 @@ function checkoutEvidence(): JourneyEvidence {
         attempts: [
           {
             timestamp: "2026-09-16T09:00:06.000Z",
-            targetUrl: `https://studio:${PASSWORD}@hooks.example.test/paypal`,
+            targetUrl: `https://paypal-emulator:${PASSWORD}@hooks.example.test/paypal`,
             status: 401,
             latencyMs: 40,
             error: `Handler rejected Authorization: Bearer ${ACCESS_TOKEN}`,
@@ -629,7 +629,7 @@ function extract(zip: Buffer, dir: string): string[] {
 }
 
 describe("a cold copy of the archive", () => {
-  const dir = mkdtempSync(join(tmpdir(), "studio-debug-session-"));
+  const dir = mkdtempSync(join(tmpdir(), "paypal-emulator-debug-session-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it("opens a create, capture and webhook trace from files alone", () => {

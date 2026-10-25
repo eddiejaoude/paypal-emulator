@@ -54,7 +54,7 @@ export default function GlobalError({
         }}
       >
         <title>PayPal Emulator crashed</title>
-        <style>{`#studio-global-error-heading:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }`}</style>
+        <style>{`#paypal-emulator-global-error-heading:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }`}</style>
         <main style={{ width: "100%", maxWidth: "32rem" }}>
           <div
             role="alert"
@@ -66,7 +66,7 @@ export default function GlobalError({
             }}
           >
             <h1
-              id="studio-global-error-heading"
+              id="paypal-emulator-global-error-heading"
               ref={headingRef}
               tabIndex={-1}
               style={{

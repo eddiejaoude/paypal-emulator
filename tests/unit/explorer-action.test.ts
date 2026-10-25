@@ -165,7 +165,7 @@ describe("loadExplorerOperation", () => {
   });
 
   it("refuses a cross-origin call rather than answering it", async () => {
-    requestHeaders.host = "studio.example.com";
+    requestHeaders.host = "paypal-emulator.example.com";
     await expect(
       explorer.loadExplorerOperation("POST /v2/checkout/orders"),
     ).rejects.toThrow();
@@ -176,7 +176,7 @@ describe("sendExplorerRequest", () => {
   it("sends a conforming draft through the loopback proxy and reports the answer", async () => {
     const result = await explorer.sendExplorerRequest(
       draft("POST /v2/checkout/orders", {
-        headers: { "PayPal-Request-Id": "studio-fixed-1" },
+        headers: { "PayPal-Request-Id": "paypal-emulator-fixed-1" },
         body: JSON.stringify({
           intent: "CAPTURE",
           purchase_units: [
@@ -190,7 +190,7 @@ describe("sendExplorerRequest", () => {
       success: true,
       status: 201,
       target: "emulator",
-      requestId: "studio-fixed-1",
+      requestId: "paypal-emulator-fixed-1",
     });
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
     expect(sent().url).toBe(
@@ -619,7 +619,7 @@ describe("sendExplorerRequest", () => {
   });
 
   it("refuses a cross-origin call rather than sending it", async () => {
-    requestHeaders.host = "studio.example.com";
+    requestHeaders.host = "paypal-emulator.example.com";
     await expect(
       explorer.sendExplorerRequest(draft("POST /v2/checkout/orders")),
     ).rejects.toThrow();

@@ -122,7 +122,7 @@ export async function loadCatalogInput(): Promise<LoadedCatalog> {
   // one — while a per-request re-read of the same broken file stays quiet.
   warnOnce(
     `catalog-file-unevaluable:${error}`,
-    `[studio] Could not evaluate ${path}: ${error}\n` +
+    `[paypal-emulator] Could not evaluate ${path}: ${error}\n` +
       "  Serving the catalog compiled into the build instead, which may be " +
       "out of date. Apply, drift and the dashboard all use that copy until " +
       "the file parses again.",

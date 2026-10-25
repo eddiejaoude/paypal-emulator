@@ -51,7 +51,7 @@ function seedBuild(
   routes: Record<string, Record<string, string[]>>,
   { buildManifest = true } = {},
 ): string {
-  const root = mkdtempSync(join(tmpdir(), "studio-route-bundle-"));
+  const root = mkdtempSync(join(tmpdir(), "paypal-emulator-route-bundle-"));
   roots.push(root);
   const next = join(root, ".next");
   for (const [file, body] of Object.entries(CHUNKS)) {
@@ -226,7 +226,7 @@ describe("npm run bundle:routes", () => {
   });
 
   it("exits non-zero naming the missing file when the directory has no build", () => {
-    const empty = mkdtempSync(join(tmpdir(), "studio-route-bundle-"));
+    const empty = mkdtempSync(join(tmpdir(), "paypal-emulator-route-bundle-"));
     roots.push(empty);
 
     const run = spawnSync(process.execPath, [SCRIPT], {

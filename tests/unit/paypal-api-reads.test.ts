@@ -556,7 +556,7 @@ describe("a 403 from Transaction Search, in the reader's words (#826)", () => {
       expect(reported).toHaveBeenCalledTimes(1);
       const logged = String(at(reported.mock.calls, 0)[0]);
       expect(logged).toContain(
-        `[studio] reference ${reference ?? ""}: ${logs}.`,
+        `[paypal-emulator] reference ${reference ?? ""}: ${logs}.`,
       );
       expect(logged).toContain('{"name":"NOT_AUTHORIZED"}');
       expect(logged).toContain("d3bu9id403");

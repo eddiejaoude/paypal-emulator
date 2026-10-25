@@ -89,7 +89,7 @@ function event(n: number): ReceivedEvent {
     }),
     forwarded: true,
     attempts: [],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     processed: true,
   };

@@ -85,7 +85,7 @@ export const LIVE_VERSION_HEADER = "x-studio-live-version";
  * to the browser as an "event: transfer" frame. Server-side channel for the
  * same vocabulary lib/paypal-emulator-stream.ts defines client-side.
  */
-export const PAYPAL_EMULATOR_TRANSFER = "studio:transfer";
+export const PAYPAL_EMULATOR_TRANSFER = "paypal-emulator:transfer";
 
 export function emitTransfer(event: PayPalEmulatorTransferEvent): void {
   eventBus.emit(PAYPAL_EMULATOR_TRANSFER, event);

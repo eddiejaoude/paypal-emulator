@@ -21,7 +21,7 @@ const hoisted = vi.hoisted(() => ({
   isOffline: vi.fn(async () => false),
   getApiBase: vi.fn(async () => "https://api-m.sandbox.paypal.com"),
   getForwardUrl: vi.fn(() => "http://localhost:3000/hook"),
-  /** The shared config store, standing in for .studio/state.json. */
+  /** The shared config store, standing in for .paypal-emulator/state.json. */
   config: new Map<string, string>(),
   paypalRequest: vi.fn(),
   getPayPalToken: vi.fn(async () => "TOKEN"),
@@ -143,7 +143,7 @@ vi.mock("@/lib/webhook-processing", () => ({
 }));
 vi.mock("@/lib/event-bus", () => ({
   emitTransfer: vi.fn((event: unknown) =>
-    hoisted.emit("studio-transfer", event),
+    hoisted.emit("paypal-emulator-transfer", event),
   ),
   eventBus: { emit: hoisted.emit },
   WEBHOOK_RECEIVED: "webhook-received",
@@ -318,7 +318,9 @@ describe("relaying", () => {
       hoisted.emit.mock.calls.filter(([name]) => name === "webhook-received"),
     ).toHaveLength(2);
     expect(
-      hoisted.emit.mock.calls.filter(([name]) => name === "studio-transfer"),
+      hoisted.emit.mock.calls.filter(
+        ([name]) => name === "paypal-emulator-transfer",
+      ),
     ).toHaveLength(2);
 
     const state = getPollerState();
@@ -395,7 +397,7 @@ describe("relaying", () => {
       eventsForwarded: 0,
     });
     expect(hoisted.addAttempt).toHaveBeenCalledTimes(1);
-    expect(hoisted.emit).toHaveBeenCalledWith("studio-transfer", {
+    expect(hoisted.emit).toHaveBeenCalledWith("paypal-emulator-transfer", {
       kind: "webhook",
       direction: "inbound",
       outcome: "ok",
@@ -428,7 +430,8 @@ describe("relaying", () => {
       await flush();
 
       const failures = warn.mock.calls.filter(
-        ([message]) => message === "[studio] webhook processing failed",
+        ([message]) =>
+          message === "[paypal-emulator] webhook processing failed",
       );
       expect(failures).toHaveLength(1);
       const [, ids, error] = at(failures, 0);
@@ -465,7 +468,8 @@ describe("relaying", () => {
 
       const unrecorded = warn.mock.calls.filter(
         ([message]) =>
-          message === "[studio] could not record webhook processing outcome",
+          message ===
+          "[paypal-emulator] could not record webhook processing outcome",
       );
       expect(unrecorded).toHaveLength(1);
       expect(at(unrecorded, 0)[1]).toEqual({ rowId: "WH-UNRECORDED" });

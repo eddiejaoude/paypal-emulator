@@ -159,7 +159,7 @@ describe("fieldChanges", () => {
           body: {
             id: "P-PAYPAL-EMULATOR-1",
             update_time: "2026-10-01T08:00:00+01:00",
-            debug_id: "studio-0001",
+            debug_id: "paypal-emulator-0001",
             links: [
               {
                 href: "http://localhost:2999/api/mock/v1/billing/plans/P-PAYPAL-EMULATOR-1",
@@ -501,7 +501,7 @@ describe("refusals", () => {
       recording(
         "sandbox",
         "GET",
-        "/v1/notifications/certs/studio-cert",
+        "/v1/notifications/certs/paypal-emulator-cert",
         200,
         {},
       ),

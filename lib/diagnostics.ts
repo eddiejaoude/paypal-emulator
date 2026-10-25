@@ -50,8 +50,8 @@ import { scrub } from "@/lib/scrub";
 /**
  * Bundle format revision. Bump when a field's meaning changes.
  *
- * 2: `studio.environment` (the literal PAYPAL_ENVIRONMENT) gave way to
- * `studio.offlinePinned` + `studio.profileCount`. Credentials moved into
+ * 2: `paypal-emulator.environment` (the literal PAYPAL_ENVIRONMENT) gave way to
+ * `paypal-emulator.offlinePinned` + `paypal-emulator.profileCount`. Credentials moved into
  * stored profiles, so "which environment was declared" stopped being a
  * question the process could answer, and "is offline pinned, and how many
  * sandboxes are saved" is what actually explains the mode a reader is

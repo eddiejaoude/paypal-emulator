@@ -56,7 +56,7 @@ function event(
     status: "DELIVERED",
     resourceId: `CAP-${id}`,
     resourceType: "capture",
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     blockReason: null,
     origin: "local",
     processed: true,

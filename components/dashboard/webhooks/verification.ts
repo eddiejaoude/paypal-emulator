@@ -27,7 +27,7 @@ export function verificationChip(event: WebhookEvent): {
   switch (event.verification) {
     case "verified":
       return { label: "Verified by PayPal", className: "text-green-400" };
-    case "studio-signed":
+    case "paypal-emulator-signed":
       return { label: "PayPal Emulator-signed", className: "text-sky-400" };
     case "polled":
       return { label: "Polled", className: "text-orange-400" };
@@ -50,7 +50,7 @@ export function verificationDetail(event: WebhookEvent): string {
   switch (event.verification) {
     case "verified":
       return "Verified: PayPal confirmed this delivery's signature.";
-    case "studio-signed":
+    case "paypal-emulator-signed":
       return (
         "PayPal Emulator-signed: signed with PayPal Emulator\u2019s offline key over this exact " +
         "body and checked locally, so tampering is caught. Verifiable against " +

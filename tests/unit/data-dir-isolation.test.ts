@@ -1,5 +1,5 @@
 /**
- * The unit suite must not be able to reach the developer's real `.studio`,
+ * The unit suite must not be able to reach the developer's real `.paypal-emulator`,
  * and this file is the test that says so.
  *
  * It reproduces the shape of the bug rather than the symptom. #285 was found
@@ -9,7 +9,7 @@
  * and the three fixtures had just been INSERTED next to it. The cause was
  * `lib/state-store.ts` and `lib/db.ts` resolving the data dir into a
  * module-level constant. ESM hoists imports above every statement, so any
- * static import chain that reached either module froze the path at `.studio`
+ * static import chain that reached either module froze the path at `.paypal-emulator`
  * before `tempDataDir()` on the test's first line could redirect it. The
  * import that armed it was three modules away and added for an unrelated
  * reason (`lib/paypal-api.ts` began importing the store in #277), which is
@@ -22,7 +22,7 @@
  * exact chain that armed it; the direct imports are there so this test does
  * not quietly stop defending anything the day that chain changes.
  *
- * The stakes are why this is worth a file of its own: `.studio/` holds rows
+ * The stakes are why this is worth a file of its own: `.paypal-emulator/` holds rows
  * PayPal will not hand back. Subscribers accumulate only from webhook
  * deliveries and cannot be re-fetched, so a suite that writes there can
  * destroy something unrecoverable. `getSyncRunTotals` only added rows; the
@@ -67,7 +67,7 @@ const dir = tempDataDir("data-dir-isolation", {
 });
 
 /** The file the frozen constants used to name, whatever this machine holds. */
-const REAL_DATA_DIR = join(process.cwd(), ".studio");
+const REAL_DATA_DIR = join(process.cwd(), ".paypal-emulator");
 
 describe("the data dir a static import chain saw", () => {
   it("is not the one the module resolves from", () => {
@@ -116,7 +116,9 @@ describe("a data dir that moves after the first read", () => {
     // readState() runs on every getDb() call, so the resolved path is
     // memoised. A memo keyed on nothing would be the module-level constant
     // again with extra steps, so a change of PAYPAL_EMULATOR_DATA_DIR has to miss it.
-    const moved = mkdtempSync(join(tmpdir(), "studio-data-dir-moved-"));
+    const moved = mkdtempSync(
+      join(tmpdir(), "paypal-emulator-data-dir-moved-"),
+    );
     const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     try {
       process.env.PAYPAL_EMULATOR_DATA_DIR = moved;
@@ -138,7 +140,7 @@ describe("a data dir that moves after the first read", () => {
     // path, and two state files in two directories can genuinely share an
     // mtime to the millisecond. With the path left out of that key, one
     // directory's state answers for the other's.
-    const twin = mkdtempSync(join(tmpdir(), "studio-data-dir-twin-"));
+    const twin = mkdtempSync(join(tmpdir(), "paypal-emulator-data-dir-twin-"));
     const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     try {
       await setConfig("owner", "first");
@@ -179,7 +181,7 @@ describe("a data dir that moves after the first read", () => {
     const seeded = await getSyncRunTotals();
     expect(seeded.total).toBeGreaterThan(0);
 
-    const moved = mkdtempSync(join(tmpdir(), "studio-db-moved-"));
+    const moved = mkdtempSync(join(tmpdir(), "paypal-emulator-db-moved-"));
     const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     try {
       process.env.PAYPAL_EMULATOR_DATA_DIR = moved;
@@ -376,9 +378,9 @@ describe("the data-dir guard", () => {
     expect(message).toContain("refuses the real data dir");
   });
 
-  it("refuses one pointed at the real .studio", () => {
+  it("refuses one pointed at the real .paypal-emulator", () => {
     // The check is "under the temp root", not "inside PAYPAL_EMULATOR_DATA_DIR": a
-    // test that pointed the variable at `.studio` would otherwise pass its
+    // test that pointed the variable at `.paypal-emulator` would otherwise pass its
     // own check and be given exactly what the guard exists to withhold.
     const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     process.env.PAYPAL_EMULATOR_DATA_DIR = REAL_DATA_DIR;
@@ -426,7 +428,7 @@ describe("a blank PAYPAL_EMULATOR_DATA_DIR", () => {
   // database, state.json and the offline signing key went into a directory
   // named after whitespace, in whatever the working directory was, and
   // nothing said so. `""` used to mean the default, because the read was
-  // `process.env.PAYPAL_EMULATOR_DATA_DIR || ".studio"`; it is refused now, so the
+  // `process.env.PAYPAL_EMULATOR_DATA_DIR || ".paypal-emulator"`; it is refused now, so the
   // three path variables answer the same question the same way (#368).
   const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
   afterEach(() => {
@@ -515,7 +517,7 @@ describe("the data dir a child process gets", () => {
   // The hole no in-process guard can close: five unit files launch `node`,
   // `git` or the pre-push hook, and a child resolves its own paths in its own
   // process. With PAYPAL_EMULATOR_DATA_DIR simply absent, anything of PayPal Emulator's it ran
-  // would resolve the developer's real `.studio` and write there with nothing
+  // would resolve the developer's real `.paypal-emulator` and write there with nothing
   // watching. tests/setup.ts therefore leaves the variable set at all times.
   const printDataDir = [
     "-p",
@@ -549,7 +551,7 @@ describe("the data dir a child process gets", () => {
 
   it("refuses a hand-built environment that drops it", () => {
     // An inherited environment is safe by construction, so this is the one
-    // remaining way to hand a child the real `.studio`:
+    // remaining way to hand a child the real `.paypal-emulator`:
     // tests/support/git-sandbox.ts builds an environment from scratch, and a
     // copy of it that forgot this variable would take the guard off.
     let message = "";

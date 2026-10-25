@@ -8,14 +8,14 @@
  * Shared rather than copied because guards that disagree about what counts
  * as inside are a bug waiting to happen: the looser one would pass a path the
  * stricter one refuses, and whichever fires first would decide whether the
- * suite is allowed to touch the developer's real `.studio`.
+ * suite is allowed to touch the developer's real `.paypal-emulator`.
  *
  * Why any of this exists: `lib/state-store.ts` and `lib/db.ts` used to
  * resolve the data dir into a module-level constant, so any static import
- * chain that reached them froze it at the developer's real `.studio` before a
+ * chain that reached them froze it at the developer's real `.paypal-emulator` before a
  * test could redirect `PAYPAL_EMULATOR_DATA_DIR` — and ESM hoists imports above every
  * statement, so `tempDataDir()` on line one is still too late. The suite then
- * read and WROTE live data: rows in `.studio/` arrive only from webhook
+ * read and WROTE live data: rows in `.paypal-emulator/` arrive only from webhook
  * deliveries and can never be re-fetched, and `state.json` holds credential
  * profiles in plaintext that `writeState()` replaces by rename. It surfaced
  * as one arithmetic failure on one machine and passed everywhere else, which
@@ -30,7 +30,7 @@ import { expect } from "vitest";
  * Vitest evaluates the policy setup before each test module, while cwd is the
  * repository root. Capture that root before any test can change directories.
  */
-const REAL_DATA_DIR = resolve(process.cwd(), ".studio");
+const REAL_DATA_DIR = resolve(process.cwd(), ".paypal-emulator");
 
 /**
  * The directory tests/setup.ts points `PAYPAL_EMULATOR_DATA_DIR` at before each test
@@ -46,7 +46,7 @@ const REAL_DATA_DIR = resolve(process.cwd(), ".studio");
  */
 export const QUARANTINE_DATA_DIR = resolve(
   tmpdir(),
-  `studio-test-quarantine-${process.pid}`,
+  `paypal-emulator-test-quarantine-${process.pid}`,
 );
 
 export interface RefusedDataPath {
@@ -117,13 +117,13 @@ export function checkDataDir(dir: string | undefined): DataDirVerdict {
     return {
       ok: false,
       reason:
-        "no PAYPAL_EMULATOR_DATA_DIR is set, so this resolved to whatever `.studio` the " +
+        "no PAYPAL_EMULATOR_DATA_DIR is set, so this resolved to whatever `.paypal-emulator` the " +
         "process happened to be pointed at, which is the developer's real " +
         "one. Call tempDataDir() at the top of the test file",
     };
   }
   // The temp root, not just "inside PAYPAL_EMULATOR_DATA_DIR": a test that pointed the
-  // variable at `.studio` itself would otherwise pass its own check.
+  // variable at `.paypal-emulator` itself would otherwise pass its own check.
   const root = resolve(tmpdir());
   const target = resolve(dir);
   if (target !== root && !target.startsWith(root + sep)) {
@@ -157,7 +157,7 @@ export function checkDataDir(dir: string | undefined): DataDirVerdict {
  * assertions would otherwise read a directory it shares with every other
  * file in the worker. A child inheriting it is the quarantine working as
  * intended: whatever it writes lands in a throwaway directory instead of the
- * developer's real `.studio`, which is the only outcome that matters once
+ * developer's real `.paypal-emulator`, which is the only outcome that matters once
  * the work has left this process and no guard can watch it.
  */
 export function refuseChildDataDir(dir: string | undefined): string | null {

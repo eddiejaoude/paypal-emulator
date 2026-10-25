@@ -184,7 +184,7 @@ describe("bounded storage for tunnel deliveries", () => {
   const spared: Array<[string, EventVerification, DeliveryOrigin]> = [
     ["keep-verified", "verified", "tunnel"],
     ["keep-pending", "verification-pending", "tunnel"],
-    ["keep-studio-signed", "studio-signed", "tunnel"],
+    ["keep-paypal-emulator-signed", "paypal-emulator-signed", "tunnel"],
     ["keep-polled", "polled", "local"],
     // Unverified, but it arrived on loopback — inside the trust boundary,
     // and not something an internet sender can flood PayPal Emulator with.

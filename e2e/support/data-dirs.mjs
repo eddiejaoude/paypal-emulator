@@ -3,11 +3,11 @@
  *
  * Two root directories with different owners sit side by side:
  *
- *   .studio/       the developer's own PayPal Emulator data: databases, webhook
+ *   .paypal-emulator/       the developer's own PayPal Emulator data: databases, webhook
  *                  history, cassettes, the offline signing key and the
  *                  credential profiles in plaintext. No part of the e2e
  *                  harness may write here.
- *   .studio-e2e/   disposable Playwright data. Every PayPal Emulator test server owns
+ *   .paypal-emulator-e2e/   disposable Playwright data. Every PayPal Emulator test server owns
  *                  exactly one child of it, which its webServer command wipes
  *                  on boot (e2e/support/reset-data-dir.mjs).
  *
@@ -20,7 +20,7 @@
  * typed its own path would keep passing against a stale directory after the
  * server moved.
  *
- * Kept OUT of `.studio/` on purpose: the reset is a recursive delete, and a
+ * Kept OUT of `.paypal-emulator/` on purpose: the reset is a recursive delete, and a
  * path mistake beneath the directory holding the developer's credentials has
  * the larger blast radius.
  *
@@ -33,10 +33,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 /** The developer's own data directory, relative to the repository root. */
-export const DEVELOPER_DATA_DIR = ".studio";
+export const DEVELOPER_DATA_DIR = ".paypal-emulator";
 
 /** The disposable root every e2e PayPal Emulator server's data dir lives under. */
-export const E2E_DATA_ROOT = ".studio-e2e";
+export const E2E_DATA_ROOT = ".paypal-emulator-e2e";
 
 /** The generated catalog source a server's "Save" writes, inside its data dir. */
 export const E2E_CATALOG_FILE = "paypal.catalog.generated.ts";

@@ -28,7 +28,7 @@ import { REDACTED, scrub } from "@/lib/scrub";
 tempDataDir("diagnostics", { environment: "offline" });
 const CLIENT_SECRET = "EOssrtBQ7SUPERSECRETclientsecretvalue0001xyz";
 const BEARER = "A21AAJ00SUPERSECRETaccesstoken00000000000000000000000000000000";
-const COOKIE = "studio_session=SUPERSECRETcookievalue0001";
+const COOKIE = "paypal_emulator_session=SUPERSECRETcookievalue0001";
 const CARD = "4111111111111111";
 const CVV = "737";
 const PAYER_EMAIL = "jane.doe@email.com";

@@ -170,7 +170,7 @@ interface Outcome {
 
 // ─────────────────────────────────────────────────────── sandbox: stubs & repos
 
-const sandbox = mkdtempSync(join(tmpdir(), "studio-pre-push-"));
+const sandbox = mkdtempSync(join(tmpdir(), "paypal-emulator-pre-push-"));
 const stubDir = join(sandbox, "bin");
 const logDir = join(sandbox, "log");
 const repoDir = join(sandbox, "repo");

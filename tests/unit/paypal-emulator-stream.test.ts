@@ -3,7 +3,7 @@
  *
  * The contract the whole motion layer hangs off: one discriminated union on
  * the wire ("event: transfer" SSE frames) and one CustomEvent name on the
- * window ("studio:transfer"). Both are pinned here so a rename on one side
+ * window ("paypal-emulator:transfer"). Both are pinned here so a rename on one side
  * cannot silently disconnect producer from consumer.
  *
  * The boundary cases are the point: a generic refresh payload must never
@@ -24,7 +24,7 @@ import {
 describe("the wire and window names", () => {
   it("pins the SSE event name and the CustomEvent name", () => {
     expect(PAYPAL_EMULATOR_TRANSFER_SSE).toBe("transfer");
-    expect(PAYPAL_EMULATOR_TRANSFER_EVENT).toBe("studio:transfer");
+    expect(PAYPAL_EMULATOR_TRANSFER_EVENT).toBe("paypal-emulator:transfer");
   });
 });
 

@@ -305,5 +305,5 @@ export function buildExplorerRequest(
  * capture. A new logical operation asks for a new key.
  */
 export function newRequestId(): string {
-  return `studio-${crypto.randomUUID()}`;
+  return `paypal-emulator-${crypto.randomUUID()}`;
 }

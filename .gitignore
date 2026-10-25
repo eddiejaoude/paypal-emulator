@@ -61,7 +61,7 @@ next-env.d.ts
 # PayPal Emulator local data: the developer's own databases, webhook history,
 # cassettes, signing key and sandbox credentials. Persists across restarts,
 # never commit, and no test may write here.
-.studio/
+.paypal-emulator/
 
 # The local record of the last successful upstream OpenAPI freshness check
 # (scripts/openapi-drift.mjs). It describes THIS machine's last look at
@@ -71,20 +71,20 @@ next-env.d.ts
 /.cache/
 
 # e2e data: disposable. Every Playwright PayPal Emulator server owns one child of
-# .studio-e2e/ (e2e/support/data-dirs.mjs) and wipes it on boot (#830). The
+# .paypal-emulator-e2e/ (e2e/support/data-dirs.mjs) and wipes it on boot (#830). The
 # clean-tree reporter (e2e/support/clean-tree-reporter.ts) reads `git status`,
 # so an ignored dir is also the difference between a green run and a phantom
 # "the suite dirtied the tree".
-/.studio-e2e/
+/.paypal-emulator-e2e/
 # Legacy e2e data dirs. Before #830 every project wrote a flat root-level
-# `.studio-<name>/` instead, and those stay on a machine that ran an older
+# `.paypal-emulator-<name>/` instead, and those stay on a machine that ran an older
 # suite until the developer deletes them. Matched by shape rather than listed
 # one by one, for the reason it was introduced: a list only stayed complete
 # while somebody remembered to edit it, and removing a project left its
 # directory BEHIND but no longer ignored, so a machine that had run the old
-# suite would stage `.studio-live-refused/` with the next `git add -A` (#274
+# suite would stage `.paypal-emulator-live-refused/` with the next `git add -A` (#274
 # security review). Keep it while such directories can still exist.
-/.studio-*/
+/.paypal-emulator-*/
 /playwright-report/
 /test-results/
 # PW_PR_EVIDENCE=1 named screenshots (e2e/support/pr-evidence.ts, #498).

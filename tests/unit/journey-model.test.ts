@@ -159,7 +159,7 @@ function delivery(
     type: "PAYMENT.CAPTURE.COMPLETED",
     receivedAt: "2026-09-16T09:00:08.000Z",
     resourceId: CAPTURE_ID,
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     forwarded: true,
     attempts: [],

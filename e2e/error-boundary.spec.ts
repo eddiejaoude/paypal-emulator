@@ -57,7 +57,7 @@ test.describe("Error boundaries", () => {
     // The recovery advice names the narrow route first and warns before the
     // destructive one: it never tells the developer to delete the data
     // directory without saying that the credentials go with it (#845).
-    await expect(alert).not.toContainText(/delete .*\.studio\/?,/);
+    await expect(alert).not.toContainText(/delete .*\.paypal-emulator\/?,/);
     await expect(
       alert.getByRole("link", { name: "Reset all data in Settings" }),
     ).toHaveAttribute(
@@ -121,7 +121,7 @@ test.describe("Error boundaries", () => {
     await expect(heading).toBeFocused();
     await expect(page.getByText(/Forced root failure/)).toBeVisible();
     await expect(alert).not.toContainText("digest");
-    await expect(alert).not.toContainText(/delete .*\.studio\/?,/);
+    await expect(alert).not.toContainText(/delete .*\.paypal-emulator\/?,/);
     await expect(alert).toContainText(
       "Deleting the whole data directory also deletes your stored sandbox credentials.",
     );

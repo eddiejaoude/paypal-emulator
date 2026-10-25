@@ -123,7 +123,9 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
       },
     );
     expect(ok.status()).toBe(200);
-    expect(ok.headers()["x-studio-verified-by"]).toBe("studio-poll-signature");
+    expect(ok.headers()["x-studio-verified-by"]).toBe(
+      "paypal-emulator-poll-signature",
+    );
     expect(
       ((await ok.json()) as { verification_status: string })
         .verification_status,

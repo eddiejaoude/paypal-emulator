@@ -203,7 +203,7 @@ export const MOCK_DELIVERY_ID_PREFIX = "WH-MOCK-";
 
 const VERIFICATIONS: readonly EventVerification[] = [
   "verified",
-  "studio-signed",
+  "paypal-emulator-signed",
   "polled",
   "failed",
   "unverified",
@@ -220,7 +220,7 @@ const ORIGINS: readonly DeliveryOrigin[] = ["tunnel", "local", "unknown"];
  */
 const RETAINED_VERIFICATIONS: Record<string, true> = {
   verified: true,
-  "studio-signed": true,
+  "paypal-emulator-signed": true,
   polled: true,
   "verification-pending": true,
 };
@@ -237,7 +237,7 @@ const RETAINED_VERIFICATIONS: Record<string, true> = {
 export const MAX_UNAUTHENTICATED_TUNNEL_EVENTS = 5000;
 
 /** SQL predicate for the prunable set — one definition, used twice below. */
-const PRUNABLE = `verification NOT IN ('verified', 'studio-signed', 'polled',
+const PRUNABLE = `verification NOT IN ('verified', 'paypal-emulator-signed', 'polled',
                                        'verification-pending')
                   AND delivery_origin = 'tunnel'`;
 

@@ -173,10 +173,10 @@ describe("redactForStorage — ending a token (#1024)", () => {
   it("leaves a `token` field off that path alone", () => {
     const { requestBody } = redactForStorage({
       path: "/v2/checkout/orders",
-      requestBody: "token=studio-mock",
+      requestBody: "token=paypal-emulator-mock",
       responseBody: "",
     });
-    expect(requestBody).toBe("token=studio-mock");
+    expect(requestBody).toBe("token=paypal-emulator-mock");
   });
 });
 

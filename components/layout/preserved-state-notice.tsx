@@ -58,7 +58,7 @@ export function PreservedStateNotice() {
         PayPal Emulator preserved it as{" "}
         {/* The full path is in the server console; here it would wrap over two
             lines, so the title carries it for the developer whose data dir is
-            not the default .studio (subscriber-actions.tsx precedent). */}
+            not the default .paypal-emulator (subscriber-actions.tsx precedent). */}
         <span className="font-mono text-amber-200" title={preserved}>
           {basename(preserved)}
         </span>{" "}

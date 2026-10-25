@@ -86,7 +86,7 @@ vi.mock("@/lib/sync-data-types", async (importOriginal) => {
 // which is all the manager checks before spawning.
 const fakeCloudflared = vi.hoisted(() => {
   type Listener = (...args: unknown[]) => void;
-  const TUNNEL_URL = "https://studio-818.trycloudflare.com";
+  const TUNNEL_URL = "https://paypal-emulator-818.trycloudflare.com";
   return {
     TUNNEL_URL,
     quick() {

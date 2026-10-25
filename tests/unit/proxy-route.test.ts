@@ -114,7 +114,7 @@ function proxyRequest(
 
 /**
  * The route module, imported per call rather than at the top of the file, so
- * `tempDataDir` above has redirected `.studio` before lib/state-store reads
+ * `tempDataDir` above has redirected `.paypal-emulator` before lib/state-store reads
  * the mode from it. Belt and braces since #285: state-store resolves the dir
  * per use, so a static import would read the same directory.
  */

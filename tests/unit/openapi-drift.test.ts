@@ -491,7 +491,7 @@ describe("run: the three answers a freshness check can give", () => {
  * about to be overwritten by a run that learned nothing.
  */
 describe("the stamp: how old the last real answer was", () => {
-  const dir = mkdtempSync(join(tmpdir(), "studio-openapi-drift-"));
+  const dir = mkdtempSync(join(tmpdir(), "paypal-emulator-openapi-drift-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   let stamps = 0;

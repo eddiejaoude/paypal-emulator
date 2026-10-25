@@ -184,7 +184,7 @@ beforeAll(async () => {
         latencyMs: 31,
       },
     ],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     processed: true,
   });
@@ -476,7 +476,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     ).toBe(true);
     // A new signature, not the old one carried over.
     expect(headers["paypal-transmission-sig"]).not.toBe(seededBefore.eventSig);
-    expect(event.verification).toBe("studio-signed");
+    expect(event.verification).toBe("paypal-emulator-signed");
   });
 
   it("moves the timestamps inside a delivery's body, keeping their shape", async () => {

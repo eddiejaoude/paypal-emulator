@@ -159,7 +159,7 @@ describe("parseWorkflowDefinition", () => {
       errorsOf(
         withStep({
           headers: { "PayPal-Request-Id": "{{run.id}}-create" },
-          body: { return_url: "{{studio.return_url}}" },
+          body: { return_url: "{{paypal-emulator.return_url}}" },
         }),
       ),
     ).toEqual([]);

@@ -94,7 +94,7 @@ function Trend({ trend }: { trend: readonly number[] }) {
  * often has.
  */
 function Guidance({ group }: { group: ErrorGroup }) {
-  if (group.failureClass === "studio-refusal") {
+  if (group.failureClass === "paypal-emulator-refusal") {
     return (
       <section>
         <SectionLabel as="p" className="mb-1.5">
@@ -217,14 +217,15 @@ function GroupCard({ group }: { group: ErrorGroup }) {
         <div className="space-y-4 border-t border-zinc-800 px-5 pb-5 pt-4">
           <Guidance group={group} />
 
-          {group.message && group.failureClass !== "studio-refusal" && (
-            <section>
-              <SectionLabel as="p" className="mb-1.5">
-                Latest message in the response
-              </SectionLabel>
-              <p className="text-xs text-zinc-300">{group.message}</p>
-            </section>
-          )}
+          {group.message &&
+            group.failureClass !== "paypal-emulator-refusal" && (
+              <section>
+                <SectionLabel as="p" className="mb-1.5">
+                  Latest message in the response
+                </SectionLabel>
+                <p className="text-xs text-zinc-300">{group.message}</p>
+              </section>
+            )}
 
           <section>
             <SectionLabel as="p" className="mb-1.5">

@@ -63,10 +63,10 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="studio-story" aria-labelledby="studio-story-title">
+      <section className="paypal-emulator-story" aria-labelledby="paypal-emulator-story-title">
         <div>
           <p className="eyebrow">Behind this checkout</p>
-          <h2 id="studio-story-title">{copy.storyTitle}</h2>
+          <h2 id="paypal-emulator-story-title">{copy.storyTitle}</h2>
           <p className="story-switch">{copy.otherTarget}</p>
         </div>
         <ol>
@@ -77,7 +77,7 @@ export default async function Home() {
             </li>
           ))}
         </ol>
-        <a className="studio-link" href={checkoutDashboardUrl(target)}>
+        <a className="paypal-emulator-link" href={checkoutDashboardUrl(target)}>
           {copy.dashboardLabel} <span aria-hidden="true">↗</span>
         </a>
       </section>

@@ -2,9 +2,9 @@
  * The typed half of the live channel (#523). One discriminated union names a
  * data movement PayPal Emulator can paint as a pulse, carried end to end:
  *
- *   producer ── eventBus "studio:transfer" ──▶ /api/paypal-emulator/stream
+ *   producer ── eventBus "paypal-emulator:transfer" ──▶ /api/paypal-emulator/stream
  *      ── SSE frame "event: transfer" ──▶ header EventSource
- *      ── window CustomEvent "studio:transfer" ──▶ pulse consumers
+ *      ── window CustomEvent "paypal-emulator:transfer" ──▶ pulse consumers
  *
  * The generic "data: webhook" frame is deliberately untouched: it still
  * drives the debounced router.refresh() and the "paypal:synced" DOM event,
@@ -32,7 +32,7 @@ export interface PayPalEmulatorTransferEvent {
 }
 
 /** The window CustomEvent name the header re-broadcasts a frame as. */
-export const PAYPAL_EMULATOR_TRANSFER_EVENT = "studio:transfer";
+export const PAYPAL_EMULATOR_TRANSFER_EVENT = "paypal-emulator:transfer";
 
 /** The SSE event name on the wire (EventSource.addEventListener key). */
 export const PAYPAL_EMULATOR_TRANSFER_SSE = "transfer";

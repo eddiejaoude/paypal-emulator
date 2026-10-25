@@ -322,7 +322,7 @@ function walk(root, out = []) {
     return out;
   }
   for (const entry of entries) {
-    if (entry.name.startsWith(".studio")) continue;
+    if (entry.name.startsWith(".paypal-emulator")) continue;
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
       walk(join(root, entry.name), out);
@@ -723,11 +723,11 @@ function fencedBlocks(source) {
  */
 const TREE_ROW = /^((?:[│ ] {3})*)(?:├──|└──) +([^\s#]+)/;
 
-/** The bare root of one (`studio/`): it names the clone, not a path inside it. */
+/** The bare root of one (`paypal-emulator/`): it names the clone, not a path inside it. */
 const TREE_ROOT = /^[\w.@-]+\/$/;
 
 /**
- * The root a fenced block is drawn from (`studio/`), or null when the block
+ * The root a fenced block is drawn from (`paypal-emulator/`), or null when the block
  * is not a tree at all.
  *
  * A tree is recognised by that root row and nothing else. Being strict here
@@ -980,7 +980,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
   // as it LOADS has frozen that answer for the whole process, and ESM hoists
   // imports above every statement, so nothing downstream can correct it. It
   // put the unit suite's fixtures in the developer's live database, and the
-  // suite was green on every machine that had no `.studio/` to damage.
+  // suite was green on every machine that had no `.paypal-emulator/` to damage.
   const envAtLoad = envUsesAtModuleLoad(root);
   for (const finding of envAtLoad) {
     const key = `${rel(finding.file)}:${finding.what}`;

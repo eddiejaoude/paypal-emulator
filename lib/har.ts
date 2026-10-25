@@ -57,7 +57,7 @@ export interface HarEntry {
   cache: Record<string, never>;
   timings: { send: number; wait: number; receive: number };
   /** Non-standard, `_`-prefixed as the spec requires for custom fields. */
-  _studio: { target: string; debugId?: string; logId: string };
+  _paypal_emulator: { target: string; debugId?: string; logId: string };
 }
 
 export interface Har {
@@ -181,7 +181,7 @@ function buildHarEntry(entry: ApiLogEntry, options: HarOptions): HarEntry {
     // The proxy measures one number — the round trip — so it is reported as
     // `wait` and the other two are 0. The three must sum to `time`.
     timings: { send: 0, wait: entry.durationMs, receive: 0 },
-    _studio: {
+    _paypal_emulator: {
       target: entry.target,
       ...(entry.debugId ? { debugId: entry.debugId } : {}),
       logId: entry.id,

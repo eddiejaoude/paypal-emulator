@@ -26,7 +26,7 @@
  * How a delivery's authenticity was established.
  *
  *   verified      — PayPal's verify-webhook-signature API returned SUCCESS.
- *   studio-signed — PayPal Emulator's own documented offline HMAC scheme
+ *   paypal-emulator-signed — PayPal Emulator's own documented offline HMAC scheme
  *                   (lib/emulator/signature.ts) validated the delivery. Only
  *                   ever assigned to LOCAL-origin deliveries: the offline key
  *                   is published, so it proves "this came from PayPal Emulator's
@@ -52,7 +52,7 @@
  */
 export type EventVerification =
   | "verified"
-  | "studio-signed"
+  | "paypal-emulator-signed"
   | "polled"
   | "failed"
   | "unverified"
@@ -168,7 +168,7 @@ export function forwardBlockReason(
     if (origin === "unknown") return "unverified-unknown-origin";
   }
 
-  // verified (PayPal), studio-signed (offline HMAC, local only), and polled
+  // verified (PayPal), paypal-emulator-signed (offline HMAC, local only), and polled
   // (fetched by PayPal Emulator itself) all forward.
   return null;
 }

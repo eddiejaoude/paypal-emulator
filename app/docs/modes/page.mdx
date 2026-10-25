@@ -47,7 +47,7 @@ The two header controls behave differently, and it is worth keeping them apart:
 And in **every** mode:
 
 - **The database is local.** One SQLite file per environment in the data dir: no external database, no cloud sync. **One database file per environment**, below, covers how switching moves between them.
-- **Credentials stay on your machine, in PayPal Emulator's data dir.** A sandbox app's client id and secret are written to `.studio/state.json` (gitignored, mode 0600, plaintext, the same posture as the `.env.local` file it replaces), read server-side only, and never sent anywhere except to PayPal's API to mint a token. What renders is the masked client id; the pair itself reaches your browser only when you press **Show credentials** on that app in Settings → Sandbox, which asks the server for that one profile, puts a copy chip on each half, and hides it again after a minute. Deleting the app removes them. PayPal Emulator never writes to your `.env.local`, and never reads a credential out of it: a `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` pair left in that file is ignored.
+- **Credentials stay on your machine, in PayPal Emulator's data dir.** A sandbox app's client id and secret are written to `.paypal-emulator/state.json` (gitignored, mode 0600, plaintext, the same posture as the `.env.local` file it replaces), read server-side only, and never sent anywhere except to PayPal's API to mint a token. What renders is the masked client id; the pair itself reaches your browser only when you press **Show credentials** on that app in Settings → Sandbox, which asks the server for that one profile, puts a copy chip on each half, and hides it again after a minute. Deleting the app removes them. PayPal Emulator never writes to your `.env.local`, and never reads a credential out of it: a `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` pair left in that file is ignored.
 - **Nothing is deployed.** PayPal Emulator is the process you started. The only surface ever reachable from the internet is a single webhook route, and only while a tunnel is running. The [tunnel host gate](/docs/webhooks) rejects everything else with an empty 404.
 
 The threat model behind these statements is [SECURITY.md](https://github.com/eddiejaoude/paypal-dev-studio/blob/main/SECURITY.md) in the repository.
@@ -131,11 +131,11 @@ This matters most for **subscribers**: PayPal has no list-subscribers API, so th
 
 Because switching is non-destructive, the control is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings → Maintenance. It clears the file for the environment you're currently in, and sweeps the files of sandbox apps you have deleted. The confirmation names each of those files before you click. Two states stop the sandbox half of that sweep: if PayPal Emulator cannot read the app list in `state.json`, it cannot tell an orphaned sandbox file from a live one, so it sweeps none of them and leaves `state.json` for you to fix; and if `state.json` stores no apps at all while `sandbox.*.db` files are sitting next to it, it cannot tell whose they are, so it keeps every one. Either way it says which case it is in, in the confirmation and in the server log.
 
-Deleting a sandbox app **keeps** its database file: tick **Also delete its data** in the delete prompt when you want the rows gone as well. The default is to keep, because a mis-click cannot be undone for data PayPal will not hand back. Adding a sandbox app under a name you have used before gives a **new** profile id, and therefore a new file: an id whose file is still on disk counts as taken, so a kept file is never re-attached to a different PayPal account. The kept one stays at `.studio/sandbox.<profileId>.db` under its old id, yours to keep by hand or delete.
+Deleting a sandbox app **keeps** its database file: tick **Also delete its data** in the delete prompt when you want the rows gone as well. The default is to keep, because a mis-click cannot be undone for data PayPal will not hand back. Adding a sandbox app under a name you have used before gives a **new** profile id, and therefore a new file: an id whose file is still on disk counts as taken, so a kept file is never re-attached to a different PayPal account. The kept one stays at `.paypal-emulator/sandbox.<profileId>.db` under its old id, yours to keep by hand or delete.
 
 Webhook deliveries are filed by what they **are**, not by what's on screen: a delivery arriving through the tunnel is written to the file of the app whose PayPal app registered that endpoint, even if the API target is the local emulator, and even if you have since switched to another sandbox app. Switching apps with a tunnel up also moves the registration: PayPal Emulator deletes the old app's endpoint and registers a fresh one under the new app.
 
-What's shared across environments lives outside the database, in `.studio/state.json`: the API-target flag, shared settings such as the sync window, and every sandbox app (client id and secret in plain text, which is why the file is written with mode 0600 and gitignored).
+What's shared across environments lives outside the database, in `.paypal-emulator/state.json`: the API-target flag, shared settings such as the sync window, and every sandbox app (client id and secret in plain text, which is why the file is written with mode 0600 and gitignored).
 
 ## Where your app's calls go
 
@@ -157,7 +157,7 @@ a stored profile's credentials for yours.
 
 Two consequences worth knowing before you switch:
 
-- The emulator accepts `studio-mock` / `studio-mock`. PayPal's sandbox does
+- The emulator accepts `paypal-emulator-mock` / `paypal-emulator-mock`. PayPal's sandbox does
   not. So when you move the API target to PayPal's sandbox, **your app has to
   start sending a real sandbox token**: swap `PAYPAL_CLIENT_ID` /
   `PAYPAL_CLIENT_SECRET` in your own `.env` and mint the token through the
@@ -185,7 +185,7 @@ Nothing is deleted by that. PayPal Emulator points every store at `offline.db` a
 
 ## Syncing
 
-**Sync sandbox data** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's SQLite file (e.g. `.studio/sandbox.marketplace.db` for an app called Marketplace). Subscribers aren't fetched (PayPal has no list-subscribers API); they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
+**Sync sandbox data** pulls your transactions (Transaction Search, up to 31 days), billing plans, and webhook endpoints into the current environment's SQLite file (e.g. `.paypal-emulator/sandbox.marketplace.db` for an app called Marketplace). Subscribers aren't fetched (PayPal has no list-subscribers API); they accumulate in real time as `BILLING.SUBSCRIPTION.*` webhooks arrive. Every sync run is recorded on the **Sync History** page with its error text if it failed.
 
 A sync **replaces** that environment's synced rows with what PayPal returned; it does not touch `offline.db`, so the emulator's sample data is still there. Selecting a sandbox app does not sync anything by itself; only the two switch actions and the sync menu do.
 
@@ -305,7 +305,7 @@ Once the scope is live, a payment takes up to three hours to appear in Transacti
 
 ### Webhook verification says FAILURE
 
-PayPal checked the signature and rejected it, so PayPal Emulator stores the delivery for inspection and never forwards it. That is a different state from PayPal Emulator failing to reach PayPal to ask, which holds the delivery and lets PayPal retry. ["PayPal said no" is not "PayPal Emulator could not ask"](/docs/webhooks#paypal-said-no-is-not-studio-could-not-ask) tells the two apart.
+PayPal checked the signature and rejected it, so PayPal Emulator stores the delivery for inspection and never forwards it. That is a different state from PayPal Emulator failing to reach PayPal to ask, which holds the delivery and lets PayPal retry. ["PayPal said no" is not "PayPal Emulator could not ask"](/docs/webhooks#paypal-said-no-is-not-paypal-emulator-could-not-ask) tells the two apart.
 
 ### Forwarding attempts show no answer
 

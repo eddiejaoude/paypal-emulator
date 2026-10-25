@@ -49,7 +49,7 @@ export function getPayPalEmulatorPort(): string {
   if (!PORT_PATTERN.test(raw) || port < 1 || port > MAX_PORT) {
     warnOnce(
       "invalid-port",
-      `[studio] Ignoring PORT=${raw}: only a port number from 1 to ` +
+      `[paypal-emulator] Ignoring PORT=${raw}: only a port number from 1 to ` +
         `${MAX_PORT} is accepted, so PayPal Emulator's own URLs cannot be redirected ` +
         `off this machine. Using ${DEFAULT_PORT} instead.`,
     );
@@ -117,7 +117,7 @@ function getMockUrlOverride(): string | null {
   if (!isLocalOrigin(raw)) {
     warnOnce(
       "remote-mock-url",
-      `[studio] Ignoring PAYPAL_EMULATOR_MOCK_URL=${raw}: only a loopback address is ` +
+      `[paypal-emulator] Ignoring PAYPAL_EMULATOR_MOCK_URL=${raw}: only a loopback address is ` +
         "accepted, so PayPal Emulator's emulator calls cannot be redirected off this " +
         "machine. Using the default instead.",
     );
@@ -254,7 +254,7 @@ export function getApiBaseOverride(): string | null {
   if (!isLocalOrigin(raw)) {
     warnOnce(
       "remote-api-base-override",
-      `[studio] Ignoring PAYPAL_EMULATOR_PAYPAL_API_BASE=${raw}: only a loopback ` +
+      `[paypal-emulator] Ignoring PAYPAL_EMULATOR_PAYPAL_API_BASE=${raw}: only a loopback ` +
         "address is accepted, so credentialed calls cannot be redirected off " +
         "this machine.",
     );
@@ -262,7 +262,7 @@ export function getApiBaseOverride(): string | null {
   }
   warnOnce(
     "api-base-override",
-    `[studio] PAYPAL_EMULATOR_PAYPAL_API_BASE=${raw}: PayPal API calls (including ` +
+    `[paypal-emulator] PAYPAL_EMULATOR_PAYPAL_API_BASE=${raw}: PayPal API calls (including ` +
       "webhook signature verification) go to that local stand-in, not to " +
       "PayPal. For testing only.",
   );
@@ -338,7 +338,7 @@ export function forwardTargetProblem(value: string): string | null {
  * Set but empty counts as unset, as it always has (`hasForwardUrl` read it
  * with `!!`), which is what lets the e2e servers write `PAYPAL_EMULATOR_FORWARD_URL:
  * ""` to mean "no target". Otherwise the target saved in Settings, read from
- * .studio/state.json on every call, so a save reaches the next delivery with
+ * .paypal-emulator/state.json on every call, so a save reaches the next delivery with
  * no restart.
  *
  * The stored value is checked again on the way out. Settings only ever
@@ -357,7 +357,7 @@ export function forwardUrlSetting(): {
   if (problem) {
     warnOnce(
       "stored-forward-url-refused",
-      `[studio] Ignoring the forward target stored in state.json: ${problem}`,
+      `[paypal-emulator] Ignoring the forward target stored in state.json: ${problem}`,
     );
     return null;
   }

@@ -2459,7 +2459,7 @@ export async function resetAllPayPalEmulatorData(): Promise<void> {
   const orphaned = await removeOrphanedEnvDbs();
   if (orphaned.length) {
     console.info(
-      `[studio] Reset also deleted ${orphaned.join(", ")} from the data ` +
+      `[paypal-emulator] Reset also deleted ${orphaned.join(", ")} from the data ` +
         "directory: no mode and no stored profile can read those files.",
     );
   }

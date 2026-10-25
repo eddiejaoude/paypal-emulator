@@ -280,8 +280,8 @@ function credentials(target: CheckoutTarget): PayPalResult<Credentials> {
     return {
       ok: true,
       value: {
-        clientId: envValue("PAYPAL_CLIENT_ID", "studio-mock"),
-        clientSecret: envValue("PAYPAL_CLIENT_SECRET", "studio-mock"),
+        clientId: envValue("PAYPAL_CLIENT_ID", "paypal-emulator-mock"),
+        clientSecret: envValue("PAYPAL_CLIENT_SECRET", "paypal-emulator-mock"),
       },
     };
   }

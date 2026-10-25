@@ -979,7 +979,7 @@ describe("resetAllPayPalEmulatorData", () => {
       rawBody: "{}",
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
     });
     await insertDispute({
       id: "PP-D-RESET",

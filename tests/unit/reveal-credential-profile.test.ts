@@ -84,7 +84,7 @@ describe("revealCredentialProfile", () => {
 
   it("refuses a request that is not addressed to loopback", async () => {
     const id = await storedProfileId();
-    incoming.host = "studio.example.trycloudflare.com";
+    incoming.host = "paypal-emulator.example.trycloudflare.com";
 
     await expect(revealCredentialProfile(id)).rejects.toThrow(
       /only accepts requests addressed to localhost/,

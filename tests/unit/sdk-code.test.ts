@@ -38,7 +38,7 @@ describe("generateSdkCode", () => {
       headers: {
         ...RECORDED_AUTH,
         "content-type": "application/json",
-        "paypal-request-id": "studio-123",
+        "paypal-request-id": "paypal-emulator-123",
         prefer: "return=representation",
       },
       body: "{}",
@@ -50,7 +50,7 @@ describe("generateSdkCode", () => {
     expect(result.code).toContain(
       `await ordersController.captureOrder({
       id: "ORD-CAPTURE-1",
-      paypalRequestId: "studio-123",
+      paypalRequestId: "paypal-emulator-123",
       prefer: "return=representation",
       body: {},
     });`,

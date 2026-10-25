@@ -44,14 +44,14 @@ import {
  * the DEFAULT base (E2E_PORT shifts the whole map; see e2e/support/ports.ts).
  *
  * Every one of them keeps its data in its own child of ONE disposable root,
- * .studio-e2e/ (.studio-e2e/offline, .studio-e2e/switch, …), named in
+ * .paypal-emulator-e2e/ (.paypal-emulator-e2e/offline, .paypal-emulator-e2e/switch, …), named in
  * e2e/support/data-dirs.mjs and wiped on that server's boot. The developer's
- * own data stays in .studio/, beside it rather than above it, so no server
+ * own data stays in .paypal-emulator/, beside it rather than above it, so no server
  * and no reset ever writes there (#830):
  *
  *   • port 3999 (project "chromium"): offline mode against a throwaway database
- *     (.studio-e2e/offline), so the bulk of tests never touch the developer's
- *     real .studio data and never hit PayPal, regardless of what's in
+ *     (.paypal-emulator-e2e/offline), so the bulk of tests never touch the developer's
+ *     real .paypal-emulator data and never hit PayPal, regardless of what's in
  *     .env.local.
  *
  *   • port 3998 (project "switch"): the SAME build with dummy credentials, so
@@ -66,7 +66,7 @@ import {
  *     /dashboard render costs one. They all go to its own fake on 3984, which
  *     answers 401 invalid_client to every one. The spec asserts the switch
  *     survives that failure; nothing here leaves the machine (#229).
- *     Its own data dir (.studio-e2e/switch) keeps it isolated.
+ *     Its own data dir (.paypal-emulator-e2e/switch) keeps it isolated.
  *
  *   • ports 3997 / 3996 (projects "forward" / "forward-bypass"): the same
  *     build again, this time WITH a PAYPAL_EMULATOR_FORWARD_URL pointing at a recording
@@ -174,7 +174,7 @@ type PayPalEmulatorServerSpec = {
   /**
    * stable id, also the NODE_V8_COVERAGE sub-dir for this server's dumps, and
    * the key of its throwaway data dir in e2e/support/data-dirs.mjs: a strict
-   * child of .studio-e2e, wiped on boot, that no other server shares
+   * child of .paypal-emulator-e2e, wiped on boot, that no other server shares
    */
   name: keyof typeof E2E_DATA_DIRS;
   port: number;
@@ -201,7 +201,7 @@ type PayPalEmulatorServerSpec = {
  * profiles and redirects every spec to /setup.
  *
  * The data dir itself is looked up by `name`, never typed per entry: every
- * server's directory is a child of the one .studio-e2e root, named in
+ * server's directory is a child of the one .paypal-emulator-e2e root, named in
  * e2e/support/data-dirs.mjs, which is also the only list the reset helper
  * will wipe and the one the specs read a server's files through (#830).
  */
@@ -259,7 +259,7 @@ function paypalEmulatorServer({
       // <cwd>/paypal.catalog.lock.json, so a sandbox apply during the suite
       // writes the developer's working tree and nothing says so; without
       // PAYPAL_EMULATOR_DATA_DIR it is worse, because the server then reads and writes
-      // the developer's real .studio/, which is gitignored and therefore
+      // the developer's real .paypal-emulator/, which is gitignored and therefore
       // invisible to the tree guard as well (#229). A 13th server cannot
       // forget what it never types.
       //

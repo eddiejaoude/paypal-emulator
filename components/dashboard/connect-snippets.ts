@@ -198,8 +198,8 @@ export function envOffline(proxyUrl: string): string {
 # PayPal Emulator's recording proxy: it reaches the emulator, and every call your app
 # makes is recorded on API Requests. PayPal Emulator accepts any non-empty pair offline.
 PAYPAL_API_BASE=${proxyUrl}
-PAYPAL_CLIENT_ID=studio-mock
-PAYPAL_CLIENT_SECRET=studio-mock`;
+PAYPAL_CLIENT_ID=paypal-emulator-mock
+PAYPAL_CLIENT_SECRET=paypal-emulator-mock`;
 }
 
 export const fetchClient = `// lib/paypal-offline.ts: one tiny client that works against the emulator
@@ -288,7 +288,7 @@ export async function finishCheckout(orderId: string) {
  * `.env` above the flavor tabs instead of repeating it, and it has no
  * fallback host: the guard stops an empty or unset `PAYPAL_API_BASE` with a
  * message naming the value to use, so the calls can never reach PayPal's
- * sandbox with `studio-mock` credentials. `proxyUrl` is the served recording
+ * sandbox with `paypal-emulator-mock` credentials. `proxyUrl` is the served recording
  * proxy, never a hard-coded port (#1020).
  *
  * Written to be PASTED, not only run as a script, which constrains it:

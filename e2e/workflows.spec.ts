@@ -201,9 +201,10 @@ test.describe("Workflows", () => {
     const href = await page
       .getByRole("link", { name: "Open the approval page (new tab)" })
       .getAttribute("href");
-    const orderId = new URL(href ?? "", "http://studio.test").searchParams.get(
-      "token",
-    );
+    const orderId = new URL(
+      href ?? "",
+      "http://paypal-emulator.test",
+    ).searchParams.get("token");
     expect(orderId).toBeTruthy();
     await approveOrder(request, orderId ?? "");
 

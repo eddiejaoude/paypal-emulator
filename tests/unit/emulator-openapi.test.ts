@@ -902,7 +902,7 @@ describe("Orders v2", () => {
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
         purchase_units: [unit],
-        studio_was_here: true,
+        paypal_emulator_was_here: true,
       }),
     ).toEqual([]);
   });

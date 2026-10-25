@@ -32,7 +32,7 @@ const eslintConfig = defineConfig([
   // vitest.config.ts by the exact specifier `@/lib/env-flags`: it is what
   // refuses a `dataDir()` outside the throwaway directory a test asked for,
   // and so what turns a forgotten `tempDataDir()` into a named failure
-  // instead of a read of the developer's real `.studio` (#285, #286).
+  // instead of a read of the developer's real `.paypal-emulator` (#285, #286).
   //
   // A relative import of the same module resolves straight past the alias.
   // Nothing does that today, and this is why it stays that way: the symptom

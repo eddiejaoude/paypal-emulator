@@ -73,7 +73,7 @@ export default function DashboardError({
             PayPal Emulator (AA-asserted in e2e/dashboard.spec.ts).
 
             The narrowest fix first (#845). This line used to say "delete
-            .studio/", which also deletes state.json and with it every stored
+            .paypal-emulator/", which also deletes state.json and with it every stored
             sandbox credential, and every per-environment database, including
             subscribers that only ever arrived by webhook and cannot be
             fetched again. Reset all data clears one environment and keeps

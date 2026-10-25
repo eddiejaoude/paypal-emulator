@@ -125,7 +125,7 @@ function headerRecord(init: RequestInit): Record<string, string> {
  * names the app it was minted for, and the verify answer reads it back.
  */
 export function tokenForClient(clientId: string): string {
-  return `studio-test-token-${clientId}`;
+  return `paypal-emulator-test-token-${clientId}`;
 }
 
 /** The `webhook_id` a verify request asked about, if it named one. */

@@ -467,7 +467,7 @@ async function pollTick(
         async () => token,
       ).catch((error: unknown): ProcessRecord => {
         console.warn(
-          "[studio] webhook processing failed",
+          "[paypal-emulator] webhook processing failed",
           { rowId: envelope.id, eventType: envelope.eventType },
           error,
         );
@@ -481,7 +481,7 @@ async function pollTick(
         // Bookkeeping only: logged, and never allowed to interrupt the
         // relay loop.
         console.warn(
-          "[studio] could not record webhook processing outcome",
+          "[paypal-emulator] could not record webhook processing outcome",
           { rowId: envelope.id },
           error,
         );

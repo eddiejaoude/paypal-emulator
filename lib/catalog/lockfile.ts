@@ -189,7 +189,7 @@ function reportUnadoptedLegacySlot(lock: Lockfile, profileCount: number): void {
   if (unadoptedReported === signature) return;
   unadoptedReported = signature;
   console.warn(
-    `[studio] ${lockfilePath()} records plan ids under the unattributed ` +
+    `[paypal-emulator] ${lockfilePath()} records plan ids under the unattributed ` +
       `"${LEGACY_SANDBOX_SLOT}" slot (${signature}), written before ids were ` +
       "keyed per sandbox profile. PayPal Emulator cannot say which PayPal app " +
       "assigned them: " +

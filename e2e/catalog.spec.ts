@@ -327,7 +327,7 @@ test.describe("catalog-as-code (offline)", () => {
     request,
   }) => {
     const res = await request.get("/api/catalog/status?env=offline", {
-      headers: { host: "studio.internal.example.com" },
+      headers: { host: "paypal-emulator.internal.example.com" },
     });
     // The tunnel host gate (proxy.ts) answers first with an empty 404, so the
     // endpoint is unreachable off this machine no matter how PayPal Emulator is bound.

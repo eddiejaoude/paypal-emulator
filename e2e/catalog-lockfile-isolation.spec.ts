@@ -28,12 +28,12 @@ import { SEEDED_PROFILE_ID } from "./support/seeded-profile.mjs";
  *
  * It is reachable now, and this is the positive observation — both halves in
  * one test, because either alone is half the claim: the file exists in
- * .studio-e2e/sandbox with the ids this apply was handed, AND
+ * .paypal-emulator-e2e/sandbox with the ids this apply was handed, AND
  * <cwd>/paypal.catalog.lock.json does not exist.
  *
  * The clean-tree reporter cannot stand in for this. It diffs `git status`, and
- * every .studio* dir is gitignored — a server writing the developer's REAL
- * .studio/ is invisible to it. Which is also why the structural unit test
+ * every .paypal-emulator* dir is gitignored — a server writing the developer's REAL
+ * .paypal-emulator/ is invisible to it. Which is also why the structural unit test
  * exists, and why this spec asserts a path rather than a tree.
  *
  * Runs on the credentialed "sandbox" server: offline derives its plan ids

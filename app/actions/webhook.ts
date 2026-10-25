@@ -171,7 +171,7 @@ export type ForwardTargetResult = ActionResult<{ url?: string }>;
  * Store the webhook forward target typed into Settings, or clear it with "".
  *
  * The next delivery uses it with no restart: `getForwardUrl` (lib/env.ts)
- * reads .studio/state.json on every call. Refused, with nothing stored, when:
+ * reads .paypal-emulator/state.json on every call. Refused, with nothing stored, when:
  *
  *   • PAYPAL_EMULATOR_FORWARD_URL is set. It outranks this value, so storing one would
  *     report a target PayPal Emulator is not using. The field is disabled for the same

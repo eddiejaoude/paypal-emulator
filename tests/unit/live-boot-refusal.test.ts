@@ -207,7 +207,7 @@ describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
       expect(assertFresh).not.toThrow();
 
       expect(warn).toHaveBeenCalledWith(
-        `[studio] PAYPAL_ENVIRONMENT=${value} is no longer read: PayPal Emulator runs ` +
+        `[paypal-emulator] PAYPAL_ENVIRONMENT=${value} is no longer read: PayPal Emulator runs ` +
           "against the PayPal sandbox or fully offline. Pin offline with " +
           "PAYPAL_EMULATOR_OFFLINE=1 instead.",
       );

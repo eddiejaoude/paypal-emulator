@@ -151,13 +151,15 @@ export function isPayPalSideFailure(err: unknown): boolean {
  * The short reference is what joins the two, so a developer who wants
  * PayPal's own words can find the one line that carries them. `what` names
  * the refusal in the log, in the words of the sentence the reader got. The
- * line uses the `[studio]` prefix and `console.error` every other
+ * line uses the `[paypal-emulator]` prefix and `console.error` every other
  * sentence-for-the-reader, detail-for-the-log site uses
  * (app/actions/result.ts), so one grep of the terminal finds them all.
  */
 export function logRefusal(err: PayPalApiError, what: string): string {
   const reference = randomUUID().slice(0, 8);
-  console.error(`[studio] reference ${reference}: ${what}. ${err.message}`);
+  console.error(
+    `[paypal-emulator] reference ${reference}: ${what}. ${err.message}`,
+  );
   return `PayPal's full answer is in the terminal running PayPal Emulator, under reference ${reference}.`;
 }
 

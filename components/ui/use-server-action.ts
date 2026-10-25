@@ -176,7 +176,7 @@ export function useServerAction(
           // sentence, because the thrown text is React's placeholder by
           // then: see the note above the hook.
           console.error(
-            "[studio] useServerAction: the Server Action threw instead of " +
+            "[paypal-emulator] useServerAction: the Server Action threw instead of " +
               "returning a result.",
             cause,
           );

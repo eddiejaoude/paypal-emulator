@@ -72,7 +72,7 @@ describe("RecordingChip", () => {
     expect(chip.hasAttribute("data-flashing")).toBe(false);
   });
 
-  it("ignores a studio:transfer with no usable detail", () => {
+  it("ignores a paypal-emulator:transfer with no usable detail", () => {
     render(<RecordingChip recording={OPEN} />);
     const chip = screen.getByTestId("recording-chip");
 

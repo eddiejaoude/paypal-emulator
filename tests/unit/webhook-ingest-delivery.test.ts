@@ -1150,7 +1150,7 @@ describe("retryForward", () => {
     router.on(FORWARD_URL, { status: 200, json: { ok: true } });
     const { transmissionId } = ids("emulator-retry");
     const event = await stored({
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       verificationWebhookId: null,
       headers: {
@@ -1689,12 +1689,14 @@ describe("a capture event writes a payment only when PayPal verified it (#334)",
       }),
     });
 
-    expect((await row(paypalEmulatorId)).verification).toBe("studio-signed");
+    expect((await row(paypalEmulatorId)).verification).toBe(
+      "paypal-emulator-signed",
+    );
     expect(await payment(orderId)).toBeNull();
   });
 });
 
-/** The `[studio] …` warnings logged under `message`, with their arguments. */
+/** The `[paypal-emulator] …` warnings logged under `message`, with their arguments. */
 function warnings(message: string): unknown[][] {
   return vi
     .mocked(console.warn)
@@ -1773,7 +1775,9 @@ describe("processStored records what processing came to (#876)", () => {
       processed: true,
       processedReason: null,
     });
-    expect(warnings("[studio] webhook processing failed")).toHaveLength(0);
+    expect(
+      warnings("[paypal-emulator] webhook processing failed"),
+    ).toHaveLength(0);
   });
 
   it.each([
@@ -1816,7 +1820,9 @@ describe("processStored records what processing came to (#876)", () => {
         processedReason: reason,
       });
       // A skip is a decision, not a fault: nothing for the log.
-      expect(warnings("[studio] webhook processing failed")).toHaveLength(0);
+      expect(
+        warnings("[paypal-emulator] webhook processing failed"),
+      ).toHaveLength(0);
     },
   );
 });
@@ -1845,7 +1851,7 @@ describe("processing a verified event that throws", () => {
         processed: false,
         processedReason: "failed",
       });
-      const failures = warnings("[studio] webhook processing failed");
+      const failures = warnings("[paypal-emulator] webhook processing failed");
       expect(failures).toHaveLength(1);
       const [, logged, error] = at(failures, 0);
       expect(logged).toEqual({
@@ -1879,7 +1885,7 @@ describe("processing a verified event that throws", () => {
 
       const unrecorded = await until("the log line", async () => {
         const logged = warnings(
-          "[studio] could not record webhook processing outcome",
+          "[paypal-emulator] could not record webhook processing outcome",
         );
         return logged.length ? logged : undefined;
       });

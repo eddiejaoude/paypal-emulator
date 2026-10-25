@@ -483,7 +483,7 @@ describe("a refused token exchange, in the reader's words (#826)", () => {
     const reference = referenceIn(message);
     expect(reported).toHaveBeenCalledTimes(1);
     const logged = loggedLine(0);
-    expect(logged).toMatch(/^\[studio\] /);
+    expect(logged).toMatch(/^\[paypal-emulator\] /);
     expect(logged).toContain(`reference ${reference}`);
     expect(logged).toContain('PayPal refused the credentials in "Auth retry"');
     expect(logged).toContain(

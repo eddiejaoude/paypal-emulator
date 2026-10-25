@@ -507,10 +507,10 @@ export function ConnectWizard({
               <code className="font-mono text-zinc-400">
                 x-studio-signature-verification
               </code>{" "}
-              (verified / studio-signed / polled / unverified). A delivery that
-              FAILS verification never reaches this endpoint at all. PayPal
-              Emulator stores it, shows it on the Webhooks page with the reason,
-              and stops there.
+              (verified / paypal-emulator-signed / polled / unverified). A
+              delivery that FAILS verification never reaches this endpoint at
+              all. PayPal Emulator stores it, shows it on the Webhooks page with
+              the reason, and stops there.
             </p>
           </div>
         </div>

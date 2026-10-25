@@ -127,7 +127,7 @@ describe("buildHar — shape", () => {
       buildHar([entry()], { origin: ORIGIN, version: "0.1.0" }).log.entries,
       0,
     );
-    expect(first._studio).toEqual({
+    expect(first._paypal_emulator).toEqual({
       target: "emulator",
       debugId: "mock-abc123",
       logId: "req-1",
@@ -145,7 +145,10 @@ describe("buildHar — shape", () => {
       ],
       { origin: ORIGIN, version: "0.1.0" },
     );
-    expect(har.log.entries.map((e) => e._studio.logId)).toEqual(["a", "b"]);
+    expect(har.log.entries.map((e) => e._paypal_emulator.logId)).toEqual([
+      "a",
+      "b",
+    ]);
   });
 
   it("records a network failure without inventing a status text", () => {
@@ -165,7 +168,7 @@ describe("buildHar — shape", () => {
     expect(first.response.status).toBe(0);
     expect(first.response.statusText).toBe("");
     expect(first.response.headers).toEqual([]);
-    expect(first._studio.debugId).toBeUndefined();
+    expect(first._paypal_emulator.debugId).toBeUndefined();
   });
 
   it("omits postData for a GET with no recorded body", () => {

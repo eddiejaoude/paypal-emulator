@@ -62,7 +62,7 @@ export default function RootError({
             deriving its routes from the navigation and started seeing the
             two error boundaries.
 
-            The narrowest fix first, never "delete .studio/" (#845): see
+            The narrowest fix first, never "delete .paypal-emulator/" (#845): see
             app/dashboard/error.tsx. Settings is not enough on its own here:
             this boundary also catches the dashboard layout's own database
             reads, and Settings mounts that layout, so a locked or corrupt

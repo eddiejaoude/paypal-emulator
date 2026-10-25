@@ -160,7 +160,7 @@ describe("frozen-clock advance", () => {
   it.each([
     ["a cross-origin page", { origin: "https://evil.example" }],
     ["an unparseable Origin", { origin: "not a url" }],
-    ["a non-loopback Host", { host: "studio.example" }],
+    ["a non-loopback Host", { host: "paypal-emulator.example" }],
     ["a Cloudflare edge request", { "cf-ray": "8f00000000000000-LHR" }],
     [
       "a tunnel request with a spoofed loopback Host",

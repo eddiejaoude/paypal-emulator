@@ -221,12 +221,12 @@ describe("resolveVerification — a delivery that reached loopback", () => {
     return { transmissionId, headers };
   }
 
-  it("is studio-signed when the emulator's certificate scheme checks out", async () => {
+  it("is paypal-emulator-signed when the emulator's certificate scheme checks out", async () => {
     const rawBody = eventBody({ id: "WH-CERT-OK" });
     const { transmissionId, headers } = await certDelivery({ rawBody });
     expect(
       await ask({ origin: "local", transmissionId, headers, rawBody }),
-    ).toBe("studio-signed");
+    ).toBe("paypal-emulator-signed");
     // The whole point of the local schemes: no PayPal round trip.
     expect(router.calls).toHaveLength(0);
   });
@@ -240,7 +240,7 @@ describe("resolveVerification — a delivery that reached loopback", () => {
     });
     expect(
       await ask({ origin: "local", transmissionId, headers, rawBody }),
-    ).toBe("studio-signed");
+    ).toBe("paypal-emulator-signed");
   });
 
   it("is failed when the body was altered after signing", async () => {
@@ -269,7 +269,7 @@ describe("resolveVerification — a delivery that reached loopback", () => {
     ).toBe("failed");
   });
 
-  it("is studio-signed when the offline HMAC checks out", async () => {
+  it("is paypal-emulator-signed when the offline HMAC checks out", async () => {
     const rawBody = eventBody({ id: "WH-HMAC-OK" });
     const { signWebhookDelivery } = await openSignature();
     const transmissionId = "PAYPAL-EMULATOR-POLL-1";
@@ -285,7 +285,7 @@ describe("resolveVerification — a delivery that reached loopback", () => {
           sig: signWebhookDelivery(transmissionId, time, rawBody),
         }),
       }),
-    ).toBe("studio-signed");
+    ).toBe("paypal-emulator-signed");
   });
 
   it("is failed when a PayPal Emulator-signed delivery was tampered with", async () => {

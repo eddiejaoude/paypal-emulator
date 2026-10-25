@@ -124,7 +124,7 @@ describe("verifyRawDelivery — exact received bytes", () => {
   });
 
   it("fails when the signature was made with a different key", () => {
-    const foreign = createHmac("sha256", "not-the-studio-key")
+    const foreign = createHmac("sha256", "not-the-paypal-emulator-key")
       .update(`${transmissionId}|${transmissionTime}|${rawBody}`)
       .digest("hex");
     expect(

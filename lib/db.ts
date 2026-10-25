@@ -37,8 +37,8 @@ import { toUtcIso } from "./payment-key";
  * sharing one file would mix two sets of those unrecoverable rows together
  * with no way to separate them afterwards.
  *
- * Clear one environment any time with: rm .studio/offline.db (or
- * .studio/sandbox.<profileId>.db)
+ * Clear one environment any time with: rm .paypal-emulator/offline.db (or
+ * .paypal-emulator/sandbox.<profileId>.db)
  *
  * getDb() opens the file for the CURRENT environment (resolved from the shared
  * state file). getDbForEnv() / withDbEnv() open an EXPLICIT one — used by the
@@ -51,7 +51,7 @@ import { toUtcIso } from "./payment-key";
 // answer at the moment the first static import chain reached this file:
 // because ESM hoists imports above every statement, a unit test that
 // redirected PAYPAL_EMULATOR_DATA_DIR on its first line had already lost, and the
-// suite opened — and wrote — the developer's real .studio (#285).
+// suite opened — and wrote — the developer's real .paypal-emulator (#285).
 //
 // This IS on the query path, and the comment used to claim otherwise:
 // openDb() builds the file path BEFORE it looks in the client cache, so
@@ -261,9 +261,9 @@ export type UnsweptSandboxDbs = "unreadable-list" | "unattributed-files";
  */
 export const UNSWEPT_SANDBOX_DBS_MESSAGE: Record<UnsweptSandboxDbs, string> = {
   "unreadable-list":
-    "[studio] Reset left every sandbox database in place: state.json does not say which profiles exist, so PayPal Emulator cannot tell which files are orphaned. Fix or move that file, then reset again.",
+    "[paypal-emulator] Reset left every sandbox database in place: state.json does not say which profiles exist, so PayPal Emulator cannot tell which files are orphaned. Fix or move that file, then reset again.",
   "unattributed-files":
-    "[studio] Reset left every sandbox database in place: state.json stores no sandbox profiles, yet the data directory holds sandbox database files. PayPal Emulator cannot tell whose they are, so it deleted none of them. Add the profile they belong to, or remove the files by hand.",
+    "[paypal-emulator] Reset left every sandbox database in place: state.json stores no sandbox profiles, yet the data directory holds sandbox database files. PayPal Emulator cannot tell whose they are, so it deleted none of them. Add the profile they belong to, or remove the files by hand.",
 };
 
 /**
@@ -565,7 +565,7 @@ async function checkpointWal(
     reason = err instanceof Error ? err.message : String(err);
   }
   console.warn(
-    `[studio] Could not fold the write-ahead log of ${path} into the ` +
+    `[paypal-emulator] Could not fold the write-ahead log of ${path} into the ` +
       `database file: ${reason}. No rows are lost: they stay readable in ` +
       `${path}-wal, and the next start tries again.`,
   );
@@ -729,14 +729,16 @@ async function doMigrateLegacyDb(dir: string): Promise<{
   const legacyConfig: Record<string, string> = {};
   try {
     const legacy = createClient({ url: `file:${legacyPath}` });
-    const res = await legacy.execute(`SELECT key, value FROM studio_config`);
+    const res = await legacy.execute(
+      `SELECT key, value FROM paypal_emulator_config`,
+    );
     for (const row of res.rows) {
       legacyConfig[String(row.key)] = String(row.value);
     }
     legacy.close();
     legacyDataSource = legacyConfig.data_source ?? null;
   } catch {
-    // No studio_config table (a very old file) — adopt by env defaults below.
+    // No paypal_emulator_config table (a very old file) — adopt by env defaults below.
   }
 
   const dataSource =
@@ -754,7 +756,7 @@ async function doMigrateLegacyDb(dir: string): Promise<{
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
 /**
- * The `studio_config` key holding the instant the developer last looked at
+ * The `paypal_emulator_config` key holding the instant the developer last looked at
  * the Activity feed. Lives here, with the schema that creates the row, and
  * is read and written through lib/activity-store.ts.
  */
@@ -1335,7 +1337,7 @@ export async function ensureSchema(db: Client): Promise<void> {
       // and requests_seen_at, the same for the API Requests page
       // (lib/api-log-store.ts). Each is what its unseen badge counts arrivals
       // after.
-      `CREATE TABLE IF NOT EXISTS studio_config (
+      `CREATE TABLE IF NOT EXISTS paypal_emulator_config (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
       )`,
@@ -1670,7 +1672,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   // finishes (lib/emulator/seed.ts). A real sync deliberately does not: 300
   // rows PayPal Emulator has never held before are exactly what the badge is for.
   await db.execute({
-    sql: `INSERT OR IGNORE INTO studio_config (key, value) VALUES (?, ?)`,
+    sql: `INSERT OR IGNORE INTO paypal_emulator_config (key, value) VALUES (?, ?)`,
     args: [ACTIVITY_SEEN_KEY, nowIso()],
   });
   // The requests watermark is seeded on the same terms and for the same
@@ -1680,7 +1682,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   // because lib/sample-freshness.ts re-dates them on every staleness check
   // and they would otherwise re-announce themselves forever.
   await db.execute({
-    sql: `INSERT OR IGNORE INTO studio_config (key, value) VALUES (?, ?)`,
+    sql: `INSERT OR IGNORE INTO paypal_emulator_config (key, value) VALUES (?, ?)`,
     args: [REQUESTS_SEEN_KEY, nowIso()],
   });
 
@@ -1828,7 +1830,7 @@ export async function ensureSchema(db: Client): Promise<void> {
  */
 async function backfillApiLogResources(db: Client): Promise<void> {
   const mark = await db.execute({
-    sql: `SELECT value FROM studio_config WHERE key = ?`,
+    sql: `SELECT value FROM paypal_emulator_config WHERE key = ?`,
     args: [API_LOG_LINKS_KEY],
   });
   const since = String(mark.rows[0]?.value ?? "");
@@ -1862,7 +1864,7 @@ async function backfillApiLogResources(db: Client): Promise<void> {
   // a row already answered, and re-parsing its body on every open would be
   // the same work for the same nothing.
   statements.push({
-    sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)
+    sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     args: [API_LOG_LINKS_KEY, newest],
   });

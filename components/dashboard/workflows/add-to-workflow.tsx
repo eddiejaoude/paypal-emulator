@@ -61,7 +61,10 @@ export function AddToWorkflow({
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        console.error("[studio] could not list the saved workflows.", err);
+        console.error(
+          "[paypal-emulator] could not list the saved workflows.",
+          err,
+        );
         setWorkflows([]);
         setListFailed(true);
       });

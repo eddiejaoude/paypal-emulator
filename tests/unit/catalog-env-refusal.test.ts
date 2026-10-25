@@ -43,7 +43,7 @@ function controlRequest(path: string, body?: unknown): Request {
 
 /**
  * The route module, imported per call, so `tempDataDir` above has redirected
- * `.studio` before lib/state-store first reads it. Belt and braces since
+ * `.paypal-emulator` before lib/state-store first reads it. Belt and braces since
  * #285: that path is resolved per use, not captured at module load.
  */
 async function catalogRoute() {

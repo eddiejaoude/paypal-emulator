@@ -20,9 +20,9 @@
  * for the one server whose subject IS the first-run gate.
  *
  * The wipe is a recursive delete, so it only ever deletes one of the server
- * directories e2e/support/data-dirs.mjs assigns under `.studio-e2e/` (#830).
+ * directories e2e/support/data-dirs.mjs assigns under `.paypal-emulator-e2e/` (#830).
  * Everything else is refused before anything is removed: the developer's
- * `.studio/` and anything in it, the repository root, `.studio-e2e/` itself,
+ * `.paypal-emulator/` and anything in it, the repository root, `.paypal-emulator-e2e/` itself,
  * its siblings, a `..` segment, any other path, and an assigned path that a
  * symbolic link would carry somewhere else. An allowlist rather than a list
  * of refusals because the cost is asymmetric: a refused path fails one
@@ -84,9 +84,9 @@ function refused(reason) {
  *
  * Lexical first, so the refusals hold on a machine where none of these
  * directories exist yet. Then on disk, for the two directories the wipe
- * walks through: `.studio-e2e` and the target. A symbolic link at either
+ * walks through: `.paypal-emulator-e2e` and the target. A symbolic link at either
  * would send the delete, or the seed that follows it, somewhere the lexical
- * check never looked, `.studio/` included.
+ * check never looked, `.paypal-emulator/` included.
  *
  * Each of those two is lstat'ed rather than the target's realpath compared
  * with the repository's: they are the only path components below the root,

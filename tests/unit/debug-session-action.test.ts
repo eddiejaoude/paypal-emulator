@@ -90,7 +90,7 @@ beforeAll(async () => {
     }),
     forwarded: false,
     attempts: [],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     resourceId: CAPTURE_ID,
   });
@@ -172,7 +172,7 @@ describe("exportDebugSession", () => {
   });
 
   it("refuses a request addressed to anything but this machine", async () => {
-    requestHeaders = { host: "studio.internal.example.com" };
+    requestHeaders = { host: "paypal-emulator.internal.example.com" };
     await expect(
       exportDebugSession({ journeyId: ORDER_ID, notes: "", exclude: [] }),
     ).rejects.toThrow(/localhost/);

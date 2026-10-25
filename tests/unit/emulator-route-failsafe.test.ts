@@ -76,7 +76,7 @@ describe("a handler that throws", () => {
       // The stack goes to the server log under the same debug id the caller
       // was handed, which is what makes a bug report actionable.
       const logged = warn.mock.calls.find((args) =>
-        String(args[0]).startsWith("[studio] emulator handler threw"),
+        String(args[0]).startsWith("[paypal-emulator] emulator handler threw"),
       );
       expect(logged).toBeDefined();
       expect(String(logged?.[0])).toContain(`GET /${PATH}`);

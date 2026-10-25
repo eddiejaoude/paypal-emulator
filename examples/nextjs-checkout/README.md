@@ -55,7 +55,7 @@ A **payment target** control sits in the bar at the very top of the app, above t
 
 | Target                           | Where the demo's outbound calls go                         | Credentials                                                           |
 | -------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------- |
-| PayPal Emulator recording proxy (default) | `PAYPAL_API_BASE`, which has to be a loopback HTTP address | None. PayPal Emulator answers for the emulator's documented `studio-mock` pair |
+| PayPal Emulator recording proxy (default) | `PAYPAL_API_BASE`, which has to be a loopback HTTP address | None. PayPal Emulator answers for the emulator's documented `paypal-emulator-mock` pair |
 | PayPal sandbox                   | `https://api-m.sandbox.paypal.com`                         | Your own sandbox `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`        |
 
 The choice is a session cookie, so it survives navigation, resets when the browser closes, and needs no restart. Any other address is refused with the reason, and production PayPal is not a target at all.
@@ -68,7 +68,7 @@ What it does not change: **how inbound webhook deliveries arrive**. PayPal deliv
 
 That is why the webhook route ignores the selector and reads the delivery instead. A delivery carrying `x-studio-forwarded` is verified through PayPal Emulator, so the exchange is recorded and an emulator delivery can be verified at all; any other delivery, including one that came through your own tunnel, is verified directly against PayPal. An order is captured against the target that created it, because the signed checkout cookie carries the target rather than reading the selector a second time.
 
-Sandbox mode refuses to run without credentials instead of falling back to `studio-mock`, and the message names the variable to set. Switch back to PayPal Emulator to keep working offline.
+Sandbox mode refuses to run without credentials instead of falling back to `paypal-emulator-mock`, and the message names the variable to set. Switch back to PayPal Emulator to keep working offline.
 
 ## Debug a rejected webhook
 

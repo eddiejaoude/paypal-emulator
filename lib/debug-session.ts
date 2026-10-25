@@ -306,7 +306,7 @@ function callSource(target: string): EvidenceSource {
  * anything else proves neither.
  */
 function deliverySource(verification: EventVerification): EvidenceSource {
-  if (verification === "studio-signed") return "emulator";
+  if (verification === "paypal-emulator-signed") return "emulator";
   if (verification === "verified" || verification === "polled") {
     return "sandbox";
   }

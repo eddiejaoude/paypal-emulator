@@ -17,7 +17,7 @@
   },
   "local-store": {
     "Per-environment SQLite": "one database file PER",
-    "Shared state file": "It's a tiny JSON file (.studio/state.json).",
+    "Shared state file": "It's a tiny JSON file (.paypal-emulator/state.json).",
     "Persist-first delivery": "// Persist BEFORE forwarding."
   },
   "forwarder": {
@@ -32,7 +32,7 @@
     "Polling and dedupe": "Dedup, in three layers (events must never be forwarded twice):",
     "Poll startup": "export async function startPolling(): Promise<PollerState> {"
   },
-  "studio-ui": {
+  "paypal-emulator-ui": {
     "SSE refresh contract": "The client then calls router.refresh()",
     "Dashboard entry": "export default async function OverviewPage()"
   },

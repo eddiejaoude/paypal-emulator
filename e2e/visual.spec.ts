@@ -1065,7 +1065,7 @@ test.describe("Visual regression", () => {
   // real create, approve and capture went through the proxy, and the
   // emulator writes a payment row for each (`insertPayment(order,
   // "emulator")`, lib/emulator/handlers/orders.ts:491) into
-  // .studio-e2e/visual/offline.db — the seed the Overview and payments shots
+  // .paypal-emulator-e2e/visual/offline.db — the seed the Overview and payments shots
   // above are OF. Measured against that file:
   //
   //   synced_transactions   21 rows, every one source = emulator

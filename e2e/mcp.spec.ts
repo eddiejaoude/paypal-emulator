@@ -372,10 +372,10 @@ test.describe("MCP endpoint", () => {
     expect(retried.attempts.map((a) => a.httpStatus)).toEqual([503, 200]);
 
     // The other states stay independent of that outcome: a seeded delivery
-    // is studio-signed and never reported as PayPal-verified, it was applied
+    // is paypal-emulator-signed and never reported as PayPal-verified, it was applied
     // to PayPal Emulator's own tables, and it carries its OWN body — the envelope ids
     // match the row, which is what a positional body lookup would break.
-    expect(delivered.verification).toBe("studio-signed");
+    expect(delivered.verification).toBe("paypal-emulator-signed");
     expect(delivered.processed).toBe(true);
     expect(delivered.payload.id).toBe(SAMPLE_EVENTS.captureCompleted);
     expect(delivered.payload.event_type).toBe(delivered.type);

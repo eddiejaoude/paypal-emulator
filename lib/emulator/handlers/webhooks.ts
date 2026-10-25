@@ -744,7 +744,7 @@ export async function handleResendWebhookEvent(
   // (retryForward in lib/webhook-ingest.ts). This route re-signs the stored
   // body VALIDLY, so without it a delivery whose signature failed, a
   // tampered-body fault test included, would go out as a genuine
-  // studio-signed delivery of bytes PayPal Emulator never applied. The development
+  // paypal-emulator-signed delivery of bytes PayPal Emulator never applied. The development
   // bypass is deliberately not consulted: it relays a refused delivery with
   // its ORIGINAL headers, and a resend would have to forge new ones.
   const decision = decideForward({

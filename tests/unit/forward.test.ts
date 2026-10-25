@@ -116,12 +116,12 @@ describe("buildForwardHeaders", () => {
     const headers = buildForwardHeaders(
       source,
       {
-        "x-studio-verification": "studio-signed",
+        "x-studio-verification": "paypal-emulator-signed",
         "x-studio-forwarded": "retry",
       },
       null,
     );
-    expect(headers["x-studio-verification"]).toBe("studio-signed");
+    expect(headers["x-studio-verification"]).toBe("paypal-emulator-signed");
     expect(headers["x-studio-forwarded"]).toBe("retry");
     expect(source).toEqual(before);
   });

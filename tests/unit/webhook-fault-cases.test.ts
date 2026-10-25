@@ -193,13 +193,13 @@ describe("stale-timestamp", () => {
     expect(age).toBeGreaterThan(59 * 60 * 1000);
     expect(age).toBeLessThanOrEqual(60 * 60 * 1000);
     expect(sent.headers["x-studio-signature-verification"]).toBe(
-      "studio-signed",
+      "paypal-emulator-signed",
     );
 
     expect(result.success).toBe(true);
     const row = await storedRow(result.meta?.eventId);
     expect(row.faultCase).toBe("stale-timestamp");
-    expect(row.verification).toBe("studio-signed");
+    expect(row.verification).toBe("paypal-emulator-signed");
     expect(row.forwardBlockReason).toBeNull();
     expect(row.processed).toBe(true);
   });

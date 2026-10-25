@@ -183,7 +183,7 @@ function delivery(opts: {
         latencyMs: opts.latencyMs,
       },
     ],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
   };
 }

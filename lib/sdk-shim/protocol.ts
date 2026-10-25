@@ -41,8 +41,8 @@ export const SDK_SHIM_ID = `v6/${SDK_SHIM_REVISION}`;
  * else.
  */
 export const SDK_SHIM_PARAMS = {
-  shim: "studio_sdk_shim",
-  openerOrigin: "studio_opener_origin",
+  shim: "paypal_emulator_sdk_shim",
+  openerOrigin: "paypal_emulator_opener_origin",
 } as const;
 
 /**

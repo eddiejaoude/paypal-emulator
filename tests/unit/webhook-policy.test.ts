@@ -29,7 +29,7 @@ import {
 
 const ALL_VERIFICATIONS: EventVerification[] = [
   "verified",
-  "studio-signed",
+  "paypal-emulator-signed",
   "polled",
   "failed",
   "unverified",
@@ -68,14 +68,14 @@ describe("forwardBlockReason — the default (no bypass)", () => {
     // Upgrading PayPal Emulator must not strand a legitimate event that predates the
     // origin column.
     expect(forwardBlockReason("verified", "unknown")).toBeNull();
-    expect(forwardBlockReason("studio-signed", "unknown")).toBeNull();
+    expect(forwardBlockReason("paypal-emulator-signed", "unknown")).toBeNull();
     expect(forwardBlockReason("polled", "unknown")).toBeNull();
   });
 
   it("forwards PayPal-verified, PayPal Emulator-signed and polled deliveries", () => {
     expect(forwardBlockReason("verified", "tunnel")).toBeNull();
     expect(forwardBlockReason("verified", "local")).toBeNull();
-    expect(forwardBlockReason("studio-signed", "local")).toBeNull();
+    expect(forwardBlockReason("paypal-emulator-signed", "local")).toBeNull();
     expect(forwardBlockReason("polled", "local")).toBeNull();
   });
 
@@ -208,14 +208,14 @@ describe("decideForward — every verification × origin × override cell, pinne
     ["verified", "tunnel", true, ALLOW],
     ["verified", "local", true, ALLOW],
     ["verified", "unknown", true, ALLOW],
-    // studio-signed — offline HMAC. The policy trusts the label; the route
+    // paypal-emulator-signed — offline HMAC. The policy trusts the label; the route
     // only ever assigns it to local deliveries.
-    ["studio-signed", "tunnel", false, ALLOW],
-    ["studio-signed", "local", false, ALLOW],
-    ["studio-signed", "unknown", false, ALLOW],
-    ["studio-signed", "tunnel", true, ALLOW],
-    ["studio-signed", "local", true, ALLOW],
-    ["studio-signed", "unknown", true, ALLOW],
+    ["paypal-emulator-signed", "tunnel", false, ALLOW],
+    ["paypal-emulator-signed", "local", false, ALLOW],
+    ["paypal-emulator-signed", "unknown", false, ALLOW],
+    ["paypal-emulator-signed", "tunnel", true, ALLOW],
+    ["paypal-emulator-signed", "local", true, ALLOW],
+    ["paypal-emulator-signed", "unknown", true, ALLOW],
     // polled — PayPal Emulator fetched it itself.
     ["polled", "tunnel", false, ALLOW],
     ["polled", "local", false, ALLOW],
@@ -388,8 +388,11 @@ describe("decideFaultForward", () => {
 
   it("sends a validly signed fault case exactly as the policy sends any local delivery", () => {
     for (const fault of FAULTS) {
-      expect(decideFaultForward(fault, "studio-signed")).toEqual(
-        decideForward({ verification: "studio-signed", origin: "local" }),
+      expect(decideFaultForward(fault, "paypal-emulator-signed")).toEqual(
+        decideForward({
+          verification: "paypal-emulator-signed",
+          origin: "local",
+        }),
       );
     }
   });

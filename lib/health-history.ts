@@ -153,7 +153,7 @@ export const API_OUTCOME_LABELS: Record<ApiOutcome, string> = {
 /** Every settled verdict. A held delivery has none yet and is not counted. */
 export const VERIFICATION_OUTCOMES = [
   "verified",
-  "studio-signed",
+  "paypal-emulator-signed",
   "polled",
   "failed",
   "unverified",
@@ -165,7 +165,7 @@ export type VerificationOutcome = (typeof VERIFICATION_OUTCOMES)[number];
 
 export const VERIFICATION_LABELS: Record<VerificationOutcome, string> = {
   verified: "Verified by PayPal",
-  "studio-signed": "Signed by PayPal Emulator's emulator",
+  "paypal-emulator-signed": "Signed by PayPal Emulator's emulator",
   polled: "Fetched by polling",
   failed: "Signature failed",
   unverified: "Could not be verified",
@@ -174,7 +174,7 @@ export const VERIFICATION_LABELS: Record<VerificationOutcome, string> = {
 /** The verdicts that make a delivery trustworthy (lib/webhook-policy.ts). */
 const TRUSTED: Record<VerificationOutcome, boolean> = {
   verified: true,
-  "studio-signed": true,
+  "paypal-emulator-signed": true,
   polled: true,
   failed: false,
   unverified: false,

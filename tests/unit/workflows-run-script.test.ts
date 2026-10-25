@@ -50,7 +50,9 @@ const childDataDir = tempDataDir("workflows-run-script");
 const dirs: string[] = [];
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), "studio-workflows-run-test-"));
+  const dir = mkdtempSync(
+    join(tmpdir(), "paypal-emulator-workflows-run-test-"),
+  );
   dirs.push(dir);
   return dir;
 }
@@ -153,7 +155,7 @@ describe("arguments", () => {
         "--cassettes",
         "fixtures/cassettes",
         "--data-dir",
-        "/tmp/studio",
+        "/tmp/paypal-emulator",
         "--format",
         "junit",
         "--output",
@@ -168,7 +170,7 @@ describe("arguments", () => {
         sandbox: false,
         profile: null,
         cassettes: "fixtures/cassettes",
-        dataDir: "/tmp/studio",
+        dataDir: "/tmp/paypal-emulator",
         format: "junit",
         output: "results.xml",
         keepDataDir: true,
@@ -321,8 +323,8 @@ describe("reading workflows and sandbox apps", () => {
   const app = (id: string, label: string) => ({
     id,
     label,
-    clientId: "studio-mock",
-    secret: "studio-mock",
+    clientId: "paypal-emulator-mock",
+    secret: "paypal-emulator-mock",
   });
 
   it("finds a sandbox app by id, then by label", () => {
@@ -440,8 +442,8 @@ describe("the isolated data directory", () => {
     const profile = {
       id: "p2",
       label: "Shop",
-      clientId: "studio-mock",
-      secret: "studio-mock",
+      clientId: "paypal-emulator-mock",
+      secret: "paypal-emulator-mock",
     };
     seedDataDir(dir, { sources: [], profile, cassettes: null });
     const stored = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
@@ -460,7 +462,7 @@ describe("the isolated PayPal Emulator", () => {
     const env = paypalEmulatorEnv(
       {
         PAYPAL_ENVIRONMENT: "sandbox",
-        PAYPAL_EMULATOR_DATA_DIR: ".studio",
+        PAYPAL_EMULATOR_DATA_DIR: ".paypal-emulator",
         PATH: "/bin",
       },
       { port: 54321, dataDir: "/tmp/run", sandbox: false },

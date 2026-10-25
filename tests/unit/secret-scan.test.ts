@@ -40,7 +40,7 @@ const ROOT = resolve(__dirname, "../..");
 /** What the hooks run, copied into every scratch repository as committed. */
 const SHIPPED = [".gitleaks.toml", ".husky/pre-commit", ".husky/pre-push"];
 
-const sandbox = mkdtempSync(join(tmpdir(), "studio-secret-scan-"));
+const sandbox = mkdtempSync(join(tmpdir(), "paypal-emulator-secret-scan-"));
 const stubDir = join(sandbox, "bin");
 const template = join(sandbox, "template");
 const origin = join(sandbox, "origin.git");
@@ -197,7 +197,7 @@ describe("pre-commit: the staged changes are scanned before anything else", () =
   // The placeholders CONTRIBUTING.md documents. Same file, same variable:
   // the only difference from the refusal above is the value.
   for (const placeholder of [
-    "studio-mock",
+    "paypal-emulator-mock",
     "<sandbox secret>",
     "$PAYPAL_CLIENT_SECRET",
     "",

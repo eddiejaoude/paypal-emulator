@@ -286,7 +286,7 @@ export async function resolveVerification(opts: {
       webhookId: opts.headers["x-studio-webhook-id"] ?? EMULATOR_WEBHOOK_ID,
       rawBody: opts.rawBody,
     })
-      ? "studio-signed"
+      ? "paypal-emulator-signed"
       : "failed";
   }
 
@@ -297,7 +297,7 @@ export async function resolveVerification(opts: {
     transmissionSig: opts.headers["paypal-transmission-sig"] ?? "",
     rawBody: opts.rawBody,
   })
-    ? "studio-signed"
+    ? "paypal-emulator-signed"
     : "failed";
 }
 
@@ -453,7 +453,7 @@ async function relayToApp(
   );
   if (forwardBudgetMs < MIN_FORWARD_BUDGET_MS) {
     console.warn(
-      `[studio] Not forwarding ${opts.rowId} on this attempt: less than ` +
+      `[paypal-emulator] Not forwarding ${opts.rowId} on this attempt: less than ` +
         `${MIN_FORWARD_BUDGET_MS / 1000}s of PayPal's acknowledgment window ` +
         "was left for your handler. PayPal will redeliver it.",
     );
@@ -518,7 +518,7 @@ export function processStored(
   )
     .catch((error: unknown): ProcessRecord => {
       console.warn(
-        "[studio] webhook processing failed",
+        "[paypal-emulator] webhook processing failed",
         { rowId, eventType },
         error,
       );
@@ -527,7 +527,7 @@ export function processStored(
     .then((record) => setProcessed(rowId, record))
     .catch((error: unknown) => {
       console.warn(
-        "[studio] could not record webhook processing outcome",
+        "[paypal-emulator] could not record webhook processing outcome",
         { rowId },
         error,
       );
@@ -544,13 +544,13 @@ export function logForwardDecision(
   const what = `${eventType} (${transmissionId})`;
   if (overridden) {
     console.warn(
-      `[studio] FORWARDING REJECTED WEBHOOK ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
+      `[paypal-emulator] FORWARDING REJECTED WEBHOOK ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
         `Relayed anyway because ${UNVERIFIED_FORWARD_ENV}=true. Development only.`,
     );
     return;
   }
   console.warn(
-    `[studio] Not forwarding ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
+    `[paypal-emulator] Not forwarding ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
       `Inspect it on /dashboard/webhooks.`,
   );
 }
@@ -629,7 +629,7 @@ export async function redelivery(opts: {
       );
     }
     console.warn(
-      `[studio] Not relaying another attempt of ${eventType} (${existing.id}): ` +
+      `[paypal-emulator] Not relaying another attempt of ${eventType} (${existing.id}): ` +
         `its own signature came back ${verification}. The stored event is unchanged.`,
     );
     return NextResponse.json(
@@ -670,7 +670,7 @@ export async function redelivery(opts: {
       eventBus.emit(WEBHOOK_RECEIVED);
       emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
       console.warn(
-        `[studio] Verification recovered for ${eventType} (${existing.id}): ` +
+        `[paypal-emulator] Verification recovered for ${eventType} (${existing.id}): ` +
           `PayPal confirmed the signature on redelivery.`,
       );
     } else if ((await getEvent(existing.id))?.verification !== "verified") {
@@ -747,7 +747,8 @@ export async function handleDelivery(
   }
 
   const transmissionId =
-    req.headers.get("paypal-transmission-id") ?? `studio-${Date.now()}`;
+    req.headers.get("paypal-transmission-id") ??
+    `paypal-emulator-${Date.now()}`;
 
   // ── Is this another attempt of an event PayPal Emulator already has? ─────────────
   // PayPal redelivers any event it did not get a 2xx for: one held for

@@ -46,14 +46,14 @@ Canceling instead of approving lands on `/checkout/cancel`, so the `cancel_url` 
 
 ## How it talks to PayPal Emulator
 
-Every call goes through the [recording proxy](/docs/api-proxy) at `http://127.0.0.1:2999/api/paypal`, and the storefront signs its own: it mints a bearer token from `POST /v1/oauth2/token` with the emulator's documented `studio-mock` pair. Nothing in `examples/nextjs-checkout/src/lib/paypal.ts` knows whether the emulator or PayPal's sandbox is answering, which is the property the proxy exists to give an application.
+Every call goes through the [recording proxy](/docs/api-proxy) at `http://127.0.0.1:2999/api/paypal`, and the storefront signs its own: it mints a bearer token from `POST /v1/oauth2/token` with the emulator's documented `paypal-emulator-mock` pair. Nothing in `examples/nextjs-checkout/src/lib/paypal.ts` knows whether the emulator or PayPal's sandbox is answering, which is the property the proxy exists to give an application.
 
 Two guards in that file are worth copying into a real integration:
 
 - The approval link is taken from the order's own approve relation and then checked: a loopback host on PayPal Emulator's port, or `www.sandbox.paypal.com`. Anything else is refused rather than redirected to.
 - `PayPal-Request-Id` is generated once per checkout attempt and reused for the capture, so a retry [replays that call's outcome](/docs/failure-simulation) instead of creating a second order.
 
-One line is the opposite, and stays behind when you copy the file: every call to PayPal Emulator carries `x-studio-origin: example-store`. PayPal Emulator records it and leaves the store's calls out of what it counts as your app (the Overview's **Connect your app** step and the Health page's API card), because a demo checkout does not prove your own app is wired up. See [calls PayPal Emulator sends itself](/docs/api-proxy#calls-studio-sends-itself). The header is never sent to PayPal's sandbox, and PayPal Emulator never forwards it.
+One line is the opposite, and stays behind when you copy the file: every call to PayPal Emulator carries `x-studio-origin: example-store`. PayPal Emulator records it and leaves the store's calls out of what it counts as your app (the Overview's **Connect your app** step and the Health page's API card), because a demo checkout does not prove your own app is wired up. See [calls PayPal Emulator sends itself](/docs/api-proxy#calls-paypal-emulator-sends-itself). The header is never sent to PayPal's sandbox, and PayPal Emulator never forwards it.
 
 The demo does not load PayPal's hosted browser SDK. That SDK validates order ids against paypal.com, which an emulator-created id cannot satisfy, so the demo follows the approval URL Orders v2 returns. PayPal Emulator issue #308 records the investigation.
 
@@ -77,12 +77,12 @@ This demo still sends `application_context`, which both PayPal Emulator's emulat
 
 Copy `examples/nextjs-checkout/.env.example` to `.env.local` only to override a default. Offline needs none of them.
 
-| Variable                                    | Default                             | Why you would set it                                          |
-| ------------------------------------------- | ----------------------------------- | ------------------------------------------------------------- |
-| `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`  | PayPal Emulator on another port, or a direct sandbox base URL |
-| `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `studio-mock` / `studio-mock`       | Real sandbox credentials, once the target is sandbox          |
-| `DEMO_APP_URL`                              | `http://127.0.0.1:2998`             | The origin PayPal Emulator returns the buyer to               |
-| `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-studio-webhook-id` | Deliveries that arrive without PayPal Emulator's header       |
+| Variable                                    | Default                                         | Why you would set it                                          |
+| ------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
+| `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`              | PayPal Emulator on another port, or a direct sandbox base URL |
+| `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `paypal-emulator-mock` / `paypal-emulator-mock` | Real sandbox credentials, once the target is sandbox          |
+| `DEMO_APP_URL`                              | `http://127.0.0.1:2998`                         | The origin PayPal Emulator returns the buyer to               |
+| `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-studio-webhook-id`             | Deliveries that arrive without PayPal Emulator's header       |
 
 ## Validating it on its own
 

@@ -320,7 +320,7 @@ test.describe("Webhook receive route", () => {
     expect(accepted.status()).toBe(200);
     expect(
       ((await accepted.json()) as { verification: string }).verification,
-    ).toBe("studio-signed");
+    ).toBe("paypal-emulator-signed");
   });
 
   test("the offline HMAC is still accepted — poll-mode forwards keep working", async ({
@@ -350,7 +350,7 @@ test.describe("Webhook receive route", () => {
     });
     expect(res.status()).toBe(200);
     expect(((await res.json()) as { verification: string }).verification).toBe(
-      "studio-signed",
+      "paypal-emulator-signed",
     );
   });
 });

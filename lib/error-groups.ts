@@ -80,7 +80,7 @@ export const REQUEST_SOURCE_LABELS: Record<RequestSource, string> = {
  */
 export const FAILURE_CLASSES = [
   "network",
-  "studio-refusal",
+  "paypal-emulator-refusal",
   "authentication",
   "validation",
   "not-found",
@@ -93,7 +93,7 @@ export type FailureClass = (typeof FAILURE_CLASSES)[number];
 
 export const FAILURE_CLASS_LABELS: Record<FailureClass, string> = {
   network: "Network failure",
-  "studio-refusal": "PayPal Emulator refusal",
+  "paypal-emulator-refusal": "PayPal Emulator refusal",
   authentication: "Authentication",
   validation: "Validation",
   "not-found": "Not found",
@@ -201,7 +201,7 @@ function requestSource(call: Pick<InboxCall, "id" | "origin">): RequestSource {
 function failureClass(status: number, identifiers: string[]): FailureClass {
   if (status === 0) return "network";
   if (identifiers.some((id) => id.startsWith(PAYPAL_EMULATOR_ERROR_PREFIX))) {
-    return "studio-refusal";
+    return "paypal-emulator-refusal";
   }
   if (
     status === 401 ||

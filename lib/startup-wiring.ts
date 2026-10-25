@@ -56,7 +56,7 @@ export interface StartupWiring {
  * The credential pair the emulator documents (README "Run offline"). Not a
  * secret: the token handler accepts any non-empty pair.
  */
-const EMULATOR_CREDENTIAL = "studio-mock";
+const EMULATOR_CREDENTIAL = "paypal-emulator-mock";
 
 /** Where the dashboard lives under PayPal Emulator's origin. */
 const DASHBOARD_PATH = "/dashboard";
@@ -139,7 +139,7 @@ export function formatStartupWiring(wiring: StartupWiring): string {
   ];
   const width = Math.max(...rows.map(([label]) => label.length)) + 1;
   return [
-    "[studio] Wire your app to PayPal Emulator:",
+    "[paypal-emulator] Wire your app to PayPal Emulator:",
     ...rows.map(
       ([label, value]) => `  ${`${label}:`.padEnd(width + 1)} ${value}`,
     ),

@@ -17,7 +17,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 // hides their plaintext profiles under a name nothing looks for (#285).
 // `credentials: false` (no stored profile) is also what every `"sandbox"`
 // slot assertion below needs: with a profile stored the ids are recorded
-// under `sandbox:<id>` instead, so the developer's own `.studio` decided
+// under `sandbox:<id>` instead, so the developer's own `.paypal-emulator` decided
 // whether this file passed.
 tempDataDir("catalog-sandbox", { environment: "sandbox", credentials: false });
 

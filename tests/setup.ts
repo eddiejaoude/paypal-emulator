@@ -10,7 +10,7 @@
  *    but nothing in-process can see what a child does: several unit files
  *    launch `node scripts/*.mjs`, `git` and the pre-push hook, and a child
  *    inherits the environment. With no variable set it would resolve the
- *    developer's real `.studio` and write there, invisibly. The same reset
+ *    developer's real `.paypal-emulator` and write there, invisibly. The same reset
  *    also stops a file that never calls `tempDataDir()` from inheriting the
  *    directory the PREVIOUS file in the worker set, which used to make the
  *    guard's answer depend on file order.
@@ -44,7 +44,7 @@ import {
 process.env.PAYPAL_EMULATOR_DATA_DIR = QUARANTINE_DATA_DIR;
 delete process.env.PORT;
 
-const INSTALLED = Symbol.for("studio.test-filesystem-guard");
+const INSTALLED = Symbol.for("paypal-emulator.test-filesystem-guard");
 
 /** Argument positions containing paths for callback, sync and stream APIs. */
 const filesystemMethods = {
@@ -215,7 +215,7 @@ function guardFilesystemMethods(
  * A child that simply inherits this process's environment is already safe:
  * the quarantine above means the variable is never absent. One built from
  * scratch is the remaining way to hand a child the developer's real
- * `.studio`, and tests/support/git-sandbox.ts exists to build exactly that
+ * `.paypal-emulator`, and tests/support/git-sandbox.ts exists to build exactly that
  * kind of curated environment.
  */
 const childProcessLaunchers = [

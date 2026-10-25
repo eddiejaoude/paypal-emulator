@@ -6,7 +6,7 @@
  * in a config block that is edited for unrelated reasons, and no component
  * test reaches `dataDir()` today. So nothing would notice its removal until a
  * component test grew a store import and started reading the developer's
- * real `.studio`, which is the shape of #285: the file that armed the bug was
+ * real `.paypal-emulator`, which is the shape of #285: the file that armed the bug was
  * three modules away and added for an unrelated reason.
  *
  * A jsdom project can do this damage as easily as a node one — the modules
@@ -31,7 +31,7 @@ describe("the data dir a component test can reach", () => {
       expect(() => dataDir()).toThrow(/no PAYPAL_EMULATOR_DATA_DIR is set/);
       // The path and the test, because a guard that only throws leaves the
       // developer hunting for which file did it.
-      expect(() => dataDir()).toThrow(/\.studio/);
+      expect(() => dataDir()).toThrow(/\.paypal-emulator/);
       expect(() => dataDir()).toThrow(/is refused when it is not a throwaway/);
     } finally {
       process.env.PAYPAL_EMULATOR_DATA_DIR = original;
@@ -53,7 +53,7 @@ describe("the data dir a component test can reach", () => {
     const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     // Not tempDataDir(): nothing here writes a file, so this asserts the
     // guard's boundary rather than needing a directory to exist.
-    const throwaway = join(tmpdir(), "studio-component-guard");
+    const throwaway = join(tmpdir(), "paypal-emulator-component-guard");
     process.env.PAYPAL_EMULATOR_DATA_DIR = throwaway;
     try {
       expect(dataDir()).toBe(throwaway);

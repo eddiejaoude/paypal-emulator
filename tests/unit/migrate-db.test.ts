@@ -31,9 +31,9 @@ beforeAll(async () => {
   const legacy = createClient({ url: `file:${LEGACY}` });
   await legacy.batch(
     [
-      `CREATE TABLE studio_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
-      `INSERT INTO studio_config (key, value) VALUES ('data_source', 'real')`,
-      `INSERT INTO studio_config (key, value) VALUES ('sync_days', '14')`,
+      `CREATE TABLE paypal_emulator_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+      `INSERT INTO paypal_emulator_config (key, value) VALUES ('data_source', 'real')`,
+      `INSERT INTO paypal_emulator_config (key, value) VALUES ('sync_days', '14')`,
       `CREATE TABLE subscribers (
         id TEXT PRIMARY KEY, plan_id TEXT, plan_name TEXT, email TEXT,
         status TEXT, next_billing_date TEXT, amount REAL, currency TEXT,
@@ -148,15 +148,17 @@ describe("the adoption memo", () => {
     // after `beforeAll` has written the legacy file, and a static import
     // would be hoisted above it.
     const { migrateLegacyDb } = await import("@/lib/db");
-    const second = mkdtempSync(join(tmpdir(), "studio-migrate-second-"));
+    const second = mkdtempSync(
+      join(tmpdir(), "paypal-emulator-migrate-second-"),
+    );
     const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     try {
       process.env.PAYPAL_EMULATOR_DATA_DIR = second;
       const legacy = createClient({ url: `file:${join(second, "events.db")}` });
       await legacy.batch(
         [
-          `CREATE TABLE studio_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
-          `INSERT INTO studio_config (key, value) VALUES ('sync_days', '7')`,
+          `CREATE TABLE paypal_emulator_config (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+          `INSERT INTO paypal_emulator_config (key, value) VALUES ('sync_days', '7')`,
         ],
         "write",
       );

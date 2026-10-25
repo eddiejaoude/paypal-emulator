@@ -345,7 +345,7 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
       rawBody,
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       processed: true,
     });
@@ -485,7 +485,7 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
 
   it("still serves a stale timestamp test, which is validly signed", async () => {
     const rawBody = await storedDelivery("WH-MOCK-STALE", {
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       faultCase: "stale-timestamp",
     });
@@ -537,7 +537,7 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
 
   it("resends a stale timestamp test, which is validly signed", async () => {
     await storedDelivery("WH-MOCK-RS-STALE", {
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       faultCase: "stale-timestamp",
     });

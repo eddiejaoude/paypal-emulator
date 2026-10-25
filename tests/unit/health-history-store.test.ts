@@ -94,7 +94,7 @@ function delivery(
     rawBody: JSON.stringify({ id: `WH-${over.id}` }),
     forwarded: false,
     attempts: [],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     forwardBlockReason: null,
     ...over,
@@ -163,7 +163,7 @@ describe("API calls through the proxy", () => {
     const { metrics } = await history();
     expect(metrics.api.current).toEqual({
       success: 1,
-      "studio-refusal": 1,
+      "paypal-emulator-refusal": 1,
     });
     const { getApiLogs } = await import("@/lib/api-log-store");
     const answered = (await getApiLogs(10)).find((log) => log.status === 200);
@@ -300,7 +300,9 @@ describe("webhook deliveries", () => {
 
     const { metrics, ranges } = await history();
     expect(metrics.handler.current).toEqual({ "5xx": 1 });
-    expect(metrics.verification.current).toEqual({ "studio-signed": 1 });
+    expect(metrics.verification.current).toEqual({
+      "paypal-emulator-signed": 1,
+    });
     expect(metrics["forward-policy"].current).toEqual({ allowed: 1 });
     expect(metrics.api.current).toEqual({});
 

@@ -44,8 +44,8 @@ async function openCheckout(page: Page, buttonName: RegExp): Promise<Page> {
   const popup = await opened;
   await popup.waitForURL(/\/approve\?token=/);
   const url = new URL(popup.url());
-  expect(url.searchParams.get("studio_sdk_shim")).toBe("v6/1");
-  expect(url.searchParams.get("studio_opener_origin")).toBe(
+  expect(url.searchParams.get("paypal_emulator_sdk_shim")).toBe("v6/1");
+  expect(url.searchParams.get("paypal_emulator_opener_origin")).toBe(
     "http://localhost:8080",
   );
   return popup;

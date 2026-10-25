@@ -353,14 +353,14 @@ test.describe("Landing page locality claims", () => {
       "Poll mode, which needs this target, calls PayPal on an interval",
       "Webhook traffic reaches you through a Cloudflare tunnel",
       "The database is a local SQLite file",
-      // Issue #171 put the client id and secret in .studio/state.json next to
+      // Issue #171 put the client id and secret in .paypal-emulator/state.json next to
       // the .env.local pair, so ".env.local" alone was already a false claim.
       // Phase 2 (#274) removed the env pair outright, which makes the state
       // file the ONLY place a credential lives — so the page now names it,
       // and the two-places wording it replaced ("credentials stay on your
       // machine … PayPal Emulator's data dir for saved profiles") is what would read
       // as drift today.
-      "your sandbox credentials live in .studio/state.json",
+      "your sandbox credentials live in .paypal-emulator/state.json",
       "plaintext, 0600, on your machine only",
       "There is no .env.local credential path",
     ]) {

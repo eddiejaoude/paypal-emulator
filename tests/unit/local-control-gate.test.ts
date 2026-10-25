@@ -44,7 +44,7 @@ describe("forbiddenLocalControl", () => {
 
   it("refuses a request addressed to anything but this machine", async () => {
     const res = forbiddenLocalControl(
-      request({ host: "studio.internal.example.com" }),
+      request({ host: "paypal-emulator.internal.example.com" }),
       "catalog control endpoint",
     )!;
     expect(res.status).toBe(403);

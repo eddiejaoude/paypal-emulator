@@ -391,7 +391,7 @@ describe("adding a request as a step", () => {
           operationId: "GET /v2/checkout/orders/{id}",
           pathParams: { id: "ORD-1" },
           queryParams: {},
-          headers: { "PayPal-Request-Id": "studio-draft-key" },
+          headers: { "PayPal-Request-Id": "paypal-emulator-draft-key" },
         },
       },
       target: { newName: "From the Explorer" },
@@ -596,7 +596,7 @@ describe("running", () => {
           (call.init.headers as Record<string, string>)["PayPal-Request-Id"],
       );
     expect(keys).toHaveLength(2);
-    expect(keys[0]).toMatch(/^studio-/);
+    expect(keys[0]).toMatch(/^paypal-emulator-/);
     expect(keys[1]).toBe(keys[0]);
   });
 

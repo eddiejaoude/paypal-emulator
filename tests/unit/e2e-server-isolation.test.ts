@@ -72,10 +72,10 @@ describe("e2e PayPal Emulator servers", () => {
     expect(paypalEmulatorServers).toHaveLength(12);
   });
 
-  it("each wipe a distinct strict child of the one .studio-e2e root", () => {
+  it("each wipe a distinct strict child of the one .paypal-emulator-e2e root", () => {
     // One child per server and no two the same, because two servers on one
-    // directory share a database; and every one of them beneath .studio-e2e,
-    // because a 13th server that typed `.studio-thirteen` would be back to
+    // directory share a database; and every one of them beneath .paypal-emulator-e2e,
+    // because a 13th server that typed `.paypal-emulator-thirteen` would be back to
     // a root-level directory nothing lists (#830).
     const wiped = paypalEmulatorServers.map(
       (server) => resetArgs(server.command)?.[0] ?? "",
@@ -99,11 +99,11 @@ describe("e2e PayPal Emulator servers", () => {
     // named a directory it refuses would fail to boot rather than reset, so
     // the config and the guard are checked against each other here, where
     // it costs no server. Against an empty throwaway root, not the checkout:
-    // the helper also lstats `.studio-e2e` and the child, and this test is
+    // the helper also lstats `.paypal-emulator-e2e` and the child, and this test is
     // about the config's twelve names, not about whatever this machine's
-    // `.studio-e2e` happens to be (a symlink to a RAM disk would fail it).
+    // `.paypal-emulator-e2e` happens to be (a symlink to a RAM disk would fail it).
     // The on-disk refusals are tests/unit/e2e-reset-data-dir.test.ts's.
-    const root = mkdtempSync(join(tmpdir(), "studio-isolation-"));
+    const root = mkdtempSync(join(tmpdir(), "paypal-emulator-isolation-"));
     try {
       for (const server of paypalEmulatorServers) {
         const dir = resetArgs(server.command)?.[0];

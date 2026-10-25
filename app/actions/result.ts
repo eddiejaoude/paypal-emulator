@@ -90,7 +90,7 @@ export function thrownMessage(
   // Two audiences: the reader gets one sentence and a next step, the log
   // gets the value that was thrown.
   console.error(
-    `[studio] could not ${surface}: the failure carried no message.`,
+    `[paypal-emulator] could not ${surface}: the failure carried no message.`,
     cause,
   );
   return `PayPal Emulator could not ${surface}. ${nextStep}`;
@@ -172,7 +172,7 @@ export async function failMint(
   // Two audiences: the reader gets one sentence and a next step, the log gets
   // the transport's own words so a timeout and a DNS failure stay apart.
   console.error(
-    `[studio] the token mint for ${surface} got no response.`,
+    `[paypal-emulator] the token mint for ${surface} got no response.`,
     cause,
   );
 

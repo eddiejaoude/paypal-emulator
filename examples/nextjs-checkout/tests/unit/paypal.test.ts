@@ -119,7 +119,7 @@ describe("PayPal client boundaries", () => {
       ),
     });
 
-    // Nothing left this process: a demo that fell back to studio-mock would
+    // Nothing left this process: a demo that fell back to paypal-emulator-mock would
     // have asked PayPal for a token with a credential pair nobody owns.
     expect(fetchMock).not.toHaveBeenCalled();
 
@@ -141,7 +141,7 @@ describe("PayPal client boundaries", () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        jsonResponse({ access_token: "studio-token", expires_in: 3_600 }),
+        jsonResponse({ access_token: "paypal-emulator-token", expires_in: 3_600 }),
       )
       .mockResolvedValueOnce(jsonResponse({ id: "ORDER-1", status: "VOIDED" }))
       .mockResolvedValueOnce(
@@ -162,7 +162,7 @@ describe("PayPal client boundaries", () => {
     );
     expect(
       new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization"),
-    ).toBe("Bearer studio-token");
+    ).toBe("Bearer paypal-emulator-token");
     expect(String(fetchMock.mock.calls[3]?.[0])).toBe(
       "https://api-m.sandbox.paypal.com/v2/checkout/orders/ORDER-1/capture",
     );

@@ -601,7 +601,7 @@ async function advanceAndSave(
     await advanceRun(run, ports);
   } catch (err) {
     const message = thrownMessage(SURFACE, err);
-    console.error(`[studio] workflow run ${run.id} stopped.`, err);
+    console.error(`[paypal-emulator] workflow run ${run.id} stopped.`, err);
     run.status = "failed";
     run.firstFailure ??= {
       index: run.nextStep,

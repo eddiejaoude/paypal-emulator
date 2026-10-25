@@ -118,7 +118,7 @@ function sampleEvent(opts: {
     attempts: opts.attempts,
     // Signed above with PayPal Emulator's offline key over this exact body — so the
     // feed reports what these are rather than calling them "unverified".
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     // Samples represent history that has already shaped the seeded data.
     processed: true,

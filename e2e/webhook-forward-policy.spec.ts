@@ -32,7 +32,7 @@ import { at } from "@/tests/support/at";
  * own account of itself.
  *
  * Every verification state PayPal Emulator can reach without real PayPal credentials is
- * covered here: studio-signed, failed, and unverified — plus the tunnel-origin
+ * covered here: paypal-emulator-signed, failed, and unverified — plus the tunnel-origin
  * refusal. The `verified` and `polled` states need PayPal (or the poller) and
  * are pinned in tests/unit/webhook-policy.test.ts and tests/unit/poller.test.ts.
  */
@@ -236,14 +236,14 @@ test.describe("Fail-closed webhook forwarding", () => {
     expect(res.status()).toBe(200);
 
     const body = (await res.json()) as DeliveryResult;
-    expect(body.verification).toBe("studio-signed");
+    expect(body.verification).toBe("paypal-emulator-signed");
     expect(body.forwarding).toBe(true);
     expect(body.blocked).toBe(undefined);
 
     await expectSinkDeliveries(request, id).toBe(1);
     const delivered = await sinkDeliveries(request, id);
     expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
-      "studio-signed",
+      "paypal-emulator-signed",
     );
     // No bypass involved, so no override marker.
     expect(at(delivered, 0).headers["x-studio-forward-override"]).toBe(
@@ -331,7 +331,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     expect(res.status()).toBe(200);
 
     const body = (await res.json()) as DeliveryResult;
-    expect(body.verification).toBe("studio-signed");
+    expect(body.verification).toBe("paypal-emulator-signed");
     expect(body.forwarding).toBe(true);
     expect(body.blocked).toBe(undefined);
 
@@ -444,7 +444,9 @@ test.describe("Fail-closed webhook forwarding", () => {
 
     const headers = delivery!.headers;
     expect(headers["x-studio-forwarded"]).toBe("1");
-    expect(headers["x-studio-signature-verification"]).toBe("studio-signed");
+    expect(headers["x-studio-signature-verification"]).toBe(
+      "paypal-emulator-signed",
+    );
     // The emulator marker survives the shared builder, so a handler can still
     // tell a simulated event from a real one.
     expect(headers["x-studio-mock"]).toBe("1");

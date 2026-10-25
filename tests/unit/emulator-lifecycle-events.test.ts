@@ -905,7 +905,7 @@ describe("emitWebhook with no PAYPAL_EMULATOR_FORWARD_URL", () => {
     );
     expect(recorded).toMatchObject({
       forwarded: false,
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       processed: true,
     });

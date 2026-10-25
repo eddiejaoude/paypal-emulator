@@ -73,7 +73,7 @@ const OUTCOME_TEXT: Record<StageOutcome, string> = {
 function verificationOutcome(event: WebhookEvent): StageOutcome {
   switch (event.verification) {
     case "verified":
-    case "studio-signed":
+    case "paypal-emulator-signed":
       return "ok";
     case "failed":
       return "failed";

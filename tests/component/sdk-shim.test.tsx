@@ -28,7 +28,10 @@ const CONFIG: ShimConfig = {
   approvePath: "/approve",
   approvalUrl: "http://localhost:2999/api/sdk-shim/v6/1/approval",
   messageSource: "paypal-studio-sdk-shim",
-  params: { shim: "studio_sdk_shim", openerOrigin: "studio_opener_origin" },
+  params: {
+    shim: "paypal_emulator_sdk_shim",
+    openerOrigin: "paypal_emulator_opener_origin",
+  },
   unavailable: null,
 };
 
@@ -95,7 +98,7 @@ describe("loading the script", () => {
     // Indirect eval: global scope only, exactly as a <script> runs.
     (0, eval)(renderShimScript(CONFIG));
     const instance = await installed().createInstance({
-      clientId: "studio-mock",
+      clientId: "paypal-emulator-mock",
       components: ["paypal-payments"],
     });
     expect((await instance.findEligibleMethods()).isEligible("paypal")).toBe(
@@ -105,7 +108,7 @@ describe("loading the script", () => {
 
   it("installs window.paypal with a version that names the shim, and says so in the console", () => {
     const ns = install();
-    expect(ns.version).toBe("6.0.0-studio.1");
+    expect(ns.version).toBe("6.0.0-paypal-emulator.1");
     expect(vi.mocked(console.info).mock.calls.flat().join(" ")).toContain(
       "not PayPal's SDK",
     );
@@ -121,7 +124,7 @@ describe("loading the script", () => {
 
 describe("createInstance", () => {
   it.each([
-    ["clientId", { clientId: "studio-mock" }],
+    ["clientId", { clientId: "paypal-emulator-mock" }],
     ["clientToken", { clientToken: "any-token" }],
   ])("accepts any non-empty %s", async (_, credential) => {
     const instance = await install().createInstance({

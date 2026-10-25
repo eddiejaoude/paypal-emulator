@@ -138,7 +138,7 @@ describe("the first session card", () => {
     // The API Explorer, a replay, a workflow run, a Test Lab scenario and
     // the example store all reach the proxy, and none of them is the app.
     for (const origin of PAYPAL_EMULATOR_ORIGINS) {
-      await recordCall(`req-studio-${origin}`, undefined, origin);
+      await recordCall(`req-paypal-emulator-${origin}`, undefined, origin);
     }
     expect(await doneSteps()).toEqual([]);
     expect(await stepDetail("connect")).toBe(

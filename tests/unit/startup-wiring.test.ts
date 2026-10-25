@@ -92,14 +92,14 @@ describe("the boot", () => {
     expect(info).toHaveBeenCalledTimes(1);
     const block = String(info.mock.calls[0]?.[0]);
     expect(block.split("\n")[0]).toBe(
-      "[studio] Wire your app to PayPal Emulator:",
+      "[paypal-emulator] Wire your app to PayPal Emulator:",
     );
     expect(row(block, "Dashboard")).toBe("http://localhost:2999/dashboard");
     expect(row(block, "Point your app at")).toBe(
       "PAYPAL_API_BASE=http://localhost:2999/api/paypal",
     );
     expect(row(block, "Credentials")).toBe(
-      "PAYPAL_CLIENT_ID=studio-mock PAYPAL_CLIENT_SECRET=studio-mock",
+      "PAYPAL_CLIENT_ID=paypal-emulator-mock PAYPAL_CLIENT_SECRET=paypal-emulator-mock",
     );
     expect(row(block, "Emulator base")).toBe(
       "http://localhost:2999/api/mock (calls here are not recorded)",
@@ -187,7 +187,7 @@ describe("the values", () => {
     expect(row(block, "API target")).toBe(
       "Local emulator (locked by PAYPAL_EMULATOR_OFFLINE=1)",
     );
-    expect(row(block, "Credentials")).toContain("studio-mock");
+    expect(row(block, "Credentials")).toContain("paypal-emulator-mock");
   });
 
   describe("with a sandbox profile active", () => {
@@ -217,7 +217,7 @@ describe("the values", () => {
       );
       expect(block).not.toContain(TEST_CLIENT_ID);
       expect(block).not.toContain(TEST_CLIENT_SECRET);
-      expect(block).not.toContain("studio-mock");
+      expect(block).not.toContain("paypal-emulator-mock");
     });
 
     it("says the proxy makes no calls in the sandbox snapshot", async () => {

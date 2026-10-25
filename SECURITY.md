@@ -48,7 +48,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
 - **Credentials stay on your machine, in plaintext, at mode 0600.** PayPal Emulator's
   PayPal credentials live in sandbox profiles, and a profile's client id and
   secret are written **unencrypted** to PayPal Emulator's data directory
-  (`.studio/state.json`), which is gitignored and created with mode 0600 by a
+  (`.paypal-emulator/state.json`), which is gitignored and created with mode 0600 by a
   write-then-rename, so only your account can read it. That mode is a POSIX
   guarantee: on Windows neither the write mode nor `chmod` sets an ACL, so the
   file inherits the data directory's ACL instead; keep the checkout under your
@@ -122,7 +122,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   documented offline HMAC key (not a secret; it provides tamper-detection
   mechanics for local testing, no production security), and the proxy
   answers verification for them locally, clearly marked
-  `x-studio-verified-by: studio-poll-signature`.
+  `x-studio-verified-by: paypal-emulator-poll-signature`.
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
   except `POST /api/webhooks/paypal` with an empty 404. It is not the only
@@ -172,7 +172,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   received from anyone else is still never forwarded.
 - **The forward target can be set from Settings, and only to this machine.**
   Settings → Webhooks & sync → Forward target stores it in
-  `.studio/state.json` through a Server Action behind `assertLocalRequest`
+  `.paypal-emulator/state.json` through a Server Action behind `assertLocalRequest`
   (a loopback `Host`, no Cloudflare edge headers, and a loopback `Origin`
   whenever one is sent), so neither the tunnel nor a page on the internet can
   redirect deliveries. The value has to be an `http://` or `https://` URL
@@ -234,7 +234,7 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   disk is full. PayPal Emulator keeps at most 5000 deliveries that arrived through the
   tunnel AND never reached a trustworthy verdict (`failed` or `unverified`),
   dropping the oldest first as new ones arrive. Deliveries that are
-  `verified`, `studio-signed` or `polled` are never pruned, nor is one still
+  `verified`, `paypal-emulator-signed` or `polled` are never pruned, nor is one still
   held as `verification-pending` (a legitimate event awaiting an answer must
   not be evicted by a flood), and neither is anything that arrived on
   loopback. The same bound `api_logs` has, for the same reason.
@@ -257,8 +257,8 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   nothing and is treated as unverified.
 - **The emulator's signing key stays on the machine that made it.** It is an
   RSA-2048 keypair generated on first use into the data dir
-  (`.studio/webhook-signing.pem`, created mode `0600` by a write-then-rename,
-  and `.studio/` is gitignored, as is every `*.pem`), one per install, never
+  (`.paypal-emulator/webhook-signing.pem`, created mode `0600` by a write-then-rename,
+  and `.paypal-emulator/` is gitignored, as is every `*.pem`), one per install, never
   transmitted and never in the repository. It signs fake events for one
   developer, so its compromise means nothing beyond that machine; what it
   must be is STABLE, since a handler caches the certificate. Only the public
@@ -294,7 +294,7 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   outcome: the shim reads that from this endpoint. The shim script itself
   (`/api/sdk-shim/v6/<revision>/core`) carries no data.
 - **Local data lives in the data directory**: one SQLite file per
-  environment: `.studio/offline.db`, plus one `.studio/sandbox.<profileId>.db`
+  environment: `.paypal-emulator/offline.db`, plus one `.paypal-emulator/sandbox.<profileId>.db`
   for every stored sandbox profile. This is the case in every mode; there is
   no external database and nothing is synced to a cloud. Treat the files like
   any other local dev data: after a sync, or as soon as your app sends an
@@ -303,7 +303,7 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   profile keeps its file unless you tick **Also delete its data**, and
   re-adding the same name later mints a NEW profile id, so a kept file is
   never handed to a different PayPal account: it stays at
-  `.studio/sandbox.<profileId>.db` under the old id until you delete it or
+  `.paypal-emulator/sandbox.<profileId>.db` under the old id until you delete it or
   rename it yourself. **Reset all data** deletes the current environment's
   file plus the files of profiles that no longer exist, and its confirmation
   names each one before you click. There are two exceptions, and in both it
@@ -414,7 +414,7 @@ otherwise.
 ## Out of scope
 
 - Anything requiring an attacker who already has code execution or shell
-  access on your machine (they can read `.studio/state.json` directly, and
+  access on your machine (they can read `.paypal-emulator/state.json` directly, and
   0600 does not stop your own account).
 - Denial of service against your own local instance.
 - Vulnerabilities in PayPal's own APIs or in cloudflared itself (report

@@ -298,7 +298,7 @@ describe("nextBillingLabel", () => {
   });
 
   it("still reads a row an earlier build wrote as an em dash", () => {
-    // Databases in .studio/ predate the change and hold "—" in this column.
+    // Databases in .paypal-emulator/ predate the change and hold "—" in this column.
     // The helper tests for an unparseable value rather than for one
     // sentinel, so those rows render the word instead of the dash.
     expect(nextBillingLabel("—", "ACTIVE")).toBe("Unknown");

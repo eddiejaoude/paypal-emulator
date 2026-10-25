@@ -44,13 +44,13 @@ Start PayPal Emulator as usual (`npm run dev`, API target **Local emulator**), t
 
    ```bash
    # v6-web-sdk-sample-integration/.env
-   PAYPAL_SANDBOX_CLIENT_ID=studio-mock
-   PAYPAL_SANDBOX_CLIENT_SECRET=studio-mock
+   PAYPAL_SANDBOX_CLIENT_ID=paypal-emulator-mock
+   PAYPAL_SANDBOX_CLIENT_SECRET=paypal-emulator-mock
    PAYPAL_API_BASE=http://localhost:2999/api/paypal
    NODE_OPTIONS=--import ../../paypal-emulator-redirect.mjs
    ```
 
-   The sample's `npm start` loads this file with dotenvx and hands every line to the server process, `NODE_OPTIONS` included, so the preload is in place before the SDK loads. The path is relative to `server/node`, where `npm start` runs. The sample refuses to start when either credential is empty; the emulator accepts any non-empty pair, and `studio-mock` is the one PayPal Emulator documents.
+   The sample's `npm start` loads this file with dotenvx and hands every line to the server process, `NODE_OPTIONS` included, so the preload is in place before the SDK loads. The path is relative to `server/node`, where `npm start` runs. The sample refuses to start when either credential is empty; the emulator accepts any non-empty pair, and `paypal-emulator-mock` is the one PayPal Emulator documents.
 
 4. Start it from `server/node`:
 
@@ -74,7 +74,7 @@ Open the page (`http://localhost:8080/client/components/paypalPayments/oneTimePa
 
 The same swap works for `paypalSubscriptions/html/src/recommended` (the subscription is `ACTIVE` when `onApprove` runs) and `paypalPayments/savePayment/html/src` (`onApprove` receives the approved `vaultSetupToken`, which the sample exchanges for a payment token). PayPal Emulator's end-to-end suite runs those three pages, copied from PayPal's repository with only this line changed.
 
-Every page the shim serves says so: the browser console prints a notice when it loads, `window.paypal.version` reads `6.0.0-studio.1`, the button reads **PayPal Emulator offline checkout** under its label, and the script answers with an `x-studio-sdk-shim: v6/1` header. The `1` in the URL is the shim's revision; PayPal Emulator serves only the current one, so a bug report that quotes the URL says which shim it ran.
+Every page the shim serves says so: the browser console prints a notice when it loads, `window.paypal.version` reads `6.0.0-paypal-emulator.1`, the button reads **PayPal Emulator offline checkout** under its label, and the script answers with an `x-studio-sdk-shim: v6/1` header. The `1` in the URL is the shim's revision; PayPal Emulator serves only the current one, so a bug report that quotes the URL says which shim it ran.
 
 ### What the shim covers
 
@@ -134,6 +134,6 @@ For a checkout you can click through offline with no SDK at all, create the orde
 
 It wraps three things in the Node process: `https.request`, `https.get` and the global `fetch`. A request to `api-m.sandbox.paypal.com` or `api.sandbox.paypal.com` goes to `PAYPAL_API_BASE` instead, with the same method, path, query, headers and body. A request to any other host goes out unchanged. That covers both ways the sample reaches PayPal: `@paypal/paypal-server-sdk` sends through axios, which calls `https.request`, and the hand-written calls in `server/node/src/customApiEndpoints` use `fetch` against a hard-coded `https://api-m.sandbox.paypal.com`.
 
-`PAYPAL_API_BASE` names the [recording proxy](/docs/api-proxy) rather than `/api/mock`, so every call is recorded and the `PAYPAL_API_BASE` line keeps working when PayPal Emulator's API target becomes PayPal's sandbox. The credentials do not: the proxy passes the sample's credentials to PayPal unchanged, so `studio-mock` gets PayPal's `401 invalid_client`. When the target moves to the sandbox, put your sandbox app's client id and secret in the two credential lines, and put PayPal's script tag back. When `PAYPAL_API_BASE` names a PayPal host itself, the preload changes nothing. To call PayPal directly, delete the `NODE_OPTIONS` and `PAYPAL_API_BASE` lines and put your sandbox app's credentials in the other two.
+`PAYPAL_API_BASE` names the [recording proxy](/docs/api-proxy) rather than `/api/mock`, so every call is recorded and the `PAYPAL_API_BASE` line keeps working when PayPal Emulator's API target becomes PayPal's sandbox. The credentials do not: the proxy passes the sample's credentials to PayPal unchanged, so `paypal-emulator-mock` gets PayPal's `401 invalid_client`. When the target moves to the sandbox, put your sandbox app's client id and secret in the two credential lines, and put PayPal's script tag back. When `PAYPAL_API_BASE` names a PayPal host itself, the preload changes nothing. To call PayPal directly, delete the `NODE_OPTIONS` and `PAYPAL_API_BASE` lines and put your sandbox app's credentials in the other two.
 
 Checked against sample commit `a318bcf`, `@paypal/paypal-server-sdk` 2.5.0 with axios 1.13.5, on Node 26, and with the same SDK in a Next.js 16 route handler under `next dev`. `--import` needs Node 20.6 or later. A future SDK that stops calling `https.request` or `fetch` would bypass the preload: the startup line would still print, and API Requests would stay empty.

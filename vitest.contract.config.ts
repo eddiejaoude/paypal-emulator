@@ -59,7 +59,7 @@ export default defineConfig({
     maxWorkers: 1,
     // The same process-wide policy the offline projects run under
     // (tests/setup.ts): the quarantined `PAYPAL_EMULATOR_DATA_DIR`, the node:fs guard
-    // over the repository's real `.studio`, and the child-process guard.
+    // over the repository's real `.paypal-emulator`, and the child-process guard.
     //
     // This runner needs it MORE than they do, not less: it is the only suite
     // that carries real sandbox credentials, and `state.json` in the real

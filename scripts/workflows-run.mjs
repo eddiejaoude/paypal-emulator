@@ -13,7 +13,7 @@
  * existing `.next` build, on a free loopback port, with a fresh temporary
  * data directory. So two invocations at once share no database, port,
  * idempotency key (minted per run by the runner) or cassette (copied into
- * each directory), and the developer's own PayPal Emulator and `.studio/` are never
+ * each directory), and the developer's own PayPal Emulator and `.paypal-emulator/` are never
  * touched. The run itself goes through the thin route
  * app/api/paypal-emulator/workflows/run, which calls the same `runWorkflow` Server
  * Action as the Run button, so a headless run and an interactive one are
@@ -100,7 +100,7 @@ Options:
   --sandbox             run against the PayPal sandbox (needs --profile)
   --profile <name>      the stored sandbox app to use, by id or label
   --data-dir <dir>      where saved workflows and sandbox apps are read from
-                        (default: PAYPAL_EMULATOR_DATA_DIR, or .studio)
+                        (default: PAYPAL_EMULATOR_DATA_DIR, or .paypal-emulator)
   --format json|junit   results format (default: json)
   --output <file>       write results to <file> instead of stdout
   --keep-data-dir       keep the run's temporary data directory afterwards
@@ -770,7 +770,10 @@ async function run(argv, root) {
   const typedFrom = process.env.INIT_CWD?.trim() || process.cwd();
   const developerDir = options.dataDir
     ? resolve(typedFrom, options.dataDir)
-    : resolve(root, process.env.PAYPAL_EMULATOR_DATA_DIR?.trim() || ".studio");
+    : resolve(
+        root,
+        process.env.PAYPAL_EMULATOR_DATA_DIR?.trim() || ".paypal-emulator",
+      );
   const cassettes = options.cassettes
     ? resolve(typedFrom, options.cassettes)
     : null;
@@ -872,7 +875,7 @@ async function run(argv, root) {
   const startedAt = new Date().toISOString();
   const started = Date.now();
   try {
-    dataDir = mkdtempSync(join(tmpdir(), "studio-workflows-"));
+    dataDir = mkdtempSync(join(tmpdir(), "paypal-emulator-workflows-"));
     const named = seedDataDir(dataDir, {
       sources: read.sources,
       profile,

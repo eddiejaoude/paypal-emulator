@@ -1687,7 +1687,7 @@ async function apiAuthCheck(): Promise<HealthCheck> {
     let reference = "";
     if (unanswered) {
       console.error(
-        `[studio] Health's token exchange for ${app} got no response.`,
+        `[paypal-emulator] Health's token exchange for ${app} got no response.`,
         failure,
       );
     } else if (failure) {
@@ -1779,7 +1779,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
           "Content-Type": "application/x-www-form-urlencoded",
           // The emulator requires the Basic header a real exchange carries;
           // offline the pair itself is not checked.
-          Authorization: `Basic ${Buffer.from("studio-probe:studio-probe").toString("base64")}`,
+          Authorization: `Basic ${Buffer.from("paypal-emulator-probe:paypal-emulator-probe").toString("base64")}`,
         },
         body: "grant_type=client_credentials",
         cache: "no-store",

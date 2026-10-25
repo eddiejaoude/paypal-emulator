@@ -262,7 +262,7 @@ async function voidReplayRepresentation(
     return read.status === 200 ? voidRepresentation(read) : null;
   } catch (error) {
     console.warn(
-      "[studio] idempotent replay could not re-read the authorization for " +
+      "[paypal-emulator] idempotent replay could not re-read the authorization for " +
         `${rule.operation}, answering the original 204`,
       error,
     );
@@ -318,7 +318,7 @@ async function replayBody(
     // throw here would be Next's HTML 500 — the #180 failure mode routerAnswer
     // exists to prevent, on a request that already succeeded once.
     console.warn(
-      "[studio] idempotent replay could not re-read the resource for " +
+      "[paypal-emulator] idempotent replay could not re-read the resource for " +
         `${rule.operation}, answering the original body`,
       error,
     );
@@ -667,7 +667,7 @@ async function routerAnswer(
         "server log under this debug_id.",
     );
     console.warn(
-      `[studio] emulator handler threw for ${req.method} /${path} ` +
+      `[paypal-emulator] emulator handler threw for ${req.method} /${path} ` +
         `(debug_id ${debugIdOf(failure.body)})`,
       error,
     );

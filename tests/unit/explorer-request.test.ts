@@ -152,7 +152,7 @@ describe("pathParameterProblem", () => {
 // and everything else in the class is refused.
 describe("headerProblem", () => {
   it("accepts a header PayPal publishes and a draft can send", () => {
-    expect(headerProblem("PayPal-Request-Id", "studio-1")).toBeNull();
+    expect(headerProblem("PayPal-Request-Id", "paypal-emulator-1")).toBeNull();
     expect(headerProblem("prefer", "return=representation")).toBeNull();
     // A URL value keeps its colons and slashes: only the name is a token.
     expect(
@@ -169,7 +169,10 @@ describe("headerProblem", () => {
 
   it("refuses a value carrying a control character, and names the header", () => {
     expect(
-      headerProblem("PayPal-Request-Id", "studio-1\r\nPrefer: return=minimal"),
+      headerProblem(
+        "PayPal-Request-Id",
+        "paypal-emulator-1\r\nPrefer: return=minimal",
+      ),
     ).toMatch(/PayPal-Request-Id contains a control character/);
     expect(headerProblem("prefer", "a\u0000b")).toMatch(/control character/);
     expect(headerProblem("prefer", "a\u0001b")).toMatch(/control character/);
@@ -312,7 +315,7 @@ describe("buildExplorerRequest", () => {
       draft({
         body: "{}",
         headers: {
-          "PayPal-Request-Id": "studio-1",
+          "PayPal-Request-Id": "paypal-emulator-1",
           Prefer: "return=representation",
           // PayPal Emulator mints this one. A draft that set it would either leak a
           // token or overwrite the real credential.
@@ -328,7 +331,7 @@ describe("buildExplorerRequest", () => {
     expect(built.ok).toBe(true);
     if (!built.ok) return;
     expect(built.request.headers).toEqual({
-      "PayPal-Request-Id": "studio-1",
+      "PayPal-Request-Id": "paypal-emulator-1",
       Prefer: "return=representation",
       "Content-Type": "application/json",
     });
@@ -342,7 +345,9 @@ describe("buildExplorerRequest", () => {
       operation(),
       draft({
         body: "{}",
-        headers: { "PayPal-Request-Id": "studio-1\r\nPrefer: return=minimal" },
+        headers: {
+          "PayPal-Request-Id": "paypal-emulator-1\r\nPrefer: return=minimal",
+        },
       }),
     );
     expect(built.ok).toBe(false);
@@ -416,7 +421,7 @@ describe("idempotency", () => {
   it("mints a distinct, prefixed key each time it is asked", () => {
     const first = newRequestId();
     const second = newRequestId();
-    expect(first).toMatch(/^studio-[0-9a-f-]{36}$/);
+    expect(first).toMatch(/^paypal-emulator-[0-9a-f-]{36}$/);
     expect(second).not.toBe(first);
   });
 });

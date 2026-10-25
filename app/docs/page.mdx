@@ -22,8 +22,8 @@ Point your own app at the emulator:
 ```bash
 # .env in YOUR app
 PAYPAL_API_BASE=http://localhost:2999/api/paypal   # recording proxy (recommended)
-PAYPAL_CLIENT_ID=studio-mock
-PAYPAL_CLIENT_SECRET=studio-mock
+PAYPAL_CLIENT_ID=paypal-emulator-mock
+PAYPAL_CLIENT_SECRET=paypal-emulator-mock
 ```
 
 Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call your app makes is captured on the **API Requests** page, and the same base URL keeps working when you switch the API target to PayPal's sandbox, because the proxy follows that target for the destination URL. It forwards your own `Authorization` header unchanged, so on the sandbox you swap the two credential values above for your real sandbox pair; the proxy never signs a call for you. Pointing directly at `/api/mock` works too: it skips the recording, and it only serves while the emulator is the target (on PayPal's sandbox it answers `409 PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED`).

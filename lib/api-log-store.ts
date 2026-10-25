@@ -1007,7 +1007,7 @@ export async function countApiLogs(): Promise<number> {
 export async function getRequestsSeenAt(): Promise<string | null> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT value FROM studio_config WHERE key = ? LIMIT 1`,
+    sql: `SELECT value FROM paypal_emulator_config WHERE key = ? LIMIT 1`,
     args: [REQUESTS_SEEN_KEY],
   });
   const value = result.rows[0]?.value;
@@ -1027,7 +1027,7 @@ export async function getRequestsSeenAt(): Promise<string | null> {
 export async function markRequestsSeen(at: string = nowIso()): Promise<void> {
   const db = await getDb();
   await db.execute({
-    sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)
+    sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
           ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)`,
     args: [REQUESTS_SEEN_KEY, at],
   });

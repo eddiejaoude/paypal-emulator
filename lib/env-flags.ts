@@ -79,7 +79,7 @@ export function dataDir(): string {
   return resolvePathOverride(
     "PAYPAL_EMULATOR_DATA_DIR",
     process.env.PAYPAL_EMULATOR_DATA_DIR,
-    ".studio",
+    ".paypal-emulator",
   );
 }
 
@@ -113,7 +113,7 @@ export function dataDir(): string {
  * would take both catalog variables out of that audit.
  *
  * `""` IS a blank value here, and that is the decision #368 asked for.
- * `dataDir()` used to read `process.env.PAYPAL_EMULATOR_DATA_DIR || ".studio"`, so an
+ * `dataDir()` used to read `process.env.PAYPAL_EMULATOR_DATA_DIR || ".paypal-emulator"`, so an
  * empty value meant the default and only whitespace misbehaved. One rule for
  * the three variables is worth more than that convenience: a variable a
  * developer took the trouble to write is a variable they meant, "unset" is
@@ -228,7 +228,7 @@ export function assertNoLiveIntent(): void {
     if (environment && !warnedIgnoredEnvironment) {
       warnedIgnoredEnvironment = true;
       console.warn(
-        `[studio] PAYPAL_ENVIRONMENT=${environment} is no longer read: ` +
+        `[paypal-emulator] PAYPAL_ENVIRONMENT=${environment} is no longer read: ` +
           "PayPal Emulator runs against the PayPal sandbox or fully offline. Pin " +
           "offline with PAYPAL_EMULATOR_OFFLINE=1 instead.",
       );

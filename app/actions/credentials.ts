@@ -135,7 +135,7 @@ async function failedTestMessage(
     // does (#274): it names a misconfigured base, not a dropped connection.
     if (failure.reason === "redirect") return exchange.error;
     console.error(
-      `[studio] the credential test for "${profile}" got no response.`,
+      `[paypal-emulator] the credential test for "${profile}" got no response.`,
       failure,
     );
     const host = new URL(await getApiBase()).host;
@@ -555,7 +555,7 @@ export async function revealCredentialProfile(
  * `deleteData` defaults to keeping the file. The rows in it — subscribers
  * above all — arrived by webhook and cannot be re-fetched from PayPal, so a
  * mis-click on a Delete button is not consent to destroy them. The kept file
- * is reachable by hand (`.studio/sandbox.<id>.db`) rather than
+ * is reachable by hand (`.paypal-emulator/sandbox.<id>.db`) rather than
  * automatically: re-adding the same sandbox app mints a DIFFERENT id, because
  * ids are minted against the files on disk as well as the stored profiles
  * (`addCredentialProfile`). It has to be that way round — while the slug was
@@ -595,7 +595,7 @@ export async function removeCredentialProfile(
         await deleteProfileDb(gone.id);
       } catch (err) {
         console.warn(
-          `[studio] Deleted the profile "${gone.id}" but could not delete ` +
+          `[paypal-emulator] Deleted the profile "${gone.id}" but could not delete ` +
             `its database file: ${
               err instanceof Error ? err.message : String(err)
             }. ${envDbPath({

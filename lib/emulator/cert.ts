@@ -34,7 +34,7 @@ import { writeSecretFileAtomic } from "@/lib/state-store";
  * So the emulator signs the way PayPal signs, with a real RSA key:
  *
  *   • the keypair is generated ONCE per install, into the data dir next to
- *     the SQLite files, and never leaves it (`.studio/` is gitignored and the
+ *     the SQLite files, and never leaves it (`.paypal-emulator/` is gitignored and the
  *     bundle is written 0600). It is not a secret worth defending — it signs
  *     fake events on one developer's machine — but it must be STABLE: a cert
  *     a handler cached this morning has to verify this afternoon's delivery.

@@ -123,7 +123,7 @@ test.describe("API Explorer", () => {
     const requestId = page.getByLabel("PayPal-Request-Id (optional)", {
       exact: true,
     });
-    await expect(requestId).toHaveValue(/^studio-/);
+    await expect(requestId).toHaveValue(/^paypal-emulator-/);
 
     // PayPal Emulator mints the credential, so the header is shown and refused rather
     // than missing: a developer reading PayPal's page has to see where it went.
@@ -164,7 +164,7 @@ test.describe("API Explorer", () => {
     );
     await page
       .getByLabel("PayPal-Request-Id (optional)", { exact: true })
-      .fill("studio-e2e-code");
+      .fill("paypal-emulator-e2e-code");
 
     const preview = page.getByRole("region", { name: "Request" });
     await preview.getByRole("button", { name: "Show code" }).click();
@@ -178,7 +178,9 @@ test.describe("API Explorer", () => {
     await expect(sdk).toContainText("@paypal/paypal-server-sdk@2.5.0");
     await expect(sdk).toContainText("intent: CheckoutPaymentIntent.Capture");
     await expect(sdk).toContainText("purchaseUnits: [");
-    await expect(sdk).toContainText('paypalRequestId: "studio-e2e-code"');
+    await expect(sdk).toContainText(
+      'paypalRequestId: "paypal-emulator-e2e-code"',
+    );
     await expect(sdk).not.toContainText("Bearer");
 
     // The keyboard reaches the other view the way every PayPal Emulator tablist does.

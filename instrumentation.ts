@@ -110,7 +110,9 @@ export async function register(): Promise<void> {
       // place the live-intent refusal is, and it costs one `path.resolve`.
       dataDir();
     } catch (err) {
-      console.error(`[studio] ${err instanceof Error ? err.message : err}`);
+      console.error(
+        `[paypal-emulator] ${err instanceof Error ? err.message : err}`,
+      );
       // Reached before any route handler, page, Server Action or proxy.ts
       // runs, because all of them are behind the same prepare() this hook is
       // part of. Exiting is the refusal.
@@ -144,7 +146,7 @@ export async function register(): Promise<void> {
       await ensureOfflineSeed();
     } catch (err) {
       console.error(
-        `[studio] Could not load the offline sample data at startup: ` +
+        `[paypal-emulator] Could not load the offline sample data at startup: ` +
           `${err instanceof Error ? err.message : err}. PayPal Emulator will retry on ` +
           `the next dashboard load.`,
       );
@@ -161,7 +163,7 @@ export async function register(): Promise<void> {
       await printStartupWiring();
     } catch (err) {
       console.error(
-        `[studio] Could not print PayPal Emulator's wiring at startup: ` +
+        `[paypal-emulator] Could not print PayPal Emulator's wiring at startup: ` +
           `${err instanceof Error ? err.message : err}. The same values are ` +
           `on the dashboard's Connect page.`,
       );

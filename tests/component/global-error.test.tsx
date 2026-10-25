@@ -98,7 +98,7 @@ describe.each([
 
 /**
  * The advice every boundary ends with (#845). It used to read "Stop PayPal Emulator,
- * delete `.studio/`, and restart", and that directory holds state.json, so
+ * delete `.paypal-emulator/`, and restart", and that directory holds state.json, so
  * following it deleted every stored sandbox credential along with every
  * environment's database, without a word on screen saying so.
  */
@@ -125,7 +125,7 @@ describe.each([
     renderIt();
     const text = screen.getByRole("alert").textContent ?? "";
 
-    expect(text).not.toMatch(/delete .*\.studio\/?,/i);
+    expect(text).not.toMatch(/delete .*\.paypal-emulator\/?,/i);
     // Every boundary mentions deleting data, so every one has to say what
     // goes with the directory. Asserted as a pair so a boundary that stops
     // mentioning deletion stops needing the warning, not the other way round.
@@ -161,7 +161,7 @@ describe.each([
     const text = screen.getByRole("alert").textContent ?? "";
 
     expect(text).toContain(
-      "delete only the current environment's database files from PayPal Emulator's data directory (.studio/ by default, or the directory PAYPAL_EMULATOR_DATA_DIR points at)",
+      "delete only the current environment's database files from PayPal Emulator's data directory (.paypal-emulator/ by default, or the directory PAYPAL_EMULATOR_DATA_DIR points at)",
     );
     expect(text).toContain("offline.db for the local emulator");
     expect(text).toContain("sandbox.<profile id>.db for a sandbox app");

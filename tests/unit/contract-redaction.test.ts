@@ -148,14 +148,14 @@ describe("redactHeaders", () => {
   it("keeps the auth scheme and drops the credential", () => {
     const printed = redactHeaders({
       authorization: `Bearer ${ACCESS_TOKEN}`,
-      "paypal-request-id": "studio-contract-abc-1-order-create",
+      "paypal-request-id": "emulator-contract-abc-1-order-create",
     });
     expect(printed.authorization).toContain("Bearer");
     expect(printed.authorization).not.toContain(ACCESS_TOKEN);
     // A request id is the opposite of a secret: it is what a replay is keyed
     // on, and a reader needs to see it.
     expect(printed["paypal-request-id"]).toBe(
-      "studio-contract-abc-1-order-create",
+      "emulator-contract-abc-1-order-create",
     );
   });
 

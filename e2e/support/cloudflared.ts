@@ -17,4 +17,5 @@
  * rather than skipping on it: if a machine ever did have this path, the suite
  * says so loudly instead of quietly spawning a real tunnel.
  */
-export const MISSING_CLOUDFLARED_BIN = "/nonexistent/studio-e2e/cloudflared";
+export const MISSING_CLOUDFLARED_BIN =
+  "/nonexistent/paypal-emulator-e2e/cloudflared";

@@ -100,7 +100,7 @@ export function isCollapsibleNavGroup(
  * The browser writes it directly (`document.cookie`): a Server Action would
  * re-render the whole layout to store one preference.
  */
-export const NAV_GROUPS_COOKIE = "studio_nav_open";
+export const NAV_GROUPS_COOKIE = "paypal_emulator_nav_open";
 
 /** One token per section, so the value carries no space or `&`. */
 const NAV_GROUP_TOKEN: Record<CollapsibleNavGroup, string> = {

@@ -22,7 +22,7 @@ afterEach(() => {
 
 /** A minimal repository: files by relative path, README table rows by name. */
 function repo(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "studio-check-docs-"));
+  const root = mkdtempSync(join(tmpdir(), "paypal-emulator-check-docs-"));
   roots.push(root);
   for (const [rel, content] of Object.entries(files)) {
     const abs = join(root, rel);
@@ -159,7 +159,7 @@ describe("check:docs — env-lazy", () => {
     const root = lazyRepo({
       "lib/env-flags.ts": [
         "export function dataDir() {",
-        "  return process.env.PAYPAL_EMULATOR_WIDGET_URL ?? '.studio';",
+        "  return process.env.PAYPAL_EMULATOR_WIDGET_URL ?? '.paypal-emulator';",
         "}",
       ].join("\n"),
       "lib/state-store.ts": [
@@ -610,7 +610,7 @@ describe("check:docs — placeholders", () => {
 describe("check:docs — the project tree", () => {
   /** A README whose "Project structure" fence draws `rows`. */
   const withTree = (rows: string[]) =>
-    readme([], ["```", "studio/", ...rows, "```"].join("\n"));
+    readme([], ["```", "paypal-emulator/", ...rows, "```"].join("\n"));
 
   it("reports a path the tree draws that the repository does not have", () => {
     const root = repo({
@@ -691,7 +691,7 @@ describe("check:docs — the project tree", () => {
           "",
           "```bash",
           "cp .env.example .env.local",
-          "rm -rf .studio",
+          "rm -rf .paypal-emulator",
           "```",
         ].join("\n"),
       ),
@@ -706,7 +706,7 @@ describe("check:docs — the project tree", () => {
     const root = repo({
       "README.md": readme(
         [],
-        ["```", ".studio/", "└── offline.db", "```"].join("\n"),
+        ["```", ".paypal-emulator/", "└── offline.db", "```"].join("\n"),
       ),
     });
 
@@ -714,7 +714,7 @@ describe("check:docs — the project tree", () => {
 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({ check: "tree", line: 13 });
-    expect(problems[0].message).toContain(".studio/");
+    expect(problems[0].message).toContain(".paypal-emulator/");
   });
 });
 

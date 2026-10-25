@@ -390,7 +390,7 @@
 
   .product-copy h1,
   .status-card h1,
-  .studio-story h2 {
+  .paypal-emulator-story h2 {
     font-family: var(--serif);
     font-weight: 400;
     letter-spacing: -0.055em;
@@ -497,7 +497,7 @@
     line-height: 1.5;
   }
 
-  .studio-story {
+  .paypal-emulator-story {
     display: grid;
     grid-template-columns: minmax(15rem, 0.8fr) minmax(20rem, 1.2fr);
     gap: 4rem 8vw;
@@ -505,7 +505,7 @@
     padding: clamp(4rem, 8vw, 7rem) 0;
   }
 
-  .studio-story h2 {
+  .paypal-emulator-story h2 {
     max-width: 25rem;
     margin-top: 1rem;
     font-size: clamp(2.5rem, 5vw, 4.8rem);
@@ -519,12 +519,12 @@
     line-height: 1.55;
   }
 
-  .studio-story ol {
+  .paypal-emulator-story ol {
     display: grid;
     list-style: none;
   }
 
-  .studio-story li {
+  .paypal-emulator-story li {
     display: grid;
     grid-template-columns: 2.5rem 1fr;
     gap: 1rem;
@@ -534,18 +534,18 @@
     line-height: 1.55;
   }
 
-  .studio-story li:last-child {
+  .paypal-emulator-story li:last-child {
     border-bottom: 1px solid var(--line);
   }
 
-  .studio-story li span {
+  .paypal-emulator-story li span {
     color: var(--clay);
     font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.08em;
   }
 
-  .studio-link {
+  .paypal-emulator-link {
     grid-column: 2;
     width: fit-content;
     color: var(--forest);
@@ -666,7 +666,7 @@
 
   @media (max-width: 800px) {
     .product-layout,
-    .studio-story {
+    .paypal-emulator-story {
       grid-template-columns: 1fr;
     }
 
@@ -678,7 +678,7 @@
       min-height: 72vh;
     }
 
-    .studio-link {
+    .paypal-emulator-link {
       grid-column: 1;
     }
   }

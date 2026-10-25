@@ -392,7 +392,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
  * and it lives here anyway for two reasons. The issue's acceptance criterion
  * names this project's viewport, the Pixel 7, not a resized desktop window.
  * And a page 2 needs 150 rows: seeded into the shared offline server
- * (.studio-e2e/offline) that responsive.spec.ts runs on, they would page every list
+ * (.paypal-emulator-e2e/offline) that responsive.spec.ts runs on, they would page every list
  * for any chromium spec that reads one meanwhile, and the "Invoices list
  * paging" block in invoices.spec.ts fails when it finds more than 100 there
  * before it seeds. The surfaces server this project runs on has its own

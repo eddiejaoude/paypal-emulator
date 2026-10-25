@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll } from "vitest";
 
 /**
- * A throwaway `.studio` data directory for one unit-test file.
+ * A throwaway `.paypal-emulator` data directory for one unit-test file.
  *
  * Thirty test files opened a real SQLite database and each hand-rolled the
  * same five-line preamble: mkdtemp, point PAYPAL_EMULATOR_DATA_DIR at it, force the
@@ -17,7 +17,7 @@ import { afterAll } from "vitest";
  * to be a hard requirement for the wrong reason: lib/db and lib/state-store
  * resolved their paths at module LOAD, so a data dir set even one statement
  * after an import that reached them was already too late, and the suite read
- * and wrote the developer's real `.studio` (#285). Those paths are resolved
+ * and wrote the developer's real `.paypal-emulator` (#285). Those paths are resolved
  * per use now, so the deferred `await import(...)` most callers pair this
  * with is belt and braces rather than the load-bearing part.
  *
@@ -154,7 +154,7 @@ export function tempDataDir(
   label: string,
   options: TempDataDirOptions = {},
 ): string {
-  const dir = mkdtempSync(`${tmpdir()}/studio-${label}-`);
+  const dir = mkdtempSync(`${tmpdir()}/paypal-emulator-${label}-`);
   process.env.PAYPAL_EMULATOR_DATA_DIR = dir;
 
   if ("environment" in options) {

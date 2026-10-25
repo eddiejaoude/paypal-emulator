@@ -12,7 +12,7 @@ import { paypalEmulatorRedirect } from "@/components/dashboard/connect-snippets"
  * page tell a developer to load into their own Node process (#308). It is
  * the only thing between PayPal's official SDK, which has no base URL
  * setting, and PayPal Emulator: if it rewrites a call wrongly, the developer's first
- * request goes to PayPal with `studio-mock` credentials and fails with a 401
+ * request goes to PayPal with `paypal-emulator-mock` credentials and fails with a 401
  * that reads as PayPal Emulator's fault.
  *
  * So the snippet's own text is written to disk and loaded with

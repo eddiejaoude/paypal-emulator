@@ -251,8 +251,8 @@ export function createRun(input: {
     definition: input.definition,
     variables: {
       "run.id": input.id,
-      "studio.return_url": input.builtIns.returnUrl,
-      "studio.cancel_url": input.builtIns.cancelUrl,
+      "paypal-emulator.return_url": input.builtIns.returnUrl,
+      "paypal-emulator.cancel_url": input.builtIns.cancelUrl,
     },
     requestIds: {},
     nextStep: 0,

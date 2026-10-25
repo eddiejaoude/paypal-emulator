@@ -39,7 +39,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 // The apply below asks which profile is active to pick the lockfile slot, and
 // that read goes through state.json in the data dir. `credentials: false` is
 // also what makes the slot the unattributed `sandbox` one, so the developer's
-// own `.studio` cannot decide whether this file passes (#285).
+// own `.paypal-emulator` cannot decide whether this file passes (#285).
 tempDataDir("catalog-path-overrides", {
   environment: "sandbox",
   credentials: false,
@@ -144,7 +144,7 @@ function setOverrides(value: string | undefined): void {
 }
 
 beforeEach(() => {
-  scratch = mkdtempSync(join(tmpdir(), "studio-catalog-paths-"));
+  scratch = mkdtempSync(join(tmpdir(), "paypal-emulator-catalog-paths-"));
   h.products.length = 0;
   h.plans.length = 0;
   h.seq.n = 0;
@@ -182,7 +182,7 @@ afterEach(() => {
 
 /**
  * Imported per call rather than statically: `tempDataDir` above has to have
- * redirected `.studio` before lib/state-store first reads it, and the mocks
+ * redirected `.paypal-emulator` before lib/state-store first reads it, and the mocks
  * registered before lib/catalog/apply resolves its PayPal client. Both paths
  * are resolved per use since #285, so this is belt and braces, and it is the
  * shape every other catalog unit file uses.

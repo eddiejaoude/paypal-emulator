@@ -265,7 +265,7 @@ export const TOOLS: McpTool[] = [
       "first: what your handler was actually delivered. Each event carries " +
       "four independent states: `status` (DELIVERED / FAILED / BLOCKED: " +
       "PayPal Emulator refused to forward it / PENDING: no forward target), " +
-      "`verification` (verified | studio-signed | polled | failed | " +
+      "`verification` (verified | paypal-emulator-signed | polled | failed | " +
       "verification-pending | unverified), `origin` (tunnel | local | " +
       "unknown), and `processed` (true, false, or null when the event " +
       "predates PayPal Emulator tracking it: null means unknown, not 'no'). A false " +

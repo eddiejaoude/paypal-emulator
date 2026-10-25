@@ -245,7 +245,7 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
   }
 
   function run(packages: { root: Pkg; demo: Pkg }) {
-    const root = mkdtempSync(join(tmpdir(), "studio-audit-gate-"));
+    const root = mkdtempSync(join(tmpdir(), "paypal-emulator-audit-gate-"));
     roots.push(root);
     for (const [dir, pkg] of [
       [root, packages.root],

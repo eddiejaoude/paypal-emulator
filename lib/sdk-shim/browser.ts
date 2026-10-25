@@ -244,7 +244,7 @@ export function installPayPalShim(config: ShimConfig): void {
       }
       const popup = window.open(
         "",
-        "studio-paypal-checkout",
+        "paypal-emulator-paypal-checkout",
         "popup,width=480,height=720",
       );
       if (!popup) {
@@ -507,7 +507,7 @@ export function installPayPalShim(config: ShimConfig): void {
     notice("Replaced an existing window.paypal. Load one PayPal SDK per page.");
   }
   Reflect.set(window, "paypal", {
-    version: `6.0.0-studio.${config.revision}`,
+    version: `6.0.0-paypal-emulator.${config.revision}`,
     createInstance,
     paypalEmulatorShim: {
       revision: config.revision,

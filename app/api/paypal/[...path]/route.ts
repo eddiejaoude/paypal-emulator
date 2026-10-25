@@ -439,7 +439,7 @@ async function handle(req: Request): Promise<Response> {
           // the docs promise a row, the API log shows the call, and nothing
           // says where the row went.
           console.warn(
-            `[studio] could not record observed order ${order.id} from ` +
+            `[paypal-emulator] could not record observed order ${order.id} from ` +
               `${req.method} ${pathWithQuery}. If this names a missing ` +
               `column, restart PayPal Emulator: the schema is applied once per ` +
               `process.`,
@@ -562,7 +562,7 @@ async function handle(req: Request): Promise<Response> {
         status: 200,
         headers: {
           "content-type": "application/json",
-          "x-studio-verified-by": "studio-poll-signature",
+          "x-studio-verified-by": "paypal-emulator-poll-signature",
           [LOG_ID_HEADER]: logId,
         },
       });
@@ -748,10 +748,10 @@ async function handle(req: Request): Promise<Response> {
             : "PayPal Emulator could not record the cassette exchange.";
         const cause =
           error instanceof Error && "cause" in error ? error.cause : error;
-        console.error(`[studio] ${message}`, cause);
+        console.error(`[paypal-emulator] ${message}`, cause);
         return "error-recording" as const;
       }
-      const message = `[studio] ${error.message}`;
+      const message = `[paypal-emulator] ${error.message}`;
       if ("cause" in error) console.warn(message, error.cause);
       else console.warn(message);
       return "error-malformed" as const;
