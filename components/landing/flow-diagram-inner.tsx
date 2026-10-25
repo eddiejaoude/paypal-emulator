@@ -219,7 +219,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       position: { x: 32, y: 156 },
       parentId: "paypalEmulator",
       data: {
-        title: "PayPal emulator",
+        title: "Local emulator",
         sub: "/api/mock: stateful orders, subscriptions, disputes",
         tone: "violet",
         dimmed: mode !== "offline",

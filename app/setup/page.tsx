@@ -88,8 +88,8 @@ function StartOffline({
 function OfflineNote({ className }: { className: string }) {
   return (
     <p className={className}>
-      No PayPal account needed. The dashboard runs against PayPal
-      Emulator&apos;s built-in emulator with sample data.
+      No PayPal account needed. The dashboard runs against the built-in emulator
+      with sample data.
     </p>
   );
 }

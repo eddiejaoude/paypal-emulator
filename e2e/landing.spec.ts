@@ -89,7 +89,9 @@ test.describe("Landing page", () => {
     // The diagram is a client-only ReactFlow — nodes appear after hydration.
     const flow = page.locator(".react-flow");
     await expect(flow.getByText("Your app")).toBeVisible();
-    await expect(flow.getByText("PayPal emulator")).toBeVisible();
+    await expect(
+      flow.getByText("Local emulator", { exact: true }),
+    ).toBeVisible();
     await expect(flow.getByText("Webhook relay")).toBeVisible();
     await expect(flow.getByText("Cloudflare tunnel")).toBeVisible();
 
@@ -236,7 +238,9 @@ test.describe("Landing page", () => {
 
     const flow = page.locator(".react-flow");
     await expect(flow.getByText("Your app")).toBeVisible();
-    await expect(flow.getByText("PayPal emulator")).toBeVisible();
+    await expect(
+      flow.getByText("Local emulator", { exact: true }),
+    ).toBeVisible();
     expect(refusals).toEqual([]);
   });
 

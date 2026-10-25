@@ -337,14 +337,14 @@ export function ConnectWizard({
                     Any language, over HTTP
                   </p>
                   <p className="mt-1.5">
-                    PayPal Emulator&apos;s emulator speaks PayPal&apos;s REST
-                    API, so any HTTP client works against the recording proxy.
-                    These two calls are the whole handshake, a token and then an
-                    order, and both land on {navLabel("requests")}. Paste them
-                    into a terminal with curl and jq installed. PayPal&apos;s
-                    server SDKs fix their hosts in code, so the notes below say
-                    which one can be pointed at PayPal Emulator, and what to do
-                    for the rest.
+                    The local emulator speaks PayPal&apos;s REST API, so any
+                    HTTP client works against the recording proxy. These two
+                    calls are the whole handshake, a token and then an order,
+                    and both land on {navLabel("requests")}. Paste them into a
+                    terminal with curl and jq installed. PayPal&apos;s server
+                    SDKs fix their hosts in code, so the notes below say which
+                    one can be pointed at PayPal Emulator, and what to do for
+                    the rest.
                   </p>
                 </div>
                 <SnippetCard

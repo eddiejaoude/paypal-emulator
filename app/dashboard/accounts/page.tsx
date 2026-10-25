@@ -144,8 +144,8 @@ export default async function AccountsPage() {
       <section>
         <SectionLabel className="mb-3">Test cards</SectionLabel>
         <p className="mb-3 text-xs text-zinc-400">
-          PayPal Emulator&apos;s emulator answers these numbers the way sandbox
-          does, so a card integration is testable offline: pass one as{" "}
+          The local emulator answers these numbers the way sandbox does, so a
+          card integration is testable offline: pass one as{" "}
           <code className="font-mono text-[10px]">payment_source.card</code> in
           your own create-order call, or pick it from{" "}
           <Link href="/dashboard/explorer?op=POST%20%2Fv2%2Fcheckout%2Forders">
