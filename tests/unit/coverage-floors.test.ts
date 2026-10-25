@@ -883,12 +883,14 @@ describe("the e2e floor (#1007)", () => {
     const verdict = checkE2eFloor(parseLcov(""), E2E_FLOOR);
     expect(verdict.pass).toBe(false);
     expect(verdict.message).toContain(`${E2E_LCOV} carries no line records`);
+    expect(verdict.message).not.toMatch(DASH);
   });
 
   it("refuses a floors file with no `e2e`.lines rather than skipping the check", () => {
     const verdict = checkE2eFloor(e2eReport(E2E_FLOOR * 100), undefined);
     expect(verdict.pass).toBe(false);
     expect(verdict.message).toContain("has no `e2e`.lines floor");
+    expect(verdict.message).not.toMatch(DASH);
   });
 
   it("is not read by the merged gate, so the 0.25 point ratchet never touches it", () => {
