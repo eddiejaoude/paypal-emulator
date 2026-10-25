@@ -537,7 +537,10 @@ const WEBHOOK_PATCH_PROBE: SandboxComparison = {
     "member with no `op`, a `remove` of `/nope` and a failed `test` are " +
     "`400 INVALID_WEBHOOK_PATCH_REQUEST`; a `remove` of `/id` and a `move` " +
     "or `copy` of `/url` onto itself are the no-change. An unknown event " +
-    "name is still accepted, pending the choice on #760. #613's probe " +
+    "name (`NOT.A.REAL.EVENT`) is `400 VALIDATION_ERROR` " +
+    '`event_types[0].name` "Not a valid event name" there; the emulator ' +
+    "accepts one, a difference #760 chose to record, and #1146 owns " +
+    "refusing it. #613's probe " +
     "(0ac8d11, 2026-10-01) measured the non-string `path`, which this " +
     "probe's `path: {}` re-read with its `links: []`; #418's probe " +
     "(c2971cc, 2026-09-15) the no-op code; contract run five (f6a31c0, " +
@@ -1186,11 +1189,29 @@ const WEBHOOK_PATCH_HTTP_LOCALHOST =
   "localhost work, where sandbox answers 400 VALIDATION_ERROR url " +
   '"Not a valid webhook URL" (#692, measured; #760 records it).';
 
+const WEBHOOK_PATCH_ANY_EVENT_NAME =
+  "A webhook patch stores any event name that is not blank, such as " +
+  "NOT.A.REAL.EVENT, where sandbox answers 400 VALIDATION_ERROR " +
+  'event_types[0].name "Not a valid event name" (#692, measured; #760 ' +
+  "records it). Which list sandbox checks a name against has not been " +
+  "measured, and refusing on a guessed one would refuse real PayPal " +
+  "names: #1146 measures it and decides the refusal.";
+
 const WEBHOOK_CREATE_HTTP_LOCALHOST =
   "A webhook create accepts an http:// url for localhost work. Sandbox's " +
   "create answer for one has not been measured; it is inferred to be a " +
   "refusal from the patch, which sandbox answers 400 VALIDATION_ERROR url " +
   '"Not a valid webhook URL" (#692, measured; #760 records it).';
+
+const WEBHOOK_CREATE_ANY_EVENT_NAME =
+  "A webhook create checks no event name: it stores any it is given, such " +
+  "as NOT.A.REAL.EVENT or a name of only spaces, drops an entry whose name " +
+  "is empty or missing, and subscribes to every event (*) when none is " +
+  "left. Sandbox's create answer for an unknown name has not been " +
+  "measured; it is inferred to be a refusal from the patch, which sandbox " +
+  'answers 400 VALIDATION_ERROR event_types[0].name "Not a valid event ' +
+  'name" (#692, measured; #760 records it). #1146 measures the create and ' +
+  "decides the refusal.";
 
 const WEBHOOK_FORGED_TEST_UNKNOWN =
   "A tampered body or invalid signature Test Lab fault test answers 404 " +
@@ -1751,7 +1772,11 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "POST /v1/notifications/webhooks",
     ungated: null,
-    differences: [WEBHOOK_NO_DELIVERY, WEBHOOK_CREATE_HTTP_LOCALHOST],
+    differences: [
+      WEBHOOK_NO_DELIVERY,
+      WEBHOOK_CREATE_HTTP_LOCALHOST,
+      WEBHOOK_CREATE_ANY_EVENT_NAME,
+    ],
     scenarios: [WEBHOOKS],
     driftFields: [],
     sandbox: CONTRACT_RUN_FIVE,
@@ -1779,6 +1804,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
       WEBHOOK_NO_DELIVERY,
       WEBHOOK_PATCH_FAULTS_NOT_COPIED,
       WEBHOOK_PATCH_HTTP_LOCALHOST,
+      WEBHOOK_PATCH_ANY_EVENT_NAME,
     ],
     scenarios: [WEBHOOKS],
     driftFields: [],
