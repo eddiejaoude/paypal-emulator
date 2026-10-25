@@ -6,7 +6,7 @@
  * statically, which is stale in two situations —
  *   • under `next start`, a dashboard Save rewrites the file but the running
  *     server keeps the build-time copy, so Apply pushed old data;
- *   • STUDIO_CATALOG_FILE (used by the test suites) redirects where Save
+ *   • PAYPAL_EMULATOR_CATALOG_FILE (used by the test suites) redirects where Save
  *     WRITES, and the static import never read from there.
  *
  * The file is evaluated with `new Function` after stripping its import lines
@@ -110,7 +110,7 @@ export async function loadCatalogInput(): Promise<LoadedCatalog> {
   try {
     source = await readFile(path, "utf8");
   } catch {
-    // Missing file (e.g. STUDIO_CATALOG_FILE points at a not-yet-saved path).
+    // Missing file (e.g. PAYPAL_EMULATOR_CATALOG_FILE points at a not-yet-saved path).
     // Nothing has gone wrong: the compiled catalog is the only one there is.
     return { catalog: compiled, source: "compiled" };
   }

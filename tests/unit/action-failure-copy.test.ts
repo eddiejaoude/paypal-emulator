@@ -200,7 +200,7 @@ function subscriber(
 }
 
 // Imported here rather than statically: `tempDataDir` above has to point
-// STUDIO_DATA_DIR at the throwaway directory before anything under test
+// PAYPAL_EMULATOR_DATA_DIR at the throwaway directory before anything under test
 // reads it, which is the harness every store-backed unit file uses.
 beforeAll(async () => {
   events = await import("@/lib/emulator/events");
@@ -685,7 +685,7 @@ describe("a throw with no message in it keeps the console's own fields", () => {
  */
 describe("a delivery the developer's app never answered", () => {
   const FORWARD_URL = "http://127.0.0.1:65535/hook";
-  const STUDIO_SENTENCE =
+  const PAYPAL_EMULATOR_SENTENCE =
     "Your app did not answer that delivery. Check that it is running at " +
     "your forward target, then send again.";
   /** The fields a `DeliveryOutcome` carries whatever happened. */
@@ -699,11 +699,11 @@ describe("a delivery the developer's app never answered", () => {
     // `getForwardUrl` reads `process.env` per call (lib/env.ts:232), and this
     // file's harness deletes the variable on purpose, so the one test that
     // needs a target sets it and puts it back.
-    process.env.STUDIO_FORWARD_URL = FORWARD_URL;
+    process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
   });
 
   afterEach(() => {
-    delete process.env.STUDIO_FORWARD_URL;
+    delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
   });
 
   it("leads with PayPal Emulator's sentence and keeps the transport's own words", async () => {
@@ -724,11 +724,11 @@ describe("a delivery the developer's app never answered", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBe(
-      `${STUDIO_SENTENCE} The transport reported: ${transport}.`,
+      `${PAYPAL_EMULATOR_SENTENCE} The transport reported: ${transport}.`,
     );
     // The half that was unreachable: PayPal Emulator's sentence is FIRST, so a reader
     // who stops at the first full stop still has the next step.
-    expect(result.error?.startsWith(STUDIO_SENTENCE)).toBe(true);
+    expect(result.error?.startsWith(PAYPAL_EMULATOR_SENTENCE)).toBe(true);
     expect(result.error).not.toMatch(/[—–]/);
     // What a `fail()` could not have carried, and what the console renders
     // the failure under.
@@ -748,7 +748,7 @@ describe("a delivery the developer's app never answered", () => {
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toBe(STUDIO_SENTENCE);
+    expect(result.error).toBe(PAYPAL_EMULATOR_SENTENCE);
   });
 });
 

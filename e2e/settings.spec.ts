@@ -104,7 +104,7 @@ test.describe("Settings & subscriptions pages", () => {
     await page.goto(settingsUrl("webhooks"));
 
     // A field that takes the handler's URL, with the two buttons that change
-    // it, rather than the read-only STUDIO_FORWARD_URL row every "Open
+    // it, rather than the read-only PAYPAL_EMULATOR_FORWARD_URL row every "Open
     // Settings" in PayPal Emulator used to land on (#1015). This server sets no
     // forward target, so nothing is locked.
     const field = page.getByLabel("Forward target URL");
@@ -230,7 +230,7 @@ test.describe("Settings & subscriptions pages", () => {
 
     // Presence flags only — the value of a set variable never appears, and a
     // variable that is present but empty reads false.
-    expect(json).toContain('"STUDIO_DATA_DIR": true');
+    expect(json).toContain('"PAYPAL_EMULATOR_DATA_DIR": true');
     expect(json).toContain('"PAYPAL_ENVIRONMENT": false');
 
     // Nothing credential- or person-shaped, from a PayPal Emulator that has just
@@ -293,7 +293,7 @@ test.describe("Settings & subscriptions pages", () => {
 
 /**
  * The webhook forward target, set from Settings (#1015). This server runs
- * with STUDIO_FORWARD_URL empty, so the field is open; the locked half, with
+ * with PAYPAL_EMULATOR_FORWARD_URL empty, so the field is open; the locked half, with
  * the variable set, is in destructive.spec.ts, whose server sets it.
  *
  * The deliveries go to a listener this file starts on an ephemeral loopback

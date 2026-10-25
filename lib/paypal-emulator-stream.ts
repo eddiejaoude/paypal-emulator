@@ -32,10 +32,10 @@ export interface PayPalEmulatorTransferEvent {
 }
 
 /** The window CustomEvent name the header re-broadcasts a frame as. */
-export const STUDIO_TRANSFER_EVENT = "studio:transfer";
+export const PAYPAL_EMULATOR_TRANSFER_EVENT = "studio:transfer";
 
 /** The SSE event name on the wire (EventSource.addEventListener key). */
-export const STUDIO_TRANSFER_SSE = "transfer";
+export const PAYPAL_EMULATOR_TRANSFER_SSE = "transfer";
 
 /**
  * The query parameter a tab's stream URL carries: the server's live version
@@ -76,7 +76,7 @@ export function asTransferEvent(
 
 /** Serialize one event to its named SSE frame. */
 export function transferFrame(event: PayPalEmulatorTransferEvent): string {
-  return `event: ${STUDIO_TRANSFER_SSE}\ndata: ${JSON.stringify(event)}\n\n`;
+  return `event: ${PAYPAL_EMULATOR_TRANSFER_SSE}\ndata: ${JSON.stringify(event)}\n\n`;
 }
 
 /**

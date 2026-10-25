@@ -49,7 +49,7 @@ export const EVIDENCE_VIEWPORT = { width: 1280, height: 720 };
  */
 export const EVIDENCE_SERVER_ENV: Readonly<Record<string, string>> = {
   NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
-  STUDIO_FROZEN_NOW: EVIDENCE_NOW,
+  PAYPAL_EMULATOR_FROZEN_NOW: EVIDENCE_NOW,
   TZ: "UTC",
 };
 

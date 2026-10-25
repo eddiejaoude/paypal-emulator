@@ -60,7 +60,7 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 | `authorize_order` · `capture_authorization` · `void_authorization`                       | Authorize → capture / void flow                                                                                                                             |
 | `create_subscription` · `subscription_action`                                            | Subscriptions v1 (create; suspend / cancel / activate)                                                                                                      |
 | `simulate_webhook`                                                                       | Ask PayPal to deliver a test event (sandbox)                                                                                                                |
-| `fire_mock_webhook`                                                                      | PayPal Emulator-signed test delivery to the forward target (Settings, or `STUDIO_FORWARD_URL`); works offline                                               |
+| `fire_mock_webhook`                                                                      | PayPal Emulator-signed test delivery to the forward target (Settings, or `PAYPAL_EMULATOR_FORWARD_URL`); works offline                                      |
 | `list_invoices` · `create_invoice` · `send_invoice` · `pay_invoice` · `cancel_invoice`   | [Invoicing v2](/docs/invoicing): draft, send, record the balance as paid, cancel. Offline only: PayPal Emulator does not mirror PayPal's Invoicing API      |
 | `list_payouts` · `process_payout_batch` · `complete_payout_batch` · `cancel_payout_item` | [Payouts v1](/docs/payouts): read batches with their items, move a batch PENDING → PROCESSING → SUCCESS (or DENIED), return an unclaimed item. Offline only |
 | `catalog_status` · `catalog_apply`                                                       | Catalog-as-code dry-run and reconcile                                                                                                                       |
@@ -69,7 +69,7 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 
 - **Opt-in.** The endpoint answers a bare 404 until you enable it, and you can disable it any time from the same toolbar control.
 - **Local only.** Bound to `127.0.0.1`, and the endpoint itself refuses any request not addressed to localhost (so a custom `-H 0.0.0.0` bind doesn't expose it to the LAN). Browser requests are additionally checked against a fixed loopback `Origin` allowlist (resistant to DNS-rebinding).
-- **There is no live account to reach.** PayPal Emulator refuses to boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything), so `set_mode` has `offline` and `sandbox` to choose between and nothing else. No tool call can escalate past the sandbox.
+- **There is no live account to reach.** PayPal Emulator refuses to boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or `PAYPAL_EMULATOR_ALLOW_LIVE` set to anything), so `set_mode` has `offline` and `sandbox` to choose between and nothing else. No tool call can escalate past the sandbox.
 
 ## Beside PayPal's MCP server
 
@@ -134,5 +134,5 @@ PayPal Emulator will not hand PayPal's server a sandbox token: no button, MCP to
 - **Agent created something in sandbox but a list is empty**: the mirror is stale; run the `sync` tool.
 - **`sync` refuses with "parked in offline mode"**: PayPal Emulator has a sandbox profile but is showing samples. Pass `exitOffline: true` to confirm leaving offline and calling real PayPal.
 - **`No sandbox credentials: add a sandbox with + in the header.`**: no sandbox profile is stored, so there is nothing to authenticate as. `sync` and `set_mode: "sandbox"` both refuse with this, and a browser gets the identical sentence. Add one from the **+** beside the sandbox chip in the header, or from the **Settings** page; PayPal has to accept the pair before it is stored, and no restart is involved.
-- **`STUDIO_OFFLINE=1 pins offline mode`**: the process was started with offline pinned, so `set_mode: "sandbox"` cannot be honored whatever is stored. Remove the variable and restart PayPal Emulator.
+- **`PAYPAL_EMULATOR_OFFLINE=1 pins offline mode`**: the process was started with offline pinned, so `set_mode: "sandbox"` cannot be honored whatever is stored. Remove the variable and restart PayPal Emulator.
 - **PayPal's server answers `The token passed in was not found in the system`**: its `PAYPAL_ACCESS_TOKEN` did not come from this PayPal Emulator's emulator, or PayPal Emulator has restarted since it did. Mint a new one as [run PayPal's server against the emulator](#run-paypals-server-against-the-emulator) shows, and restart the server from your client.

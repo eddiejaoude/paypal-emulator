@@ -38,7 +38,7 @@ const ENV_CLIENT_ID = `AeEnvPairThatMustNotBeRead${"0".repeat(50)}abcd`;
 const ENV_SECRET = `EEnvSecretThatMustNotBeRead${"0".repeat(50)}wxyz`;
 
 const previousRuntime = process.env.NEXT_RUNTIME;
-const previousAllowLive = process.env.STUDIO_ALLOW_LIVE;
+const previousAllowLive = process.env.PAYPAL_EMULATOR_ALLOW_LIVE;
 
 beforeAll(() => {
   process.env.PAYPAL_CLIENT_ID = ENV_CLIENT_ID;
@@ -48,11 +48,11 @@ beforeAll(() => {
   // and this file would pass without having exercised the boot path at all.
   process.env.NEXT_RUNTIME = "nodejs";
   // The same real register() refuses live intent, and this is the only unit
-  // test that calls it. A STUDIO_ALLOW_LIVE inherited from the developer's
+  // test that calls it. A PAYPAL_EMULATOR_ALLOW_LIVE inherited from the developer's
   // shell therefore takes the boot hook's `process.exit(1)` branch, and the
   // case below dies as `process.exit unexpectedly called with "1"` — a
   // failure that says nothing about credentials.
-  delete process.env.STUDIO_ALLOW_LIVE;
+  delete process.env.PAYPAL_EMULATOR_ALLOW_LIVE;
 });
 
 afterAll(() => {
@@ -60,8 +60,9 @@ afterAll(() => {
   delete process.env.PAYPAL_CLIENT_SECRET;
   if (previousRuntime === undefined) delete process.env.NEXT_RUNTIME;
   else process.env.NEXT_RUNTIME = previousRuntime;
-  if (previousAllowLive === undefined) delete process.env.STUDIO_ALLOW_LIVE;
-  else process.env.STUDIO_ALLOW_LIVE = previousAllowLive;
+  if (previousAllowLive === undefined)
+    delete process.env.PAYPAL_EMULATOR_ALLOW_LIVE;
+  else process.env.PAYPAL_EMULATOR_ALLOW_LIVE = previousAllowLive;
 });
 
 it("boots with a pair exported and stores no profile from it", async () => {

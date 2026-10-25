@@ -1187,7 +1187,9 @@ describe("the emulator route's other gates", () => {
       }),
     );
     expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ name: "STUDIO_FORBIDDEN_ORIGIN" });
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
+    });
   });
 
   it("refuses a body that does not declare application/json", async () => {

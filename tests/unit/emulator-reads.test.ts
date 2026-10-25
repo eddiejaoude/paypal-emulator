@@ -323,7 +323,7 @@ describe("GET /v1/customer/disputes", () => {
 
 describe("GET /v1/notifications/webhooks-events/{id}", () => {
   it("returns the delivery exactly as it was signed, and 202s a resend", async () => {
-    // Fire an event through the emulator's own path: no STUDIO_FORWARD_URL,
+    // Fire an event through the emulator's own path: no PAYPAL_EMULATOR_FORWARD_URL,
     // so it is recorded rather than delivered.
     const events = await import("@/lib/emulator/events");
     const envelope = events.buildWebhookEnvelope("PAYMENT.CAPTURE.COMPLETED", {
@@ -531,7 +531,7 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
       "resend",
     ]);
     expect(res.status).toBe(403);
-    expect(body(res).name).toBe("STUDIO_FORWARD_BLOCKED");
+    expect(body(res).name).toBe("PAYPAL_EMULATOR_FORWARD_BLOCKED");
     expect(body(res).message).toBe(FORWARD_BLOCK_REASONS[reason]);
   });
 

@@ -46,7 +46,7 @@ const PRESERVED_PREFIX = `${STATE_FILE_NAME}.corrupt-`;
 // This was `const DATA_DIR = dataDir()`, and that froze the answer at the
 // instant the first static import chain reached this module. ESM hoists
 // imports above every statement, so a unit test whose FIRST line redirected
-// STUDIO_DATA_DIR was already too late if anything it imported reached this
+// PAYPAL_EMULATOR_DATA_DIR was already too late if anything it imported reached this
 // file — and the whole suite then read, and WROTE, the developer's real
 // .studio: unrecoverable webhook-only rows, deleted by tests that DELETE
 // (#285). The import that armed it was three modules away and added for an
@@ -54,7 +54,7 @@ const PRESERVED_PREFIX = `${STATE_FILE_NAME}.corrupt-`;
 // at module scope again, here or in lib/db.ts.
 //
 // Memoised because readState() runs on every getDb() call, i.e. every query,
-// and keyed on BOTH inputs dataDir() reads: a changed STUDIO_DATA_DIR has to
+// and keyed on BOTH inputs dataDir() reads: a changed PAYPAL_EMULATOR_DATA_DIR has to
 // MISS, or this is the frozen constant again with extra steps. The two
 // fields are compared as they are read rather than folded into one string —
 // same answer, no allocation per call: 213ns against the 1.09µs statSync
@@ -68,7 +68,7 @@ let pathCache: {
 
 function paths(): { dir: string; file: string } {
   const cwd = process.cwd();
-  const env = process.env.STUDIO_DATA_DIR;
+  const env = process.env.PAYPAL_EMULATOR_DATA_DIR;
   if (pathCache && pathCache.cwd === cwd && pathCache.env === env) {
     return pathCache;
   }
@@ -470,7 +470,7 @@ export async function setConfig(key: string, value: string): Promise<void> {
 
 /**
  * The state-store key holding the forward target set from Settings (#1015).
- * Cleared by storing "", the way a removed active profile is. STUDIO_FORWARD_URL
+ * Cleared by storing "", the way a removed active profile is. PAYPAL_EMULATOR_FORWARD_URL
  * outranks it whenever that is set: `forwardUrlSetting` (lib/env.ts) is the
  * one place that chooses between the two.
  */
@@ -799,7 +799,7 @@ export function readCredentialProfilesForWrite(): CredentialProfile[] {
  *     so its file looked exactly like the file of a profile the developer had
  *     deleted. A blanked `"secret": ""` mid-rotation is all it takes.
  *   • `existsSync(paths().file)` — a data dir with no state.json at all
- *     (STUDIO_DATA_DIR pointed at a restored or foreign directory) parses to
+ *     (PAYPAL_EMULATOR_DATA_DIR pointed at a restored or foreign directory) parses to
  *     the empty state with nothing malformed about it, and the database files
  *     sitting next to it are exactly the ones that must not be swept.
  *

@@ -46,10 +46,10 @@ const SENTINELS = [
 
 /**
  * A forward target with credentials in its authority AND its query — the
- * health check echoes `STUDIO_FORWARD_URL` verbatim into a `detail` string,
+ * health check echoes `PAYPAL_EMULATOR_FORWARD_URL` verbatim into a `detail` string,
  * which is the one place an env value reaches the bundle at all.
  */
-process.env.STUDIO_FORWARD_URL = `http://admin:${CLIENT_SECRET}@localhost:3000/hooks?access_token=${BEARER}`;
+process.env.PAYPAL_EMULATOR_FORWARD_URL = `http://admin:${CLIENT_SECRET}@localhost:3000/hooks?access_token=${BEARER}`;
 
 /** The body PayPal actually sends — payer identity, address, the lot. */
 const RAW_BODY = JSON.stringify({
@@ -75,7 +75,7 @@ let bundle: DiagnosticBundle;
 let serialized: string;
 
 beforeAll(async () => {
-  // Imported here so tempDataDir() has already set STUDIO_DATA_DIR before
+  // Imported here so tempDataDir() has already set PAYPAL_EMULATOR_DATA_DIR before
   // these modules first read it. Belt and braces since #285: lib/db resolves
   // the data dir per use.
   const events = await import("@/lib/webhook-store");
@@ -165,7 +165,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  delete process.env.STUDIO_FORWARD_URL;
+  delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
 });
 
 describe("the bundle built from planted sources", () => {
@@ -202,7 +202,7 @@ describe("the bundle built from planted sources", () => {
   });
 
   it("reports env vars as presence flags, never values", () => {
-    expect(bundle.config.STUDIO_FORWARD_URL).toBe(true);
+    expect(bundle.config.PAYPAL_EMULATOR_FORWARD_URL).toBe(true);
     expect(bundle.config.PAYPAL_ENVIRONMENT).toBe(false);
     for (const value of Object.values(bundle.config)) {
       expect(typeof value).toBe("boolean");
@@ -257,7 +257,7 @@ describe("the bundle built from planted sources", () => {
     expect(bundle.emulator.synced_transactions).toBe(1);
     expect(bundle.emulator.subscribers).toBe(1);
 
-    // A health check ran, and the one that echoes STUDIO_FORWARD_URL is
+    // A health check ran, and the one that echoes PAYPAL_EMULATOR_FORWARD_URL is
     // present with its credentials removed.
     const forward = bundle.health.find((c) => c.id === "forward-url");
     expect(forward?.status).toBe("pass");
@@ -274,7 +274,7 @@ describe("the get_diagnostics MCP tool", () => {
 
     const result = (await tool!.handler({})) as DiagnosticBundle;
     expect(result.schemaVersion).toBe(3);
-    expect(result.config.STUDIO_FORWARD_URL).toBe(true);
+    expect(result.config.PAYPAL_EMULATOR_FORWARD_URL).toBe(true);
     expect(result.emulator.webhook_events).toBe(1);
 
     // An agent is a place a bundle can be forwarded from, so it gets the
@@ -411,13 +411,13 @@ describe("redactBundle", () => {
       ...emptySources(),
       env: {
         // The secret-shaped value sits in a LISTED variable on purpose.
-        // STUDIO_FORWARD_URL is reported on, so the last assertion below is
+        // PAYPAL_EMULATOR_FORWARD_URL is reported on, so the last assertion below is
         // about a value the bundle had the chance to echo — a forward URL
         // with credentials in its userinfo is the real shape of that leak.
         // Carried by an unlisted variable it would prove nothing: an
         // unlisted variable is dropped whole, so the assertion would hold
         // even if every listed value were emitted verbatim.
-        STUDIO_FORWARD_URL: `http://u:${CLIENT_SECRET}@localhost/hooks`,
+        PAYPAL_EMULATOR_FORWARD_URL: `http://u:${CLIENT_SECRET}@localhost/hooks`,
         // Listed and set-but-empty; and one name nothing asked for.
         PAYPAL_API_BASE: "",
         SOME_OTHER_VAR: "unlisted",
@@ -425,7 +425,7 @@ describe("redactBundle", () => {
     });
     expect(Object.keys(out.config)).toEqual([...DIAGNOSTIC_ENV_VARS]);
     // Set → true, set-but-empty → false, unknown → not carried at all.
-    expect(out.config.STUDIO_FORWARD_URL).toBe(true);
+    expect(out.config.PAYPAL_EMULATOR_FORWARD_URL).toBe(true);
     expect(out.config.PAYPAL_API_BASE).toBe(false);
     expect(out.config.SOME_OTHER_VAR).toBeUndefined();
     // Presence, never the value: the flag above is all a listed variable

@@ -38,7 +38,7 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.locator("aside").getByText(MODE_LABEL.offline, { exact: true }),
     ).toBeVisible();
-    // The e2e server sets STUDIO_OFFLINE=1, so the environment toggle is
+    // The e2e server sets PAYPAL_EMULATOR_OFFLINE=1, so the environment toggle is
     // locked and explains why — no "Switch to Sandbox" action is offered.
     // The reason comes from lib/mode-copy: #298 rewrote it from "pins
     // offline mode" to name the API target, and a hand-copied fragment of

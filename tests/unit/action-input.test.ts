@@ -332,7 +332,7 @@ let sandbox: typeof SandboxActions;
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchTrap);
   // Imported here, not at the top, so tempDataDir above has already set
-  // STUDIO_DATA_DIR before these modules first read it. Belt and braces
+  // PAYPAL_EMULATOR_DATA_DIR before these modules first read it. Belt and braces
   // since #285: lib/db and lib/state-store resolve the dir per use. Every
   // action test in the suite defers its imports the same way.
   dispute = await import("@/app/actions/dispute");
@@ -464,11 +464,11 @@ describe("sandboxFireMockWebhook", () => {
 
   describe("with a forward URL configured", () => {
     beforeAll(() => {
-      process.env.STUDIO_FORWARD_URL = FORWARD_URL;
+      process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
     });
 
     afterAll(() => {
-      delete process.env.STUDIO_FORWARD_URL;
+      delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
     });
 
     it("refuses an event type it does not track", async () => {

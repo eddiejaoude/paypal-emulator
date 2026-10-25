@@ -35,13 +35,13 @@ tempDataDir("lockfile-profile-slot", {
 });
 // Its own directory, so the developer's committed lockfile is never the file
 // read. Relative rather than absolute only because it is tidier to clean up:
-// since #255 an absolute STUDIO_CATALOG_LOCKFILE is honoured as given rather
+// since #255 an absolute PAYPAL_EMULATOR_CATALOG_LOCKFILE is honoured as given rather
 // than joined onto the cwd, so either form would be read from where it says.
 const LOCK_DIR = ".tmp-lockfile-profile-slot";
 const LOCK_FILE = `${LOCK_DIR}/paypal.catalog.lock.json`;
-process.env.STUDIO_CATALOG_LOCKFILE = LOCK_FILE;
+process.env.PAYPAL_EMULATOR_CATALOG_LOCKFILE = LOCK_FILE;
 
-// Deferred so tempDataDir and STUDIO_CATALOG_LOCKFILE above are set before
+// Deferred so tempDataDir and PAYPAL_EMULATOR_CATALOG_LOCKFILE above are set before
 // anything reads them. Belt and braces since #285: lib/catalog/lockfile reads
 // its env var per call and the state store it asks about resolves the data
 // dir per use.

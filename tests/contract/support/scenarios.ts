@@ -1968,7 +1968,7 @@ const billingSteps: ScenarioStep[] = [
       // the `studio-contract` prefix. The refusal names `/type` alone on
       // both surfaces, which is the measurement: neither scalar is a
       // syntax error.
-      json: { name: 313, description: true, type: "STUDIO_CONTRACT" },
+      json: { name: 313, description: true, type: "PAYPAL_EMULATOR_CONTRACT" },
       requestId: context.requestId("product-number-name"),
     }),
     expect: (exchange) => {
@@ -1991,7 +1991,7 @@ const billingSteps: ScenarioStep[] = [
       // the second mistake that answer hides, and it keeps the step a
       // refusal if the deserializer ever lets the array through, so a run
       // leaves no product behind either way.
-      json: { name: [], type: "STUDIO_CONTRACT" },
+      json: { name: [], type: "PAYPAL_EMULATOR_CONTRACT" },
       requestId: context.requestId("product-array-name"),
     }),
     expect: (exchange) => {

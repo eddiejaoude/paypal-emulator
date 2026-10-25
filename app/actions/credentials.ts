@@ -164,7 +164,7 @@ async function failedTestMessage(
  * proving credentials through it would prove nothing and would store a live
  * pair as if PayPal had blessed it.
  *
- * The STUDIO_PAYPAL_API_BASE test seam still wins, because the e2e suite
+ * The PAYPAL_EMULATOR_PAYPAL_API_BASE test seam still wins, because the e2e suite
  * stands in for PayPal there and is already fenced to loopback origins
  * (lib/env.ts `getApiBaseOverride`).
  */

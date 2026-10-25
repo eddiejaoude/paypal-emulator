@@ -80,13 +80,13 @@ export const LIVE_VERSION_HEADER = "x-studio-live-version";
 
 /**
  * Typed data movement for the transfer pulses (#523). Unlike REFRESH_UI —
- * which only means "something changed, re-read" — a STUDIO_TRANSFER payload
+ * which only means "something changed, re-read" — a PAYPAL_EMULATOR_TRANSFER payload
  * names the kind, direction and outcome, so the stream route can forward it
  * to the browser as an "event: transfer" frame. Server-side channel for the
  * same vocabulary lib/paypal-emulator-stream.ts defines client-side.
  */
-export const STUDIO_TRANSFER = "studio:transfer";
+export const PAYPAL_EMULATOR_TRANSFER = "studio:transfer";
 
 export function emitTransfer(event: PayPalEmulatorTransferEvent): void {
-  eventBus.emit(STUDIO_TRANSFER, event);
+  eventBus.emit(PAYPAL_EMULATOR_TRANSFER, event);
 }

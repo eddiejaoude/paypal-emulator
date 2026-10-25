@@ -10,7 +10,7 @@
  *
  *   received  — PayPal Emulator stored it. Always true for a stored row.
  *   verified  — how (and whether) its authenticity was established.
- *   forwarded — whether STUDIO_FORWARD_URL accepted it. A delivery can be
+ *   forwarded — whether PAYPAL_EMULATOR_FORWARD_URL accepted it. A delivery can be
  *               received and rejected, received and never forwarded, or
  *               forwarded and refused by the handler.
  *   processed — whether PayPal Emulator applied it to its own tables.
@@ -121,13 +121,13 @@ const BYPASSABLE: ReadonlySet<ForwardBlockReason> = new Set([
   "unverified-unknown-origin",
 ]);
 
-/** True when STUDIO_FORWARD_UNVERIFIED is allowed to override this refusal. */
+/** True when PAYPAL_EMULATOR_FORWARD_UNVERIFIED is allowed to override this refusal. */
 export function isBypassable(reason: ForwardBlockReason): boolean {
   return BYPASSABLE.has(reason);
 }
 
 export interface ForwardDecision {
-  /** Whether the delivery may be sent to STUDIO_FORWARD_URL. */
+  /** Whether the delivery may be sent to PAYPAL_EMULATOR_FORWARD_URL. */
   forward: boolean;
   /**
    * Set whenever the default policy refuses the delivery — including when the
@@ -175,7 +175,7 @@ export function forwardBlockReason(
 
 /**
  * Decide whether a delivery may be relayed to the developer's app.
- * `overrideActive` is the resolved STUDIO_FORWARD_UNVERIFIED bypass — see
+ * `overrideActive` is the resolved PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass — see
  * resolveUnverifiedForwardOverride, which is the only thing allowed to set it.
  */
 export function decideForward(input: {
@@ -293,7 +293,7 @@ export function isFaultCase(value: string): value is FaultCase {
  * delivery that verdict refuses, only for a FAILED signature (the refusal
  * such a case is about), and `blockReason` still records the refusal so the
  * feed can say so. `overridden` stays false: that flag means the
- * STUDIO_FORWARD_UNVERIFIED bypass, which is not involved here.
+ * PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass, which is not involved here.
  *
  * Why sending those is safe when relaying a forged tunnel delivery is not:
  * PayPal Emulator built this payload itself, on this machine, for the developer's own
@@ -380,7 +380,7 @@ export function isProcessedReason(value: string): value is ProcessedReason {
 }
 
 /** The environment variable that requests the bypass. */
-export const UNVERIFIED_FORWARD_ENV = "STUDIO_FORWARD_UNVERIFIED";
+export const UNVERIFIED_FORWARD_ENV = "PAYPAL_EMULATOR_FORWARD_UNVERIFIED";
 
 /**
  * Whether the bypass is on, from the raw environment value.

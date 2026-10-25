@@ -79,7 +79,7 @@ describe("the contract runner's data directory guards", () => {
 
   it("refuses a database open outside the data directory in force", () => {
     // tests/stubs/libsql-guard.ts, reached through the anchored
-    // `@libsql/client` alias. `tests/setup.ts` re-points STUDIO_DATA_DIR at
+    // `@libsql/client` alias. `tests/setup.ts` re-points PAYPAL_EMULATOR_DATA_DIR at
     // the quarantine before every file, so the directory in force here is
     // always the quarantine, whichever order the runner loads its two files
     // in, and the refusal is always the quarantine one.
@@ -104,15 +104,15 @@ describe("the contract runner's data directory guards", () => {
     // `@/lib/env-flags` alias. This is the half the open-side guard cannot
     // see: a `state.json` read opens no database, and it is the half that
     // renamed a developer's credential file aside in #285.
-    const original = process.env.STUDIO_DATA_DIR;
+    const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
 
     let message: string;
     try {
-      process.env.STUDIO_DATA_DIR = REAL_DATA_DIR;
+      process.env.PAYPAL_EMULATOR_DATA_DIR = REAL_DATA_DIR;
       message = refusalFrom(() => dataDir());
     } finally {
-      if (original === undefined) delete process.env.STUDIO_DATA_DIR;
-      else process.env.STUDIO_DATA_DIR = original;
+      if (original === undefined) delete process.env.PAYPAL_EMULATOR_DATA_DIR;
+      else process.env.PAYPAL_EMULATOR_DATA_DIR = original;
     }
 
     expect(message).toContain(REAL_DATA_DIR);

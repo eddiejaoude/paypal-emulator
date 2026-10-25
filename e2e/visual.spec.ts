@@ -72,7 +72,8 @@ const SNAPSHOT_DIR = join(__dirname, "visual.spec.ts-snapshots");
  * exercised on this Mac (there is no Linux host to try it on) — nothing in the
  * app reads it, and setting it cannot make a comparison pass.
  */
-const PLATFORM = process.env.STUDIO_E2E_VISUAL_PLATFORM || process.platform;
+const PLATFORM =
+  process.env.PAYPAL_EMULATOR_E2E_VISUAL_PLATFORM || process.platform;
 
 /**
  * The baseline `toHaveScreenshot(name)` compares against on this platform.
@@ -370,7 +371,7 @@ async function countJourneys(): Promise<number> {
  * than imported: `paymentScopeLabel` lives in lib/dashboard-metrics, which
  * reaches `server-only` through lib/paypal-api.
  *
- * "loaded just now" holds whatever STUDIO_FROZEN_NOW is set to, because the
+ * "loaded just now" holds whatever PAYPAL_EMULATOR_FROZEN_NOW is set to, because the
  * seed runs on the same frozen clock the page renders with — the timestamp
  * and the "now" it is compared against are one value. The wording that must
  * NEVER appear beside a non-zero card is the empty-scope branch's, "No
@@ -1055,7 +1056,7 @@ test.describe("Visual regression", () => {
   //
   //   TIMES ARE FROZEN, not merely maskable. Every instant a journey renders
   //   comes from `Date.now()` inside this server, and this is the one server
-  //   with a frozen clock (STUDIO_FROZEN_NOW, e2e/support/frozen-clock.cjs),
+  //   with a frozen clock (PAYPAL_EMULATOR_FROZEN_NOW, e2e/support/frozen-clock.cjs),
   //   so a whole recording happens at one instant: every trace row's `at` is
   //   "0 ms", every duration is absent, and no gap reaches the 1500 ms that
   //   draws a waiting band (WAIT_ROW_THRESHOLD_MS).

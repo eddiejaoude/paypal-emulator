@@ -57,7 +57,7 @@ export function useActivity(
   const [unseen, setUnseen] = useState(initialUnseen);
   const [unseenRequests, setUnseenRequests] = useState(initialUnseenRequests);
   // The feed could not be read, as opposed to being empty — the route says so
-  // with a 500 `{ name: "STUDIO_STORE_UNAVAILABLE" }` since #182, and until
+  // with a 500 `{ name: "PAYPAL_EMULATOR_STORE_UNAVAILABLE" }` since #182, and until
   // then the rail drew "No recent activity." over a broken store.
   const [unavailable, setUnavailable] = useState(false);
 

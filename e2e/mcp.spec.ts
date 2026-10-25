@@ -259,7 +259,7 @@ test.describe("MCP endpoint", () => {
     );
 
     // Precedence, not copy. This server is BOTH pinned offline
-    // (STUDIO_OFFLINE=1) and profile-free, so the mode check has two true
+    // (PAYPAL_EMULATOR_OFFLINE=1) and profile-free, so the mode check has two true
     // things it could say and only one of them is useful: a developer told
     // "no sandbox app saved" saves one, and the pin keeps PayPal Emulator offline
     // anyway. Compared against the exported constant, so this holds the

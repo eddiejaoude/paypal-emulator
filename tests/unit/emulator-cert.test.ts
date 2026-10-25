@@ -49,7 +49,7 @@ let cert: typeof CertModule;
 let signature: typeof SignatureModule;
 let events: typeof EventsModule;
 
-// Deferred: tempDataDir above points STUDIO_DATA_DIR at the throwaway
+// Deferred: tempDataDir above points PAYPAL_EMULATOR_DATA_DIR at the throwaway
 // directory before these modules first read it, so the keypair lands there
 // and not in the repo. Belt and braces since #285: lib/emulator/cert asks
 // for the data dir per use rather than capturing it at module load.

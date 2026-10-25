@@ -336,7 +336,7 @@ export const TOOLS: McpTool[] = [
       "Pull real PayPal data into PayPal Emulator's local mirror so reads reflect real " +
       "sandbox state. If PayPal Emulator is parked offline but a sandbox profile is " +
       "stored, this LEAVES offline mode and calls the real PayPal API. Pass " +
-      "exitOffline:true to confirm. With STUDIO_OFFLINE=1 it just reseeds the " +
+      "exitOffline:true to confirm. With PAYPAL_EMULATOR_OFFLINE=1 it just reseeds the " +
       "sample data; with no stored sandbox profile it refuses. Omit `type` " +
       "to sync everything, or pass one of " +
       "transactions | plans | webhook_endpoints | webhook_events. A full sync " +
@@ -654,7 +654,7 @@ export const TOOLS: McpTool[] = [
     name: "fire_mock_webhook",
     description:
       "Deliver a PayPal Emulator-signed webhook event straight to the forward target " +
-      "(set in PayPal Emulator's Settings, or by STUDIO_FORWARD_URL): no tunnel, no " +
+      "(set in PayPal Emulator's Settings, or by PAYPAL_EMULATOR_FORWARD_URL): no tunnel, no " +
       "PayPal account. Works offline. Needs a forward target set.",
     inputSchema: object(
       {

@@ -1018,7 +1018,7 @@ describe("strict cassette replay misses (#352)", () => {
   const miss = () =>
     json(
       599,
-      { name: "STUDIO_CASSETTE_MISS" },
+      { name: "PAYPAL_EMULATOR_CASSETTE_MISS" },
       { "x-studio-cassette": "miss", "x-studio-log-id": "req-5-m" },
     );
 

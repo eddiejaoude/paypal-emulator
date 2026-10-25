@@ -112,7 +112,7 @@ test.describe("/api/paypal-emulator/activity", () => {
 
   test("answers the exact feed shape and nothing else", async ({ request }) => {
     // The 200 body is the whole contract now that a failure is a 500
-    // `{ name: "STUDIO_STORE_UNAVAILABLE", message }` rather than this same
+    // `{ name: "PAYPAL_EMULATOR_STORE_UNAVAILABLE", message }` rather than this same
     // shape with empty values (#182): if the items or either count ever came
     // back alongside a `name`, the sidebar could not tell the two apart. The
     // refusal itself is asserted in tests/unit/store-unavailable-routes.test.ts
@@ -187,7 +187,7 @@ test.describe("/api/paypal-emulator/sync-status", () => {
       "hasProfiles",
       "meta",
       "mode",
-      // Whether STUDIO_OFFLINE=1 pins the target, so the chip can say the
+      // Whether PAYPAL_EMULATOR_OFFLINE=1 pins the target, so the chip can say the
       // switch is unavailable rather than offering a click that refuses
       // (#298). Kept as an exact key set on purpose: it is what caught the
       // field arriving with no spec change.
@@ -212,11 +212,11 @@ test.describe("/api/paypal-emulator/sync-status", () => {
     ]);
   });
 
-  test("serves the dashboard rather than the wizard when STUDIO_OFFLINE pins it", async ({
+  test("serves the dashboard rather than the wizard when PAYPAL_EMULATOR_OFFLINE pins it", async ({
     page,
   }) => {
     // The first-run gate wants zero profiles AND no data source chosen AND no
-    // offline pin. This server has the first two and STUDIO_OFFLINE=1, which
+    // offline pin. This server has the first two and PAYPAL_EMULATOR_OFFLINE=1, which
     // is PayPal Emulator's way of saying the choice was made in the environment — so
     // the wizard must not fire.
     await page.goto("/dashboard");

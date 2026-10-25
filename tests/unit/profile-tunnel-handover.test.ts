@@ -112,7 +112,7 @@ vi.mock("@/lib/tunnel-webhook", () => ({
   },
 }));
 
-// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before these modules
+// Deferred so tempDataDir() above sets PAYPAL_EMULATOR_DATA_DIR before these modules
 // first read it. Belt and braces since #285: the dir is resolved per use.
 const {
   getRegisteredTunnelWebhook,

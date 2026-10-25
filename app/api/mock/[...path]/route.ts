@@ -47,7 +47,7 @@ export const runtime = "nodejs";
 //
 // The emulator's consumers are server-side integrations: PayPal's SDKs, curl,
 // PayPal Emulator's own client. A browser page must never be one of them — a capture or
-// refund here fires a PayPal Emulator-SIGNED webhook at STUDIO_FORWARD_URL, and the
+// refund here fires a PayPal Emulator-SIGNED webhook at PAYPAL_EMULATOR_FORWARD_URL, and the
 // seeded ids are fixed and documented, so blind targeting works.
 //
 // Sending no CORS headers is NOT that defence. CORS gates whether a page may
@@ -690,7 +690,7 @@ async function handle(req: Request): Promise<Response> {
   if (!(await isOffline())) {
     return NextResponse.json(
       {
-        name: "STUDIO_EMULATOR_DISABLED",
+        name: "PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED",
         message: sandboxSnapshotActive()
           ? snapshotRefusal("The local emulator")
           : "PayPal Emulator is showing real PayPal data, so the emulator is disabled " +

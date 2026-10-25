@@ -25,16 +25,16 @@ import { QUARANTINE_DATA_DIR } from "../stubs/data-dir-check";
 
 describe("the data dir a component test can reach", () => {
   it("is refused when it is not a throwaway one", () => {
-    const original = process.env.STUDIO_DATA_DIR;
-    delete process.env.STUDIO_DATA_DIR;
+    const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
+    delete process.env.PAYPAL_EMULATOR_DATA_DIR;
     try {
-      expect(() => dataDir()).toThrow(/no STUDIO_DATA_DIR is set/);
+      expect(() => dataDir()).toThrow(/no PAYPAL_EMULATOR_DATA_DIR is set/);
       // The path and the test, because a guard that only throws leaves the
       // developer hunting for which file did it.
       expect(() => dataDir()).toThrow(/\.studio/);
       expect(() => dataDir()).toThrow(/is refused when it is not a throwaway/);
     } finally {
-      process.env.STUDIO_DATA_DIR = original;
+      process.env.PAYPAL_EMULATOR_DATA_DIR = original;
     }
   });
 
@@ -44,22 +44,22 @@ describe("the data dir a component test can reach", () => {
     // here would be whatever the previous file in the worker left, or
     // nothing at all, and either answer decides by file order whether a
     // forgotten tempDataDir() is caught.
-    expect(process.env.STUDIO_DATA_DIR).toBe(QUARANTINE_DATA_DIR);
+    expect(process.env.PAYPAL_EMULATOR_DATA_DIR).toBe(QUARANTINE_DATA_DIR);
     expect(() => dataDir()).toThrow(/quarantine directory/);
     expect(() => dataDir()).toThrow(/call tempDataDir\(\)/);
   });
 
   it("is allowed when it is", () => {
-    const original = process.env.STUDIO_DATA_DIR;
+    const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     // Not tempDataDir(): nothing here writes a file, so this asserts the
     // guard's boundary rather than needing a directory to exist.
     const throwaway = join(tmpdir(), "studio-component-guard");
-    process.env.STUDIO_DATA_DIR = throwaway;
+    process.env.PAYPAL_EMULATOR_DATA_DIR = throwaway;
     try {
       expect(dataDir()).toBe(throwaway);
     } finally {
-      if (original === undefined) delete process.env.STUDIO_DATA_DIR;
-      else process.env.STUDIO_DATA_DIR = original;
+      if (original === undefined) delete process.env.PAYPAL_EMULATOR_DATA_DIR;
+      else process.env.PAYPAL_EMULATOR_DATA_DIR = original;
     }
   });
 });

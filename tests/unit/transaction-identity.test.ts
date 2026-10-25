@@ -592,7 +592,7 @@ describe("upgrading a post-split, pre-row-key database", () => {
 
 describe("the sandbox database file", () => {
   it("is the one these tests wrote to", async () => {
-    // Guards the fixture itself: a mis-set STUDIO_DATA_DIR would make every
+    // Guards the fixture itself: a mis-set PAYPAL_EMULATOR_DATA_DIR would make every
     // assertion above pass against a database nobody upgraded.
     const { existsSync } = await import("node:fs");
     expect(existsSync(SANDBOX_DB)).toBe(true);

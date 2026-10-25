@@ -227,9 +227,9 @@ const ALLOWLIST = {
       "Passed to the loopback PayPal stand-in by playwright.config.ts, so the env-switch server's instance refuses from its first request; not a PayPal Emulator setting.",
     SINK_PORT:
       "Passed to the forward sink by playwright.config.ts; derived from E2E_PORT.",
-    STUDIO_FROZEN_NOW:
+    PAYPAL_EMULATOR_FROZEN_NOW:
       "Set by playwright.config.ts for the visual server's frozen clock.",
-    STUDIO_E2E_VISUAL_PLATFORM:
+    PAYPAL_EMULATOR_E2E_VISUAL_PLATFORM:
       "Test seam in e2e/visual.spec.ts so the baseline-platform guard can be exercised on a Mac; nothing in the app reads it.",
     INIT_CWD:
       "Set by npm itself to the shell's directory; scripts/workflows-run.mjs reads it to resolve the paths a developer typed. Nobody configures it.",
@@ -260,7 +260,7 @@ const ALLOWLIST = {
   envExample: {
     PAYPAL_ENVIRONMENT:
       "Only read by the live-intent boot refusal (lib/env-flags.ts). Offering it in .env.example would advertise a variable whose only remaining value refuses to start. PayPal Emulator takes NO credentials from the environment, which is why PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET have no row in the README table and no exception here.",
-    STUDIO_URL:
+    PAYPAL_EMULATOR_URL:
       "Read by the `npm run catalog:*` CLI, which does not load .env.local.",
     CLOUDFLARED_AUTO_INSTALL:
       "Read by `npm install`, before any .env file is in play.",
@@ -616,7 +616,7 @@ function envUsesAtModuleLoad(root) {
   // `process.env` themselves. The case that proved it (found in review of
   // #305): lib/sample-events.ts builds SAMPLE_RECEIVED_EVENTS at load through
   // buildCapture() in lib/emulator/wire.ts, which composes its links from
-  // getMockPublicUrl() in lib/env.ts, which reads STUDIO_MOCK_URL. wire.ts
+  // getMockPublicUrl() in lib/env.ts, which reads PAYPAL_EMULATOR_MOCK_URL. wire.ts
   // never mentions process.env, so the chain was invisible and fourteen
   // frozen answers were reported as none.
   for (let grew = true; grew;) {

@@ -101,7 +101,7 @@ describe("the feed's three states", () => {
   });
 
   it("says the feed is unavailable when the store cannot be read", async () => {
-    // The route answers 500 { name: "STUDIO_STORE_UNAVAILABLE" }. The
+    // The route answers 500 { name: "PAYPAL_EMULATOR_STORE_UNAVAILABLE" }. The
     // distinction being defended: unavailable is NOT empty.
     fetchMock.mockResolvedValue(new Response("{}", { status: 500 }));
     render(<Rail items={[]} unseen={0} />);

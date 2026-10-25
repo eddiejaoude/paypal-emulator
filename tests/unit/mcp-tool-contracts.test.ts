@@ -24,7 +24,7 @@
  * is the honest place for a protocol-level fault; repeating them here would be
  * noise, not coverage.
  *
- * `environment: null`, not `"offline"`: STUDIO_OFFLINE=1 makes
+ * `environment: null`, not `"offline"`: PAYPAL_EMULATOR_OFFLINE=1 makes
  * `pinnedOfflineByEnv()` true, and both sync entry points then RESEED the
  * samples and answer success (app/actions/sync.ts:205, :348) — the refusal
  * branches this file is about are unreachable under the pin. With the pin

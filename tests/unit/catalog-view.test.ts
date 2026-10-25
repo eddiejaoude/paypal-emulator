@@ -141,13 +141,13 @@ beforeEach(() => {
 describe("a refused catalog path", () => {
   // `loadCatalogInput` answers a missing or unevaluable file with the compiled
   // copy and an `error` field, so the one thing it throws is a refused
-  // STUDIO_CATALOG_FILE (#255): set but blank. That used to leave this loader
+  // PAYPAL_EMULATOR_CATALOG_FILE (#255): set but blank. That used to leave this loader
   // and land in app/dashboard/error.tsx, where a production build shows a
   // digest instead of the message, so the page a developer was looking at said
   // "unexpected error" and the sentence naming the variable was in the
   // terminal (#371).
   const REFUSAL =
-    "STUDIO_CATALOG_FILE is set to a blank value, which is not a path.";
+    "PAYPAL_EMULATOR_CATALOG_FILE is set to a blank value, which is not a path.";
 
   it("is page data, not a thrown render", async () => {
     h.loadError = new Error(REFUSAL);
@@ -161,7 +161,7 @@ describe("a refused catalog path", () => {
     expect(view.status).toBe("misconfigured");
     // The sentence is what makes the card actionable: it names the variable
     // the developer has to fix.
-    expect(view.error).toContain("STUDIO_CATALOG_FILE");
+    expect(view.error).toContain("PAYPAL_EMULATOR_CATALOG_FILE");
     // `error` plus this status is what hides Apply and renders the message
     // rather than the catalog (app/dashboard/catalog/page.tsx).
     expect(view.normalized).toBeUndefined();

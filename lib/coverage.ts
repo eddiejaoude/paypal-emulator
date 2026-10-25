@@ -350,7 +350,7 @@ export function coverageChipLabel(type: string): string {
  *     needs a forward target (#30).
  *
  * So "unforwarded" means: PayPal Emulator holds events of this type and never managed
- * to offer one to a handler. With no STUDIO_FORWARD_URL the panel replaces
+ * to offer one to a handler. With no PAYPAL_EMULATOR_FORWARD_URL the panel replaces
  * the rows with a single zero-state, so a reader only meets this verdict
  * when a forward target exists and these particular events predate it.
  */

@@ -206,7 +206,7 @@ beforeEach(() => {
       latencyMs: 5,
     },
   });
-  delete process.env.STUDIO_POLL_INTERVAL_MS;
+  delete process.env.PAYPAL_EMULATOR_POLL_INTERVAL_MS;
   // A fresh "disk": no persisted cursor unless a test writes one.
   hoisted.config.clear();
   delete (globalThis as { __paypalEmulatorPoller?: unknown })
@@ -236,11 +236,11 @@ describe("start guards", () => {
     expect(state.lastError).toMatch(/online-only/);
   });
 
-  it("respects and clamps STUDIO_POLL_INTERVAL_MS", async () => {
-    process.env.STUDIO_POLL_INTERVAL_MS = "2500";
+  it("respects and clamps PAYPAL_EMULATOR_POLL_INTERVAL_MS", async () => {
+    process.env.PAYPAL_EMULATOR_POLL_INTERVAL_MS = "2500";
     expect((await startPolling()).intervalMs).toBe(2_500);
     stopPolling();
-    process.env.STUDIO_POLL_INTERVAL_MS = "50";
+    process.env.PAYPAL_EMULATOR_POLL_INTERVAL_MS = "50";
     expect((await startPolling()).intervalMs).toBe(2_000); // floor
   });
 });

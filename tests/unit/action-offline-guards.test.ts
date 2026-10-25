@@ -18,7 +18,7 @@
  *      together — or apart.
  *
  * Sandbox mode is the refusing mode: a stored credential profile and no
- * STUDIO_OFFLINE pin is exactly what lib/state-store's envForDataSource
+ * PAYPAL_EMULATOR_OFFLINE pin is exactly what lib/state-store's envForDataSource
  * resolves to "sandbox".
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";

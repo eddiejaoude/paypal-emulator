@@ -18,7 +18,7 @@ import { SWITCH_PORT } from "./support/ports";
  * TO — see components/dev/throw-on-render.tsx.
  *
  * Each boundary is also put through axe here rather than in e2e/a11y.spec.ts.
- * That project's server does not set STUDIO_E2E, so these two routes 404
+ * That project's server does not set PAYPAL_EMULATOR_E2E, so these two routes 404
  * there and its route loop exempts them — this is the only place a boundary
  * is on screen at all, and a failure screen nobody can read is a bad day
  * made worse.
@@ -197,10 +197,10 @@ test.describe("Error boundaries", () => {
     });
   }
 
-  test("the throw routes do not exist without STUDIO_E2E", async ({
+  test("the throw routes do not exist without PAYPAL_EMULATOR_E2E", async ({
     request,
   }) => {
-    // Only the offline e2e server sets STUDIO_E2E=1 (playwright.config.ts).
+    // Only the offline e2e server sets PAYPAL_EMULATOR_E2E=1 (playwright.config.ts).
     // On any other server the routes must be indistinguishable from absent —
     // otherwise this seam would be a way to crash somebody's PayPal Emulator.
     const other = `http://localhost:${SWITCH_PORT}`;

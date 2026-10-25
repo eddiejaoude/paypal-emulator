@@ -162,7 +162,7 @@ export interface ReceivedEvent extends ReceivedEventSummary {
    * The stored profile whose PayPal app owns `verificationWebhookId`, when
    * PayPal Emulator knew it at receipt: only that app's token can ask PayPal about
    * the endpoint's signatures, so a re-verify asks as this profile, not the
-   * active one (#837). Null for the seeded STUDIO_TUNNEL_WEBHOOK_ID, which
+   * active one (#837). Null for the seeded PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID, which
    * records no owner, for local deliveries, and for rows written before
    * this was recorded.
    */
@@ -1040,7 +1040,7 @@ export async function addAttempt(
 /**
  * Record what processing this event came to. Separate from forwarding on
  * purpose: an event can be processed but never forwarded (no
- * STUDIO_FORWARD_URL), or forwarded but never processed (PayPal Emulator only acts on
+ * PAYPAL_EMULATOR_FORWARD_URL), or forwarded but never processed (PayPal Emulator only acts on
  * events PayPal confirmed, or that it fetched itself).
  *
  * Always writes an explicit true/false, with the reason beside a false one.

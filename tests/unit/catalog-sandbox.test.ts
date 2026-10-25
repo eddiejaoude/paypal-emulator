@@ -22,7 +22,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 tempDataDir("catalog-sandbox", { environment: "sandbox", credentials: false });
 
 const DIR = ".tmp-sandbox-unit";
-process.env.STUDIO_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;
+process.env.PAYPAL_EMULATOR_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;
 
 // Stateful fake of the environment's live catalog, shared with the mocks.
 const h = vi.hoisted(() => ({

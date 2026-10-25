@@ -3,7 +3,7 @@
  *
  * The webhook pipeline talks to exactly three places over the network — the
  * PayPal token endpoint, verify-webhook-signature, and the developer's
- * STUDIO_FORWARD_URL — and what the pipeline decides depends on which of the
+ * PAYPAL_EMULATOR_FORWARD_URL — and what the pipeline decides depends on which of the
  * three answered what. So the stub here ROUTES on the URL rather than
  * replaying a queue of responses: a test says "verify answers FAILURE" and
  * says nothing about the token exchange, and "was it forwarded?" is answered

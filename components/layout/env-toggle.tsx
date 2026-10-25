@@ -17,7 +17,7 @@ interface Props {
   mode: PayPalEmulatorMode;
   /**
    * True when the UI may flip Local emulator ⇄ PayPal sandbox (a sandbox app
-   * is stored, and STUDIO_OFFLINE does not pin the emulator).
+   * is stored, and PAYPAL_EMULATOR_OFFLINE does not pin the emulator).
    */
   switchable: boolean;
   /** Why the control is locked. Rendered as text, not only as a tooltip. */
@@ -58,7 +58,7 @@ const TEXT: Record<PayPalEmulatorMode, string> = {
  * also runs that sync, so one click lands on data rather than empty pages; a
  * failed first sync leaves the switch intact with an inline error.
  *
- * Locked (no stored app, or STUDIO_OFFLINE), the reason is VISIBLE text
+ * Locked (no stored app, or PAYPAL_EMULATOR_OFFLINE), the reason is VISIBLE text
  * rather than a tooltip: it is an instruction — remove a variable and
  * restart, or go and add an app — and an unseen instruction explains nothing.
  *

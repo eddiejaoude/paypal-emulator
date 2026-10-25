@@ -319,7 +319,7 @@ test.describe("catalog-as-code (offline)", () => {
       const res = await call;
       expect(res.status()).toBe(403);
       const body: { name?: string } = await res.json();
-      expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+      expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
     }
   });
 

@@ -177,7 +177,7 @@ test.describe("Recording API proxy", () => {
 
     expect(res.status()).toBe(413);
     expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_PAYLOAD_TOO_LARGE",
+      "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
     );
 
     // Refused, but still recorded — the Requests page is where a developer
@@ -373,7 +373,7 @@ test.describe("Recording API proxy", () => {
     page,
   }) => {
     await page.goto("/dashboard/requests");
-    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // This server is not on 2999: PAYPAL_EMULATOR_MOCK_URL names its own port
     // (playwright.config.ts), and the callout is composed from it by
     // getProxyBaseUrl (lib/env.ts) rather than written as a literal (#1020).
     const port = new URL(page.url()).port;
@@ -1180,7 +1180,7 @@ test.describe("The API Requests badge", () => {
     });
     expect(res.status()).toBe(403);
     const refusal = (await res.json()) as { name: string };
-    expect(refusal.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(refusal.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
     // A 403 that still cleared the badge would be the bug, not the status.
     expect(await unseenRequests(request)).toBe(before);
   });

@@ -12,9 +12,9 @@ import config from "@/playwright.config";
  *
  * Two of them were false for a year and nothing noticed, because both are
  * claims about environment variables in a 600-line config:
- * `STUDIO_CATALOG_LOCKFILE` was set on no server, so every one of them
+ * `PAYPAL_EMULATOR_CATALOG_LOCKFILE` was set on no server, so every one of them
  * resolved the working tree's `paypal.catalog.lock.json`; and the `switch`
- * server had credentials with no `STUDIO_PAYPAL_API_BASE`, so it dialled
+ * server had credentials with no `PAYPAL_EMULATOR_PAYPAL_API_BASE`, so it dialled
  * `api-m.sandbox.paypal.com` for real. A prose comment is what propagated the
  * first claim into `.env.example`.
  *
@@ -41,7 +41,7 @@ const servers = (
  * An ALLOWLIST because the alternative is fail-open, twice over now: matching
  * `next start` would exclude an entry spelled `npm start` or
  * `node .next/standalone/server.js` from every check below, exactly as
- * matching on STUDIO_DATA_DIR excluded the entry that forgot it. An unknown
+ * matching on PAYPAL_EMULATOR_DATA_DIR excluded the entry that forgot it. An unknown
  * command must be caught by this test, not waved through by it.
  */
 const SUPPORT_SCRIPTS = [
@@ -119,7 +119,7 @@ describe("e2e PayPal Emulator servers", () => {
 
   it("each run from the config's directory, where the wipe and the server agree on paths", () => {
     // The wipe resolves its directory against the repository, `next start`
-    // resolves STUDIO_DATA_DIR against its working directory. They are the
+    // resolves PAYPAL_EMULATOR_DATA_DIR against its working directory. They are the
     // same directory only while no entry sets `cwd` (Playwright's default is
     // the config file's directory, the repository root), so an entry that
     // set one would wipe one directory and boot on another.
@@ -141,8 +141,8 @@ describe("e2e PayPal Emulator servers", () => {
         `${server.url} declares live intent`,
       ).not.toBe("live");
       expect(
-        server.env.STUDIO_ALLOW_LIVE,
-        `${server.url} sets STUDIO_ALLOW_LIVE`,
+        server.env.PAYPAL_EMULATOR_ALLOW_LIVE,
+        `${server.url} sets PAYPAL_EMULATOR_ALLOW_LIVE`,
       ).toBeUndefined();
     }
   });
@@ -183,9 +183,9 @@ describe("e2e PayPal Emulator servers", () => {
   // catalog source that was already isolated, and the lockfile beside it that
   // was not — which is the whole of #229's first half.
   it.each([
-    "STUDIO_DATA_DIR",
-    "STUDIO_CATALOG_FILE",
-    "STUDIO_CATALOG_LOCKFILE",
+    "PAYPAL_EMULATOR_DATA_DIR",
+    "PAYPAL_EMULATOR_CATALOG_FILE",
+    "PAYPAL_EMULATOR_CATALOG_LOCKFILE",
   ])("each keep %s inside their own throwaway data dir", (variable) => {
     for (const server of paypalEmulatorServers) {
       const wiped = resetArgs(server.command)?.[0];
@@ -207,7 +207,7 @@ describe("e2e PayPal Emulator servers", () => {
 
   it("never let a credentialed server resolve the real PayPal API", () => {
     // lib/env.ts resolves api-m.sandbox.paypal.com for any non-offline server
-    // that can authenticate, unless STUDIO_PAYPAL_API_BASE says otherwise,
+    // that can authenticate, unless PAYPAL_EMULATOR_PAYPAL_API_BASE says otherwise,
     // and it accepts nothing but a loopback host. So "has a seeded profile"
     // must imply "has a loopback base": that is the check the switch server
     // escaped. The pair is read off the seeding command now, because that is
@@ -220,7 +220,7 @@ describe("e2e PayPal Emulator servers", () => {
     });
     expect(credentialed.length).toBeGreaterThan(0);
     for (const server of credentialed) {
-      const base = server.env.STUDIO_PAYPAL_API_BASE ?? "";
+      const base = server.env.PAYPAL_EMULATOR_PAYPAL_API_BASE ?? "";
       expect(
         base === "" ? "" : new URL(base).hostname,
         `${server.url} can authenticate, so its PayPal base must be loopback`,
@@ -238,9 +238,9 @@ describe("e2e PayPal Emulator servers", () => {
         (a) => !a.startsWith("--"),
       );
       const seeded = (args?.length ?? 0) >= 3;
-      return !seeded && server.env.STUDIO_OFFLINE !== "1";
+      return !seeded && server.env.PAYPAL_EMULATOR_OFFLINE !== "1";
     });
     expect(armed).toHaveLength(1);
-    expect(armed[0]?.env.STUDIO_DATA_DIR).toBe(E2E_DATA_DIRS.setup);
+    expect(armed[0]?.env.PAYPAL_EMULATOR_DATA_DIR).toBe(E2E_DATA_DIRS.setup);
   });
 });

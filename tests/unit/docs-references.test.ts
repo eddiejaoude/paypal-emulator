@@ -986,14 +986,14 @@ describe("dashes an architecture diagram renders", () => {
  * `.studio-e2e/`, which is the suite's disposable data and a different
  * directory. What counts as the directory: `.studio` itself, its contents
  * (`.studio/*`, `.studio/.`), and `state.json` inside it, alone or in a
- * brace list, because that file IS the credentials. `$STUDIO_DATA_DIR` is
+ * brace list, because that file IS the credentials. `$PAYPAL_EMULATOR_DATA_DIR` is
  * the same directory moved, so it counts in every shell spelling, the
- * `${STUDIO_DATA_DIR:-.studio}` default included. Flags are optional and may
+ * `${PAYPAL_EMULATOR_DATA_DIR:-.studio}` default included. Flags are optional and may
  * be long (`--recursive`); the operands before the directory may not cross
  * a shell separator, so `rm -rf .next && cd .studio` is not a removal.
  */
 const DATA_DIR_REMOVAL =
-  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.studio|\$\{?STUDIO_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*{1,2}|\.|state\.json\*?|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
+  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.studio|\$\{?PAYPAL_EMULATOR_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*{1,2}|\.|state\.json\*?|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
 
 function dataDirRemovals(
   source: string,
@@ -1012,9 +1012,9 @@ describe("commands that delete the whole data directory", () => {
       ["rm -rf .studio/", true],
       ["rm -r -f ./.studio && npm run dev", true],
       ["rm -rf .next .studio", true],
-      ['rm -rf "$STUDIO_DATA_DIR"', true],
-      ["rm -rf ${STUDIO_DATA_DIR}/", true],
-      ['rm -rf "${STUDIO_DATA_DIR:-.studio}"', true],
+      ['rm -rf "$PAYPAL_EMULATOR_DATA_DIR"', true],
+      ["rm -rf ${PAYPAL_EMULATOR_DATA_DIR}/", true],
+      ['rm -rf "${PAYPAL_EMULATOR_DATA_DIR:-.studio}"', true],
       ["rm -rf .studio/*", true],
       ["rm -rf .studio/**", true],
       ["rm -rf .studio/.", true],

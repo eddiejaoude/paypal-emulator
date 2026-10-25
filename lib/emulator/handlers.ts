@@ -7,7 +7,7 @@
  * captured, and refunded, and each transition is reflected in the dashboard.
  *
  * Capturing an order or creating a subscription also fires the matching webhook
- * to STUDIO_FORWARD_URL, so a developer's create → capture flow drives their
+ * to PAYPAL_EMULATOR_FORWARD_URL, so a developer's create → capture flow drives their
  * webhook handler end to end with no PayPal account and no internet.
  *
  * This module is the public entry — the one import path PayPal Emulator's own callers

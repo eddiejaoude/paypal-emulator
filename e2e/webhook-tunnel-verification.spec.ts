@@ -817,7 +817,7 @@ test.describe("Poll mode against the same server", () => {
     // PayPal Emulator signs its own forward, so a handler verifying through PayPal Emulator's
     // API base still gets a real signature to check.
     expect(at(delivered, 0).headers["paypal-transmission-id"]).toContain(
-      "STUDIO-POLL-",
+      "PAYPAL-EMULATOR-POLL-",
     );
 
     // Stop the relay so it cannot keep polling behind later tests. The

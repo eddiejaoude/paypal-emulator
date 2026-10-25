@@ -3,7 +3,7 @@ import {
   liveVersion,
   WEBHOOK_RECEIVED,
   REFRESH_UI,
-  STUDIO_TRANSFER,
+  PAYPAL_EMULATOR_TRANSFER,
 } from "@/lib/event-bus";
 import {
   STREAM_SINCE_PARAM,
@@ -102,9 +102,12 @@ export async function GET(req: Request): Promise<Response> {
       // Generic refresh — no kind or direction is implied by it, ever.
       subscribe(REFRESH_UI, () => send("data: webhook\n\n"));
       // The typed channel: producers emit the union verbatim.
-      subscribe(STUDIO_TRANSFER, (transfer: PayPalEmulatorTransferEvent) => {
-        send(transferFrame(transfer));
-      });
+      subscribe(
+        PAYPAL_EMULATOR_TRANSFER,
+        (transfer: PayPalEmulatorTransferEvent) => {
+          send(transferFrame(transfer));
+        },
+      );
 
       // Subscribed first, compared second: start() runs to completion before
       // any emit can, so no change falls between the two.

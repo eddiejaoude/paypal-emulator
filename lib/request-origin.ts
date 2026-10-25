@@ -75,7 +75,7 @@ export function isCrossOriginBlocked(req: Request): boolean {
  * proxy.ts, which is bundled outside the React server graph, and a route
  * handler may return either.
  *
- * One body shape for all of them — `{ name: "STUDIO_FORBIDDEN_ORIGIN",
+ * One body shape for all of them — `{ name: "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
  * message }` — so the docs, the e2e specs and anyone reading a refusal key on
  * a single name. Since #182 that is the shape EVERY endpoint under app/api
  * answers a refusal with (lib/api-error.ts), gates and handlers alike, so a
@@ -88,7 +88,7 @@ export function forbiddenOrigin(
   if (!isCrossOriginBlocked(req)) return null;
   return Response.json(
     {
-      name: "STUDIO_FORBIDDEN_ORIGIN",
+      name: "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
       message:
         `Cross-origin requests to the ${surface} are not allowed. Its ` +
         "legitimate senders (server-side integrations and PayPal's own " +
@@ -128,7 +128,7 @@ export function forbiddenTunnel(
   if (!isTunnelRequest(req.headers)) return null;
   return Response.json(
     {
-      name: "STUDIO_FORBIDDEN_HOST",
+      name: "PAYPAL_EMULATOR_FORBIDDEN_HOST",
       message:
         `The ${surface} only accepts requests addressed to localhost. ` +
         "PayPal Emulator binds 127.0.0.1; a request that arrived under any other " +

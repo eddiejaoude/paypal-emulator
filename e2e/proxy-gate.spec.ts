@@ -121,7 +121,7 @@ test.describe("Cross-origin drive-by guard", () => {
     });
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
   });
 
   test("the recording proxy refuses a POST carrying a non-loopback Origin", async ({
@@ -133,7 +133,7 @@ test.describe("Cross-origin drive-by guard", () => {
     });
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
   });
 
   test("the webhook route refuses a delivery carrying a non-loopback Origin", async ({
@@ -152,7 +152,7 @@ test.describe("Cross-origin drive-by guard", () => {
   test("the webhook retry and re-verify methods refuse it too", async ({
     request,
   }) => {
-    // A retry re-sends a stored payload to STUDIO_FORWARD_URL, so it is the
+    // A retry re-sends a stored payload to PAYPAL_EMULATOR_FORWARD_URL, so it is the
     // most valuable of the three to a drive-by page.
     for (const method of ["put", "patch"] as const) {
       const res = await request[method]("/api/webhooks/paypal", {
@@ -231,7 +231,7 @@ test.describe("Cross-origin drive-by guard", () => {
     });
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
   });
 
   test("the activity watermark refuses a POST carrying a non-loopback Origin", async ({
@@ -248,7 +248,7 @@ test.describe("Cross-origin drive-by guard", () => {
     });
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
 
     // The refusal has to be the whole of it: a drive-by page that got a 403
     // and still cleared the badge would be the bug, not the status code.

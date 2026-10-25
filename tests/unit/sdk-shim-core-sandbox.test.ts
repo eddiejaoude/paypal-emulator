@@ -26,7 +26,7 @@ tempDataDir("sdk-shim-sandbox", {
 let core: typeof CoreRoute;
 let approval: typeof ApprovalRoute;
 
-// Imported after tempDataDir has pointed STUDIO_DATA_DIR at the throwaway
+// Imported after tempDataDir has pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway
 // directory, the pattern every store-touching unit file here follows.
 beforeAll(async () => {
   core = await import("@/app/api/sdk-shim/v6/[revision]/core/route");

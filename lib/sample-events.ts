@@ -144,7 +144,7 @@ const T13 = daysAgo(3, 6);
  *
  * A function, not a constant, because every `build*` call below composes
  * HATEOAS links from `getMockPublicUrl()`, which answers from
- * `STUDIO_MOCK_URL`. Built at module load, those links froze that answer for
+ * `PAYPAL_EMULATOR_MOCK_URL`. Built at module load, those links froze that answer for
  * the whole process, three modules away from any `process.env` and so
  * invisible to the env-lazy audit until it was iterated to a fixpoint (#286,
  * found in review of #305). Rebuilding per call costs nothing measurable:

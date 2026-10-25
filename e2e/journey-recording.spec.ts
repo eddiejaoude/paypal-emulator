@@ -22,7 +22,7 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
  * server state, so the session and the steps it has already checked off have
  * to survive a page that was thrown away and rendered again.
  *
- * This project runs offline with STUDIO_FORWARD_URL empty
+ * This project runs offline with PAYPAL_EMULATOR_FORWARD_URL empty
  * (playwright.config.ts), so the handler step has nothing to forward to and
  * settles as "Not configured" rather than waiting on a target that does not
  * exist. That is the honest answer, and it is the one asserted here.

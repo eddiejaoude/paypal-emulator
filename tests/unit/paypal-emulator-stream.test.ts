@@ -15,16 +15,16 @@ import { describe, expect, it } from "vitest";
 import {
   asTransferEvent,
   parseTransferData,
-  STUDIO_TRANSFER_EVENT,
-  STUDIO_TRANSFER_SSE,
+  PAYPAL_EMULATOR_TRANSFER_EVENT,
+  PAYPAL_EMULATOR_TRANSFER_SSE,
   transferFrame,
   type PayPalEmulatorTransferEvent,
 } from "@/lib/paypal-emulator-stream";
 
 describe("the wire and window names", () => {
   it("pins the SSE event name and the CustomEvent name", () => {
-    expect(STUDIO_TRANSFER_SSE).toBe("transfer");
-    expect(STUDIO_TRANSFER_EVENT).toBe("studio:transfer");
+    expect(PAYPAL_EMULATOR_TRANSFER_SSE).toBe("transfer");
+    expect(PAYPAL_EMULATOR_TRANSFER_EVENT).toBe("studio:transfer");
   });
 });
 

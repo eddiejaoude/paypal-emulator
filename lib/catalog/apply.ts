@@ -133,7 +133,7 @@ export interface CatalogPlanResult {
  * the token exchange is a POST to /v1/oauth2/token, so it counts. It also
  * decides which sentence the developer reads: with no stored profile
  * `getPayPalToken` throws about credentials, and a blank
- * STUDIO_CATALOG_FILE behind it would never be mentioned. Deliberately
+ * PAYPAL_EMULATOR_CATALOG_FILE behind it would never be mentioned. Deliberately
  * sequential rather than a `Promise.all`: parallelising these two starts the
  * outbound request before the local check can refuse it.
  */

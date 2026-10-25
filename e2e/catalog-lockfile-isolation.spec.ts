@@ -17,7 +17,7 @@ import { SEEDED_PROFILE_ID } from "./support/seeded-profile.mjs";
  *
  * #234 stopped the suite rewriting the developer's committed
  * paypal.catalog.lock.json by giving every PayPal Emulator server a
- * STUDIO_CATALOG_LOCKFILE inside the throwaway dir it wipes on boot. Three
+ * PAYPAL_EMULATOR_CATALOG_LOCKFILE inside the throwaway dir it wipes on boot. Three
  * checks watched that, and all three were negative: the config sets the
  * variable (tests/unit/e2e-server-isolation.test.ts), lib/catalog honours it
  * (tests/unit/catalog-lockfile.test.ts), and the working tree does not move
@@ -55,7 +55,7 @@ test.describe.configure({ mode: "serial" });
 const REPO_ROOT = join(__dirname, "..");
 
 /**
- * Where STUDIO_CATALOG_LOCKFILE points this server: its own throwaway dir,
+ * Where PAYPAL_EMULATOR_CATALOG_LOCKFILE points this server: its own throwaway dir,
  * as a reader would type it relative to the repo root.
  */
 const ISOLATED = `${E2E_DATA_DIRS.sandbox}/${E2E_CATALOG_LOCKFILE}`;
@@ -85,7 +85,7 @@ interface ApplyResponse {
  * Both candidate paths and whether each is on disk, keyed by the path as a
  * reader would type it. One assertion over BOTH is what makes a failure
  * self-describing: "the data dir has none and the working tree has one" is a
- * sentence only an unset STUDIO_CATALOG_LOCKFILE can produce, where either
+ * sentence only an unset PAYPAL_EMULATOR_CATALOG_LOCKFILE can produce, where either
  * half alone reads just as well as "the apply did nothing".
  */
 function placement(): Record<string, boolean> {

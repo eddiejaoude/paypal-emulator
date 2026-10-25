@@ -323,7 +323,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Forwarding to your handler",
     summary:
-      "STUDIO_FORWARD_URL receives verified deliveries in every mode, so your handler is exercised with no deploy and no ngrok configuration.",
+      "PAYPAL_EMULATOR_FORWARD_URL receives verified deliveries in every mode, so your handler is exercised with no deploy and no ngrok configuration.",
     href: "/docs/webhooks",
     area: "Webhooks",
   },

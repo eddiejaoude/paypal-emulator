@@ -44,7 +44,7 @@ import { VENDORED_SPECS } from "@/lib/emulator/openapi";
 import {
   BALANCES_DERIVED,
   matrixRowFor,
-  STUDIO_APPROVAL,
+  PAYPAL_EMULATOR_APPROVAL,
   SUBSCRIPTION_APPROVAL,
   type MatrixRow,
   type SandboxEvidence,
@@ -322,7 +322,7 @@ export function isEmulatorCandidate(
  * (lib/env.ts `getMockBaseUrl`). The recording proxy at /api/paypal rewrites
  * no link, so no recorded answer carries that prefix.
  */
-const STUDIO_MOCK_PREFIX = "/api/mock";
+const PAYPAL_EMULATOR_MOCK_PREFIX = "/api/mock";
 
 function normaliseScalar(value: string): string {
   for (const { pattern, replacement } of NORMALISERS) {
@@ -345,10 +345,10 @@ function normaliseHref(href: string): string {
   }
   let pathname = url.pathname;
   if (
-    pathname === STUDIO_MOCK_PREFIX ||
-    pathname.startsWith(`${STUDIO_MOCK_PREFIX}/`)
+    pathname === PAYPAL_EMULATOR_MOCK_PREFIX ||
+    pathname.startsWith(`${PAYPAL_EMULATOR_MOCK_PREFIX}/`)
   ) {
-    pathname = pathname.slice(STUDIO_MOCK_PREFIX.length) || "/";
+    pathname = pathname.slice(PAYPAL_EMULATOR_MOCK_PREFIX.length) || "/";
   }
   // Segments are compared as recorded, never decoded: an id the normalisers
   // know is plain alphanumerics either way, and decodeURIComponent throws on
@@ -650,7 +650,7 @@ export const INTENTIONAL_DIFFERENCES: readonly IntentionalDifference[] = [
     path: /^links\[rel=(?:approve|payer-action)\]\.href$/,
     change: "value-changed",
     emulator: /^"<host>\/approve[?/"]/,
-    difference: STUDIO_APPROVAL,
+    difference: PAYPAL_EMULATOR_APPROVAL,
   },
   {
     operations: [

@@ -173,7 +173,7 @@ export type ForwardTargetResult = ActionResult<{ url?: string }>;
  * The next delivery uses it with no restart: `getForwardUrl` (lib/env.ts)
  * reads .studio/state.json on every call. Refused, with nothing stored, when:
  *
- *   • STUDIO_FORWARD_URL is set. It outranks this value, so storing one would
+ *   • PAYPAL_EMULATOR_FORWARD_URL is set. It outranks this value, so storing one would
  *     report a target PayPal Emulator is not using. The field is disabled for the same
  *     reason, and this is the check that holds when the field is not the
  *     caller: a Server Action is a public endpoint;

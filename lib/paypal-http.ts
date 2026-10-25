@@ -467,7 +467,7 @@ export async function paypalRequest<T = unknown>(
           signal: controller.signal,
           // A redirect is a FAILURE, not a hop. None of these endpoints
           // redirects — PayPal's REST API answers directly, and so do the
-          // offline emulator and the loopback STUDIO_PAYPAL_API_BASE
+          // offline emulator and the loopback PAYPAL_EMULATOR_PAYPAL_API_BASE
           // stand-in — so a 3xx here means something is answering for the
           // configured base that should not be. Following it would move the
           // request off the host apiRequestUrl() just pinned; undici drops

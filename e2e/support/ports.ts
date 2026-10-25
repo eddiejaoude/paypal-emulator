@@ -8,7 +8,7 @@
  *              to a THIRD fake (BASE-15) that answers 401 invalid_client, so
  *              the suite proves a failed first sync without dialling out.
  *   BASE-2     PayPal Emulator with a forward target — webhook-forward-policy.spec.ts
- *   BASE-3     the same, plus STUDIO_FORWARD_UNVERIFIED=true — the bypass spec
+ *   BASE-3     the same, plus PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true — the bypass spec
  *   BASE-4     the forward sink every forwarding server delivers to
  *   BASE-5     PayPal Emulator with a REGISTERED tunnel webhook, pointed at a fake
  *              PayPal — the only way to exercise verification SUCCESS,
@@ -92,7 +92,7 @@ export const CASSETTE_REPLAY_PORT = usablePort(13);
 
 /** Base URL of the sink; its inbox is readable at `${SINK_URL}/_received`. */
 export const SINK_URL = `http://127.0.0.1:${SINK_PORT}`;
-/** What STUDIO_FORWARD_URL points at for the two forwarding servers. */
+/** What PAYPAL_EMULATOR_FORWARD_URL points at for the two forwarding servers. */
 export const SINK_HOOK_URL = `${SINK_URL}/hook`;
 
 /** Base URL of the fake PayPal API; its mode is set at `${FAKE_PAYPAL_URL}/_mode`. */

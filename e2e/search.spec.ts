@@ -23,7 +23,7 @@ import { at } from "@/tests/support/at";
  *            reports the unavailable relay.
  *
  * Runs on the "forward" project: an offline PayPal Emulator with the sample dataset
- * that also has a STUDIO_FORWARD_URL, so a fired webhook is actually
+ * that also has a PAYPAL_EMULATOR_FORWARD_URL, so a fired webhook is actually
  * delivered and recorded in the feed — the only place "it appears in the
  * feed" is provable end to end, the same reason webhook-resend.spec rides
  * this server.

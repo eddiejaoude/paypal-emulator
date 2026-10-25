@@ -89,7 +89,7 @@ function unopenable(): NodeJS.ErrnoException {
   return err;
 }
 
-// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before lib/state-store
+// Deferred so tempDataDir() above sets PAYPAL_EMULATOR_DATA_DIR before lib/state-store
 // first reads it. Belt and braces since #285: the dir is resolved per use.
 const {
   firstRunUnanswered,
@@ -123,7 +123,7 @@ function validStateJson(): string {
       config: {
         credential_profiles: JSON.stringify([PROFILE]),
         active_credential_profile: "marketplace",
-        studio_tunnel_webhook_ids: '["WH-OWNED-BY-STUDIO"]',
+        studio_tunnel_webhook_ids: '["WH-OWNED-BY-PAYPAL-EMULATOR"]',
         sync_days: "7",
       },
     },
@@ -237,7 +237,7 @@ describe("an unreadable state.json", () => {
     expect(preservedFiles()).toEqual([preserved]);
     const rescued = readFileSync(join(dir, preserved!), "utf8");
     expect(rescued).toContain(SECRET);
-    expect(rescued).toContain("WH-OWNED-BY-STUDIO");
+    expect(rescued).toContain("WH-OWNED-BY-PAYPAL-EMULATOR");
   });
 
   it("refuses a profile write when the stored list itself is unreadable", async () => {

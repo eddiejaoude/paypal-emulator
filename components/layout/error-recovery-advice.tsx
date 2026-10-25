@@ -41,7 +41,7 @@ export function DatabaseFilesAdvice() {
       stop PayPal Emulator again and delete only the current environment&apos;s
       database files from PayPal Emulator&apos;s data directory (
       <code>.studio/</code> by default, or the directory{" "}
-      <code>STUDIO_DATA_DIR</code> points at):{" "}
+      <code>PAYPAL_EMULATOR_DATA_DIR</code> points at):{" "}
       <code style={FILE_NAME}>offline.db</code> for the local emulator, or{" "}
       <code style={FILE_NAME}>sandbox.&lt;profile id&gt;.db</code> for a sandbox
       app, together with the <code>-wal</code> and <code>-shm</code> files

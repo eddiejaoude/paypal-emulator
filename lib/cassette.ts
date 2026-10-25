@@ -67,7 +67,7 @@ export interface CassetteFile {
  */
 export const CASSETTE_MISS_STATUS = 599;
 
-export const CASSETTE_MISS_NAME = "STUDIO_CASSETTE_MISS";
+export const CASSETTE_MISS_NAME = "PAYPAL_EMULATOR_CASSETTE_MISS";
 
 /** The documented strict-miss body. Shaped like a PayPal error, PayPal Emulator-named. */
 export function cassetteMissBody(exchange: {

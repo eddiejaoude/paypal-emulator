@@ -7,7 +7,7 @@
  * delivery the route's classification is the only thing that decides whether
  * it is a `"tunnel"` delivery (verified with PayPal, never relayed unverified)
  * or a `"local"` one (trusted as code execution on this machine, relayed to
- * STUDIO_FORWARD_URL unverified). The retry (`PUT`) and re-verify (`PATCH`)
+ * PAYPAL_EMULATOR_FORWARD_URL unverified). The retry (`PUT`) and re-verify (`PATCH`)
  * verbs refuse tunnel traffic a second time behind proxy.ts. Each verb is
  * driven through the route with each edge header under a loopback Host, and
  * once from this machine with no edge header, which must behave as before.
@@ -44,8 +44,8 @@ tempDataDir("webhook-route-edge-headers", {
   environment: "sandbox",
   credentials: true,
 });
-process.env.STUDIO_FORWARD_URL = FORWARD_URL;
-delete process.env.STUDIO_FORWARD_UNVERIFIED;
+process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
+delete process.env.PAYPAL_EMULATOR_FORWARD_UNVERIFIED;
 
 // Deferred, so the data dir above is set before any of them first reads it.
 const openRoute = () => import("@/app/api/webhooks/paypal/route");
@@ -178,9 +178,9 @@ describe("POST: a delivery", () => {
       // proxy.ts lets a tunneled POST through. At base this was #936's worst
       // case, classified local, stored, and relayed unverified.
       const id = nextId("post-unregistered");
-      const seeded = process.env.STUDIO_TUNNEL_WEBHOOK_ID;
+      const seeded = process.env.PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID;
       delete globalThis.__paypalEmulatorTunnel;
-      delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
+      delete process.env.PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID;
 
       try {
         const res = await deliver(id, { host: LOOPBACK_HOST, [name]: value });
@@ -191,7 +191,8 @@ describe("POST: a delivery", () => {
         expect(await getEvent(id)).toBeUndefined();
         expect(router.calls).toHaveLength(0);
       } finally {
-        if (seeded !== undefined) process.env.STUDIO_TUNNEL_WEBHOOK_ID = seeded;
+        if (seeded !== undefined)
+          process.env.PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID = seeded;
         (await openTunnel()).setTunnelWebhookId(
           TUNNEL_WEBHOOK_ID,
           TEST_PROFILE_ID,
@@ -247,7 +248,7 @@ describe("PUT: a retry", () => {
       );
 
       expect(res.status).toBe(403);
-      expect(await refusalName(res)).toBe("STUDIO_FORBIDDEN_HOST");
+      expect(await refusalName(res)).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
       expect(router.calls).toHaveLength(0);
       expect((await row(id)).attempts).toHaveLength(1);
     },
@@ -294,7 +295,7 @@ describe("PATCH: a re-verification", () => {
       );
 
       expect(res.status).toBe(403);
-      expect(await refusalName(res)).toBe("STUDIO_FORBIDDEN_HOST");
+      expect(await refusalName(res)).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
       expect(router.calls).toHaveLength(0);
       expect((await row(id)).verification).toBe("verification-pending");
     },

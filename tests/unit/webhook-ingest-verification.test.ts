@@ -41,8 +41,8 @@ import type { DeliveryOrigin, EventVerification } from "@/lib/webhook-policy";
 import type { ReceivedEvent } from "@/lib/webhook-store";
 
 tempDataDir("ingest-verify", { environment: "sandbox", credentials: true });
-process.env.STUDIO_FORWARD_URL = FORWARD_URL;
-delete process.env.STUDIO_FORWARD_UNVERIFIED;
+process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
+delete process.env.PAYPAL_EMULATOR_FORWARD_UNVERIFIED;
 
 // Every `@/lib` module below is opened through a deferred import, not a
 // static one hoisted ABOVE the tempDataDir() call, so the data dir is set
@@ -272,7 +272,7 @@ describe("resolveVerification — a delivery that reached loopback", () => {
   it("is studio-signed when the offline HMAC checks out", async () => {
     const rawBody = eventBody({ id: "WH-HMAC-OK" });
     const { signWebhookDelivery } = await openSignature();
-    const transmissionId = "STUDIO-POLL-1";
+    const transmissionId = "PAYPAL-EMULATOR-POLL-1";
     const time = "2026-01-01T00:00:00Z";
     expect(
       await ask({
@@ -493,7 +493,7 @@ describe("forwarding a stored delivery", () => {
   });
 
   it("relays nothing when no forward target is configured", async () => {
-    delete process.env.STUDIO_FORWARD_URL;
+    delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
     try {
       const row = await storedRow("verified");
       const { forwardStored, queueForwardStored } = await openIngest();
@@ -510,7 +510,7 @@ describe("forwarding a stored delivery", () => {
       expect(queueForwardStored(allowed)).toBe(false);
       expect(router.calls).toHaveLength(0);
     } finally {
-      process.env.STUDIO_FORWARD_URL = FORWARD_URL;
+      process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
     }
   });
 
@@ -611,6 +611,6 @@ describe("logForwardDecision", () => {
     );
     const line = at(warn.mock.calls, 0).join(" ");
     expect(line).toContain("FORWARDING REJECTED WEBHOOK");
-    expect(line).toContain("STUDIO_FORWARD_UNVERIFIED=true");
+    expect(line).toContain("PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true");
   });
 });

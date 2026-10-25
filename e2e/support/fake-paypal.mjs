@@ -106,7 +106,7 @@
  * That is how the env-switch server gets its 401 (#229) — no spec on it
  * touches /_mode, and it must not have to.
  *
- * PayPal Emulator only ever talks to this because a test set STUDIO_PAYPAL_API_BASE,
+ * PayPal Emulator only ever talks to this because a test set PAYPAL_EMULATOR_PAYPAL_API_BASE,
  * which is loopback-only (see lib/env.ts) — the only PayPal host PayPal Emulator can
  * resolve without it is the sandbox.
  */

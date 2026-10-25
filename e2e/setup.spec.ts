@@ -33,7 +33,7 @@ import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form
  *   4. a pair PayPal refuses persists NOTHING and the gate still fires
  *   5. "Start offline instead" lands on a POPULATED offline dashboard
  *   6. …and "Reload samples" actually reseeds in that state, which no other
- *      server in the suite can prove: they all pin STUDIO_OFFLINE=1
+ *      server in the suite can prove: they all pin PAYPAL_EMULATOR_OFFLINE=1
  *   7. …and the gate does not fire again, because a choice is on record
  *   8. a pair PayPal accepts reaches the success screen with its app_id,
  *      and that screen no longer offers to undo it by going offline
@@ -161,7 +161,7 @@ test.describe.configure({ mode: "serial" });
 
 test.describe("First-run onboarding", () => {
   test("a fresh clone is sent to the wizard", async ({ page }) => {
-    // Zero profiles + no data source + no STUDIO_OFFLINE. There is no
+    // Zero profiles + no data source + no PAYPAL_EMULATOR_OFFLINE. There is no
     // dashboard worth rendering, so the layout redirects.
     expect(storedProfiles()).toEqual([]);
     expect(state().dataSource).toBeNull();
@@ -415,7 +415,7 @@ test.describe("First-run onboarding", () => {
     // reseed used to refuse in: a data source on record, ZERO profiles, and
     // nothing pinning offline.
     //
-    // Every other offline server in the suite runs STUDIO_OFFLINE=1, so
+    // Every other offline server in the suite runs PAYPAL_EMULATOR_OFFLINE=1, so
     // e2e/sync-indicator.spec.ts only ever exercised the PINNED branch of
     // syncAll() and could not see this. The chip derived "Reload samples"
     // from `!hasProfiles` alone while the click called syncAll(), which

@@ -150,7 +150,7 @@ describe("the CLI", () => {
         // observable rather than inferred.
         env: {
           ...process.env,
-          STUDIO_URL: "http://127.0.0.1:1",
+          PAYPAL_EMULATOR_URL: "http://127.0.0.1:1",
           NO_COLOR: "1",
         },
       });

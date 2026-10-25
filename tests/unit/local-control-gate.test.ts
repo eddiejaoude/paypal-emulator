@@ -48,7 +48,7 @@ describe("forbiddenLocalControl", () => {
       "catalog control endpoint",
     )!;
     expect(res.status).toBe(403);
-    expect((await refusal(res)).name).toBe("STUDIO_FORBIDDEN_HOST");
+    expect((await refusal(res)).name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
   });
 
   it("refuses a host that only looks loopback", async () => {
@@ -57,7 +57,7 @@ describe("forbiddenLocalControl", () => {
       "x",
     )!;
     expect(res.status).toBe(403);
-    expect((await refusal(res)).name).toBe("STUDIO_FORBIDDEN_HOST");
+    expect((await refusal(res)).name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
   });
 
   it("refuses a request with no Host at all", async () => {
@@ -65,7 +65,7 @@ describe("forbiddenLocalControl", () => {
     // its absence is not a client PayPal Emulator should answer.
     const res = forbiddenLocalControl(request({}), "x")!;
     expect(res.status).toBe(403);
-    expect((await refusal(res)).name).toBe("STUDIO_FORBIDDEN_HOST");
+    expect((await refusal(res)).name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
   });
 
   it("refuses a drive-by page's cross-origin request", async () => {
@@ -75,7 +75,7 @@ describe("forbiddenLocalControl", () => {
     )!;
     expect(res.status).toBe(403);
     const body = await refusal(res);
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
   });
 
   it("names the surface in the message", async () => {

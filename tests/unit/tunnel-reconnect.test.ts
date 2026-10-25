@@ -129,7 +129,7 @@ beforeEach(() => {
   // The receive route's testing seam. Left set (a developer's shell can
   // export it), `getRegisteredTunnelWebhook` would report an endpoint this
   // file never registered.
-  delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
+  delete process.env.PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID;
   // All manager state lives on globalThis — reset it for full isolation.
   delete (globalThis as { __paypalEmulatorTunnel?: unknown })
     .__paypalEmulatorTunnel;

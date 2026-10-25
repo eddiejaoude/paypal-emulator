@@ -26,7 +26,7 @@ import { at } from "@/tests/support/at";
  * The fail-closed forward policy — PayPal Emulator's promise that a delivery it could
  * not authenticate never reaches the developer's app.
  *
- * Runs against a PayPal Emulator server whose STUDIO_FORWARD_URL points at a recording
+ * Runs against a PayPal Emulator server whose PAYPAL_EMULATOR_FORWARD_URL points at a recording
  * sink (see playwright.config.ts), because "was never forwarded" can only be
  * proven from the far end: the assertions read the sink's inbox, not PayPal Emulator's
  * own account of itself.
@@ -396,7 +396,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     };
     // One envelope across app/api since #182: `{ name, message }`, plus the
     // fields this endpoint's own client acts on.
-    expect(refusal.name).toBe("STUDIO_FORWARD_BLOCKED");
+    expect(refusal.name).toBe("PAYPAL_EMULATOR_FORWARD_BLOCKED");
     expect(refusal.message).toBeTruthy();
     expect(refusal.blockReason).toBe("signature-failed");
     expect(await sinkDeliveries(request, id)).toHaveLength(0);
@@ -603,7 +603,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     request,
     page,
   }) => {
-    // The offline suite has no STUDIO_FORWARD_URL, so it only ever sees the
+    // The offline suite has no PAYPAL_EMULATOR_FORWARD_URL, so it only ever sees the
     // coverage zero-state. This server has one, and the sink answers 200 to
     // everything — so the measured side of the shared definition
     // (lib/webhook-health) can only be proven here.

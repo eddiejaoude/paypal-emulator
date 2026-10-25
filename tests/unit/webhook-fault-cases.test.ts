@@ -51,10 +51,10 @@ let sales: typeof SalesModule;
 let wire: typeof WireModule;
 
 // Deferred, as every data-dir test here is: tempDataDir above must point
-// STUDIO_DATA_DIR at the throwaway directory before these modules first read
+// PAYPAL_EMULATOR_DATA_DIR at the throwaway directory before these modules first read
 // it, so the signing key and the database land there and not in the repo.
 beforeAll(async () => {
-  process.env.STUDIO_FORWARD_URL = FORWARD_URL;
+  process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
   sandbox = await import("@/app/actions/sandbox");
   signature = await import("@/lib/emulator/signature");
   store = await import("@/lib/webhook-store");
@@ -64,7 +64,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  delete process.env.STUDIO_FORWARD_URL;
+  delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
 });
 
 afterEach(() => {

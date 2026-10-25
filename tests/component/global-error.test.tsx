@@ -141,7 +141,7 @@ describe.each([
  * boundary also catches the dashboard layout's own database reads, and
  * Settings mounts that layout; global-error replaced the root layout itself.
  * It names the files, the sidecars that must go with them (a WAL left behind
- * still holds rows), and the directory they live in, `STUDIO_DATA_DIR`
+ * still holds rows), and the directory they live in, `PAYPAL_EMULATOR_DATA_DIR`
  * included (lib/db.ts, envDbFile).
  */
 describe.each([
@@ -161,7 +161,7 @@ describe.each([
     const text = screen.getByRole("alert").textContent ?? "";
 
     expect(text).toContain(
-      "delete only the current environment's database files from PayPal Emulator's data directory (.studio/ by default, or the directory STUDIO_DATA_DIR points at)",
+      "delete only the current environment's database files from PayPal Emulator's data directory (.studio/ by default, or the directory PAYPAL_EMULATOR_DATA_DIR points at)",
     );
     expect(text).toContain("offline.db for the local emulator");
     expect(text).toContain("sandbox.<profile id>.db for a sandbox app");

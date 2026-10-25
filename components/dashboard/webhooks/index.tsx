@@ -130,7 +130,7 @@ interface Props {
      */
     seededSamples: number;
   };
-  /** Resolved STUDIO_FORWARD_UNVERIFIED bypass (see lib/webhook-policy). */
+  /** Resolved PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass (see lib/webhook-policy). */
   overrideActive: boolean;
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;

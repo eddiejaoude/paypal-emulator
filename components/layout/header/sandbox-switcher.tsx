@@ -87,7 +87,7 @@ function IconKey() {
  *
  * What the two have to agree about is narrower than "the same words": which
  * app, and whether offline is pinned. Pinned, both sides name
- * STUDIO_OFFLINE=1 instead of offering a route out of offline, because there
+ * PAYPAL_EMULATOR_OFFLINE=1 instead of offering a route out of offline, because there
  * is none from the UI — `pinnedOfflineByEnv()` is read from the process
  * environment and `switchToSandbox` refuses with the same fact
  * (app/actions/sync.ts).
@@ -113,7 +113,7 @@ function offlineNote(pinned: boolean): string {
  */
 function offlineSwitchConfirmation(label: string, pinned: boolean): string {
   return pinned
-    ? `Saved. PayPal Emulator will authenticate as “${label}” once STUDIO_OFFLINE=1 is removed. It is still using the ${MODE_LABEL.offline.toLowerCase()}.`
+    ? `Saved. PayPal Emulator will authenticate as “${label}” once PAYPAL_EMULATOR_OFFLINE=1 is removed. It is still using the ${MODE_LABEL.offline.toLowerCase()}.`
     : `Saved for ${MODE_LABEL.sandbox} mode. PayPal Emulator is still using the ${MODE_LABEL.offline.toLowerCase()}; it will authenticate as “${label}” the next time it reaches PayPal.`;
 }
 
@@ -125,7 +125,7 @@ export function SandboxSwitcher({
   profiles: CredentialProfileSummary[];
   /** True when reads and writes are going to `offline.db`, whatever is stored. */
   offline: boolean;
-  /** True when STUDIO_OFFLINE=1 pins that, so no click here can leave it. */
+  /** True when PAYPAL_EMULATOR_OFFLINE=1 pins that, so no click here can leave it. */
   offlinePinned: boolean;
 }) {
   const [menuOpen, setMenuOpenState] = useState(false);

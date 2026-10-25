@@ -13,7 +13,7 @@
  * sets either a well-formed URL or none, so nothing pinned that an
  * undeliverable target is refused WITHOUT a probe.
  *
- * Since #1015 the target has two sources: STUDIO_FORWARD_URL, and the value
+ * Since #1015 the target has two sources: PAYPAL_EMULATOR_FORWARD_URL, and the value
  * Settings stores in state.json. The precedence between them, the loopback
  * fence on the stored one, and the Server Action that writes it are pinned
  * here too, because all three answer the same question this file is about:
@@ -61,7 +61,7 @@ afterEach(async () => {
 
 describe("forwardTargetConfig", () => {
   it("reports nothing configured when no forward URL is set", () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     expect(forwardTargetConfig()).toEqual({
       configured: false,
       url: null,
@@ -73,7 +73,7 @@ describe("forwardTargetConfig", () => {
 
   it("reduces a configured URL to host:port and leaves it unprobed", () => {
     vi.stubEnv(
-      "STUDIO_FORWARD_URL",
+      "PAYPAL_EMULATOR_FORWARD_URL",
       "http://localhost:3001/api/webhooks/paypal",
     );
     expect(forwardTargetConfig()).toEqual({
@@ -89,12 +89,15 @@ describe("forwardTargetConfig", () => {
   });
 
   it("keeps the default port implicit, exactly as URL parsing reports it", () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "https://hooks.example.test/paypal");
+    vi.stubEnv(
+      "PAYPAL_EMULATOR_FORWARD_URL",
+      "https://hooks.example.test/paypal",
+    );
     expect(forwardTargetConfig().host).toBe("hooks.example.test");
   });
 
   it("refuses an unparseable URL outright instead of leaving it unprobed", () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "not a url");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "not a url");
     expect(forwardTargetConfig()).toEqual({
       configured: true,
       // Configured, and reported verbatim: the developer set something, and
@@ -109,17 +112,17 @@ describe("forwardTargetConfig", () => {
   });
 
   it("reports the unverified-forward bypass in every branch", () => {
-    vi.stubEnv("STUDIO_FORWARD_UNVERIFIED", "true");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_UNVERIFIED", "true");
     for (const url of ["", "http://127.0.0.1:3001/hook", "not a url"]) {
-      vi.stubEnv("STUDIO_FORWARD_URL", url);
+      vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", url);
       expect(forwardTargetConfig().unverifiedBypass).toBe(true);
     }
   });
 
   it("treats any value other than true as no bypass", () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "http://127.0.0.1:3001/hook");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "http://127.0.0.1:3001/hook");
     for (const flag of ["", "1", "TRUE", "yes"]) {
-      vi.stubEnv("STUDIO_FORWARD_UNVERIFIED", flag);
+      vi.stubEnv("PAYPAL_EMULATOR_FORWARD_UNVERIFIED", flag);
       expect(forwardTargetConfig().unverifiedBypass).toBe(false);
     }
   });
@@ -133,7 +136,7 @@ describe("checkForwardTarget", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 404 }));
     vi.stubEnv(
-      "STUDIO_FORWARD_URL",
+      "PAYPAL_EMULATOR_FORWARD_URL",
       "http://127.0.0.1:3001/api/webhooks/paypal",
     );
 
@@ -147,7 +150,7 @@ describe("checkForwardTarget", () => {
 
   it("reports unreachable when the probe is refused", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ECONNREFUSED"));
-    vi.stubEnv("STUDIO_FORWARD_URL", "http://127.0.0.1:3001/hook");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "http://127.0.0.1:3001/hook");
     expect((await checkForwardTarget()).reachable).toBe(false);
   });
 
@@ -155,7 +158,7 @@ describe("checkForwardTarget", () => {
     // `new URL()` would throw here, so the short-circuit is what keeps the
     // health check from crashing as well as from wasting the probe.
     const probe = vi.spyOn(globalThis, "fetch");
-    vi.stubEnv("STUDIO_FORWARD_URL", "not a url");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "not a url");
 
     expect(await checkForwardTarget()).toMatchObject({
       configured: true,
@@ -167,7 +170,7 @@ describe("checkForwardTarget", () => {
 
   it("does not dial when nothing is configured", async () => {
     const probe = vi.spyOn(globalThis, "fetch");
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
 
     expect(await checkForwardTarget()).toMatchObject({
       configured: false,
@@ -187,7 +190,7 @@ describe("checkForwardTarget", () => {
           );
         }),
     );
-    vi.stubEnv("STUDIO_FORWARD_URL", "http://127.0.0.1:3001/hook");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "http://127.0.0.1:3001/hook");
 
     const pending = checkForwardTarget();
     await vi.advanceTimersByTimeAsync(2_000);
@@ -201,7 +204,7 @@ const ENV_TARGET = "http://192.168.1.20:4000/hook";
 
 describe("where the forward target comes from", () => {
   it("uses the target stored from Settings when the env var is unset", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     await setConfig(FORWARD_URL_KEY, SETTINGS_TARGET);
 
     expect(forwardUrlSetting()).toEqual({
@@ -217,9 +220,9 @@ describe("where the forward target comes from", () => {
     });
   });
 
-  it("lets STUDIO_FORWARD_URL win over a stored target", async () => {
+  it("lets PAYPAL_EMULATOR_FORWARD_URL win over a stored target", async () => {
     await setConfig(FORWARD_URL_KEY, SETTINGS_TARGET);
-    vi.stubEnv("STUDIO_FORWARD_URL", ENV_TARGET);
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", ENV_TARGET);
 
     // Env-only values keep their old reach: a LAN host is fine from there.
     expect(forwardUrlSetting()).toEqual({ url: ENV_TARGET, source: "env" });
@@ -229,16 +232,16 @@ describe("where the forward target comes from", () => {
   });
 
   it("reports no shadowed target without the env var, or with nothing stored", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     await setConfig(FORWARD_URL_KEY, SETTINGS_TARGET);
     expect(shadowedForwardUrl()).toBeNull();
-    vi.stubEnv("STUDIO_FORWARD_URL", ENV_TARGET);
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", ENV_TARGET);
     await setConfig(FORWARD_URL_KEY, "");
     expect(shadowedForwardUrl()).toBeNull();
   });
 
   it("reports nothing when neither is set, and an empty stored value is none", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     expect(forwardUrlSetting()).toBeNull();
     await setConfig(FORWARD_URL_KEY, "");
     expect(getForwardUrl()).toBe("");
@@ -249,7 +252,7 @@ describe("where the forward target comes from", () => {
     // Settings never stores one, but state.json is a file: the fence is
     // re-applied on the way out so a hand edit cannot send deliveries off
     // the machine either.
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     vi.spyOn(console, "warn").mockImplementation(() => {});
     await setConfig(FORWARD_URL_KEY, ENV_TARGET);
 
@@ -314,14 +317,16 @@ describe("forwardTargetProblem", () => {
     expect(forwardTargetProblem(value)).toMatch(phrase);
   });
 
-  it("names STUDIO_FORWARD_URL as the way to reach another host", () => {
-    expect(forwardTargetProblem(ENV_TARGET)).toContain("STUDIO_FORWARD_URL");
+  it("names PAYPAL_EMULATOR_FORWARD_URL as the way to reach another host", () => {
+    expect(forwardTargetProblem(ENV_TARGET)).toContain(
+      "PAYPAL_EMULATOR_FORWARD_URL",
+    );
   });
 });
 
 describe("saveForwardTarget", () => {
   it("stores a loopback target and the next read uses it, no restart", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     const result = await saveForwardTarget(SETTINGS_TARGET);
 
     expect(result).toEqual({ success: true, url: SETTINGS_TARGET });
@@ -330,7 +335,7 @@ describe("saveForwardTarget", () => {
   });
 
   it("clears the stored target when given an empty value", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     await setConfig(FORWARD_URL_KEY, SETTINGS_TARGET);
 
     expect(await saveForwardTarget("")).toEqual({ success: true, url: "" });
@@ -344,7 +349,7 @@ describe("saveForwardTarget", () => {
     ["a non-http scheme", "ftp://localhost/hook"],
     ["a non-loopback host", ENV_TARGET],
   ])("refuses %s and stores nothing", async (_boundary, value) => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     await setConfig(FORWARD_URL_KEY, SETTINGS_TARGET);
 
     const result = await saveForwardTarget(value);
@@ -356,7 +361,7 @@ describe("saveForwardTarget", () => {
   });
 
   it("refuses a value that is not text, and stores nothing", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     // A Server Action is a public endpoint: the client can send anything,
     // and the declared parameter type is no guarantee of what arrives.
     const fromAnyCaller = saveForwardTarget as (
@@ -367,8 +372,8 @@ describe("saveForwardTarget", () => {
     expect(storedForwardUrlSync()).toBe("");
   });
 
-  it("refuses to store anything while STUDIO_FORWARD_URL is set", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", ENV_TARGET);
+  it("refuses to store anything while PAYPAL_EMULATOR_FORWARD_URL is set", async () => {
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", ENV_TARGET);
 
     for (const value of [SETTINGS_TARGET, ""]) {
       expect(await saveForwardTarget(value)).toEqual({
@@ -380,7 +385,7 @@ describe("saveForwardTarget", () => {
   });
 
   it("refuses a request with a non-local Origin, and stores nothing", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     request.headers = new Headers({
       host: "127.0.0.1:2999",
       origin: "https://attacker.example",
@@ -393,7 +398,7 @@ describe("saveForwardTarget", () => {
   });
 
   it("refuses a tunnelled request, and stores nothing", async () => {
-    vi.stubEnv("STUDIO_FORWARD_URL", "");
+    vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "");
     request.headers = new Headers({
       host: "random-words.trycloudflare.com",
       "cf-ray": "1",

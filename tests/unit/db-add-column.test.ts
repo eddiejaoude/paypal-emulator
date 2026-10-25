@@ -35,7 +35,7 @@ const CAPTURE_ID = "3C679366HH908993F";
 const DISPUTE_ID = "PP-D-27182";
 
 // Imported inside each case, not at the top, so tempDataDir() above has
-// already set STUDIO_DATA_DIR before lib/db first reads it. Belt and braces
+// already set PAYPAL_EMULATOR_DATA_DIR before lib/db first reads it. Belt and braces
 // since #285: lib/db resolves the dir per use, so a static import would work
 // too.
 

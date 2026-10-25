@@ -49,7 +49,7 @@ Four states carry an unsettled step, and they are not synonyms:
 
 - **Waiting** means the evidence is still due. Webhook delivery is asynchronous and can take minutes, so a long wait is still a wait: that it has been a while is not evidence. No timer on the page can change a step, and PayPal Emulator offers to save the journey rather than invent a verdict.
 - **Failed** means the evidence arrived and says the step did not pass. That is a finished step with a reason in it, and it carries the recorded response that says so.
-- **Not configured** means PayPal Emulator cannot observe the step yet. Today that is the handler step with no forward target set, in [Settings](/dashboard/settings?tab=webhooks#forward-target) or by `STUDIO_FORWARD_URL`. Every event is still stored and shown, so nothing is lost while it is unset.
+- **Not configured** means PayPal Emulator cannot observe the step yet. Today that is the handler step with no forward target set, in [Settings](/dashboard/settings?tab=webhooks#forward-target) or by `PAYPAL_EMULATOR_FORWARD_URL`. Every event is still stored and shown, so nothing is lost while it is unset.
 - **Not expected** means nothing is due at all. A capture PayPal refused mints no capture webhook, so the webhook step is not waiting for one, and a delivery that failed verification is never forwarded, so the handler step is not waiting either.
 
 ## What each source proves, and what it does not

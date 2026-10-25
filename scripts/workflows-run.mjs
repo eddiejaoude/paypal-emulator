@@ -100,7 +100,7 @@ Options:
   --sandbox             run against the PayPal sandbox (needs --profile)
   --profile <name>      the stored sandbox app to use, by id or label
   --data-dir <dir>      where saved workflows and sandbox apps are read from
-                        (default: STUDIO_DATA_DIR, or .studio)
+                        (default: PAYPAL_EMULATOR_DATA_DIR, or .studio)
   --format json|junit   results format (default: json)
   --output <file>       write results to <file> instead of stdout
   --keep-data-dir       keep the run's temporary data directory afterwards
@@ -236,8 +236,8 @@ export function parseArgs(argv) {
  * @returns {string | null}
  */
 export function liveIntentProblem(env) {
-  if (env.STUDIO_ALLOW_LIVE !== undefined) {
-    return "STUDIO_ALLOW_LIVE is set, in the shell or in a .env file PayPal Emulator reads. PayPal Emulator has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
+  if (env.PAYPAL_EMULATOR_ALLOW_LIVE !== undefined) {
+    return "PAYPAL_EMULATOR_ALLOW_LIVE is set, in the shell or in a .env file PayPal Emulator reads. PayPal Emulator has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
   }
   if (env.PAYPAL_ENVIRONMENT?.trim().toLowerCase() === "live") {
     return "PAYPAL_ENVIRONMENT is live, in the shell or in a .env file PayPal Emulator reads. PayPal Emulator has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
@@ -382,7 +382,7 @@ export function seedDataDir(dir, { sources, profile, cassettes }) {
 /**
  * The environment the run's PayPal Emulator starts with. Everything that names a
  * file or a port points into the run's own directory and port, so nothing
- * reaches the developer's PayPal Emulator: STUDIO_MOCK_URL above all, or the proxy
+ * reaches the developer's PayPal Emulator: PAYPAL_EMULATOR_MOCK_URL above all, or the proxy
  * would forward offline calls to the emulator on port 2999.
  *
  * The child reads no `.env` file itself. `run` has already loaded them with
@@ -404,11 +404,11 @@ export function paypalEmulatorEnv(base, { port, dataDir, sandbox }) {
   return {
     ...base,
     PAYPAL_ENVIRONMENT: "",
-    STUDIO_OFFLINE: sandbox ? "" : "1",
-    STUDIO_DATA_DIR: dataDir,
-    STUDIO_CATALOG_FILE: join(dataDir, "paypal.catalog.ts"),
-    STUDIO_CATALOG_LOCKFILE: join(dataDir, "paypal.catalog.lock.json"),
-    STUDIO_MOCK_URL: `http://127.0.0.1:${port}/api/mock`,
+    PAYPAL_EMULATOR_OFFLINE: sandbox ? "" : "1",
+    PAYPAL_EMULATOR_DATA_DIR: dataDir,
+    PAYPAL_EMULATOR_CATALOG_FILE: join(dataDir, "paypal.catalog.ts"),
+    PAYPAL_EMULATOR_CATALOG_LOCKFILE: join(dataDir, "paypal.catalog.lock.json"),
+    PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${port}/api/mock`,
   };
 }
 
@@ -469,7 +469,7 @@ function bounded(text) {
 
 /**
  * One workflow's entry from the route's answer. 200 is a finished run,
- * passed or failed; 422 STUDIO_WORKFLOW_NOT_HEADLESS is a workflow that
+ * passed or failed; 422 PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS is a workflow that
  * needs a person; anything else could not run.
  *
  * @param {{ source: string; workflowId: string }} named
@@ -523,7 +523,7 @@ export function entryFor(named, status, body) {
     status:
       status === 422 &&
       "name" in record &&
-      record.name === "STUDIO_WORKFLOW_NOT_HEADLESS"
+      record.name === "PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS"
         ? "unsupported"
         : "error",
     message: bounded(message),
@@ -770,7 +770,7 @@ async function run(argv, root) {
   const typedFrom = process.env.INIT_CWD?.trim() || process.cwd();
   const developerDir = options.dataDir
     ? resolve(typedFrom, options.dataDir)
-    : resolve(root, process.env.STUDIO_DATA_DIR?.trim() || ".studio");
+    : resolve(root, process.env.PAYPAL_EMULATOR_DATA_DIR?.trim() || ".studio");
   const cassettes = options.cassettes
     ? resolve(typedFrom, options.cassettes)
     : null;

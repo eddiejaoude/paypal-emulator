@@ -5,7 +5,7 @@
  * paypal-examples/v6-web-sdk-sample-integration at a318bcf (Apache-2.0, the
  * LICENSE file beside them). `app.js` is byte-for-byte PayPal's. `index.html`
  * differs in one place, the SDK `<script src>`: the copies say
- * `STUDIO_SDK_SHIM_URL`, which `serveV6Sample` fills with the PayPal Emulator under
+ * `PAYPAL_EMULATOR_SDK_SHIM_URL`, which `serveV6Sample` fills with the PayPal Emulator under
  * test's shim URL, because the port is the test server's and not 2999.
  *
  * The pages are served from SAMPLE_ORIGIN by `context.route`, so no second
@@ -268,7 +268,7 @@ async function answerSampleApi(
 /**
  * Serve the sample from SAMPLE_ORIGIN for every page in `context`, the
  * checkout popup included. `shimUrl` is what fills the copies'
- * `STUDIO_SDK_SHIM_URL`.
+ * `PAYPAL_EMULATOR_SDK_SHIM_URL`.
  */
 export async function serveV6Sample(
   context: BrowserContext,
@@ -306,7 +306,7 @@ export async function serveV6Sample(
     }
     if (pathname.endsWith("/index.html")) {
       const html = (await readFile(file, "utf8")).replace(
-        "STUDIO_SDK_SHIM_URL",
+        "PAYPAL_EMULATOR_SDK_SHIM_URL",
         shimUrl,
       );
       await route.fulfill({

@@ -172,7 +172,7 @@ export function SyncIndicator({
 
   // PayPal Emulator calls PayPal on its own only where a manual sync would reach
   // PayPal without leaving anything: not on the emulator (by choice or by
-  // STUDIO_OFFLINE=1), not with no sandbox profile stored, and not in the
+  // PAYPAL_EMULATOR_OFFLINE=1), not with no sandbox profile stored, and not in the
   // sandbox snapshot, which refuses every sync (#292). All four are on the
   // status this chip already holds; `offline` covers the first two and is
   // set whenever the third is, but each is named so a reader does not have

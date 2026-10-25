@@ -69,7 +69,7 @@ const STRIP_LANDMARK = "Data source";
  *                  to switch to
  *   no-profiles  — the local emulator and nowhere else to go: nudge at the
  *                  header "+"
- *   pinned       — STUDIO_OFFLINE=1: no route out from the UI. Its own state
+ *   pinned       — PAYPAL_EMULATOR_OFFLINE=1: no route out from the UI. Its own state
  *                  because every other emulator strip closes by naming a
  *                  switch control, and under the pin all of them refuse
  *   never-synced — PayPal Emulator is ALREADY on PayPal's sandbox, and nothing has
@@ -632,7 +632,7 @@ export default async function DashboardLayout({
               liveVersion={liveVersion}
             />
             {/* Above the data-source strip, and on the dashboard as well as
-                the wizard: STUDIO_OFFLINE=1 stands the first-run gate down,
+                the wizard: PAYPAL_EMULATOR_OFFLINE=1 stands the first-run gate down,
                 and "Start offline instead" lands here, so a developer whose
                 state.json was preserved aside can reach this shell without
                 ever seeing the wizard that would have told them. */}

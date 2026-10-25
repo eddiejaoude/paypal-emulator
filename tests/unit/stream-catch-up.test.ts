@@ -21,7 +21,7 @@ import {
   LIVE_VERSION_HEADER,
   liveVersion,
   REFRESH_UI,
-  STUDIO_TRANSFER,
+  PAYPAL_EMULATOR_TRANSFER,
   WEBHOOK_RECEIVED,
 } from "@/lib/event-bus";
 import { streamUrl } from "@/lib/paypal-emulator-stream";
@@ -46,7 +46,7 @@ async function framesOnConnect(path: string): Promise<string[]> {
   const decoder = new TextDecoder();
   expect(decoder.decode((await reader.read()).value)).toBe(": connected\n\n");
 
-  eventBus.emit(STUDIO_TRANSFER, TRANSFER);
+  eventBus.emit(PAYPAL_EMULATOR_TRANSFER, TRANSFER);
   const frames: string[] = [];
   for (;;) {
     const frame = decoder.decode((await reader.read()).value);
@@ -67,9 +67,9 @@ describe("liveVersion()", () => {
     expect(liveVersion()).not.toBe(before);
   });
 
-  it("does not move on STUDIO_TRANSFER, which changes nothing a page renders", () => {
+  it("does not move on PAYPAL_EMULATOR_TRANSFER, which changes nothing a page renders", () => {
     const before = liveVersion();
-    eventBus.emit(STUDIO_TRANSFER, TRANSFER);
+    eventBus.emit(PAYPAL_EMULATOR_TRANSFER, TRANSFER);
     expect(liveVersion()).toBe(before);
   });
 });

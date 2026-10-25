@@ -69,11 +69,11 @@ import {
  *     Its own data dir (.studio-e2e/switch) keeps it isolated.
  *
  *   • ports 3997 / 3996 (projects "forward" / "forward-bypass"): the same
- *     build again, this time WITH a STUDIO_FORWARD_URL pointing at a recording
+ *     build again, this time WITH a PAYPAL_EMULATOR_FORWARD_URL pointing at a recording
  *     sink on port 3995. The fail-closed policy is a claim about what never
  *     reaches the developer's app, so proving it needs somewhere to stand at
  *     the far end and confirm nothing arrived. The second of the two runs with
- *     STUDIO_FORWARD_UNVERIFIED=true, so the development bypass is exercised
+ *     PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true, so the development bypass is exercised
  *     for real rather than asserted about.
  *
  *   • port 3994 (project "tunnel"): PayPal Emulator with credentials, a SEEDED tunnel
@@ -90,7 +90,7 @@ import {
  *
  *   • port 3990 (project "destructive"): its own data dir for the actions that
  *     are hostile to a shared database — resetAllData, loadMockData,
- *     updateSyncDays (#73 §2.4). Its STUDIO_FORWARD_URL points at a port
+ *     updateSyncDays (#73 §2.4). Its PAYPAL_EMULATOR_FORWARD_URL points at a port
  *     nothing binds, which is also how the "unreachable" verdict of
  *     /api/health/forward-target gets proven.
  *
@@ -181,7 +181,7 @@ type PayPalEmulatorServerSpec = {
   /**
    * The credential pair to seed into that dir as a stored profile, for a
    * server that has to be able to reach PayPal. Omitted means zero profiles:
-   * combine with STUDIO_OFFLINE=1 for an offline server, or omit that too on
+   * combine with PAYPAL_EMULATOR_OFFLINE=1 for an offline server, or omit that too on
    * the one server whose subject is the first-run gate.
    */
   profile?: { clientId: string; secret: string };
@@ -237,7 +237,7 @@ function paypalEmulatorServer({
       // mention it is exactly how the developer's own value gets in. Setting
       // it to the empty string is what keeps it out, and empty is safe: it is
       // not "live", so the live-intent boot refusal in lib/env-flags.ts stays
-      // quiet. (STUDIO_ALLOW_LIVE is deliberately NOT listed: it declares
+      // quiet. (PAYPAL_EMULATOR_ALLOW_LIVE is deliberately NOT listed: it declares
       // live intent however it is set, empty included.)
       //
       // This was a live bug on a machine with a real .env.local:
@@ -253,12 +253,12 @@ function paypalEmulatorServer({
       // The data dir, and the catalog source and id lockfile inside it. All
       // three derived from the one directory this entry's `name` is assigned
       // — the dir the command wipes on boot — rather than repeated per entry,
-      // because the failure mode is silence. Without STUDIO_CATALOG_FILE a
+      // because the failure mode is silence. Without PAYPAL_EMULATOR_CATALOG_FILE a
       // catalog "Save" writes the paypal.catalog.ts the repo commits; without
-      // STUDIO_CATALOG_LOCKFILE, lib/catalog/lockfile.ts falls back to
+      // PAYPAL_EMULATOR_CATALOG_LOCKFILE, lib/catalog/lockfile.ts falls back to
       // <cwd>/paypal.catalog.lock.json, so a sandbox apply during the suite
       // writes the developer's working tree and nothing says so; without
-      // STUDIO_DATA_DIR it is worse, because the server then reads and writes
+      // PAYPAL_EMULATOR_DATA_DIR it is worse, because the server then reads and writes
       // the developer's real .studio/, which is gitignored and therefore
       // invisible to the tree guard as well (#229). A 13th server cannot
       // forget what it never types.
@@ -272,9 +272,9 @@ function paypalEmulatorServer({
       // (`webServer.cwd` in @playwright/test's types), which is the root.
       // An entry that set `cwd`, or this config moving below the root, would
       // wipe one directory and boot the server on another.
-      STUDIO_DATA_DIR: dataDir,
-      STUDIO_CATALOG_FILE: `${dataDir}/${E2E_CATALOG_FILE}`,
-      STUDIO_CATALOG_LOCKFILE: `${dataDir}/${E2E_CATALOG_LOCKFILE}`,
+      PAYPAL_EMULATOR_DATA_DIR: dataDir,
+      PAYPAL_EMULATOR_CATALOG_FILE: `${dataDir}/${E2E_CATALOG_FILE}`,
+      PAYPAL_EMULATOR_CATALOG_LOCKFILE: `${dataDir}/${E2E_CATALOG_LOCKFILE}`,
       // PW_PR_EVIDENCE=1 freezes this server's clock and timezone for a
       // comparable before and after pair (e2e/support/pr-evidence.ts, #498).
       // Ahead of `env`, so a server that pins its own (visual) keeps them.
@@ -387,7 +387,7 @@ const dedicatedProjects = [
  * table with every spec's imports and names the row that is missing.
  */
 export const CROSS_SERVER_SPECS: Readonly<Record<string, readonly number[]>> = {
-  // proves the throw routes 404 on a server without STUDIO_E2E
+  // proves the throw routes 404 on a server without PAYPAL_EMULATOR_E2E
   "error-boundary.spec.ts": [SWITCH_PORT],
   // drives the tunnel server's poll loop; the fake PayPal and sink it also
   // imports come with that server, whose env dials both
@@ -551,7 +551,7 @@ const surfaceProjects = [
       // image already default to, so one environment needs an override
       // instead of all of them.
       //
-      // This pins the BROWSER. The `TZ: "UTC"` beside STUDIO_FROZEN_NOW in
+      // This pins the BROWSER. The `TZ: "UTC"` beside PAYPAL_EMULATOR_FROZEN_NOW in
       // this server's `env` pins the SERVER, and BOTH are needed rather than
       // either: the payments table is a client component
       // (components/dashboard/payments-client.tsx:431), so its dates are
@@ -708,17 +708,17 @@ const suite = defineConfig({
         // Force offline mode no matter what .env.local contains. With no
         // profile seeded this server also has zero credentials, so the pin is
         // belt and braces — and it is what keeps the first-run gate quiet.
-        STUDIO_OFFLINE: "1",
-        STUDIO_FORWARD_URL: "",
+        PAYPAL_EMULATOR_OFFLINE: "1",
+        PAYPAL_EMULATOR_FORWARD_URL: "",
         // Every synced type is due the moment it is stamped, so the chip's
         // refusal to call PayPal on its own offline is what sync-indicator
         // .spec.ts actually observes, rather than nothing being due (#334).
-        STUDIO_RESUME_SYNC_DUE_MS: "0",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${PORT}/api/mock`,
+        PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS: "0",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${PORT}/api/mock`,
         // Unlocks the dev/test-only throw routes the error-boundary spec
         // needs. Set HERE only: every other server leaves them 404, which is
         // what proves the gate (see e2e/error-boundary.spec.ts).
-        STUDIO_E2E: "1",
+        PAYPAL_EMULATOR_E2E: "1",
       },
     }),
     {
@@ -754,9 +754,9 @@ const suite = defineConfig({
         // get the 401 they got from real PayPal before, which is what
         // env-switch.spec.ts asserts the switch survives — the failed sync is
         // the subject, and it must stay failed (#229).
-        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SWITCH_FAKE_PAYPAL_PORT}`,
-        STUDIO_FORWARD_URL: "",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${SWITCH_PORT}/api/mock`,
+        PAYPAL_EMULATOR_PAYPAL_API_BASE: `http://127.0.0.1:${SWITCH_FAKE_PAYPAL_PORT}`,
+        PAYPAL_EMULATOR_FORWARD_URL: "",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${SWITCH_PORT}/api/mock`,
       },
     }),
     {
@@ -773,16 +773,16 @@ const suite = defineConfig({
     paypalEmulatorServer({
       name: "setup",
       port: SETUP_PORT,
-      // No `profile` and no STUDIO_OFFLINE, deliberately: zero stored
+      // No `profile` and no PAYPAL_EMULATOR_OFFLINE, deliberately: zero stored
       // profiles with no data source chosen is the ONE state the first-run
       // gate fires in, and this is the only server in the suite that is in
       // it. Everything the wizard then does — the save, the offline escape —
       // moves this server out of that state, which is why setup.spec.ts is
       // serial and why nothing else runs here.
       env: {
-        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SETUP_FAKE_PAYPAL_PORT}`,
-        STUDIO_FORWARD_URL: "",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${SETUP_PORT}/api/mock`,
+        PAYPAL_EMULATOR_PAYPAL_API_BASE: `http://127.0.0.1:${SETUP_FAKE_PAYPAL_PORT}`,
+        PAYPAL_EMULATOR_FORWARD_URL: "",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${SETUP_PORT}/api/mock`,
       },
     }),
     {
@@ -798,10 +798,10 @@ const suite = defineConfig({
       name: "forward",
       port: FORWARD_PORT,
       env: {
-        // Fail-closed by default: no STUDIO_FORWARD_UNVERIFIED here.
-        STUDIO_OFFLINE: "1",
-        STUDIO_FORWARD_URL: SINK_HOOK_URL,
-        STUDIO_MOCK_URL: `http://127.0.0.1:${FORWARD_PORT}/api/mock`,
+        // Fail-closed by default: no PAYPAL_EMULATOR_FORWARD_UNVERIFIED here.
+        PAYPAL_EMULATOR_OFFLINE: "1",
+        PAYPAL_EMULATOR_FORWARD_URL: SINK_HOOK_URL,
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${FORWARD_PORT}/api/mock`,
       },
     }),
     paypalEmulatorServer({
@@ -810,10 +810,10 @@ const suite = defineConfig({
       env: {
         // The development bypass, switched on — so the escape hatch and its
         // warnings are tested, not just described.
-        STUDIO_OFFLINE: "1",
-        STUDIO_FORWARD_URL: SINK_HOOK_URL,
-        STUDIO_FORWARD_UNVERIFIED: "true",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${BYPASS_PORT}/api/mock`,
+        PAYPAL_EMULATOR_OFFLINE: "1",
+        PAYPAL_EMULATOR_FORWARD_URL: SINK_HOOK_URL,
+        PAYPAL_EMULATOR_FORWARD_UNVERIFIED: "true",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${BYPASS_PORT}/api/mock`,
       },
     }),
     {
@@ -833,13 +833,13 @@ const suite = defineConfig({
         // and every PayPal call routed to the fake above. Both seams are
         // environment-variable-only, and the API base one is loopback-only
         // (lib/env.ts) — no value either of them can take reaches PayPal.
-        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
-        STUDIO_TUNNEL_WEBHOOK_ID: "WH-E2E-TUNNEL",
-        STUDIO_FORWARD_URL: SINK_HOOK_URL,
+        PAYPAL_EMULATOR_PAYPAL_API_BASE: `http://127.0.0.1:${FAKE_PAYPAL_PORT}`,
+        PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID: "WH-E2E-TUNNEL",
+        PAYPAL_EMULATOR_FORWARD_URL: SINK_HOOK_URL,
         // Two seconds instead of five minutes, so dashboard-freshness.spec.ts
         // can see a returning tab re-sync an overdue type (#334).
-        STUDIO_RESUME_SYNC_DUE_MS: "2000",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${TUNNEL_PORT}/api/mock`,
+        PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS: "2000",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${TUNNEL_PORT}/api/mock`,
       },
     }),
     {
@@ -862,9 +862,9 @@ const suite = defineConfig({
         // canned data. That is what makes a successful sync — rows written and
         // dataSource flipped to "real" — provable, and what turns each
         // action's non-offline refusal branch into a reachable path.
-        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
-        STUDIO_FORWARD_URL: "",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${SANDBOX_PORT}/api/mock`,
+        PAYPAL_EMULATOR_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
+        PAYPAL_EMULATOR_FORWARD_URL: "",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${SANDBOX_PORT}/api/mock`,
       },
     }),
     paypalEmulatorServer({
@@ -873,11 +873,11 @@ const suite = defineConfig({
       env: {
         // Offline and alone: resetAllData wipes every table, so it needs a
         // database no other spec is standing on.
-        STUDIO_OFFLINE: "1",
+        PAYPAL_EMULATOR_OFFLINE: "1",
         // Configured but dead, so the forward-target health check's
         // "unreachable" verdict is a real network outcome here.
-        STUDIO_FORWARD_URL: DEAD_FORWARD_URL,
-        STUDIO_MOCK_URL: `http://127.0.0.1:${DESTRUCTIVE_PORT}/api/mock`,
+        PAYPAL_EMULATOR_FORWARD_URL: DEAD_FORWARD_URL,
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${DESTRUCTIVE_PORT}/api/mock`,
       },
     }),
     paypalEmulatorServer({
@@ -890,18 +890,18 @@ const suite = defineConfig({
         // e2e/a11y.spec.ts creates and suspends one subscription. That is
         // why they are not on the shared offline server, where those
         // records would appear mid-suite in somebody else's table.
-        STUDIO_OFFLINE: "1",
-        STUDIO_FORWARD_URL: "",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,
+        PAYPAL_EMULATOR_OFFLINE: "1",
+        PAYPAL_EMULATOR_FORWARD_URL: "",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${SURFACES_PORT}/api/mock`,
       },
     }),
     paypalEmulatorServer({
       name: "visual",
       port: VISUAL_PORT,
       env: {
-        STUDIO_OFFLINE: "1",
-        STUDIO_FORWARD_URL: "",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${VISUAL_PORT}/api/mock`,
+        PAYPAL_EMULATOR_OFFLINE: "1",
+        PAYPAL_EMULATOR_FORWARD_URL: "",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${VISUAL_PORT}/api/mock`,
         // A frozen clock, and the only server that has one in a normal run:
         // the seed writes now-relative timestamps and the dashboard renders
         // them as absolute strings, so without this every screenshot differs
@@ -920,7 +920,7 @@ const suite = defineConfig({
         // PW_PR_EVIDENCE=1 the coverage fixture pins every page to
         // EVIDENCE_NOW first, and the visual spec's own pin replaces it. The
         // FROZEN_NOW comment above has the reasoning (#481).
-        STUDIO_FROZEN_NOW: FROZEN_NOW,
+        PAYPAL_EMULATOR_FROZEN_NOW: FROZEN_NOW,
         // A pinned timezone beside that clock, because the clock fixes the
         // instant and the process still decides the string (#379). This is
         // the SERVER half; the browser half is `timezoneId` on the visual
@@ -937,9 +937,9 @@ const suite = defineConfig({
         // Sandbox, on the BASE-9 fake: the only mode cassette recording is
         // allowed in, and the fake is what makes a recorded create → capture →
         // refund session reproducible.
-        STUDIO_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
-        STUDIO_FORWARD_URL: "",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_RECORD_PORT}/api/mock`,
+        PAYPAL_EMULATOR_PAYPAL_API_BASE: `http://127.0.0.1:${SANDBOX_FAKE_PAYPAL_PORT}`,
+        PAYPAL_EMULATOR_FORWARD_URL: "",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${CASSETTE_RECORD_PORT}/api/mock`,
       },
     }),
     paypalEmulatorServer({
@@ -949,9 +949,9 @@ const suite = defineConfig({
         // Offline, and alone on its data dir: the cassette the spec copies in
         // is the only recording it can answer from, so a hit, a fall-through
         // to the emulator and a strict miss are each unambiguous.
-        STUDIO_OFFLINE: "1",
-        STUDIO_FORWARD_URL: "",
-        STUDIO_MOCK_URL: `http://127.0.0.1:${CASSETTE_REPLAY_PORT}/api/mock`,
+        PAYPAL_EMULATOR_OFFLINE: "1",
+        PAYPAL_EMULATOR_FORWARD_URL: "",
+        PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${CASSETTE_REPLAY_PORT}/api/mock`,
       },
     }),
   ],

@@ -26,7 +26,7 @@
   },
   "developer-app": {
     "Forward target": "export function getForwardUrl(): string {",
-    "Handler configuration": "STUDIO_FORWARD_URL=http://192.168.1.20:3000/api/webhooks/paypal"
+    "Handler configuration": "PAYPAL_EMULATOR_FORWARD_URL=http://192.168.1.20:3000/api/webhooks/paypal"
   },
   "poll-relay": {
     "Polling and dedupe": "Dedup, in three layers (events must never be forwarded twice):",

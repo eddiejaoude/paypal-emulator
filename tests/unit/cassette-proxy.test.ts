@@ -356,7 +356,7 @@ describe("strict replay", () => {
       name: string;
       details: Array<{ issue: string; field: string; value: string }>;
     };
-    expect(body.name).toBe("STUDIO_CASSETTE_MISS");
+    expect(body.name).toBe("PAYPAL_EMULATOR_CASSETTE_MISS");
     expect(body.details).toEqual([
       {
         issue: "CASSETTE_MISS",

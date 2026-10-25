@@ -157,7 +157,7 @@ export function isEmulatorCertUrl(certUrl: string): boolean {
 
 // ─── The PayPal Emulator HMAC — poll-mode forwards and replayed samples ──────────────
 
-export const STUDIO_SIGNING_KEY = "paypal-studio-offline-signing-key";
+export const PAYPAL_EMULATOR_SIGNING_KEY = "paypal-studio-offline-signing-key";
 
 /**
  * Transmission-id prefix for poll-mode forwards. PayPal never delivered a
@@ -166,7 +166,7 @@ export const STUDIO_SIGNING_KEY = "paypal-studio-offline-signing-key";
  * calls and answers them locally, so a handler that verifies through
  * PayPal Emulator's API base behaves EXACTLY as it does for pushed deliveries.
  */
-export const POLL_TRANSMISSION_PREFIX = "STUDIO-POLL-";
+export const POLL_TRANSMISSION_PREFIX = "PAYPAL-EMULATOR-POLL-";
 
 function sha256Hex(input: string): string {
   return createHash("sha256").update(input).digest("hex");
@@ -178,14 +178,14 @@ export function signWebhookDelivery(
   transmissionTime: string,
   rawBody: string,
 ): string {
-  return createHmac("sha256", STUDIO_SIGNING_KEY)
+  return createHmac("sha256", PAYPAL_EMULATOR_SIGNING_KEY)
     .update(`${transmissionId}|${transmissionTime}|${sha256Hex(rawBody)}`)
     .digest("hex");
 }
 
 /**
  * True when a transmission id is one PAYPAL EMULATOR issued — an emulator/simulator
- * delivery (WH-MOCK-…), a poll-mode forward (STUDIO-POLL-…), or a seeded
+ * delivery (WH-MOCK-…), a poll-mode forward (PAYPAL-EMULATOR-POLL-…), or a seeded
  * sample (MOCK-RCV-…). Only these carry a PayPal Emulator HMAC, so only these are
  * worth checking against the offline scheme; a replayed REAL PayPal delivery
  * carries a PayPal signature that only PayPal can verify, and must not be

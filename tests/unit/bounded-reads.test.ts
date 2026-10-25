@@ -147,7 +147,7 @@ function repeatSubscriber(n: number): Subscriber {
 }
 
 beforeAll(async () => {
-  // Imported here, not at the top, so STUDIO_DATA_DIR is set before lib/db
+  // Imported here, not at the top, so PAYPAL_EMULATOR_DATA_DIR is set before lib/db
   // first reads it. Belt and braces since #285: lib/db resolves the data
   // directory per use, so a static import would find the temp dir too.
   const store = await import("@/lib/sync-store");

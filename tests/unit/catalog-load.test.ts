@@ -1,6 +1,6 @@
 /**
  * The dynamic catalog loader — apply/view must see the file ON DISK (a
- * dashboard Save under `next start`, or STUDIO_CATALOG_FILE in tests), fall
+ * dashboard Save under `next start`, or PAYPAL_EMULATOR_CATALOG_FILE in tests), fall
  * back to the compiled import when the file is missing or unevaluable, and say
  * so when it does: a silent fallback serves build-time data while the
  * developer reads their own edited file.
@@ -25,10 +25,10 @@ const FILE = `${DIR}/paypal.catalog.generated.ts`;
 beforeAll(() => {
   rmSync(DIR, { recursive: true, force: true });
   mkdirSync(DIR, { recursive: true });
-  process.env.STUDIO_CATALOG_FILE = FILE;
+  process.env.PAYPAL_EMULATOR_CATALOG_FILE = FILE;
 });
 afterAll(() => {
-  delete process.env.STUDIO_CATALOG_FILE;
+  delete process.env.PAYPAL_EMULATOR_CATALOG_FILE;
   rmSync(DIR, { recursive: true, force: true });
 });
 afterEach(() => vi.restoreAllMocks());

@@ -10,7 +10,7 @@
  * a production build unless the operator sets it themselves.
  *
  * Open in development because that is where a developer would reach for it,
- * and in a production build only under STUDIO_E2E=1, which the e2e suite sets
+ * and in a production build only under PAYPAL_EMULATOR_E2E=1, which the e2e suite sets
  * on exactly one server (playwright.config.ts). Everywhere else the routes
  * 404 as if they did not exist.
  *
@@ -23,6 +23,7 @@
  */
 export function testRoutesEnabled(): boolean {
   return (
-    process.env.NODE_ENV !== "production" || process.env.STUDIO_E2E === "1"
+    process.env.NODE_ENV !== "production" ||
+    process.env.PAYPAL_EMULATOR_E2E === "1"
   );
 }

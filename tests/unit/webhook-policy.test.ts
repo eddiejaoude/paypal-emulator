@@ -324,7 +324,7 @@ describe("describeOverride", () => {
   it("is the real environment variable name, not a placeholder", () => {
     // The docs, SECURITY.md and the health check all print this; a rename
     // here silently disconnects the flag from every instruction that names it.
-    expect(UNVERIFIED_FORWARD_ENV).toBe("STUDIO_FORWARD_UNVERIFIED");
+    expect(UNVERIFIED_FORWARD_ENV).toBe("PAYPAL_EMULATOR_FORWARD_UNVERIFIED");
   });
 
   it("says what is happening and what to do about it, in both states", () => {
@@ -399,7 +399,7 @@ describe("decideFaultForward", () => {
       const decision = decideFaultForward(fault, "failed");
       expect(decision.forward, fault).toBe(FAULT_CASES[fault].testsRefusal);
       expect(decision.blockReason).toBe("signature-failed");
-      // Never reported as the STUDIO_FORWARD_UNVERIFIED bypass.
+      // Never reported as the PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass.
       expect(decision.overridden).toBe(false);
     }
   });

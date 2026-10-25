@@ -34,7 +34,7 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: incoming.host }),
 }));
 
-// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before lib/state-store
+// Deferred so tempDataDir() above sets PAYPAL_EMULATOR_DATA_DIR before lib/state-store
 // first reads it, as every store-backed spec here does.
 const { ACTIVE_PROFILE_KEY, CREDENTIAL_PROFILES_KEY, setConfig } =
   await import("@/lib/state-store");

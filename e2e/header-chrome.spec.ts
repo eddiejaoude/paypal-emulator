@@ -130,7 +130,7 @@ test.describe("Header chrome", () => {
     // which are not mount effects.
     await page.clock.fastForward(1_500);
 
-    // Zero, not "at most one": this server has no STUDIO_FORWARD_URL, so even
+    // Zero, not "at most one": this server has no PAYPAL_EMULATOR_FORWARD_URL, so even
     // the reachability probe — the one value a server render cannot supply —
     // has nothing to dial. A server with a forward target configured pays
     // exactly one request for it (components/layout/header.tsx).

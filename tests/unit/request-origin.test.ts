@@ -214,7 +214,7 @@ describe("forbiddenOrigin", () => {
     expect(res!.status).toBe(403);
     expect(res!.headers.get("content-type")).toMatch(/application\/json/);
     const json = await body(res!);
-    expect(json.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(json.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
     expect(json.message).toContain("API proxy");
     expect(Object.keys(json).sort()).toEqual(["message", "name"]);
   });
@@ -222,7 +222,7 @@ describe("forbiddenOrigin", () => {
   it('refuses "Origin: null" with the same 403', async () => {
     const res = forbiddenOrigin(request({ origin: "null" }), "webhook route");
     expect(res?.status).toBe(403);
-    expect((await body(res!)).name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect((await body(res!)).name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
   });
 });
 
@@ -259,7 +259,7 @@ describe("forbiddenTunnel", () => {
     const res = forbiddenTunnel(request(headers), "search index");
     expect(res?.status).toBe(403);
     const json = await body(res!);
-    expect(json.name).toBe("STUDIO_FORBIDDEN_HOST");
+    expect(json.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
     expect(json.message).toBe(
       "The search index only accepts requests addressed to localhost. " +
         "PayPal Emulator binds 127.0.0.1; a request that arrived under any other " +
@@ -290,14 +290,14 @@ describe("forbiddenLocalControl", () => {
     );
     expect(res?.status).toBe(403);
     const json = await body(res!);
-    expect(json.name).toBe("STUDIO_FORBIDDEN_HOST");
+    expect(json.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
     expect(json.message).toContain("MCP endpoint");
   });
 
   it("refuses an unparseable Host", async () => {
     const res = forbiddenLocalControl(request({ host: "[::1" }), "x");
     expect(res?.status).toBe(403);
-    expect((await body(res!)).name).toBe("STUDIO_FORBIDDEN_HOST");
+    expect((await body(res!)).name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
   });
 
   it("falls through to the Origin gate once Host is loopback", async () => {
@@ -307,7 +307,7 @@ describe("forbiddenLocalControl", () => {
     );
     expect(res?.status).toBe(403);
     const json = await body(res!);
-    expect(json.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(json.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
     expect(json.message).toContain("catalog control endpoint");
   });
 });

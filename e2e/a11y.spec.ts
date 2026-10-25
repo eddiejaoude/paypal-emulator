@@ -72,7 +72,7 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   // exist: audited below, against one this spec creates.
   "/approve": "audited below, on an order this spec creates",
   // Both throw on purpose, and both 404 on every server but the one that
-  // sets STUDIO_E2E (lib/e2e-only.ts) — which is not this project's. The
+  // sets PAYPAL_EMULATOR_E2E (lib/e2e-only.ts) — which is not this project's. The
   // boundaries they render are audited where they actually render, in
   // e2e/error-boundary.spec.ts.
   "/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",

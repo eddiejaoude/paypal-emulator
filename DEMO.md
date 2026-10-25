@@ -6,14 +6,14 @@ Two processes throughout. PayPal Emulator on `127.0.0.1:2999`, the storefront on
 
 ## Before you present
 
-| Check                                                              | Why it matters                                                                                                                                                                                                                    |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nvm use` (or `fnm use`) in the repo root                          | `.nvmrc` pins Node 24.20.0 and both `package.json` files require `>=24`. PayPal Emulator and the storefront each set `engine-strict` in their `.npmrc`, so on an older Node either install stops with `EBADENGINE` mid-demo.      |
-| `STUDIO_FORWARD_URL` names the handler **path**, not the site root | Forwarding to `http://127.0.0.1:2998` gets a 200 from the storefront's page route, so PayPal Emulator records the delivery as forwarded and Handler Coverage reads "covered" while the real handler never ran. Use the full path. |
-| `npm run tunnel:install` has been run once                         | Only needed for the sandbox half. The `cloudflared` download is opt-in against a pinned SHA-256, so the tunnel button fails without it.                                                                                           |
-| The sandbox app you plan to use still authenticates                | Open [Settings → Sandbox](http://localhost:2999/dashboard/settings?tab=sandbox) and press **Test credentials**. It runs an uncached token exchange and explains a refusal in plain words.                                         |
-| Transaction Search is enabled on that sandbox app                  | It is opt-in at developer.paypal.com. Without it **Sync sandbox data** returns no payment rows and the Payments page looks broken.                                                                                                |
-| You know the sandbox personal account's password                   | PayPal has no API for listing sandbox accounts. Set or read it under Testing Tools in the developer portal before you are on a call. [Accounts](http://localhost:2999/dashboard/accounts) links straight there.                   |
+| Check                                                                       | Why it matters                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nvm use` (or `fnm use`) in the repo root                                   | `.nvmrc` pins Node 24.20.0 and both `package.json` files require `>=24`. PayPal Emulator and the storefront each set `engine-strict` in their `.npmrc`, so on an older Node either install stops with `EBADENGINE` mid-demo.      |
+| `PAYPAL_EMULATOR_FORWARD_URL` names the handler **path**, not the site root | Forwarding to `http://127.0.0.1:2998` gets a 200 from the storefront's page route, so PayPal Emulator records the delivery as forwarded and Handler Coverage reads "covered" while the real handler never ran. Use the full path. |
+| `npm run tunnel:install` has been run once                                  | Only needed for the sandbox half. The `cloudflared` download is opt-in against a pinned SHA-256, so the tunnel button fails without it.                                                                                           |
+| The sandbox app you plan to use still authenticates                         | Open [Settings → Sandbox](http://localhost:2999/dashboard/settings?tab=sandbox) and press **Test credentials**. It runs an uncached token exchange and explains a refusal in plain words.                                         |
+| Transaction Search is enabled on that sandbox app                           | It is opt-in at developer.paypal.com. Without it **Sync sandbox data** returns no payment rows and the Payments page looks broken.                                                                                                |
+| You know the sandbox personal account's password                            | PayPal has no API for listing sandbox accounts. Set or read it under Testing Tools in the developer portal before you are on a call. [Accounts](http://localhost:2999/dashboard/accounts) links straight there.                   |
 
 ## Part A: setup from a cold clone
 
@@ -25,7 +25,7 @@ cd paypal-studio
 nvm use
 npm install
 npm run tunnel:install                    # only for the sandbox half
-printf 'STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal\n' > .env.local
+printf 'PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal\n' > .env.local
 npm run dev
 ```
 
@@ -68,7 +68,7 @@ Two independent flips. PayPal Emulator first, then the storefront.
 
 1. **Store a sandbox app.** Header **+** opens "Add a sandbox app": name, client id, secret. PayPal Emulator exchanges the pair against PayPal's sandbox before storing anything, so a credential copied from the Live tab is refused there and then instead of failing hours later. Secrets go to `.studio/state.json`, never to `.env.local`.
 2. **Move the API target.** Sidebar foot: **API target**, reading **Local emulator**, with **Switch to the PayPal sandbox** under it. The header sync menu offers **Switch to PayPal sandbox & sync**, which switches and runs the first sync in one click. A toast offers **Undo**.
-3. **Do not set `STUDIO_OFFLINE=1`** for a demo you intend to switch during. It pins the emulator and locks that control, and the UI prints the reason.
+3. **Do not set `PAYPAL_EMULATOR_OFFLINE=1`** for a demo you intend to switch during. It pins the emulator and locks that control, and the UI prints the reason.
 4. **Sync.** A freshly switched sandbox has empty pages, because each sandbox app owns its own database file and sample rows belong to the emulator. Use **Sync sandbox data** in the sync menu.
 5. **Choose a webhook path.** Header **Enable tunnel** starts a Cloudflare Quick Tunnel and auto-registers it as a webhook endpoint on the app. Behind a firewall, the chevron beside it offers **Poll PayPal (no tunnel)**, which needs the sandbox target and a stored app, and refuses to start on the emulator.
 
@@ -102,7 +102,7 @@ Nothing else changes. The create-order call still uses the deprecated top-level 
 4. Capture in the storefront, then open [API Requests](http://localhost:2999/dashboard/requests). The same four calls, now against PayPal, with PayPal's `debug_id` on anything that failed.
 5. On [Payments](http://localhost:2999/dashboard/payments) the order appears immediately, marked as one PayPal Emulator observed rather than one PayPal has reported, and stays out of the Overview figures until Transaction Search publishes it. That distinction is a feature, not a lag: it is why an order your app just created is inspectable hours before reporting catches up.
 6. On [Webhooks](http://localhost:2999/dashboard/webhooks) the delivery arrives through the tunnel, is verified with PayPal's own API, and is then forwarded. Show that PayPal Emulator fails closed: a delivery whose verification fails is stored and shown with its reason and never forwarded, and "Blocked" is counted apart from handler failures.
-7. Close on the Test Lab. The emulator-only tools are gone, replaced by PayPal's test cards and the `CCREJECT-*` rejection triggers. Same page, aware of its target. And there is no live mode to demo away from: `PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything at all, refuses to start.
+7. Close on the Test Lab. The emulator-only tools are gone, replaced by PayPal's test cards and the `CCREJECT-*` rejection triggers. Same page, aware of its target. And there is no live mode to demo away from: `PAYPAL_ENVIRONMENT=live`, or `PAYPAL_EMULATOR_ALLOW_LIVE` set to anything at all, refuses to start.
 
 ## Known gotchas
 

@@ -58,7 +58,7 @@ export async function updateCassetteMode(
 }
 
 /**
- * Strict replay: answer an unrecorded request with 599 STUDIO_CASSETTE_MISS
+ * Strict replay: answer an unrecorded request with 599 PAYPAL_EMULATOR_CASSETTE_MISS
  * instead of falling through to the emulator. What a CI run wants, so a
  * missing recording fails loudly rather than passing against a different
  * implementation.

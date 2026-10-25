@@ -99,7 +99,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
     resource_type: "capture",
     resource: { id: "CAP-POLL1", status: "COMPLETED" },
   };
-  const transmissionId = "STUDIO-POLL-WH-POLL-VERIFY-1";
+  const transmissionId = "PAYPAL-EMULATOR-POLL-WH-POLL-VERIFY-1";
   const transmissionTime = "2026-08-21T12:00:00.000Z";
 
   test("a handler verifying through the proxy gets SUCCESS — and FAILURE on tampering", async ({
@@ -445,7 +445,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // The cursor lives on the server, so a reload proved nothing about it,
     // and it was the only page load after the relay had already run and
     // synced: after this idle it fires the tab's automatic resume sync
-    // (STUDIO_RESUME_SYNC_DUE_MS is 2000 on this server) into the window the
+    // (PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS is 2000 on this server) into the window the
     // chip has to appear in, and it put the failing click on a freshly loaded
     // dashboard, which is where the browser was caught no longer running the
     // page at all (#787, #958).

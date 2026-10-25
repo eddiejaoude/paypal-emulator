@@ -82,7 +82,7 @@ export const ORIGIN_HEADER = "x-studio-origin";
  * A value outside this list is not recorded: a stored origin is a claim about
  * who sent the call, and an unknown word claims nothing a reader can name.
  */
-export const STUDIO_ORIGINS = [
+export const PAYPAL_EMULATOR_ORIGINS = [
   "explorer",
   "replay",
   "workflow",
@@ -90,10 +90,10 @@ export const STUDIO_ORIGINS = [
   "example-store",
 ] as const;
 
-export type PayPalEmulatorOrigin = (typeof STUDIO_ORIGINS)[number];
+export type PayPalEmulatorOrigin = (typeof PAYPAL_EMULATOR_ORIGINS)[number];
 
 /**
- * What a stored `api_logs.origin` reads back as: one of STUDIO_ORIGINS, or
+ * What a stored `api_logs.origin` reads back as: one of PAYPAL_EMULATOR_ORIGINS, or
  * `unlisted` for a value this build does not know, which a later build that
  * added a sender wrote into the same data directory. Unlisted is still
  * PayPal Emulator's: the SQL readers leave every non-NULL origin out of "your app",
@@ -116,7 +116,7 @@ export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
 export function parsePayPalEmulatorOrigin(
   value: string | null | undefined,
 ): PayPalEmulatorOrigin | undefined {
-  return STUDIO_ORIGINS.find((origin) => origin === value);
+  return PAYPAL_EMULATOR_ORIGINS.find((origin) => origin === value);
 }
 
 /**

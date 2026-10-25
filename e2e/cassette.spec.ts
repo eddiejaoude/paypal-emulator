@@ -460,7 +460,7 @@ test.describe("Replaying it offline", () => {
 });
 
 test.describe("Strict replay", () => {
-  test("refuses an unrecorded request with 599 STUDIO_CASSETTE_MISS", async ({
+  test("refuses an unrecorded request with 599 PAYPAL_EMULATOR_CASSETTE_MISS", async ({
     page,
     request,
   }) => {
@@ -488,7 +488,7 @@ test.describe("Strict replay", () => {
       message: string;
       details: Array<{ issue: string; field: string; value: string }>;
     };
-    expect(body.name).toBe("STUDIO_CASSETTE_MISS");
+    expect(body.name).toBe("PAYPAL_EMULATOR_CASSETTE_MISS");
     expect(body.details[0]).toEqual({
       issue: "CASSETTE_MISS",
       field: "key",

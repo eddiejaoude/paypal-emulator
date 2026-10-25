@@ -471,7 +471,7 @@ export interface SubscriptionOverrides {
 //   DELIVERED — your handler returned 2xx
 //   FAILED    — forwarded, but your handler errored, refused, or timed out
 //   BLOCKED   — PayPal Emulator refused to forward it (see blockReason)
-//   PENDING   — never forwarded (no STUDIO_FORWARD_URL configured)
+//   PENDING   — never forwarded (no PAYPAL_EMULATOR_FORWARD_URL configured)
 export type WebhookDeliveryStatus =
   "DELIVERED" | "FAILED" | "BLOCKED" | "PENDING";
 

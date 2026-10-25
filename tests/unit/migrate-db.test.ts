@@ -94,7 +94,7 @@ describe("migrateLegacyDb — legacy events.db adoption", () => {
 
 describe("envForDataSource — data source → database file mapping", () => {
   afterAll(async () => {
-    delete process.env.STUDIO_OFFLINE;
+    delete process.env.PAYPAL_EMULATOR_OFFLINE;
     await restoreStoredProfile();
   });
 
@@ -122,12 +122,12 @@ describe("envForDataSource — data source → database file mapping", () => {
     expect(envForDataSource(null)).toEqual({ sandbox: TEST_PROFILE_ID });
     delete process.env.PAYPAL_ENVIRONMENT;
 
-    // STUDIO_OFFLINE pins offline over a perfectly usable profile — the one
+    // PAYPAL_EMULATOR_OFFLINE pins offline over a perfectly usable profile — the one
     // input that replaced PAYPAL_ENVIRONMENT=offline.
-    process.env.STUDIO_OFFLINE = "1";
+    process.env.PAYPAL_EMULATOR_OFFLINE = "1";
     expect(envForDataSource("real")).toBe("offline");
     expect(envForDataSource(null)).toBe("offline");
-    delete process.env.STUDIO_OFFLINE;
+    delete process.env.PAYPAL_EMULATOR_OFFLINE;
 
     // No stored profile → always offline, whatever the data source says.
     // There is no `.env.local` pair left to fall back to.
@@ -149,9 +149,9 @@ describe("the adoption memo", () => {
     // would be hoisted above it.
     const { migrateLegacyDb } = await import("@/lib/db");
     const second = mkdtempSync(join(tmpdir(), "studio-migrate-second-"));
-    const original = process.env.STUDIO_DATA_DIR;
+    const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
     try {
-      process.env.STUDIO_DATA_DIR = second;
+      process.env.PAYPAL_EMULATOR_DATA_DIR = second;
       const legacy = createClient({ url: `file:${join(second, "events.db")}` });
       await legacy.batch(
         [
@@ -175,7 +175,7 @@ describe("the adoption memo", () => {
       ) as { config: Record<string, string> };
       expect(state.config.sync_days).toBe("7");
     } finally {
-      process.env.STUDIO_DATA_DIR = original;
+      process.env.PAYPAL_EMULATOR_DATA_DIR = original;
       rmSync(second, { recursive: true, force: true });
     }
   });

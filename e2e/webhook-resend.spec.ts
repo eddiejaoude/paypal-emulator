@@ -319,7 +319,7 @@ test.describe("Webhook simulator", () => {
  * is where the developer looks afterwards.
  *
  * This spec, not webhooks.spec.ts: the chromium project's PayPal Emulator runs with no
- * STUDIO_FORWARD_URL, so there is nowhere for a delivery to go — the
+ * PAYPAL_EMULATOR_FORWARD_URL, so there is nowhere for a delivery to go — the
  * simulator refuses before it starts. Only the "forward" server has a target.
  */
 test.describe("Unhappy delivery", () => {

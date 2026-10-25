@@ -18,7 +18,7 @@ import { at } from "@/tests/support/at";
  * and its own data dir (playwright.config.ts), and can therefore delete
  * everything and prove it.
  *
- * That server's STUDIO_FORWARD_URL also points at a port nothing binds, which
+ * That server's PAYPAL_EMULATOR_FORWARD_URL also points at a port nothing binds, which
  * is the only honest way to reach the "unreachable" verdict of the header's
  * forward-target check.
  *
@@ -79,7 +79,7 @@ test.describe("Forward target that is configured but down", () => {
     });
   });
 
-  // Precedence (#1015): this server's STUDIO_FORWARD_URL wins over a target
+  // Precedence (#1015): this server's PAYPAL_EMULATOR_FORWARD_URL wins over a target
   // stored from Settings, and the Settings field says so and stays locked.
   // The stored value is written straight into state.json because the field
   // that would store it is the thing under test being locked; a hand-written
@@ -117,9 +117,12 @@ test.describe("Forward target that is configured but down", () => {
         page.getByRole("button", { name: "Clear target" }),
       ).toHaveCount(0);
       await expect(
-        page.getByText("STUDIO_FORWARD_URL in PayPal Emulator's environment", {
-          exact: true,
-        }),
+        page.getByText(
+          "PAYPAL_EMULATOR_FORWARD_URL in PayPal Emulator's environment",
+          {
+            exact: true,
+          },
+        ),
       ).toBeVisible();
     } finally {
       const { forward_url: _stored, ...config } = readState().config;

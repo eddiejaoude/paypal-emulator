@@ -15,7 +15,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
-import { STUDIO_ORIGINS, type PayPalEmulatorOrigin } from "@/lib/proxy-headers";
+import {
+  PAYPAL_EMULATOR_ORIGINS,
+  type PayPalEmulatorOrigin,
+} from "@/lib/proxy-headers";
 
 // The dismiss action refuses a non-local caller (assertLocalRequest), which
 // reads a Host from the request context: the dashboard's own loopback.
@@ -31,7 +34,7 @@ const dir = tempDataDir("first-session", {
 });
 
 // Deferred, not static: every store module under test reads the data dir,
-// and tempDataDir() has to have pointed STUDIO_DATA_DIR at this file's
+// and tempDataDir() has to have pointed PAYPAL_EMULATOR_DATA_DIR at this file's
 // throwaway copy first (tests/support/temp-data-dir.ts). The restart case
 // below re-imports for the same reason a restart re-reads the file.
 const {
@@ -134,7 +137,7 @@ describe("the first session card", () => {
   it("does not tick Connect for a call PayPal Emulator sent itself", async () => {
     // The API Explorer, a replay, a workflow run, a Test Lab scenario and
     // the example store all reach the proxy, and none of them is the app.
-    for (const origin of STUDIO_ORIGINS) {
+    for (const origin of PAYPAL_EMULATOR_ORIGINS) {
       await recordCall(`req-studio-${origin}`, undefined, origin);
     }
     expect(await doneSteps()).toEqual([]);

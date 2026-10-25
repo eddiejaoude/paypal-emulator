@@ -362,7 +362,7 @@
       "title": "State and delivery semantics",
       "items": [
         "Each sandbox profile has its own SQLite file; offline data is isolated in offline.db.",
-        "Events are durably deduplicated and stored before asynchronous forwarding to STUDIO_FORWARD_URL.",
+        "Events are durably deduplicated and stored before asynchronous forwarding to PAYPAL_EMULATOR_FORWARD_URL.",
         "Browser tabs receive SSE invalidations, then refresh server-rendered views from persisted state."
       ]
     }

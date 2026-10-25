@@ -46,7 +46,7 @@ export async function POST(req: Request): Promise<Response> {
     body = (await req.json()) as unknown;
   } catch {
     return errorBody(
-      "STUDIO_BAD_REQUEST",
+      "PAYPAL_EMULATOR_BAD_REQUEST",
       'Send a JSON body naming the workflow to run: {"workflowId": "wf-…"}.',
       400,
     );
@@ -57,7 +57,7 @@ export async function POST(req: Request): Promise<Response> {
       : undefined;
   if (typeof workflowId !== "string" || !isWorkflowId(workflowId)) {
     return errorBody(
-      "STUDIO_BAD_REQUEST",
+      "PAYPAL_EMULATOR_BAD_REQUEST",
       "workflowId must be a saved workflow id: wf- and twelve hex digits.",
       400,
     );
@@ -68,7 +68,7 @@ export async function POST(req: Request): Promise<Response> {
   const read = getWorkflow(workflowId, { eventTypes: TRACKED_EVENT_TYPES });
   if (read.kind !== "workflow") {
     return errorBody(
-      "STUDIO_WORKFLOW_NOT_FOUND",
+      "PAYPAL_EMULATOR_WORKFLOW_NOT_FOUND",
       read.kind === "absent"
         ? `No saved workflow has the id ${workflowId}.`
         : read.reason,
@@ -77,13 +77,13 @@ export async function POST(req: Request): Promise<Response> {
   }
   const refusal = headlessRefusal(read.workflow);
   if (refusal) {
-    return errorBody("STUDIO_WORKFLOW_NOT_HEADLESS", refusal, 422);
+    return errorBody("PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS", refusal, 422);
   }
 
   const started = await runWorkflow(workflowId);
   if (!started.success || !started.runId) {
     return errorBody(
-      "STUDIO_WORKFLOW_NOT_RUN",
+      "PAYPAL_EMULATOR_WORKFLOW_NOT_RUN",
       started.error ?? "PayPal Emulator did not start the run.",
       409,
     );
@@ -91,7 +91,7 @@ export async function POST(req: Request): Promise<Response> {
   const run = await getRun(started.runId);
   if (!run) {
     return errorBody(
-      "STUDIO_WORKFLOW_NOT_RUN",
+      "PAYPAL_EMULATOR_WORKFLOW_NOT_RUN",
       `Run ${started.runId} finished but is not recorded, so there is no result to report.`,
       500,
     );

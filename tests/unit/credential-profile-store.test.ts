@@ -237,7 +237,7 @@ describe("deleting the active profile", () => {
   });
 });
 
-describe("STUDIO_OFFLINE", () => {
+describe("PAYPAL_EMULATOR_OFFLINE", () => {
   it("pins offline even with a stored profile", async () => {
     await addCredentialProfile({
       label: "One",
@@ -245,15 +245,15 @@ describe("STUDIO_OFFLINE", () => {
       secret: "b".repeat(40),
     });
     expect(envForDataSource("real")).toEqual({ sandbox: "one" });
-    process.env.STUDIO_OFFLINE = "1";
+    process.env.PAYPAL_EMULATOR_OFFLINE = "1";
     expect(pinnedOfflineByEnv()).toBe(true);
     expect(envForDataSource("real")).toBe("offline");
     // Exactly "1", not any truthy string: an unset-looking value must not pin
     // a developer offline by accident.
-    process.env.STUDIO_OFFLINE = "false";
+    process.env.PAYPAL_EMULATOR_OFFLINE = "false";
     expect(pinnedOfflineByEnv()).toBe(false);
     expect(envForDataSource("real")).toEqual({ sandbox: "one" });
-    delete process.env.STUDIO_OFFLINE;
+    delete process.env.PAYPAL_EMULATOR_OFFLINE;
   });
 });
 

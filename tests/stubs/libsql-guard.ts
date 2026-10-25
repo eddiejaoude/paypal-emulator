@@ -2,7 +2,7 @@
  * The libSQL client every suite gets — unit, component, and since #304 the
  * sandbox contract runner — with one assertion
  * wrapped around `createClient`: the file being opened has to live inside the
- * throwaway data directory the test file redirected `STUDIO_DATA_DIR` to.
+ * throwaway data directory the test file redirected `PAYPAL_EMULATOR_DATA_DIR` to.
  *
  * This exists because a green suite was not evidence of an isolated one.
  * tests/stubs/data-dir-check.ts holds the full story and the predicates every

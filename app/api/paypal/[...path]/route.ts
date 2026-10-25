@@ -70,7 +70,7 @@ import {
  * Cassette mode adds record/replay on top of that recording (lib/cassette.ts):
  * recording a sandbox session writes every exchange to a file, and replaying it
  * offline answers from that file — a miss falls through to the emulator, or is
- * refused with a 599 STUDIO_CASSETTE_MISS when strict replay is on.
+ * refused with a 599 PAYPAL_EMULATOR_CASSETTE_MISS when strict replay is on.
  *
  * Local-only like everything else: the tunnel host gate 404s this route, and
  * a request carrying a non-loopback `Origin` is refused — that Origin means a
@@ -251,7 +251,7 @@ async function handle(req: Request): Promise<Response> {
   if (sandboxSnapshotActive()) {
     return NextResponse.json(
       {
-        name: "STUDIO_SANDBOX_SNAPSHOT",
+        name: "PAYPAL_EMULATOR_SANDBOX_SNAPSHOT",
         message: snapshotRefusal("The recording proxy"),
       },
       { status: 409 },
@@ -303,7 +303,7 @@ async function handle(req: Request): Promise<Response> {
    * (#1052): the API Explorer, a replay, a workflow run, a Test Lab scenario
    * or the example store. Absent for the developer's app, which sends no such
    * header. PayPal Emulator's alone like the two stamps above, and a value outside
-   * STUDIO_ORIGINS is not recorded.
+   * PAYPAL_EMULATOR_ORIGINS is not recorded.
    */
   const origin = parsePayPalEmulatorOrigin(req.headers.get(ORIGIN_HEADER));
 
@@ -507,7 +507,7 @@ async function handle(req: Request): Promise<Response> {
     const message = `Request body exceeds the proxy's ${MAX_REQUEST_BODY_BYTES}-byte limit`;
     requestLogBody = "<request body over the proxy limit, not stored>";
     const responseBody = JSON.stringify({
-      name: "STUDIO_PAYLOAD_TOO_LARGE",
+      name: "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
       message,
     });
     await record({ status: 413, durationMs: 0, responseBody });
@@ -523,7 +523,7 @@ async function handle(req: Request): Promise<Response> {
 
   // Poll-mode verification: PayPal never delivered a polled event, so PayPal
   // cannot verify it — but PayPal Emulator signed the forward, so PayPal Emulator can. When a
-  // verify-webhook-signature call carries a STUDIO-POLL- transmission id,
+  // verify-webhook-signature call carries a PAYPAL-EMULATOR-POLL- transmission id,
   // answer it locally (real HMAC check — tampering still FAILs) instead of
   // forwarding a doomed request to PayPal. Every other verification passes
   // through untouched. The x-studio-verified-by header makes this explicit.
@@ -664,7 +664,7 @@ async function handle(req: Request): Promise<Response> {
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       // Same fence as the PayPal client (lib/paypal-http.ts): a redirect is a
       // FAILURE, not a hop. targetUrl is built from getApiBase(), so a
-      // loopback STUDIO_PAYPAL_API_BASE stand-in answering 307 could send the
+      // loopback PAYPAL_EMULATOR_PAYPAL_API_BASE stand-in answering 307 could send the
       // developer's request — and the Requests-page row that claims to
       // describe it — to a host PayPal Emulator was never pointed at. Undici drops the
       // caller's Authorization cross-origin, so the hop would arrive
@@ -696,8 +696,8 @@ async function handle(req: Request): Promise<Response> {
     return NextResponse.json(
       {
         name: refusedRedirect
-          ? "STUDIO_PROXY_REDIRECT_REFUSED"
-          : "STUDIO_PROXY_ERROR",
+          ? "PAYPAL_EMULATOR_PROXY_REDIRECT_REFUSED"
+          : "PAYPAL_EMULATOR_PROXY_ERROR",
         message,
       },
       { status: 502, headers: { [LOG_ID_HEADER]: logId } },

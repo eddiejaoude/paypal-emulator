@@ -289,11 +289,12 @@ describe("the resume due time", () => {
     ["empty → the default", "", DEFAULT_RESUME_SYNC_DUE_MS],
   ];
   afterEach(() => {
-    delete process.env.STUDIO_RESUME_SYNC_DUE_MS;
+    delete process.env.PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS;
   });
   it.each(cases)("%s", (_name, raw, expected) => {
-    if (raw === undefined) delete process.env.STUDIO_RESUME_SYNC_DUE_MS;
-    else process.env.STUDIO_RESUME_SYNC_DUE_MS = raw;
+    if (raw === undefined)
+      delete process.env.PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS;
+    else process.env.PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS = raw;
     expect(resumeSyncDueMs()).toBe(expected);
   });
 });

@@ -825,7 +825,7 @@ describe("SandboxSwitcher", () => {
       // controls are the strings that DISCRIMINATE: the unpinned note sends
       // the developer to them, this one must not.
       const panel = within(screen.getByTestId("sandbox-menu"));
-      expect(panel.getByText(/STUDIO_OFFLINE=1/)).not.toBeNull();
+      expect(panel.getByText(/PAYPAL_EMULATOR_OFFLINE=1/)).not.toBeNull();
       expect(panel.queryByText(/Switch to PayPal sandbox & sync/)).toBeNull();
       expect(panel.queryByText(/API target control in the sidebar/)).toBeNull();
 
@@ -833,12 +833,12 @@ describe("SandboxSwitcher", () => {
 
       const receipt = await waitFor(() =>
         within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
-          /once STUDIO_OFFLINE=1 is removed/,
+          /once PAYPAL_EMULATOR_OFFLINE=1 is removed/,
         ),
       );
       expect(receipt.textContent).toBe(
         "Saved. PayPal Emulator will authenticate as “Checkout sandbox” once " +
-          "STUDIO_OFFLINE=1 is removed. It is still using the local emulator.",
+          "PAYPAL_EMULATOR_OFFLINE=1 is removed. It is still using the local emulator.",
       );
     });
 

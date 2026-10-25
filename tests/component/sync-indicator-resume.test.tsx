@@ -235,7 +235,7 @@ describe("where PayPal Emulator must not call PayPal on its own", () => {
   it.each([
     ["on the emulator by choice", { mode: "offline" as const }],
     [
-      "under STUDIO_OFFLINE=1",
+      "under PAYPAL_EMULATOR_OFFLINE=1",
       { mode: "offline" as const, offlinePinned: true },
     ],
     [

@@ -3336,7 +3336,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
    */
   function signedDelivery(payload: Record<string, unknown>) {
     const rawBody = JSON.stringify(payload);
-    const transmissionId = "STUDIO-VERIFY-1";
+    const transmissionId = "PAYPAL-EMULATOR-VERIFY-1";
     const transmissionTime = new Date().toISOString();
     const headers = events.buildWebhookHeaders(
       transmissionId,
@@ -3373,7 +3373,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
         ...base,
         webhook_event: { ...event, event_type: "PAYMENT.SALE.DENIED" },
       },
-      { ...base, transmission_id: "STUDIO-VERIFY-2" },
+      { ...base, transmission_id: "PAYPAL-EMULATOR-VERIFY-2" },
       { ...base, transmission_time: new Date(0).toISOString() },
       { ...base, transmission_sig: "AAAA" },
       // The certificate scheme signs the webhook id, so a delivery meant for
@@ -3412,7 +3412,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
   it("agrees with the signer it shares a key with", async () => {
     const transmissionTime = new Date().toISOString();
     const transmissionSig = signature.signWebhookDelivery(
-      "STUDIO-AGREE-1",
+      "PAYPAL-EMULATOR-AGREE-1",
       transmissionTime,
       JSON.stringify(event),
     );
@@ -3422,10 +3422,10 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
       {
         auth_algo: "SHA256withRSA",
         cert_url: "https://api.sandbox.paypal.com/cert.pem",
-        transmission_id: "STUDIO-AGREE-1",
+        transmission_id: "PAYPAL-EMULATOR-AGREE-1",
         transmission_sig: transmissionSig,
         transmission_time: transmissionTime,
-        webhook_id: "WH-STUDIO",
+        webhook_id: "WH-PAYPAL-EMULATOR",
         webhook_event: event,
       },
     );

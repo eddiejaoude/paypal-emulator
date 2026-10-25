@@ -395,7 +395,7 @@ function tokenizeShell(code: string): Token[] {
 
     // `VAR=value`, wherever it appears: the name is coloured, the value is
     // not, and an environment prefix leaves the command slot open for the
-    // command it prefixes (`STUDIO_OFFLINE=1 npm run dev`).
+    // command it prefixes (`PAYPAL_EMULATOR_OFFLINE=1 npm run dev`).
     const name = SHELL_ASSIGN_RE.exec(word)?.[0];
     if (name !== undefined) {
       tokens.push({ text: name, type: "type" });

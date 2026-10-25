@@ -199,7 +199,7 @@ describe("order actions refuse outside offline mode", () => {
   beforeAll(async () => {
     // A stored profile with the offline pin lifted is exactly what puts
     // PayPal Emulator in sandbox mode (lib/state-store.ts envForDataSource).
-    delete process.env.STUDIO_OFFLINE;
+    delete process.env.PAYPAL_EMULATOR_OFFLINE;
     await restoreStoredProfile();
     // Seed the same order into the now-active profile's database, so a
     // missing mode gate would sail past requireOrder and reach fetch rather
@@ -223,7 +223,7 @@ describe("order actions refuse outside offline mode", () => {
 
   afterAll(async () => {
     await clearStoredProfiles();
-    process.env.STUDIO_OFFLINE = "1";
+    process.env.PAYPAL_EMULATOR_OFFLINE = "1";
   });
 
   it.each(ACTIONS)("%s refuses in sandbox mode", async (_name, call) => {

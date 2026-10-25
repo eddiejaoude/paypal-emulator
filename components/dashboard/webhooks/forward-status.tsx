@@ -11,7 +11,7 @@ export function ForwardStatus({
 }: {
   /** Deliveries PayPal Emulator is holding until PayPal answers — not rejected. */
   heldForVerification: number;
-  /** Resolved STUDIO_FORWARD_UNVERIFIED bypass (see lib/webhook-policy). */
+  /** Resolved PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass (see lib/webhook-policy). */
   overrideActive: boolean;
 }) {
   return (
@@ -46,8 +46,8 @@ export function ForwardStatus({
           className="rounded-lg border border-red-800 bg-red-950/40 px-4 py-3"
         >
           <p className="text-sm font-medium text-red-300">
-            STUDIO_FORWARD_UNVERIFIED=true: deliveries that fail signature
-            verification are being forwarded to your app.
+            PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true: deliveries that fail
+            signature verification are being forwarded to your app.
           </p>
           <p className="mt-1 text-xs text-red-200/80">
             Development only. Forwarded rejects carry

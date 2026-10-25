@@ -43,7 +43,7 @@ tempDataDir("journey-store", {
 });
 
 /* Deferred, not static: every store module under test reads the data
-   directory, and tempDataDir() has to have pointed STUDIO_DATA_DIR at this
+   directory, and tempDataDir() has to have pointed PAYPAL_EMULATOR_DATA_DIR at this
    file's throwaway copy before any of them is evaluated. This is the shape
    every store test in tests/unit uses. */
 const {

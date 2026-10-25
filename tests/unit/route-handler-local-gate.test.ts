@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   eventBus,
   REFRESH_UI,
-  STUDIO_TRANSFER,
+  PAYPAL_EMULATOR_TRANSFER,
   WEBHOOK_RECEIVED,
 } from "@/lib/event-bus";
 import { setMcpEnabled } from "@/lib/mcp/enabled";
@@ -172,7 +172,7 @@ async function outcome(
   return { status: res.status, name: body.name };
 }
 
-const REFUSED = { status: 403, name: "STUDIO_FORBIDDEN_HOST" };
+const REFUSED = { status: 403, name: "PAYPAL_EMULATOR_FORBIDDEN_HOST" };
 
 /** A Quick Tunnel host name, as cloudflared forwards it. */
 const TUNNELED = { host: "friendly-turtle-runs.trycloudflare.com" };
@@ -245,7 +245,7 @@ const ISSUE_944_LOOPBACK: Readonly<Record<string, LoopbackCase>> = {
     url: "/api/sdk-shim/v6/1/approval",
     params: { revision: "1" },
     status: 400,
-    why: "STUDIO_MISSING_TOKEN: the request names no token",
+    why: "PAYPAL_EMULATOR_MISSING_TOKEN: the request names no token",
   },
   "OPTIONS /api/sdk-shim/v6/[revision]/approval": {
     url: "/api/sdk-shim/v6/1/approval",
@@ -274,7 +274,7 @@ function streamListeners(): number {
   return (
     eventBus.listenerCount(WEBHOOK_RECEIVED) +
     eventBus.listenerCount(REFRESH_UI) +
-    eventBus.listenerCount(STUDIO_TRANSFER)
+    eventBus.listenerCount(PAYPAL_EMULATOR_TRANSFER)
   );
 }
 

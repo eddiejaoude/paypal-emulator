@@ -46,7 +46,7 @@ export function EventDrawer({
 }: {
   eventId: string;
   onClose: () => void;
-  /** True when STUDIO_FORWARD_UNVERIFIED=true is in force on the server. */
+  /** True when PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true is in force on the server. */
   overrideActive: boolean;
 }) {
   const router = useRouter();

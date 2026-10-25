@@ -30,7 +30,7 @@ tempDataDir("payment-provenance", {
 
 let store: typeof SyncStoreModule;
 
-// The harness sets STUDIO_DATA_DIR before the store may resolve a file, so
+// The harness sets PAYPAL_EMULATOR_DATA_DIR before the store may resolve a file, so
 // this import is genuinely load-order dependent.
 beforeAll(async () => {
   store = await import("@/lib/sync-store");

@@ -272,19 +272,19 @@ describe("all-sandbox actions", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("refuses named-profile work while STUDIO_OFFLINE pins the emulator", async () => {
-    process.env.STUDIO_OFFLINE = "1";
+  it("refuses named-profile work while PAYPAL_EMULATOR_OFFLINE pins the emulator", async () => {
+    process.env.PAYPAL_EMULATOR_OFFLINE = "1";
     try {
       const fetchSpy = vi.spyOn(globalThis, "fetch");
       expect((await checkSandboxProfile(TEST_PROFILE_ID)).error).toContain(
-        "STUDIO_OFFLINE",
+        "PAYPAL_EMULATOR_OFFLINE",
       );
       expect((await syncSandboxProfile(TEST_PROFILE_ID)).error).toContain(
-        "STUDIO_OFFLINE",
+        "PAYPAL_EMULATOR_OFFLINE",
       );
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
-      delete process.env.STUDIO_OFFLINE;
+      delete process.env.PAYPAL_EMULATOR_OFFLINE;
     }
   });
 });

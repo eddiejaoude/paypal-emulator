@@ -76,7 +76,7 @@ function delivery(opts: {
   };
 }
 
-// lib/db.ts and lib/webhook-store.ts read STUDIO_DATA_DIR / PAYPAL_ENVIRONMENT
+// lib/db.ts and lib/webhook-store.ts read PAYPAL_EMULATOR_DATA_DIR / PAYPAL_ENVIRONMENT
 // at import time, so they are imported inside each test rather than at the top
 // (a static import is hoisted above the assignments above and would open the
 // developer's real database) — the same pattern as the sibling harnesses.

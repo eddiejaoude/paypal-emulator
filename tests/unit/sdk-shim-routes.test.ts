@@ -33,7 +33,7 @@ let approval: typeof ApprovalRoute;
 let handlers: typeof HandlersModule;
 let bearer: string;
 
-// Imported after tempDataDir has pointed STUDIO_DATA_DIR at the throwaway
+// Imported after tempDataDir has pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway
 // directory, the pattern every store-touching unit file here follows.
 beforeAll(async () => {
   core = await import("@/app/api/sdk-shim/v6/[revision]/core/route");
@@ -134,7 +134,7 @@ describe("GET approval: CORS", () => {
     expect(res.status).toBe(403);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
     expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_FORBIDDEN_ORIGIN",
+      "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
     );
   });
 
@@ -149,7 +149,7 @@ describe("GET approval: CORS", () => {
     expect(res.status).toBe(404);
     expect(res.headers.get("access-control-allow-origin")).toBe(APP);
     expect(await res.json()).toMatchObject({
-      name: "STUDIO_TOKEN_NOT_FOUND",
+      name: "PAYPAL_EMULATOR_TOKEN_NOT_FOUND",
       message: expect.stringContaining("ORD-NOPE"),
     });
   });
@@ -224,14 +224,16 @@ describe("GET approval: what counts as approved", () => {
   ])("refuses %s with a 400", async (_, token) => {
     const res = await approval.GET(askApproval(token), ctx());
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ name: "STUDIO_MISSING_TOKEN" });
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_MISSING_TOKEN",
+    });
   });
 
   it("answers a revision it does not serve with a 404", async () => {
     const res = await approval.GET(askApproval("ORD-ANY"), ctx("2"));
     expect(res.status).toBe(404);
     expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_SDK_SHIM_REVISION",
+      "PAYPAL_EMULATOR_SDK_SHIM_REVISION",
     );
   });
 });

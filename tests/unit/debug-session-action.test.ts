@@ -31,7 +31,7 @@ const dataDir = tempDataDir("debug-session-action", {
   noForwardUrl: true,
 });
 
-/* Deferred, not static: tempDataDir() has to point STUDIO_DATA_DIR at this
+/* Deferred, not static: tempDataDir() has to point PAYPAL_EMULATOR_DATA_DIR at this
    file's throwaway copy before any store module reads it, the shape every
    store test in tests/unit uses. */
 const { exportDebugSession } = await import("@/app/actions/debug-session");

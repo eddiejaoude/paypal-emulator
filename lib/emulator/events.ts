@@ -3,7 +3,7 @@
  *
  * Responsibilities:
  *   • build PayPal-shaped resource payloads + webhook envelopes
- *   • deliver them to the developer's app (STUDIO_FORWARD_URL)
+ *   • deliver them to the developer's app (PAYPAL_EMULATOR_FORWARD_URL)
  *   • apply the matching lifecycle transition to PayPal Emulator's SQLite store, so the
  *     data the developer sees always agrees with the events they receive
  *
@@ -1107,7 +1107,7 @@ export async function deliverFaultCase(
  * appended to the existing row rather than inserted as a second event:
  * PayPal's resend is a redelivery, which is precisely what makes it worth
  * pointing a handler's de-duplication at. Returns null when no
- * STUDIO_FORWARD_URL is configured — there is nowhere to deliver.
+ * PAYPAL_EMULATOR_FORWARD_URL is configured — there is nowhere to deliver.
  */
 export async function resendWebhookDelivery(
   eventId: string,
@@ -1141,7 +1141,7 @@ export async function resendWebhookDelivery(
 }
 
 /**
- * Fire a webhook envelope: deliver to STUDIO_FORWARD_URL when one is
+ * Fire a webhook envelope: deliver to PAYPAL_EMULATOR_FORWARD_URL when one is
  * configured, otherwise just record it in PayPal Emulator's event feed (status
  * PENDING — "received but not forwarded"). The feed is the record of what
  * happened; delivery is best-effort on top.
@@ -1185,7 +1185,7 @@ export async function emitWebhook(
  * asynchronously — so a slow handler never stalls the developer's API call,
  * and integrations can't accidentally depend on webhook-before-response
  * ordering that production won't give them. The event is recorded in
- * PayPal Emulator's feed even when no STUDIO_FORWARD_URL is configured.
+ * PayPal Emulator's feed even when no PAYPAL_EMULATOR_FORWARD_URL is configured.
  */
 export function fireWebhook(
   eventType: string,

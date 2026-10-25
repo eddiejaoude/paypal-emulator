@@ -43,7 +43,9 @@ function resolved(config: PlaywrightTestConfig, project: Project, key: UseKey) {
 
 /** Every PayPal Emulator server: the entries that carry a throwaway data dir. */
 function paypalEmulatorServers(config: PlaywrightTestConfig) {
-  return webServersOf(config).filter((server) => server.env?.STUDIO_DATA_DIR);
+  return webServersOf(config).filter(
+    (server) => server.env?.PAYPAL_EMULATOR_DATA_DIR,
+  );
 }
 
 /** The parts of a config the mode must not move, in a comparable shape. */
@@ -87,8 +89,12 @@ describe("PW_PR_EVIDENCE is opt-in", () => {
       for (const server of paypalEmulatorServers(config)) {
         // Only the visual server freezes its clock in a normal run; that pin
         // is its baselines' contract, not the mode's.
-        const frozen = server.env?.STUDIO_DATA_DIR === E2E_DATA_DIRS.visual;
-        expect(Boolean(server.env?.STUDIO_FROZEN_NOW), server.url).toBe(frozen);
+        const frozen =
+          server.env?.PAYPAL_EMULATOR_DATA_DIR === E2E_DATA_DIRS.visual;
+        expect(
+          Boolean(server.env?.PAYPAL_EMULATOR_FROZEN_NOW),
+          server.url,
+        ).toBe(frozen);
       }
     },
   );
@@ -150,15 +156,18 @@ describe("PW_PR_EVIDENCE=1", () => {
     const servers = paypalEmulatorServers(config);
     expect(servers.length).toBeGreaterThan(1);
     for (const server of servers) {
-      const visual = server.env?.STUDIO_DATA_DIR === E2E_DATA_DIRS.visual;
+      const visual =
+        server.env?.PAYPAL_EMULATOR_DATA_DIR === E2E_DATA_DIRS.visual;
       expect(server.env?.TZ, server.url).toBe("UTC");
       expect(server.env?.NODE_OPTIONS, server.url).toBe(
         "--require ./e2e/support/frozen-clock.cjs",
       );
       if (visual) {
-        expect(server.env?.STUDIO_FROZEN_NOW).not.toBe(evidence.EVIDENCE_NOW);
+        expect(server.env?.PAYPAL_EMULATOR_FROZEN_NOW).not.toBe(
+          evidence.EVIDENCE_NOW,
+        );
       } else {
-        expect(server.env?.STUDIO_FROZEN_NOW, server.url).toBe(
+        expect(server.env?.PAYPAL_EMULATOR_FROZEN_NOW, server.url).toBe(
           evidence.EVIDENCE_NOW,
         );
       }

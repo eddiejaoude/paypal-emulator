@@ -120,7 +120,8 @@ export const SETTINGS_SECTIONS = [
     anchor: "forward-target",
     tab: "webhooks",
     label: "Forward target",
-    keywords: "STUDIO_FORWARD_URL forward url target handler localhost deliver",
+    keywords:
+      "PAYPAL_EMULATOR_FORWARD_URL forward url target handler localhost deliver",
   },
   {
     anchor: "sync-configuration",

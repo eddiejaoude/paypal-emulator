@@ -1,6 +1,6 @@
 /**
  * Codegen, syntax tokenizer, and save-to-file. Pure functions plus the file
- * write (pointed at a throwaway path via STUDIO_CATALOG_FILE, never the real
+ * write (pointed at a throwaway path via PAYPAL_EMULATOR_CATALOG_FILE, never the real
  * paypal.catalog.ts).
  */
 import { describe, it, expect, afterAll } from "vitest";
@@ -106,7 +106,7 @@ describe("diffLines", () => {
 
 describe("saveCatalog", () => {
   const dir = ".tmp-catalog-unit";
-  process.env.STUDIO_CATALOG_FILE = `${dir}/paypal.catalog.ts`;
+  process.env.PAYPAL_EMULATOR_CATALOG_FILE = `${dir}/paypal.catalog.ts`;
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it("writes a valid catalog to the configured path", async () => {

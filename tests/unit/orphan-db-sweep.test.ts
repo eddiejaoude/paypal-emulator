@@ -7,7 +7,7 @@
  * profiles" for three quite different situations: a hand-broken
  * `credential_profiles` value, a `state.json` that was moved aside as
  * unreadable, and a data dir that has no `state.json` at all (a restored
- * backup, a STUDIO_DATA_DIR pointed somewhere new). Deriving orphanhood from
+ * backup, a PAYPAL_EMULATOR_DATA_DIR pointed somewhere new). Deriving orphanhood from
  * that answer made ONE stray character in state.json turn "Reset all data"
  * into "delete every sandbox account's subscribers" — rows that arrive only
  * by webhook, that PayPal has no API to hand back, and that the confirm strip
@@ -264,7 +264,7 @@ describe("a state.json recreated with no profiles in it", () => {
 
 describe("a data directory with no state.json", () => {
   beforeEach(() => {
-    // A restored backup, or STUDIO_DATA_DIR moved: the files are here and
+    // A restored backup, or PAYPAL_EMULATOR_DATA_DIR moved: the files are here and
     // nothing says whose they are. Missing is the one unreadable state that
     // does NOT get preserved aside, so it reaches the sweep as an empty list.
     rmSync(join(dir, "state.json"), { force: true });

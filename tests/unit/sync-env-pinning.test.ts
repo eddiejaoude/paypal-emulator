@@ -47,7 +47,7 @@ vi.mock("next/headers", () => ({
 const FIRST: DbEnv = { sandbox: TEST_PROFILE_ID };
 const SECOND: DbEnv = { sandbox: SECOND_PROFILE_ID };
 
-// Deferred so the tempDataDir() above has set STUDIO_DATA_DIR before these
+// Deferred so the tempDataDir() above has set PAYPAL_EMULATOR_DATA_DIR before these
 // modules first read it. Belt and braces since #285: they resolve the data
 // dir per use, so static imports would work too.
 const openDb = () => import("@/lib/db");
@@ -215,7 +215,7 @@ describe("a profile switch while a poll tick is in flight", () => {
   it("files the event and its subscriber in the profile it polled as", async () => {
     // One tick is all this needs; the interval only decides when a second
     // would come, and the file is stopped before then.
-    process.env.STUDIO_POLL_INTERVAL_MS = "60000";
+    process.env.PAYPAL_EMULATOR_POLL_INTERVAL_MS = "60000";
     stubPayPal("/v1/notifications/webhooks-events", switchToSecond);
     const { startPolling } = await import("@/lib/poller");
     const { withDbEnv } = await openDb();

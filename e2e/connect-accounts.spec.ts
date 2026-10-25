@@ -209,7 +209,7 @@ test.describe("Connect wizard", () => {
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
 
     const clip = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clip).toContain("STUDIO_FORWARD_URL=");
+    expect(clip).toContain("PAYPAL_EMULATOR_FORWARD_URL=");
   });
 
   test("every tab and step hands out the recording proxy on PayPal Emulator's own port, and a call made with it is recorded", async ({
@@ -219,7 +219,7 @@ test.describe("Connect wizard", () => {
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/dashboard/connect");
-    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // This server is not on 2999: PAYPAL_EMULATOR_MOCK_URL names its own port
     // (playwright.config.ts), the override README documents for that case.
     const port = new URL(page.url()).port;
     expect(port).not.toBe("2999");

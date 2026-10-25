@@ -22,7 +22,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  STUDIO_TRANSFER_EVENT,
+  PAYPAL_EMULATOR_TRANSFER_EVENT,
   type PayPalEmulatorTransferEvent,
 } from "@/lib/paypal-emulator-stream";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
@@ -72,9 +72,9 @@ export function RecordingChip({
       clearTimeout(timer);
       timer = setTimeout(() => setFlash(false), ARRIVAL_FEEDBACK_MS);
     }
-    window.addEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+    window.addEventListener(PAYPAL_EMULATOR_TRANSFER_EVENT, onTransfer);
     return () => {
-      window.removeEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+      window.removeEventListener(PAYPAL_EMULATOR_TRANSFER_EVENT, onTransfer);
       clearTimeout(timer);
     };
   }, []);

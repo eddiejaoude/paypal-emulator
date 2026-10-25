@@ -4,7 +4,7 @@
  * Instead of exposing a public URL for PayPal to push to, PayPal Emulator polls
  * PayPal's webhook-events API and feeds anything new through the SAME
  * pipeline as tunnel deliveries: store in SQLite, forward to
- * STUDIO_FORWARD_URL, apply state transitions, notify the UI. No inbound
+ * PAYPAL_EMULATOR_FORWARD_URL, apply state transitions, notify the UI. No inbound
  * connectivity, no cloudflared — it works on locked-down networks.
  *
  * Dedup, in three layers (events must never be forwarded twice):
@@ -144,7 +144,7 @@ declare global {
 }
 
 function resolveIntervalMs(): number {
-  const raw = Number(process.env.STUDIO_POLL_INTERVAL_MS);
+  const raw = Number(process.env.PAYPAL_EMULATOR_POLL_INTERVAL_MS);
   if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_INTERVAL_MS;
   return Math.min(Math.max(raw, MIN_INTERVAL_MS), MAX_INTERVAL_MS);
 }
@@ -384,7 +384,7 @@ async function pollTick(
       // PayPal never DELIVERED this event, so no PayPal signature exists.
       // Sign the forward with PayPal Emulator's documented offline scheme instead:
       // the recording proxy answers verify-webhook-signature for
-      // STUDIO-POLL- transmission ids locally, so a handler that verifies
+      // PAYPAL-EMULATOR-POLL- transmission ids locally, so a handler that verifies
       // through PayPal Emulator's API base accepts (and can tamper-reject) polled
       // events exactly like pushed ones. Headers are stored on the event so
       // UI-driven retries re-forward the identical signed delivery.

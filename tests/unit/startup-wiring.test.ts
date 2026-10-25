@@ -3,7 +3,7 @@
  *
  * Asserted through the REAL boot hook where the issue's criteria are about
  * the boot (once, after the seed, never past a refusal, only in the nodejs
- * runtime, silent under STUDIO_E2E=1 and CI), and through the reader plus
+ * runtime, silent under PAYPAL_EMULATOR_E2E=1 and CI), and through the reader plus
  * formatter where they are about a value (the target, the port, what the
  * credentials line may contain).
  */
@@ -54,10 +54,10 @@ beforeEach(() => {
   // these cases: each one sets what it is about.
   vi.stubEnv("NEXT_RUNTIME", "nodejs");
   vi.stubEnv("CI", undefined);
-  vi.stubEnv("STUDIO_E2E", undefined);
-  vi.stubEnv("STUDIO_MOCK_URL", undefined);
-  vi.stubEnv("STUDIO_OFFLINE", undefined);
-  vi.stubEnv("STUDIO_ALLOW_LIVE", undefined);
+  vi.stubEnv("PAYPAL_EMULATOR_E2E", undefined);
+  vi.stubEnv("PAYPAL_EMULATOR_MOCK_URL", undefined);
+  vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", undefined);
+  vi.stubEnv("PAYPAL_EMULATOR_ALLOW_LIVE", undefined);
   vi.stubEnv("PAYPAL_ENVIRONMENT", undefined);
 });
 
@@ -114,7 +114,7 @@ describe("the boot", () => {
   });
 
   it.each([
-    ["STUDIO_E2E=1", "STUDIO_E2E", "1"],
+    ["PAYPAL_EMULATOR_E2E=1", "PAYPAL_EMULATOR_E2E", "1"],
     ["CI=1", "CI", "1"],
     ["CI=true, as GitHub Actions sets it", "CI", "true"],
   ])("prints nothing under %s", async (_name, variable, value) => {
@@ -138,7 +138,12 @@ describe("the boot", () => {
 
   it.each([
     ["live intent", "PAYPAL_ENVIRONMENT", "live", "live"],
-    ["a blank STUDIO_DATA_DIR", "STUDIO_DATA_DIR", "   ", "STUDIO_DATA_DIR"],
+    [
+      "a blank PAYPAL_EMULATOR_DATA_DIR",
+      "PAYPAL_EMULATOR_DATA_DIR",
+      "   ",
+      "PAYPAL_EMULATOR_DATA_DIR",
+    ],
   ])(
     "leaves the refusal as the last word on %s",
     async (_name, variable, value, refusalNames) => {
@@ -165,8 +170,8 @@ describe("the boot", () => {
 });
 
 describe("the values", () => {
-  it("uses STUDIO_MOCK_URL's port for every URL in the block", async () => {
-    vi.stubEnv("STUDIO_MOCK_URL", "http://127.0.0.1:3999/api/mock");
+  it("uses PAYPAL_EMULATOR_MOCK_URL's port for every URL in the block", async () => {
+    vi.stubEnv("PAYPAL_EMULATOR_MOCK_URL", "http://127.0.0.1:3999/api/mock");
     const block = await currentBlock();
 
     const urls = block.match(/https?:\/\/[^\s)]+/g) ?? [];
@@ -175,12 +180,12 @@ describe("the values", () => {
     for (const url of urls) expect(new URL(url).port).toBe("3999");
   });
 
-  it("says the target is locked under STUDIO_OFFLINE=1", async () => {
-    vi.stubEnv("STUDIO_OFFLINE", "1");
+  it("says the target is locked under PAYPAL_EMULATOR_OFFLINE=1", async () => {
+    vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", "1");
     const block = await currentBlock();
 
     expect(row(block, "API target")).toBe(
-      "Local emulator (locked by STUDIO_OFFLINE=1)",
+      "Local emulator (locked by PAYPAL_EMULATOR_OFFLINE=1)",
     );
     expect(row(block, "Credentials")).toContain("studio-mock");
   });
@@ -225,12 +230,12 @@ describe("the values", () => {
       );
     });
 
-    it("still says locked when STUDIO_OFFLINE=1 outranks the profile", async () => {
-      vi.stubEnv("STUDIO_OFFLINE", "1");
+    it("still says locked when PAYPAL_EMULATOR_OFFLINE=1 outranks the profile", async () => {
+      vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", "1");
       const block = await currentBlock();
 
       expect(row(block, "API target")).toBe(
-        "Local emulator (locked by STUDIO_OFFLINE=1)",
+        "Local emulator (locked by PAYPAL_EMULATOR_OFFLINE=1)",
       );
     });
   });
@@ -250,9 +255,9 @@ describe("the values", () => {
         "http://127.0.0.1:4100/hooks (saved in Settings)",
       );
 
-      vi.stubEnv("STUDIO_FORWARD_URL", "http://127.0.0.1:4200/hooks");
+      vi.stubEnv("PAYPAL_EMULATOR_FORWARD_URL", "http://127.0.0.1:4200/hooks");
       expect(row(await currentBlock(), "Forward target")).toBe(
-        "http://127.0.0.1:4200/hooks (from STUDIO_FORWARD_URL)",
+        "http://127.0.0.1:4200/hooks (from PAYPAL_EMULATOR_FORWARD_URL)",
       );
     });
 

@@ -246,7 +246,7 @@ test.describe("Webhooks page", () => {
   }) => {
     // Seeded samples arrive pre-marked "delivered", which is what used to
     // put a 92% delivery rate next to a coverage panel reporting that nothing
-    // had ever been delivered. With no STUDIO_FORWARD_URL nothing real has
+    // had ever been delivered. With no PAYPAL_EMULATOR_FORWARD_URL nothing real has
     // been offered to a handler, so there is no percentage to show.
     await page.goto("/dashboard/webhooks");
     const feed = page.locator("section", {

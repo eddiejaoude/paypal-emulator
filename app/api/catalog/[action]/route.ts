@@ -61,7 +61,7 @@ async function envRefusal(
   }
   if (sandboxSnapshotActive()) {
     return errorBody(
-      "STUDIO_SANDBOX_SNAPSHOT",
+      "PAYPAL_EMULATOR_SANDBOX_SNAPSHOT",
       snapshotRefusal("Checking or applying the catalog"),
       409,
     );

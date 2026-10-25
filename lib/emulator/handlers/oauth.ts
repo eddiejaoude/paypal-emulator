@@ -65,7 +65,7 @@ export function handleToken(body: Json, headers: Headers): EmulatorResponse {
       scope: "https://uri.paypal.com/services/payments/payment",
       access_token: accessToken,
       token_type: "Bearer",
-      app_id: "APP-STUDIO-OFFLINE",
+      app_id: "APP-PAYPAL-EMULATOR-OFFLINE",
       expires_in: expiresIn,
       nonce: nowIso(),
     },

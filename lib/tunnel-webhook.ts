@@ -38,7 +38,7 @@ export const WEBHOOK_PATH = "/api/webhooks/paypal";
 export interface RegisteredTunnelWebhook {
   id: string;
   /**
-   * null when the id came from STUDIO_TUNNEL_WEBHOOK_ID: nothing registered
+   * null when the id came from PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID: nothing registered
    * it, so nothing knows which app it belongs to. The receive route falls
    * back to the active profile for that case.
    */

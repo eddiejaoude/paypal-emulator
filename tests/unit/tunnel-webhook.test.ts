@@ -60,7 +60,7 @@ vi.mock("@/lib/env", () => ({
   isOffline: async () => env.offline,
 }));
 
-// Deferred so tempDataDir() has pointed STUDIO_DATA_DIR at the throwaway
+// Deferred so tempDataDir() has pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway
 // directory before the store modules first read it (lib/paypal-http imports
 // lib/state-store too).
 const { registerTunnelWebhook, unregisterTunnelWebhook, WEBHOOK_PATH } =

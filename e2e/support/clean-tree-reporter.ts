@@ -17,7 +17,7 @@ import { gitSandboxEnv } from "@/tests/support/git-sandbox";
  * Every server runs on a throwaway data dir and a throwaway catalog file, and
  * that is a claim about paths in environment variables — the kind that stays
  * true until someone adds a server, or adds a variable and forgets one entry.
- * `STUDIO_CATALOG_LOCKFILE` was exactly that: unset for all 12 servers, so
+ * `PAYPAL_EMULATOR_CATALOG_LOCKFILE` was exactly that: unset for all 12 servers, so
  * lib/catalog/lockfile.ts resolved <cwd>/paypal.catalog.lock.json and a
  * sandbox apply during a run would have written the developer's tree (#229).
  * Nobody noticed because nothing looked.

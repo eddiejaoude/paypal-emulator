@@ -99,7 +99,7 @@ beforeEach(async () => {
     );
   });
   vi.stubGlobal("fetch", fetchMock);
-  // Imported after tempDataDir has pointed STUDIO_DATA_DIR at this file's
+  // Imported after tempDataDir has pointed PAYPAL_EMULATOR_DATA_DIR at this file's
   // directory and fetch is stubbed, as workflow-action.test.ts does: a
   // static import would load the stores first (#285).
   route = await import("@/app/api/paypal-emulator/workflows/run/route");
@@ -168,7 +168,7 @@ describe("running a saved workflow headlessly", () => {
     const res = await post(JSON.stringify({ workflowId: id }));
     expect(res.status).toBe(422);
     expect(await res.json()).toEqual({
-      name: "STUDIO_WORKFLOW_NOT_HEADLESS",
+      name: "PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS",
       message: expect.stringMatching(/^Step 2 \(Buyer approves\) waits/),
     });
     expect(proxyCalls()).toEqual([]);
@@ -180,7 +180,7 @@ describe("running a saved workflow headlessly", () => {
     const res = await post(JSON.stringify({ workflowId: id }));
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
-      name: "STUDIO_WORKFLOW_NOT_RUN",
+      name: "PAYPAL_EMULATOR_WORKFLOW_NOT_RUN",
       message: expect.stringMatching(/no steps yet/),
     });
   });
@@ -196,7 +196,9 @@ describe("what it refuses", () => {
   ])("refuses %s with a 400", async (_, body) => {
     const res = await post(body);
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ name: "STUDIO_BAD_REQUEST" });
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_BAD_REQUEST",
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -204,7 +206,7 @@ describe("what it refuses", () => {
     const res = await post(JSON.stringify({ workflowId: "wf-0000000000ff" }));
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({
-      name: "STUDIO_WORKFLOW_NOT_FOUND",
+      name: "PAYPAL_EMULATOR_WORKFLOW_NOT_FOUND",
       message: "No saved workflow has the id wf-0000000000ff.",
     });
   });

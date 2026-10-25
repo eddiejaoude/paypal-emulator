@@ -5,7 +5,7 @@
  *
  * Four policies, all installed before each test file is evaluated:
  *
- * 1. The inherited `STUDIO_DATA_DIR` is replaced by a quarantine directory.
+ * 1. The inherited `PAYPAL_EMULATOR_DATA_DIR` is replaced by a quarantine directory.
  *    A module alias can refuse a data dir PayPal Emulator resolves in THIS process,
  *    but nothing in-process can see what a child does: several unit files
  *    launch `node scripts/*.mjs`, `git` and the pre-push hook, and a child
@@ -41,7 +41,7 @@ import {
   refuseRealDataPath,
 } from "./stubs/data-dir-check";
 
-process.env.STUDIO_DATA_DIR = QUARANTINE_DATA_DIR;
+process.env.PAYPAL_EMULATOR_DATA_DIR = QUARANTINE_DATA_DIR;
 delete process.env.PORT;
 
 const INSTALLED = Symbol.for("studio.test-filesystem-guard");
@@ -263,7 +263,7 @@ function guardChildProcessEnvironments(): void {
       apply(method, thisArg, args) {
         const env = curatedEnvironment(args);
         if (env !== null) {
-          const reason = refuseChildDataDir(env.STUDIO_DATA_DIR);
+          const reason = refuseChildDataDir(env.PAYPAL_EMULATOR_DATA_DIR);
           if (reason !== null) {
             throw refusal(
               `Refusing to launch ${name} with a hand-built environment`,

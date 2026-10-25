@@ -1,5 +1,5 @@
 /**
- * STUDIO_CATALOG_FILE and STUDIO_CATALOG_LOCKFILE as PATHS: what each value a
+ * PAYPAL_EMULATOR_CATALOG_FILE and PAYPAL_EMULATOR_CATALOG_LOCKFILE as PATHS: what each value a
  * developer can plausibly type resolves to, and what a refused one costs
  * (#255).
  *
@@ -7,7 +7,7 @@
  * two mistakes silent. An absolute override became `<cwd>/tmp/...` — a
  * directory created inside the working tree by a developer who believed they
  * had redirected the write out of it. A blank-but-not-empty one became a
- * FILENAME: `STUDIO_CATALOG_LOCKFILE="   "` wrote a file named three spaces
+ * FILENAME: `PAYPAL_EMULATOR_CATALOG_LOCKFILE="   "` wrote a file named three spaces
  * into the repo root and answered 200.
  *
  * The empty string was worse than either, and it is the reason the refusal
@@ -127,8 +127,8 @@ vi.mock("@/lib/paypal-api", () => ({
   activatePayPalPlan: async () => {},
 }));
 
-const LOCKFILE_VAR = "STUDIO_CATALOG_LOCKFILE";
-const CATALOG_VAR = "STUDIO_CATALOG_FILE";
+const LOCKFILE_VAR = "PAYPAL_EMULATOR_CATALOG_LOCKFILE";
+const CATALOG_VAR = "PAYPAL_EMULATOR_CATALOG_FILE";
 
 /** Whatever the file-level setup left in place, restored after every test. */
 const saved = {

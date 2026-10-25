@@ -59,7 +59,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   if (revision !== SDK_SHIM_REVISION) {
     return jsonError(
       404,
-      "STUDIO_SDK_SHIM_REVISION",
+      "PAYPAL_EMULATOR_SDK_SHIM_REVISION",
       `PayPal Emulator serves its v6 SDK shim at revision ${SDK_SHIM_REVISION} only ` +
         `(${SDK_SHIM_APPROVAL_PATH}). Reload the page so it loads the current shim.`,
       undefined,
@@ -71,7 +71,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   if (!token) {
     return jsonError(
       400,
-      "STUDIO_MISSING_TOKEN",
+      "PAYPAL_EMULATOR_MISSING_TOKEN",
       "Name the token: ?token=<order, subscription or setup token id>.",
       undefined,
       { headers },
@@ -81,7 +81,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   if (!(await isOffline())) {
     return jsonError(
       409,
-      "STUDIO_EMULATOR_DISABLED",
+      "PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED",
       "PayPal Emulator is showing real PayPal data, so its offline checkout is off " +
         "and nothing was approved here. Load PayPal's SDK from " +
         "https://www.sandbox.paypal.com/web-sdk/v6/core while you test " +
@@ -96,7 +96,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     if (!approval) {
       return jsonError(
         404,
-        "STUDIO_TOKEN_NOT_FOUND",
+        "PAYPAL_EMULATOR_TOKEN_NOT_FOUND",
         `PayPal Emulator holds no order, subscription or setup token ${token}. It ` +
           "may have been removed by a data reset: create it again.",
         undefined,
@@ -107,7 +107,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
   } catch (err) {
     return jsonError(
       500,
-      "STUDIO_STORE_UNAVAILABLE",
+      "PAYPAL_EMULATOR_STORE_UNAVAILABLE",
       `PayPal Emulator could not read ${token}: ${
         err instanceof Error ? err.message : "unknown error"
       }. Check that PayPal Emulator's data directory is readable, then try again.`,

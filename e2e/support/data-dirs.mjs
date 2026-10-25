@@ -13,7 +13,7 @@
  *
  * The children are named here rather than typed beside each consumer because
  * three consumers have to agree on them and the failure when they drift is
- * silence: playwright.config.ts points each server's STUDIO_DATA_DIR,
+ * silence: playwright.config.ts points each server's PAYPAL_EMULATOR_DATA_DIR,
  * catalog source and catalog lockfile at a child, the reset helper refuses
  * any directory that is not one of them, and the specs that read a server's
  * files from disk name the same directory the server writes. A spec that

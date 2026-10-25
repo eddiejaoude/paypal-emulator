@@ -30,12 +30,12 @@ tempDataDir("proxy-route", {
 
 /**
  * The one seam that could still move the base out from under the assertions:
- * a loopback STUDIO_PAYPAL_API_BASE exported in the developer's shell would
+ * a loopback PAYPAL_EMULATOR_PAYPAL_API_BASE exported in the developer's shell would
  * be honoured by the real `getApiBase()`. Cleared for the same reason
- * tempDataDir clears STUDIO_FORWARD_URL — a test must not read the
+ * tempDataDir clears PAYPAL_EMULATOR_FORWARD_URL — a test must not read the
  * environment it was launched from.
  */
-delete process.env.STUDIO_PAYPAL_API_BASE;
+delete process.env.PAYPAL_EMULATOR_PAYPAL_API_BASE;
 
 /** The one base a non-offline PayPal Emulator resolves with no override set. */
 const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
@@ -503,7 +503,7 @@ describe("limits", () => {
 
     expect(res.status).toBe(413);
     expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_PAYLOAD_TOO_LARGE",
+      "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
     );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(storedLog().requestBody).toContain("over the proxy limit");
@@ -526,7 +526,7 @@ describe("limits", () => {
 
     expect(res.status).toBe(502);
     const body = (await res.json()) as { name: string; message: string };
-    expect(body.name).toBe("STUDIO_PROXY_ERROR");
+    expect(body.name).toBe("PAYPAL_EMULATOR_PROXY_ERROR");
     expect(body.message).toBe("Target did not answer within 30s");
 
     const signal = (fetchMock.mock.calls[0]?.[1] as { signal: AbortSignal })
@@ -560,7 +560,7 @@ describe("limits", () => {
 describe("a target that misbehaves", () => {
   it("refuses a redirect off the target and says so", async () => {
     // targetUrl is built from getApiBase(), and a loopback
-    // STUDIO_PAYPAL_API_BASE stand-in answering 307 would otherwise move the
+    // PAYPAL_EMULATOR_PAYPAL_API_BASE stand-in answering 307 would otherwise move the
     // developer's request to a host PayPal Emulator was never pointed at — while the
     // Requests-page row went on naming the configured target (#274 security
     // review residual). Undici reports the refusal exactly as it reports a
@@ -584,7 +584,7 @@ describe("a target that misbehaves", () => {
     const body = (await res.json()) as { name: string; message: string };
     // Named, not an opaque gateway error: "fetch failed" would send the
     // developer looking for a network fault that is not there.
-    expect(body.name).toBe("STUDIO_PROXY_REDIRECT_REFUSED");
+    expect(body.name).toBe("PAYPAL_EMULATOR_PROXY_REDIRECT_REFUSED");
     expect(body.message).toContain("with a redirect");
     expect(body.message).toContain(`${SANDBOX_BASE}/v2/checkout/orders`);
     expect(storedLog().responseBody).toContain("redirect");

@@ -58,7 +58,7 @@ import type { InValue } from "@libsql/client";
  * two hours ago: the very contradiction #104 is about, one click deeper.
  * Re-signing keeps the guarantee that replaying a seeded delivery verifies
  * SUCCESS. Only MOCK-RCV-* rows qualify — a WH-MOCK-* emulator delivery, a
- * STUDIO-POLL-* forward and a real tunnel delivery are records of something
+ * PAYPAL-EMULATOR-POLL-* forward and a real tunnel delivery are records of something
  * that happened at a particular moment, and nothing here touches them.
  *
  * What is deliberately NOT rewritten: the `raw` archive columns — a

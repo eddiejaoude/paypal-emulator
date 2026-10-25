@@ -641,7 +641,7 @@ function SidebarPanel({
       <div className="shrink-0 space-y-2 border-t border-zinc-800 px-3 py-3">
         {/* API target — flips Local emulator ⇄ PayPal sandbox, or a locked
             badge (plus the reason, on screen) when the target is pinned: no
-            stored sandbox app, or STUDIO_OFFLINE=1. This is the MODE switch;
+            stored sandbox app, or PAYPAL_EMULATOR_OFFLINE=1. This is the MODE switch;
             the header chip beside the search box picks which sandbox app
             authenticates, which is a different question. */}
         <EnvToggle

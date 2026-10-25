@@ -241,8 +241,8 @@ describe("arguments", () => {
 describe("live PayPal", () => {
   it.each([
     [
-      "STUDIO_ALLOW_LIVE set to anything, empty included",
-      { STUDIO_ALLOW_LIVE: "" },
+      "PAYPAL_EMULATOR_ALLOW_LIVE set to anything, empty included",
+      { PAYPAL_EMULATOR_ALLOW_LIVE: "" },
     ],
     [
       "PAYPAL_ENVIRONMENT live, in any case and spacing",
@@ -259,14 +259,14 @@ describe("live PayPal", () => {
 
   it("exits 2 before reading any workflow when live intent is declared", async () => {
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-    vi.stubEnv("STUDIO_ALLOW_LIVE", "1");
+    vi.stubEnv("PAYPAL_EMULATOR_ALLOW_LIVE", "1");
     try {
       expect(await main(["missing.json"])).toBe(2);
     } finally {
       vi.unstubAllEnvs();
     }
     expect(String(stderr.mock.calls[0]?.[0])).toMatch(
-      /STUDIO_ALLOW_LIVE is set/,
+      /PAYPAL_EMULATOR_ALLOW_LIVE is set/,
     );
   });
 
@@ -460,7 +460,7 @@ describe("the isolated PayPal Emulator", () => {
     const env = paypalEmulatorEnv(
       {
         PAYPAL_ENVIRONMENT: "sandbox",
-        STUDIO_DATA_DIR: ".studio",
+        PAYPAL_EMULATOR_DATA_DIR: ".studio",
         PATH: "/bin",
       },
       { port: 54321, dataDir: "/tmp/run", sandbox: false },
@@ -468,20 +468,23 @@ describe("the isolated PayPal Emulator", () => {
     expect(env).toEqual({
       PATH: "/bin",
       PAYPAL_ENVIRONMENT: "",
-      STUDIO_OFFLINE: "1",
-      STUDIO_DATA_DIR: "/tmp/run",
-      STUDIO_CATALOG_FILE: join("/tmp/run", "paypal.catalog.ts"),
-      STUDIO_CATALOG_LOCKFILE: join("/tmp/run", "paypal.catalog.lock.json"),
-      STUDIO_MOCK_URL: "http://127.0.0.1:54321/api/mock",
+      PAYPAL_EMULATOR_OFFLINE: "1",
+      PAYPAL_EMULATOR_DATA_DIR: "/tmp/run",
+      PAYPAL_EMULATOR_CATALOG_FILE: join("/tmp/run", "paypal.catalog.ts"),
+      PAYPAL_EMULATOR_CATALOG_LOCKFILE: join(
+        "/tmp/run",
+        "paypal.catalog.lock.json",
+      ),
+      PAYPAL_EMULATOR_MOCK_URL: "http://127.0.0.1:54321/api/mock",
     });
   });
 
   it("unpins offline for a sandbox run, overriding a pin in .env.local", () => {
     expect(
       paypalEmulatorEnv(
-        { STUDIO_OFFLINE: "1" },
+        { PAYPAL_EMULATOR_OFFLINE: "1" },
         { port: 1, dataDir: "/d", sandbox: true },
-      ).STUDIO_OFFLINE,
+      ).PAYPAL_EMULATOR_OFFLINE,
     ).toBe("");
   });
 
@@ -507,7 +510,7 @@ describe("results", () => {
     });
     expect(
       entryFor(NAMED, 422, {
-        name: "STUDIO_WORKFLOW_NOT_HEADLESS",
+        name: "PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS",
         message: "needs a buyer",
       }),
     ).toEqual({ ...NAMED, status: "unsupported", message: "needs a buyer" });
@@ -538,7 +541,7 @@ describe("results", () => {
   it("counts every outcome and exits 0 only when every workflow passed", () => {
     const passed = entryFor(NAMED, 200, result("passed"));
     const unsupported = entryFor(NAMED, 422, {
-      name: "STUDIO_WORKFLOW_NOT_HEADLESS",
+      name: "PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS",
       message: "m",
     });
     const entries = [
@@ -585,7 +588,7 @@ describe("results", () => {
         entryFor(NAMED, 200, result("passed")),
         entryFor(NAMED, 200, result("failed")),
         entryFor({ source: 'needs "buyer".json', workflowId: "wf-1" }, 422, {
-          name: "STUDIO_WORKFLOW_NOT_HEADLESS",
+          name: "PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS",
           message: "Step 2 waits for a buyer\u0007",
         }),
       ],
@@ -706,7 +709,7 @@ describe("results", () => {
     expect(
       progressLines(
         entryFor(NAMED, 422, {
-          name: "STUDIO_WORKFLOW_NOT_HEADLESS",
+          name: "PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS",
           message: "m",
         }),
       ),
@@ -823,14 +826,14 @@ describe("live intent in a .env file", () => {
     writeFileSync(flow, DEFINITION);
     const env: NodeJS.ProcessEnv = {
       ...process.env,
-      STUDIO_DATA_DIR: childDataDir,
+      PAYPAL_EMULATOR_DATA_DIR: childDataDir,
     };
     // NODE_ENV=test would make @next/env skip .env.local, the file under
     // test, and the shell's own answers would win over the file's.
     for (const name of [
       "NODE_ENV",
       "PAYPAL_ENVIRONMENT",
-      "STUDIO_ALLOW_LIVE",
+      "PAYPAL_EMULATOR_ALLOW_LIVE",
       "INIT_CWD",
       "__NEXT_PROCESSED_ENV",
     ]) {
@@ -849,8 +852,8 @@ describe("live intent in a .env file", () => {
       /^PAYPAL_ENVIRONMENT is live, in the shell or in a \.env file/,
     ],
     [
-      "STUDIO_ALLOW_LIVE=",
-      /^STUDIO_ALLOW_LIVE is set, in the shell or in a \.env file/,
+      "PAYPAL_EMULATOR_ALLOW_LIVE=",
+      /^PAYPAL_EMULATOR_ALLOW_LIVE is set, in the shell or in a \.env file/,
     ],
   ])(
     "refuses %s in .env.local, which the child PayPal Emulator would otherwise never see",

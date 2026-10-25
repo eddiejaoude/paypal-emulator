@@ -8,7 +8,7 @@ import { at } from "@/tests/support/at";
  * The development-only bypass, switched on for real.
  *
  * This spec runs against a PayPal Emulator server started with
- * STUDIO_FORWARD_UNVERIFIED=true (see playwright.config.ts). It proves two
+ * PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true (see playwright.config.ts). It proves two
  * things that only matter together: the escape hatch works, and it is
  * impossible to leave running unnoticed — every surface says so, and the
  * forwarded request itself carries a marker the handler can refuse on.
@@ -85,7 +85,7 @@ test.beforeAll(async ({ request }) => {
   expect(res.ok()).toBe(true);
 });
 
-test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
+test.describe("PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass", () => {
   test("forwards a delivery that failed verification, marked as an override", async ({
     request,
   }) => {
@@ -130,7 +130,7 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
       "Forwarded despite failing verification",
     );
     await expect(
-      dialog.getByText(/STUDIO_FORWARD_UNVERIFIED=true/),
+      dialog.getByText(/PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true/),
     ).toBeVisible();
     await page.keyboard.press("Escape");
   });
@@ -141,7 +141,9 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
     await page.goto("/dashboard/webhooks");
     const banner = page.getByTestId("unverified-forward-banner");
     await expect(banner).toBeVisible();
-    await expect(banner).toContainText("STUDIO_FORWARD_UNVERIFIED=true");
+    await expect(banner).toContainText(
+      "PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true",
+    );
 
     // The header chip polls on mount — it must warn on every page, not just
     // this one.

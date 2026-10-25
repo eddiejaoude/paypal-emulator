@@ -82,7 +82,7 @@ export const SYNC_STATE_LABEL = {
  * would refuse.
  */
 export const OFFLINE_PIN_HINT =
-  "STUDIO_OFFLINE=1 pins the local emulator. Remove it from your environment " +
+  "PAYPAL_EMULATOR_OFFLINE=1 pins the local emulator. Remove it from your environment " +
   "and restart PayPal Emulator to reach PayPal's sandbox.";
 
 /** What a stored profile is FOR while the emulator is answering. */
@@ -178,7 +178,7 @@ export const MCP_PATH = "/api/mcp";
  * own visible heading (#1015). Every sentence that sends a developer to set
  * the target names this control, not a file to edit: the target used to be
  * environment-only, and the header chip, Health, handler coverage and the
- * Test Lab all said to set STUDIO_FORWARD_URL in .env while linking to a
+ * Test Lab all said to set PAYPAL_EMULATOR_FORWARD_URL in .env while linking to a
  * read-only row.
  */
 export const FORWARD_TARGET_LABEL = "Forward target";
@@ -214,17 +214,17 @@ export const ADD_SANDBOX_APP_HREF =
   "/dashboard/settings?tab=sandbox#sandbox-profiles";
 
 /**
- * Why the Settings field is locked while STUDIO_FORWARD_URL is set: shown
+ * Why the Settings field is locked while PAYPAL_EMULATOR_FORWARD_URL is set: shown
  * beside the disabled field, and returned by the Server Action that refuses
  * a save in that state, so the reason a developer reads is the same either
- * way (the STUDIO_OFFLINE=1 lock on the API target is the precedent).
+ * way (the PAYPAL_EMULATOR_OFFLINE=1 lock on the API target is the precedent).
  */
 export const FORWARD_TARGET_ENV_LOCKED =
-  "STUDIO_FORWARD_URL in PayPal Emulator's environment sets the forward target, and it takes precedence over this field. Unset it and restart PayPal Emulator to set the target here.";
+  "PAYPAL_EMULATOR_FORWARD_URL in PayPal Emulator's environment sets the forward target, and it takes precedence over this field. Unset it and restart PayPal Emulator to set the target here.";
 
 /**
  * What the locked field adds when a target saved in Settings is waiting
- * behind STUDIO_FORWARD_URL: it takes over deliveries again the moment the
+ * behind PAYPAL_EMULATOR_FORWARD_URL: it takes over deliveries again the moment the
  * variable is unset, and nothing else on screen would say so.
  */
 export function shadowedTargetNotice(url: string): string {

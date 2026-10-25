@@ -17,10 +17,10 @@ It installs the storefront the first time, then starts PayPal Emulator and the s
 Or two terminals. PayPal Emulator first, from the repository root:
 
 ```bash
-STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev
+PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev
 ```
 
-`STUDIO_OFFLINE=1` pins the API target to the [local emulator](/docs/modes), and `STUDIO_FORWARD_URL` aims [webhook forwarding](/docs/webhooks) at the storefront's handler. PayPal Emulator serves `127.0.0.1:2999` as usual.
+`PAYPAL_EMULATOR_OFFLINE=1` pins the API target to the [local emulator](/docs/modes), and `PAYPAL_EMULATOR_FORWARD_URL` aims [webhook forwarding](/docs/webhooks) at the storefront's handler. PayPal Emulator serves `127.0.0.1:2999` as usual.
 
 Then the storefront:
 

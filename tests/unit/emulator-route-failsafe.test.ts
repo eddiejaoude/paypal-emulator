@@ -41,7 +41,7 @@ let route: typeof RouteModule;
 let token: string;
 
 // Imported here, not at the top, so the route arrives after tempDataDir has
-// pointed STUDIO_DATA_DIR at the throwaway directory. Belt and braces since
+// pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway directory. Belt and braces since
 // #285: lib/db resolves its file path per use, not at module load.
 beforeAll(async () => {
   route = await import("@/app/api/mock/[...path]/route");

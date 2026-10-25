@@ -41,7 +41,7 @@ beforeAll(async () => {
       SERVER,
     ],
     {
-      env: { ...process.env, STUDIO_FROZEN_NOW: FROZEN_NOW },
+      env: { ...process.env, PAYPAL_EMULATOR_FROZEN_NOW: FROZEN_NOW },
       stdio: ["ignore", "pipe", "inherit"],
     },
   );

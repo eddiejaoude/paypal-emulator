@@ -24,7 +24,7 @@ import {
   POLL_TRANSMISSION_PREFIX,
   signCertDelivery,
   signWebhookDelivery,
-  STUDIO_SIGNING_KEY,
+  PAYPAL_EMULATOR_SIGNING_KEY,
   verifyCertDelivery,
   verifyRawDelivery,
   verifyWebhookDelivery,
@@ -61,7 +61,7 @@ describe("signWebhookDelivery", () => {
     // sig = HMAC-SHA256(key, `${id}|${time}|${sha256hex(rawBody)}`) — pinned
     // here because handlers verifying offline may implement it themselves.
     const bodyHash = createHash("sha256").update(rawBody).digest("hex");
-    const expected = createHmac("sha256", STUDIO_SIGNING_KEY)
+    const expected = createHmac("sha256", PAYPAL_EMULATOR_SIGNING_KEY)
       .update(`${transmissionId}|${transmissionTime}|${bodyHash}`)
       .digest("hex");
     expect(sig).toBe(expected);

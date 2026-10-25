@@ -25,7 +25,7 @@ import {
   TREND_BUCKETS,
   type InboxCall,
 } from "@/lib/error-groups";
-import { STUDIO_ORIGINS } from "@/lib/proxy-headers";
+import { PAYPAL_EMULATOR_ORIGINS } from "@/lib/proxy-headers";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 
 tempDataDir("error-groups", {
@@ -136,7 +136,7 @@ describe("grouping failed calls", () => {
     expect(sourceOf("req-unlisted")).toBe("unlisted");
     // The inbox renders REQUEST_SOURCE_LABELS[group.source], so every
     // sender it can be handed has to have a name there.
-    for (const origin of [...STUDIO_ORIGINS, "unlisted"] as const) {
+    for (const origin of [...PAYPAL_EMULATOR_ORIGINS, "unlisted"] as const) {
       expect(REQUEST_SOURCE_LABELS[origin], origin).toBeTruthy();
     }
   });
@@ -174,14 +174,17 @@ describe("grouping failed calls", () => {
     [
       "a PayPal Emulator refusal",
       413,
-      JSON.stringify({ name: "STUDIO_PAYLOAD_TOO_LARGE", message: "Too big" }),
+      JSON.stringify({
+        name: "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
+        message: "Too big",
+      }),
       "studio-refusal",
     ],
     [
       "a strict cassette miss",
       409,
       JSON.stringify({
-        name: "STUDIO_CASSETTE_MISS",
+        name: "PAYPAL_EMULATOR_CASSETTE_MISS",
         details: [{ issue: "CASSETTE_MISS" }],
       }),
       "studio-refusal",

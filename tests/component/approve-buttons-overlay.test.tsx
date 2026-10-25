@@ -21,9 +21,9 @@ const { approveOrderAction } = vi.hoisted(() => ({
 vi.mock("@/app/actions/approval", () => ({ approveOrderAction }));
 
 const assign = vi.fn();
-const STUDIO_RETURN =
+const PAYPAL_EMULATOR_RETURN =
   "http://localhost:2999/approve?token=I-OVERLAY1&PayerID=MOCKPAYER123";
-const STUDIO_CANCEL = "http://localhost:2999/approve?cancelled=1";
+const PAYPAL_EMULATOR_CANCEL = "http://localhost:2999/approve?cancelled=1";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -60,7 +60,7 @@ describe("ApproveButtons and PayPal Emulator's own return leg", () => {
   it("settles approval in place inside the overlay, and says why", async () => {
     approveOrderAction.mockResolvedValueOnce({
       success: true,
-      returnUrl: STUDIO_RETURN,
+      returnUrl: PAYPAL_EMULATOR_RETURN,
     });
     render(buttons(true, true));
     // No promise of a redirect that will not happen.
@@ -75,7 +75,7 @@ describe("ApproveButtons and PayPal Emulator's own return leg", () => {
   });
 
   it("settles a cancel in place inside the overlay, and says why", async () => {
-    render(buttons(true, true, STUDIO_CANCEL));
+    render(buttons(true, true, PAYPAL_EMULATOR_CANCEL));
     await press("Cancel and return");
     expect(await screen.findByText("Checkout cancelled")).toBeTruthy();
     expect(
@@ -96,11 +96,13 @@ describe("ApproveButtons and PayPal Emulator's own return leg", () => {
   it("boundary: the standalone page follows PayPal Emulator's own return_url", async () => {
     approveOrderAction.mockResolvedValueOnce({
       success: true,
-      returnUrl: STUDIO_RETURN,
+      returnUrl: PAYPAL_EMULATOR_RETURN,
     });
     render(buttons(false, true));
     expect(screen.getByText(/Approving redirects/)).toBeTruthy();
     await press("Approve payment");
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(STUDIO_RETURN));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(PAYPAL_EMULATOR_RETURN),
+    );
   });
 });

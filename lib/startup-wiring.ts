@@ -27,7 +27,7 @@ import { sandboxSnapshotActive } from "@/lib/state-store";
  *
  * Each value comes from the one helper that already composes it for the UI
  * (lib/env.ts), so the terminal and Connect cannot disagree. The URLs follow
- * the port PayPal Emulator is bound to (`getPayPalEmulatorPort`, unless STUDIO_MOCK_URL
+ * the port PayPal Emulator is bound to (`getPayPalEmulatorPort`, unless PAYPAL_EMULATOR_MOCK_URL
  * overrides it), exactly as the dashboard's do. That is only right because
  * Next writes the bound port to process.env.PORT in its `listening` handler
  * before it prepares the app and runs `register()`, under `next dev` and
@@ -63,13 +63,13 @@ const DASHBOARD_PATH = "/dashboard";
 
 /**
  * Whether the block stays unprinted: on any CI runner, so CI logs stay
- * stable, and on the one e2e server that sets STUDIO_E2E=1
+ * stable, and on the one e2e server that sets PAYPAL_EMULATOR_E2E=1
  * (playwright.config.ts). The suite's other servers do print it, into their
  * webServer log. `CI` is read the way playwright.config.ts reads it: any
  * non-empty value.
  */
 function startupWiringSuppressed(): boolean {
-  return process.env.STUDIO_E2E === "1" || !!process.env.CI;
+  return process.env.PAYPAL_EMULATOR_E2E === "1" || !!process.env.CI;
 }
 
 /**
@@ -94,7 +94,7 @@ export async function readStartupWiring(): Promise<StartupWiring> {
 function targetLine(target: StartupApiTarget): string {
   if (target.kind === "emulator") {
     return target.pinned
-      ? `${MODE_LABEL.offline} (locked by STUDIO_OFFLINE=1)`
+      ? `${MODE_LABEL.offline} (locked by PAYPAL_EMULATOR_OFFLINE=1)`
       : MODE_LABEL.offline;
   }
   return target.snapshot
@@ -106,7 +106,7 @@ function targetLine(target: StartupApiTarget): string {
 function forwardLine(forward: StartupWiring["forward"]): string {
   if (!forward) return `none: set ${FORWARD_TARGET_LOCATION}`;
   return forward.source === "env"
-    ? `${forward.url} (from STUDIO_FORWARD_URL)`
+    ? `${forward.url} (from PAYPAL_EMULATOR_FORWARD_URL)`
     : `${forward.url} (saved in Settings)`;
 }
 

@@ -50,7 +50,7 @@ import { toUtcIso } from "./payment-key";
 // a module constant. This was `const DATA_DIR = dataDir()`, which froze the
 // answer at the moment the first static import chain reached this file:
 // because ESM hoists imports above every statement, a unit test that
-// redirected STUDIO_DATA_DIR on its first line had already lost, and the
+// redirected PAYPAL_EMULATOR_DATA_DIR on its first line had already lost, and the
 // suite opened — and wrote — the developer's real .studio (#285).
 //
 // This IS on the query path, and the comment used to claim otherwise:
@@ -60,7 +60,7 @@ import { toUtcIso } from "./payment-key";
 // that readState() performs on the same call, so there is still nothing to
 // memoise — but a comment that misdescribes a hot path is how the next
 // person makes a bad decision about it. lib/state-store.ts does memoise its
-// half, keyed on BOTH inputs dataDir() reads, so a changed STUDIO_DATA_DIR
+// half, keyed on BOTH inputs dataDir() reads, so a changed PAYPAL_EMULATOR_DATA_DIR
 // has to miss.
 
 /** The offline environment's file. The one basename with no profile in it. */
@@ -424,7 +424,7 @@ function currentEnv(): DbEnv {
 function openDb(env: DbEnv): Promise<Client> {
   // Resolved ONCE, here, and passed down. bootstrapDb awaits
   // migrateLegacyDb() before it opens anything, and it used to ask for the
-  // path again on the other side of that await — so a STUDIO_DATA_DIR that
+  // path again on the other side of that await — so a PAYPAL_EMULATOR_DATA_DIR that
   // moved during it cached a client under the OLD dir's key with the NEW
   // dir's file open, and every later request for the old file was answered
   // with the new one. Only a test can move the dir mid-await, and a test is
@@ -657,7 +657,7 @@ export async function getDbForEnv(env: DbEnv): Promise<Client> {
 //
 // A single `let migrationPromise` was the last data-dir memo in this file
 // keyed on nothing: doMigrateLegacyDb reads the dir once and the promise was
-// never re-evaluated, so after a change of STUDIO_DATA_DIR a legacy
+// never re-evaluated, so after a change of PAYPAL_EMULATOR_DATA_DIR a legacy
 // events.db in the NEW dir was never adopted — the frozen constant #285 was
 // about, in its last hiding place. Harmless for a server (the dir never
 // moves) and for every test today, which is exactly why it survived the
@@ -871,7 +871,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- The stored profile whose PayPal app owns that endpoint, so a
         -- re-verify asks PayPal with the owner's token rather than the
         -- active profile's (#837). NULL when no owner was recorded: the
-        -- seeded STUDIO_TUNNEL_WEBHOOK_ID, a local delivery, or a row
+        -- seeded PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID, a local delivery, or a row
         -- written before this column existed.
         verification_profile_id TEXT,
         -- PayPal's own event id, read out of the body at insert time. This is

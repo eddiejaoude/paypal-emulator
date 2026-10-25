@@ -13,7 +13,7 @@
  * Products are absent too: their ids are set explicitly on create, so they're
  * the same everywhere and derivable from the key.
  *
- * The path is overridable via STUDIO_CATALOG_LOCKFILE: relative to the
+ * The path is overridable via PAYPAL_EMULATOR_CATALOG_LOCKFILE: relative to the
  * working directory, or absolute, and a blank value is refused rather than
  * treated as a filename (`resolvePathOverride`). That is how every test
  * server keeps its own.
@@ -73,7 +73,7 @@ export function emptyLockfile(): Lockfile {
 
 /**
  * Where the lockfile sits: beside the catalog in the repo root, unless
- * STUDIO_CATALOG_LOCKFILE moves it.
+ * PAYPAL_EMULATOR_CATALOG_LOCKFILE moves it.
  *
  * Every e2e server IS given that variable, pointed inside its own throwaway
  * data dir — playwright.config.ts's `paypalEmulatorServer()` derives it from the same
@@ -91,8 +91,8 @@ export function emptyLockfile(): Lockfile {
  */
 export function lockfilePath(): string {
   return resolvePathOverride(
-    "STUDIO_CATALOG_LOCKFILE",
-    process.env.STUDIO_CATALOG_LOCKFILE,
+    "PAYPAL_EMULATOR_CATALOG_LOCKFILE",
+    process.env.PAYPAL_EMULATOR_CATALOG_LOCKFILE,
     "paypal.catalog.lock.json",
   );
 }
@@ -114,7 +114,7 @@ export async function readLockfile(): Promise<Lockfile> {
   // ABOVE the try: a refused override (see `lockfilePath`) is a configuration
   // fault the caller must see, and the handler below exists to turn a missing
   // file into an empty lockfile. Inside, the two were indistinguishable, and
-  // that is how a blank STUDIO_CATALOG_LOCKFILE reached the first PayPal
+  // that is how a blank PAYPAL_EMULATOR_CATALOG_LOCKFILE reached the first PayPal
   // create before anything complained (#255).
   const path = lockfilePath();
   let text: string;

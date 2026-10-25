@@ -11,7 +11,7 @@ import { E2E_CATALOG_FILE, E2E_DATA_DIRS } from "./support/data-dirs.mjs";
  * The assertion is the FILE, not the code preview: the preview and the save
  * both come from catalogToCode, so asserting the preview would only prove
  * codegen agrees with itself. Save writes to the throwaway
- * STUDIO_CATALOG_FILE (playwright.config.ts), and the file is restored
+ * PAYPAL_EMULATOR_CATALOG_FILE (playwright.config.ts), and the file is restored
  * afterwards because the catalog specs that follow diff against the canonical
  * catalog.
  *

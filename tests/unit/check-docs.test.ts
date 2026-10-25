@@ -54,12 +54,12 @@ const problemsOf = (root: string) => checkDocs({ root }).problems;
 describe("check:docs — env table", () => {
   it("reports an undocumented process.env read at its file and line", () => {
     const root = repo({
-      "README.md": readme(["STUDIO_WIDGET_URL"]),
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
       // Read inside a function: a module-scope read is what the env-lazy
       // check refuses, and each case here is about one check.
       "lib/thing.ts": [
-        "export const a = () => process.env.STUDIO_WIDGET_URL;",
-        "export const b = () => process.env.STUDIO_NEW_KNOB;",
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+        "export const b = () => process.env.PAYPAL_EMULATOR_NEW_KNOB;",
       ].join("\n"),
     });
 
@@ -71,13 +71,17 @@ describe("check:docs — env table", () => {
       file: "lib/thing.ts",
       line: 2,
     });
-    expect(problems[0].message).toContain("STUDIO_NEW_KNOB");
+    expect(problems[0].message).toContain("PAYPAL_EMULATOR_NEW_KNOB");
   });
 
   it("reports a documented variable nothing reads any more", () => {
     const root = repo({
-      "README.md": readme(["STUDIO_WIDGET_URL", "STUDIO_GONE"]),
-      "lib/thing.ts": "export const a = () => process.env.STUDIO_WIDGET_URL;",
+      "README.md": readme([
+        "PAYPAL_EMULATOR_WIDGET_URL",
+        "PAYPAL_EMULATOR_GONE",
+      ]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
     });
 
     const problems = problemsOf(root);
@@ -88,14 +92,14 @@ describe("check:docs — env table", () => {
       file: "README.md",
       line: 8,
     });
-    expect(problems[0].message).toContain("STUDIO_GONE");
+    expect(problems[0].message).toContain("PAYPAL_EMULATOR_GONE");
   });
 
   it("accepts bracket reads and platform variables from the allowlist", () => {
     const root = repo({
-      "README.md": readme(["STUDIO_WIDGET_URL"]),
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
-        'export const a = () => process.env["STUDIO_WIDGET_URL"];',
+        'export const a = () => process.env["PAYPAL_EMULATOR_WIDGET_URL"];',
       "scripts/gate.mjs": "const s = process.env.GITHUB_STEP_SUMMARY;",
     });
 
@@ -108,13 +112,13 @@ describe("check:docs — env table", () => {
     // Configuration table would be a lie in the other direction, so a
     // comment is prose about a variable and not a read of it.
     const root = repo({
-      "README.md": readme(["STUDIO_WIDGET_URL"]),
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "e2e/support/thing.ts": [
         "/**",
         " * The package reads process.env.SOMEBODY_ELSES_KNOB itself.",
         " */",
         "// and process.env.NOR_THIS_ONE",
-        "const a = process.env.STUDIO_WIDGET_URL;",
+        "const a = process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ].join("\n"),
     });
 
@@ -130,15 +134,15 @@ describe("check:docs — env-lazy", () => {
    * database, and only on the machines that had one.
    */
   const lazyRepo = (files: Record<string, string>) =>
-    repo({ "README.md": readme(["STUDIO_WIDGET_URL"]), ...files });
+    repo({ "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]), ...files });
 
   it("reports a module-scope read at its file and line", () => {
     const root = lazyRepo({
       "lib/thing.ts": [
         "export function lazy() {",
-        "  return process.env.STUDIO_WIDGET_URL;",
+        "  return process.env.PAYPAL_EMULATOR_WIDGET_URL;",
         "}",
-        "export const eager = process.env.STUDIO_WIDGET_URL;",
+        "export const eager = process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ].join("\n"),
     });
 
@@ -146,7 +150,7 @@ describe("check:docs — env-lazy", () => {
 
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({ file: "lib/thing.ts", line: 4 });
-    expect(problems[0].message).toContain("STUDIO_WIDGET_URL");
+    expect(problems[0].message).toContain("PAYPAL_EMULATOR_WIDGET_URL");
   });
 
   it("reports the accessor call one step removed from the read", () => {
@@ -155,7 +159,7 @@ describe("check:docs — env-lazy", () => {
     const root = lazyRepo({
       "lib/env-flags.ts": [
         "export function dataDir() {",
-        "  return process.env.STUDIO_WIDGET_URL ?? '.studio';",
+        "  return process.env.PAYPAL_EMULATOR_WIDGET_URL ?? '.studio';",
         "}",
       ].join("\n"),
       "lib/state-store.ts": [
@@ -184,7 +188,7 @@ describe("check:docs — env-lazy", () => {
     const root = lazyRepo({
       "lib/env.ts": [
         "export function publicUrl() {",
-        "  return process.env.STUDIO_WIDGET_URL ?? 'http://127.0.0.1';",
+        "  return process.env.PAYPAL_EMULATOR_WIDGET_URL ?? 'http://127.0.0.1';",
         "}",
       ].join("\n"),
       "lib/wire.ts": [
@@ -217,7 +221,7 @@ describe("check:docs — env-lazy", () => {
     // one people delete.
     const root = lazyRepo({
       "lib/env.ts":
-        "export function publicUrl() { return process.env.STUDIO_WIDGET_URL; }",
+        "export function publicUrl() { return process.env.PAYPAL_EMULATOR_WIDGET_URL; }",
       "lib/wire.ts": [
         "import { publicUrl } from './env';",
         "export function buildLink(id: string) {",
@@ -241,7 +245,7 @@ describe("check:docs — env-lazy", () => {
     // the shape of the trap.
     const root = lazyRepo({
       "lib/thing.ts":
-        "export const eager = (() => process.env.STUDIO_WIDGET_URL)();",
+        "export const eager = (() => process.env.PAYPAL_EMULATOR_WIDGET_URL)();",
     });
 
     expect(problemsOf(root).filter((p) => p.check === "env-lazy")).toHaveLength(
@@ -255,9 +259,9 @@ describe("check:docs — env-lazy", () => {
     const root = lazyRepo({
       "lib/thing.ts": [
         "export class Widget {",
-        "  static url = process.env.STUDIO_WIDGET_URL;",
+        "  static url = process.env.PAYPAL_EMULATOR_WIDGET_URL;",
         "  read() {",
-        "    return process.env.STUDIO_WIDGET_URL;",
+        "    return process.env.PAYPAL_EMULATOR_WIDGET_URL;",
         "  }",
         "}",
       ].join("\n"),
@@ -274,11 +278,13 @@ describe("check:docs — env-lazy", () => {
     // invocation, so a value read as they load cannot outlive the answer it
     // was read for. Only the long-lived process is audited.
     const root = lazyRepo({
-      "scripts/gate.mjs": "const s = process.env.STUDIO_WIDGET_URL;",
-      "e2e/support/ports.ts": "export const p = process.env.STUDIO_WIDGET_URL;",
-      "playwright.config.ts": "const c = process.env.STUDIO_WIDGET_URL;",
+      "scripts/gate.mjs": "const s = process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+      "e2e/support/ports.ts":
+        "export const p = process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+      "playwright.config.ts":
+        "const c = process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       "lib/thing.ts":
-        "export const read = () => process.env.STUDIO_WIDGET_URL;",
+        "export const read = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
     });
 
     expect(problemsOf(root).filter((p) => p.check === "env-lazy")).toEqual([]);
@@ -795,8 +801,9 @@ describe("check:docs — .env.example", () => {
   // scripts/check-docs.mjs rather than the check.
   it("reports a documented variable the example file never offers", () => {
     const root = repo({
-      "README.md": readme(["STUDIO_WIDGET_URL"]),
-      "lib/thing.ts": "export const a = () => process.env.STUDIO_WIDGET_URL;",
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ".env.example": "# Nothing to see here.\n",
     });
 
@@ -808,14 +815,16 @@ describe("check:docs — .env.example", () => {
       file: "README.md",
       line: 7,
     });
-    expect(problems[0].message).toContain("STUDIO_WIDGET_URL");
+    expect(problems[0].message).toContain("PAYPAL_EMULATOR_WIDGET_URL");
   });
 
   it("reports a variable the example file offers with no row of its own", () => {
     const root = repo({
-      "README.md": readme(["STUDIO_WIDGET_URL"]),
-      "lib/thing.ts": "export const a = () => process.env.STUDIO_WIDGET_URL;",
-      ".env.example": "STUDIO_WIDGET_URL=\nSTUDIO_MYSTERY=1\n",
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+      ".env.example":
+        "PAYPAL_EMULATOR_WIDGET_URL=\nPAYPAL_EMULATOR_MYSTERY=1\n",
     });
 
     const problems = problemsOf(root);
@@ -826,7 +835,7 @@ describe("check:docs — .env.example", () => {
       file: ".env.example",
       line: 2,
     });
-    expect(problems[0].message).toContain("STUDIO_MYSTERY");
+    expect(problems[0].message).toContain("PAYPAL_EMULATOR_MYSTERY");
   });
 
   it("counts a commented-out variable as offered", () => {
@@ -834,21 +843,23 @@ describe("check:docs — .env.example", () => {
     // what makes PayPal Emulator run offline — so a row is "offered" when the reader
     // can find and uncomment it.
     const root = repo({
-      "README.md": readme(["STUDIO_WIDGET_URL"]),
-      "lib/thing.ts": "export const a = () => process.env.STUDIO_WIDGET_URL;",
-      ".env.example": "# STUDIO_WIDGET_URL=https://widgets.example.com\n",
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+      ".env.example":
+        "# PAYPAL_EMULATOR_WIDGET_URL=https://widgets.example.com\n",
     });
 
     expect(problemsOf(root)).toEqual([]);
   });
 
   it("accepts the variables the allowlist keeps out of the example file", () => {
-    // STUDIO_URL is read by the catalog CLI and PAYPAL_CONTRACT_* from
+    // PAYPAL_EMULATOR_URL is read by the catalog CLI and PAYPAL_CONTRACT_* from
     // .env.contract.local: neither is copied to .env.local, and both carry a
     // reason in the allowlist.
     const root = repo({
-      "README.md": readme(["STUDIO_URL"]),
-      "scripts/catalog.mjs": "const u = process.env.STUDIO_URL;",
+      "README.md": readme(["PAYPAL_EMULATOR_URL"]),
+      "scripts/catalog.mjs": "const u = process.env.PAYPAL_EMULATOR_URL;",
       ".env.example": "# PAYPAL_CONTRACT_CLIENT_ID=\n",
     });
 
@@ -861,7 +872,7 @@ describe("check:docs — the audited env surface", () => {
     const root = repo({
       "README.md": readme([]),
       "e2e/support/ports.ts": "export const p = Number(process.env.E2E_PORT);",
-      "playwright.config.ts": "const c = process.env.STUDIO_NEW_KNOB;",
+      "playwright.config.ts": "const c = process.env.PAYPAL_EMULATOR_NEW_KNOB;",
     });
 
     const problems = problemsOf(root);

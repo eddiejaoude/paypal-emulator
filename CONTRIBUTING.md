@@ -47,7 +47,7 @@ sample dataset and serves the emulator at `/api/mock`.
 A first run with an empty data directory lands on the setup wizard rather than
 the dashboard, because PayPal Emulator holds no credentials until you give it some.
 Click **Start offline instead** to get the sample dataset, or export
-`STUDIO_OFFLINE=1` to pin offline and skip the wizard for good. That is also
+`PAYPAL_EMULATOR_OFFLINE=1` to pin offline and skip the wizard for good. That is also
 what the test servers and CI do.
 
 ## Before you open a PR
@@ -584,8 +584,8 @@ Playwright's `webServer` list is global, so `playwright.config.ts` picks it
 from the command line (`e2e/support/server-selection.ts`, #539). A spec file
 belongs to the project whose `testMatch` claims it, that project needs the
 server on its `baseURL` port, and a server brings whatever its own
-environment dials: the fake PayPal behind `STUDIO_PAYPAL_API_BASE`, the
-forward sink behind `STUDIO_FORWARD_URL`. `--project` alone, a test filter
+environment dials: the fake PayPal behind `PAYPAL_EMULATOR_PAYPAL_API_BASE`, the
+forward sink behind `PAYPAL_EMULATOR_FORWARD_URL`. `--project` alone, a test filter
 alone, or both all narrow it, and the run says what it picked before the
 first test:
 
@@ -899,7 +899,7 @@ identifiers are a different matter: neither gate masks `merchant_id` or
   (`tests/unit/contract-config.test.ts` proves it with `fetch` stubbed to
   fail). Nothing about that is special to the suite: PayPal Emulator itself refuses to
   boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or
-  `STUDIO_ALLOW_LIVE` set to anything at all), so a shell that could aim the
+  `PAYPAL_EMULATOR_ALLOW_LIVE` set to anything at all), so a shell that could aim the
   suite at live could not have started PayPal Emulator either.
 - A sandbox client id and a live one are indistinguishable by inspection:
   both are opaque 80-character strings, so the **host** is the guard.
@@ -1062,7 +1062,7 @@ route runs as its own test named after the route, so a failure says which page
 broke. Routes in `AUDITED_ELSEWHERE` in `e2e/a11y.spec.ts` are skipped by that
 loop because the loop cannot open them as shipped (`/approve` needs an order
 to exist; the two `paypal-emulator-throw` routes 404 unless the server sets
-`STUDIO_E2E`), and each entry says where the route is audited instead.
+`PAYPAL_EMULATOR_E2E`), and each entry says where the route is audited instead.
 Dynamic routes (a segment such as `[id]`) are not in the list at all:
 dedicated tests in the same spec open them on seeded sample records,
 following a row where that is how a user arrives. The spec also audits the
@@ -1123,7 +1123,7 @@ both halves are needed because the payments table is a client component
 - `timezoneId: "UTC"` in the project's `use`, for the browser. This is the
   half that decides the pixels, because the hydration re-render is what a
   screenshot catches.
-- `TZ: "UTC"` in that project's `webServer` env, beside `STUDIO_FROZEN_NOW`,
+- `TZ: "UTC"` in that project's `webServer` env, beside `PAYPAL_EMULATOR_FROZEN_NOW`,
   for the server. Measured with it removed and the browser still on UTC: the
   HTML says `03:23 PM` where the DOM ends up saying `02:23 PM`, and the page
   throws React error #418, a text hydration mismatch that no screenshot can
@@ -1710,8 +1710,8 @@ surface:
 - no doc, issue templates included, uses an em dash or an en dash outside
   code, and no architecture spec uses one at all;
 - no doc gives an `rm` command that deletes the whole data directory, its
-  contents or its `state.json` (`.studio/`, `.studio/*`, `$STUDIO_DATA_DIR`
-  or `${STUDIO_DATA_DIR:-.studio}`), because that file holds every stored
+  contents or its `state.json` (`.studio/`, `.studio/*`, `$PAYPAL_EMULATOR_DATA_DIR`
+  or `${PAYPAL_EMULATOR_DATA_DIR:-.studio}`), because that file holds every stored
   sandbox credential (#902). Name **Reset all data** in Settings, or one
   environment's database files, instead.
 
@@ -1733,7 +1733,7 @@ on purpose: the point is to catch the copy, not the code.
   else's logs or fixtures. **That test is the rule, not the list below**:
   the list has been found incomplete twice, so check with
   `git grep -niP mock` rather than trusting it. Contracts as of #186: the
-  `/api/mock` route path; `STUDIO_MOCK_URL`; the `dataSource` value `"mock"`
+  `/api/mock` route path; `PAYPAL_EMULATOR_MOCK_URL`; the `dataSource` value `"mock"`
   in `.studio/state.json` (it cannot live in a database, because it decides which
   database to open, see `lib/state-store.ts`); the `mock_load` sync kind
   (`sync_runs.kind`); PayPal's own `PayPal-Mock-Response` header; the

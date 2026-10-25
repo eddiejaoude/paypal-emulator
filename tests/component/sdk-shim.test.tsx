@@ -155,7 +155,7 @@ describe("createInstance", () => {
     await expect(
       ns.createInstance({ clientId: "a", components: ["paypal-payments"] }),
     ).rejects.toMatchObject({
-      code: "ERR_STUDIO_NOT_OFFLINE",
+      code: "ERR_PAYPAL_EMULATOR_NOT_OFFLINE",
       message: "PayPal Emulator shows sandbox data.",
     });
   });
@@ -480,7 +480,7 @@ describe("the approval round trip", () => {
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     paypalEmulatorSays(
       {
-        name: "STUDIO_TOKEN_NOT_FOUND",
+        name: "PAYPAL_EMULATOR_TOKEN_NOT_FOUND",
         message: "PayPal Emulator holds no ORD-6.",
       },
       404,

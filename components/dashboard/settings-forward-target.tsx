@@ -3,7 +3,7 @@
 /**
  * The Settings control for the webhook forward target (#1015): a URL field, a
  * save and a clear. It replaced a read-only row that every "set
- * STUDIO_FORWARD_URL" prompt in PayPal Emulator linked to, so the first webhook to a
+ * PAYPAL_EMULATOR_FORWARD_URL" prompt in PayPal Emulator linked to, so the first webhook to a
  * developer's own handler took an edit to .env.local and a restart.
  *
  * The server decides and words every refusal (`forwardTargetProblem`,
@@ -15,7 +15,7 @@
  * Neither button is ever disabled for what the field holds (the house rule
  * credential-profile-form.tsx records under #843): a disabled button says
  * nothing about why, and a keyboard user Tabs straight past it. Pressing Save
- * with a bad value is what explains the problem. While STUDIO_FORWARD_URL is
+ * with a bad value is what explains the problem. While PAYPAL_EMULATOR_FORWARD_URL is
  * set the whole control is locked instead, with the reason on screen, because
  * then nothing typed here can take effect.
  */
@@ -48,7 +48,7 @@ export function ForwardTargetForm({
   /** Where `current` came from, or null when nothing is set. */
   source: ForwardUrlSource | null;
   /**
-   * A target saved here that STUDIO_FORWARD_URL is outranking, or null. It
+   * A target saved here that PAYPAL_EMULATOR_FORWARD_URL is outranking, or null. It
    * takes over deliveries again once the variable is unset, so the locked
    * field says so rather than leaving it to surprise anyone.
    */

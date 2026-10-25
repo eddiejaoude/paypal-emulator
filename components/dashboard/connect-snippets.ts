@@ -365,7 +365,7 @@ print(order.status_code, order.body.id)`;
 
 export function forwardEnv(forwardUrl: string): string {
   return `# .env (PayPal Emulator): where PayPal Emulator delivers webhook events
-STUDIO_FORWARD_URL=${forwardUrl}`;
+PAYPAL_EMULATOR_FORWARD_URL=${forwardUrl}`;
 }
 
 export const webhookHandler = `// app/api/webhooks/paypal/route.ts: your handler

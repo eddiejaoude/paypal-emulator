@@ -56,11 +56,11 @@ import { at } from "../support/at";
 import type { DeliveryOrigin, EventVerification } from "@/lib/webhook-policy";
 import type { ReceivedEvent } from "@/lib/webhook-store";
 import type * as WebhookStoreModule from "@/lib/webhook-store";
-import { eventBus, STUDIO_TRANSFER } from "@/lib/event-bus";
+import { eventBus, PAYPAL_EMULATOR_TRANSFER } from "@/lib/event-bus";
 
 tempDataDir("ingest-delivery", { environment: "sandbox", credentials: true });
-process.env.STUDIO_FORWARD_URL = FORWARD_URL;
-delete process.env.STUDIO_FORWARD_UNVERIFIED;
+process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
+delete process.env.PAYPAL_EMULATOR_FORWARD_UNVERIFIED;
 
 /** The endpoint id the tunnel registered, as the route would pass it in. */
 const TUNNEL_WEBHOOK_ID = "WH-TUNNEL-EP-1";
@@ -104,8 +104,8 @@ beforeEach(async () => {
   // A previous test may have emptied the profile list to prove the
   // no-credentials refusal; every other case needs it back.
   await restoreStoredProfile();
-  process.env.STUDIO_FORWARD_URL = FORWARD_URL;
-  delete process.env.STUDIO_FORWARD_UNVERIFIED;
+  process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
+  delete process.env.PAYPAL_EMULATOR_FORWARD_UNVERIFIED;
   // Every refusal writes a line to the server log. Its wording is asserted
   // in the sibling file (logForwardDecision); silenced here so a 40-test run
   // does not print 40 warnings.
@@ -167,7 +167,7 @@ describe("handleDelivery — a delivery off the tunnel", () => {
     router.on(FORWARD_URL, { status: 202, json: { ok: true } });
     const transfers: unknown[] = [];
     const onTransfer = (event: unknown) => transfers.push(event);
-    eventBus.on(STUDIO_TRANSFER, onTransfer);
+    eventBus.on(PAYPAL_EMULATOR_TRANSFER, onTransfer);
 
     try {
       const { res, body } = await deliver({ rawBody, transmissionId });
@@ -204,7 +204,7 @@ describe("handleDelivery — a delivery off the tunnel", () => {
         outcome: "ok",
       });
     } finally {
-      eventBus.off(STUDIO_TRANSFER, onTransfer);
+      eventBus.off(PAYPAL_EMULATOR_TRANSFER, onTransfer);
     }
   });
 
@@ -649,7 +649,7 @@ describe("handleDelivery — what PayPal is told about the handler's answer", ()
 
   it("answers 200 when there is no handler to forward to", async () => {
     const { eventId, transmissionId } = ids("ack-no-target");
-    delete process.env.STUDIO_FORWARD_URL;
+    delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
 
     const { res } = await deliver({
       rawBody: eventBody({ id: eventId }),
@@ -1017,7 +1017,7 @@ describe("handleDelivery — a delivery that reached loopback", () => {
   });
 
   it("relays a rejected delivery when the development bypass is on, marked as such", async () => {
-    process.env.STUDIO_FORWARD_UNVERIFIED = "true";
+    process.env.PAYPAL_EMULATOR_FORWARD_UNVERIFIED = "true";
     router.on(FORWARD_URL, { status: 200, json: { ok: true } });
     const { transmissionId, rawBody, headers } =
       await tamperedPayPalEmulatorDelivery();
@@ -1253,7 +1253,7 @@ describe("retryForward", () => {
     const { retryForward } = await openIngest();
     expect((await retryForward(event.id)).status).toBe(403);
 
-    process.env.STUDIO_FORWARD_UNVERIFIED = "true";
+    process.env.PAYPAL_EMULATOR_FORWARD_UNVERIFIED = "true";
     router.on(FORWARD_URL, { status: 200, json: { ok: true } });
     expect((await retryForward(event.id)).status).toBe(200);
     expect(
@@ -1268,14 +1268,14 @@ describe("retryForward", () => {
     // `{ name, message }` since #182 — one envelope for every refusal under
     // app/api. `name` is the stable key; `message` is free to be reworded.
     const body = (await res.json()) as PipelineAnswer;
-    expect(body.name).toBe("STUDIO_EVENT_NOT_FOUND");
+    expect(body.name).toBe("PAYPAL_EMULATOR_EVENT_NOT_FOUND");
     // The message names the id, so a 404 tells a typo from a delivery PayPal Emulator
     // never stored.
     expect(body.message).toContain("tx-never-stored");
   });
 
   it("answers 422 when no forward target is configured", async () => {
-    delete process.env.STUDIO_FORWARD_URL;
+    delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
     const event = await stored({ verification: "verified" });
     const { retryForward } = await openIngest();
 
@@ -1283,7 +1283,7 @@ describe("retryForward", () => {
 
     expect(res.status).toBe(422);
     const body = (await res.json()) as PipelineAnswer;
-    expect(body.name).toBe("STUDIO_FORWARD_URL_MISSING");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORWARD_URL_MISSING");
     expect(body.message).toContain("forward target in Settings");
     expect(router.calls).toHaveLength(0);
   });
@@ -1427,7 +1427,7 @@ describe("reverifyDelivery", () => {
     expect(body.verification).toBe("failed");
     // Each 409 carries its OWN name: a caller has to be able to tell "already
     // settled" from "nothing to ask PayPal with" without reading prose.
-    expect(body.name).toBe("STUDIO_NOT_AWAITING_VERIFICATION");
+    expect(body.name).toBe("PAYPAL_EMULATOR_NOT_AWAITING_VERIFICATION");
     expect(body.message).toContain("awaiting verification");
   });
 
@@ -1459,7 +1459,7 @@ describe("reverifyDelivery", () => {
 
     expect(res.status).toBe(409);
     const body = (await res.json()) as PipelineAnswer;
-    expect(body.name).toBe("STUDIO_REVERIFY_NEEDS_PAYPAL");
+    expect(body.name).toBe("PAYPAL_EMULATOR_REVERIFY_NEEDS_PAYPAL");
     expect(body.message).toContain("saved sandbox profile");
     expect(router.calls).toHaveLength(0);
   });
@@ -1489,7 +1489,7 @@ describe("reverifyDelivery", () => {
 
     expect(res.status).toBe(409);
     const body = (await res.json()) as PipelineAnswer;
-    expect(body.name).toBe("STUDIO_VERIFICATION_ENDPOINT_UNKNOWN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_VERIFICATION_ENDPOINT_UNKNOWN");
     expect(body.message).toContain("webhook endpoint");
     expect(router.calls).toHaveLength(0);
   });
@@ -1515,7 +1515,7 @@ describe("reverifyDelivery asks as the profile that owns the endpoint (#837)", (
   afterEach(() => {
     // The registration and its testing seam both outlive a test otherwise.
     delete globalThis.__paypalEmulatorTunnel;
-    delete process.env.STUDIO_TUNNEL_WEBHOOK_ID;
+    delete process.env.PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID;
   });
 
   /**
@@ -1586,7 +1586,7 @@ describe("reverifyDelivery asks as the profile that owns the endpoint (#837)", (
     // A refusal naming the cause, not the "PayPal could not be reached" 503,
     // and no verdict: the row is exactly as held as it was.
     expect(res.status).toBe(409);
-    expect(body.name).toBe("STUDIO_VERIFICATION_OWNER_UNKNOWN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_VERIFICATION_OWNER_UNKNOWN");
     expect(body.message).toContain("no longer saved");
     expect(body.verification).toBe("verification-pending");
     expect(router.calls).toHaveLength(0);
@@ -1594,7 +1594,7 @@ describe("reverifyDelivery asks as the profile that owns the endpoint (#837)", (
   });
 
   it("asks a seeded endpoint, which records no owner, as the active profile", async () => {
-    process.env.STUDIO_TUNNEL_WEBHOOK_ID = "WH-SEEDED";
+    process.env.PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID = "WH-SEEDED";
     const id = await heldThrough("WH-SEEDED", TEST_CLIENT_ID);
     expect((await row(id)).verificationProfileId).toBe(null);
     const { reverifyDelivery } = await openIngest();

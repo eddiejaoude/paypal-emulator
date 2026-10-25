@@ -12,10 +12,10 @@ Choosing or adding a sandbox app does **not** change the API target. That is del
 
 ## The two API targets
 
-| API target                  | When                                                            | What it means                                                                                                                      |
-| --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Local emulator** (violet) | No sandbox app saved, `STUDIO_OFFLINE=1`, or you switched to it | PayPal Emulator's built-in emulator answers its supported PayPal routes, backed by `offline.db` and sample data. No PayPal account |
-| **PayPal sandbox** (green)  | A saved sandbox app is selected and the emulator is not pinned  | Real API calls to `api-m.sandbox.paypal.com` as that app: **simulated money**, never real money                                    |
+| API target                  | When                                                                     | What it means                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator** (violet) | No sandbox app saved, `PAYPAL_EMULATOR_OFFLINE=1`, or you switched to it | PayPal Emulator's built-in emulator answers its supported PayPal routes, backed by `offline.db` and sample data. No PayPal account |
+| **PayPal sandbox** (green)  | A saved sandbox app is selected and the emulator is not pinned           | Real API calls to `api-m.sandbox.paypal.com` as that app: **simulated money**, never real money                                    |
 
 `offline` and `sandbox` are still the identifiers in the state file, the API and the MCP tools; **Local emulator** and **PayPal sandbox** are what those two values are called on screen.
 
@@ -24,7 +24,7 @@ operation. See the
 [emulator and sandbox coverage table](/docs/emulator#coverage-compared-with-paypal-sandbox)
 before using it for a new integration.
 
-There is **no live mode**. PayPal Emulator cannot be pointed at production: declaring live intent (`PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything) refuses startup rather than being quietly downgraded. PayPal's sandbox moves simulated money between test accounts, so nothing you do here can charge anyone.
+There is **no live mode**. PayPal Emulator cannot be pointed at production: declaring live intent (`PAYPAL_ENVIRONMENT=live`, or `PAYPAL_EMULATOR_ALLOW_LIVE` set to anything) refuses startup rather than being quietly downgraded. PayPal's sandbox moves simulated money between test accounts, so nothing you do here can charge anyone.
 
 ## What leaves your machine
 
@@ -35,7 +35,7 @@ PayPal Emulator runs on your machine and binds to `127.0.0.1`. It has no hosted 
 | **Local emulator** | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal (see the exception directly below)                                                                                                                                         |
 | **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token, like any integration. **Mint a new token** in the sync menu also sends the current token to `/v1/oauth2/token/terminate` to end it; API Requests records that call with the token masked |
 | **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                                               |
-| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` (default 10s): outbound only, no public URL. **Requires the PayPal sandbox target**                                                                                                                          |
+| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `PAYPAL_EMULATOR_POLL_INTERVAL_MS` (default 10s): outbound only, no public URL. **Requires the PayPal sandbox target**                                                                                                                 |
 
 **What the emulator target does not prevent.** Saving a sandbox app exchanges the pair you paste for a real token against `api-m.sandbox.paypal.com` **before** it stores anything, and it does that whichever API target is current; that is what refuses a Live-tab credential on the spot instead of failing hours later. So "the emulator makes no calls to PayPal" is true of _working_ with PayPal Emulator and not of _configuring_ it.
 
@@ -74,17 +74,17 @@ The sidebar badge reports the same three states for whichever app is selected, i
 
 Adding or choosing a sandbox app **activates** it; it does not move you off the local emulator. The API target resolves to the emulator before it ever reads which app is selected (`envForDataSource` in `lib/state-store.ts`), and PayPal Emulator's own PayPal client sends the emulator's placeholder pair while it is there, so your selection decides who the **next** sync authenticates as, and changes nothing on screen. The menu says so before you click, and a toast confirms which app it will be, because the dashboard cannot: it is still rendering `offline.db` either way.
 
-Two controls change the target, and the menu names both: **API target** at the foot of the sidebar, or **Switch to PayPal sandbox & sync** in the sync menu (top-right), which switches _and_ pulls the first batch. With `STUDIO_OFFLINE=1` there is no route out from the UI at all, so the note names that variable instead of pointing at a control that would refuse you.
+Two controls change the target, and the menu names both: **API target** at the foot of the sidebar, or **Switch to PayPal sandbox & sync** in the sync menu (top-right), which switches _and_ pulls the first batch. With `PAYPAL_EMULATOR_OFFLINE=1` there is no route out from the UI at all, so the note names that variable instead of pointing at a control that would refuse you.
 
-`.env.local` holds no credentials at all, and a normal setup needs nothing in it. The webhook forward target is the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target): it takes a handler on this machine (`localhost`, `127.0.0.1` or `[::1]`) and applies to the next event with no restart. `STUDIO_FORWARD_URL` is the override for a host Settings will not accept, such as one on your LAN or in a container. When it is set it takes precedence, and the Settings field is locked with the reason beside it:
+`.env.local` holds no credentials at all, and a normal setup needs nothing in it. The webhook forward target is the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target): it takes a handler on this machine (`localhost`, `127.0.0.1` or `[::1]`) and applies to the next event with no restart. `PAYPAL_EMULATOR_FORWARD_URL` is the override for a host Settings will not accept, such as one on your LAN or in a container. When it is set it takes precedence, and the Settings field is locked with the reason beside it:
 
 ```bash
 # .env.local in PayPal Emulator
 # Optional: forward to a host Settings will not accept (overrides Settings)
-STUDIO_FORWARD_URL=http://192.168.1.20:3000/api/webhooks/paypal
+PAYPAL_EMULATOR_FORWARD_URL=http://192.168.1.20:3000/api/webhooks/paypal
 
 # Optional: pin the local emulator, whatever sandbox apps are stored
-STUDIO_OFFLINE=1
+PAYPAL_EMULATOR_OFFLINE=1
 ```
 
 ## When the target is locked
@@ -92,7 +92,7 @@ STUDIO_OFFLINE=1
 Three states leave the sidebar control as a read-only badge, and it prints the reason under it rather than hiding it in a tooltip:
 
 - **No sandbox app is stored.** There is nowhere to switch to. Add one with **+** in the header, and the control unlocks.
-- **`STUDIO_OFFLINE=1` is set.** The emulator is pinned whatever is stored. Remove the variable from your environment **and restart PayPal Emulator**. It is read from the process environment, so unsetting it in a shell that is not the one running PayPal Emulator changes nothing. While it is set, the sync menu's action reads **Reload samples** and reseeds the emulator's sample data; it never offers to contact PayPal, because it could not.
+- **`PAYPAL_EMULATOR_OFFLINE=1` is set.** The emulator is pinned whatever is stored. Remove the variable from your environment **and restart PayPal Emulator**. It is read from the process environment, so unsetting it in a shell that is not the one running PayPal Emulator changes nothing. While it is set, the sync menu's action reads **Reload samples** and reseeds the emulator's sample data; it never offers to contact PayPal, because it could not.
 - **The [sandbox snapshot](#sandbox-snapshot) is open.** The badge reads **Sandbox snapshot**. Leave it with **Go back online** on the strip above the page, which syncs nothing; the sidebar control unlocks once you are back on PayPal's sandbox.
 
 ## Sandbox snapshot
@@ -107,7 +107,7 @@ The **sandbox snapshot** shows the selected sandbox app's last-synced data and m
 
 - PayPal Emulator's own PayPal client refuses every request before it is sent (`lib/paypal-http.ts`), so nothing reaches PayPal however it is asked.
 - Every Server Action that calls PayPal or writes the database refuses before it starts: syncing, the Test Lab, order, subscription, dispute, invoice, payout and saved payment method actions, webhook endpoint changes, catalog apply, testing, saving, switching and deleting sandbox apps, request replay and API Explorer sends, running, resuming, retrying and deleting [workflows](/docs/workflows), journeys and journey recording, approving an order, removing an observed payment, resetting data, and starting the tunnel or poll mode. `tests/unit/snapshot-action-gate.test.ts` calls every Server Action in a snapshot, so a new one cannot skip the refusal unnoticed.
-- The routes your app or a script can reach: the recording proxy (`/api/paypal`) and the webhook receiver answer `409 STUDIO_SANDBOX_SNAPSHOT`, the emulator (`/api/mock`) answers `409 STUDIO_EMULATOR_DISABLED` as it does on any sandbox, and `/api/catalog/*` refuses every verb. A buyer returning to `/approve` is not recorded; the resource lands on your next sync.
+- The routes your app or a script can reach: the recording proxy (`/api/paypal`) and the webhook receiver answer `409 PAYPAL_EMULATOR_SANDBOX_SNAPSHOT`, the emulator (`/api/mock`) answers `409 PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED` as it does on any sandbox, and `/api/catalog/*` refuses every verb. A buyer returning to `/approve` is not recorded; the resource lands on your next sync.
 - The sample seed refuses outright, so no sample row and no emulator record can reach the snapshot's file.
 
 Settings that live in `state.json` and touch neither PayPal nor the database still save: the sync window and Transaction Search filters (both used by the next sync), chaos, cassettes, MCP, dismissing the Overview's first session card, and edits to `paypal.catalog.ts`. So do workflow definitions, which are files beside `state.json`: you can create, edit and add steps to a workflow in the snapshot and run it once you are back online.
@@ -144,7 +144,7 @@ Your app has its own configuration, and PayPal Emulator only decides the part th
 | Your app's `PAYPAL_API_BASE`       | Where its calls land                                                                                                                                                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `http://localhost:2999/api/paypal` | **Follows PayPal Emulator's API target** for the destination URL (the emulator, or PayPal's sandbox) and records every call on **API Requests** ([recording proxy](/docs/api-proxy)). It forwards **your** `Authorization` header unchanged; see below |
-| `http://localhost:2999/api/mock`   | The emulator, always, and **only** while the emulator is the API target. Point PayPal Emulator at PayPal's sandbox and this route answers `409 STUDIO_EMULATOR_DISABLED`, so sample records cannot leak into real data. No recording                   |
+| `http://localhost:2999/api/mock`   | The emulator, always, and **only** while the emulator is the API target. Point PayPal Emulator at PayPal's sandbox and this route answers `409 PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED`, so sample records cannot leak into real data. No recording    |
 | `https://api-m.sandbox.paypal.com` | Straight to PayPal, bypassing PayPal Emulator entirely. **PayPal Emulator never rewrites your app's configuration**: this stays exactly what you set it to, whatever the API target says                                                               |
 
 ### The proxy routes; it does not authenticate for you
@@ -170,10 +170,10 @@ Two consequences worth knowing before you switch:
 
 The **Test Lab** (`/dashboard/sandbox`) is the one page whose every control makes a call, so it names its target twice, in a card above the forms and on the chip beside the shared response console:
 
-| Target             | When                                 | What it means                                                             |
-| ------------------ | ------------------------------------ | ------------------------------------------------------------------------- |
-| **Local emulator** | The API target is the local emulator | Calls hit PayPal Emulator's own emulator at `STUDIO_MOCK_URL`; no account |
-| **PayPal sandbox** | The API target is PayPal's sandbox   | Real calls against PayPal's sandbox; simulated money                      |
+| Target             | When                                 | What it means                                                                      |
+| ------------------ | ------------------------------------ | ---------------------------------------------------------------------------------- |
+| **Local emulator** | The API target is the local emulator | Calls hit PayPal Emulator's own emulator at `PAYPAL_EMULATOR_MOCK_URL`; no account |
+| **PayPal sandbox** | The API target is PayPal's sandbox   | Real calls against PayPal's sandbox; simulated money                               |
 
 The tools follow the target rather than the page: magic amounts, the `PayPal-Request-Id` idempotency card and the [scripted scenarios](/docs/scenarios) render only for the emulator, and PayPal's test cards and rejection triggers only on the sandbox.
 
@@ -191,7 +191,7 @@ A sync **replaces** that environment's synced rows with what PayPal returned; it
 
 One sync runs per sandbox app at a time. A second one that asks for what is already being fetched (another tab, or an agent's MCP `sync` call) waits for it and shows its result; one that asks for something else waits for the run in progress to finish, then starts. A run whose answer matches what is already stored refreshes no other tab, so a form you are typing in there keeps its focus.
 
-Billing plans and webhook endpoints also refresh on their own, when a tab comes back into view or a page finishes loading in a visible tab, and they were last synced more than five minutes ago. PayPal sends PayPal Emulator no event when either changes, so a return to the tab is when PayPal Emulator checks. Nothing happens while a tab is hidden, on the local emulator, with `STUDIO_OFFLINE=1`, or with no sandbox app stored, and a type that has never been synced waits for you to sync it. Transactions never refresh this way: PayPal takes up to three hours to publish a payment to Transaction Search, so asking sooner returns nothing new. **Sync History** marks each run **Manual** or **Automatic**.
+Billing plans and webhook endpoints also refresh on their own, when a tab comes back into view or a page finishes loading in a visible tab, and they were last synced more than five minutes ago. PayPal sends PayPal Emulator no event when either changes, so a return to the tab is when PayPal Emulator checks. Nothing happens while a tab is hidden, on the local emulator, with `PAYPAL_EMULATOR_OFFLINE=1`, or with no sandbox app stored, and a type that has never been synced waits for you to sync it. Transactions never refresh this way: PayPal takes up to three hours to publish a payment to Transaction Search, so asking sooner returns nothing new. **Sync History** marks each run **Manual** or **Automatic**.
 
 Before the first sync of a sandbox app, that app's database is empty and the dashboard says so rather than filling itself in: a blue strip names the state, and Payments, Customers and Activity render empty with a hint naming the fix. Sample rows are the **local emulator's** dataset and appear on that target only. PayPal Emulator used to fall back to them here too, which made a brand-new sandbox app look like it already had a payment history.
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  STUDIO_TRANSFER_EVENT,
+  PAYPAL_EMULATOR_TRANSFER_EVENT,
   type PayPalEmulatorTransferEvent,
 } from "@/lib/paypal-emulator-stream";
 import type { ForwardTargetHealth } from "@/lib/forward-target";
@@ -14,7 +14,7 @@ import { FORWARD_TARGET_HREF, FORWARD_TARGET_LOCATION } from "@/lib/mode-copy";
 
 /**
  * Shows whether a webhook forward target is configured (in Settings, or by
- * STUDIO_FORWARD_URL) and the target dev server is reachable.
+ * PAYPAL_EMULATOR_FORWARD_URL) and the target dev server is reachable.
  *
  * States:
  *   • not configured → grey chip → links to settings to configure it
@@ -65,9 +65,9 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
         ARRIVAL_FEEDBACK_MS,
       );
     }
-    window.addEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+    window.addEventListener(PAYPAL_EMULATOR_TRANSFER_EVENT, onTransfer);
     return () => {
-      window.removeEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+      window.removeEventListener(PAYPAL_EMULATOR_TRANSFER_EVENT, onTransfer);
       clearTimeout(transferTimer.current ?? undefined);
     };
   }, []);
@@ -154,7 +154,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
       <Link
         {...transferAttrs}
         href="/dashboard/webhooks"
-        title={`STUDIO_FORWARD_UNVERIFIED=true: deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
+        title={`PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true: deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
         className="toolbar-chip flex items-center gap-1.5 rounded-full border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-400 hover:bg-red-950/60"
       >
         {glyph}

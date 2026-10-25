@@ -55,7 +55,7 @@ export async function GET(req: Request): Promise<Response> {
     // be given: it looks exactly like a fresh install (#182).
     return jsonError(
       500,
-      "STUDIO_STORE_UNAVAILABLE",
+      "PAYPAL_EMULATOR_STORE_UNAVAILABLE",
       `The activity feed could not be read: ${
         err instanceof Error ? err.message : "unknown error"
       }`,

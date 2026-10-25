@@ -81,7 +81,7 @@ export type ResumeSyncType = (typeof RESUME_SYNC_TYPES)[number];
  * it. Five minutes: long enough that switching between tabs does not call
  * PayPal each time, short enough that the chip never ages these two types to
  * amber (one hour, lib/sync-status.ts) while someone is looking at PayPal Emulator.
- * STUDIO_RESUME_SYNC_DUE_MS overrides it, which is how a test proves the
+ * PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS overrides it, which is how a test proves the
  * behavior without a five minute wait.
  */
 export const DEFAULT_RESUME_SYNC_DUE_MS = 5 * 60 * 1000;

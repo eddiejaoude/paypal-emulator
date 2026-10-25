@@ -9,7 +9,7 @@ import { SINK_HOOK_URL } from "./support/ports";
  * Five of the six guide steps settle from evidence PayPal Emulator recorded on its own
  * proxy, and e2e/journey-recording.spec.ts covers those on the offline server.
  * The sixth is the developer's own code answering, so it needs a forwarding
- * target to answer at all: on a server with STUDIO_FORWARD_URL empty the step
+ * target to answer at all: on a server with PAYPAL_EMULATOR_FORWARD_URL empty the step
  * can only ever say "Not configured", which is exactly what that spec
  * asserts. This one runs on the "forward" project instead, whose PayPal Emulator
  * points at the sink in e2e/support/forward-sink.mjs (playwright.config.ts),

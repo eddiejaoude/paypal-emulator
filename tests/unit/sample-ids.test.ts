@@ -69,7 +69,7 @@ tempDataDir("sample-ids", {
 
 // One seed for the file: both blocks below read the same dataset out of the
 // same temp data dir, one through the store and one through the router.
-// Deferred so tempDataDir() above has set STUDIO_DATA_DIR before the seeder
+// Deferred so tempDataDir() above has set PAYPAL_EMULATOR_DATA_DIR before the seeder
 // first reads the data dir. Belt and braces since #285: lib/db resolves the
 // dir per use, so a static import would work too.
 beforeAll(async () => {

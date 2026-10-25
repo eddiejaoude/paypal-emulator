@@ -1,13 +1,13 @@
 /**
- * The STUDIO_MOCK_URL loopback fence (lib/env.ts), and the bound port beneath
+ * The PAYPAL_EMULATOR_MOCK_URL loopback fence (lib/env.ts), and the bound port beneath
  * it (#1037).
  *
- * STUDIO_MOCK_URL is where PayPal Emulator's own PayPal client points in offline mode,
+ * PAYPAL_EMULATOR_MOCK_URL is where PayPal Emulator's own PayPal client points in offline mode,
  * and its origin is the one the recording proxy URL is built on: the
  * PAYPAL_API_BASE that Connect and the target card on Test Lab, API Explorer
  * and Workflows hand the developer to paste into their app (#1016, #1044). A
  * non-loopback value would redirect both off this machine, so it gets the same
- * fence STUDIO_PAYPAL_API_BASE has: ignored with a warning, and PayPal Emulator's own
+ * fence PAYPAL_EMULATOR_PAYPAL_API_BASE has: ignored with a warning, and PayPal Emulator's own
  * address used instead.
  *
  * "PayPal Emulator's own address" is the port Next is bound to, which `next dev` and
@@ -30,7 +30,7 @@ const DEFAULT_PROXY = "http://localhost:2999/api/paypal";
  */
 async function loadEnv(mockUrl?: string, port?: string) {
   vi.resetModules();
-  vi.stubEnv("STUDIO_MOCK_URL", mockUrl);
+  vi.stubEnv("PAYPAL_EMULATOR_MOCK_URL", mockUrl);
   vi.stubEnv("PORT", port);
   return import("@/lib/env");
 }
@@ -46,7 +46,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("STUDIO_MOCK_URL", () => {
+describe("PAYPAL_EMULATOR_MOCK_URL", () => {
   it("defaults to loopback when unset", async () => {
     const env = await loadEnv();
     expect(env.getMockBaseUrl()).toBe(DEFAULT_INTERNAL);
@@ -82,12 +82,12 @@ describe("STUDIO_MOCK_URL", () => {
     expect(env.getMockPublicUrl()).toBe(DEFAULT_PUBLIC);
     expect(env.getProxyBaseUrl()).toBe(DEFAULT_PROXY);
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("Ignoring STUDIO_MOCK_URL"),
+      expect.stringContaining("Ignoring PAYPAL_EMULATOR_MOCK_URL"),
     );
   });
 });
 
-describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
+describe("the bound port beneath PAYPAL_EMULATOR_MOCK_URL (#1037)", () => {
   type Row = {
     mockUrl: string | undefined;
     port: string | undefined;
@@ -97,9 +97,9 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
     warns: string | null;
   };
 
-  // The precedence table: a loopback STUDIO_MOCK_URL wins, then the port Next
+  // The precedence table: a loopback PAYPAL_EMULATOR_MOCK_URL wins, then the port Next
   // is bound to, then 2999. A PORT that is not a port in 1..65535 is fenced
-  // like a non-loopback STUDIO_MOCK_URL: ignored, loudly, for 2999.
+  // like a non-loopback PAYPAL_EMULATOR_MOCK_URL: ignored, loudly, for 2999.
   it.each<[string, Row]>([
     [
       "PORT unset falls back to 2999",
@@ -142,7 +142,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
       },
     ],
     [
-      "a loopback STUDIO_MOCK_URL wins over PORT",
+      "a loopback PAYPAL_EMULATOR_MOCK_URL wins over PORT",
       {
         mockUrl: "http://127.0.0.1:4100/api/mock",
         port: "4000",
@@ -152,17 +152,17 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
       },
     ],
     [
-      "a non-loopback STUDIO_MOCK_URL is ignored, with a warning, for PORT",
+      "a non-loopback PAYPAL_EMULATOR_MOCK_URL is ignored, with a warning, for PORT",
       {
         mockUrl: "https://evil.example/api/mock",
         port: "4000",
         origin: "http://localhost:4000",
         internal: "http://127.0.0.1:4000/api/mock",
-        warns: "Ignoring STUDIO_MOCK_URL",
+        warns: "Ignoring PAYPAL_EMULATOR_MOCK_URL",
       },
     ],
     [
-      "an empty STUDIO_MOCK_URL is no override, so PORT decides",
+      "an empty PAYPAL_EMULATOR_MOCK_URL is no override, so PORT decides",
       {
         mockUrl: "",
         port: "4000",
@@ -263,7 +263,7 @@ describe("isPayPalEmulatorApprovalPage (#1022)", () => {
     expect(env.isPayPalEmulatorApprovalPage(url)).toBe(expected);
   });
 
-  it("follows STUDIO_MOCK_URL's origin, as the return leg does", async () => {
+  it("follows PAYPAL_EMULATOR_MOCK_URL's origin, as the return leg does", async () => {
     const env = await loadEnv("http://127.0.0.1:4100/api/mock");
     expect(
       env.isPayPalEmulatorApprovalPage("http://127.0.0.1:4100/approve"),

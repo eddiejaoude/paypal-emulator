@@ -97,7 +97,7 @@ export function signingMaterial(): SigningMaterial {
  * The `PAYPAL-CERT-URL` an emulator delivery carries: an absolute URL a
  * handler can fetch with no credentials, pointing at the emulator's own cert
  * route. `getMockPublicUrl()` is the base the developer's app reaches PayPal Emulator
- * on (localhost, or STUDIO_MOCK_URL) — not the loopback self-call address.
+ * on (localhost, or PAYPAL_EMULATOR_MOCK_URL) — not the loopback self-call address.
  */
 export function certificateUrl(): string {
   return `${getMockPublicUrl()}/${CERT_PATH}/${signingMaterial().certId}`;

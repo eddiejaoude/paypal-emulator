@@ -124,7 +124,7 @@ export default async function SettingsPage({
   const hasSyncedData = syncMeta.some((m) => m.lastSynced !== null);
   const mode = await getMode();
   // The pin decides whether the note below may name a switch control at all:
-  // under STUDIO_OFFLINE=1 that control is a locked badge.
+  // under PAYPAL_EMULATOR_OFFLINE=1 that control is a locked badge.
   const offlinePinned = pinnedOfflineByEnv();
   const apiBase = await getApiBase();
   const forward = forwardUrlSetting();
@@ -405,7 +405,7 @@ export default async function SettingsPage({
         {/* Everything about where an event goes is in the left column:
             PayPal Emulator's own endpoint, the address it forwards to, and the
             control that sets that address. The control used to be a
-            read-only row naming STUDIO_FORWARD_URL, so every "Open Settings"
+            read-only row naming PAYPAL_EMULATOR_FORWARD_URL, so every "Open Settings"
             in PayPal Emulator landed on a page that could not do what it promised
             (#1015). */}
         {tab === "webhooks" && (
@@ -446,7 +446,7 @@ export default async function SettingsPage({
                         {forward === null
                           ? "Not configured: events are stored but not forwarded"
                           : forward.source === "env"
-                            ? "STUDIO_FORWARD_URL in PayPal Emulator's environment"
+                            ? "PAYPAL_EMULATOR_FORWARD_URL in PayPal Emulator's environment"
                             : `${FORWARD_TARGET_LABEL}, set below`}
                       </p>
                     </div>

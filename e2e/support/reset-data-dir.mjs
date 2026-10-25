@@ -16,7 +16,7 @@
  *   node e2e/support/reset-data-dir.mjs <dataDir> [clientId] [secret]
  *
  * With no pair, the dir is left empty: zero profiles, no data source chosen.
- * Combine that with STUDIO_OFFLINE=1 for an offline server, or leave it unset
+ * Combine that with PAYPAL_EMULATOR_OFFLINE=1 for an offline server, or leave it unset
  * for the one server whose subject IS the first-run gate.
  *
  * The wipe is a recursive delete, so it only ever deletes one of the server
@@ -190,7 +190,7 @@ export function resetDataDir(root, dataDir, credentials) {
   };
 
   const state = {
-    // Left unchosen on purpose. With a profile stored and STUDIO_OFFLINE unset,
+    // Left unchosen on purpose. With a profile stored and PAYPAL_EMULATOR_OFFLINE unset,
     // `envForDataSource(null)` already resolves to sandbox, and leaving the
     // choice null is what keeps env-switch.spec.ts's Offline ⇄ Sandbox round
     // trip starting from the state a fresh credentialed PayPal Emulator really has.

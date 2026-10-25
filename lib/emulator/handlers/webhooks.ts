@@ -5,7 +5,7 @@
  *
  * Four surfaces an integration touches offline:
  *   • endpoints — register, list and delete them programmatically. Offline
- *     DELIVERY still goes to STUDIO_FORWARD_URL; registered endpoints are
+ *     DELIVERY still goes to PAYPAL_EMULATOR_FORWARD_URL; registered endpoints are
  *     stored and listable, matching how PayPal Emulator's own UI manages them.
  *   • events — read a delivery back and ask for it again (`self` and
  *     `resend`, the two links every delivery carries).
@@ -728,7 +728,7 @@ export async function handleGetWebhookEvent(
 
 /**
  * `POST /v1/notifications/webhooks-events/{id}/resend` — re-deliver a stored
- * event to STUDIO_FORWARD_URL and record the attempt against it. 202
+ * event to PAYPAL_EMULATOR_FORWARD_URL and record the attempt against it. 202
  * Accepted with no body, exactly like production: the delivery is
  * asynchronous, so the caller polls the event rather than reading a result
  * here.
@@ -753,14 +753,14 @@ export async function handleResendWebhookEvent(
   });
   if (!decision.forward) {
     // PayPal Emulator's own refusal, under the name and status the retry route uses
-    // (403 STUDIO_FORWARD_BLOCKED), because PayPal has no error for this: it
+    // (403 PAYPAL_EMULATOR_FORWARD_BLOCKED), because PayPal has no error for this: it
     // never holds a forged event to refuse. Laid out like this family's
     // legacy v1 envelope (legacyRefusal), minus the information_link, which
     // would point into PayPal's docs for a name PayPal does not define.
     return {
       status: 403,
       body: {
-        name: "STUDIO_FORWARD_BLOCKED",
+        name: "PAYPAL_EMULATOR_FORWARD_BLOCKED",
         message: decision.blockReason
           ? FORWARD_BLOCK_REASONS[decision.blockReason]
           : "PayPal Emulator will not forward this delivery.",

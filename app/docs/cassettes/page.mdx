@@ -22,7 +22,7 @@ One file per recording **session**, the stretch between switching Record on and 
 .studio/cassettes/2026-03-17T14-23-45-123Z.json
 ```
 
-The file name starts with the instant the session started. If a session opens in the same millisecond as an earlier one (a script or an agent toggling Record), the name gains a `_001` suffix rather than sharing the earlier session's file, so one file still means one session. Restarting the dev server mid-session keeps appending to the same cassette; switching to Off closes it, so the next recording starts a fresh file. A cassette is an ordinary JSON file: copy it into another PayPal Emulator's data directory (`STUDIO_DATA_DIR`), commit it next to the test that needs it, or hand it to a colleague reproducing your bug.
+The file name starts with the instant the session started. If a session opens in the same millisecond as an earlier one (a script or an agent toggling Record), the name gains a `_001` suffix rather than sharing the earlier session's file, so one file still means one session. Restarting the dev server mid-session keeps appending to the same cassette; switching to Off closes it, so the next recording starts a fresh file. A cassette is an ordinary JSON file: copy it into another PayPal Emulator's data directory (`PAYPAL_EMULATOR_DATA_DIR`), commit it next to the test that needs it, or hand it to a colleague reproducing your bug.
 
 ```json
 {
@@ -94,7 +94,7 @@ x-studio-cassette: miss
 content-type: application/json
 
 {
-  "name": "STUDIO_CASSETTE_MISS",
+  "name": "PAYPAL_EMULATOR_CASSETTE_MISS",
   "message": "No cassette entry for POST /v2/checkout/orders. Strict replay is on, so PayPal Emulator refused instead of falling through to the emulator. Record this call, or turn strict replay off.",
   "details": [{ "issue": "CASSETTE_MISS", "field": "key", "value": "POST /v2/checkout/orders {…}" }]
 }

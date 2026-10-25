@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 
 import { isRecord } from "@/lib/type-guards";
 
-const DEFAULT_STUDIO_API_BASE = "http://127.0.0.1:2999/api/paypal";
+const DEFAULT_PAYPAL_EMULATOR_API_BASE = "http://127.0.0.1:2999/api/paypal";
 const SANDBOX_API_BASE = "https://api-m.sandbox.paypal.com";
 const SANDBOX_APPROVAL_HOSTNAME = "www.sandbox.paypal.com";
 const SANDBOX_DASHBOARD_URL = "https://developer.paypal.com/dashboard";
@@ -209,7 +209,7 @@ export function checkoutApiBase(target: CheckoutTarget): URL {
   // A value that is not a URL at all gets the same answer as one that is the
   // wrong URL: `new URL` alone would raise "Invalid URL", which names neither
   // the variable at fault nor what a valid one looks like.
-  const value = envValue("PAYPAL_API_BASE", DEFAULT_STUDIO_API_BASE);
+  const value = envValue("PAYPAL_API_BASE", DEFAULT_PAYPAL_EMULATOR_API_BASE);
   const url = URL.canParse(value) ? new URL(value) : null;
   if (!url || !isLocalHttpUrl(url)) {
     throw new Error(
@@ -258,15 +258,15 @@ function apiUrl(target: CheckoutTarget, path: string): URL {
  * file into a real integration, whose calls are exactly the ones PayPal Emulator
  * should count.
  */
-const STUDIO_ORIGIN_HEADER = "x-studio-origin";
-const STUDIO_ORIGIN = "example-store";
+const PAYPAL_EMULATOR_ORIGIN_HEADER = "x-studio-origin";
+const PAYPAL_EMULATOR_ORIGIN = "example-store";
 
 function requestHeaders(
   target: CheckoutTarget,
   headers: HeadersInit | undefined,
 ): Headers {
   const merged = new Headers(headers);
-  if (target === "paypalEmulator") merged.set(STUDIO_ORIGIN_HEADER, STUDIO_ORIGIN);
+  if (target === "paypalEmulator") merged.set(PAYPAL_EMULATOR_ORIGIN_HEADER, PAYPAL_EMULATOR_ORIGIN);
   return merged;
 }
 

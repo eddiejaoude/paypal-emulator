@@ -1590,7 +1590,7 @@ function forwardUrlCheck(): HealthCheck {
       "The forward target tells PayPal Emulator where to forward received PayPal webhooks: your app's handler.",
     status: forward ? "pass" : "warn",
     detail: forward
-      ? `Forwarding to: ${forward.url} (${forward.source === "env" ? "set by STUDIO_FORWARD_URL" : "set in Settings"})`
+      ? `Forwarding to: ${forward.url} (${forward.source === "env" ? "set by PAYPAL_EMULATOR_FORWARD_URL" : "set in Settings"})`
       : SET_FORWARD_TARGET_NEXT_STEP,
     // Lands on the Settings field that sets it, not on the tab around it.
     fixUrl: forward ? undefined : FORWARD_TARGET_HREF,

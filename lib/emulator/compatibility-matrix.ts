@@ -402,7 +402,7 @@ const TRACK_RUN_693: SandboxComparison = {
     "`notify_payer` and no timestamps, on both surfaces. The order differs " +
     "only on the read's deliberate known drift (the account's and the risk " +
     "engine's fields). The capture_id rule measured for PR #259 (7ae0cf7, " +
-    '2026-09-06) still holds: sandbox refuses capture_id "CAP-STUDIO-1" ' +
+    '2026-09-06) still holds: sandbox refuses capture_id "CAP-PAYPAL-EMULATOR-1" ' +
     "with INVALID_REQUEST /capture_id INVALID_PARAMETER_SYNTAX, and the " +
     "vendored slice drops that pattern on purpose so the emulator's own " +
     "readable capture ids stay trackable (lib/emulator/openapi/specs/README.md)",
@@ -1114,7 +1114,7 @@ const ORDERS_PATCH_CURRENCIES =
   "answer to each on PATCH is not measured (#1005); the Orders v2 contract " +
   "steps send us1, XYZ and INR, so the next credentialed run measures them.";
 
-export const STUDIO_APPROVAL =
+export const PAYPAL_EMULATOR_APPROVAL =
   "Buyer approval is PayPal Emulator's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
   "simulated, and a sandbox personal account's wallet is not.";
@@ -1168,7 +1168,7 @@ const WEBHOOK_VERIFY_REAL =
 
 const WEBHOOK_NO_DELIVERY =
   "A registered endpoint is stored, not delivered to: offline events go to " +
-  "STUDIO_FORWARD_URL, and PayPal's own delivery, retry and event history " +
+  "PAYPAL_EMULATOR_FORWARD_URL, and PayPal's own delivery, retry and event history " +
   "need the sandbox target.";
 
 const WEBHOOK_PATCH_FAULTS_NOT_COPIED =
@@ -1220,7 +1220,7 @@ const WEBHOOK_FORGED_TEST_UNKNOWN =
 
 const WEBHOOK_RESEND_FORWARD_POLICY =
   "A delivery PayPal Emulator's forward policy refuses, such as one whose signature " +
-  "failed, is refused 403 STUDIO_FORWARD_BLOCKED, a name PayPal does not " +
+  "failed, is refused 403 PAYPAL_EMULATOR_FORWARD_BLOCKED, a name PayPal does not " +
   "define: a resend signs the stored body again, validly, so it refuses " +
   "what Retry forward refuses (#359).";
 
@@ -1252,7 +1252,7 @@ const INVOICE_NO_HOSTED_PAGE =
 
 const TRACKING_CAPTURE_ID_WIDER =
   "A tracker accepts the emulator's own readable capture ids, which sandbox " +
-  'refuses: capture_id "CAP-STUDIO-1" is INVALID_REQUEST /capture_id ' +
+  'refuses: capture_id "CAP-PAYPAL-EMULATOR-1" is INVALID_REQUEST /capture_id ' +
   "INVALID_PARAMETER_SYNTAX there, and the vendored slice drops that width " +
   "and pattern deliberately so tracking stays reachable offline.";
 
@@ -1486,7 +1486,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "POST /v2/checkout/orders/{id}/capture",
     ungated: null,
     differences: [
-      STUDIO_APPROVAL,
+      PAYPAL_EMULATOR_APPROVAL,
       PREFER_WALLET_MINIMAL,
       PREFER_REFUSED_BEFORE_REPLAY,
     ],
@@ -1498,7 +1498,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     operation: "POST /v2/checkout/orders/{id}/authorize",
     ungated: null,
     differences: [
-      STUDIO_APPROVAL,
+      PAYPAL_EMULATOR_APPROVAL,
       PREFER_WALLET_MINIMAL,
       PREFER_REFUSED_BEFORE_REPLAY,
     ],
@@ -1994,7 +1994,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
   row({
     operation: "GET /approve",
     ungated: APPROVE_UNGATED,
-    differences: [STUDIO_APPROVAL],
+    differences: [PAYPAL_EMULATOR_APPROVAL],
     scenarios: [],
     driftFields: [],
     sandbox: UNVERIFIED,

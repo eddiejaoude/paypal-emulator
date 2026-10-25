@@ -98,8 +98,8 @@ describe("demoChildren", () => {
   it("pins PayPal Emulator offline with the storefront's handler as the forward target", () => {
     const [paypalEmulator, store] = demoChildren("/repo", {
       PATH: "/bin",
-      STUDIO_OFFLINE: "0",
-      STUDIO_FORWARD_URL: "http://127.0.0.1:3000/hook",
+      PAYPAL_EMULATOR_OFFLINE: "0",
+      PAYPAL_EMULATOR_FORWARD_URL: "http://127.0.0.1:3000/hook",
     });
 
     // A value already in the shell is overridden: the command promises the
@@ -111,8 +111,9 @@ describe("demoChildren", () => {
       cwd: "/repo",
       env: {
         PATH: "/bin",
-        STUDIO_OFFLINE: "1",
-        STUDIO_FORWARD_URL: "http://127.0.0.1:2998/api/webhooks/paypal",
+        PAYPAL_EMULATOR_OFFLINE: "1",
+        PAYPAL_EMULATOR_FORWARD_URL:
+          "http://127.0.0.1:2998/api/webhooks/paypal",
       },
     });
     expect(store).toMatchObject({
@@ -124,8 +125,8 @@ describe("demoChildren", () => {
     // environment, not PayPal Emulator's pins.
     expect(store?.env).toEqual({
       PATH: "/bin",
-      STUDIO_OFFLINE: "0",
-      STUDIO_FORWARD_URL: "http://127.0.0.1:3000/hook",
+      PAYPAL_EMULATOR_OFFLINE: "0",
+      PAYPAL_EMULATOR_FORWARD_URL: "http://127.0.0.1:3000/hook",
     });
   });
 });

@@ -846,7 +846,7 @@ export async function syncAll(trigger: SyncTrigger): Promise<SyncResult> {
 
   // Two questions, two answers. Collapsing them is what broke each in turn.
   //
-  // The operator pinned offline (STUDIO_OFFLINE=1), so there is no real
+  // The operator pinned offline (PAYPAL_EMULATOR_OFFLINE=1), so there is no real
   // account to reach whatever is stored: "sync" here can only mean refreshing
   // the samples, and webhook deliveries PayPal Emulator received are left alone (see
   // seedOfflineData).
@@ -1149,7 +1149,7 @@ const RESUME_TARGET_MOVED =
 
 /**
  * Whether PayPal Emulator has no business calling PayPal on its own right now: the
- * emulator is answering (by choice or by STUDIO_OFFLINE=1), no sandbox
+ * emulator is answering (by choice or by PAYPAL_EMULATOR_OFFLINE=1), no sandbox
  * profile is stored, or the sandbox snapshot (#292) refuses every sync.
  */
 async function resumeRefused(): Promise<boolean> {
@@ -1180,7 +1180,7 @@ async function resumeRefused(): Promise<boolean> {
  *
  * It refuses, quietly and without a PayPal call, in every case where PayPal Emulator
  * has no business calling PayPal on its own: the emulator is answering
- * (offline by choice or by STUDIO_OFFLINE=1) or no sandbox profile is
+ * (offline by choice or by PAYPAL_EMULATOR_OFFLINE=1) or no sandbox profile is
  * stored. Those are checked again once the guard lets each type start, and
  * a type whose sandbox app is no longer the active one stops the resume.
  * Nothing here flips the data source, since an automatic call must
@@ -1253,14 +1253,14 @@ export async function syncDueOnResume(): Promise<ResumeSyncResult> {
  * Reseed the offline sample dataset. This is what the header's "Reload
  * samples" button calls.
  *
- * It has to work with ZERO profiles and no STUDIO_OFFLINE, because that is
+ * It has to work with ZERO profiles and no PAYPAL_EMULATOR_OFFLINE, because that is
  * exactly the state the wizard's "Start offline instead" produces, and it is
  * the state the button is labelled for. `syncAll()` cannot serve it: that
  * action reseeds only under the environment pin and refuses without a stored
  * profile, so a developer who chose offline pressed a button reading "Reload
  * samples" and got a red "No sandbox credentials" banner while nothing
  * reseeded. The e2e suite could not see it either — every offline test server
- * pins STUDIO_OFFLINE=1, which exercises the one branch that did reseed.
+ * pins PAYPAL_EMULATOR_OFFLINE=1, which exercises the one branch that did reseed.
  *
  * So neither the pin nor the profile list is consulted here. The resolved
  * MODE is, and it is the only guard: `seedOfflineData()` writes through
@@ -1315,7 +1315,7 @@ export async function loadMockData(): Promise<void> {
  *
  * Refuses when there is no stored sandbox profile, and separately when the
  * operator pinned offline: those used to share one message, which told a
- * developer running with STUDIO_OFFLINE=1 to add credentials they already
+ * developer running with PAYPAL_EMULATOR_OFFLINE=1 to add credentials they already
  * had. Each refusal now names the thing that actually has to change.
  *
  * It is also how the sandbox snapshot is left (#292): "Go back online" is

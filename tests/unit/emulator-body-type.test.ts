@@ -30,7 +30,7 @@ let route: typeof RouteModule;
 let token: string;
 
 // Imported here, not at the top, so the route arrives after tempDataDir has
-// pointed STUDIO_DATA_DIR at the throwaway directory.
+// pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway directory.
 beforeAll(async () => {
   route = await import("@/app/api/mock/[...path]/route");
   const { issueToken } = await import("@/lib/emulator/auth");

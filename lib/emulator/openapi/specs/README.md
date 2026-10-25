@@ -132,7 +132,7 @@ gate only has to know whether there is a schema to walk.
   `^[a-zA-Z0-9]*$`, for the reason parameter patterns go: the emulator's
   own capture ids are `CAP-8F3K2P`, and a document that refuses the id the
   emulator just minted would make tracking unreachable. Sandbox does enforce
-  it: `capture_id: "CAP-STUDIO-1"` is `INVALID_REQUEST /capture_id
+  it: `capture_id: "CAP-PAYPAL-EMULATOR-1"` is `INVALID_REQUEST /capture_id
 INVALID_PARAMETER_SYNTAX` there (PR #259). So this is a deliberate
   divergence in favor of PayPal Emulator's readable ids, not an oversight. Presence
   and blank values stay with `lib/emulator/handlers/tracking.ts`.

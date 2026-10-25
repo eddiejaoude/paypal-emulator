@@ -366,7 +366,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     await menu.locator('[data-profile-id="phone-two"] dl').tap();
 
     // The name carries the MODE as well as the app: this server runs
-    // STUDIO_OFFLINE=1, and offline a selection decides which app a later
+    // PAYPAL_EMULATOR_OFFLINE=1, and offline a selection decides which app a later
     // sync authenticates as rather than anything on screen, so the switcher
     // says so (components/layout/header/sandbox-switcher.tsx). Without that
     // segment a screen-reader user is told the app and never that nothing it

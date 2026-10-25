@@ -32,7 +32,7 @@ export async function GET(req: Request): Promise<Response> {
     // developer can tell an unreadable store from a probe that threw.
     return jsonError(
       503,
-      "STUDIO_HEALTH_UNAVAILABLE",
+      "PAYPAL_EMULATOR_HEALTH_UNAVAILABLE",
       `Health checks could not run: ${
         err instanceof Error ? err.message : "unknown error"
       }. Open Health and reload the page to try again.`,

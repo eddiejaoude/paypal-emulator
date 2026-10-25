@@ -303,7 +303,7 @@ test.describe("Docs", () => {
     // The command is wider than the block, so this is also the guard that
     // what is copied is the snippet and not the part of it on screen.
     expect(clip).toBe(
-      "STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev\n",
+      "PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev\n",
     );
     // The header row names the fence's language beside the chip; it labels
     // the snippet and is not part of it.

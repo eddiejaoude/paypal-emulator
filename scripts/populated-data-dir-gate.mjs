@@ -246,19 +246,19 @@ async function main() {
       `  -> seeded ${before.size} files into ${relative(scratch, dataDir)} (${SEEDED_RUNS.length} sync_runs rows, one stored profile)`,
     );
 
-    // STUDIO_DATA_DIR is deleted deliberately: an inherited one would point
+    // PAYPAL_EMULATOR_DATA_DIR is deleted deliberately: an inherited one would point
     // the suite somewhere else and this step would prove nothing. Every test
     // file has to redirect it for itself, which is exactly the rule under
     // test.
     const env = { ...process.env };
-    delete env.STUDIO_DATA_DIR;
+    delete env.PAYPAL_EMULATOR_DATA_DIR;
     // The child runs without COVERAGE, so vitest prints its "the floor was
     // NOT checked by this run" notice here on every healthy push. That is
     // true and it is not this step's job: the floor belongs to the unit step
     // above, which measures. Said here so the reader meets the explanation
     // before the notice (raised in review of #305).
     console.log(
-      "  -> npx vitest run (no STUDIO_DATA_DIR inherited; no coverage, the floor is the unit step's)",
+      "  -> npx vitest run (no PAYPAL_EMULATOR_DATA_DIR inherited; no coverage, the floor is the unit step's)",
     );
     let suitePassed = true;
     try {

@@ -238,11 +238,11 @@ beforeAll(async () => {
   // A poll-mode forward: PayPal Emulator signed this one too, but it is a record of a
   // delivery that really happened, so the re-base must leave it alone.
   await addEvent({
-    id: "STUDIO-POLL-REAL-1",
+    id: "PAYPAL-EMULATOR-POLL-REAL-1",
     type: "PAYMENT.CAPTURE.REFUNDED",
     receivedAt: REAL_ROW_AT,
     headers: {
-      "paypal-transmission-id": "STUDIO-POLL-REAL-1",
+      "paypal-transmission-id": "PAYPAL-EMULATOR-POLL-REAL-1",
       "paypal-transmission-time": REAL_ROW_AT,
     },
     rawBody: JSON.stringify({
@@ -563,7 +563,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     // record of a delivery that happened, so it is not a sample.
     const polled = await one(
       `SELECT received_at, headers, raw_body FROM webhook_events
-        WHERE id = 'STUDIO-POLL-REAL-1'`,
+        WHERE id = 'PAYPAL-EMULATOR-POLL-REAL-1'`,
     );
     expect(polled.received_at).toBe(REAL_ROW_AT);
     expect(JSON.parse(String(polled.headers))["paypal-transmission-time"]).toBe(

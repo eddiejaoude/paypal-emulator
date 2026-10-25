@@ -43,11 +43,11 @@
  */
 const http = require("node:http");
 
-const FROZEN_AT = Date.parse(process.env.STUDIO_FROZEN_NOW ?? "");
+const FROZEN_AT = Date.parse(process.env.PAYPAL_EMULATOR_FROZEN_NOW ?? "");
 
 if (Number.isNaN(FROZEN_AT)) {
   throw new Error(
-    `frozen-clock: STUDIO_FROZEN_NOW must be an ISO instant, got ${JSON.stringify(process.env.STUDIO_FROZEN_NOW)}. ` +
+    `frozen-clock: PAYPAL_EMULATOR_FROZEN_NOW must be an ISO instant, got ${JSON.stringify(process.env.PAYPAL_EMULATOR_FROZEN_NOW)}. ` +
       `playwright.config.ts sets it for the "visual" server and, under PW_PR_EVIDENCE=1, for every server; nothing else should preload this file.`,
   );
 }

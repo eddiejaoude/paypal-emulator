@@ -2,7 +2,7 @@
  * The test-only route gate (proxy.ts).
  *
  * /paypal-emulator-throw and /dashboard/paypal-emulator-throw force a throw so the two error
- * boundaries can be driven (see e2e/error-boundary.spec.ts). Off STUDIO_E2E
+ * boundaries can be driven (see e2e/error-boundary.spec.ts). Off PAYPAL_EMULATOR_E2E
  * they must be indistinguishable from routes that do not exist — otherwise
  * the seam is a way to crash somebody's PayPal Emulator.
  *
@@ -11,8 +11,8 @@
  * Suspense boundary above it, Next flushes the shell — and its 200 — before
  * the page runs, and a status cannot be changed once the body is streaming.
  * So the decision moved in front of rendering, into the proxy, and this is
- * what pins it: production without STUDIO_E2E answers 404, and the two live
- * modes (development, or STUDIO_E2E=1) still let the request through.
+ * what pins it: production without PAYPAL_EMULATOR_E2E answers 404, and the two live
+ * modes (development, or PAYPAL_EMULATOR_E2E=1) still let the request through.
  *
  * Unit-tested because the e2e suite can only see one side of it per server.
  */
@@ -51,10 +51,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("proxy — the throw routes off STUDIO_E2E", () => {
+describe("proxy — the throw routes off PAYPAL_EMULATOR_E2E", () => {
   it("answers a production build with an empty 404", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("STUDIO_E2E", undefined);
+    vi.stubEnv("PAYPAL_EMULATOR_E2E", undefined);
 
     for (const path of THROW_PATHS) {
       expect(await isEmpty404(proxy(localRequest(path))), path).toBe(true);
@@ -65,11 +65,11 @@ describe("proxy — the throw routes off STUDIO_E2E", () => {
     vi.stubEnv("NODE_ENV", "production");
 
     for (const value of ["", "0", "true", "yes", "2"]) {
-      vi.stubEnv("STUDIO_E2E", value);
+      vi.stubEnv("PAYPAL_EMULATOR_E2E", value);
       for (const path of THROW_PATHS) {
         expect(
           await isEmpty404(proxy(localRequest(path))),
-          `${path} STUDIO_E2E=${value}`,
+          `${path} PAYPAL_EMULATOR_E2E=${value}`,
         ).toBe(true);
       }
     }
@@ -77,7 +77,7 @@ describe("proxy — the throw routes off STUDIO_E2E", () => {
 
   it("leaves the neighbouring dashboard routes alone", () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("STUDIO_E2E", undefined);
+    vi.stubEnv("PAYPAL_EMULATOR_E2E", undefined);
 
     // Only the two exact paths are gated: no prefix matching, so a route that
     // merely starts the same way is still served.
@@ -95,16 +95,16 @@ describe("proxy — the throw routes off STUDIO_E2E", () => {
 describe("proxy — the throw routes where they are meant to work", () => {
   it("passes them through in development", () => {
     vi.stubEnv("NODE_ENV", "development");
-    vi.stubEnv("STUDIO_E2E", undefined);
+    vi.stubEnv("PAYPAL_EMULATOR_E2E", undefined);
 
     for (const path of THROW_PATHS) {
       expect(passesThrough(proxy(localRequest(path))), path).toBe(true);
     }
   });
 
-  it("passes them through in a production build under STUDIO_E2E=1", () => {
+  it("passes them through in a production build under PAYPAL_EMULATOR_E2E=1", () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("STUDIO_E2E", "1");
+    vi.stubEnv("PAYPAL_EMULATOR_E2E", "1");
 
     for (const path of THROW_PATHS) {
       expect(passesThrough(proxy(localRequest(path))), path).toBe(true);

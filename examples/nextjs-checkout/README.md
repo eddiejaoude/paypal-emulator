@@ -20,7 +20,7 @@ From the repository root:
 
 ```bash
 npm ci
-STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev
+PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev
 ```
 
 PayPal Emulator opens at [http://127.0.0.1:2999](http://127.0.0.1:2999).

@@ -338,7 +338,7 @@ export function installPayPalShim(config: ShimConfig): void {
 
   async function createInstance(options: unknown): Promise<object> {
     if (config.unavailable) {
-      throw shimError("ERR_STUDIO_NOT_OFFLINE", config.unavailable);
+      throw shimError("ERR_PAYPAL_EMULATOR_NOT_OFFLINE", config.unavailable);
     }
     const given =
       typeof options === "object" && options !== null ? options : {};

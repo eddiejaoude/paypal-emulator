@@ -92,7 +92,7 @@ export async function GET(req: Request): Promise<Response> {
     // to know the index is missing so it can say so.
     return jsonError(
       500,
-      "STUDIO_STORE_UNAVAILABLE",
+      "PAYPAL_EMULATOR_STORE_UNAVAILABLE",
       `The search index could not be built: ${
         err instanceof Error ? err.message : "unknown error"
       }`,

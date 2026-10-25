@@ -76,7 +76,7 @@ export const REQUEST_SOURCE_LABELS: Record<RequestSource, string> = {
 /**
  * The kind of failure, in the order the inbox explains them. Not a status
  * bucket: a 404 that carries RATE_LIMIT_REACHED is rate limiting, and a
- * STUDIO_ name is PayPal Emulator refusing the call whatever status it chose.
+ * PAYPAL_EMULATOR_ name is PayPal Emulator refusing the call whatever status it chose.
  */
 export const FAILURE_CLASSES = [
   "network",
@@ -104,10 +104,10 @@ export const FAILURE_CLASS_LABELS: Record<FailureClass, string> = {
 
 /**
  * The prefix of every refusal PayPal Emulator answers itself (lib/api-error.ts: "every
- * endpoint under app/api answers a refusal with" a `STUDIO_` name), including
+ * endpoint under app/api answers a refusal with" a `PAYPAL_EMULATOR_` name), including
  * the proxy's own 413 and a strict cassette miss.
  */
-const STUDIO_ERROR_PREFIX = "STUDIO_";
+const PAYPAL_EMULATOR_ERROR_PREFIX = "PAYPAL_EMULATOR_";
 
 /**
  * The identifiers that mean the credentials, the token or the app's
@@ -200,7 +200,7 @@ function requestSource(call: Pick<InboxCall, "id" | "origin">): RequestSource {
 
 function failureClass(status: number, identifiers: string[]): FailureClass {
   if (status === 0) return "network";
-  if (identifiers.some((id) => id.startsWith(STUDIO_ERROR_PREFIX))) {
+  if (identifiers.some((id) => id.startsWith(PAYPAL_EMULATOR_ERROR_PREFIX))) {
     return "studio-refusal";
   }
   if (

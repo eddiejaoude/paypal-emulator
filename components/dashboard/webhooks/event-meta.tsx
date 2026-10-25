@@ -387,8 +387,8 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           )}
           {event.status !== "BLOCKED" && !event.faultCase && (
             <p className="mt-1 text-xs text-red-300">
-              Relayed because STUDIO_FORWARD_UNVERIFIED=true. Unset it to
-              restore the fail-closed default.
+              Relayed because PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true. Unset it
+              to restore the fail-closed default.
             </p>
           )}
         </div>

@@ -93,7 +93,7 @@ const components: MDXComponents = {
   // The row, rather than a chip floated over the code: a docs block scrolls
   // sideways, so an overlaid chip sits on top of whatever has scrolled under
   // it — measured on /docs/examples/nextjs-checkout, where it hid the tail of
-  // the `STUDIO_FORWARD_URL` command.
+  // the `PAYPAL_EMULATOR_FORWARD_URL` command.
   //
   // tabIndex 0: a long snippet scrolls sideways, and a scrollable region that
   // cannot take focus cannot be scrolled from the keyboard at all (axe:

@@ -1,6 +1,6 @@
 /**
  * Currency-safety regression tests for the SQL aggregates, run against a real
- * throwaway SQLite database (STUDIO_DATA_DIR set before the store loads).
+ * throwaway SQLite database (PAYPAL_EMULATOR_DATA_DIR set before the store loads).
  *
  * The bugs these guard against:
  *   - revenue summed across different currencies into one number

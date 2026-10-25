@@ -28,7 +28,7 @@
  * So: (2). The one thing it does not cover is Next's request pipeline, which
  * e2e covers.
  *
- * The import is deferred so the caller sets `STUDIO_DATA_DIR` (via
+ * The import is deferred so the caller sets `PAYPAL_EMULATOR_DATA_DIR` (via
  * `tests/support/temp-data-dir.ts`) before the route first reads the data
  * dir. Belt and braces since #285: the route resolves the dir per use. That
  * is why `create()` is async and why the import below is dynamic.

@@ -34,7 +34,7 @@
  *
  * Where the status IS the contract, the check has to move in front of
  * rendering: /dashboard/paypal-emulator-throw must be indistinguishable from absent
- * unless STUDIO_E2E=1 (e2e/error-boundary.spec.ts), so that pair of paths is
+ * unless PAYPAL_EMULATOR_E2E=1 (e2e/error-boundary.spec.ts), so that pair of paths is
  * gated in proxy.ts. A future page under /dashboard needing a real 404 does
  * the same.
  *

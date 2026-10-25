@@ -3,13 +3,13 @@
  * the action it actually calls, which have to be the same decision.
  *
  * Two locks make the emulator the only option — nothing stored, and the
- * STUDIO_OFFLINE pin — and `syncAll()` behaves differently under each: it
+ * PAYPAL_EMULATOR_OFFLINE pin — and `syncAll()` behaves differently under each: it
  * refuses without a profile, and under the pin it RESEEDS THE SAMPLES and
  * answers success. So a label derived from one lock and a click derived from
  * the other could always disagree, and did in both directions.
  *
  * The e2e suite cannot see it: every offline server there runs
- * STUDIO_OFFLINE=1, so only the pin branch is exercised and the chip looks
+ * PAYPAL_EMULATOR_OFFLINE=1, so only the pin branch is exercised and the chip looks
  * identical in both. This file pins the wiring.
  *
  * Both Server Actions are mocked: what is under test is which one a click
@@ -181,7 +181,7 @@ describe("SyncIndicator, reporting how the full sync ended", () => {
   });
 });
 
-describe("SyncIndicator, pinned by STUDIO_OFFLINE=1 with an app stored", () => {
+describe("SyncIndicator, pinned by PAYPAL_EMULATOR_OFFLINE=1 with an app stored", () => {
   /**
    * `syncAll()` under the pin reseeds and returns success, so a button
    * labelled for PayPal here makes a promise that cannot be kept and cannot
@@ -209,7 +209,7 @@ describe("SyncIndicator, pinned by STUDIO_OFFLINE=1 with an app stored", () => {
     // Not a tooltip: the pin names an environment variable AND a restart, and
     // an instruction nobody can see is not an explanation.
     expect(screen.getByTestId("sync-lock-note").textContent).toContain(
-      "STUDIO_OFFLINE=1",
+      "PAYPAL_EMULATOR_OFFLINE=1",
     );
     expect(screen.getByTestId("sync-lock-note").textContent).toContain(
       "restart",

@@ -72,7 +72,7 @@ import { nowIso } from "@/lib/now";
  *   2. Establishes what the delivery IS (see resolveVerification), on a
  *      5-second budget: PayPal wants its 2xx inside ~30s, and no answer in
  *      that window is the recoverable pending state, not a verdict.
- *   3. Forwards it to STUDIO_FORWARD_URL — only if the forward policy allows
+ *   3. Forwards it to PAYPAL_EMULATOR_FORWARD_URL — only if the forward policy allows
  *      it (lib/webhook-policy.ts). A tunnel delivery's forward is awaited
  *      inside ACKNOWLEDGMENT_WINDOW_MS, because the developer's handler's
  *      answer is what PayPal is told (#345); a loopback one is queued.
@@ -162,7 +162,7 @@ export async function readBodyCapped(
  * a held delivery can outlive the registration that received it, and
  * `getRegisteredTunnelWebhook()` only knows the current one. Otherwise the
  * current registration answers when it is that endpoint. Null for the seeded
- * STUDIO_TUNNEL_WEBHOOK_ID, which records no owner, and for a row stored
+ * PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID, which records no owner, and for a row stored
  * before owners were recorded whose endpoint is no longer registered; both
  * are asked about as the active profile.
  *
@@ -723,7 +723,7 @@ export async function handleDelivery(
   if (rawBody === null) {
     return jsonError(
       413,
-      "STUDIO_PAYLOAD_TOO_LARGE",
+      "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
       `A webhook delivery may not exceed ${MAX_BODY_BYTES} bytes. Real ` +
         "PayPal payloads are a few KB.",
     );
@@ -948,7 +948,7 @@ export async function handleDelivery(
 }
 
 /**
- * Retry a stored delivery — re-sends its payload to STUDIO_FORWARD_URL.
+ * Retry a stored delivery — re-sends its payload to PAYPAL_EMULATOR_FORWARD_URL.
  * Driven by the Webhooks UI retry button (PUT). Does not involve PayPal at
  * all.
  *
@@ -963,7 +963,7 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   if (!event) {
     return jsonError(
       404,
-      "STUDIO_EVENT_NOT_FOUND",
+      "PAYPAL_EMULATOR_EVENT_NOT_FOUND",
       `PayPal Emulator has no stored delivery with id ${eventId}.`,
     );
   }
@@ -972,7 +972,7 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   if (!forwardUrl) {
     return jsonError(
       422,
-      "STUDIO_FORWARD_URL_MISSING",
+      "PAYPAL_EMULATOR_FORWARD_URL_MISSING",
       `No forward target is set, so there is nowhere to re-send this ` +
         `delivery. ${SET_FORWARD_TARGET_NEXT_STEP}`,
     );
@@ -995,7 +995,7 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   if (!decision.forward) {
     return jsonError(
       403,
-      "STUDIO_FORWARD_BLOCKED",
+      "PAYPAL_EMULATOR_FORWARD_BLOCKED",
       decision.blockReason
         ? FORWARD_BLOCK_REASONS[decision.blockReason]
         : "PayPal Emulator will not forward this delivery.",
@@ -1037,7 +1037,7 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
     // path; the envelope is what gives the failure a sentence to show.
     return jsonError(
       502,
-      "STUDIO_FORWARD_UNREACHABLE",
+      "PAYPAL_EMULATOR_FORWARD_UNREACHABLE",
       result.attempt.error ??
         `${forwardUrl} could not be reached, so the delivery was not ` +
           "re-sent.",
@@ -1059,14 +1059,14 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   if (!event) {
     return jsonError(
       404,
-      "STUDIO_EVENT_NOT_FOUND",
+      "PAYPAL_EMULATOR_EVENT_NOT_FOUND",
       `PayPal Emulator has no stored delivery with id ${eventId}.`,
     );
   }
   if (event.verification !== "verification-pending") {
     return jsonError(
       409,
-      "STUDIO_NOT_AWAITING_VERIFICATION",
+      "PAYPAL_EMULATOR_NOT_AWAITING_VERIFICATION",
       "Only a delivery awaiting verification can be re-verified. This " +
         `one is already ${event.verification ?? "unverified"}.`,
       { verification: event.verification ?? "unverified" },
@@ -1075,7 +1075,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   if (!hasStoredCredentials() || (await isOffline())) {
     return jsonError(
       409,
-      "STUDIO_REVERIFY_NEEDS_PAYPAL",
+      "PAYPAL_EMULATOR_REVERIFY_NEEDS_PAYPAL",
       "Re-verification asks PayPal directly, so it needs a saved sandbox " +
         "profile and an online mode.",
       { verification: event.verification },
@@ -1088,7 +1088,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   if (!event.verificationWebhookId) {
     return jsonError(
       409,
-      "STUDIO_VERIFICATION_ENDPOINT_UNKNOWN",
+      "PAYPAL_EMULATOR_VERIFICATION_ENDPOINT_UNKNOWN",
       "PayPal Emulator did not record which webhook endpoint received this " +
         "delivery, so it cannot re-verify it against the right one.",
       { verification: event.verification },
@@ -1110,7 +1110,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   if (owner && !readCredentialProfiles().some((p) => p.id === owner)) {
     return jsonError(
       409,
-      "STUDIO_VERIFICATION_OWNER_UNKNOWN",
+      "PAYPAL_EMULATOR_VERIFICATION_OWNER_UNKNOWN",
       "The sandbox app that received this delivery is no longer saved in " +
         "PayPal Emulator, so PayPal cannot be asked about its signature as that app. " +
         "The delivery stays held with that sandbox's data and is not " +
@@ -1204,7 +1204,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   // Still no answer — the delivery stays held, and stays re-verifiable.
   return jsonError(
     503,
-    "STUDIO_VERIFICATION_UNAVAILABLE",
+    "PAYPAL_EMULATOR_VERIFICATION_UNAVAILABLE",
     "PayPal still could not be reached to verify this delivery. It is " +
       "held, not rejected. Try again, or wait for PayPal to redeliver.",
     { verification: "verification-pending" },

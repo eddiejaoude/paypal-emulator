@@ -488,7 +488,7 @@ describe("the shell dialect (#400)", () => {
   it("accounts for every character, command or not", () => {
     for (const code of [
       "npm run dev",
-      "STUDIO_OFFLINE=1 npm run dev\n",
+      "PAYPAL_EMULATOR_OFFLINE=1 npm run dev\n",
       'echo "unterminated',
       "# just a comment\n",
       "",
@@ -508,9 +508,10 @@ describe("the shell dialect (#400)", () => {
   it("leaves an environment prefix's command coloured", () => {
     // `VAR=value cmd` is one command with a prefix, so the prefix declares a
     // name and the command after it is still the command.
-    const code = "STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://x/y npm run dev";
-    expect(shellType(code, "STUDIO_OFFLINE")).toBe("type");
-    expect(shellType(code, "STUDIO_FORWARD_URL")).toBe("type");
+    const code =
+      "PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://x/y npm run dev";
+    expect(shellType(code, "PAYPAL_EMULATOR_OFFLINE")).toBe("type");
+    expect(shellType(code, "PAYPAL_EMULATOR_FORWARD_URL")).toBe("type");
     expect(shellType(code, "npm")).toBe("fn");
   });
 

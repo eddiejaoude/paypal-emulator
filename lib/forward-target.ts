@@ -27,7 +27,7 @@ export interface ForwardTargetHealth {
   /** `null` until something has actually dialled the target. */
   reachable: boolean | null;
   /**
-   * True while STUDIO_FORWARD_UNVERIFIED=true is lifting the fail-closed
+   * True while PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true is lifting the fail-closed
    * default — i.e. deliveries that FAILED signature verification are being
    * forwarded to the app. Surfaced in the header so it can never run
    * unnoticed for a whole session.

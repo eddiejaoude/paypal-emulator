@@ -97,18 +97,18 @@ export const FORWARD_ATTEMPT_LIMIT = 10;
  */
 export const DIAGNOSTIC_ENV_VARS = [
   "PAYPAL_ENVIRONMENT",
-  "STUDIO_OFFLINE",
+  "PAYPAL_EMULATOR_OFFLINE",
   "PAYPAL_API_BASE",
-  "STUDIO_FORWARD_URL",
-  "STUDIO_FORWARD_UNVERIFIED",
-  "STUDIO_MOCK_URL",
-  "STUDIO_PAYPAL_API_BASE",
-  "STUDIO_TUNNEL_WEBHOOK_ID",
-  "STUDIO_POLL_INTERVAL_MS",
-  "STUDIO_RESUME_SYNC_DUE_MS",
-  "STUDIO_DATA_DIR",
-  "STUDIO_CATALOG_FILE",
-  "STUDIO_CATALOG_LOCKFILE",
+  "PAYPAL_EMULATOR_FORWARD_URL",
+  "PAYPAL_EMULATOR_FORWARD_UNVERIFIED",
+  "PAYPAL_EMULATOR_MOCK_URL",
+  "PAYPAL_EMULATOR_PAYPAL_API_BASE",
+  "PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID",
+  "PAYPAL_EMULATOR_POLL_INTERVAL_MS",
+  "PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS",
+  "PAYPAL_EMULATOR_DATA_DIR",
+  "PAYPAL_EMULATOR_CATALOG_FILE",
+  "PAYPAL_EMULATOR_CATALOG_LOCKFILE",
   "NODE_ENV",
 ] as const;
 
@@ -145,7 +145,7 @@ const SYNC_COUNT_KEYS = [
 export interface BundlePayPalEmulator {
   version: string;
   mode: string;
-  /** True when STUDIO_OFFLINE=1 pinned offline mode for this process. */
+  /** True when PAYPAL_EMULATOR_OFFLINE=1 pinned offline mode for this process. */
   offlinePinned: boolean;
   /** How many sandbox profiles are stored. Never a label, never a secret. */
   profileCount: number;

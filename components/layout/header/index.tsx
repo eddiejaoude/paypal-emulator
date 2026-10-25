@@ -33,8 +33,8 @@ import { RecordingChip } from "@/components/layout/header/recording-chip";
 import {
   parseTransferData,
   streamUrl,
-  STUDIO_TRANSFER_EVENT,
-  STUDIO_TRANSFER_SSE,
+  PAYPAL_EMULATOR_TRANSFER_EVENT,
+  PAYPAL_EMULATOR_TRANSFER_SSE,
 } from "@/lib/paypal-emulator-stream";
 
 // ─── Header ───────────────────────────────────────────────────────────────────
@@ -150,11 +150,11 @@ export function Header({
     // a PayPalEmulatorTransferEvent the motion layer listens for as "studio:transfer".
     // Kept off onmessage entirely — the refresh contract above is unchanged,
     // and a generic frame never becomes a transfer by inference.
-    es.addEventListener(STUDIO_TRANSFER_SSE, (event) => {
+    es.addEventListener(PAYPAL_EMULATOR_TRANSFER_SSE, (event) => {
       const detail = parseTransferData((event as MessageEvent).data);
       if (detail) {
         window.dispatchEvent(
-          new CustomEvent(STUDIO_TRANSFER_EVENT, { detail }),
+          new CustomEvent(PAYPAL_EMULATOR_TRANSFER_EVENT, { detail }),
         );
       }
     });

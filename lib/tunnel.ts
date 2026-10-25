@@ -113,7 +113,7 @@ function getGlobal(): TunnelGlobal {
  * against — normally the one PayPal Emulator registered when the tunnel came up —
  * together with the profile it was registered under.
  *
- * STUDIO_TUNNEL_WEBHOOK_ID seeds it for tests, which otherwise cannot reach
+ * PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID seeds it for tests, which otherwise cannot reach
  * the registered-tunnel path at all (registration needs a real tunnel and a
  * real PayPal app). Fenced like the API-base seam: environment variable only,
  * and it only ever names an endpoint id — signatures are still checked
@@ -124,7 +124,7 @@ export function getRegisteredTunnelWebhook(): RegisteredTunnelWebhook | null {
   if (g.state.webhookId) {
     return { id: g.state.webhookId, profileId: g.webhookProfileId };
   }
-  const seeded = process.env.STUDIO_TUNNEL_WEBHOOK_ID?.trim();
+  const seeded = process.env.PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID?.trim();
   return seeded ? { id: seeded, profileId: null } : null;
 }
 

@@ -22,11 +22,11 @@ machine, by mode" below. Understanding both helps you judge what matters:
 - **PayPal Emulator cannot be pointed at live PayPal.** There is no live mode to turn
   on: `getApiBase()` resolves to the built-in emulator or to
   `https://api-m.sandbox.paypal.com`, and its only override,
-  `STUDIO_PAYPAL_API_BASE`, is accepted for a loopback address alone.
+  `PAYPAL_EMULATOR_PAYPAL_API_BASE`, is accepted for a loopback address alone.
   Declaring live intent is treated as a configuration error rather than
   quietly downgraded to sandbox: `PAYPAL_ENVIRONMENT=live` (any casing, any
   surrounding whitespace: `LIVE` and a quoted `" live "` are the same
-  declaration), or `STUDIO_ALLOW_LIVE` set to any value at all (`false`
+  declaration), or `PAYPAL_EMULATOR_ALLOW_LIVE` set to any value at all (`false`
   included), fails the process with
   `Refusing to start: PAYPAL_ENVIRONMENT=live is set. PayPal Emulator never targets PayPal live: it runs against the PayPal sandbox or fully offline. Remove the variable and restart.`
   Under `npm run dev` that happens while the server starts. Under
@@ -133,7 +133,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   emulator (`/api/mock`), the recording proxy (`/api/paypal`), the v6 SDK
   shim, MCP (while it is enabled; disabled, it answers a bare 404 first) and
   the webhook route's retry and re-verify verbs answer the same request with
-  a 403 (`STUDIO_FORBIDDEN_HOST`). So a regression in `proxy.ts` would not
+  a 403 (`PAYPAL_EMULATOR_FORBIDDEN_HOST`). So a regression in `proxy.ts` would not
   publish them, and would not let a tunneled request spend PayPal Emulator's sandbox
   token through the recording proxy (#944).
   `tests/unit/route-handler-local-gate.test.ts` calls every route handler
@@ -158,7 +158,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   signature verification returns `FAILURE`, and any tunnel-origin delivery
   PayPal Emulator could not verify at all, is stored and shown in the Webhooks page
   with its rejection reason, and is **never forwarded to
-  `STUDIO_FORWARD_URL`**. PayPal Emulator stands between the internet and your app;
+  `PAYPAL_EMULATOR_FORWARD_URL`**. PayPal Emulator stands between the internet and your app;
   passing a forged payload on with a "we could not check this" header would
   make PayPal Emulator the attacker's delivery mechanism. "Received", "verified",
   "forwarded" and "processed" are tracked independently, so a refused
@@ -168,7 +168,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   signature fault tests, which PayPal Emulator builds itself on this machine for your
   handler, sends once, labels `x-studio-test-case`, and never applies. The
   emulator's resend route refuses them, and **Retry forward** stays disabled
-  for them unless `STUDIO_FORWARD_UNVERIFIED` is on. A forged delivery PayPal Emulator
+  for them unless `PAYPAL_EMULATOR_FORWARD_UNVERIFIED` is on. A forged delivery PayPal Emulator
   received from anyone else is still never forwarded.
 - **The forward target can be set from Settings, and only to this machine.**
   Settings → Webhooks & sync → Forward target stores it in
@@ -180,7 +180,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   (`localhost`, `127.0.0.1`, `[::1]`). It is checked when it is saved and
   again every time it is read, because a delivery can carry payer details and
   a browser session must not be able to send them off the machine. A LAN or
-  container host stays possible only through `STUDIO_FORWARD_URL`, which only
+  container host stays possible only through `PAYPAL_EMULATOR_FORWARD_URL`, which only
   whoever starts the process can set: it takes precedence over the stored
   value, and while it is set the Settings field is locked and the Server
   Action refuses to store anything.
@@ -239,7 +239,7 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   not be evicted by a flood), and neither is anything that arrived on
   loopback. The same bound `api_logs` has, for the same reason.
 - **The one bypass is development-only and loud.**
-  `STUDIO_FORWARD_UNVERIFIED=true` forwards failed/unverified deliveries so
+  `PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true` forwards failed/unverified deliveries so
   you can exercise your handler's own rejection path. It is an environment
   variable (only whoever starts the process can set it, never a browser
   session); every relayed reject is logged and carries
@@ -276,7 +276,7 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   controls both) does not pass. Real API clients (PayPal's SDKs, curl, the
   catalog CLI, PayPal's webhook sender) send no `Origin` at all and keep
   working, and a non-loopback `Origin` is never classified as a local
-  delivery, so a drive-by POST cannot reach `STUDIO_FORWARD_URL`. Emulator
+  delivery, so a drive-by POST cannot reach `PAYPAL_EMULATOR_FORWARD_URL`. Emulator
   mutations that carry a body must also declare
   `Content-Type: application/json`, which a browser cannot send cross-origin
   without a preflight that PayPal Emulator's CORS-header-free answer fails.
@@ -326,7 +326,7 @@ unconditionally true of the local emulator, and only of _working_ with it:
 | **Local emulator** | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal; see the exception below                                                                                                                             |
 | **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token. **Mint a new token** in the sync menu also sends the current token to `/v1/oauth2/token/terminate` to end it; API Requests records that call with the token masked |
 | **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                         |
-| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                                 |
+| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `PAYPAL_EMULATOR_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                        |
 
 The exception, stated because a table that hid it would be the wrong kind of
 precise: **saving a sandbox app exchanges the pair for a real token against
@@ -345,14 +345,14 @@ Two environment variables exist so the security path itself can be tested:
 without them, no test can reach the case where PayPal answers `SUCCESS`,
 `FAILURE`, or nothing at all. Both are deliberately fenced:
 
-- `STUDIO_PAYPAL_API_BASE` points PayPal Emulator's PayPal client at a local stand-in.
+- `PAYPAL_EMULATOR_PAYPAL_API_BASE` points PayPal Emulator's PayPal client at a local stand-in.
   It is accepted **only for a loopback address**, so it cannot redirect
   credentialed calls to another host. Nor can the stand-in redirect them
   itself: both fetches that dial the configured base, the PayPal client
   (`lib/paypal-http.ts`) and the recording proxy
   (`app/api/paypal/[...path]/route.ts`), refuse a 3xx instead of following it,
   and report it as a refused redirect rather than as a network failure.
-- `STUDIO_TUNNEL_WEBHOOK_ID` seeds the registered-webhook id the receive route
+- `PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID` seeds the registered-webhook id the receive route
   verifies against, which normally only exists after a real tunnel
   registration. It only names an endpoint id; every signature is still
   checked against whatever the API base answers.
@@ -400,7 +400,7 @@ not just deleted, because the history keeps it. How to handle a hit is in
 If you find a way to defeat any of the above (reach PayPal Emulator's pages or
 actions through the tunnel, extract credentials, make a forged webhook mutate
 data as verified, or get an unverified delivery forwarded to
-`STUDIO_FORWARD_URL` with the bypass off), please report it privately rather
+`PAYPAL_EMULATOR_FORWARD_URL` with the bypass off), please report it privately rather
 than opening a public issue:
 
 - Use GitHub's **"Report a vulnerability"** (Security → Advisories) on this
