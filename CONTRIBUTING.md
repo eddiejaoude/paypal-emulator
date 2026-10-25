@@ -1392,6 +1392,11 @@ only the whole suite measures the population the merge gates. When the check
 fires on a full run, copy `.coverage/` and `coverage/e2e/` aside before
 running again, because the next run deletes them.
 
+After generating, the script reads `coverage/e2e/lcov.info` and exits 1 when
+its line figure is under `e2e.lines` in `coverage-floors.json`, naming the
+e2e half, the figure and the floor. The floor and its margin rule are under
+"Floors and the ratchet rule" below.
+
 ### Writing an e2e spec
 
 Every spec imports `test` and `expect` from the coverage fixture, never from
@@ -1417,6 +1422,12 @@ uncovered, so the patch gate fails the author of the component instead.
   and therefore by any run with coverage on, which means `npm run test:unit`.
   Lines only, deliberately: this is the pre-commit inner loop, and the merged
   gate below already holds branches over the same code.
+- `e2e.lines`: the e2e half alone, before the merge, enforced by
+  `scripts/coverage-e2e.mjs` against `coverage/e2e/lcov.info` as the last step
+  of `npm run test:e2e:coverage`. Lines only, like `unit.lines`. It exists so
+  a drop in what the e2e suite reaches fails under its own name, rather than
+  surfacing as a merged scope under its floor with nothing pointing at the
+  e2e half (#976, #1007).
 - `total`, and one entry per scope (`lib/**`, `app/**`, `components/**`) on
   the merged report, each gating **`lines` and `branches`** (enforced by the
   gate). The three scopes exist because a single average hides a whole layer:
@@ -1472,7 +1483,8 @@ a measured figure can support an integer floor above the current one while
 leaving at least 0.25 points clear, the PR prints "bump the floor". Raise the
 floor to the greatest such integer: the measured figure's integer part when its
 fractional part is at least 0.25, and one less otherwise. Never to the figure it
-just measured, and a PR may never lower a floor.
+just measured, and a PR may never lower a floor, except `e2e.lines` under its
+own rule below.
 
 The rule is the same for `unit.lines`, on the line `npm run test:unit` prints
 after its coverage summary: "bump the floor to 95 in coverage-floors.json
@@ -1495,6 +1507,20 @@ line margin in this repository is under one point (`app/**` had 0.40), so a
 gate that failed on a floor left below measured would charge the next unrelated
 PR for headroom it did not create. Every `coverage.exclude`/source-filter
 exemption carries a one-line justification (see `scripts/coverage-common.mjs`).
+
+**The e2e floor keeps a 5 point margin instead** (#1007). The 0.25 point
+band does not apply to `e2e.lines`, and the merged gate never reads it. The
+e2e figure moves for honest reasons: a pull request whose new code only unit
+tests reach lowers it with nothing wrong. So the floor sits 5 points under
+the measured e2e figure, rounded down to a whole number
+(`E2E_MARGIN_POINTS` in `scripts/coverage-e2e.mjs`). Two healthy runs
+differed by 0.37 points, and the run that lost an input sat 22.76 points
+under them, so 5 points catches that loss and leaves room for ordinary
+movement. The floor may be raised when the figure sits more than 5 points
+above it, to the greatest integer that still leaves 5 points clear; the e2e
+step prints "the floor may be raised to 81" (or whichever integer) when one
+exists. It is never lowered without a recorded reason: a pull request that
+lowers it states the measured figure and why in its body.
 
 **A floor with no headroom is named, not refused** (#428). A row within 0.25
 points of its floor prints "no headroom for the next merge, add tests" rather

@@ -29,6 +29,10 @@
 //     snapshot so that coverage can never fail somebody's test, which also
 //     meant nobody heard when one failed. It now writes a ledger record per
 //     page instead, and this script reads it.
+//
+// After generating, it holds the report's line figure to the e2e half's own
+// floor, `e2e.lines` in coverage-floors.json: the drop no named input explains
+// (see "e2e line floor" below).
 
 import { CoverageReport } from "monocart-coverage-reports";
 import fs from "node:fs";
@@ -38,10 +42,18 @@ import {
   E2E_BROWSER_LEDGER_DIR,
   E2E_COVERAGE_CACHE_DIR,
   E2E_COVERAGE_INPUT_DIRS,
+  E2E_COVERAGE_REPORT_DIR,
   E2E_DATA_DIRS,
   serverCoverageDir,
 } from "../e2e/support/data-dirs.mjs";
 import coverageOptions from "../mcr.config.mjs";
+import {
+  hundredths,
+  linesPct,
+  parseLcov,
+  points,
+  readIfExists,
+} from "./coverage-common.mjs";
 
 /**
  * Every Studio server a full run boots, by the name its dump directory
@@ -370,6 +382,93 @@ export const browserFlushProblems = (ledgerDir, cacheDir, io = disk) => {
   return { problems, pages, noScript, superseded };
 };
 
+// ------------------------------------------------------------ e2e line floor
+// The second half of #1007's acceptance: a drop in the e2e figure that no
+// missing input explains. The checks above cover the two loss paths read from
+// the code; this covers a cause nobody has named yet. Without it such a drop
+// surfaced only when it pushed a merged scope under its floor, and the gate
+// then named that scope rather than the e2e half (#976).
+//
+// It is deliberately not the merged ratchet (decided on #1007). The e2e figure
+// moves for honest reasons: a pull request whose new code only unit tests
+// reach lowers it with nothing wrong, so a 0.25 point band
+// (`MERGED_HEADROOM_POINTS`) would refuse ordinary work. The floor sits
+// E2E_MARGIN_POINTS under the figure it was set from instead: two healthy runs
+// differed by 0.37 points and the failing one sat 22.76 under them, so 5
+// points catches that failure and leaves room for a legitimate move. Like
+// `unit.lines`, the floor has one reader, this script, and the merged gate
+// never sees it.
+
+/** The e2e half's lcov, written by mcr.config.mjs's `lcovonly` report. */
+export const E2E_LCOV = `${E2E_COVERAGE_REPORT_DIR}/lcov.info`;
+
+/**
+ * How far under the measured e2e line figure the committed floor sits, and so
+ * how far the figure may fall before this script refuses the run.
+ * CONTRIBUTING.md, "Floors and the ratchet rule", states the rule it sets.
+ */
+export const E2E_MARGIN_POINTS = 5;
+
+/**
+ * The e2e floor's verdict on one report. Pass or refuse comes from
+ * `pct >= floor` alone, as for every other floor in this repository; the note
+ * that the floor may be raised is advisory and never changes it.
+ *
+ * @param {ReturnType<typeof parseLcov>} files the e2e half's parsed lcov.info
+ * @param {unknown} floor `e2e.lines` as coverage-floors.json carries it
+ * @returns {{pass: boolean, message: string}}
+ */
+export const checkE2eFloor = (files, floor) => {
+  if (typeof floor !== "number") {
+    return {
+      pass: false,
+      message:
+        "\u2717 coverage-floors.json has no `e2e`.lines floor, so the e2e line figure was not checked. " +
+        `Add one: the e2e figure measured on your branch minus ${E2E_MARGIN_POINTS} points, rounded down.`,
+    };
+  }
+  // `linesPct` answers 100 for an empty population, which would pass any
+  // floor on a report with nothing in it.
+  const population = [...files.values()].reduce(
+    (n, data) => n + data.da.size,
+    0,
+  );
+  if (population === 0) {
+    return {
+      pass: false,
+      message:
+        `\u2717 ${E2E_LCOV} carries no line records, so the e2e floor of ${floor}% would pass on an empty population. ` +
+        "Re-run `npm run test:e2e:coverage`.",
+    };
+  }
+  const pct = linesPct(files);
+  if (pct < floor) {
+    return {
+      pass: false,
+      message:
+        `\u2717 The e2e half measured ${points(pct)}% lines in ${E2E_LCOV}, ` +
+        `under its floor of ${floor}% (e2e.lines in coverage-floors.json) by ${points(floor - pct)} points.\n` +
+        "  Every input arrived (checked above), so the suite reached less code than the run the floor was set from. " +
+        "Compare this run's report with one from main to find what it stopped reaching.\n" +
+        "  Lower the floor only for a drop this branch means to make, and record the reason on the pull request " +
+        '(CONTRIBUTING.md, "Floors and the ratchet rule").',
+    };
+  }
+  const raiseTo = Math.floor(
+    (hundredths(pct) - hundredths(E2E_MARGIN_POINTS)) / 100,
+  );
+  const measured =
+    `The e2e half measured ${points(pct)}% lines in ${E2E_LCOV}, ` +
+    `${points(pct - floor)} points clear of its floor of ${floor}% (e2e.lines)`;
+  return {
+    pass: true,
+    message:
+      raiseTo > floor
+        ? `\u2191 ${measured}. That is more than ${E2E_MARGIN_POINTS} points: the floor may be raised to ${raiseTo} in coverage-floors.json.`
+        : `\u2713 ${measured}.`,
+  };
+};
+
 async function main() {
   const servers = serverDumpProblems(EXPECTED_SERVERS, serverCoverageDir);
   const browser = browserFlushProblems(
@@ -415,6 +514,22 @@ async function main() {
       `${browser.noScript} more pages ran no script, ` +
       `${browser.superseded} attempts were replaced by a retry) \u2192 ${results.reportPath}`,
   );
+
+  const lcov = readIfExists(E2E_LCOV);
+  if (lcov === null) {
+    console.error(
+      `\u2717 monocart wrote no ${E2E_LCOV}, so the e2e line floor could not be checked. ` +
+        "Its `lcovonly` report in mcr.config.mjs is what writes it.",
+    );
+    process.exit(1);
+  }
+  const floors = JSON.parse(fs.readFileSync("coverage-floors.json", "utf8"));
+  const floor = checkE2eFloor(parseLcov(lcov), floors.e2e?.lines);
+  if (!floor.pass) {
+    console.error(floor.message);
+    process.exit(1);
+  }
+  console.log(floor.message);
 }
 
 // Importable for tests; only reports when run as the script.
