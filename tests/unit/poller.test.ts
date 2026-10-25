@@ -287,7 +287,7 @@ describe("relaying", () => {
       string,
       string
     >;
-    expect(headers["x-studio-signature-verification"]).toBe("polled");
+    expect(headers["x-paypal-emulator-signature-verification"]).toBe("polled");
 
     // ...and a VALID PayPal Emulator signature over the exact forwarded body, so a
     // handler verifying through PayPal Emulator's proxy/emulator gets SUCCESS.

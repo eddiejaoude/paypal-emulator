@@ -76,10 +76,12 @@ describe("buildForwardHeaders", () => {
   });
 
   it("always adds PayPal Emulator's forwarded marker", () => {
-    expect(buildForwardHeaders(source, {}, null)["x-studio-forwarded"]).toBe(
-      "1",
-    );
-    expect(buildForwardHeaders({}, {}, null)["x-studio-forwarded"]).toBe("1");
+    expect(
+      buildForwardHeaders(source, {}, null)["x-paypal-emulator-forwarded"],
+    ).toBe("1");
+    expect(
+      buildForwardHeaders({}, {}, null)["x-paypal-emulator-forwarded"],
+    ).toBe("1");
   });
 
   it("forwards ONLY the allowlisted headers — hop-by-hop and sender headers stay behind", () => {
@@ -92,7 +94,7 @@ describe("buildForwardHeaders", () => {
         "paypal-transmission-id",
         "paypal-transmission-sig",
         "paypal-transmission-time",
-        "x-studio-forwarded",
+        "x-paypal-emulator-forwarded",
       ].sort(),
     );
     expect(headers).not.toHaveProperty("host");
@@ -116,49 +118,51 @@ describe("buildForwardHeaders", () => {
     const headers = buildForwardHeaders(
       source,
       {
-        "x-studio-verification": "paypal-emulator-signed",
-        "x-studio-forwarded": "retry",
+        "x-paypal-emulator-verification": "paypal-emulator-signed",
+        "x-paypal-emulator-forwarded": "retry",
       },
       null,
     );
-    expect(headers["x-studio-verification"]).toBe("paypal-emulator-signed");
-    expect(headers["x-studio-forwarded"]).toBe("retry");
+    expect(headers["x-paypal-emulator-verification"]).toBe(
+      "paypal-emulator-signed",
+    );
+    expect(headers["x-paypal-emulator-forwarded"]).toBe("retry");
     expect(source).toEqual(before);
   });
 
   it("states the stored webhook id a real PayPal delivery cannot carry", () => {
     const headers = buildForwardHeaders(source, {}, "WH-STORED");
-    expect(headers["x-studio-webhook-id"]).toBe("WH-STORED");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe("WH-STORED");
   });
 
   it("prefers the stored webhook id over a source header claiming another", () => {
     // They can only disagree when a sender invented the header: PayPal Emulator
     // verified against the stored id, so that is what the signature covers.
     const headers = buildForwardHeaders(
-      { ...source, "x-studio-webhook-id": "WH-CLAIMED" },
+      { ...source, "x-paypal-emulator-webhook-id": "WH-CLAIMED" },
       {},
       "WH-STORED",
     );
-    expect(headers["x-studio-webhook-id"]).toBe("WH-STORED");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe("WH-STORED");
   });
 
   it("keeps the source webhook id when nothing was stored, as the emulator sends", () => {
     const headers = buildForwardHeaders(
       {
         ...source,
-        "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR",
+        "x-paypal-emulator-webhook-id": "WH-MOCK-EP-EMULATOR",
       },
       {},
       null,
     );
-    expect(headers["x-studio-webhook-id"]).toBe("WH-MOCK-EP-EMULATOR");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe("WH-MOCK-EP-EMULATOR");
   });
 
   it("omits the webhook id when neither source states one", () => {
     // A legacy row has no stored id. Inventing one would only produce a
     // signature failure at the receiver, so the header stays absent.
     expect(buildForwardHeaders(source, {}, null)).not.toHaveProperty(
-      "x-studio-webhook-id",
+      "x-paypal-emulator-webhook-id",
     );
   });
 });

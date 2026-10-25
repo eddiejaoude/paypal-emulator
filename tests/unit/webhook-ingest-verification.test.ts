@@ -215,7 +215,7 @@ describe("resolveVerification — a delivery that reached loopback", () => {
         }),
       }),
       ...(opts.statedWebhookId
-        ? { "x-studio-webhook-id": opts.statedWebhookId }
+        ? { "x-paypal-emulator-webhook-id": opts.statedWebhookId }
         : {}),
     };
     return { transmissionId, headers };
@@ -422,8 +422,10 @@ describe("forwarding a stored delivery", () => {
 
     const sent = at(router.to(FORWARD_URL), 0);
     expect(sent.body).toBe(row.rawBody);
-    expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
-    expect(sent.headers["x-studio-forward-override"]).toBe(undefined);
+    expect(sent.headers["x-paypal-emulator-signature-verification"]).toBe(
+      "verified",
+    );
+    expect(sent.headers["x-paypal-emulator-forward-override"]).toBe(undefined);
     expect(at((await getEvent(row.id))?.attempts ?? [], 0).status).toBe(202);
   });
 
@@ -467,7 +469,9 @@ describe("forwarding a stored delivery", () => {
     // A handler must be able to refuse it even if the developer forgot the
     // bypass was on.
     expect(
-      at(router.to(FORWARD_URL), 0).headers["x-studio-forward-override"],
+      at(router.to(FORWARD_URL), 0).headers[
+        "x-paypal-emulator-forward-override"
+      ],
     ).toBe("signature-failed");
   });
 
@@ -578,9 +582,9 @@ describe("forwarding a stored delivery", () => {
       verificationWebhookId: "WH-TUNNEL-STORED",
     });
 
-    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
-      "WH-TUNNEL-STORED",
-    );
+    expect(
+      at(router.to(FORWARD_URL), 0).headers["x-paypal-emulator-webhook-id"],
+    ).toBe("WH-TUNNEL-STORED");
   });
 });
 

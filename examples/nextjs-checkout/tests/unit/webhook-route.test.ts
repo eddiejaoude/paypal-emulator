@@ -45,8 +45,8 @@ function signedWebhookRequest(
       "paypal-transmission-id": "transmission-1",
       "paypal-transmission-sig": "do-not-log-signature",
       "paypal-transmission-time": "2026-09-11T12:00:00Z",
-      "x-studio-webhook-id": "do-not-log-webhook-id",
-      "x-studio-forwarded": "1",
+      "x-paypal-emulator-webhook-id": "do-not-log-webhook-id",
+      "x-paypal-emulator-forwarded": "1",
       ...headerOverrides,
     },
     body,
@@ -143,7 +143,7 @@ describe("PayPal webhook route diagnostics", () => {
         "paypal-cert-url",
         "paypal-transmission-sig",
         "paypal-transmission-time",
-        "PAYPAL_WEBHOOK_ID or x-studio-webhook-id",
+        "PAYPAL_WEBHOOK_ID or x-paypal-emulator-webhook-id",
       ],
     });
     expect(

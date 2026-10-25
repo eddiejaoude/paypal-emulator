@@ -3332,7 +3332,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
    * A delivery signed exactly as the emulator produces one: PayPal's
    * certificate scheme, so `webhook_id` is part of the signed string and the
    * caller has to present the id the delivery was signed as (the emulator
-   * states it in `x-studio-webhook-id`).
+   * states it in `x-paypal-emulator-webhook-id`).
    */
   function signedDelivery(payload: Record<string, unknown>) {
     const rawBody = JSON.stringify(payload);
@@ -3349,7 +3349,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
       transmission_id: transmissionId,
       transmission_sig: headers["paypal-transmission-sig"],
       transmission_time: transmissionTime,
-      webhook_id: headers["x-studio-webhook-id"],
+      webhook_id: headers["x-paypal-emulator-webhook-id"],
       webhook_event: payload,
     };
   }

@@ -17,7 +17,7 @@
  *                   requests and every call a sender inside PayPal Emulator made
  *                   through the proxy (the API Explorer, a replay, a
  *                   workflow run, a Test Lab scenario, the example store:
- *                   `x-studio-origin`, #1052) never count: none of them is
+ *                   `x-paypal-emulator-origin`, #1052) never count: none of them is
  *                   the developer's app. The proxy records no sample for an
  *                   origin-stamped call (the `if (!origin)` guard in
  *                   app/api/paypal/[...path]/route.ts), and healthMemberIds

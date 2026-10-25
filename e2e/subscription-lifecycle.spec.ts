@@ -191,7 +191,7 @@ test.describe("Emulator subscription lifecycle API", () => {
       },
     );
     expect(replay.status()).toBe(204);
-    expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
+    expect(replay.headers()["x-paypal-emulator-idempotent-replay"]).toBe("1");
   });
 
   test("lifecycle actions land in the webhook event feed", async ({

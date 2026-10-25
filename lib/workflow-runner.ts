@@ -558,7 +558,7 @@ async function runRequestStep(
   };
   if (!sent.ok) return stop("Request", sent.error);
 
-  const logId = sent.headers["x-studio-log-id"];
+  const logId = sent.headers["x-paypal-emulator-log-id"];
   if (logId) record.logId = logId;
   const debugId = sent.headers["paypal-debug-id"];
   record.response = {
@@ -578,7 +578,7 @@ async function runRequestStep(
   // an answer nothing gave (#352).
   if (
     sent.status === CASSETTE_MISS_STATUS &&
-    sent.headers["x-studio-cassette"] === "miss"
+    sent.headers["x-paypal-emulator-cassette"] === "miss"
   ) {
     return stop(
       "Cassette",

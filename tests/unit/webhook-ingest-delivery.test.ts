@@ -184,8 +184,12 @@ describe("handleDelivery — a delivery off the tunnel", () => {
 
       const sent = at(router.to(FORWARD_URL), 0);
       expect(sent.body).toBe(rawBody);
-      expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
-      expect(sent.headers["x-studio-webhook-id"]).toBe(TUNNEL_WEBHOOK_ID);
+      expect(sent.headers["x-paypal-emulator-signature-verification"]).toBe(
+        "verified",
+      );
+      expect(sent.headers["x-paypal-emulator-webhook-id"]).toBe(
+        TUNNEL_WEBHOOK_ID,
+      );
       expect(
         await until("the forward attempt", async () => {
           const now = await row(transmissionId);
@@ -465,9 +469,9 @@ describe("handleDelivery — recovering a held delivery", () => {
     ).toBe(`${transmissionId}-attempt-2`);
     // The endpoint the held row was verified against, so the receiver can
     // check the signature this attempt carries.
-    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
-      TUNNEL_WEBHOOK_ID,
-    );
+    expect(
+      at(router.to(FORWARD_URL), 0).headers["x-paypal-emulator-webhook-id"],
+    ).toBe(TUNNEL_WEBHOOK_ID);
 
     // A third attempt (PayPal is at-least-once) reaches the app too, as it
     // would with no PayPal Emulator in between, under its own signature. It is not
@@ -511,9 +515,9 @@ describe("handleDelivery — recovering a held delivery", () => {
     expect(at(router.to(VERIFY_PATH), 1).body).toContain(
       `"webhook_id":"${TUNNEL_WEBHOOK_ID}"`,
     );
-    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
-      TUNNEL_WEBHOOK_ID,
-    );
+    expect(
+      at(router.to(FORWARD_URL), 0).headers["x-paypal-emulator-webhook-id"],
+    ).toBe(TUNNEL_WEBHOOK_ID);
   });
 
   it("settles it as failed when PayPal answers FAILURE on the redelivery", async () => {
@@ -847,8 +851,12 @@ describe("handleDelivery — what PayPal is told about the handler's answer", ()
       `${transmissionId}-attempt-2`,
     );
     expect(relayed.headers["paypal-transmission-sig"]).toBe("cmVkZWxpdmVyZWQ=");
-    expect(relayed.headers["x-studio-signature-verification"]).toBe("verified");
-    expect(relayed.headers["x-studio-webhook-id"]).toBe(TUNNEL_WEBHOOK_ID);
+    expect(relayed.headers["x-paypal-emulator-signature-verification"]).toBe(
+      "verified",
+    );
+    expect(relayed.headers["x-paypal-emulator-webhook-id"]).toBe(
+      TUNNEL_WEBHOOK_ID,
+    );
     // Still one stored delivery, now with both attempts on it.
     const stored = await row(transmissionId);
     expect(stored.attempts.map((a) => a.status)).toEqual([500, 200]);
@@ -1035,7 +1043,9 @@ describe("handleDelivery — a delivery that reached loopback", () => {
     // The relay says on the wire that PayPal Emulator rejected it, so a handler can
     // refuse it even if the developer forgot the flag was on.
     expect(
-      at(router.to(FORWARD_URL), 0).headers["x-studio-forward-override"],
+      at(router.to(FORWARD_URL), 0).headers[
+        "x-paypal-emulator-forward-override"
+      ],
     ).toBe("signature-failed");
     // And the refusal is still recorded on the row for the feed to show.
     expect((await row(transmissionId)).forwardBlockReason).toBe(
@@ -1127,8 +1137,10 @@ describe("retryForward", () => {
     expect(res.status).toBe(200);
     expect(body.ok).toBe(true);
     const sent = at(router.to(FORWARD_URL), 0);
-    expect(sent.headers["x-studio-retry"]).toBe("1");
-    expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
+    expect(sent.headers["x-paypal-emulator-retry"]).toBe("1");
+    expect(sent.headers["x-paypal-emulator-signature-verification"]).toBe(
+      "verified",
+    );
     expect(at((await row(event.id)).attempts, 0).status).toBe(200);
   });
 
@@ -1141,9 +1153,9 @@ describe("retryForward", () => {
 
     await retryForward(event.id);
 
-    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
-      TUNNEL_WEBHOOK_ID,
-    );
+    expect(
+      at(router.to(FORWARD_URL), 0).headers["x-paypal-emulator-webhook-id"],
+    ).toBe(TUNNEL_WEBHOOK_ID);
   });
 
   it("keeps an emulator delivery's own endpoint id when none was stored", async () => {
@@ -1155,16 +1167,16 @@ describe("retryForward", () => {
       verificationWebhookId: null,
       headers: {
         ...paypalHeaders({ transmissionId }),
-        "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR",
+        "x-paypal-emulator-webhook-id": "WH-MOCK-EP-EMULATOR",
       },
     });
     const { retryForward } = await openIngest();
 
     await retryForward(event.id);
 
-    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
-      "WH-MOCK-EP-EMULATOR",
-    );
+    expect(
+      at(router.to(FORWARD_URL), 0).headers["x-paypal-emulator-webhook-id"],
+    ).toBe("WH-MOCK-EP-EMULATOR");
   });
 
   it("invents no endpoint id for a row stored before one was recorded", async () => {
@@ -1181,7 +1193,7 @@ describe("retryForward", () => {
     await retryForward(event.id);
 
     expect(at(router.to(FORWARD_URL), 0).headers).not.toHaveProperty(
-      "x-studio-webhook-id",
+      "x-paypal-emulator-webhook-id",
     );
   });
 
@@ -1257,7 +1269,9 @@ describe("retryForward", () => {
     router.on(FORWARD_URL, { status: 200, json: { ok: true } });
     expect((await retryForward(event.id)).status).toBe(200);
     expect(
-      at(router.to(FORWARD_URL), 0).headers["x-studio-forward-override"],
+      at(router.to(FORWARD_URL), 0).headers[
+        "x-paypal-emulator-forward-override"
+      ],
     ).toBe("signature-failed");
   });
 
@@ -1323,9 +1337,9 @@ describe("reverifyDelivery", () => {
     expect(at(router.to(VERIFY_PATH), 0).body).toContain(
       `"webhook_id":"${TUNNEL_WEBHOOK_ID}"`,
     );
-    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
-      TUNNEL_WEBHOOK_ID,
-    );
+    expect(
+      at(router.to(FORWARD_URL), 0).headers["x-paypal-emulator-webhook-id"],
+    ).toBe(TUNNEL_WEBHOOK_ID);
   });
 
   it("lets only one of two concurrent re-verifications promote and forward", async () => {

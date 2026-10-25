@@ -191,11 +191,11 @@ describe("API calls through the proxy", () => {
     ];
     for (const origin of origins) {
       await proxy(`v2/checkout/orders/MISSING-${origin}`, {
-        headers: { "x-studio-origin": origin },
+        headers: { "x-paypal-emulator-origin": origin },
       });
     }
     await proxy("v2/checkout/orders/ORDER-OK", {
-      headers: { "x-studio-origin": "explorer" },
+      headers: { "x-paypal-emulator-origin": "explorer" },
     });
     // The developer's app, for contrast: no header at all.
     await proxy("v2/checkout/orders/MISSING-APP");

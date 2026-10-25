@@ -6,7 +6,7 @@ Webhooks are where PayPal integrations actually break, and where PayPal Emulator
 
 1. Set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target) to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`). The next event goes there, with no restart. Settings accepts this machine only (`localhost`, `127.0.0.1` or `[::1]`); for a LAN or container host, set `PAYPAL_EMULATOR_FORWARD_URL` in PayPal Emulator's environment instead. When that variable is set it takes precedence, and the Settings field is locked with the reason beside it.
 2. Click **Enable tunnel** in the header. PayPal Emulator spins up a Cloudflare Quick Tunnel (no account needed; install the version-pinned binary once with `npm run tunnel:install`) and **auto-registers the tunnel URL as a webhook endpoint** on your PayPal app. Stale registrations **PayPal Emulator itself created** are swept first (tracked by endpoint id; other tools' or teammates' `trycloudflare` webhooks are never touched), and registration failures turn the chip amber, never a false green. The registration is sent once, never retried: PayPal's Webhooks API documents no `PayPal-Request-Id`, so a retry of a request that reached PayPal is a second registration, not a replay of the first. When the answer leaves open whether PayPal registered it (a timeout, a network error, a `5xx`, a `400` or a `422`), PayPal Emulator looks for an endpoint at exactly the tunnel URL and adopts it as its own rather than leaving it in one of your app's ten webhook slots with nobody to delete it.
-3. PayPal delivers to the tunnel → PayPal Emulator stores the event → **asks PayPal to verify the signature** → forwards it to your local handler with all `paypal-*` signature headers intact, plus `x-studio-forwarded: 1` and `x-studio-signature-verification` → **passes your handler's answer back to PayPal**, so a handler that fails gets PayPal's real retries (see [Acknowledgment and redelivery](#acknowledgment-and-redelivery)). A delivery that fails that check is stored but **not** forwarded (see below).
+3. PayPal delivers to the tunnel → PayPal Emulator stores the event → **asks PayPal to verify the signature** → forwards it to your local handler with all `paypal-*` signature headers intact, plus `x-paypal-emulator-forwarded: 1` and `x-paypal-emulator-signature-verification` → **passes your handler's answer back to PayPal**, so a handler that fails gets PayPal's real retries (see [Acknowledgment and redelivery](#acknowledgment-and-redelivery)). A delivery that fails that check is stored but **not** forwarded (see below).
 4. Every delivery attempt (status, latency, errors, retries) is visible in the event feed, and any event can be **re-forwarded** from the payload drawer without involving PayPal.
 
 **Auto-recovery:** cloudflared absorbs brief network drops on its own (same URL, no action needed). If the **process** dies (crash, kill, machine sleep), PayPal Emulator respawns it with exponential backoff (up to 8 attempts over ~2 minutes) and re-registers the webhook on the new Quick Tunnel URL. The header chip shows amber **"Tunnel reconnecting…"** with the attempt count while this runs; if every attempt fails it becomes a red error instead of retrying forever. Events PayPal delivers while the tunnel is down never reach PayPal Emulator: PayPal retries them against the old, dead URL.
@@ -17,9 +17,9 @@ No tunnel allowed on your network? The chevron next to **Enable tunnel** opens t
 
 **Never twice: one row per PayPal event id.** Every delivery, pushed or polled, is stored under the event id inside its body: a `UNIQUE` index, written with `ON CONFLICT DO NOTHING`, so the check and the insert are one atomic statement rather than a look-then-write two concurrent redeliveries could both pass. That is the identity PayPal documents for deduplication and the only one stable across attempts (the `PayPal-Transmission-Id` header names one _attempt_, and PayPal re-signs each one), so a redelivery under a fresh transmission id, or after PayPal rotates its signing certificate, is recognized as the same event, so it is never stored or applied to PayPal Emulator's tables a second time. A tunnel redelivery of a verified event still reaches your handler, as it would from PayPal directly (see [Acknowledgment and redelivery](#acknowledgment-and-redelivery)). The transmission id stays the row's primary key underneath, so a replay cannot overwrite a stored delivery either. PayPal Emulator processes an event only when the insert reports that it stored the row, so "one row" and "one processing pass" are the same guarantee, across polls, across tunnel/poll switches, and across restarts. A polled event is forwarded once for the same reason. Each poll re-requests a 60-second overlap window (clock-skew safety) that the id dedup absorbs.
 
-**Verification works, through PayPal Emulator.** A polled event was never _delivered_, so no PayPal signature exists for it. PayPal Emulator therefore **signs each forward itself** with the documented offline HMAC scheme (transmission ids prefixed `PAYPAL-EMULATOR-POLL-`), and the recording proxy recognizes that prefix on `verify-webhook-signature` calls and answers them locally with a real HMAC check, so a handler that verifies through PayPal Emulator's API base (`PAYPAL_API_BASE=http://localhost:2999/api/paypal`, the recommended one-URL setup) gets `SUCCESS` for untampered polled events and `FAILURE` for tampered ones, **exactly like pushed deliveries, with zero dev-only branching**. Locally-answered verifications carry `x-studio-verified-by: paypal-emulator-poll-signature`; all other verification calls pass through to the real target untouched. A polled forward carries no certificate, so the postback is the path for it; self-verification (below) is for the emulator's own deliveries, which are signed with a real key.
+**Verification works, through PayPal Emulator.** A polled event was never _delivered_, so no PayPal signature exists for it. PayPal Emulator therefore **signs each forward itself** with the documented offline HMAC scheme (transmission ids prefixed `PAYPAL-EMULATOR-POLL-`), and the recording proxy recognizes that prefix on `verify-webhook-signature` calls and answers them locally with a real HMAC check, so a handler that verifies through PayPal Emulator's API base (`PAYPAL_API_BASE=http://localhost:2999/api/paypal`, the recommended one-URL setup) gets `SUCCESS` for untampered polled events and `FAILURE` for tampered ones, **exactly like pushed deliveries, with zero dev-only branching**. Locally-answered verifications carry `x-paypal-emulator-verified-by: paypal-emulator-poll-signature`; all other verification calls pass through to the real target untouched. A polled forward carries no certificate, so the postback is the path for it; self-verification (below) is for the emulator's own deliveries, which are signed with a real key.
 
-The one caveat: a handler that calls PayPal's sandbox hostname _directly_ for verification (bypassing PayPal Emulator's base URL) can't verify polled events, because PayPal never delivered them. For that setup, branch on the `x-studio-signature-verification: polled` forward header in dev. Events created while polling was **off** are history, not deliveries: enabling poll mode relays from that moment on, like starting a tunnel.
+The one caveat: a handler that calls PayPal's sandbox hostname _directly_ for verification (bypassing PayPal Emulator's base URL) can't verify polled events, because PayPal never delivered them. For that setup, branch on the `x-paypal-emulator-signature-verification: polled` forward header in dev. Events created while polling was **off** are history, not deliveries: enabling poll mode relays from that moment on, like starting a tunnel.
 
 Security posture: the tunnel exposes exactly one route. Everything else (pages, server actions, the emulator) is gated to localhost, and the webhook route itself **fails closed**: tunnel deliveries are refused while no webhook is registered, duplicate deliveries are never stored or processed twice, bodies are size-capped, deliveries that fail signature verification are stored but never forwarded to your app, and PayPal Emulator only mutates its own tables for events whose signature PayPal confirmed (or that it fetched from PayPal itself). Because the tunnel is the one thing the internet can reach, stored tunnel deliveries that never reached a trustworthy verdict are also **capped at 5000**, oldest dropped first; verified, PayPal Emulator-signed, polled and still-pending rows are never pruned, and neither is anything that arrived on loopback.
 
@@ -167,8 +167,8 @@ While it is on, nothing about it is quiet:
 - The Webhooks page carries a standing red banner, and the Health page's
   **Webhook forward policy** check reports `BYPASSED`.
 - Every relayed reject is logged server-side and carries
-  `x-studio-forward-override: <reason>` alongside
-  `x-studio-signature-verification: failed`, so your handler can still refuse it.
+  `x-paypal-emulator-forward-override: <reason>` alongside
+  `x-paypal-emulator-signature-verification: failed`, so your handler can still refuse it.
 - The event keeps its rejection reason in the feed: it reads "Forwarded despite
   failing verification", never "delivered successfully".
 
@@ -226,7 +226,7 @@ PAYPAL-CERT-URL:         http://localhost:2999/api/mock/v1/notifications/certs/C
 PAYPAL-TRANSMISSION-ID:  WH-MOCK-…
 PAYPAL-TRANSMISSION-TIME: 2026-09-04T09:15:00Z
 PAYPAL-TRANSMISSION-SIG: <base64 RSA signature over the string below>
-x-studio-webhook-id:     WH-MOCK-EP-EMULATOR      # not a PayPal header — see below
+x-paypal-emulator-webhook-id:     WH-MOCK-EP-EMULATOR      # not a PayPal header — see below
 
 signed string = `${transmission_id}|${transmission_time}|${webhook_id}|${crc32(rawBody)}`
 ```
@@ -240,7 +240,7 @@ That means **PayPal's official Node listener sample verifies an emulator deliver
 - `WH-MOCK-EP-EMULATOR` by default, or
 - the id returned by `POST /v1/notifications/webhooks` if you registered an endpoint whose `url` is your forward target; deliveries to it are signed as that endpoint, like production.
 
-PayPal Emulator states it on every emulator and tunnel delivery it forwards, in `x-studio-webhook-id`: the emulator's own id offline, and for a real sandbox delivery the tunnel endpoint id PayPal Emulator registered and verified that delivery against, re-stated unchanged on a retry. A polled event has no such id, because it was pulled from the API rather than delivered to an endpoint, and neither has a row stored before PayPal Emulator recorded one: those forwards carry no header and a handler needs its own configured id.
+PayPal Emulator states it on every emulator and tunnel delivery it forwards, in `x-paypal-emulator-webhook-id`: the emulator's own id offline, and for a real sandbox delivery the tunnel endpoint id PayPal Emulator registered and verified that delivery against, re-stated unchanged on a retry. A polled event has no such id, because it was pulled from the API rather than delivered to an endpoint, and neither has a row stored before PayPal Emulator recorded one: those forwards carry no header and a handler needs its own configured id.
 
 It is convenient but not magic, and it is a development convenience rather than an identity authority. The id is **inside** the signature, so a forwarded id that disagrees with what was signed can only make verification fail, but a handler that takes the id from the request will accept a genuine signature for any registration in the same PayPal app. A production handler reads `WEBHOOK_ID` from its own configuration and ignores the header, which is also what it must do when PayPal delivers to it directly.
 
@@ -253,7 +253,7 @@ The emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes th
 
 ```text
 sig = HMAC-SHA256(
-  key  = "paypal-studio-offline-signing-key",
+  key  = "paypal-emulator-offline-signing-key",
   data = `${transmission_id}|${transmission_time}|${sha256hex(rawBody)}`
 )
 ```
@@ -264,7 +264,7 @@ Either way: an untampered delivery verifies `SUCCESS`; change the payload, trans
 
 `POST /api/webhooks/paypal` (the route the tunnel and your own `curl` replays reach) checks a **loopback** delivery against the certificate scheme first, then the HMAC, so nothing you can legitimately send it is reported as "unverified". A tunnel delivery is never judged by either: both local schemes are public by design (the key is published, the certificate is served to anyone who asks), so off the internet only PayPal's answer counts.
 
-Emulator deliveries reach your handler through the **same forward headers as the other two paths** (`x-studio-forwarded: 1` and `x-studio-signature-verification: paypal-emulator-signed` alongside every `paypal-*` header), plus `x-studio-mock: 1`, the one marker that says this event came from the emulator rather than PayPal. So a handler that branches on those headers behaves the same whether the event arrived through the tunnel, through poll mode, or from the emulator.
+Emulator deliveries reach your handler through the **same forward headers as the other two paths** (`x-paypal-emulator-forwarded: 1` and `x-paypal-emulator-signature-verification: paypal-emulator-signed` alongside every `paypal-*` header), plus `x-paypal-emulator-mock: 1`, the one marker that says this event came from the emulator rather than PayPal. So a handler that branches on those headers behaves the same whether the event arrived through the tunnel, through poll mode, or from the emulator.
 
 ## Fixtures & typed payloads
 
@@ -302,7 +302,7 @@ Each file carries the delivery as a handler receives it:
     "paypal-cert-url": "http://localhost:2999/api/mock/v1/notifications/certs/CERT-…",
     "paypal-transmission-sig": "…",
     "paypal-transmission-time": "2026-03-17T14:23:45.000Z",
-    "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR"
+    "x-paypal-emulator-webhook-id": "WH-MOCK-EP-EMULATOR"
   },
   "event": {
     "id": "WH-FIXTURE-…",

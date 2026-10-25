@@ -272,7 +272,7 @@ export async function resolveVerification(opts: {
   }
 
   // The certificate scheme signs the webhook id, which PayPal sends no header
-  // for: an emulator delivery states it in x-studio-webhook-id. Reading it
+  // for: an emulator delivery states it in x-paypal-emulator-webhook-id. Reading it
   // back is safe precisely BECAUSE it is signed — an altered id cannot verify
   // against the delivery's signature, it can only make the check fail.
   if (
@@ -283,7 +283,8 @@ export async function resolveVerification(opts: {
       transmissionId: opts.transmissionId,
       transmissionTime: opts.headers["paypal-transmission-time"] ?? "",
       transmissionSig: opts.headers["paypal-transmission-sig"] ?? "",
-      webhookId: opts.headers["x-studio-webhook-id"] ?? EMULATOR_WEBHOOK_ID,
+      webhookId:
+        opts.headers["x-paypal-emulator-webhook-id"] ?? EMULATOR_WEBHOOK_ID,
       rawBody: opts.rawBody,
     })
       ? "paypal-emulator-signed"
@@ -361,11 +362,14 @@ export async function forwardStored(opts: ForwardStoredOpts): Promise<boolean> {
     buildForwardHeaders(
       opts.headers,
       {
-        "x-studio-signature-verification": opts.verification,
+        "x-paypal-emulator-signature-verification": opts.verification,
         // A relayed-despite-rejection delivery says so on the wire, so a
         // handler can refuse it even if the developer forgot the flag is on.
         ...(opts.decision.overridden
-          ? { "x-studio-forward-override": opts.decision.blockReason ?? "" }
+          ? {
+              "x-paypal-emulator-forward-override":
+                opts.decision.blockReason ?? "",
+            }
           : {}),
       },
       opts.verificationWebhookId,
@@ -1009,10 +1013,10 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
     buildForwardHeaders(
       event.headers,
       {
-        "x-studio-retry": "1",
-        "x-studio-signature-verification": verification,
+        "x-paypal-emulator-retry": "1",
+        "x-paypal-emulator-signature-verification": verification,
         ...(decision.overridden && decision.blockReason
-          ? { "x-studio-forward-override": decision.blockReason }
+          ? { "x-paypal-emulator-forward-override": decision.blockReason }
           : {}),
       },
       // A real PayPal delivery carries no id of its own, so without this the

@@ -64,7 +64,7 @@ const LAST_SESSION_KEY = "cassette_last_session_file";
  * Bodies above this are not recorded: a cassette exists to replay bytes
  * exactly, and the proxy already refuses request bodies over the same ceiling
  * (MAX_REQUEST_BODY_BYTES). A skipped exchange is reported to the caller, which
- * surfaces it on the response as `x-studio-cassette: skipped-too-large`.
+ * surfaces it on the response as `x-paypal-emulator-cassette: skipped-too-large`.
  */
 export const MAX_CASSETTE_BODY_BYTES = 1_000_000;
 
@@ -555,7 +555,7 @@ function cursors(): Map<string, number> {
  * What the entry does NOT do is decide whether the readable recordings load:
  * it contributes no takes, so the others replay regardless. The name is
  * surfaced where a developer meets it: `unreadableCassettes` feeds the
- * proxy's `x-studio-cassette-unreadable` header and `reportUnreadable` logs
+ * proxy's `x-paypal-emulator-cassette-unreadable` header and `reportUnreadable` logs
  * the path to delete. Full decision record on issue #254.
  */
 function directorySignature(entries: CassetteEntryStat[]): string {

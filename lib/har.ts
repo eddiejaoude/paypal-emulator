@@ -204,11 +204,11 @@ export function buildHar(entries: ApiLogEntry[], options: HarOptions): Har {
 }
 
 /**
- * `paypal-studio-requests-2026-09-04T10-11-12-000Z.har` — the same
+ * `paypal-emulator-requests-2026-09-04T10-11-12-000Z.har` — the same
  * "replace what a filesystem dislikes" rule the diagnostic bundle uses
  * (components/dashboard/diagnostic-bundle.tsx), so the two downloads sort
  * together in a Downloads folder.
  */
 export function exportFileName(extension: string, now = new Date()): string {
-  return `paypal-studio-requests-${now.toISOString().replace(/[:.]/g, "-")}.${extension}`;
+  return `paypal-emulator-requests-${now.toISOString().replace(/[:.]/g, "-")}.${extension}`;
 }

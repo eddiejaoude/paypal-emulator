@@ -74,7 +74,7 @@ Open the page (`http://localhost:8080/client/components/paypalPayments/oneTimePa
 
 The same swap works for `paypalSubscriptions/html/src/recommended` (the subscription is `ACTIVE` when `onApprove` runs) and `paypalPayments/savePayment/html/src` (`onApprove` receives the approved `vaultSetupToken`, which the sample exchanges for a payment token). PayPal Emulator's end-to-end suite runs those three pages, copied from PayPal's repository with only this line changed.
 
-Every page the shim serves says so: the browser console prints a notice when it loads, `window.paypal.version` reads `6.0.0-paypal-emulator.1`, the button reads **PayPal Emulator offline checkout** under its label, and the script answers with an `x-studio-sdk-shim: v6/1` header. The `1` in the URL is the shim's revision; PayPal Emulator serves only the current one, so a bug report that quotes the URL says which shim it ran.
+Every page the shim serves says so: the browser console prints a notice when it loads, `window.paypal.version` reads `6.0.0-paypal-emulator.1`, the button reads **PayPal Emulator offline checkout** under its label, and the script answers with an `x-paypal-emulator-sdk-shim: v6/1` header. The `1` in the URL is the shim's revision; PayPal Emulator serves only the current one, so a bug report that quotes the URL says which shim it ran.
 
 ### What the shim covers
 

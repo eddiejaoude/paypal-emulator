@@ -34,7 +34,7 @@ import { isLocalOrigin } from "@/lib/request-origin";
  *    modification verifies FAILURE.
  *
  *      sig = HMAC-SHA256(
- *        key  = "paypal-studio-offline-signing-key",
+ *        key  = "paypal-emulator-offline-signing-key",
  *        data = `${transmission_id}|${transmission_time}|${sha256hex(rawBody)}`
  *      )
  *
@@ -157,7 +157,8 @@ export function isEmulatorCertUrl(certUrl: string): boolean {
 
 // ─── The PayPal Emulator HMAC — poll-mode forwards and replayed samples ──────────────
 
-export const PAYPAL_EMULATOR_SIGNING_KEY = "paypal-studio-offline-signing-key";
+export const PAYPAL_EMULATOR_SIGNING_KEY =
+  "paypal-emulator-offline-signing-key";
 
 /**
  * Transmission-id prefix for poll-mode forwards. PayPal never delivered a

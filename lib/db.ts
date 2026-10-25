@@ -1151,7 +1151,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- PayPal Emulator-local id never sent to PayPal (#351). Added by ALTER below
         -- as well, for a file created before it existed.
         scenario_id      TEXT,
-        -- Which sender inside PayPal Emulator made the call (x-studio-origin,
+        -- Which sender inside PayPal Emulator made the call (x-paypal-emulator-origin,
         -- lib/proxy-headers.ts, #1052); NULL is the developer's app. Added
         -- by ALTER below as well, for a file created before it existed.
         origin           TEXT,

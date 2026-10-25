@@ -14,7 +14,7 @@ import { isTunnelRequest } from "@/lib/request-origin";
  * A request is tunnelled when a Cloudflare edge header is present or its Host
  * is not localhost / 127.0.0.1 / [::1], so:
  *   • local requests with no Cloudflare edge header continue to the route; a
- *     local /dashboard request continues with `x-studio-live-version` set on
+ *     local /dashboard request continues with `x-paypal-emulator-live-version` set on
  *     it, every other local request untouched (`continueLocal`, #1067)
  *   • tunnelled requests may ONLY deliver webhooks: POST /api/webhooks/paypal
  *   • every other tunnelled request gets an empty 404

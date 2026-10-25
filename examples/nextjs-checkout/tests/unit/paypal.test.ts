@@ -176,14 +176,14 @@ describe("PayPal client boundaries", () => {
     for (const index of [0, 1]) {
       expect(
         new Headers(fetchMock.mock.calls[index]?.[1]?.headers).get(
-          "x-studio-origin",
+          "x-paypal-emulator-origin",
         ),
       ).toBe("example-store");
     }
     for (const index of [2, 3]) {
       expect(
         new Headers(fetchMock.mock.calls[index]?.[1]?.headers).has(
-          "x-studio-origin",
+          "x-paypal-emulator-origin",
         ),
       ).toBe(false);
     }
@@ -191,16 +191,16 @@ describe("PayPal client boundaries", () => {
 
   it("verifies a forwarded delivery through PayPal Emulator and any other against PayPal", () => {
     expect(
-      webhookVerificationTarget(new Headers({ "x-studio-forwarded": "1" })),
+      webhookVerificationTarget(new Headers({ "x-paypal-emulator-forwarded": "1" })),
     ).toBe("paypalEmulator");
     // PayPal Emulator re-forwards with the same marker, whatever it carries.
     expect(
-      webhookVerificationTarget(new Headers({ "x-studio-forwarded": "retry" })),
+      webhookVerificationTarget(new Headers({ "x-paypal-emulator-forwarded": "retry" })),
     ).toBe("paypalEmulator");
     expect(webhookVerificationTarget(new Headers())).toBe("sandbox");
     // An empty value is not a PayPal Emulator forward: PayPal delivered it.
     expect(
-      webhookVerificationTarget(new Headers({ "x-studio-forwarded": "" })),
+      webhookVerificationTarget(new Headers({ "x-paypal-emulator-forwarded": "" })),
     ).toBe("sandbox");
   });
 
@@ -538,7 +538,7 @@ describe("PayPal client boundaries", () => {
           "paypal-transmission-id": "transmission-1",
           "paypal-transmission-sig": "signature",
           "paypal-transmission-time": "2026-09-10T12:00:00Z",
-          "x-studio-webhook-id": "forwarded-webhook",
+          "x-paypal-emulator-webhook-id": "forwarded-webhook",
         }),
         requestId: "request-1",
         target: "paypalEmulator",
@@ -564,7 +564,7 @@ describe("PayPal client boundaries", () => {
       "paypal-transmission-id": "transmission-1",
       "paypal-transmission-sig": "signature",
       "paypal-transmission-time": "2026-09-10T12:00:00Z",
-      "x-studio-webhook-id": "forwarded-webhook",
+      "x-paypal-emulator-webhook-id": "forwarded-webhook",
     });
 
     vi.stubEnv("PAYPAL_WEBHOOK_ID", "");
@@ -580,7 +580,7 @@ describe("PayPal client boundaries", () => {
         "paypal-transmission-id",
         "paypal-transmission-sig",
         "paypal-transmission-time",
-        "PAYPAL_WEBHOOK_ID or x-studio-webhook-id",
+        "PAYPAL_WEBHOOK_ID or x-paypal-emulator-webhook-id",
       ],
     });
 
@@ -590,7 +590,7 @@ describe("PayPal client boundaries", () => {
     );
     expect(
       webhookSignatureDiagnostics(new Headers()).missingSignatureMetadata,
-    ).not.toContain("PAYPAL_WEBHOOK_ID or x-studio-webhook-id");
+    ).not.toContain("PAYPAL_WEBHOOK_ID or x-paypal-emulator-webhook-id");
 
     // Whitespace only is not a configured id: the forwarded header wins. What
     // is sent to PayPal in that case is asserted by the test below.
@@ -601,7 +601,7 @@ describe("PayPal client boundaries", () => {
     });
     expect(
       webhookSignatureDiagnostics(new Headers()).missingSignatureMetadata,
-    ).toContain("PAYPAL_WEBHOOK_ID or x-studio-webhook-id");
+    ).toContain("PAYPAL_WEBHOOK_ID or x-paypal-emulator-webhook-id");
   });
 
   it("sends the forwarded webhook id when the configured one is whitespace", async () => {
@@ -621,7 +621,7 @@ describe("PayPal client boundaries", () => {
           "paypal-transmission-id": "transmission-1",
           "paypal-transmission-sig": "signature",
           "paypal-transmission-time": "2026-09-10T12:00:00Z",
-          "x-studio-webhook-id": "forwarded-webhook",
+          "x-paypal-emulator-webhook-id": "forwarded-webhook",
         }),
         requestId: "request-1",
         target: "paypalEmulator",

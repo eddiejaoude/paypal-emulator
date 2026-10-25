@@ -135,10 +135,10 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     expect(res.status()).toBe(200);
     await expectSinkDeliveriesFor(request, eventId).toBe(1);
     const delivered = await sinkDeliveriesFor(request, eventId);
-    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
-      "verified",
-    );
-    expect(at(delivered, 0).headers["x-studio-forward-override"]).toBe(
+    expect(
+      at(delivered, 0).headers["x-paypal-emulator-signature-verification"],
+    ).toBe("verified");
+    expect(at(delivered, 0).headers["x-paypal-emulator-forward-override"]).toBe(
       undefined,
     );
   });
@@ -328,9 +328,9 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     // The app gets it.
     const delivered = await sinkDeliveriesFor(request, eventId);
     expect(delivered).toHaveLength(1);
-    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
-      "verified",
-    );
+    expect(
+      at(delivered, 0).headers["x-paypal-emulator-signature-verification"],
+    ).toBe("verified");
 
     // 3. A third attempt (PayPal did not see the 200 in time) reaches the
     //    app as well, exactly as it would with no PayPal Emulator in between, so a
@@ -810,10 +810,10 @@ test.describe("Poll mode against the same server", () => {
       .toBe(1);
 
     const delivered = await sinkDeliveriesFor(request, eventId);
-    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
-      "polled",
-    );
-    expect(at(delivered, 0).headers["x-studio-source"]).toBe("poll");
+    expect(
+      at(delivered, 0).headers["x-paypal-emulator-signature-verification"],
+    ).toBe("polled");
+    expect(at(delivered, 0).headers["x-paypal-emulator-source"]).toBe("poll");
     // PayPal Emulator signs its own forward, so a handler verifying through PayPal Emulator's
     // API base still gets a real signature to check.
     expect(at(delivered, 0).headers["paypal-transmission-id"]).toContain(

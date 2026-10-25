@@ -15,7 +15,7 @@ import { at } from "@/tests/support/at";
  */
 
 const ROUTE = "/api/webhooks/paypal";
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
 function sign(id: string, time: string, rawBody: string): string {
   const bodyHash = createHash("sha256").update(rawBody).digest("hex");
@@ -107,11 +107,11 @@ test.describe("PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass", () => {
 
     await expectSinkDeliveries(request, id).toBe(1);
     const delivered = await sinkDeliveries(request, id);
-    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
-      "failed",
-    );
+    expect(
+      at(delivered, 0).headers["x-paypal-emulator-signature-verification"],
+    ).toBe("failed");
     // The handler can still refuse it on its own terms.
-    expect(at(delivered, 0).headers["x-studio-forward-override"]).toBe(
+    expect(at(delivered, 0).headers["x-paypal-emulator-forward-override"]).toBe(
       "signature-failed",
     );
   });

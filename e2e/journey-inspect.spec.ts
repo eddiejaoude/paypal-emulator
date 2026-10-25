@@ -307,7 +307,7 @@ test.describe("Inspecting a journey from a recorded id", () => {
       headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       data,
     });
-    expect(retry.headers()["x-studio-idempotent-replay"]).toBe("1");
+    expect(retry.headers()["x-paypal-emulator-idempotent-replay"]).toBe("1");
     const replayed = (await retry.json()) as CreatedResource;
     expect(replayed.id).toBe(subscriptionId);
 
@@ -445,7 +445,7 @@ test.describe("Exporting a debugging session", () => {
     await panel.getByRole("button", { name: "Save debugging session" }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(
-      /^paypal-studio-session-[\d-]+T[\d-]+Z\.zip$/,
+      /^paypal-emulator-session-[\d-]+T[\d-]+Z\.zip$/,
     );
     const zip = readFileSync(await download.path());
     const folder = download.suggestedFilename().replace(/\.zip$/, "");

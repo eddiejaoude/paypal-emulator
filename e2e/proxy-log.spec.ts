@@ -88,7 +88,7 @@ test.describe("Recording API proxy", () => {
       headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       data,
     });
-    expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
+    expect(replay.headers()["x-paypal-emulator-idempotent-replay"]).toBe("1");
     expect(((await replay.json()) as { id: string }).id).toBe(original.id);
   });
 
@@ -1035,7 +1035,7 @@ test.describe("Exports", () => {
     const download = await downloading;
 
     expect(download.suggestedFilename()).toMatch(
-      /^paypal-studio-requests-[\d-]+T[\d-]+Z\.har$/,
+      /^paypal-emulator-requests-[\d-]+T[\d-]+Z\.har$/,
     );
     const saved = readFileSync(await download.path(), "utf8");
     const har = JSON.parse(saved) as {
@@ -1100,7 +1100,7 @@ test.describe("Exports", () => {
     const download = await downloading;
 
     expect(download.suggestedFilename()).toMatch(
-      /^paypal-studio-requests-[\d-]+T[\d-]+Z\.postman_collection\.json$/,
+      /^paypal-emulator-requests-[\d-]+T[\d-]+Z\.postman_collection\.json$/,
     );
     const saved = readFileSync(await download.path(), "utf8");
     const collection = JSON.parse(saved) as {

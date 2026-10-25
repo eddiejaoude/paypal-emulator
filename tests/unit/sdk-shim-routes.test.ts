@@ -92,7 +92,7 @@ describe("GET core", () => {
       "text/javascript; charset=utf-8",
     );
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(res.headers.get("x-studio-sdk-shim")).toBe("v6/1");
+    expect(res.headers.get("x-paypal-emulator-sdk-shim")).toBe("v6/1");
     const script = await res.text();
     expect(script).toContain("Not PayPal's SDK");
     expect(script).toContain('"paypalEmulatorOrigin":"http://127.0.0.1:2999"');

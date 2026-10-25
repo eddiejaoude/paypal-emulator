@@ -133,7 +133,7 @@ describe("exportDebugSession", () => {
 
     expect(result.error).toBeUndefined();
     const session = result.session;
-    expect(session?.fileName).toMatch(/^paypal-studio-session-.*\.zip$/);
+    expect(session?.fileName).toMatch(/^paypal-emulator-session-.*\.zip$/);
     expect(session?.manifest.records.map((r) => r.key)).toEqual(
       expect.arrayContaining([
         "request:log-create",

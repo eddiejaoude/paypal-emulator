@@ -46,7 +46,7 @@ import {
 // ─── The format ──────────────────────────────────────────────────────────────
 
 /** The `format` every definition file carries, so a stray JSON is refused. */
-export const WORKFLOW_FORMAT = "paypal-studio-workflow";
+export const WORKFLOW_FORMAT = "paypal-emulator-workflow";
 
 /** Bumped when a definition written by this build stops meaning the same. */
 export const WORKFLOW_VERSION = 1;

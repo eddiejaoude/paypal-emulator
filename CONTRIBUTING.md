@@ -1737,7 +1737,7 @@ on purpose: the point is to catch the copy, not the code.
   in `.paypal-emulator/state.json` (it cannot live in a database, because it decides which
   database to open, see `lib/state-store.ts`); the `mock_load` sync kind
   (`sync_runs.kind`); PayPal's own `PayPal-Mock-Response` header; the
-  `x-studio-mock: 1` forward marker a handler branches on; the `mock-`
+  `x-paypal-emulator-mock: 1` forward marker a handler branches on; the `mock-`
   prefixed `debug_id` the emulator mints (`lib/emulator/wire.ts`), which is
   how a developer tells our error from PayPal's in a log; the `MOCK-RCV-`,
   `MOCK-REQ-` and `WH-MOCK-` id prefixes (`lib/sample-ids.ts`,

@@ -186,7 +186,7 @@ describe("fixtures are deliverable", () => {
       const signed = [
         fixture.headers["paypal-transmission-id"],
         fixture.headers["paypal-transmission-time"],
-        fixture.headers["x-studio-webhook-id"],
+        fixture.headers["x-paypal-emulator-webhook-id"],
         crc32.unsigned(fixture.rawBody),
       ].join("|");
       const ok = createVerify("sha256")
@@ -281,7 +281,7 @@ describe("the archive", () => {
   it("is a readable zip: every entry recoverable from the central directory", async () => {
     const archive = await library.buildFixtureLibraryArchive();
     expect(archive.fileName).toMatch(
-      /^paypal-studio-fixtures-[\d-]+T[\d-]+Z\.zip$/,
+      /^paypal-emulator-fixtures-[\d-]+T[\d-]+Z\.zip$/,
     );
     expect(archive.types).toEqual(fixtures.map((f) => f.type));
 

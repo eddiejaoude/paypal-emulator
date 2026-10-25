@@ -68,7 +68,7 @@ function proxyCalls(): Array<{ url: string; init: RequestInit }> {
 
 function definition(steps: unknown[]): string {
   return JSON.stringify({
-    format: "paypal-studio-workflow",
+    format: "paypal-emulator-workflow",
     version: 1,
     name: "Under test",
     steps,
@@ -92,7 +92,7 @@ beforeEach(async () => {
       status: 200,
       headers: {
         "content-type": "application/json",
-        "x-studio-log-id": "req-1-abc",
+        "x-paypal-emulator-log-id": "req-1-abc",
       },
     });
   fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
@@ -470,7 +470,9 @@ describe("running", () => {
     );
     // A run is PayPal Emulator's call, so the proxy keeps it out of "your app" (#1052).
     expect(
-      (call?.init.headers as Record<string, string>)["x-studio-origin"],
+      (call?.init.headers as Record<string, string>)[
+        "x-paypal-emulator-origin"
+      ],
     ).toBe("workflow");
 
     const run = await store.getRun(result.runId ?? "");

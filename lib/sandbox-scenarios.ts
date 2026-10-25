@@ -98,7 +98,7 @@ export const MOCK_RESPONSE_HEADER = "PayPal-Mock-Response";
  * and forwards only FORWARD_REQUEST_HEADERS (lib/proxy-headers.ts), which
  * this is not, so PayPal never sees it.
  */
-export const SCENARIO_HEADER = "x-studio-scenario";
+export const SCENARIO_HEADER = "x-paypal-emulator-scenario";
 
 /** The Explorer operation PayPal documents its card-testing values on. */
 export const CREATE_ORDER_OPERATION = "POST /v2/checkout/orders";

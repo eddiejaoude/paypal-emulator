@@ -75,7 +75,7 @@ The **Disputes** page shows buyer disputes against captured payments, modeled on
 
 Every emulator delivery is **signed the way PayPal signs**: `SHA256withRSA` over PayPal's documented string (`transmission_id|transmission_time|webhook_id|crc32(rawBody)`) with a per-install RSA key PayPal Emulator generates once into its data dir, and `PAYPAL-CERT-URL` points at the emulator's own certificate route, served unauthenticated as PEM. So **PayPal's official Node verification snippet verifies a local delivery with nothing changed**, and returns `false` the moment the body, transmission id, timestamp or webhook id is tampered with. Offline `WEBHOOK_ID` is `WH-MOCK-EP-EMULATOR` unless you registered an endpoint of your own.
 
-Prefer the postback path? The emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes the signature instead of blindly answering SUCCESS**, for the certificate scheme and for the offline HMAC that poll-mode forwards and replayed samples carry (`HMAC-SHA256(key, transmission_id|transmission_time|sha256(rawBody))`, documented key `paypal-studio-offline-signing-key`). Either way your handler's rejection path is testable offline: untampered verifies `SUCCESS`, anything modified verifies `FAILURE`, exactly like production. Pass the parsed body you received as `webhook_event`, unmodified. See [docs/webhooks](app/docs/webhooks/page.mdx).
+Prefer the postback path? The emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes the signature instead of blindly answering SUCCESS**, for the certificate scheme and for the offline HMAC that poll-mode forwards and replayed samples carry (`HMAC-SHA256(key, transmission_id|transmission_time|sha256(rawBody))`, documented key `paypal-emulator-offline-signing-key`). Either way your handler's rejection path is testable offline: untampered verifies `SUCCESS`, anything modified verifies `FAILURE`, exactly like production. Pass the parsed body you received as `webhook_event`, unmodified. See [docs/webhooks](app/docs/webhooks/page.mdx).
 
 ### Recording API proxy
 
@@ -87,7 +87,7 @@ Recording is not all it does. Against PayPal's sandbox, an Orders v2 answer that
 
 ### Cassettes: record a sandbox session, replay it offline
 
-Settings → Testing has a three-state **Cassette** control: **Off**, **Record** (sandbox only) and **Replay** (offline only). Recording writes one file per session to `<data dir>/cassettes/<timestamp>.json` through the proxy's own masking, so a token, `client_secret` or card number never reaches disk; replaying serves the recorded status, headers and body back byte-for-byte, matched on method + path + normalized body (object key and query order normalized, the clock fields normalized, ids and amounts kept). A cassette miss falls through to the emulator, or (with **Strict replay** on, which is what CI wants) is refused with `599 PAYPAL_EMULATOR_CASSETTE_MISS`. Replayed calls carry `x-studio-cassette: replay` and show a `cassette` chip on the API Requests page. See [docs/cassettes](app/docs/cassettes/page.mdx).
+Settings → Testing has a three-state **Cassette** control: **Off**, **Record** (sandbox only) and **Replay** (offline only). Recording writes one file per session to `<data dir>/cassettes/<timestamp>.json` through the proxy's own masking, so a token, `client_secret` or card number never reaches disk; replaying serves the recorded status, headers and body back byte-for-byte, matched on method + path + normalized body (object key and query order normalized, the clock fields normalized, ids and amounts kept). A cassette miss falls through to the emulator, or (with **Strict replay** on, which is what CI wants) is refused with `599 PAYPAL_EMULATOR_CASSETTE_MISS`. Replayed calls carry `x-paypal-emulator-cassette: replay` and show a `cassette` chip on the API Requests page. See [docs/cassettes](app/docs/cassettes/page.mdx).
 
 ### Scripted scenarios: one-click stories
 
@@ -101,7 +101,7 @@ While a recording is open, a persistent header chip shows its elapsed time on ev
 
 ### Idempotency: `PayPal-Request-Id`
 
-Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honors it like production: a retry with the same id does not run the call again, so there is no duplicate order and no duplicate webhook, and it answers with the resource **as it is now**, marked with `x-studio-idempotent-replay: 1`. The replay status, whether the body is re-read or the original bytes, and how long the id is remembered are decided per operation in `lib/emulator/idempotent-replay.ts`, whose every row says whether PayPal documents that answer or PayPal Emulator approximates it. Transient failures (429/5xx) are never cached, so retrying them with the same id re-executes.
+Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honors it like production: a retry with the same id does not run the call again, so there is no duplicate order and no duplicate webhook, and it answers with the resource **as it is now**, marked with `x-paypal-emulator-idempotent-replay: 1`. The replay status, whether the body is re-read or the original bytes, and how long the id is remembered are decided per operation in `lib/emulator/idempotent-replay.ts`, whose every row says whether PayPal documents that answer or PayPal Emulator approximates it. Transient failures (429/5xx) are never cached, so retrying them with the same id re-executes.
 
 > **Sample data implies the local emulator.** Clicking **Load sample data** sets PayPal Emulator's API target to the local emulator even when a sandbox app is selected, so a demo never fires a real API call. **Nothing is deleted:** PayPal Emulator points every store at `offline.db` and seeds it only if it is empty, so your synced sandbox rows stay in that app's own file. To go back, use **API target** at the foot of the sidebar, or open the sync menu (top-right) and click **Switch to PayPal sandbox & sync** to switch and pull that app's data in one step. On PayPal's sandbox the emulator route (`/api/mock`) is disabled, so sample records cannot leak into real data.
 
@@ -192,8 +192,8 @@ A reporting record's relationship to another PayPal resource is the pair PayPal 
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-studio   # private: needs a GitHub account with access
-cd paypal-studio
+git clone https://github.com/eddiejaoude/paypal-dev-studio.git paypal-emulator   # private: needs a GitHub account with access
+cd paypal-emulator
 npm install
 ```
 
@@ -574,7 +574,7 @@ Each argument is a saved workflow id, read from `.paypal-emulator/workflows/` (o
 
 - **Target.** The Local emulator by default. `--cassettes <dir>` replays a copy of those cassettes in strict mode instead, and a call with no recording fails its step. `--sandbox --profile <id or label>` runs against the PayPal sandbox with that one stored sandbox app; both flags are required. Nothing can target live PayPal: the command loads the `.env` files `next start` would (`.env.local` among them) and refuses to start when `PAYPAL_ENVIRONMENT=live` or `PAYPAL_EMULATOR_ALLOW_LIVE` is set in the shell or in one of them.
 - **Buyer approval is not headless.** A workflow with an approval step (the checkout example has one) is reported as `unsupported` and nothing is sent. Run it from the Workflows page, where the run pauses for the buyer.
-- **Output.** Progress goes to stderr. Results go to stdout, or to `--output <file>`: JSON by default (`"format": "paypal-studio-workflow-results"`), or JUnit XML with `--format junit`. Each step carries its outcome, its assertions, its duration and HTTP status, and its `PayPal-Request-Id`, recorded request id and debug id. No credential, token, header, or request or response body is written, and free text is cut at 500 characters.
+- **Output.** Progress goes to stderr. Results go to stdout, or to `--output <file>`: JSON by default (`"format": "paypal-emulator-workflow-results"`), or JUnit XML with `--format junit`. Each step carries its outcome, its assertions, its duration and HTTP status, and its `PayPal-Request-Id`, recorded request id and debug id. No credential, token, header, or request or response body is written, and free text is cut at 500 characters.
 - **Exit status.** `0` when every workflow passed. `1` when any failed (a request error, a failed assertion, a cassette miss, or an operation the emulator does not serve), was unsupported, or could not run, including a workflow still running after 300 seconds, the most one workflow may take; the first failure is named in the progress and the results. `2` when the command itself failed: bad arguments, no build, a PayPal Emulator that did not boot, or results it could not write. `130` when you interrupt it; no results are written then.
 
 The run's data directory is deleted when the command ends. `--keep-data-dir` keeps it for inspection; after a sandbox run it holds that app's credentials, so delete it when you are done.

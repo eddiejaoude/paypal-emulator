@@ -64,7 +64,7 @@ import {
 export const DEBUG_SESSION_SCHEMA_VERSION = 1;
 
 /** The `format` every manifest declares, so a reader can tell what it holds. */
-export const DEBUG_SESSION_FORMAT = "paypal-studio-debug-session";
+export const DEBUG_SESSION_FORMAT = "paypal-emulator-debug-session";
 
 /**
  * The largest one record's file may be. A stored call is at most 30 kB of body
@@ -195,7 +195,7 @@ export interface DebugSessionManifest {
 }
 
 export interface DebugSession {
-  /** `paypal-studio-session-<timestamp>`: the folder and the zip's name. */
+  /** `paypal-emulator-session-<timestamp>`: the folder and the zip's name. */
   folder: string;
   manifest: DebugSessionManifest;
   /** README.md, manifest.json, trace.json, then the record files. */
@@ -1021,7 +1021,7 @@ export function buildDebugSession(sources: DebugSessionSources): DebugSession {
       ...extraFiles,
     ];
     return {
-      folder: `paypal-studio-session-${generatedStamp}`,
+      folder: `paypal-emulator-session-${generatedStamp}`,
       manifest,
       files: all,
       totalBytes: all.reduce((sum, file) => sum + file.bytes, 0),

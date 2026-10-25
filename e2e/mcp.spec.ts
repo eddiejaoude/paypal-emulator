@@ -146,7 +146,7 @@ test.describe("MCP endpoint", () => {
     });
     expect(init.status()).toBe(200);
     const initBody = await init.json();
-    expect(initBody.result.serverInfo.name).toBe("paypal-studio");
+    expect(initBody.result.serverInfo.name).toBe("paypal-emulator");
     expect(initBody.result.protocolVersion).toBe("2025-06-18");
 
     // The negotiated revision is then accepted as the request header.

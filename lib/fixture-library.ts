@@ -507,7 +507,7 @@ export async function buildFixtureLibraryArchive(): Promise<FixtureLibraryArchiv
   const fixtures = await buildWebhookFixtures();
   const zip = zipStore(fixtureArchiveEntries(fixtures));
   return {
-    fileName: `paypal-studio-fixtures-${nowIso().replace(/[:.]/g, "-")}.zip`,
+    fileName: `paypal-emulator-fixtures-${nowIso().replace(/[:.]/g, "-")}.zip`,
     base64: zip.toString("base64"),
     types: fixtures.map((fixture) => fixture.type),
   };

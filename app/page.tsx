@@ -227,8 +227,8 @@ export default function Home() {
           <pre className="mt-10 max-w-xl overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 font-mono text-xs leading-relaxed text-zinc-300">
             <code>
               <span className="text-zinc-500">$</span> git clone{" "}
-              {repoUrl ?? "<your-repo-url>"} paypal-studio{"\n"}
-              <span className="text-zinc-500">$</span> cd paypal-studio && npm
+              {repoUrl ?? "<your-repo-url>"} paypal-emulator{"\n"}
+              <span className="text-zinc-500">$</span> cd paypal-emulator && npm
               install{"\n"}
               <span className="text-zinc-500">$</span> npm run dev{"\n"}
               <span className="text-zinc-400">

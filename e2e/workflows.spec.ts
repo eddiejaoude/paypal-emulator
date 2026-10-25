@@ -331,7 +331,7 @@ test.describe("Workflows", () => {
       },
     });
     expect(sent.status()).toBe(201);
-    expect(sent.headers()["x-studio-log-id"]).toMatch(/^req-/);
+    expect(sent.headers()["x-paypal-emulator-log-id"]).toMatch(/^req-/);
 
     await page.goto(
       `/dashboard/requests?requestId=${encodeURIComponent(requestId)}`,

@@ -27,7 +27,7 @@ const CONFIG: ShimConfig = {
   paypalEmulatorOrigin: "http://localhost:2999",
   approvePath: "/approve",
   approvalUrl: "http://localhost:2999/api/sdk-shim/v6/1/approval",
-  messageSource: "paypal-studio-sdk-shim",
+  messageSource: "paypal-emulator-sdk-shim",
   params: {
     shim: "paypal_emulator_sdk_shim",
     openerOrigin: "paypal_emulator_opener_origin",

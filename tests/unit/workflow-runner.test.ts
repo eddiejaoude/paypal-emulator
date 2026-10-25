@@ -73,7 +73,7 @@ const checkoutTarget: Answer = (request) => {
         status: "CREATED",
         links: [{ rel: "approve", href: APPROVE, method: "GET" }],
       },
-      { "x-studio-log-id": "req-1-a" },
+      { "x-paypal-emulator-log-id": "req-1-a" },
     );
   }
   if (request.path === "/v2/checkout/orders/ORD-1/capture") {
@@ -84,7 +84,7 @@ const checkoutTarget: Answer = (request) => {
         status: "COMPLETED",
         purchase_units: [{ payments: { captures: [{ id: "CAP-1" }] } }],
       },
-      { "x-studio-log-id": "req-2-b" },
+      { "x-paypal-emulator-log-id": "req-2-b" },
     );
   }
   if (request.path === "/v2/payments/captures/CAP-1/refund") {
@@ -92,7 +92,7 @@ const checkoutTarget: Answer = (request) => {
       201,
       { id: "REF-1", status: "COMPLETED" },
       {
-        "x-studio-log-id": "req-3-c",
+        "x-paypal-emulator-log-id": "req-3-c",
       },
     );
   }
@@ -389,7 +389,7 @@ describe("failures", () => {
         json(
           422,
           { name: "UNPROCESSABLE_ENTITY" },
-          { "x-studio-log-id": "req-9-z" },
+          { "x-paypal-emulator-log-id": "req-9-z" },
         ),
     });
     const run = await advanceRun(
@@ -1019,7 +1019,10 @@ describe("strict cassette replay misses (#352)", () => {
     json(
       599,
       { name: "PAYPAL_EMULATOR_CASSETTE_MISS" },
-      { "x-studio-cassette": "miss", "x-studio-log-id": "req-5-m" },
+      {
+        "x-paypal-emulator-cassette": "miss",
+        "x-paypal-emulator-log-id": "req-5-m",
+      },
     );
 
   it("fails a step whose call no recording answered, even with no status assertion", async () => {
@@ -1078,7 +1081,7 @@ describe("headless runs (#352)", () => {
         json(
           201,
           { id: "ORD-1", status: "CREATED", payer: { email: "a@b.test" } },
-          { "x-studio-log-id": "req-1-a", "paypal-debug-id": "dbg-1" },
+          { "x-paypal-emulator-log-id": "req-1-a", "paypal-debug-id": "dbg-1" },
         ),
     });
     const run = await advanceRun(

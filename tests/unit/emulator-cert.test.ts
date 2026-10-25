@@ -486,7 +486,7 @@ describe("verifyCertDelivery", () => {
         transmissionId: headers["paypal-transmission-id"]!,
         transmissionTime: headers["paypal-transmission-time"]!,
         transmissionSig: headers["paypal-transmission-sig"]!,
-        webhookId: headers["x-studio-webhook-id"]!,
+        webhookId: headers["x-paypal-emulator-webhook-id"]!,
         rawBody,
       }),
     ).toBe(true);
@@ -498,7 +498,7 @@ describe("verifyCertDelivery", () => {
       transmissionId: headers["paypal-transmission-id"]!,
       transmissionTime: headers["paypal-transmission-time"]!,
       transmissionSig: headers["paypal-transmission-sig"]!,
-      webhookId: headers["x-studio-webhook-id"]!,
+      webhookId: headers["x-paypal-emulator-webhook-id"]!,
       rawBody,
     };
     for (const field of [
@@ -520,7 +520,7 @@ describe("verifyCertDelivery", () => {
         transmissionId: headers["paypal-transmission-id"]!,
         transmissionTime: headers["paypal-transmission-time"]!,
         transmissionSig: "not-a-signature",
-        webhookId: headers["x-studio-webhook-id"]!,
+        webhookId: headers["x-paypal-emulator-webhook-id"]!,
         rawBody,
       }),
     ).toBe(false);
@@ -532,8 +532,10 @@ describe("buildWebhookHeaders", () => {
     const { headers } = delivery();
     expect(headers["paypal-cert-url"]).toBe(cert.certificateUrl());
     expect(headers["paypal-auth-algo"]).toBe(signature.PAYPAL_AUTH_ALGO);
-    expect(headers["x-studio-webhook-id"]).toBe(cert.EMULATOR_WEBHOOK_ID);
-    expect(headers["x-studio-mock"]).toBe("1");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe(
+      cert.EMULATOR_WEBHOOK_ID,
+    );
+    expect(headers["x-paypal-emulator-mock"]).toBe("1");
     expect(headers["content-type"]).toBe("application/json");
   });
 
@@ -546,7 +548,9 @@ describe("buildWebhookHeaders", () => {
       rawBody,
       "WH-MOCK-EP-ABCDEFGHIJ",
     );
-    expect(headers["x-studio-webhook-id"]).toBe("WH-MOCK-EP-ABCDEFGHIJ");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe(
+      "WH-MOCK-EP-ABCDEFGHIJ",
+    );
     expect(
       signature.verifyCertDelivery({
         transmissionId: "WH-MOCK-cert-003",

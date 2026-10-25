@@ -85,7 +85,7 @@ export const runtime = "nodejs";
 //
 // The two rules that are the emulator's own, and are why the cache exists:
 // the replay never re-executes the handler (no second order, no second
-// webhook), and it is marked with x-studio-idempotent-replay: 1.
+// webhook), and it is marked with x-paypal-emulator-idempotent-replay: 1.
 //
 // A replayed body is re-read through the emulator's own GET handler where its
 // row says so, because PayPal's guideline is explicit that a replay is not a
@@ -239,7 +239,7 @@ async function replayResponse(
     voided ?? (preferred ? shapeForPreference(preferred, replayed) : replayed);
   return respond(status, body, {
     ...entry.headers,
-    "x-studio-idempotent-replay": "1",
+    "x-paypal-emulator-idempotent-replay": "1",
   });
 }
 

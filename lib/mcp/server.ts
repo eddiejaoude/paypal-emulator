@@ -45,7 +45,7 @@ export const SUPPORTED_VERSIONS: readonly string[] = [PROTOCOL_VERSION];
 export const ASSUMED_PROTOCOL_VERSION = "2025-03-26";
 
 export const SERVER_INFO = {
-  name: "paypal-studio",
+  name: "paypal-emulator",
   version: "0.1.0",
 } as const;
 

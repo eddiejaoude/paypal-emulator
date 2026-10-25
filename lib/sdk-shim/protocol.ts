@@ -29,7 +29,7 @@ export const SDK_SHIM_APPROVAL_PATH = `${SDK_SHIM_BASE}/approval`;
  * Sent with every shim response, so a bug report that includes response
  * headers can never be read as one about PayPal's SDK.
  */
-export const SDK_SHIM_HEADER = "x-studio-sdk-shim";
+export const SDK_SHIM_HEADER = "x-paypal-emulator-sdk-shim";
 
 /** The header's value: the PayPal SDK major the shim imitates, then its revision. */
 export const SDK_SHIM_ID = `v6/${SDK_SHIM_REVISION}`;
@@ -51,7 +51,7 @@ export const SDK_SHIM_PARAMS = {
  * reads what that choice was from the approval endpoint, so a message can
  * never be what makes onApprove fire.
  */
-export const SDK_SHIM_MESSAGE_SOURCE = "paypal-studio-sdk-shim";
+export const SDK_SHIM_MESSAGE_SOURCE = "paypal-emulator-sdk-shim";
 
 /** The message the approve page posts: `{ source, token }`. */
 export interface SdkShimMessage {

@@ -284,7 +284,7 @@ describe("the QR code on the wire", () => {
     const replay = await route.POST(request(path, config, "qr-once"));
     expect(replay.status).toBe(200);
     expect(replay.headers.get("content-type")).toBe("image/png");
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     expect(new Uint8Array(await replay.arrayBuffer())).toEqual(bytes);
   });
 

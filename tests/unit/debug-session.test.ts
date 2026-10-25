@@ -656,7 +656,7 @@ describe("a cold copy of the archive", () => {
       files: { name: string; bytes: number }[];
       records: { source: EvidenceSource }[];
     };
-    expect(manifest.format).toBe("paypal-studio-debug-session");
+    expect(manifest.format).toBe("paypal-emulator-debug-session");
     for (const listed of manifest.files) {
       expect(readFileSync(join(root, listed.name)).length, listed.name).toBe(
         listed.bytes,

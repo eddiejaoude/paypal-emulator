@@ -187,7 +187,7 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
           run again: no duplicate order, no duplicate webhook. The replay
           answers with the resource as it stands now, and carries{" "}
           <code className="font-mono text-zinc-400">
-            x-studio-idempotent-replay: 1
+            x-paypal-emulator-idempotent-replay: 1
           </code>
           . Transient failures (the 429/500 rows above) are never cached, so
           retrying them with the same id re-executes: exactly the retry loop a

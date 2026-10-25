@@ -51,15 +51,15 @@ export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
  * as, on every answer the proxy records. A saved workflow (#361) links each
  * step's result to exactly the row its call produced, including a GET that
  * carries no PayPal-Request-Id to match on. PayPal Emulator's own id, never sent to
- * the target: it names a local row, the way `x-studio-cassette` names a
+ * the target: it names a local row, the way `x-paypal-emulator-cassette` names a
  * local file. Here rather than in the route for the reason above.
  */
-export const LOG_ID_HEADER = "x-studio-log-id";
+export const LOG_ID_HEADER = "x-paypal-emulator-log-id";
 
 /**
  * The REQUEST header a sender inside PayPal Emulator names itself with when it calls
  * the recording proxy (#1052). The proxy records the value in
- * `api_logs.origin`, the way it records `x-studio-scenario` in
+ * `api_logs.origin`, the way it records `x-paypal-emulator-scenario` in
  * `scenario_id`, and every reader that means "the developer's app" (Health's
  * API counts, the Overview's Connect your app tick, the recurring-errors
  * source) leaves a row that carries one out.
@@ -74,7 +74,7 @@ export const LOG_ID_HEADER = "x-studio-log-id";
  * can do is take the sender's own calls out of the "your app" counts, which
  * is what it is for.
  */
-export const ORIGIN_HEADER = "x-studio-origin";
+export const ORIGIN_HEADER = "x-paypal-emulator-origin";
 
 /**
  * Every sender inside PayPal Emulator that dials the proxy, and the bundled example

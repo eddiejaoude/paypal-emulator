@@ -217,9 +217,9 @@ describe("POST: a delivery", () => {
     const sent = await until("the local forward", async () =>
       router.to(FORWARD_URL).length ? router.to(FORWARD_URL) : undefined,
     );
-    expect(at(sent, 0).headers["x-studio-signature-verification"]).toBe(
-      "unverified",
-    );
+    expect(
+      at(sent, 0).headers["x-paypal-emulator-signature-verification"],
+    ).toBe("unverified");
   });
 });
 
@@ -267,7 +267,7 @@ describe("PUT: a retry", () => {
     expect(await res.json()).toMatchObject({ ok: true });
     const sent = router.to(FORWARD_URL);
     expect(sent).toHaveLength(1);
-    expect(at(sent, 0).headers["x-studio-retry"]).toBe("1");
+    expect(at(sent, 0).headers["x-paypal-emulator-retry"]).toBe("1");
   });
 });
 

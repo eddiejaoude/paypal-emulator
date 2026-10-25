@@ -25,7 +25,7 @@ import { SAMPLE_EVENTS } from "@/lib/sample-ids";
  * tampering is caught either way.
  */
 
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
 /** This project's PayPal Emulator server writes here (see e2e/support/data-dirs.mjs). */
 const DATA_DIR = E2E_DATA_DIRS.offline;
@@ -287,7 +287,7 @@ test.describe("Certificate-based verification — PayPal's own method", () => {
   }) => {
     const orderId = await capturedOrder(request);
     const delivery = await emulatorDelivery(orderId);
-    const webhookId = delivery.headers["x-studio-webhook-id"]!;
+    const webhookId = delivery.headers["x-paypal-emulator-webhook-id"]!;
     expect(delivery.headers["paypal-auth-algo"]).toBe("SHA256withRSA");
 
     expect(await verifyLikePayPal(request, delivery, webhookId)).toBe(true);
@@ -321,7 +321,7 @@ test.describe("Certificate-based verification — PayPal's own method", () => {
       transmission_id: delivery.headers["paypal-transmission-id"],
       transmission_sig: delivery.headers["paypal-transmission-sig"],
       transmission_time: delivery.headers["paypal-transmission-time"],
-      webhook_id: delivery.headers["x-studio-webhook-id"],
+      webhook_id: delivery.headers["x-paypal-emulator-webhook-id"],
       webhook_event: JSON.parse(delivery.rawBody) as unknown,
     };
 

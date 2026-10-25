@@ -51,7 +51,9 @@ export function ForwardStatus({
           </p>
           <p className="mt-1 text-xs text-red-200/80">
             Development only. Forwarded rejects carry
-            <code className="mx-1 font-mono">x-studio-forward-override</code>
+            <code className="mx-1 font-mono">
+              x-paypal-emulator-forward-override
+            </code>
             so your handler can still refuse them. Unset the variable and
             restart PayPal Emulator to restore the fail-closed default.
           </p>

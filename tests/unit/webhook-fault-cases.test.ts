@@ -84,7 +84,7 @@ function verifies(headers: Record<string, string>, body: string): boolean {
     transmissionId: headers["paypal-transmission-id"] ?? "",
     transmissionTime: headers["paypal-transmission-time"] ?? "",
     transmissionSig: headers["paypal-transmission-sig"] ?? "",
-    webhookId: headers["x-studio-webhook-id"] ?? "",
+    webhookId: headers["x-paypal-emulator-webhook-id"] ?? "",
     rawBody: body,
   });
 }
@@ -106,9 +106,11 @@ describe("a forged delivery reaches the handler, fails verification, and a refus
       const sent = at(calls, 0);
       // What a by-the-docs handler checks, and it must come out false.
       expect(verifies(sent.headers, sent.body ?? "")).toBe(false);
-      expect(sent.headers["x-studio-signature-verification"]).toBe("failed");
-      expect(sent.headers["x-studio-test-case"]).toBe(mode);
-      expect(sent.headers["x-studio-mock"]).toBe("1");
+      expect(sent.headers["x-paypal-emulator-signature-verification"]).toBe(
+        "failed",
+      );
+      expect(sent.headers["x-paypal-emulator-test-case"]).toBe(mode);
+      expect(sent.headers["x-paypal-emulator-mock"]).toBe("1");
 
       // The handler refused it, which is the pass.
       expect(result.success).toBe(true);
@@ -192,7 +194,7 @@ describe("stale-timestamp", () => {
     // An hour, give or take the time the action itself took.
     expect(age).toBeGreaterThan(59 * 60 * 1000);
     expect(age).toBeLessThanOrEqual(60 * 60 * 1000);
-    expect(sent.headers["x-studio-signature-verification"]).toBe(
+    expect(sent.headers["x-paypal-emulator-signature-verification"]).toBe(
       "paypal-emulator-signed",
     );
 

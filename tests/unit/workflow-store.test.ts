@@ -82,7 +82,7 @@ describe("workflow definitions on disk", () => {
     const file = JSON.parse(
       readFileSync(join(dir, "workflows", "wf-aaaaaaaaaaaa.json"), "utf8"),
     ) as Record<string, unknown>;
-    expect(file.format).toBe("paypal-studio-workflow");
+    expect(file.format).toBe("paypal-emulator-workflow");
     expect(store.countWorkflows()).toBe(2);
   });
 
@@ -93,7 +93,7 @@ describe("workflow definitions on disk", () => {
     writeFileSync(
       join(workflows, "wf-dddddddddddd.json"),
       JSON.stringify({
-        format: "paypal-studio-workflow",
+        format: "paypal-emulator-workflow",
         version: 1,
         name: "x",
         steps: "no",

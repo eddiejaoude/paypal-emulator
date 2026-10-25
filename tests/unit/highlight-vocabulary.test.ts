@@ -413,14 +413,14 @@ describe("the shell dialect (#400)", () => {
     // question of position, not of spelling, and the regex it replaced could
     // not ask it — so every command in the docs read as one grey line.
     const code =
-      "npm install\ngit clone <your-repo-url> paypal-studio\ncd paypal-studio";
+      "npm install\ngit clone <your-repo-url> paypal-emulator\ncd paypal-emulator";
     expect(shellType(code, "npm")).toBe("fn");
     expect(shellType(code, "git")).toBe("fn");
     expect(shellType(code, "cd")).toBe("fn");
     // Subcommands and paths are arguments, whatever they are called.
     expect(shellType(code, "install")).toBe("plain");
     expect(shellType(code, "clone")).toBe("plain");
-    expect(shellType(code, "paypal-studio")).toBe("plain");
+    expect(shellType(code, "paypal-emulator")).toBe("plain");
   });
 
   it("opens a new command after a pipe or an &&, and not after a redirection", () => {

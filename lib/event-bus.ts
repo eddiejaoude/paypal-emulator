@@ -76,7 +76,7 @@ export function liveVersion(): string {
 }
 
 /** The request header the proxy stamps `liveVersion()` on (#1067). */
-export const LIVE_VERSION_HEADER = "x-studio-live-version";
+export const LIVE_VERSION_HEADER = "x-paypal-emulator-live-version";
 
 /**
  * Typed data movement for the transfer pulses (#523). Unlike REFRESH_UI —

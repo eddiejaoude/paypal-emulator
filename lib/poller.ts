@@ -402,7 +402,7 @@ async function pollTick(
         "paypal-auth-algo": "SHA256withRSA",
         "paypal-cert-url":
           "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-360caa42",
-        "x-studio-source": "poll",
+        "x-paypal-emulator-source": "poll",
       };
 
       // Polled events go through the same gate as every other delivery, so
@@ -439,8 +439,8 @@ async function pollTick(
           buildForwardHeaders(
             deliveryHeaders,
             {
-              "x-studio-signature-verification": "polled",
-              "x-studio-source": "poll",
+              "x-paypal-emulator-signature-verification": "polled",
+              "x-paypal-emulator-source": "poll",
             },
             // A polled event was pulled from PayPal's API, not delivered to
             // an endpoint, so no registration signed it and there is no id

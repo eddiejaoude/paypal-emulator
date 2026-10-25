@@ -38,7 +38,7 @@ import { at } from "@/tests/support/at";
  */
 
 const ROUTE = "/api/webhooks/paypal";
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
 /** PayPal Emulator's documented offline scheme, reimplemented the way a user would. */
 function sign(
@@ -188,7 +188,8 @@ async function deliverCertSigned(
       "paypal-transmission-sig": signer.sign(privateKey, "base64"),
       "paypal-auth-algo": "SHA256withRSA",
       "paypal-cert-url": `http://localhost:2999/api/mock/v1/notifications/certs/CERT-${print.slice(0, 8)}-${print.slice(8, 16)}-${print.slice(16, 24)}`,
-      "x-studio-webhook-id": opts.claimedWebhookId ?? EMULATOR_WEBHOOK_ID,
+      "x-paypal-emulator-webhook-id":
+        opts.claimedWebhookId ?? EMULATOR_WEBHOOK_ID,
     },
     data: opts.tamper ? opts.tamper(rawBody) : rawBody,
   });
@@ -242,11 +243,11 @@ test.describe("Fail-closed webhook forwarding", () => {
 
     await expectSinkDeliveries(request, id).toBe(1);
     const delivered = await sinkDeliveries(request, id);
-    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
-      "paypal-emulator-signed",
-    );
+    expect(
+      at(delivered, 0).headers["x-paypal-emulator-signature-verification"],
+    ).toBe("paypal-emulator-signed");
     // No bypass involved, so no override marker.
-    expect(at(delivered, 0).headers["x-studio-forward-override"]).toBe(
+    expect(at(delivered, 0).headers["x-paypal-emulator-forward-override"]).toBe(
       undefined,
     );
   });
@@ -258,7 +259,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     // for the Origin header a browser attaches to every cross-origin send.
     // Without the gate, a loopback Host classified this as "local" and the
     // local branch forwarded it, making a drive-by page's payload arrive at
-    // the developer's handler with x-studio-forwarded: 1.
+    // the developer's handler with x-paypal-emulator-forwarded: 1.
     const id = `WH-MOCK-drive-by-${Date.now()}`;
     const res = await deliver(request, {
       transmissionId: id,
@@ -339,7 +340,9 @@ test.describe("Fail-closed webhook forwarding", () => {
     const [delivered] = await sinkDeliveries(request, id);
     // The webhook id the signature covers travels with the forward, so the
     // handler at the far end can verify what it was signed against.
-    expect(delivered!.headers["x-studio-webhook-id"]).toBe(EMULATOR_WEBHOOK_ID);
+    expect(delivered!.headers["x-paypal-emulator-webhook-id"]).toBe(
+      EMULATOR_WEBHOOK_ID,
+    );
     expect(delivered!.headers["paypal-auth-algo"]).toBe("SHA256withRSA");
   });
 
@@ -423,7 +426,7 @@ test.describe("Fail-closed webhook forwarding", () => {
   }) => {
     // The emulator is the third delivery path (tunnel and poll being the
     // others) and it used to hand the app a bare set of paypal-* headers —
-    // no x-studio-forwarded, no x-studio-signature-verification — so a
+    // no x-paypal-emulator-forwarded, no x-paypal-emulator-signature-verification — so a
     // handler that branches on them treated offline events as un-PayPal Emulator
     // traffic. Capturing an emulator order is the shortest route to a real
     // emulator delivery.
@@ -437,19 +440,21 @@ test.describe("Fail-closed webhook forwarding", () => {
       const res = await request.get(`${SINK_URL}/_received`);
       const all = (await res.json()) as SinkDelivery[];
       delivery = all.find(
-        (d) => d.headers["x-studio-mock"] === "1" && d.body.includes(orderId),
+        (d) =>
+          d.headers["x-paypal-emulator-mock"] === "1" &&
+          d.body.includes(orderId),
       );
       expect(delivery).toBeDefined();
     }).toPass({ timeout: 10_000 });
 
     const headers = delivery!.headers;
-    expect(headers["x-studio-forwarded"]).toBe("1");
-    expect(headers["x-studio-signature-verification"]).toBe(
+    expect(headers["x-paypal-emulator-forwarded"]).toBe("1");
+    expect(headers["x-paypal-emulator-signature-verification"]).toBe(
       "paypal-emulator-signed",
     );
     // The emulator marker survives the shared builder, so a handler can still
     // tell a simulated event from a real one.
-    expect(headers["x-studio-mock"]).toBe("1");
+    expect(headers["x-paypal-emulator-mock"]).toBe("1");
     // PayPal's own signature headers still come through, so the handler can
     // verify the delivery against the emulator's verify endpoint.
     expect(headers["paypal-transmission-id"]).toMatch(/^WH-MOCK-/);
@@ -490,7 +495,8 @@ test.describe("Fail-closed webhook forwarding", () => {
       const all = (await res.json()) as SinkDelivery[];
       delivery = all.find(
         (d) =>
-          d.headers["x-studio-mock"] === "1" && d.body.includes(created.id),
+          d.headers["x-paypal-emulator-mock"] === "1" &&
+          d.body.includes(created.id),
       );
       expect(delivery).toBeDefined();
     }).toPass({ timeout: 10_000 });

@@ -11,7 +11,7 @@ PAYPAL_API_BASE=http://localhost:2999/api/paypal
 
 PayPal Emulator forwards each request to **PayPal Emulator's own API target**: the **local emulator** while that is the target, **PayPal's sandbox** once you switch to it. Storing a sandbox app is not what reroutes it; changing the API target is, from the control at the foot of the sidebar or from **Switch to PayPal sandbox & sync** in the header's sync menu.
 
-The target is the only thing PayPal Emulator decides. **Your `Authorization` header and body cross unchanged**, so the credential a call authenticates with is always the one your app sent, never the sandbox app selected in the header, which is what PayPal Emulator uses for its own calls (sync, Health, the Test Lab). Practically: the emulator takes `paypal-emulator-mock` / `paypal-emulator-mock`, PayPal's sandbox does not, so moving the target means swapping your app's own client id and secret and minting a real token. The base URL is what stops changing, not the credentials. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-studio-idempotent-replay` passes through).
+The target is the only thing PayPal Emulator decides. **Your `Authorization` header and body cross unchanged**, so the credential a call authenticates with is always the one your app sent, never the sandbox app selected in the header, which is what PayPal Emulator uses for its own calls (sync, Health, the Test Lab). Practically: the emulator takes `paypal-emulator-mock` / `paypal-emulator-mock`, PayPal's sandbox does not, so moving the target means swapping your app's own client id and secret and minting a real token. The base URL is what stops changing, not the credentials. The emulator's whole surface behaves identically through the proxy, including [idempotent replays](/docs/failure-simulation) (`x-paypal-emulator-idempotent-replay` passes through).
 
 ## What gets recorded
 
@@ -27,7 +27,7 @@ Every call lands on the **API Requests** page, newest first:
 
 ### Calls PayPal Emulator sends itself
 
-Some calls on the page are not your app's. The [API Explorer](/docs/api-explorer), **Replay**, a [workflow](/docs/workflows) run, a Test Lab scenario and the bundled [example store](/docs/examples/nextjs-checkout) all go through the same proxy, so they are recorded the same way, and each one names itself with an `x-studio-origin` header. The proxy stores that name beside the call and never forwards the header to PayPal. The row's Correlation panel then says which part of PayPal Emulator sent it.
+Some calls on the page are not your app's. The [API Explorer](/docs/api-explorer), **Replay**, a [workflow](/docs/workflows) run, a Test Lab scenario and the bundled [example store](/docs/examples/nextjs-checkout) all go through the same proxy, so they are recorded the same way, and each one names itself with an `x-paypal-emulator-origin` header. The proxy stores that name beside the call and never forwards the header to PayPal. The row's Correlation panel then says which part of PayPal Emulator sent it.
 
 A call PayPal Emulator sent is left out of everything that describes your app: the API card under **Integration behavior** on the Health page, the calls each of its counts links to, and the **Connect your app** step on the Overview's first session card. A failed one gets its own group in [Recurring errors](#recurring-errors), named after the part of PayPal Emulator that sent it, so it is never merged with the same failure from your app. A call recorded before PayPal Emulator stored this name has none, and is counted as your app's, as it always was.
 
@@ -161,8 +161,8 @@ One request is refused rather than sent:
 
 The toolbar above the table exports what you are looking at. Tick rows to export a selection; tick nothing and it exports every row shown.
 
-- **Export HAR** writes a HAR 1.2 log (`paypal-studio-requests-….har`), the format browser devtools, Charles, Fiddler and PayPal support all read. Entries are oldest-first, so the file reads as the session: full URL and query, method, forwarded headers, both bodies, the status, and the round trip in `timings.wait`. PayPal Emulator's own facts (target, `debug_id`, log id) travel in the spec's `_`-prefixed custom field, so a strict importer ignores them.
-- **Export Postman** writes a Collection v2.1 (`paypal-studio-requests-….postman_collection.json`), the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`. A token exchange's redacted `Basic` header becomes Postman's Basic Auth helper instead, with `{{PAYPAL_CLIENT_ID}}` as the username and `{{PAYPAL_CLIENT_SECRET}}` as the password. All of them are declared as collection variables with the credentials left **empty**: an imported request runs as soon as you supply your own, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
+- **Export HAR** writes a HAR 1.2 log (`paypal-emulator-requests-….har`), the format browser devtools, Charles, Fiddler and PayPal support all read. Entries are oldest-first, so the file reads as the session: full URL and query, method, forwarded headers, both bodies, the status, and the round trip in `timings.wait`. PayPal Emulator's own facts (target, `debug_id`, log id) travel in the spec's `_`-prefixed custom field, so a strict importer ignores them.
+- **Export Postman** writes a Collection v2.1 (`paypal-emulator-requests-….postman_collection.json`), the transcript you can re-run. The origin becomes `{{baseUrl}}` and the redacted `Authorization` becomes `Bearer {{PAYPAL_ACCESS_TOKEN}}`. A token exchange's redacted `Basic` header becomes Postman's Basic Auth helper instead, with `{{PAYPAL_CLIENT_ID}}` as the username and `{{PAYPAL_CLIENT_SECRET}}` as the password. All of them are declared as collection variables with the credentials left **empty**: an imported request runs as soon as you supply your own, and never before. Each item's description carries what the recording did (status, latency, `debug_id`), which Postman has no field for.
 
 Both files are built in the browser from rows the page already has (no endpoint, no upload), and both put every body back through the same redaction that stored it (`lib/redact.ts`, idempotent) and rewrite every `Authorization` header. A support ticket cannot carry your token by accident.
 
@@ -188,9 +188,9 @@ Your `Authorization` header is **forwarded but never stored**: recorded headers 
 ## Forwarded headers
 
 Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`, `paypal-mock-response`.
-Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-studio-idempotent-replay`.
+Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-idempotent-replay`.
 
-Every answer the proxy gives also carries `x-studio-log-id`, the id of the row it recorded for that call. `/dashboard/requests?log=<id>` opens exactly that row, which is how a [workflow](/docs/workflows) run links each step to the call it made.
+Every answer the proxy gives also carries `x-paypal-emulator-log-id`, the id of the row it recorded for that call. `/dashboard/requests?log=<id>` opens exactly that row, which is how a [workflow](/docs/workflows) run links each step to the call it made.
 
 Like everything in PayPal Emulator, the proxy is localhost-only: the tunnel host gate returns an empty 404 for any non-local request, and a request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 PAYPAL_EMULATOR_FORBIDDEN_ORIGIN`. Server-side callers send no `Origin`, so they are unaffected.
 

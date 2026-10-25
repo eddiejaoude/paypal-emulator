@@ -329,7 +329,7 @@ test.describe("Fixture library export", () => {
     const download = await downloading;
 
     expect(download.suggestedFilename()).toMatch(
-      /^paypal-studio-fixtures-[\d-]+T[\d-]+Z\.zip$/,
+      /^paypal-emulator-fixtures-[\d-]+T[\d-]+Z\.zip$/,
     );
     await expect(page.getByText(/\d+ event types exported/)).toBeVisible();
 

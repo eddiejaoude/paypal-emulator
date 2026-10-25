@@ -68,7 +68,7 @@ import { fileURLToPath } from "node:url";
 import nextEnv from "@next/env";
 
 /** The results document's `format`, so a consumer can refuse a stray file. */
-export const RESULTS_FORMAT = "paypal-studio-workflow-results";
+export const RESULTS_FORMAT = "paypal-emulator-workflow-results";
 export const RESULTS_VERSION = 1;
 
 /** How long PayPal Emulator may take to answer its first request. */

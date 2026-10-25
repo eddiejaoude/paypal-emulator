@@ -97,7 +97,9 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("cell", { name: "Instrument declined" }),
     ).toBeVisible();
-    await expect(page.getByText("x-studio-idempotent-replay: 1")).toBeVisible();
+    await expect(
+      page.getByText("x-paypal-emulator-idempotent-replay: 1"),
+    ).toBeVisible();
   });
 
   // The nav labels where to start (#1028): the quick start is the docs index,

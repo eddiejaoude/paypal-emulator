@@ -258,7 +258,7 @@ function apiUrl(target: CheckoutTarget, path: string): URL {
  * file into a real integration, whose calls are exactly the ones PayPal Emulator
  * should count.
  */
-const PAYPAL_EMULATOR_ORIGIN_HEADER = "x-studio-origin";
+const PAYPAL_EMULATOR_ORIGIN_HEADER = "x-paypal-emulator-origin";
 const PAYPAL_EMULATOR_ORIGIN = "example-store";
 
 function requestHeaders(
@@ -821,7 +821,7 @@ const WEBHOOK_SIGNATURE_SOURCES = [
   ["transmission_id", "paypal-transmission-id"],
   ["transmission_sig", "paypal-transmission-sig"],
   ["transmission_time", "paypal-transmission-time"],
-  ["webhook_id", "PAYPAL_WEBHOOK_ID or x-studio-webhook-id"],
+  ["webhook_id", "PAYPAL_WEBHOOK_ID or x-paypal-emulator-webhook-id"],
 ] as const;
 
 type WebhookSignatureField = (typeof WEBHOOK_SIGNATURE_SOURCES)[number][0];
@@ -837,7 +837,7 @@ function webhookSignatureInputs(headers: Headers): {
   webhookIdSource: WebhookSignatureDiagnostics["webhookIdSource"];
 } {
   const configuredWebhookId = process.env.PAYPAL_WEBHOOK_ID?.trim() ?? "";
-  const forwardedWebhookId = headers.get("x-studio-webhook-id");
+  const forwardedWebhookId = headers.get("x-paypal-emulator-webhook-id");
 
   return {
     values: {
@@ -876,12 +876,12 @@ export function webhookSignatureDiagnostics(
 
 /**
  * The delivery decides the verifier, not the page's selector: a webhook route
- * has no browser and no session. PayPal Emulator states `x-studio-forwarded` on every
+ * has no browser and no session. PayPal Emulator states `x-paypal-emulator-forwarded` on every
  * forward (`lib/forward.ts`), and an emulator delivery can be verified by
  * nothing else; a delivery PayPal made itself can be verified only by PayPal.
  */
 export function webhookVerificationTarget(headers: Headers): CheckoutTarget {
-  return headers.get("x-studio-forwarded") ? "paypalEmulator" : "sandbox";
+  return headers.get("x-paypal-emulator-forwarded") ? "paypalEmulator" : "sandbox";
 }
 
 export async function verifyWebhookDelivery(input: {

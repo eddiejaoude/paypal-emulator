@@ -122,7 +122,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   documented offline HMAC key (not a secret; it provides tamper-detection
   mechanics for local testing, no production security), and the proxy
   answers verification for them locally, clearly marked
-  `x-studio-verified-by: paypal-emulator-poll-signature`.
+  `x-paypal-emulator-verified-by: paypal-emulator-poll-signature`.
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
   except `POST /api/webhooks/paypal` with an empty 404. It is not the only
@@ -166,7 +166,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   (`lib/webhook-policy.ts`) and are unit-tested state by state. The one
   exception is PayPal Emulator's own: the Test Lab's tampered body and invalid
   signature fault tests, which PayPal Emulator builds itself on this machine for your
-  handler, sends once, labels `x-studio-test-case`, and never applies. The
+  handler, sends once, labels `x-paypal-emulator-test-case`, and never applies. The
   emulator's resend route refuses them, and **Retry forward** stays disabled
   for them unless `PAYPAL_EMULATOR_FORWARD_UNVERIFIED` is on. A forged delivery PayPal Emulator
   received from anyone else is still never forwarded.
@@ -243,7 +243,7 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   you can exercise your handler's own rejection path. It is an environment
   variable (only whoever starts the process can set it, never a browser
   session); every relayed reject is logged and carries
-  `x-studio-forward-override`, and while it is on the header chip, the
+  `x-paypal-emulator-forward-override`, and while it is on the header chip, the
   Webhooks page and the health check all say so.
 - **PayPal Emulator's local signing material is public by design, and never trusted
   off the internet.** Two schemes sign local deliveries, and neither is a

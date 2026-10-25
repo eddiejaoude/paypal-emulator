@@ -53,7 +53,7 @@ Two guards in that file are worth copying into a real integration:
 - The approval link is taken from the order's own approve relation and then checked: a loopback host on PayPal Emulator's port, or `www.sandbox.paypal.com`. Anything else is refused rather than redirected to.
 - `PayPal-Request-Id` is generated once per checkout attempt and reused for the capture, so a retry [replays that call's outcome](/docs/failure-simulation) instead of creating a second order.
 
-One line is the opposite, and stays behind when you copy the file: every call to PayPal Emulator carries `x-studio-origin: example-store`. PayPal Emulator records it and leaves the store's calls out of what it counts as your app (the Overview's **Connect your app** step and the Health page's API card), because a demo checkout does not prove your own app is wired up. See [calls PayPal Emulator sends itself](/docs/api-proxy#calls-paypal-emulator-sends-itself). The header is never sent to PayPal's sandbox, and PayPal Emulator never forwards it.
+One line is the opposite, and stays behind when you copy the file: every call to PayPal Emulator carries `x-paypal-emulator-origin: example-store`. PayPal Emulator records it and leaves the store's calls out of what it counts as your app (the Overview's **Connect your app** step and the Health page's API card), because a demo checkout does not prove your own app is wired up. See [calls PayPal Emulator sends itself](/docs/api-proxy#calls-paypal-emulator-sends-itself). The header is never sent to PayPal's sandbox, and PayPal Emulator never forwards it.
 
 The demo does not load PayPal's hosted browser SDK. That SDK validates order ids against paypal.com, which an emulator-created id cannot satisfy, so the demo follows the approval URL Orders v2 returns. PayPal Emulator issue #308 records the investigation.
 
@@ -65,7 +65,7 @@ This demo still sends `application_context`, which both PayPal Emulator's emulat
 
 ### The webhook handler
 
-`examples/nextjs-checkout/src/app/api/webhooks/paypal/route.ts` is the part with no shortcut. It reads the raw body, refuses non-JSON with `400`, and passes the event plus the five `paypal-*` signature headers to `POST /v1/notifications/verify-webhook-signature`. The webhook id is `PAYPAL_WEBHOOK_ID` when it is configured, which is PayPal's own model and what a handler talking straight to PayPal has to do, and otherwise the `x-studio-webhook-id` header PayPal Emulator states on every emulator and tunnel delivery it forwards, including a real sandbox one and its retries. A polled event carries no such header, so poll mode still needs `PAYPAL_WEBHOOK_ID` set. Only `verification_status: SUCCESS` earns a `204`, and everything else is a `401`, with one structured log line per stage naming the request id, the transmission, and any signature input the delivery lacked. PayPal Emulator records that response, so a handler that quietly accepts an unsigned event shows up on the **Webhooks** page instead of in production.
+`examples/nextjs-checkout/src/app/api/webhooks/paypal/route.ts` is the part with no shortcut. It reads the raw body, refuses non-JSON with `400`, and passes the event plus the five `paypal-*` signature headers to `POST /v1/notifications/verify-webhook-signature`. The webhook id is `PAYPAL_WEBHOOK_ID` when it is configured, which is PayPal's own model and what a handler talking straight to PayPal has to do, and otherwise the `x-paypal-emulator-webhook-id` header PayPal Emulator states on every emulator and tunnel delivery it forwards, including a real sandbox one and its retries. A polled event carries no such header, so poll mode still needs `PAYPAL_WEBHOOK_ID` set. Only `verification_status: SUCCESS` earns a `204`, and everything else is a `401`, with one structured log line per stage naming the request id, the transmission, and any signature input the delivery lacked. PayPal Emulator records that response, so a handler that quietly accepts an unsigned event shows up on the **Webhooks** page instead of in production.
 
 ## Failure paths to try
 
@@ -82,7 +82,7 @@ Copy `examples/nextjs-checkout/.env.example` to `.env.local` only to override a 
 | `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`              | PayPal Emulator on another port, or a direct sandbox base URL |
 | `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `paypal-emulator-mock` / `paypal-emulator-mock` | Real sandbox credentials, once the target is sandbox          |
 | `DEMO_APP_URL`                              | `http://127.0.0.1:2998`                         | The origin PayPal Emulator returns the buyer to               |
-| `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-studio-webhook-id`             | Deliveries that arrive without PayPal Emulator's header       |
+| `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-paypal-emulator-webhook-id`    | Deliveries that arrive without PayPal Emulator's header       |
 
 ## Validating it on its own
 

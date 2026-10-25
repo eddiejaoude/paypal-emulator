@@ -27,7 +27,7 @@ import { at } from "@/tests/support/at";
  */
 
 const ROUTE = "/api/webhooks/paypal";
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
 /** PayPal Emulator's documented offline scheme, reimplemented the way a user would. */
 function sign(
@@ -458,7 +458,7 @@ test.describe("Fault tests", () => {
   }) => {
     const tampered = async () =>
       (await inbox(request)).filter(
-        (d) => d.headers["x-studio-test-case"] === "tampered-body",
+        (d) => d.headers["x-paypal-emulator-test-case"] === "tampered-body",
       );
     const before = (await tampered()).length;
 
@@ -489,8 +489,10 @@ test.describe("Fault tests", () => {
       .poll(async () => (await tampered()).length, { timeout: 10_000 })
       .toBe(before + 1);
     const sent = (await tampered()).at(-1);
-    expect(sent?.headers["x-studio-signature-verification"]).toBe("failed");
-    expect(sent?.headers["x-studio-mock"]).toBe("1");
+    expect(sent?.headers["x-paypal-emulator-signature-verification"]).toBe(
+      "failed",
+    );
+    expect(sent?.headers["x-paypal-emulator-mock"]).toBe("1");
 
     const envelope: unknown = JSON.parse(sent?.body ?? "{}");
     const id =

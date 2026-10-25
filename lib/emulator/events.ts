@@ -588,7 +588,7 @@ export function buildResourcePayload(
  * — the checksum is over delivered bytes, not over a re-serialisation.
  *
  * `webhookId` is the endpoint the delivery is signed as. A listener supplies
- * it from its own configuration, so `x-studio-webhook-id` states it too:
+ * it from its own configuration, so `x-paypal-emulator-webhook-id` states it too:
  * PayPal Emulator's non-PayPal marker headers are how the emulator says things PayPal
  * has no header for, and it saves the developer looking the id up. Reading it
  * back is safe — the id is inside the signature, so changing the header only
@@ -612,8 +612,8 @@ export function buildWebhookHeaders(
       rawBody,
     }),
     "paypal-transmission-time": time,
-    "x-studio-webhook-id": webhookId,
-    "x-studio-mock": "1",
+    "x-paypal-emulator-webhook-id": webhookId,
+    "x-paypal-emulator-mock": "1",
   };
 }
 
@@ -793,7 +793,7 @@ export interface DeliveryOutcome {
  * Shared client and shared header builder: same 5s ceiling as the tunnel
  * proxy — a hung handler must never stall the caller (the Sandbox action, or
  * an emulator API response) — and the same PayPal Emulator markers, so a handler can
- * branch on x-studio-forwarded / x-studio-signature-verification identically
+ * branch on x-paypal-emulator-forwarded / x-paypal-emulator-signature-verification identically
  * whichever of the three paths delivered the event. buildForwardHeaders
  * passes content-type, the paypal-* headers and the webhook id through, so
  * the emulator's own marker is re-stated here.
@@ -815,8 +815,8 @@ async function postSignedDelivery(
     buildForwardHeaders(
       headers,
       {
-        "x-studio-signature-verification": "paypal-emulator-signed",
-        "x-studio-mock": "1",
+        "x-paypal-emulator-signature-verification": "paypal-emulator-signed",
+        "x-paypal-emulator-mock": "1",
       },
       // The emulator signed this one itself and states the id it signed as
       // in `headers` above, so there is no stored id to prefer over it.
@@ -1045,10 +1045,10 @@ export async function deliverFaultCase(
             {
               // PayPal Emulator's verdict, stated as honestly as on any other path: a
               // handler that trusts this header refuses the forged cases too.
-              "x-studio-signature-verification": verification,
-              "x-studio-mock": "1",
+              "x-paypal-emulator-signature-verification": verification,
+              "x-paypal-emulator-mock": "1",
               // Labels the traffic as PayPal Emulator's own test, never PayPal's.
-              "x-studio-test-case": fault,
+              "x-paypal-emulator-test-case": fault,
             },
             null,
           ),

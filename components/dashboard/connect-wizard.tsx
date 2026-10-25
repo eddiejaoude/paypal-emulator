@@ -505,7 +505,7 @@ export function ConnectWizard({
               PayPal Emulator also verifies every incoming delivery itself and
               stamps the result on the forwarded request as{" "}
               <code className="font-mono text-zinc-400">
-                x-studio-signature-verification
+                x-paypal-emulator-signature-verification
               </code>{" "}
               (verified / paypal-emulator-signed / polled / unverified). A
               delivery that FAILS verification never reaches this endpoint at

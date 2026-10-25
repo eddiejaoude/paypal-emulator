@@ -380,7 +380,7 @@ describe("exportFileName", () => {
   it("is filesystem-safe and sorts by time", () => {
     const at = new Date("2026-03-17T14:23:45.678Z");
     expect(exportFileName("har", at)).toBe(
-      "paypal-studio-requests-2026-03-17T14-23-45-678Z.har",
+      "paypal-emulator-requests-2026-03-17T14-23-45-678Z.har",
     );
     expect(exportFileName("postman_collection.json", at)).not.toContain(":");
   });

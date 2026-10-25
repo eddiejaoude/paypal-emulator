@@ -277,7 +277,9 @@ describe("sendExplorerRequest", () => {
     );
     // The scenario travels on the loopback hop only; the recording proxy
     // stores it and forwards neither it nor anything it does not allow.
-    expect(headerOf("x-studio-scenario")).toBe("mock-INSTRUMENT_DECLINED");
+    expect(headerOf("x-paypal-emulator-scenario")).toBe(
+      "mock-INSTRUMENT_DECLINED",
+    );
     expect(headerOf("PayPal-Mock-Response")).toBe(
       '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
     );
@@ -328,7 +330,7 @@ describe("sendExplorerRequest", () => {
       declineDraft("CCREJECT-IF"),
     );
     expect(kept.success).toBe(true);
-    expect(headerOf("x-studio-scenario")).toBe("decline-CCREJECT-IF");
+    expect(headerOf("x-paypal-emulator-scenario")).toBe("decline-CCREJECT-IF");
   });
 
   it("refuses a draft that breaks the published contract, before sending", async () => {

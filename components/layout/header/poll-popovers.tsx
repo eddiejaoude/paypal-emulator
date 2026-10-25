@@ -97,7 +97,7 @@ export function PollingDetails({
           like a pushed delivery. Verifying against PayPal directly can&apos;t
           pass; forwards carry{" "}
           <code className="font-mono text-zinc-400">
-            x-studio-signature-verification: polled
+            x-paypal-emulator-signature-verification: polled
           </code>{" "}
           so your handler can tell.
         </p>

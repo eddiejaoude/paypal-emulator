@@ -27,7 +27,7 @@ claude mcp add --transport http paypal-emulator http://127.0.0.1:2999/api/mcp
 ```json
 {
   "mcpServers": {
-    "studio": {
+    "paypal-emulator": {
       "url": "http://127.0.0.1:2999/api/mcp"
     }
   }
@@ -78,7 +78,7 @@ PayPal publishes its own local MCP server, [`@paypal/mcp`](https://www.npmjs.com
 - **PayPal Emulator's server** is for the emulator, the calls your integration made through the recording proxy, and webhooks. Its mutations go wherever PayPal Emulator points (the emulator offline, your sandbox when connected), and its invoice tools are offline only.
 - **PayPal's server** is for operations on your real sandbox account. It knows nothing of PayPal Emulator's recorded calls or webhook deliveries.
 
-Your client keeps the two apart by the name you registered each server under. Claude Code, for example, calls them `mcp__studio__create_order` and `mcp__paypal__create_order` ([Claude Code permissions](https://code.claude.com/docs/en/permissions)), so a prompt can name the server it means and a permission rule can allow or deny one server's copy.
+Your client keeps the two apart by the name you registered each server under. Claude Code, for example, calls them `mcp__paypal-emulator__create_order` and `mcp__paypal__create_order` ([Claude Code permissions](https://code.claude.com/docs/en/permissions)), so a prompt can name the server it means and a permission rule can allow or deny one server's copy.
 
 ### Run PayPal's server against the emulator
 
@@ -100,7 +100,7 @@ To try PayPal's server with no sandbox account, point it at PayPal Emulator's em
    ```json
    {
      "mcpServers": {
-       "studio": {
+       "paypal-emulator": {
          "url": "http://127.0.0.1:2999/api/mcp"
        },
        "paypal": {

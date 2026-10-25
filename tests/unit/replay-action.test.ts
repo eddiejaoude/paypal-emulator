@@ -176,7 +176,7 @@ describe("replayRecordedRequest", () => {
       prefer: "return=representation",
       authorization: "Bearer test-token",
       // PayPal Emulator's own call, so the proxy keeps it out of "your app" (#1052).
-      "x-studio-origin": "replay",
+      "x-paypal-emulator-origin": "replay",
     });
     expect(sent().init.signal).toBeInstanceOf(AbortSignal);
     expect(sent().init.signal?.aborted).toBe(false);
@@ -190,9 +190,9 @@ describe("replayRecordedRequest", () => {
       path: "/v2/checkout/orders/ORD-1",
       headerLines: "X-PayPal-Emulator-Origin: my-app",
     });
-    expect(new Headers(sent().init.headers).get("x-studio-origin")).toBe(
-      "replay",
-    );
+    expect(
+      new Headers(sent().init.headers).get("x-paypal-emulator-origin"),
+    ).toBe("replay");
   });
 
   it("stops waiting when its own proxy never answers", async () => {

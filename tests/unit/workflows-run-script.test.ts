@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 const DEFINITION = JSON.stringify({
-  format: "paypal-studio-workflow",
+  format: "paypal-emulator-workflow",
   version: 1,
   name: "Read products",
   steps: [],

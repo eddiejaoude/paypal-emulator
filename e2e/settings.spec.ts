@@ -243,7 +243,7 @@ test.describe("Settings & subscriptions pages", () => {
 
     // The byte count is the file's size, next to the name it would be saved as.
     await expect(
-      page.getByText(/paypal-studio-diagnostics-.*\.json · [\d,]+ bytes/),
+      page.getByText(/paypal-emulator-diagnostics-.*\.json · [\d,]+ bytes/),
     ).toBeVisible();
   });
 
@@ -280,7 +280,7 @@ test.describe("Settings & subscriptions pages", () => {
     const download = await downloadPromise;
 
     expect(download.suggestedFilename()).toMatch(
-      /^paypal-studio-diagnostics-[\dT-]+Z\.json$/,
+      /^paypal-emulator-diagnostics-[\dT-]+Z\.json$/,
     );
 
     // What was saved is what was approved — same bytes, not a second build.

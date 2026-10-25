@@ -377,8 +377,8 @@ export function WebhookSection({
           {isFaultCase(mode) && (
             <p className="mt-1 text-[11px] text-zinc-400">
               PayPal Emulator-generated test traffic: sent with an{" "}
-              <code className="font-mono">x-studio-test-case</code> header and
-              labeled as a test in the Webhooks feed.
+              <code className="font-mono">x-paypal-emulator-test-case</code>{" "}
+              header and labeled as a test in the Webhooks feed.
             </p>
           )}
         </div>

@@ -380,7 +380,7 @@ describe("what gets recorded", () => {
 
     await post(
       proxyRequest("v2/checkout/orders/ORD-1/capture", {
-        headers: { "x-studio-scenario": "mock-INSTRUMENT_DECLINED" },
+        headers: { "x-paypal-emulator-scenario": "mock-INSTRUMENT_DECLINED" },
       }),
     );
 
@@ -388,7 +388,9 @@ describe("what gets recorded", () => {
     const forwarded = fetchMock.mock.calls[0]?.[1] as {
       headers: Record<string, string>;
     };
-    expect(Object.keys(forwarded.headers)).not.toContain("x-studio-scenario");
+    expect(Object.keys(forwarded.headers)).not.toContain(
+      "x-paypal-emulator-scenario",
+    );
   });
 
   it("records no scenario the call could not have been", async () => {
@@ -405,7 +407,9 @@ describe("what gets recorded", () => {
       hoisted.executed.length = 0;
       fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
       await post(
-        proxyRequest(path, { headers: { "x-studio-scenario": scenario } }),
+        proxyRequest(path, {
+          headers: { "x-paypal-emulator-scenario": scenario },
+        }),
       );
       expect(loggedInsert().args[SCENARIO_ARG], scenario).toBeNull();
     }
@@ -419,7 +423,7 @@ describe("what gets recorded", () => {
     await post(
       proxyRequest("v1/catalogs/products", {
         method: "GET",
-        headers: { "x-studio-origin": "explorer" },
+        headers: { "x-paypal-emulator-origin": "explorer" },
       }),
     );
 
@@ -427,7 +431,9 @@ describe("what gets recorded", () => {
     const forwarded = fetchMock.mock.calls[0]?.[1] as {
       headers: Record<string, string>;
     };
-    expect(Object.keys(forwarded.headers)).not.toContain("x-studio-origin");
+    expect(Object.keys(forwarded.headers)).not.toContain(
+      "x-paypal-emulator-origin",
+    );
     // Not among the recorded headers either: the column is where it lives.
     expect(
       Object.keys(
@@ -436,7 +442,7 @@ describe("what gets recorded", () => {
           string
         >,
       ),
-    ).not.toContain("x-studio-origin");
+    ).not.toContain("x-paypal-emulator-origin");
   });
 
   it("records no origin for the developer's app, or for a word it does not know", async () => {
@@ -449,7 +455,9 @@ describe("what gets recorded", () => {
       await post(
         proxyRequest("v1/catalogs/products", {
           method: "GET",
-          ...(origin ? { headers: { "x-studio-origin": origin } } : {}),
+          ...(origin
+            ? { headers: { "x-paypal-emulator-origin": origin } }
+            : {}),
         }),
       );
       expect(loggedInsert().args[ORIGIN_ARG], String(origin)).toBeNull();
@@ -458,7 +466,7 @@ describe("what gets recorded", () => {
 });
 
 describe("the recorded row, named on the answer", () => {
-  it("puts the api_logs id it wrote in x-studio-log-id, forwarded or refused", async () => {
+  it("puts the api_logs id it wrote in x-paypal-emulator-log-id, forwarded or refused", async () => {
     // A workflow step links to exactly the row its call produced (#361),
     // which a GET carrying no PayPal-Request-Id could not do any other way.
     fetchMock.mockResolvedValue(
@@ -473,7 +481,7 @@ describe("the recorded row, named on the answer", () => {
         body: "{}",
       }),
     );
-    expect(forwarded.headers.get("x-studio-log-id")).toBe(
+    expect(forwarded.headers.get("x-paypal-emulator-log-id")).toBe(
       loggedInsert().args[0],
     );
 
@@ -485,9 +493,11 @@ describe("the recorded row, named on the answer", () => {
       }),
     );
     expect(refused.status).toBe(413);
-    expect(refused.headers.get("x-studio-log-id")).toBe(loggedInsert().args[0]);
-    expect(refused.headers.get("x-studio-log-id")).not.toBe(
-      forwarded.headers.get("x-studio-log-id"),
+    expect(refused.headers.get("x-paypal-emulator-log-id")).toBe(
+      loggedInsert().args[0],
+    );
+    expect(refused.headers.get("x-paypal-emulator-log-id")).not.toBe(
+      forwarded.headers.get("x-paypal-emulator-log-id"),
     );
   });
 });

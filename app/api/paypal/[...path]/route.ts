@@ -96,7 +96,7 @@ const PASSTHROUGH_RESPONSE_HEADERS = [
   "content-type",
   "paypal-debug-id",
   "retry-after",
-  "x-studio-idempotent-replay",
+  "x-paypal-emulator-idempotent-replay",
 ];
 
 /**
@@ -137,14 +137,14 @@ function truncate(text: string, max: number): string {
 function noteUnreadableCassettes(headers: Record<string, string>): void {
   const unreadable = unreadableCassettes();
   if (unreadable.length === 0) return;
-  headers["x-studio-cassette-unreadable"] = unreadable.join(", ");
+  headers["x-paypal-emulator-cassette-unreadable"] = unreadable.join(", ");
 }
 
 function setCassetteHeader(
   headers: Record<string, string>,
   value: CassetteHeaderValue,
 ): void {
-  headers["x-studio-cassette"] = value;
+  headers["x-paypal-emulator-cassette"] = value;
 }
 
 /** The interesting request headers, with credential values redacted. */
@@ -285,7 +285,7 @@ async function handle(req: Request): Promise<Response> {
   const logId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   /**
    * The API Explorer test scenario this call was sent under (#351), from
-   * PayPal Emulator's own `x-studio-scenario` header. Like the session id it is
+   * PayPal Emulator's own `x-paypal-emulator-scenario` header. Like the session id it is
    * PayPal Emulator's alone: not in FORWARD_REQUEST_HEADERS, so PayPal never sees it.
    *
    * Recorded only when it names a scenario that applies to THIS method and
@@ -299,7 +299,7 @@ async function handle(req: Request): Promise<Response> {
       ? scenario.id
       : undefined;
   /**
-   * Which sender inside PayPal Emulator made this call, from `x-studio-origin`
+   * Which sender inside PayPal Emulator made this call, from `x-paypal-emulator-origin`
    * (#1052): the API Explorer, a replay, a workflow run, a Test Lab scenario
    * or the example store. Absent for the developer's app, which sends no such
    * header. PayPal Emulator's alone like the two stamps above, and a value outside
@@ -526,7 +526,7 @@ async function handle(req: Request): Promise<Response> {
   // verify-webhook-signature call carries a PAYPAL-EMULATOR-POLL- transmission id,
   // answer it locally (real HMAC check — tampering still FAILs) instead of
   // forwarding a doomed request to PayPal. Every other verification passes
-  // through untouched. The x-studio-verified-by header makes this explicit.
+  // through untouched. The x-paypal-emulator-verified-by header makes this explicit.
   if (
     req.method === "POST" &&
     path === "v1/notifications/verify-webhook-signature"
@@ -562,7 +562,7 @@ async function handle(req: Request): Promise<Response> {
         status: 200,
         headers: {
           "content-type": "application/json",
-          "x-studio-verified-by": "paypal-emulator-poll-signature",
+          "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
           [LOG_ID_HEADER]: logId,
         },
       });

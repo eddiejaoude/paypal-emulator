@@ -95,7 +95,10 @@ beforeEach(async () => {
     }
     return Response.json(
       { products: [] },
-      { status: listStatus, headers: { "x-studio-log-id": "req-1-abc" } },
+      {
+        status: listStatus,
+        headers: { "x-paypal-emulator-log-id": "req-1-abc" },
+      },
     );
   });
   vi.stubGlobal("fetch", fetchMock);

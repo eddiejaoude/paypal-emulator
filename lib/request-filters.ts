@@ -118,7 +118,7 @@ export interface ApiLogFilter {
   requestId?: string;
   /**
    * One recorded call by PayPal Emulator's own row id. Workflow runs use this to link
-   * each step to the exact proxy row named by `x-studio-log-id` (#361).
+   * each step to the exact proxy row named by `x-paypal-emulator-log-id` (#361).
    */
   log?: string;
   /**

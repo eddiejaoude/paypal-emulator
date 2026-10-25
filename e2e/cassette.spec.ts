@@ -78,7 +78,7 @@ async function answer(
     status: res.status(),
     body: await res.text(),
     contentType: res.headers()["content-type"] ?? null,
-    cassette: res.headers()["x-studio-cassette"] ?? null,
+    cassette: res.headers()["x-paypal-emulator-cassette"] ?? null,
   };
 }
 

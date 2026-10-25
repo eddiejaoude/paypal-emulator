@@ -28,7 +28,7 @@ function hmacSign(
   transmissionTime: string,
   rawBody: string,
 ): string {
-  return createHmac("sha256", "paypal-studio-offline-signing-key")
+  return createHmac("sha256", "paypal-emulator-offline-signing-key")
     .update(
       `${transmissionId}|${transmissionTime}|${createHash("sha256").update(rawBody).digest("hex")}`,
     )
@@ -313,7 +313,7 @@ test.describe("Webhook receive route", () => {
         "paypal-transmission-sig": sig,
         "paypal-auth-algo": "SHA256withRSA",
         "paypal-cert-url": certUrl,
-        "x-studio-webhook-id": webhookId,
+        "x-paypal-emulator-webhook-id": webhookId,
       },
       data: rawBody,
     });

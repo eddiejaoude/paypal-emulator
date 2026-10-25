@@ -21,7 +21,7 @@ import { at } from "@/tests/support/at";
  * @action stopPollingAction
  */
 
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
 function sign(
   transmissionId: string,
@@ -123,7 +123,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
       },
     );
     expect(ok.status()).toBe(200);
-    expect(ok.headers()["x-studio-verified-by"]).toBe(
+    expect(ok.headers()["x-paypal-emulator-verified-by"]).toBe(
       "paypal-emulator-poll-signature",
     );
     expect(
@@ -170,7 +170,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
     );
     // Routed to the mode's real target (the emulator offline) — PayPal Emulator's
     // poll-verification branch must not have answered it.
-    expect(res.headers()["x-studio-verified-by"]).toBeUndefined();
+    expect(res.headers()["x-paypal-emulator-verified-by"]).toBeUndefined();
   });
 });
 
@@ -273,7 +273,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     }>;
     const ids: string[] = [];
     for (const delivery of inbox) {
-      if (delivery.headers["x-studio-source"] !== "poll") continue;
+      if (delivery.headers["x-paypal-emulator-source"] !== "poll") continue;
       let id: unknown;
       try {
         const parsed: unknown = JSON.parse(delivery.body);

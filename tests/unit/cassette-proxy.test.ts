@@ -141,7 +141,7 @@ describe("recording", () => {
       proxyRequest("v2/checkout/orders", ORDER_BODY),
     );
     expect(res.status).toBe(201);
-    expect(res.headers.get("x-studio-cassette")).toBe("recorded");
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe("recorded");
     // Recorded as a sandbox call — the cassette chip belongs to replays only.
     expect(lastLoggedTarget()).toBe("sandbox");
 
@@ -165,7 +165,7 @@ describe("recording", () => {
     const res = await route.POST(
       proxyRequest("v2/checkout/orders/other", ORDER_BODY),
     );
-    expect(res.headers.get("x-studio-cassette")).toBe(null);
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe(null);
     const summary = at(await store.listCassettes(), 0);
     if (summary.status !== "readable")
       throw new Error("expected a readable cassette");
@@ -190,7 +190,9 @@ describe("recording", () => {
     try {
       const res = await route.GET(proxyRequest("v2/checkout/orders/ORD-1"));
       expect(res.status).toBe(200);
-      expect(res.headers.get("x-studio-cassette")).toBe("error-malformed");
+      expect(res.headers.get("x-paypal-emulator-cassette")).toBe(
+        "error-malformed",
+      );
       expect(warn).toHaveBeenCalledWith(
         `[paypal-emulator] PayPal Emulator could not append to malformed cassette ${path}.`,
         expect.any(SyntaxError),
@@ -258,7 +260,9 @@ describe("recording", () => {
       try {
         const res = await route.GET(proxyRequest("v2/checkout/orders/ORD-2"));
         expect(res.status).toBe(200);
-        expect(res.headers.get("x-studio-cassette")).toBe("error-recording");
+        expect(res.headers.get("x-paypal-emulator-cassette")).toBe(
+          "error-recording",
+        );
         expect(report).toHaveBeenCalledWith(
           `[paypal-emulator] PayPal Emulator could not ${action} cassette ${path}.`,
           expect.objectContaining({ code }),
@@ -287,7 +291,7 @@ describe("replaying", () => {
     expect(res.status).toBe(201);
     expect(await res.text()).toBe(RECORDED_ANSWER);
     expect(res.headers.get("content-type")).toBe("application/json");
-    expect(res.headers.get("x-studio-cassette")).toBe("replay");
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe("replay");
     // What the Requests page reads to draw the `cassette` chip.
     expect(lastLoggedTarget()).toBe("cassette");
   });
@@ -298,7 +302,7 @@ describe("replaying", () => {
       intent: "CAPTURE",
     });
     const res = await route.POST(proxyRequest("v2/checkout/orders", reordered));
-    expect(res.headers.get("x-studio-cassette")).toBe("replay");
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe("replay");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -323,7 +327,7 @@ describe("replaying", () => {
       ),
     );
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(res.headers.get("x-studio-cassette")).toBe(null);
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe(null);
   });
 
   it("falls through to the emulator on a miss", async () => {
@@ -351,7 +355,7 @@ describe("strict replay", () => {
     const res = await route.GET(proxyRequest("v2/checkout/orders/ORD-NOPE"));
     expect(fetchMock).not.toHaveBeenCalled();
     expect(res.status).toBe(599);
-    expect(res.headers.get("x-studio-cassette")).toBe("miss");
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe("miss");
     const body = (await res.json()) as {
       name: string;
       details: Array<{ issue: string; field: string; value: string }>;
@@ -373,7 +377,7 @@ describe("strict replay", () => {
       proxyRequest("v2/checkout/orders", ORDER_BODY),
     );
     expect(res.status).toBe(201);
-    expect(res.headers.get("x-studio-cassette")).toBe("replay");
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe("replay");
   });
 
   it("does not apply while the cassette is off", async () => {
@@ -404,7 +408,9 @@ describe("ordered replay", () => {
     const seen: string[] = [];
     for (let i = 0; i < count; i += 1) {
       const res = await route.GET(proxyRequest(POLLED));
-      seen.push(`${res.headers.get("x-studio-cassette")} ${await res.text()}`);
+      seen.push(
+        `${res.headers.get("x-paypal-emulator-cassette")} ${await res.text()}`,
+      );
     }
     return seen;
   }
@@ -508,10 +514,10 @@ describe("a dangling symlink in the cassette directory", () => {
     expect(res.status).toBe(201);
     expect(fetchMock).not.toHaveBeenCalled();
     // The control: the real cassette in the same directory still replayed.
-    expect(res.headers.get("x-studio-cassette")).toBe("replay");
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe("replay");
     expect(await res.text()).toBe(RECORDED_ANSWER);
     // The unreadable entry is named rather than silently dropped.
-    expect(res.headers.get("x-studio-cassette-unreadable")).toBe(
+    expect(res.headers.get("x-paypal-emulator-cassette-unreadable")).toBe(
       "dangling.json",
     );
   });
@@ -520,8 +526,8 @@ describe("a dangling symlink in the cassette directory", () => {
     await store.setStrictReplay(true);
     const res = await route.GET(proxyRequest("v2/checkout/orders/ORD-NOPE"));
     expect(res.status).toBe(599);
-    expect(res.headers.get("x-studio-cassette")).toBe("miss");
-    expect(res.headers.get("x-studio-cassette-unreadable")).toBe(
+    expect(res.headers.get("x-paypal-emulator-cassette")).toBe("miss");
+    expect(res.headers.get("x-paypal-emulator-cassette-unreadable")).toBe(
       "dangling.json",
     );
   });
@@ -544,7 +550,7 @@ describe("a dangling symlink in the cassette directory", () => {
       proxyRequest("v2/checkout/orders", ORDER_BODY),
     );
     expect(res.status).toBe(201);
-    expect(res.headers.get("x-studio-cassette-unreadable")).toBe(
+    expect(res.headers.get("x-paypal-emulator-cassette-unreadable")).toBe(
       "2026-01-01T00-00-00-001Z.json, " +
         "2026-01-01T00-00-00-002Z.json, dangling.json",
     );

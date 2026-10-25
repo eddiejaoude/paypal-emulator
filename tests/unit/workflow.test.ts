@@ -31,7 +31,7 @@ import {
 /** A one-step definition, with the step's fields overridden. */
 function withStep(step: Record<string, unknown>): Record<string, unknown> {
   return {
-    format: "paypal-studio-workflow",
+    format: "paypal-emulator-workflow",
     version: 1,
     name: "Test",
     steps: [
@@ -252,7 +252,7 @@ describe("parseWorkflowDefinition", () => {
       path: "/v1/catalogs/products",
     };
     const raw = (n: number) => ({
-      format: "paypal-studio-workflow",
+      format: "paypal-emulator-workflow",
       version: 1,
       name: "Many",
       steps: Array.from({ length: n }, () => step),
@@ -273,7 +273,7 @@ describe("parseWorkflowDefinition", () => {
 
   it("refuses an approval link that is not PayPal Emulator or the sandbox", () => {
     const raw = {
-      format: "paypal-studio-workflow",
+      format: "paypal-emulator-workflow",
       version: 1,
       name: "Approve",
       steps: [
