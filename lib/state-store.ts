@@ -388,7 +388,8 @@ function writeState(state: PayPalEmulatorState): void {
 
 /**
  * The environment (hence database file) a given data source maps to.
- * Extracted so mode resolution and legacy-file adoption share one mapping.
+ * Mode resolution (`resolveDbEnv`) reads it, and `sandboxSnapshotActive`
+ * below answers from the same inputs, so the two cannot disagree.
  *
  * Offline with no stored profiles is not a preference, it is the only thing
  * PayPal Emulator can do: there is nothing to authenticate as. Keeping that rule here

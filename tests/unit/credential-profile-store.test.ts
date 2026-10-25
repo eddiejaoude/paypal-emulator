@@ -257,6 +257,38 @@ describe("PAYPAL_EMULATOR_OFFLINE", () => {
   });
 });
 
+describe("envForDataSource", () => {
+  it("maps mock to offline and real or unset to the active profile, with no live answer", async () => {
+    await addCredentialProfile({
+      label: "One",
+      clientId: "a".repeat(40),
+      secret: "b".repeat(40),
+    });
+    expect(envForDataSource("mock")).toBe("offline");
+    expect(envForDataSource("real")).toEqual({ sandbox: "one" });
+    // A profile, never chose mock.
+    expect(envForDataSource(null)).toEqual({ sandbox: "one" });
+
+    // A live-declaring process: `assertNoLiveIntent` refuses that boot, but a
+    // caller importing the mapping directly never passes through it, so the
+    // mapping itself has to have no live answer to give. This is the
+    // assertion that says no code path can open a live.db (#274).
+    process.env.PAYPAL_ENVIRONMENT = "live";
+    try {
+      expect(envForDataSource("real")).toEqual({ sandbox: "one" });
+      expect(envForDataSource("mock")).toBe("offline");
+      expect(envForDataSource(null)).toEqual({ sandbox: "one" });
+    } finally {
+      delete process.env.PAYPAL_ENVIRONMENT;
+    }
+  });
+
+  it("answers offline whatever the data source says when no profile is stored", () => {
+    expect(envForDataSource("real")).toBe("offline");
+    expect(envForDataSource(null)).toBe("offline");
+  });
+});
+
 describe("the summary handed to the client", () => {
   it("carries no secret, in any field", async () => {
     const secret = "EPrivateSecret000000000000000000000000001234";
