@@ -1269,7 +1269,7 @@ others, and why the container gets a copy rather than the working tree itself.
   set is why the **precondition** is that `git status --short` is empty, or
   that you know what is in it.
 - **Why those names in particular.** `.gitignore` covers `.env*` (with
-  `!.env.example` negated back), `.paypal-emulator/`, `.paypal-emulator-*/` and `node_modules`,
+  `!.env.example` negated back), `.paypal-emulator/`, `.paypal-emulator-e2e/` and `node_modules`,
   and each of those has already bitten: this tree has a second application
   under `examples/nextjs-checkout` with its own `.env.local` holding a live
   `PAYPAL_CLIENT_SECRET` on any machine that has run the demo, `.paypal-emulator/` is
@@ -1778,15 +1778,7 @@ on purpose: the point is to catch the copy, not the code.
   listed there, and a spec that reads the server's files imports the path
   from the same module rather than typing it. Never put test data under
   `.paypal-emulator/`: that is the developer's own data, and the reset helper refuses
-  it by name. A machine that ran the suite before #830 also carries stale,
-  disposable e2e data that no reset touches now: the flat `.paypal-emulator-*`
-  directories at the root (`.paypal-emulator-switch/`, `.paypal-emulator-visual/`, …), and the
-  old offline server's data sitting directly in `.paypal-emulator-e2e/`: every entry
-  there that is not one of the twelve children, such as `offline.db` and its
-  `-wal`/`-shm` files, `state.json`, `paypal.catalog.generated.ts`,
-  `paypal.catalog.lock.json` and `cassettes/`. The reset refuses the root
-  itself by design, so nothing wipes them. Delete them once no
-  test server is running; nothing migrates them.
+  it by name.
   `tests/unit/e2e-server-isolation.test.ts` refuses a server whose
   paths leave its child, and the run fails if `git status` moved while the
   suite ran. A new

@@ -15,10 +15,10 @@
  *   .tmp-*              unit-test scratch dirs (the catalog suites)
  *
  * Every one is ignored by `.gitignore`, so nothing here is ever a tracked file.
- * The list is an allowlist on purpose. `.paypal-emulator/` holds the developer's own
- * databases and credential profiles, and `.paypal-emulator-e2e/` (plus the flat
- * `.paypal-emulator-*` dirs older suites left) the e2e data: deleting the first is the
- * destructive class the project rules require asking about, and the second
+ * The list is an allowlist on purpose. `.paypal-emulator/` holds the developer's
+ * own databases and credential profiles, and `.paypal-emulator-e2e/` the e2e
+ * data: deleting the first is the destructive class the project rules require
+ * asking about, and the second
  * belongs to whichever test server is running, which is also why
  * `git clean -fdX` is not the answer (it takes `.paypal-emulator/` and `.env.local`
  * with it). A name that only resembles an entry, such as the tracked

@@ -76,15 +76,6 @@ next-env.d.ts
 # so an ignored dir is also the difference between a green run and a phantom
 # "the suite dirtied the tree".
 /.paypal-emulator-e2e/
-# Legacy e2e data dirs. Before #830 every project wrote a flat root-level
-# `.paypal-emulator-<name>/` instead, and those stay on a machine that ran an older
-# suite until the developer deletes them. Matched by shape rather than listed
-# one by one, for the reason it was introduced: a list only stayed complete
-# while somebody remembered to edit it, and removing a project left its
-# directory BEHIND but no longer ignored, so a machine that had run the old
-# suite would stage `.paypal-emulator-live-refused/` with the next `git add -A` (#274
-# security review). Keep it while such directories can still exist.
-/.paypal-emulator-*/
 /playwright-report/
 /test-results/
 # PW_PR_EVIDENCE=1 named screenshots (e2e/support/pr-evidence.ts, #498).
