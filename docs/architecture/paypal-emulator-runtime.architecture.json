@@ -107,8 +107,8 @@
       "sources": [
         {
           "path": "lib/db.ts",
-          "line": 26,
-          "end_line": 46,
+          "line": 18,
+          "end_line": 38,
           "label": "Per-environment SQLite"
         },
         {

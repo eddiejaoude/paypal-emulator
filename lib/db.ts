@@ -2,19 +2,11 @@ import "server-only";
 
 import { createClient, type Client, type InStatement } from "@libsql/client";
 import { AsyncLocalStorage } from "node:async_hooks";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dataDir } from "@/lib/env-flags";
 import {
   type DbEnv,
-  adoptLegacyState,
-  envForDataSource,
   PROFILE_ID_SHAPE,
   profileListAuthoritative,
   readCredentialProfiles,
@@ -77,9 +69,6 @@ const OFFLINE_DB_FILE = "offline.db";
  */
 const SANDBOX_DB_FILE = /^sandbox\.(.+)\.db$/;
 
-/** The pre-per-environment layout: one shared file for everything. */
-const LEGACY_DB_FILE = "events.db";
-
 /**
  * Database files an EARLIER PayPal Emulator wrote that this one can never open.
  *
@@ -110,7 +99,7 @@ const ORPHANED_DB_FILES = ["live.db"];
  * was handed the id straight off a delete request, and `/../offline` joined
  * between `sandbox.` and `.db` resolves — path.join pops the `sandbox.`
  * component — to the OFFLINE environment's file. Asking to delete a profile
- * that did not exist therefore deleted offline.db, events.db, or any *.db a
+ * that did not exist therefore deleted offline.db, or any *.db a
  * relative path could reach. A refusal here makes that unrepresentable
  * whatever a future call site passes in.
  */
@@ -291,11 +280,10 @@ export function listOrphanedEnvDbs(): {
   // state.json with zero profiles sitting beside `sandbox.*.db` files is
   // itself the evidence that something was. A state.json moved aside as
   // unreadable is REPLACED by the next writer — `setDataSource` (the
-  // wizard's "Start offline instead"), any `setConfig` write, or
-  // `adoptLegacyState` adopting an events.db — and from that moment the list
-  // parses cleanly, the file exists, and the profiles are sitting in a
-  // `state.json.corrupt-*` nobody has looked at yet — so the reset would
-  // delete every one of their database files.
+  // wizard's "Start offline instead") or any `setConfig` write — and from
+  // that moment the list parses cleanly, the file exists, and the profiles
+  // are sitting in a `state.json.corrupt-*` nobody has looked at yet — so the
+  // reset would delete every one of their database files.
   //
   // What the rule costs: deleting every profile while keeping its data and
   // then resetting no longer sweeps those files. The log sentence says to
@@ -422,13 +410,11 @@ function currentEnv(): DbEnv {
 // ─── Client factory ────────────────────────────────────────────────────────
 
 function openDb(env: DbEnv): Promise<Client> {
-  // Resolved ONCE, here, and passed down. bootstrapDb awaits
-  // migrateLegacyDb() before it opens anything, and it used to ask for the
-  // path again on the other side of that await — so a PAYPAL_EMULATOR_DATA_DIR that
-  // moved during it cached a client under the OLD dir's key with the NEW
-  // dir's file open, and every later request for the old file was answered
-  // with the new one. Only a test can move the dir mid-await, and a test is
-  // exactly who found #285. One resolve() per first open cheaper, too.
+  // Resolved ONCE, here, and passed down: a path read again on the other side
+  // of an await could cache a client under the OLD dir's key with the NEW
+  // dir's file open if PAYPAL_EMULATOR_DATA_DIR moved in between, and every
+  // later request for the old file would be answered with the new one. Only a
+  // test can move the dir mid-await, and a test is exactly who found #285.
   const path = envDbPath(env);
   let opening = clients.get(path);
   if (!opening) {
@@ -460,7 +446,6 @@ const WAL_SIZE_LIMIT_BYTES = 1024 * 1024;
  * construction the one the cache key names (see openDb).
  */
 async function bootstrapDb(path: string): Promise<Client> {
-  await migrateLegacyDb();
   mkdirSync(dirname(path), { recursive: true });
   const client = createClient({
     url: `file:${path}`,
@@ -636,121 +621,14 @@ async function checkpointLiveDbs(): Promise<void> {
  * The client for the current environment (mode, or an active withDbEnv
  * override), schema ensured. This is what almost every store function wants —
  * call it in place of the old `db` singleton + `await ensureSchema()`.
- *
- * Migration runs BEFORE resolving the current environment: adopting a legacy
- * events.db writes the persisted data source into state.json, and the env is
- * read from there — so an upgrading developer lands in the mode they left.
  */
 export async function getDb(): Promise<Client> {
-  await migrateLegacyDb();
   return openDb(currentEnv());
 }
 
 /** The client for an EXPLICIT environment — for routing by what data IS. */
 export async function getDbForEnv(env: DbEnv): Promise<Client> {
   return openDb(env);
-}
-
-// ─── Legacy migration ──────────────────────────────────────────────────────
-
-// The adoption, memoised PER DATA DIR.
-//
-// A single `let migrationPromise` was the last data-dir memo in this file
-// keyed on nothing: doMigrateLegacyDb reads the dir once and the promise was
-// never re-evaluated, so after a change of PAYPAL_EMULATOR_DATA_DIR a legacy
-// events.db in the NEW dir was never adopted — the frozen constant #285 was
-// about, in its last hiding place. Harmless for a server (the dir never
-// moves) and for every test today, which is exactly why it survived the
-// first pass; keyed, it cannot be re-found by the next audit either.
-//
-// Single-entry, like lib/state-store.ts's path cache: a process works in one
-// data dir at a time, and re-running the adoption after a move back is cheap
-// and idempotent — any per-environment file in the dir means "nothing to
-// adopt", which is true the moment the first one is opened.
-let migration: {
-  dir: string;
-  promise: Promise<{ migrated: boolean; adoptedAs?: DbEnv }>;
-} | null = null;
-
-/**
- * One-time adoption of a pre-per-environment events.db. If a legacy file exists
- * and no per-env file does yet, read the data source it persisted, move the
- * shared settings into state.json, and rename the file to whichever environment
- * that data source belongs to. The OTHER environments then start fresh.
- *
- * Renaming (not copying, not deleting) is deliberate: the legacy file may hold
- * real subscribers that PayPal can never hand back, so it is never discarded.
- *
- * Idempotent and safe to await at the top of every openDb(). Memoized as one
- * shared promise per data dir: a first boot fires many getDb() calls
- * concurrently, and every one of them must wait for the adoption (the rename
- * especially) to FINISH — a caller that skipped ahead could open a fresh env
- * file that the rename then replaces on disk, leaving its connection writing
- * to an orphaned inode.
- */
-export function migrateLegacyDb(): Promise<{
-  migrated: boolean;
-  adoptedAs?: DbEnv;
-}> {
-  const dir = dataDir();
-  if (migration && migration.dir === dir) {
-    // Later callers still await completion; only the first reports the result.
-    return migration.promise.then(() => ({ migrated: false }));
-  }
-  const promise = doMigrateLegacyDb(dir);
-  migration = { dir, promise };
-  return promise;
-}
-
-/**
- * `dir` is the data directory the memo above keyed this run on, passed in
- * rather than read again: the rename below happens after an await, and
- * re-resolving there would let a dir that moved mid-adoption rename the
- * legacy file into a directory this call never checked.
- */
-async function doMigrateLegacyDb(dir: string): Promise<{
-  migrated: boolean;
-  adoptedAs?: DbEnv;
-}> {
-  // Already on a per-environment layout, or nothing to adopt. A bare
-  // `sandbox.db` is neither, and nothing adopts it, so it no longer blocks
-  // adopting an older events.db: a data dir holding BOTH now adopts the
-  // events.db, where the `sandbox.db` term this guard used to carry left the
-  // dir alone. Nothing is clobbered — the rename below targets
-  // `envDbFile(adoptedAs)`, `offline.db` or `sandbox.<profileId>.db`, never
-  // `sandbox.db`.
-  const legacyPath = join(dir, LEGACY_DB_FILE);
-  const anyEnvDb =
-    existsSync(join(dir, OFFLINE_DB_FILE)) || listSandboxDbFiles().length > 0;
-  if (anyEnvDb || !existsSync(legacyPath)) return { migrated: false };
-
-  // Recover the persisted data source + shared settings from the legacy file.
-  let legacyDataSource: string | null = null;
-  const legacyConfig: Record<string, string> = {};
-  try {
-    const legacy = createClient({ url: `file:${legacyPath}` });
-    const res = await legacy.execute(
-      `SELECT key, value FROM paypal_emulator_config`,
-    );
-    for (const row of res.rows) {
-      legacyConfig[String(row.key)] = String(row.value);
-    }
-    legacy.close();
-    legacyDataSource = legacyConfig.data_source ?? null;
-  } catch {
-    // No paypal_emulator_config table (a very old file) — adopt by env defaults below.
-  }
-
-  const dataSource =
-    legacyDataSource === "mock" || legacyDataSource === "real"
-      ? legacyDataSource
-      : null;
-  const adoptedAs = envForDataSource(dataSource);
-
-  adoptLegacyState(dataSource, legacyConfig);
-  renameSync(legacyPath, join(dir, envDbFile(adoptedAs)));
-
-  return { migrated: true, adoptedAs };
 }
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
@@ -1391,8 +1269,8 @@ export async function ensureSchema(db: Client): Promise<void> {
   );
 
   // Column migrations — no-ops on a freshly-created file (the CREATE TABLEs
-  // above already have every column), but they upgrade an adopted legacy
-  // events.db that was created before these columns existed.
+  // above already have every column), but they upgrade a file an earlier
+  // release created before these columns existed.
   // Returns true when the column was genuinely just added, so a caller can
   // run a one-shot backfill for it and only for it.
   //

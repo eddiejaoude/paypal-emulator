@@ -937,23 +937,3 @@ export async function removeOwnedTunnelWebhook(id: string): Promise<void> {
     JSON.stringify(owned.filter((entry) => entry.id !== id)),
   );
 }
-
-// ─── Legacy adoption ───────────────────────────────────────────────────────
-
-/**
- * Seed the state file from a legacy events.db's paypal_emulator_config rows during
- * migration. Carries the data source and every shared setting across, dropping
- * only the moved data_source key from the generic config bag.
- */
-export function adoptLegacyState(
-  dataSource: DataSource | null,
-  legacyConfig: Record<string, string>,
-): void {
-  const state = readState();
-  if (dataSource) state.dataSource = dataSource;
-  for (const [k, v] of Object.entries(legacyConfig)) {
-    if (k === "data_source") continue;
-    state.config[k] = v;
-  }
-  writeState(state);
-}

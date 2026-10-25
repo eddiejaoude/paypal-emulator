@@ -8,8 +8,8 @@
  * fixtures developers pull from them, and the handler-coverage evidence built
  * on them. Only the seeder's own MOCK-RCV-* fixtures may be cleared.
  *
- * Runs against a real SQLite file in a temp dir (same harness as
- * migrate-db.test.ts) — the guarantee is about SQL, so it is tested in SQL.
+ * Runs against a real SQLite file in a temp dir — the guarantee is about SQL,
+ * so it is tested in SQL.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { MOCK_EVENT_ID_PREFIX, SAMPLE_EVENTS } from "@/lib/sample-ids";
