@@ -51,6 +51,7 @@ import {
   hundredths,
   linesPct,
   parseLcov,
+  points,
   readIfExists,
 } from "./coverage-common.mjs";
 
@@ -409,14 +410,6 @@ export const E2E_LCOV = `${E2E_COVERAGE_REPORT_DIR}/lcov.info`;
 export const E2E_MARGIN_POINTS = 5;
 
 /**
- * Whole hundredths of a point as the two decimals every figure here prints
- * with, so `85.21 - 80` reads 5.21 rather than 5.209999999999994.
- *
- * @param {number} hundredthsOfAPoint
- */
-const fixed = (hundredthsOfAPoint) => (hundredthsOfAPoint / 100).toFixed(2);
-
-/**
  * The e2e floor's verdict on one report. Pass or refuse comes from
  * `pct >= floor` alone, as for every other floor in this repository; the note
  * that the floor may be raised is advisory and never changes it.
@@ -449,13 +442,12 @@ export const checkE2eFloor = (files, floor) => {
     };
   }
   const pct = linesPct(files);
-  const clear = hundredths(pct) - hundredths(floor);
   if (pct < floor) {
     return {
       pass: false,
       message:
-        `\u2717 The e2e half measured ${fixed(hundredths(pct))}% lines in ${E2E_LCOV}, ` +
-        `under its floor of ${floor}% (e2e.lines in coverage-floors.json) by ${fixed(-clear)} points.\n` +
+        `\u2717 The e2e half measured ${points(pct)}% lines in ${E2E_LCOV}, ` +
+        `under its floor of ${floor}% (e2e.lines in coverage-floors.json) by ${points(floor - pct)} points.\n` +
         "  Every input arrived (checked above), so the suite reached less code than the run the floor was set from. " +
         "Compare this run's report with one from main to find what it stopped reaching.\n" +
         "  Lower the floor only for a drop this branch means to make, and record the reason on the pull request " +
@@ -466,8 +458,8 @@ export const checkE2eFloor = (files, floor) => {
     (hundredths(pct) - hundredths(E2E_MARGIN_POINTS)) / 100,
   );
   const measured =
-    `The e2e half measured ${fixed(hundredths(pct))}% lines in ${E2E_LCOV}, ` +
-    `${fixed(clear)} points clear of its floor of ${floor}% (e2e.lines)`;
+    `The e2e half measured ${points(pct)}% lines in ${E2E_LCOV}, ` +
+    `${points(pct - floor)} points clear of its floor of ${floor}% (e2e.lines)`;
   return {
     pass: true,
     message:

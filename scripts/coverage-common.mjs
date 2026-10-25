@@ -740,11 +740,12 @@ export const floorState = (pct, floor, pass, band) => {
 };
 
 /**
- * Points and figures as the unit line prints them: two decimals, the way the
- * gate's table prints the same number (`coverage-gate.mjs`'s `pct`), so a
- * `linesPct` of 94.1 reads 94.10% beside a headroom of 0.10, not 94.1%.
+ * Points and figures as the unit line and the e2e floor print them: two
+ * decimals, the way the gate's table prints the same number
+ * (`coverage-gate.mjs`'s `pct`), so a `linesPct` of 94.1 reads 94.10% beside a
+ * headroom of 0.10, not 94.1%.
  */
-const points = (n) => (hundredths(n) / 100).toFixed(2);
+export const points = (n) => (hundredths(n) / 100).toFixed(2);
 
 /**
  * The unit floor's verdict on one run, called from `vitest.config.ts`'s
