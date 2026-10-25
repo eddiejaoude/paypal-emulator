@@ -879,8 +879,9 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     expect(stored.find((row) => row.id === created.id)?.events).toEqual(names);
     expect(stored.find((row) => row.url === url)?.events).toEqual(names);
 
-    // The edge of the difference: a blank name is still refused on the
-    // patch, as sandbox refuses it, so "any name" stops at a non-blank one.
+    // The edge of the difference on the patch: a blank name is still
+    // refused, as sandbox refuses it, so there "any name" stops at a
+    // non-blank one.
     const blank = await call(
       "PATCH",
       ["v1", "notifications", "webhooks", created.id],
@@ -897,6 +898,19 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
         },
       ],
     });
+
+    // The create has no blank check of its own (WEBHOOK_CREATE_ANY_EVENT_NAME
+    // says so): a name of only spaces is stored as given.
+    const spacesUrl = "https://blank-name.example.com/hooks";
+    const spaces = await call("POST", ["v1", "notifications", "webhooks"], {
+      url: spacesUrl,
+      event_types: [{ name: " " }],
+    });
+    expect(spaces.status).toBe(201);
+    const afterSpaces = await store.getSyncedWebhookEndpoints();
+    expect(afterSpaces.find((row) => row.url === spacesUrl)?.events).toEqual([
+      " ",
+    ]);
   });
 
   it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {

@@ -1204,8 +1204,10 @@ const WEBHOOK_CREATE_HTTP_LOCALHOST =
   '"Not a valid webhook URL" (#692, measured; #760 records it).';
 
 const WEBHOOK_CREATE_ANY_EVENT_NAME =
-  "A webhook create stores any event name that is not blank, such as " +
-  "NOT.A.REAL.EVENT. Sandbox's create answer for one has not been " +
+  "A webhook create checks no event name: it stores any it is given, such " +
+  "as NOT.A.REAL.EVENT or a name of only spaces, drops an entry whose name " +
+  "is empty or missing, and subscribes to every event (*) when none is " +
+  "left. Sandbox's create answer for an unknown name has not been " +
   "measured; it is inferred to be a refusal from the patch, which sandbox " +
   'answers 400 VALIDATION_ERROR event_types[0].name "Not a valid event ' +
   'name" (#692, measured; #760 records it). #1146 measures the create and ' +
