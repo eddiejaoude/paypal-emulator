@@ -221,12 +221,12 @@ PayPal documents **two** ways to authenticate a delivery, and PayPal Emulator an
 A delivery from the emulator carries the header set PayPal sends, and the signature is genuine: `SHA256withRSA` over PayPal's documented string, made with a **per-install RSA-2048 key** PayPal Emulator generates once into its data dir (`.paypal-emulator/webhook-signing.pem`, mode `0600`, gitignored; never committed, never shared, and it only ever signs fake events).
 
 ```text
-PAYPAL-AUTH-ALGO:        SHA256withRSA
-PAYPAL-CERT-URL:         http://localhost:2999/api/mock/v1/notifications/certs/CERT-…
-PAYPAL-TRANSMISSION-ID:  WH-MOCK-…
-PAYPAL-TRANSMISSION-TIME: 2026-09-04T09:15:00Z
-PAYPAL-TRANSMISSION-SIG: <base64 RSA signature over the string below>
-x-paypal-emulator-webhook-id:     WH-MOCK-EP-EMULATOR      # not a PayPal header — see below
+PAYPAL-AUTH-ALGO:             SHA256withRSA
+PAYPAL-CERT-URL:              http://localhost:2999/api/mock/v1/notifications/certs/CERT-…
+PAYPAL-TRANSMISSION-ID:       WH-MOCK-…
+PAYPAL-TRANSMISSION-TIME:     2026-09-04T09:15:00Z
+PAYPAL-TRANSMISSION-SIG:      <base64 RSA signature over the string below>
+x-paypal-emulator-webhook-id: WH-MOCK-EP-EMULATOR      # not a PayPal header — see below
 
 signed string = `${transmission_id}|${transmission_time}|${webhook_id}|${crc32(rawBody)}`
 ```

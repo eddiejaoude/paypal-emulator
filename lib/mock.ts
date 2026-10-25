@@ -332,7 +332,7 @@ export const mockPayments: StoredPayment[] = samplePayments.map((payment) => ({
 export const mockProducts: Product[] = [
   {
     id: SAMPLE_PRODUCTS.acmeSaas,
-    name: "PayPal Emulator SaaS",
+    name: "Acme SaaS",
     description: "The subscription product every sample plan bills for",
     type: "SERVICE",
     category: "SOFTWARE",

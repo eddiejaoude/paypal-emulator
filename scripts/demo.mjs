@@ -279,8 +279,8 @@ function announceWhenReady(done, out) {
         [
           "",
           "PayPal Emulator and the checkout demo are running:",
-          `  PayPal Emulator:         ${PAYPAL_EMULATOR_ORIGIN}/dashboard`,
-          `  Checkout demo:  ${STORE_ORIGIN}`,
+          `  PayPal Emulator: ${PAYPAL_EMULATOR_ORIGIN}/dashboard`,
+          `  Checkout demo:   ${STORE_ORIGIN}`,
           "Press Ctrl+C to stop both, and again to stop them at once.",
           "",
         ].join("\n") + "\n",
