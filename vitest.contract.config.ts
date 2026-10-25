@@ -94,7 +94,7 @@ export default defineConfig({
         replacement: resolve(__dirname, "tests/stubs/env-flags-guard.ts"),
       },
       // server-only throws outside a React Server context; the emulator
-      // surface is Studio's own route, loaded here in plain Node.
+      // surface is PayPal Emulator's own route, loaded here in plain Node.
       {
         find: "server-only",
         replacement: resolve(__dirname, "tests/stubs/server-only.ts"),

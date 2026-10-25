@@ -28,7 +28,7 @@ import { writeSecretFileAtomic } from "@/lib/state-store";
  * `transmission_id|transmission_time|webhook_id|crc32(body)`. That is the
  * method PayPal recommends — "faster and avoid extra API dependency and
  * latency" — and the one its official Node listener sample implements.
- * Studio's offline HMAC can never satisfy that sample, which made an emulator
+ * PayPal Emulator's offline HMAC can never satisfy that sample, which made an emulator
  * delivery the one delivery a by-the-docs handler could not verify.
  *
  * So the emulator signs the way PayPal signs, with a real RSA key:
@@ -96,7 +96,7 @@ export function signingMaterial(): SigningMaterial {
 /**
  * The `PAYPAL-CERT-URL` an emulator delivery carries: an absolute URL a
  * handler can fetch with no credentials, pointing at the emulator's own cert
- * route. `getMockPublicUrl()` is the base the developer's app reaches Studio
+ * route. `getMockPublicUrl()` is the base the developer's app reaches PayPal Emulator
  * on (localhost, or STUDIO_MOCK_URL) — not the loopback self-call address.
  */
 export function certificateUrl(): string {
@@ -114,7 +114,7 @@ export function signWithCertificateKey(message: string): string {
  * Check a `SHA256withRSA` signature the way a handler does: through the
  * PUBLIC key of the certificate the cert URL serves, not the private half.
  * If these two ever disagreed, every handler in the world would be right and
- * Studio's own verify endpoint would be wrong — so they read the same PEM.
+ * PayPal Emulator's own verify endpoint would be wrong — so they read the same PEM.
  *
  * A malformed signature is an answer (false), not an exception: the input is
  * a header a caller controls.
@@ -179,7 +179,7 @@ function generateBundle(): SigningMaterial {
   const keyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
   mkdirSync(dataDir(), { recursive: true });
-  // Owner-only before it is reachable, through a tmp no other Studio on this
+  // Owner-only before it is reachable, through a tmp no other PayPal Emulator on this
   // data dir writes to: the same write state.json gets (#849).
   writeSecretFileAtomic(join(dataDir(), BUNDLE_FILE), `${keyPem}${certPem}`);
 
@@ -316,8 +316,8 @@ function distinguishedName(): Buffer {
     );
   return der(
     DER_SEQUENCE,
-    attribute("2.5.4.10", "PayPal Studio"),
-    attribute("2.5.4.3", "PayPal Studio Emulator Webhook Signing"),
+    attribute("2.5.4.10", "PayPal Emulator"),
+    attribute("2.5.4.3", "PayPal Emulator Emulator Webhook Signing"),
   );
 }
 

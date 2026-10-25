@@ -36,7 +36,7 @@ const servers = (
 }));
 /**
  * The two support processes, named exactly. Everything else in `webServer` is
- * treated as a Studio server and has to prove its isolation.
+ * treated as a PayPal Emulator server and has to prove its isolation.
  *
  * An ALLOWLIST because the alternative is fail-open, twice over now: matching
  * `next start` would exclude an entry spelled `npm start` or
@@ -54,7 +54,7 @@ const studioServers = servers.filter(
     !SUPPORT_SCRIPTS.some((script) => server.command.includes(script)),
 );
 
-describe("e2e Studio servers", () => {
+describe("e2e PayPal Emulator servers", () => {
   /**
    * The throwaway dir each server wipes on boot, taken from its own command.
    * That is the only definition of "its own dir" that cannot be out of step
@@ -128,7 +128,7 @@ describe("e2e Studio servers", () => {
 
   it("never declare live intent", () => {
     // One server used to: the live-refused project ran
-    // PAYPAL_ENVIRONMENT=live to exercise the gates Studio put in front of
+    // PAYPAL_ENVIRONMENT=live to exercise the gates PayPal Emulator put in front of
     // it. Those gates are gone and the variable now refuses the boot
     // outright (lib/env-flags.ts), so an entry that reintroduced either
     // variable would not fail as "live mode misbehaved" — it would fail as a
@@ -145,7 +145,7 @@ describe("e2e Studio servers", () => {
     }
   });
 
-  it("blanks PAYPAL_ENVIRONMENT on every Studio server, rather than leaving it unset", () => {
+  it("blanks PAYPAL_ENVIRONMENT on every PayPal Emulator server, rather than leaving it unset", () => {
     // Not because nothing reads it — the live-intent boot refusal in
     // lib/env-flags.ts does, and that is exactly the problem. The
     // requirement is NOT that the config leaves the variable out; that is
@@ -192,7 +192,7 @@ describe("e2e Studio servers", () => {
       const value = server.env[variable];
       expect(
         value,
-        `${server.url}: ${variable} must be set, or Studio falls back to a path in the developer's tree`,
+        `${server.url}: ${variable} must be set, or PayPal Emulator falls back to a path in the developer's tree`,
       ).toBeDefined();
       expect(
         value === wiped || value?.startsWith(`${wiped}/`),

@@ -6,7 +6,7 @@
  * a different instant, and nothing would fail.
  *
  * Exercised in a child process with the file preloaded the way every frozen
- * Studio server gets it (`--require`), because loading it here would freeze
+ * PayPal Emulator server gets it (`--require`), because loading it here would freeze
  * `Date` for the test runner itself. The child is a bare `http` server that
  * reports what its clock reads, so a pass-through request proves the advance
  * reached `Date.now()` and `new Date()` alike.

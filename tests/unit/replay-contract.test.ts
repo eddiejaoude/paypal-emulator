@@ -1,6 +1,6 @@
 /**
  * The edit-and-resend contract (lib/replay.ts) — the parse between a textarea
- * the developer typed into and a request Studio will really send.
+ * the developer typed into and a request PayPal Emulator will really send.
  *
  * Every rule here exists because the alternative is a confusing replay:
  * forwarding the stored `Bearer ••••••••` produces a 401 that looks like the

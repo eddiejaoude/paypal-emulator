@@ -84,7 +84,7 @@ const TIMELINE_DETAIL: Record<PaymentTimelineEvent["type"], string> = {
 
 /**
  * The tab names the payment rather than the section (#7): with three detail
- * pages open, "Payments · PayPal Studio" three times tells the developer
+ * pages open, "Payments · PayPal Emulator" three times tells the developer
  * nothing. The route id IS the identifier the page keys off, so this needs no
  * read of its own.
  */
@@ -119,7 +119,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
   }
 
   // The heading names PayPal's id — an order id, or a reporting row's
-  // transaction_id. Studio's row key is what the URL carries and is shown
+  // transaction_id. PayPal Emulator's row key is what the URL carries and is shown
   // separately below, so the two are never confused for each other.
   const paypalId = paypalIdFor(payment);
   const shortId =
@@ -183,7 +183,7 @@ export default async function PaymentDetailPage({ params }: PageProps) {
           <PaymentProvenanceChip source={payment.source} />
           {/* Two copy controls on one page: each says WHICH id it takes, or
               the second "Copy ID" is a coin toss between a PayPal id and a
-              Studio row key that must never be sent to a PayPal API. */}
+              PayPal Emulator row key that must never be sent to a PayPal API. */}
           <CopyButton text={paypalId} label="Copy PayPal ID" />
         </div>
         {isPaymentTransaction(payment) && (
@@ -210,14 +210,14 @@ export default async function PaymentDetailPage({ params }: PageProps) {
         <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
           <span
             className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 uppercase tracking-wider"
-            title="Studio's key for this row: what addresses it in Studio's URLs and database. It is not a PayPal id; never send it to a PayPal API."
+            title="PayPal Emulator's key for this row: what addresses it in PayPal Emulator's URLs and database. It is not a PayPal id; never send it to a PayPal API."
           >
-            Studio row key
+            PayPal Emulator row key
           </span>
           <span className="font-mono text-zinc-400 break-all">
             {payment.id}
           </span>
-          <CopyButton text={payment.id} label="Copy Studio row key" />
+          <CopyButton text={payment.id} label="Copy PayPal Emulator row key" />
         </div>
         <p className="text-sm text-zinc-400">
           {fmtDateTimeMedium(payment.createdAt)}

@@ -59,7 +59,7 @@ export interface ApiLogEntry {
   requestId?: string;
   /**
    * The recording session that was open when this call was ingested, as the
-   * proxy resolved it (#444). Studio's own id: it names a row in `journeys`
+   * proxy resolved it (#444). PayPal Emulator's own id: it names a row in `journeys`
    * and is never sent to PayPal.
    *
    * Absent means the call was recorded outside any recording session, which
@@ -70,18 +70,18 @@ export interface ApiLogEntry {
   sessionId?: string;
   /**
    * The API Explorer test scenario this call was sent under
-   * (lib/sandbox-scenarios.ts, #351). Studio's own id, never sent to PayPal.
+   * (lib/sandbox-scenarios.ts, #351). PayPal Emulator's own id, never sent to PayPal.
    * Absent means none was selected: a scenario is never inferred from the
    * values a body carries.
    */
   scenarioId?: string;
   /**
-   * Which sender inside Studio made this call through the proxy, from its
+   * Which sender inside PayPal Emulator made this call through the proxy, from its
    * `x-studio-origin` header (lib/proxy-headers.ts, #1052). Absent means the
    * developer's app sent it, and so does a row recorded before the column
    * existed: the readers that mean "your app" count exactly the absent ones.
    * `unlisted` is a stored value this build does not know (a later build's
-   * sender), still Studio's (parseRecordedOrigin).
+   * sender), still PayPal Emulator's (parseRecordedOrigin).
    */
   origin?: RecordedOrigin;
   /** Redacted, interesting-only request headers. */
@@ -139,7 +139,7 @@ function rowToEntry(row: Row): ApiLogEntry {
  * The stored origin as a spreadable field. A value this build does not know
  * (written by a later one) reads back as `unlisted` rather than as absent,
  * because absent is the developer's app: the SQL readers below already treat
- * any stored value as Studio's, and the in-memory readers (the error inbox,
+ * any stored value as PayPal Emulator's, and the in-memory readers (the error inbox,
  * the request detail) must draw the same line.
  */
 function withOrigin(value: unknown): { origin?: RecordedOrigin } {
@@ -249,7 +249,7 @@ let sinceLastPrune = PRUNE_EVERY;
  * Keep api_logs bounded — a debug log, not an archive.
  *
  * This used to run a DELETE with a correlated subquery after EVERY insert,
- * i.e. on every request the developer's app proxied through Studio, to drop
+ * i.e. on every request the developer's app proxied through PayPal Emulator, to drop
  * nothing at all 99% of the time. Now it looks at most once per PRUNE_EVERY
  * inserts, and even then only issues the DELETE when the table is genuinely
  * over MAX_LOGS. The table can therefore overshoot the cap by up to
@@ -362,7 +362,7 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 //     share an id: an attempt and its retries;
 //   • debug id — idx_al_debug_id (debug_id), for the same reason: the value
 //     is one call's, so the equality is the selective half;
-//   • Studio log id — api_logs' primary key, for the exact row a workflow
+//   • PayPal Emulator log id — api_logs' primary key, for the exact row a workflow
 //     run linked from `x-studio-log-id` (#361);
 //   • time window — idx_al_created_at (created_at DESC), a range scan that
 //     already runs newest first, so only the id tie-break is sorted.
@@ -599,7 +599,7 @@ export async function resourceKindsForId(
  *
  * The log id after the timestamp is a tie-break so paging is stable when two
  * calls share a millisecond, not a claim that the id means anything: it is
- * Studio's own row key (`req-<ms>-<random>`), never PayPal's.
+ * PayPal Emulator's own row key (`req-<ms>-<random>`), never PayPal's.
  */
 export async function getApiLogPage(
   filter: ApiLogFilter,
@@ -608,7 +608,7 @@ export async function getApiLogPage(
   const db = await getDb();
   // An error group and a health count are resolved to the calls they counted
   // before the WHERE is built: neither is a column. One that matches nothing
-  // (a group aged out, a handle from another Studio, a window pruned away)
+  // (a group aged out, a handle from another PayPal Emulator, a window pruned away)
   // matches nothing whatever else is filtered on.
   const health = apiHealthFilter(filter);
   const [groupMembers, healthMembers] = await Promise.all([
@@ -649,8 +649,8 @@ export async function getApiLogPage(
  * Classified here with the same rule the count was (callOutcome), and in
  * memory for the reason the error inbox groups in memory: the class reads
  * the identifiers inside a failed response body, which no column holds. The
- * window is a range on idx_al_created_at. Studio's own connection test, the
- * seeded samples and every call a sender inside Studio made (`origin`, set
+ * window is a range on idx_al_created_at. PayPal Emulator's own connection test, the
+ * seeded samples and every call a sender inside PayPal Emulator made (`origin`, set
  * from `x-studio-origin`, #1052) are left out, as they are from the counts:
  * the proxy records no health sample for a call that carries an origin.
  *
@@ -703,9 +703,9 @@ async function healthMemberIds(
  * (#1027).
  *
  * Three kinds of row are left out the way the Health counts leave them out
- * (healthMemberIds above): the seeded samples; Studio's own credential test,
+ * (healthMemberIds above): the seeded samples; PayPal Emulator's own credential test,
  * which writes a row of its own without the developer's app sending
- * anything; and a call a sender inside Studio made through the proxy (the API
+ * anything; and a call a sender inside PayPal Emulator made through the proxy (the API
  * Explorer, a replay, a workflow run, a Test Lab scenario, the example
  * store), which the proxy recorded with its `origin` (#1052). A fourth is
  * left out because the developer already said where it came from: a call
@@ -790,7 +790,7 @@ export async function getApiLogSummariesForResource(
  * The evidence half of a journey (#444). Oldest first because a journey is a
  * story and a story is told forwards — every other read here is newest-first
  * because it answers "what just happened". `id` breaks a tie for two calls
- * that share a millisecond, exactly as getApiLogPage does: it is Studio's own
+ * that share a millisecond, exactly as getApiLogPage does: it is PayPal Emulator's own
  * row key, never PayPal's, and it is a tie-break rather than a claim that an
  * id means anything.
  *

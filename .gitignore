@@ -58,7 +58,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# PayPal Studio local data: the developer's own databases, webhook history,
+# PayPal Emulator local data: the developer's own databases, webhook history,
 # cassettes, signing key and sandbox credentials. Persists across restarts,
 # never commit, and no test may write here.
 .studio/
@@ -70,7 +70,7 @@ next-env.d.ts
 # would refuse the NEXT push (#338).
 /.cache/
 
-# e2e data: disposable. Every Playwright Studio server owns one child of
+# e2e data: disposable. Every Playwright PayPal Emulator server owns one child of
 # .studio-e2e/ (e2e/support/data-dirs.mjs) and wipes it on boot (#830). The
 # clean-tree reporter (e2e/support/clean-tree-reporter.ts) reads `git status`,
 # so an ignored dir is also the difference between a green run and a phantom

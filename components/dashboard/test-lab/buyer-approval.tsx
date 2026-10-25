@@ -4,7 +4,7 @@
  * The buyer's step between creating an order or subscription and using it,
  * per target (#1022).
  *
- * On the emulator it is a button that opens Studio's own consent as the
+ * On the emulator it is a button that opens PayPal Emulator's own consent as the
  * dashboard overlay (app/dashboard/@modal/(...)approve), so the Test Lab and
  * the id it auto-filled stay beneath it. router.push keeps the soft
  * navigation that interception needs, the call the Payments row's Approve →

@@ -5,11 +5,11 @@ import { samplePageUrl, serveV6Sample } from "./support/v6-sample";
 
 /**
  * PayPal's own v6 web SDK sample pages, with only their `<script src>`
- * swapped for Studio's shim, completing offline (#620). The pages and the
+ * swapped for PayPal Emulator's shim, completing offline (#620). The pages and the
  * stand-in for the sample's server are described in e2e/support/v6-sample.ts.
  *
  * Each flow is the sample's code end to end: its button click calls its own
- * create route, the shim opens Studio's approve page as the checkout popup,
+ * create route, the shim opens PayPal Emulator's approve page as the checkout popup,
  * the buyer chooses there, and the sample's own onApprove or onCancel runs.
  * What lands is then read back from the emulator, so a callback that fired
  * without the resource moving would fail.
@@ -59,7 +59,7 @@ async function idInAlert(page: Page, field: string): Promise<string> {
   return match?.[1] ?? "";
 }
 
-test.describe("PayPal's v6 sample on Studio's SDK shim", () => {
+test.describe("PayPal's v6 sample on PayPal Emulator's SDK shim", () => {
   test.beforeEach(async ({ context, request, baseURL }) => {
     await serveV6Sample(context, request, `${baseURL}${SHIM_PATH}`);
   });

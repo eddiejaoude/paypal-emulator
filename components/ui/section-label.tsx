@@ -1,7 +1,7 @@
 import { cn } from "@/lib/cn";
 
 /**
- * The paint every "SECTION NAME" label in Studio wears — 51 copies of it
+ * The paint every "SECTION NAME" label in PayPal Emulator wears — 51 copies of it
  * across 25 files before #188, in fourteen slightly different spellings.
  *
  * Exported for the callers that cannot render the component below: the

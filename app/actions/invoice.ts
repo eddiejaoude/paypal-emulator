@@ -4,7 +4,7 @@
  * Invoice lifecycle Server Actions — send a draft, record a payment, cancel a
  * sent invoice, straight from the Invoices page.
  *
- * Offline-only, and honestly so: invoices only exist in `offline.db` (Studio's
+ * Offline-only, and honestly so: invoices only exist in `offline.db` (PayPal Emulator's
  * sync does not mirror PayPal's Invoicing API), so an action here has nothing
  * to act on in any other mode. Enforced once for all three actions, in
  * `run()` through `requireOffline`, because hiding a button is not
@@ -77,7 +77,7 @@ function invoiceLink(id: string): { href: string; hrefLabel: string } {
  * call was answered (#426).
  */
 const EMULATOR_REFUSED =
-  "Studio's emulator refused that invoice action and gave no reason. " +
+  "PayPal Emulator's emulator refused that invoice action and gave no reason. " +
   "Reload the page to see the invoice's status, then try again.";
 
 async function run(

@@ -11,7 +11,7 @@
  * that NOTHING about a by-the-docs handler has to change to verify a local
  * delivery, so nothing about it is adapted here either; only the two things
  * the sample takes from ITS environment are supplied: `WEBHOOK_ID` and
- * `downloadAndCache`. `crc32` is the real package rather than Studio's own
+ * `downloadAndCache`. `crc32` is the real package rather than PayPal Emulator's own
  * implementation, so a bug shared between the two cannot make this pass.
  *
  * Everything else in this file defends the certificate itself: it parses as
@@ -175,7 +175,7 @@ describe("PayPal's official Node verification snippet, unmodified", () => {
   });
 });
 
-// ─── Studio's own crc32, against the published check values ─────────────────
+// ─── PayPal Emulator's own crc32, against the published check values ─────────────────
 
 describe("crc32", () => {
   it("matches the standard CRC-32 check values", () => {
@@ -212,7 +212,9 @@ describe("the signing certificate", () => {
     const { certPem, privateKey } = cert.signingMaterial();
     const parsed = new crypto.X509Certificate(certPem);
 
-    expect(parsed.subject).toContain("PayPal Studio Emulator Webhook Signing");
+    expect(parsed.subject).toContain(
+      "PayPal Emulator Emulator Webhook Signing",
+    );
     // Self-signed: it is its own issuer, and its own key verifies it.
     expect(parsed.issuer).toBe(parsed.subject);
     expect(parsed.verify(parsed.publicKey)).toBe(true);
@@ -287,7 +289,7 @@ describe("the signing certificate", () => {
 // only `mode: 0o600`, the pattern lib/state-store.ts's writeState was
 // hardened away from (#171): `mode` applies only when open(2) creates the
 // file, so a leftover tmp at 0644 was reused at 0644 and renamed into place,
-// and two Studios on one data dir wrote into the same tmp. These cases plant
+// and two PayPal Emulator instances on one data dir wrote into the same tmp. These cases plant
 // those conditions and check the outcome on disk.
 
 describe("writing the signing bundle", () => {
@@ -391,7 +393,7 @@ describe("writing the signing bundle", () => {
   });
 
   it("boundary: two generators racing on one data dir each write their own tmp, and the bundle that lands is valid", () => {
-    // Two Studios on one data dir, interleaved at the window that matters:
+    // Two PayPal Emulator instances on one data dir, interleaved at the window that matters:
     // the second runs its whole generation after the first has written its
     // tmp and before it renames it. The spy records each tmp the rename is
     // handed, starts the second generator on the first one, then calls the
@@ -526,7 +528,7 @@ describe("verifyCertDelivery", () => {
 });
 
 describe("buildWebhookHeaders", () => {
-  it("carries PayPal's full header set, plus the webhook id Studio signed as", () => {
+  it("carries PayPal's full header set, plus the webhook id PayPal Emulator signed as", () => {
     const { headers } = delivery();
     expect(headers["paypal-cert-url"]).toBe(cert.certificateUrl());
     expect(headers["paypal-auth-algo"]).toBe(signature.PAYPAL_AUTH_ALGO);

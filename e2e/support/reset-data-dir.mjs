@@ -1,5 +1,5 @@
 /**
- * Wipe a Studio data dir before a server boots, and optionally seed it with a
+ * Wipe a PayPal Emulator data dir before a server boots, and optionally seed it with a
  * credential profile.
  *
  * Both halves have to happen HERE, in the webServer command, rather than in
@@ -193,7 +193,7 @@ export function resetDataDir(root, dataDir, credentials) {
     // Left unchosen on purpose. With a profile stored and STUDIO_OFFLINE unset,
     // `envForDataSource(null)` already resolves to sandbox, and leaving the
     // choice null is what keeps env-switch.spec.ts's Offline ⇄ Sandbox round
-    // trip starting from the state a fresh credentialed Studio really has.
+    // trip starting from the state a fresh credentialed PayPal Emulator really has.
     dataSource: null,
     config: {
       credential_profiles: JSON.stringify([profile]),

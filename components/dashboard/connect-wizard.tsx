@@ -29,11 +29,11 @@ import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 interface Props {
   mode: StudioMode;
   /**
-   * Studio's recording proxy: the one base URL every tab and step hands out,
+   * PayPal Emulator's recording proxy: the one base URL every tab and step hands out,
    * and where the SDK preload sends PayPal calls.
    */
   proxyUrl: string;
-  /** Studio's v6 web SDK shim, the script a page swaps in to click PayPal's button offline. */
+  /** PayPal Emulator's v6 web SDK shim, the script a page swaps in to click PayPal's button offline. */
   sdkShimUrl: string;
   forwardUrl: string;
   /** PayPal webhook id of the tunnel's auto-registered endpoint, if active. */
@@ -99,7 +99,7 @@ export function ConnectWizard({
   const [step, setStep] = useState(0);
   const [lang, setLang] = useState<Lang>("sdk");
 
-  // The forward URL the wizard prints when Studio has none configured — the
+  // The forward URL the wizard prints when PayPal Emulator has none configured — the
   // default a fresh Next.js app would receive on.
   const forward = forwardUrl || "http://localhost:3000/api/webhooks/paypal";
 
@@ -126,16 +126,17 @@ export function ConnectWizard({
         <p className="text-xs text-zinc-400">
           {mode === "offline" ? (
             <>
-              Studio is serving a PayPal API emulator behind its recording proxy
-              at <code className="font-mono text-zinc-200">{proxyUrl}</code>.
-              Point your app there and every call lands on{" "}
-              {navLabel("requests")}. Build against it with the official SDK and
-              a small preload, or with the Fetch client below (no account
-              needed), then switch to PayPal&apos;s sandbox in step 3.
+              PayPal Emulator is serving a PayPal API emulator behind its
+              recording proxy at{" "}
+              <code className="font-mono text-zinc-200">{proxyUrl}</code>. Point
+              your app there and every call lands on {navLabel("requests")}.
+              Build against it with the official SDK and a small preload, or
+              with the Fetch client below (no account needed), then switch to
+              PayPal&apos;s sandbox in step 3.
             </>
           ) : (
             <>
-              Studio&apos;s API target is PayPal&apos;s sandbox, so the
+              PayPal Emulator&apos;s API target is PayPal&apos;s sandbox, so the
               recording proxy at{" "}
               <code className="font-mono text-zinc-200">{proxyUrl}</code>{" "}
               forwards there and the emulator at{" "}
@@ -195,7 +196,7 @@ export function ConnectWizard({
           <StepHeading
             n={1}
             title="Set up your PayPal client"
-            sub="Use the official SDK for what you ship. To build offline against Studio's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Any other language calls that base URL over HTTP. No offline path needs an account."
+            sub="Use the official SDK for what you ship. To build offline against PayPal Emulator's emulator, run it with a small preload, or use the Fetch client, which takes one base URL. Any other language calls that base URL over HTTP. No offline path needs an account."
           />
 
           {/* One base URL for every flavor below: the recording proxy, so a
@@ -255,8 +256,8 @@ export function ConnectWizard({
                     The SDK has no base URL setting, so it always calls
                     PayPal&apos;s sandbox host. Save this preload in your
                     app&apos;s root folder and start your app with it: calls to
-                    PayPal&apos;s sandbox API go to Studio instead, and every
-                    other host is left alone. Your code does not change.
+                    PayPal&apos;s sandbox API go to PayPal Emulator instead, and
+                    every other host is left alone. Your code does not change.
                   </p>
                 </div>
                 <SnippetCard
@@ -275,14 +276,15 @@ export function ConnectWizard({
                   </p>
                   <p className="mt-1.5">
                     PayPal&apos;s v6 web SDK only runs from paypal.com, so its
-                    button cannot approve an order Studio created. Change one
-                    line, the SDK&apos;s script tag, and Studio&apos;s shim
-                    stands in: the PayPal button opens Studio&apos;s checkout
-                    page and your <code className="font-mono">onApprove</code>{" "}
-                    runs. It covers PayPal one-time payments, subscriptions and
-                    saving PayPal. Every other payment method, Venmo, Pay Later,
-                    Apple Pay, Google Pay and card fields among them, reports
-                    ineligible, so test those against PayPal&apos;s sandbox.
+                    button cannot approve an order PayPal Emulator created.
+                    Change one line, the SDK&apos;s script tag, and PayPal
+                    Emulator&apos;s shim stands in: the PayPal button opens
+                    PayPal Emulator&apos;s checkout page and your{" "}
+                    <code className="font-mono">onApprove</code> runs. It covers
+                    PayPal one-time payments, subscriptions and saving PayPal.
+                    Every other payment method, Venmo, Pay Later, Apple Pay,
+                    Google Pay and card fields among them, reports ineligible,
+                    so test those against PayPal&apos;s sandbox.
                   </p>
                 </div>
                 <SnippetCard
@@ -335,13 +337,14 @@ export function ConnectWizard({
                     Any language, over HTTP
                   </p>
                   <p className="mt-1.5">
-                    Studio&apos;s emulator speaks PayPal&apos;s REST API, so any
-                    HTTP client works against the recording proxy. These two
-                    calls are the whole handshake, a token and then an order,
-                    and both land on {navLabel("requests")}. Paste them into a
-                    terminal with curl and jq installed. PayPal&apos;s server
-                    SDKs fix their hosts in code, so the notes below say which
-                    one can be pointed at Studio, and what to do for the rest.
+                    PayPal Emulator&apos;s emulator speaks PayPal&apos;s REST
+                    API, so any HTTP client works against the recording proxy.
+                    These two calls are the whole handshake, a token and then an
+                    order, and both land on {navLabel("requests")}. Paste them
+                    into a terminal with curl and jq installed. PayPal&apos;s
+                    server SDKs fix their hosts in code, so the notes below say
+                    which one can be pointed at PayPal Emulator, and what to do
+                    for the rest.
                   </p>
                 </div>
                 <SnippetCard
@@ -412,12 +415,12 @@ export function ConnectWizard({
           <StepHeading
             n={2}
             title="Receive webhooks locally"
-            sub="Studio delivers events straight to your handler: no tunnel, no public URL, no account."
+            sub="PayPal Emulator delivers events straight to your handler: no tunnel, no public URL, no account."
           />
 
           <SnippetCard
             code={forwardEnv(forward)}
-            label=".env (Studio)"
+            label=".env (PayPal Emulator)"
             lang="bash"
           />
 
@@ -473,7 +476,7 @@ export function ConnectWizard({
               Verifying forwarded events
             </p>
             <p className="mt-1.5">
-              Studio forwards PayPal&apos;s{" "}
+              PayPal Emulator forwards PayPal&apos;s{" "}
               <code className="font-mono text-zinc-300">paypal-*</code>{" "}
               verification headers untouched. To verify a forwarded delivery,
               call{" "}
@@ -481,8 +484,8 @@ export function ConnectWizard({
                 verify-webhook-signature
               </code>{" "}
               with those headers plus the webhook id of the endpoint PayPal
-              delivered to. With the tunnel running, that&apos;s Studio&apos;s
-              auto-registered webhook:
+              delivered to. With the tunnel running, that&apos;s PayPal
+              Emulator&apos;s auto-registered webhook:
             </p>
             {tunnelWebhookId ? (
               <div className="mt-2 flex items-center gap-2">
@@ -499,15 +502,15 @@ export function ConnectWizard({
               </p>
             )}
             <p className="mt-2 text-zinc-400">
-              Studio also verifies every incoming delivery itself and stamps the
-              result on the forwarded request as{" "}
+              PayPal Emulator also verifies every incoming delivery itself and
+              stamps the result on the forwarded request as{" "}
               <code className="font-mono text-zinc-400">
                 x-studio-signature-verification
               </code>{" "}
               (verified / studio-signed / polled / unverified). A delivery that
-              FAILS verification never reaches this endpoint at all. Studio
-              stores it, shows it on the Webhooks page with the reason, and
-              stops there.
+              FAILS verification never reaches this endpoint at all. PayPal
+              Emulator stores it, shows it on the Webhooks page with the reason,
+              and stops there.
             </p>
           </div>
         </div>
@@ -559,24 +562,24 @@ export function ConnectWizard({
                   PAYPAL_API_BASE={proxyUrl}
                 </code>
                 , the base URL from step 1. This is YOUR app&apos;s
-                configuration, and Studio never rewrites it.
+                configuration, and PayPal Emulator never rewrites it.
               </span>
             </li>
             <li className="flex gap-2">
               <span className="font-mono text-zinc-400">4.</span>
               <span>
-                Add the same app to Studio {ADD_SANDBOX_HINT}, then switch
-                Studio&apos;s own API target with{" "}
+                Add the same app to PayPal Emulator {ADD_SANDBOX_HINT}, then
+                switch PayPal Emulator&apos;s own API target with{" "}
                 <span className="font-mono text-zinc-300">
                   {MODE_CONTROL_LABEL}
                 </span>{" "}
                 in the sidebar. Adding an app stores and selects it, and does
-                not move Studio off the emulator by itself. Until you switch,
-                your app&apos;s calls, real credentials and all, still reach the
-                emulator. The proxy follows that target, so the same base URL
-                now reaches PayPal&apos;s sandbox, every call stays recorded,
-                and this dashboard shows your sandbox data. The proxy relays
-                your{" "}
+                not move PayPal Emulator off the emulator by itself. Until you
+                switch, your app&apos;s calls, real credentials and all, still
+                reach the emulator. The proxy follows that target, so the same
+                base URL now reaches PayPal&apos;s sandbox, every call stays
+                recorded, and this dashboard shows your sandbox data. The proxy
+                relays your{" "}
                 <code className="font-mono text-zinc-300">Authorization</code>{" "}
                 header unchanged; it never signs a call with the sandbox app
                 selected in the header.
@@ -593,11 +596,11 @@ export function ConnectWizard({
 
           <p className="text-xs text-zinc-400">
             The snippet&apos;s second option points your app straight at
-            PayPal&apos;s sandbox. It works whatever Studio&apos;s API target
-            is, but it bypasses Studio, so calls made that way are not recorded
-            on {navLabel("requests")}. Studio keeps its own copy of the
-            credentials either way, so there is no second .env file to edit and
-            nothing to restart.
+            PayPal&apos;s sandbox. It works whatever PayPal Emulator&apos;s API
+            target is, but it bypasses PayPal Emulator, so calls made that way
+            are not recorded on {navLabel("requests")}. PayPal Emulator keeps
+            its own copy of the credentials either way, so there is no second
+            .env file to edit and nothing to restart.
           </p>
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-4 text-xs text-zinc-400">

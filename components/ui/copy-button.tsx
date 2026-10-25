@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
- * The one copy-to-clipboard implementation in Studio: `CopyButton` for the
+ * The one copy-to-clipboard implementation in PayPal Emulator: `CopyButton` for the
  * standard chip, `useCopied` for the handful of buttons that need their own
  * markup (the webhook payload drawer, the setup wizard's .env snippet).
  *
  * Copying is allowed to fail: `navigator.clipboard` is undefined on every
- * non-secure origin (Studio is routinely reached at http://<lan-ip>:2999 or
+ * non-secure origin (PayPal Emulator is routinely reached at http://<lan-ip>:2999 or
  * through a plain-HTTP tunnel), and where it does exist `writeText` can still
  * reject — an unfocused document, a denied permission. Both routes fall back
  * to the synchronous `execCommand` path, and whatever happens is reported

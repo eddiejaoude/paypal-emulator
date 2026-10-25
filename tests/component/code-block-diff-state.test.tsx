@@ -23,10 +23,10 @@ import { CodeBlock } from "@/components/ui/code-block";
 /** One line of the committed file, edited: one del row and one add row. */
 const SAVED = `export default defineCatalog({
   products: {
-    "studio-pro": { name: "Studio Pro" },
+    "acme-pro": { name: "Acme Pro" },
   },
 });`;
-const EDITED = SAVED.replace("Studio Pro", "Studio Pro Edited");
+const EDITED = SAVED.replace("Acme Pro", "Acme Pro Edited");
 
 /**
  * The text an assistive technology reads from `element`: its text with every
@@ -50,11 +50,9 @@ describe("a diff row's state, as a screen reader gets it", () => {
   it("announces a deleted line as removed and an added line as added", () => {
     const rows = diffRows(EDITED, SAVED).map(announcedText);
 
+    expect(rows).toContain('Removed:     "acme-pro": { name: "Acme Pro" },');
     expect(rows).toContain(
-      'Removed:     "studio-pro": { name: "Studio Pro" },',
-    );
-    expect(rows).toContain(
-      'Added:     "studio-pro": { name: "Studio Pro Edited" },',
+      'Added:     "acme-pro": { name: "Acme Pro Edited" },',
     );
   });
 

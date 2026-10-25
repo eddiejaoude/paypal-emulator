@@ -52,7 +52,7 @@ const WEBHOOK: JourneyEvent = {
   title: "Webhook received",
   detail: "PAYMENT.CAPTURE.COMPLETED",
   outcome: "success",
-  summary: "PayPal delivered the capture webhook to Studio.",
+  summary: "PayPal delivered the capture webhook to PayPal Emulator.",
   evidenceLabel: "Webhook payload",
   requestEvidence: { event_type: "PAYMENT.CAPTURE.COMPLETED" },
   experience: "success",
@@ -214,7 +214,7 @@ describe("the trace's table equivalent (#356)", () => {
     await user.click(toggle());
 
     const created = screen.getByRole("row", { name: /^Create order,/ });
-    // The whole path, the hop through Studio, the status with its label and
+    // The whole path, the hop through PayPal Emulator, the status with its label and
     // round trip, and the state the call left behind.
     expect(
       within(created)
@@ -222,7 +222,7 @@ describe("the trace's table equivalent (#356)", () => {
         .map((cell) => cell.textContent),
     ).toEqual([
       "Your app",
-      "PayPal, via Studio",
+      "PayPal, via PayPal Emulator",
       "0 ms",
       "POST /v2/checkout/orders",
       "201 CREATED 84 ms",

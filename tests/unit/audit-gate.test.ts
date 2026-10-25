@@ -225,7 +225,7 @@ describe("audit gate — unreachable advisory database", () => {
  * on PATH that prints the `audit.json` in the directory it is run from and
  * records where it ran. No network, and never the checkout's own packages.
  */
-describe("audit gate run across Studio and the checkout demo (#833)", () => {
+describe("audit gate run across PayPal Emulator and the checkout demo (#833)", () => {
   const SCRIPT = resolve(import.meta.dirname, "../../scripts/audit-gate.mjs");
   const DEMO = "examples/nextjs-checkout";
   const CLEAN = { vulnerabilities: {} };

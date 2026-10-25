@@ -22,12 +22,12 @@ import { sandboxSnapshotActive } from "@/lib/state-store";
 /**
  * The block instrumentation.ts prints once when the server starts (#1025):
  * every value a developer, or a coding agent that only reads the terminal,
- * needs to wire an app to Studio, without opening the dashboard to find
+ * needs to wire an app to PayPal Emulator, without opening the dashboard to find
  * Connect.
  *
  * Each value comes from the one helper that already composes it for the UI
  * (lib/env.ts), so the terminal and Connect cannot disagree. The URLs follow
- * the port Studio is bound to (`getStudioPort`, unless STUDIO_MOCK_URL
+ * the port PayPal Emulator is bound to (`getStudioPort`, unless STUDIO_MOCK_URL
  * overrides it), exactly as the dashboard's do. That is only right because
  * Next writes the bound port to process.env.PORT in its `listening` handler
  * before it prepares the app and runs `register()`, under `next dev` and
@@ -38,7 +38,7 @@ import { sandboxSnapshotActive } from "@/lib/state-store";
  * a data dir, and so the reader is the only half that touches state.
  */
 
-/** Where Studio's API calls go, as far as the block has to say it. */
+/** Where PayPal Emulator's API calls go, as far as the block has to say it. */
 export type StartupApiTarget =
   | { kind: "emulator"; pinned: boolean }
   | { kind: "sandbox"; snapshot: boolean };
@@ -58,7 +58,7 @@ export interface StartupWiring {
  */
 const EMULATOR_CREDENTIAL = "studio-mock";
 
-/** Where the dashboard lives under Studio's origin. */
+/** Where the dashboard lives under PayPal Emulator's origin. */
 const DASHBOARD_PATH = "/dashboard";
 
 /**
@@ -139,7 +139,7 @@ export function formatStartupWiring(wiring: StartupWiring): string {
   ];
   const width = Math.max(...rows.map(([label]) => label.length)) + 1;
   return [
-    "[studio] Wire your app to Studio:",
+    "[studio] Wire your app to PayPal Emulator:",
     ...rows.map(
       ([label, value]) => `  ${`${label}:`.padEnd(width + 1)} ${value}`,
     ),

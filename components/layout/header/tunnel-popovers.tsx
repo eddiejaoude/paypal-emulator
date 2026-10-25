@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The tunnel's three popovers: the details of a live one, the respawn Studio
+ * The tunnel's three popovers: the details of a live one, the respawn PayPal Emulator
  * is running after the process died, and the error a failed start left
  * behind. Presentational — the toggle owns the tunnel state and the actions.
  */
@@ -109,8 +109,8 @@ export function TunnelDetails({
 
       <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
         <p className="text-xs text-zinc-400">
-          Quick Tunnels generate a new URL each session. Studio registers it
-          with PayPal on start and removes it on stop.
+          Quick Tunnels generate a new URL each session. PayPal Emulator
+          registers it with PayPal on start and removes it on stop.
         </p>
       </div>
 
@@ -126,7 +126,7 @@ export function TunnelDetails({
   );
 }
 
-/** The cloudflared process exited; Studio is respawning it with backoff. */
+/** The cloudflared process exited; PayPal Emulator is respawning it with backoff. */
 export function TunnelReconnecting({
   reconnectAttempt,
   isPending,
@@ -154,10 +154,10 @@ export function TunnelReconnecting({
         </Button>
       </div>
       <p className="mt-2 text-xs text-zinc-400">
-        The cloudflared process exited unexpectedly. Studio is respawning it
-        (attempt {reconnectAttempt} of 8) and will re-register the webhook on
-        the new URL automatically. Events PayPal sends while the tunnel is down
-        will not reach Studio.
+        The cloudflared process exited unexpectedly. PayPal Emulator is
+        respawning it (attempt {reconnectAttempt} of 8) and will re-register the
+        webhook on the new URL automatically. Events PayPal sends while the
+        tunnel is down will not reach PayPal Emulator.
       </p>
       <Button onClick={onStop} disabled={isPending} className="mt-3 w-full">
         Stop trying + stop tunnel

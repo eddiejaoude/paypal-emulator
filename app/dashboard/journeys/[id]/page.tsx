@@ -15,12 +15,12 @@ interface PageProps {
  * One journey for issues #444 and #356, from either of the two things this
  * segment can name.
  *
- * A JOURNEY ID resolves a row in Studio's own database: the developer's own
+ * A JOURNEY ID resolves a row in PayPal Emulator's own database: the developer's own
  * recorded history, read back from the evidence its recording id was stamped
  * onto. A discarded recording is deliberately unreachable, because keeping it
  * readable would make "discard" mean "hide".
  *
- * A RESOURCE ID resolves a journey built on demand from whatever Studio
+ * A RESOURCE ID resolves a journey built on demand from whatever PayPal Emulator
  * already recorded for that order, capture, refund or delivery. That is what
  * the Inspect action on an API request, a payment and a webhook opens (#447
  * task 9): the same rules, the same trace, and a source that claims nothing,

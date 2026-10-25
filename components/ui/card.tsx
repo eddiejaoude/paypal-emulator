@@ -1,7 +1,7 @@
 import { cn } from "@/lib/cn";
 
 /**
- * A bordered panel on the page background — Studio's one card box, written
+ * A bordered panel on the page background — PayPal Emulator's one card box, written
  * out sixteen times across nine files before #188.
  *
  * Exported as a string as well as a component because five of those sixteen

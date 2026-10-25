@@ -11,7 +11,7 @@ import type { PayoutBatchStatus, PayoutItemStatus } from "@/types";
  * it failed, and colouring them from one table would hide exactly that.
  *
  * The hues come from the shared table (#188). Note where BLOCKED lands: the
- * badge surface has a `blocked` hue, but it means "Studio refused to forward
+ * badge surface has a `blocked` hue, but it means "PayPal Emulator refused to forward
  * this" — a policy decision of ours. PayPal blocking a payout is the payout
  * failing, which is both the right hue and the red this chip has always been.
  */

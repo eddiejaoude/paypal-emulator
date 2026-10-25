@@ -4,7 +4,7 @@
  * One implementation of "POST this body to the developer's app with a 5s
  * ceiling and record what happened" serves the tunnel route, the retry
  * endpoint and the emulator. What is pinned here: the PayPal signature
- * headers cross unchanged (so the app can verify for itself), Studio's marker
+ * headers cross unchanged (so the app can verify for itself), PayPal Emulator's marker
  * is always present, a non-2xx is a recorded refusal (not an exception), the
  * 5s ceiling fires and is classified as a timeout, and a network error is
  * recorded as an attempt with its message.
@@ -75,7 +75,7 @@ describe("buildForwardHeaders", () => {
     expect(headers["content-type"]).toBe("application/json; charset=utf-8");
   });
 
-  it("always adds Studio's forwarded marker", () => {
+  it("always adds PayPal Emulator's forwarded marker", () => {
     expect(buildForwardHeaders(source, {}, null)["x-studio-forwarded"]).toBe(
       "1",
     );
@@ -132,7 +132,7 @@ describe("buildForwardHeaders", () => {
   });
 
   it("prefers the stored webhook id over a source header claiming another", () => {
-    // They can only disagree when a sender invented the header: Studio
+    // They can only disagree when a sender invented the header: PayPal Emulator
     // verified against the stored id, so that is what the signature covers.
     const headers = buildForwardHeaders(
       { ...source, "x-studio-webhook-id": "WH-CLAIMED" },
@@ -304,7 +304,7 @@ describe("forwardToApp", () => {
   });
 
   it("does not call a transport error a timeout because its text says abort", async () => {
-    // Only Studio's own deadline is a timeout. A connection the app aborted
+    // Only PayPal Emulator's own deadline is a timeout. A connection the app aborted
     // is the app's answer, and must read as the transport error it was.
     recordFetch(() => {
       throw new Error("socket connection aborted by peer");
@@ -341,7 +341,7 @@ describe("receiverTimeoutSeconds", () => {
 
 /**
  * The unhappy-delivery sequencer. PayPal is at-least-once and unordered, and
- * Studio's simulator was neither — so this is what makes an idempotency bug
+ * PayPal Emulator's simulator was neither — so this is what makes an idempotency bug
  * reproducible offline instead of visible only in production (#40).
  */
 describe("deliveryOrder", () => {

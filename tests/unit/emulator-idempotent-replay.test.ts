@@ -818,7 +818,7 @@ describe("PayPal-Request-Id replay", () => {
     // The plan row re-reads like every other resource create, because the
     // create stores the billing_cycles it validated and the read answers
     // those (issue #370). Before that it was frozen: the read rebuilt the
-    // cycles from Studio's flattened columns, so a re-read would have
+    // cycles from PayPal Emulator's flattened columns, so a re-read would have
     // answered billing terms the create never did.
     const product = await route.POST(
       mockRequest("POST", "v1/catalogs/products", {
@@ -941,7 +941,7 @@ describe("PayPal-Request-Id replay", () => {
 
   it("boundary, retention is per API: a 3-hour vault entry expires while a 6-hour order entry still replays", async () => {
     // Payment Tokens v3 states "The server stores keys for 3 hours", which is
-    // SHORTER than the emulator's old single window — so Studio used to
+    // SHORTER than the emulator's old single window — so PayPal Emulator used to
     // replay a vault create PayPal would already have forgotten.
     const order = await createOrder({ requestId: "req-window-order" });
     expect(order.status).toBe(201);

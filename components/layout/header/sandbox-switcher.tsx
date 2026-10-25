@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Which sandbox app Studio is authenticated as, and the one control that
+ * Which sandbox app PayPal Emulator is authenticated as, and the one control that
  * changes it (#274).
  *
  * A split control, the same shape the relay chip uses: the face opens the list
@@ -19,13 +19,13 @@
  * masked client id crosses this boundary, never a secret.
  *
  * Switching is `switchCredentialProfile`, which drops the cached token — it
- * belongs to the app Studio just stopped being — and revalidates the dashboard
+ * belongs to the app PayPal Emulator just stopped being — and revalidates the dashboard
  * itself. Nothing here calls `router.refresh()`: that would be a second RSC
  * render of the whole shell for one action (see use-server-action).
  *
  * OFFLINE is the case this control explains rather than performs. The mode
  * resolver answers offline before it reads the active profile
- * (`envForDataSource`), and Studio's own calls use the emulator's placeholder
+ * (`envForDataSource`), and PayPal Emulator's own calls use the emulator's placeholder
  * pair, so choosing an app there decides who a LATER sync authenticates as
  * and moves nothing on screen. Unexplained, that is indistinguishable from a
  * broken control — so the chip says it in three places: the words "Sandbox
@@ -77,7 +77,7 @@ function IconKey() {
  * The two sentences the offline switcher says, and the division of labour
  * between them: the panel note carries the INSTRUCTION — what choosing an app
  * does, and where the control that acts on it can be found — and the toast
- * carries the RECEIPT, which app Studio will authenticate as.
+ * carries the RECEIPT, which app PayPal Emulator will authenticate as.
  *
  * That split is the toast host's contract rather than a preference: a success
  * is announced politely and dismisses itself after a window sized to read one
@@ -113,8 +113,8 @@ function offlineNote(pinned: boolean): string {
  */
 function offlineSwitchConfirmation(label: string, pinned: boolean): string {
   return pinned
-    ? `Saved. Studio will authenticate as “${label}” once STUDIO_OFFLINE=1 is removed. It is still using the ${MODE_LABEL.offline.toLowerCase()}.`
-    : `Saved for ${MODE_LABEL.sandbox} mode. Studio is still using the ${MODE_LABEL.offline.toLowerCase()}; it will authenticate as “${label}” the next time it reaches PayPal.`;
+    ? `Saved. PayPal Emulator will authenticate as “${label}” once STUDIO_OFFLINE=1 is removed. It is still using the ${MODE_LABEL.offline.toLowerCase()}.`
+    : `Saved for ${MODE_LABEL.sandbox} mode. PayPal Emulator is still using the ${MODE_LABEL.offline.toLowerCase()}; it will authenticate as “${label}” the next time it reaches PayPal.`;
 }
 
 export function SandboxSwitcher({
@@ -157,7 +157,7 @@ export function SandboxSwitcher({
 
   const { run, isPending, error, setError } = useServerAction({
     fallbackError:
-      "Studio could not switch sandbox. Reload the page to see which one " +
+      "PayPal Emulator could not switch sandbox. Reload the page to see which one " +
       "is active, then try again.",
   });
 
@@ -293,7 +293,7 @@ export function SandboxSwitcher({
   /**
    * `fromMenu` says the control that asked is inside the menu, and so is about
    * to unmount. The sheet captures document.activeElement on mount and focuses
-   * it again on close (lib/focus-trap, as every other Studio dialog does), and
+   * it again on close (lib/focus-trap, as every other PayPal Emulator dialog does), and
    * the menu's "+" row is removed by this very state change — so the sheet was
    * handed a detached node and Escape dropped a keyboard user on <body>, at
    * the top of the document, with the menu they came from gone. Moving focus
@@ -333,7 +333,7 @@ export function SandboxSwitcher({
                   offline ? ", not in use" : ""
                 }, ${presentation.word}.${
                   offline
-                    ? ` Studio is using the ${MODE_LABEL.offline.toLowerCase()}, and this choice is saved for ${MODE_LABEL.sandbox} mode.`
+                    ? ` PayPal Emulator is using the ${MODE_LABEL.offline.toLowerCase()}, and this choice is saved for ${MODE_LABEL.sandbox} mode.`
                     : ""
                 } Choose a sandbox app.`
               : // Nothing to choose between: the menu this opens offers the
@@ -436,7 +436,7 @@ export function SandboxSwitcher({
           // API target — the exact pair of facts the offline note carries.
           title={
             offline
-              ? `Add a ${SANDBOX_APP_LABEL.toLowerCase()}. It is selected for ${MODE_LABEL.sandbox} mode; Studio stays on the ${MODE_LABEL.offline.toLowerCase()}.`
+              ? `Add a ${SANDBOX_APP_LABEL.toLowerCase()}. It is selected for ${MODE_LABEL.sandbox} mode; PayPal Emulator stays on the ${MODE_LABEL.offline.toLowerCase()}.`
               : `Add a ${SANDBOX_APP_LABEL.toLowerCase()}`
           }
           className="toolbar-chip h-11 w-11 rounded-r-md border border-l-0 border-zinc-800 bg-zinc-900 font-mono text-sm text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 md:h-auto md:w-auto md:px-2.5"

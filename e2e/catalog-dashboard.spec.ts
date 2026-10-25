@@ -103,7 +103,7 @@ test.describe("Catalog dashboard", () => {
     await expect(page.getByText(/Currently in offline/)).toBeVisible();
     // The applied plan id and product show up as real data.
     await expect(page.getByText(MONTHLY_USD).first()).toBeVisible();
-    await expect(page.getByText("STUDIO_PRO").first()).toBeVisible();
+    await expect(page.getByText("ACME_PRO").first()).toBeVisible();
     // Managed (our catalog) vs unmanaged (seeded) rows are both surfaced.
     await expect(page.getByText("in catalog").first()).toBeVisible();
     await expect(page.getByText("unmanaged").first()).toBeVisible();

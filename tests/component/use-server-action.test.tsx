@@ -70,7 +70,7 @@ function Host({
  */
 function mountHost(
   options: ServerActionOptions = {
-    fallbackError: "Studio could not do that. Try again.",
+    fallbackError: "PayPal Emulator could not do that. Try again.",
   },
 ): () => ServerActionRunner {
   const held: { api: ServerActionRunner | null } = { api: null };
@@ -290,7 +290,7 @@ describe("a Server Action that returns", () => {
 
   it("still falls back when a failure carries no error string", async () => {
     const latest = mountHost({
-      fallbackError: "Studio could not apply the catalog. Try again.",
+      fallbackError: "PayPal Emulator could not apply the catalog. Try again.",
     });
 
     await act(async () => {
@@ -298,7 +298,7 @@ describe("a Server Action that returns", () => {
     });
 
     expect(latest().error).toBe(
-      "Studio could not apply the catalog. Try again.",
+      "PayPal Emulator could not apply the catalog. Try again.",
     );
   });
 });

@@ -53,7 +53,7 @@ export default function GlobalError({
             "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
         }}
       >
-        <title>Studio crashed</title>
+        <title>PayPal Emulator crashed</title>
         <style>{`#studio-global-error-heading:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }`}</style>
         <main style={{ width: "100%", maxWidth: "32rem" }}>
           <div
@@ -76,11 +76,11 @@ export default function GlobalError({
                 color: "#f87171",
               }}
             >
-              Studio could not render at all
+              PayPal Emulator could not render at all
             </h1>
             <p style={{ marginTop: "0.5rem", fontSize: "0.875rem" }}>
-              The failure is above every page (in Studio&apos;s own document
-              shell), so no dashboard chrome is available to return to.
+              The failure is above every page (in PayPal Emulator&apos;s own
+              document shell), so no dashboard chrome is available to return to.
             </p>
             <pre
               style={{
@@ -137,8 +137,8 @@ export default function GlobalError({
                 color: "#a1a1aa",
               }}
             >
-              Still failing? Stop Studio and restart it. If it still fails,{" "}
-              <DatabaseFilesAdvice /> {CREDENTIALS_WARNING}
+              Still failing? Stop PayPal Emulator and restart it. If it still
+              fails, <DatabaseFilesAdvice /> {CREDENTIALS_WARNING}
             </p>
           </div>
         </main>

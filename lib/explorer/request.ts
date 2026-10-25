@@ -39,7 +39,7 @@ export interface ExplorerDraft {
  * documentation spells them.
  *
  * The list is `FORWARD_REQUEST_HEADERS` (lib/proxy-headers.ts) minus the
- * three the developer does not own: `authorization`, which Studio mints;
+ * three the developer does not own: `authorization`, which PayPal Emulator mints;
  * `content-type`, which follows from the body; and `accept`, which is
  * `application/json` on every call the Explorer can author. Anything the form
  * offered beyond the shared list would be dropped by the proxy without saying

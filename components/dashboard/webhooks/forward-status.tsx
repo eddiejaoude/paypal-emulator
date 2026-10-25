@@ -1,7 +1,7 @@
 /**
- * What Studio is doing with deliveries right now, said at the top of the page:
+ * What PayPal Emulator is doing with deliveries right now, said at the top of the page:
  * how many are held awaiting verification, and whether the fail-closed forward
- * policy is being bypassed. Loud on purpose — while the bypass is on, Studio
+ * policy is being bypassed. Loud on purpose — while the bypass is on, PayPal Emulator
  * relays payloads it has already judged forged.
  */
 
@@ -9,7 +9,7 @@ export function ForwardStatus({
   heldForVerification,
   overrideActive,
 }: {
-  /** Deliveries Studio is holding until PayPal answers — not rejected. */
+  /** Deliveries PayPal Emulator is holding until PayPal answers — not rejected. */
   heldForVerification: number;
   /** Resolved STUDIO_FORWARD_UNVERIFIED bypass (see lib/webhook-policy). */
   overrideActive: boolean;
@@ -28,16 +28,16 @@ export function ForwardStatus({
             awaiting signature verification.
           </p>
           <p className="mt-1 text-xs text-amber-200/80">
-            Studio could not reach PayPal to check them, so it answered with a
-            retryable status instead of accepting them. PayPal will deliver them
-            again. Open one and choose <strong>Re-verify signature</strong> to
-            ask PayPal now. Nothing is forwarded or applied until an answer
-            arrives.
+            PayPal Emulator could not reach PayPal to check them, so it answered
+            with a retryable status instead of accepting them. PayPal will
+            deliver them again. Open one and choose{" "}
+            <strong>Re-verify signature</strong> to ask PayPal now. Nothing is
+            forwarded or applied until an answer arrives.
           </p>
         </div>
       )}
 
-      {/* The bypass is loud on purpose: while it is on, Studio relays
+      {/* The bypass is loud on purpose: while it is on, PayPal Emulator relays
             payloads it has already judged forged. */}
       {overrideActive && (
         <div
@@ -53,7 +53,7 @@ export function ForwardStatus({
             Development only. Forwarded rejects carry
             <code className="mx-1 font-mono">x-studio-forward-override</code>
             so your handler can still refuse them. Unset the variable and
-            restart Studio to restore the fail-closed default.
+            restart PayPal Emulator to restore the fail-closed default.
           </p>
         </div>
       )}

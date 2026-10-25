@@ -5,7 +5,7 @@ import { at } from "@/tests/support/at";
 
 /**
  * The registered-tunnel path — where PayPal's verify-webhook-signature
- * actually answers, and where every one of Studio's verification states is
+ * actually answers, and where every one of PayPal Emulator's verification states is
  * decided.
  *
  * This is the seam the rest of the suite cannot reach: it needs credentials,
@@ -13,7 +13,7 @@ import { at } from "@/tests/support/at";
  * server for this project has all three (a seeded webhook id and a fake
  * PayPal on loopback — see playwright.config.ts), so SUCCESS, FAILURE and
  * "PayPal did not answer" are all reachable, and every assertion about
- * forwarding is made at the RECORDING SINK rather than against Studio's own
+ * forwarding is made at the RECORDING SINK rather than against PayPal Emulator's own
  * account of itself.
  */
 
@@ -147,7 +147,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     request,
   }) => {
     // PayPal's signature covers the BYTES it sent, so the verification
-    // request has to carry those bytes. Studio used to send
+    // request has to carry those bytes. PayPal Emulator used to send
     // JSON.stringify(JSON.parse(body)), and a JSON round trip is not the
     // identity function: this body loses its whitespace, its trailing zero
     // (1.50 → 1.5) and its escape (\u00e9 → é) under one. Any of those is
@@ -300,7 +300,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
   test("a held delivery is forwarded when PayPal later verifies it, and so is every later attempt", async ({
     request,
   }) => {
-    // 1. The outage: PayPal cannot be reached, so Studio holds the event.
+    // 1. The outage: PayPal cannot be reached, so PayPal Emulator holds the event.
     await setPayPalMode(request, "ERROR");
     const eventId = `WH-RECOVER-${Date.now()}`;
     const first = await request.post(
@@ -333,7 +333,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     );
 
     // 3. A third attempt (PayPal did not see the 200 in time) reaches the
-    //    app as well, exactly as it would with no Studio in between, so a
+    //    app as well, exactly as it would with no PayPal Emulator in between, so a
     //    handler's de-duplication is exercised by the real thing.
     const third = await request.post(
       ROUTE,
@@ -429,7 +429,7 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     expect(at(delivered, 1).body).toBe(at(delivered, 0).body);
 
     // The drawer tells PayPal's redelivery apart from the original, and does
-    // not count it as a retry: Studio re-sent nothing.
+    // not count it as a retry: PayPal Emulator re-sent nothing.
     await page.goto(`/dashboard/webhooks?event=tx1-${eventId}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByTestId("attempt-source")).toHaveText([
@@ -651,7 +651,7 @@ test.describe("What the Webhooks page shows", () => {
     await expect(banner).toBeVisible();
     await expect(banner).toContainText("awaiting signature verification");
 
-    // Verified delivery: delivered to the app, applied to Studio's data.
+    // Verified delivery: delivered to the app, applied to PayPal Emulator's data.
     await page.goto(`/dashboard/webhooks?event=tx-${okId}`);
     let dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Verified by PayPal")).toBeVisible();
@@ -769,11 +769,11 @@ test.describe("Keyboard focus through re-verify", () => {
 });
 
 test.describe("Poll mode against the same server", () => {
-  test("a polled event is stored, Studio-signed and forwarded once", async ({
+  test("a polled event is stored, PayPal Emulator-signed and forwarded once", async ({
     request,
     page,
   }) => {
-    // Poll mode is the tunnel-free relay: Studio FETCHES events instead of
+    // Poll mode is the tunnel-free relay: PayPal Emulator FETCHES events instead of
     // receiving them, so there is no delivery signature to check. It is the
     // one verification state that arrives without a PayPal verdict, and it
     // still has to reach the app.
@@ -814,7 +814,7 @@ test.describe("Poll mode against the same server", () => {
       "polled",
     );
     expect(at(delivered, 0).headers["x-studio-source"]).toBe("poll");
-    // Studio signs its own forward, so a handler verifying through Studio's
+    // PayPal Emulator signs its own forward, so a handler verifying through PayPal Emulator's
     // API base still gets a real signature to check.
     expect(at(delivered, 0).headers["paypal-transmission-id"]).toContain(
       "STUDIO-POLL-",

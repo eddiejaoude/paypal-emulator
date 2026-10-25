@@ -12,7 +12,7 @@ import { nowIso } from "@/lib/now";
  * so a watermark there would measure offline rows against a mark set in
  * sandbox. Per-environment counting falls out of the file layout for free.
  *
- * The count is over INGEST time — `first_seen_at`, written once when Studio
+ * The count is over INGEST time — `first_seen_at`, written once when PayPal Emulator
  * stores a row — and never over `created_at`/`received_at`, which are
  * PayPal's clock: a sync of a month of history is dated in the past and
  * would count zero, and the sample re-base moves the seeded set forward

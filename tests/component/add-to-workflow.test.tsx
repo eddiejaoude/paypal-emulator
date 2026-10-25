@@ -78,7 +78,7 @@ describe("AddToWorkflow", () => {
     renderForm();
 
     expect((await screen.findByRole("alert")).textContent).toMatch(
-      /^Studio could not list your saved workflows/,
+      /^PayPal Emulator could not list your saved workflows/,
     );
     expect(picker().value).toBe("new");
     expect(screen.getByLabelText("New workflow name")).toBeTruthy();

@@ -44,7 +44,7 @@ export const STATE_COPY: Record<StepState, { label: string; tone: Tone }> = {
 /**
  * Which chip a step wears. The word never changes, so "waiting", "failed",
  * "not configured" and "not expected" stay four answers; only the one step
- * Studio is listening for is drawn in blue, because at 2 of 6 every unreached
+ * PayPal Emulator is listening for is drawn in blue, because at 2 of 6 every unreached
  * step used to carry the same blue clock and the eye had no cue which one the
  * recording was actually waiting on (review finding 9).
  */
@@ -116,7 +116,7 @@ function SnippetLine({ snippet }: { snippet: Snippet }) {
  * the evidence does not carry renders nothing, rather than an empty box
  * claiming there is something to open.
  *
- * Rendered through `JsonBlock`, which is the one way Studio shows a
+ * Rendered through `JsonBlock`, which is the one way PayPal Emulator shows a
  * developer a JSON body (components/ui/json-view.tsx): the same colours as
  * the API Requests inspector, and the same focusable scroller, so a payload
  * read here and the same payload read there are one surface rather than two.

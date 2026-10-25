@@ -137,12 +137,12 @@ export default async function SettingsPage({
   const verification = profileVerification(activeProfile);
   // What Reset would delete besides this environment's own file, named in the
   // confirm strip. A synchronous directory read (it opens nothing), and it
-  // names a reason in `unswept` for each state where Studio cannot tell an
+  // names a reason in `unswept` for each state where PayPal Emulator cannot tell an
   // orphaned sandbox file from a live one — the strip has to say so rather
   // than promise the sweep it cannot perform.
   const orphaned = listOrphanedEnvDbs();
 
-  // Placeholders, not values. Studio reads no credentials from the process
+  // Placeholders, not values. PayPal Emulator reads no credentials from the process
   // environment any more, so `$PAYPAL_CLIENT_ID` would expand to nothing in
   // the developer's shell and the 401 that followed would read as PayPal's
   // fault rather than an empty variable's.
@@ -233,7 +233,8 @@ export default async function SettingsPage({
               {MODE_LABEL.offline}: no sandbox app needed
             </p>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Studio is answering every PayPal call from the built-in emulator.{" "}
+              PayPal Emulator is answering every PayPal call from the built-in
+              emulator.{" "}
               {/* On the Sandbox tab, "go to the Sandbox tab" was a circular
                   instruction printed 100px above the button it means. */}
               {/* "Add … then switch": the add stores and selects an app and
@@ -341,7 +342,7 @@ export default async function SettingsPage({
               <section id="sandbox-profiles" className="scroll-mt-6">
                 <SectionLabel
                   title="Sandbox profiles"
-                  description="What the last token exchanges granted, a test that runs one now, and the sandbox apps Studio can switch between."
+                  description="What the last token exchanges granted, a test that runs one now, and the sandbox apps PayPal Emulator can switch between."
                 />
                 <CredentialsSection
                   profiles={profiles}
@@ -356,7 +357,7 @@ export default async function SettingsPage({
               <section id="credential-check" className="scroll-mt-6">
                 <SectionLabel
                   title="The same call, by hand"
-                  description="What Studio does when it adds a sandbox: paste your own Client ID and Secret in to confirm PayPal accepts them outside Studio too."
+                  description="What PayPal Emulator does when it adds a sandbox: paste your own Client ID and Secret in to confirm PayPal accepts them outside PayPal Emulator too."
                 />
                 <div className="rounded-lg border border-zinc-800 bg-zinc-900">
                   <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
@@ -391,8 +392,8 @@ export default async function SettingsPage({
                       </span>
                       . A 401 with{" "}
                       <span className="font-mono">invalid_client</span> usually
-                      means the credentials came from the Live tab, which Studio
-                      has no use for.
+                      means the credentials came from the Live tab, which PayPal
+                      Emulator has no use for.
                     </p>
                   </div>
                 </div>
@@ -402,10 +403,10 @@ export default async function SettingsPage({
         )}
 
         {/* Everything about where an event goes is in the left column:
-            Studio's own endpoint, the address it forwards to, and the
+            PayPal Emulator's own endpoint, the address it forwards to, and the
             control that sets that address. The control used to be a
             read-only row naming STUDIO_FORWARD_URL, so every "Open Settings"
-            in Studio landed on a page that could not do what it promised
+            in PayPal Emulator landed on a page that could not do what it promised
             (#1015). */}
         {tab === "webhooks" && (
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
@@ -414,14 +415,14 @@ export default async function SettingsPage({
               <section id="webhook-proxy" className="scroll-mt-6">
                 <SectionLabel
                   title="Webhook proxy"
-                  description="PayPal sends events to Studio, which stores them and forwards to your app."
+                  description="PayPal sends events to PayPal Emulator, which stores them and forwards to your app."
                 />
                 <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-                  {/* Step 1 — Studio receives */}
+                  {/* Step 1 — PayPal Emulator receives */}
                   <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
                     <div>
                       <p className="font-mono text-xs font-medium text-zinc-400">
-                        Studio receives at
+                        PayPal Emulator receives at
                       </p>
                       <p className="mt-0.5 text-xs text-zinc-400">
                         Registered with PayPal via Cloudflare tunnel
@@ -435,17 +436,17 @@ export default async function SettingsPage({
                     </div>
                   </div>
 
-                  {/* Step 2 — Studio forwards */}
+                  {/* Step 2 — PayPal Emulator forwards */}
                   <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-4 py-3.5">
                     <div>
                       <p className="font-mono text-xs font-medium text-zinc-400">
-                        Studio forwards to
+                        PayPal Emulator forwards to
                       </p>
                       <p className="mt-0.5 text-xs text-zinc-400">
                         {forward === null
                           ? "Not configured: events are stored but not forwarded"
                           : forward.source === "env"
-                            ? "STUDIO_FORWARD_URL in Studio's environment"
+                            ? "STUDIO_FORWARD_URL in PayPal Emulator's environment"
                             : `${FORWARD_TARGET_LABEL}, set below`}
                       </p>
                     </div>
@@ -466,7 +467,7 @@ export default async function SettingsPage({
                   {/* Info note */}
                   <div className="px-4 py-3">
                     <p className="text-xs text-zinc-400">
-                      Studio stores every event regardless. Use the{" "}
+                      PayPal Emulator stores every event regardless. Use the{" "}
                       <Link
                         href="/dashboard/webhooks"
                         className="text-zinc-400 hover:text-zinc-300 underline underline-offset-2"
@@ -480,12 +481,12 @@ export default async function SettingsPage({
                 </div>
               </section>
 
-              {/* The control the "Open Settings" links across Studio land on
+              {/* The control the "Open Settings" links across PayPal Emulator land on
                   (FORWARD_TARGET_HREF names this anchor). */}
               <section id="forward-target" className="scroll-mt-6">
                 <SectionLabel
                   title={FORWARD_TARGET_LABEL}
-                  description="Where Studio forwards every webhook it receives or fires: your app's handler. Clear it and Studio still stores and shows every event."
+                  description="Where PayPal Emulator forwards every webhook it receives or fires: your app's handler. Clear it and PayPal Emulator still stores and shows every event."
                 />
                 <ForwardTargetForm
                   current={forward?.url ?? ""}
@@ -499,7 +500,7 @@ export default async function SettingsPage({
             <section id="sync-configuration" className="scroll-mt-6">
               <SectionLabel
                 title="Sync configuration"
-                description="Control how Studio fetches data from the PayPal API."
+                description="Control how PayPal Emulator fetches data from the PayPal API."
               />
               <SyncSettingsForm
                 currentDays={syncDays}

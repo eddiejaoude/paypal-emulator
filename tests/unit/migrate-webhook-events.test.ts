@@ -69,7 +69,7 @@ const ATTEMPT = JSON.stringify([
 ]);
 
 /**
- * One row per verification state Studio can hold, delivered and not, so the
+ * One row per verification state PayPal Emulator can hold, delivered and not, so the
  * migration is judged on the whole space rather than the happy path.
  */
 const ROWS: Array<{
@@ -190,7 +190,7 @@ describe.each([
     const rows = await migratedRows(env);
     for (const row of ROWS) {
       const stored = rows.get(row.id);
-      // Studio never recorded where these came from...
+      // PayPal Emulator never recorded where these came from...
       expect(stored?.origin).toBe("unknown");
       // ...nor whether it applied them. Not false — unknown.
       expect(stored?.processed).toBeNull();

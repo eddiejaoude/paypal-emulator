@@ -1,5 +1,5 @@
 /**
- * The wiring block Studio prints once at startup (#1025).
+ * The wiring block PayPal Emulator prints once at startup (#1025).
  *
  * Asserted through the REAL boot hook where the issue's criteria are about
  * the boot (once, after the seed, never past a refusal, only in the nodejs
@@ -91,7 +91,9 @@ describe("the boot", () => {
     expect(boot).toEqual(["seed", "wiring"]);
     expect(info).toHaveBeenCalledTimes(1);
     const block = String(info.mock.calls[0]?.[0]);
-    expect(block.split("\n")[0]).toBe("[studio] Wire your app to Studio:");
+    expect(block.split("\n")[0]).toBe(
+      "[studio] Wire your app to PayPal Emulator:",
+    );
     expect(row(block, "Dashboard")).toBe("http://localhost:2999/dashboard");
     expect(row(block, "Point your app at")).toBe(
       "PAYPAL_API_BASE=http://localhost:2999/api/paypal",

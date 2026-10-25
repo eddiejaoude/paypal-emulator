@@ -17,12 +17,12 @@ import { SubscriberPriceHeadline } from "@/components/dashboard/subscriber-price
 
 /**
  * The buyer-approval card for a REAL PayPal sandbox return. A buyer who
- * approved on paypal.com is redirected back to Studio's /approve route; this
+ * approved on paypal.com is redirected back to PayPal Emulator's /approve route; this
  * fetches the single resource, upserts it so the dashboard shows it, and
  * renders the real status in the emulator flow's chrome, which labels it a
  * PayPal sandbox return rather than a simulation (ApprovalChrome, #671).
  *
- * Rendered only when Studio is not offline — the page guards that — so no
+ * Rendered only when PayPal Emulator is not offline — the page guards that — so no
  * PayPal call is ever made from the offline server.
  *
  * Only the standalone /approve page renders this card (the dashboard overlay
@@ -80,7 +80,7 @@ function NotFound({
 }
 
 /**
- * PayPal answered with the order, and the answer carried no money Studio could
+ * PayPal answered with the order, and the answer carried no money PayPal Emulator could
  * store (orderFromDetail refuses to guess a currency). Nothing was written, so
  * this is NOT the not-found state: saying so about an order PayPal just
  * described would send the developer looking for the wrong bug.
@@ -94,8 +94,8 @@ function NoAmountReported({ id }: { id: string }) {
         </h1>
         <p className="mt-1 text-xs text-zinc-400">
           PayPal described this order without an amount, which is what a create
-          answers unless your app asked for the full representation. Studio will
-          not invent a currency, so nothing is stored on your{" "}
+          answers unless your app asked for the full representation. PayPal
+          Emulator will not invent a currency, so nothing is stored on your{" "}
           <Link
             href="/dashboard/payments"
             className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
@@ -171,12 +171,12 @@ function SnapshotReturn({
     <>
       <div className="rounded-md border border-amber-900/50 bg-amber-950/30 px-4 py-3">
         <h1 className="text-sm font-medium text-amber-400">
-          Approved at PayPal, not shown in Studio yet
+          Approved at PayPal, not shown in PayPal Emulator yet
         </h1>
         <p className="mt-1 text-xs text-zinc-400">
-          Studio is showing the {SNAPSHOT_LABEL.toLowerCase()}, which makes no
-          PayPal calls and no changes, so this {kind} is not on your dashboard
-          yet. Open the{" "}
+          PayPal Emulator is showing the {SNAPSHOT_LABEL.toLowerCase()}, which
+          makes no PayPal calls and no changes, so this {kind} is not on your
+          dashboard yet. Open the{" "}
           <Link
             href="/dashboard"
             className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"

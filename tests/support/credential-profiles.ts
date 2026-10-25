@@ -1,7 +1,7 @@
 /**
- * Changing what Studio has to authenticate with, from inside a test.
+ * Changing what PayPal Emulator has to authenticate with, from inside a test.
  *
- * Credentials are stored profiles, so "Studio has no credentials" is an edit
+ * Credentials are stored profiles, so "PayPal Emulator has no credentials" is an edit
  * to `state.json` rather than an edit to the environment. Several files need
  * to flip that mid-run — a guard is only proven by watching it fire
  * and then stand down — and each of them was about to grow its own copy of the
@@ -66,7 +66,7 @@ export async function setStoredProfiles(
   await setConfig(CREDENTIAL_PROFILES_KEY, JSON.stringify(profiles));
 }
 
-/** Leave Studio with nothing to authenticate as. */
+/** Leave PayPal Emulator with nothing to authenticate as. */
 export async function clearStoredProfiles(): Promise<void> {
   await setStoredProfiles([]);
 }

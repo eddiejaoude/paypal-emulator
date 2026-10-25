@@ -78,7 +78,7 @@ function DocsBrand({
       <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-900 text-zinc-300">
         <IconStudioMark />
       </span>
-      <span className="font-semibold text-zinc-100">PayPal Studio</span>
+      <span className="font-semibold text-zinc-100">PayPal Emulator</span>
       <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
         Docs
       </span>

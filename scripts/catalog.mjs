@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * catalog-as-code CLI — a thin client to Studio's own /api/catalog route, so
+ * catalog-as-code CLI — a thin client to PayPal Emulator's own /api/catalog route, so
  * there is one code path to PayPal (the lockfile, retries, and the emulator
- * all live server-side). Studio must be running.
+ * all live server-side). PayPal Emulator must be running.
  *
  *   npm run catalog:status -- offline    quick in-sync / drift summary
  *   npm run catalog:plan   -- offline    dry-run diff (no writes)
  *   npm run catalog:apply  -- offline    reconcile the environment
  *
- * Env: STUDIO_URL (default http://127.0.0.1:2999) points at a running Studio.
+ * Env: STUDIO_URL (default http://127.0.0.1:2999) points at a running PayPal Emulator.
  * Environments: offline (the built-in emulator) and sandbox (real PayPal
- * sandbox — Studio must be running in that mode).
+ * sandbox — PayPal Emulator must be running in that mode).
  */
 
 const BASE = process.env.STUDIO_URL ?? "http://127.0.0.1:2999";
@@ -34,9 +34,9 @@ Commands:
 
 Env:
   offline  the built-in emulator (no credentials)
-  sandbox  PayPal sandbox; Studio must be running in sandbox mode
+  sandbox  PayPal sandbox; PayPal Emulator must be running in sandbox mode
 
-Requires a running Studio (npm run dev). Override its URL with STUDIO_URL.`);
+Requires a running PayPal Emulator (npm run dev). Override its URL with STUDIO_URL.`);
 }
 
 async function call(method, path, body) {
@@ -50,7 +50,7 @@ async function call(method, path, body) {
   } catch (err) {
     if (err?.cause?.code === "ECONNREFUSED" || err?.code === "ECONNREFUSED") {
       console.error(
-        red("✗ Can't reach Studio at ") +
+        red("✗ Can't reach PayPal Emulator at ") +
           bold(BASE) +
           red(".\n") +
           `  Start it first:  ${bold("npm run dev")}\n` +
@@ -228,7 +228,7 @@ async function main() {
   if (!TARGET_ENVS.includes(env)) {
     console.error(
       red(
-        `Unknown environment "${env}". Studio has no live mode: ` +
+        `Unknown environment "${env}". PayPal Emulator has no live mode: ` +
           `target offline or sandbox.\n`,
       ),
     );

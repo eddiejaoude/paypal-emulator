@@ -80,14 +80,14 @@ function Trend({ trend }: { trend: readonly number[] }) {
 }
 
 /**
- * What Studio can honestly say about a group. The catalog's explanation
+ * What PayPal Emulator can honestly say about a group. The catalog's explanation
  * where it has one; the plain statement that it has none, with PayPal's
  * reference, where the identifier is real but uncatalogued; and nothing but
  * "unknown" where the body named no identifier at all (#355 acceptance: an
  * unknown shape is never handed guessed advice).
  *
  * A group of sandbox calls PayPal did not answer, or answered with a 5xx,
- * links PayPal's sandbox status page once, in every branch but Studio's own
+ * links PayPal's sandbox status page once, in every branch but PayPal Emulator's own
  * refusal (#1033). That is not a guess about the body: the group's key holds
  * its target and status, so every call in it went to the sandbox and got
  * that answer, and a 502 gateway page is the unknown shape an outage most
@@ -98,10 +98,10 @@ function Guidance({ group }: { group: ErrorGroup }) {
     return (
       <section>
         <SectionLabel as="p" className="mb-1.5">
-          Why Studio refused
+          Why PayPal Emulator refused
         </SectionLabel>
         <p className="text-xs text-zinc-300">
-          Studio answered these calls itself and did not forward them.
+          PayPal Emulator answered these calls itself and did not forward them.
           {group.message ? ` Its message: ${group.message}` : ""}
         </p>
       </section>
@@ -138,8 +138,8 @@ function Guidance({ group }: { group: ErrorGroup }) {
       </SectionLabel>
       <p className="text-xs text-zinc-300">
         {named
-          ? `Studio has no guidance for ${group.identifiers.join(", ")}. Read the raw responses below, and PayPal's error reference for the identifier.`
-          : "Unknown error shape. The response names no PayPal issue, so Studio offers no advice for it. Read the raw responses below."}
+          ? `PayPal Emulator has no guidance for ${group.identifiers.join(", ")}. Read the raw responses below, and PayPal's error reference for the identifier.`
+          : "Unknown error shape. The response names no PayPal issue, so PayPal Emulator offers no advice for it. Read the raw responses below."}
       </p>
       {(named || statusLink) && (
         <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">

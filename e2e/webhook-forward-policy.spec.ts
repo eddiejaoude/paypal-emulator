@@ -23,15 +23,15 @@ import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
 
 /**
- * The fail-closed forward policy — Studio's promise that a delivery it could
+ * The fail-closed forward policy — PayPal Emulator's promise that a delivery it could
  * not authenticate never reaches the developer's app.
  *
- * Runs against a Studio server whose STUDIO_FORWARD_URL points at a recording
+ * Runs against a PayPal Emulator server whose STUDIO_FORWARD_URL points at a recording
  * sink (see playwright.config.ts), because "was never forwarded" can only be
- * proven from the far end: the assertions read the sink's inbox, not Studio's
+ * proven from the far end: the assertions read the sink's inbox, not PayPal Emulator's
  * own account of itself.
  *
- * Every verification state Studio can reach without real PayPal credentials is
+ * Every verification state PayPal Emulator can reach without real PayPal credentials is
  * covered here: studio-signed, failed, and unverified — plus the tunnel-origin
  * refusal. The `verified` and `polled` states need PayPal (or the poller) and
  * are pinned in tests/unit/webhook-policy.test.ts and tests/unit/poller.test.ts.
@@ -40,7 +40,7 @@ import { at } from "@/tests/support/at";
 const ROUTE = "/api/webhooks/paypal";
 const SIGNING_KEY = "paypal-studio-offline-signing-key";
 
-/** Studio's documented offline scheme, reimplemented the way a user would. */
+/** PayPal Emulator's documented offline scheme, reimplemented the way a user would. */
 function sign(
   transmissionId: string,
   transmissionTime: string,
@@ -104,7 +104,7 @@ function expectSinkDeliveries(
 }
 
 /**
- * POST a Studio-signed delivery. `signedBody` signs a different body than the
+ * POST a PayPal Emulator-signed delivery. `signedBody` signs a different body than the
  * one sent (an in-transit modification); `origin` sends the `Origin` header a
  * browser would attach, which no real delivery ever carries.
  */
@@ -136,7 +136,7 @@ async function deliver(
   });
 }
 
-/** This project's Studio server writes here (see e2e/support/data-dirs.mjs). */
+/** This project's PayPal Emulator server writes here (see e2e/support/data-dirs.mjs). */
 const DATA_DIR = E2E_DATA_DIRS.forward;
 
 /** The id the emulator signs a delivery as with no endpoint registered. */
@@ -146,7 +146,7 @@ const EMULATOR_WEBHOOK_ID = "WH-MOCK-EP-EMULATOR";
  * POST a delivery signed the way PayPal signs — `SHA256withRSA` over
  * `transmission_id|transmission_time|webhook_id|crc32(body)` — with the
  * keypair this install generated into its data dir. Written from PayPal's
- * docs rather than through Studio's signer, so the route's verification is
+ * docs rather than through PayPal Emulator's signer, so the route's verification is
  * what is under test.
  *
  * `tamper` modifies the body AFTER it is signed (an in-transit change);
@@ -198,7 +198,7 @@ interface DeliveryResult {
   received: boolean;
   verification: string;
   /**
-   * Whether Studio STARTED a forward — the relay is queued, not awaited, so
+   * Whether PayPal Emulator STARTED a forward — the relay is queued, not awaited, so
    * the route cannot report whether the app accepted it. That lands on the
    * event as a forward attempt.
    */
@@ -209,7 +209,7 @@ interface DeliveryResult {
 }
 
 /**
- * Offline Studio seeds its sample dataset on the first dashboard render, and
+ * Offline PayPal Emulator seeds its sample dataset on the first dashboard render, and
  * that seed RESETS the event store. Touch the dashboard once before any
  * delivery so the seed is done — otherwise a delivery stored before it would
  * be wiped, and this suite would be testing the seeder, not the policy.
@@ -228,7 +228,7 @@ test.beforeAll(async ({ request }) => {
 });
 
 test.describe("Fail-closed webhook forwarding", () => {
-  test("a valid Studio-signed delivery verifies and is forwarded", async ({
+  test("a valid PayPal Emulator-signed delivery verifies and is forwarded", async ({
     request,
   }) => {
     const id = `WH-MOCK-ok-${Date.now()}`;
@@ -270,7 +270,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     expect(await sinkDeliveries(request, id)).toHaveLength(0);
   });
 
-  test("a cross-origin retry cannot re-forward a delivery Studio already holds", async ({
+  test("a cross-origin retry cannot re-forward a delivery PayPal Emulator already holds", async ({
     request,
   }) => {
     // The retry endpoint re-sends a stored payload, so it is the drive-by's
@@ -290,7 +290,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     expect(await sinkDeliveries(request, id)).toHaveLength(1);
   });
 
-  test("a tampered Studio-signed delivery is stored, marked failed, and NEVER forwarded", async ({
+  test("a tampered PayPal Emulator-signed delivery is stored, marked failed, and NEVER forwarded", async ({
     request,
   }) => {
     const id = `WH-MOCK-tampered-${Date.now()}`;
@@ -418,16 +418,16 @@ test.describe("Fail-closed webhook forwarding", () => {
     await expectSinkDeliveries(request, id).toBe(1);
   });
 
-  test("an emulator delivery carries the same Studio forward headers", async ({
+  test("an emulator delivery carries the same PayPal Emulator forward headers", async ({
     request,
   }) => {
     // The emulator is the third delivery path (tunnel and poll being the
     // others) and it used to hand the app a bare set of paypal-* headers —
     // no x-studio-forwarded, no x-studio-signature-verification — so a
-    // handler that branches on them treated offline events as un-Studio
+    // handler that branches on them treated offline events as un-PayPal Emulator
     // traffic. Capturing an emulator order is the shortest route to a real
     // emulator delivery.
-    // Studio's own emulator, answering this test's own request — the shape is
+    // PayPal Emulator's own emulator, answering this test's own request — the shape is
     // fixed by e2e/emulator-api.spec.ts, not by anything external.
     const orderId = await capturedOrder(request, { amount: "31.00" });
 
@@ -672,7 +672,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     await expect(acceptance).toContainText(/Last \d+ real deliver/);
   });
 
-  test("re-seeding the samples keeps deliveries Studio already received", async ({
+  test("re-seeding the samples keeps deliveries PayPal Emulator already received", async ({
     request,
     page,
   }) => {
@@ -706,7 +706,9 @@ test.describe("Fail-closed webhook forwarding", () => {
     await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("Studio-signed").first()).toBeVisible();
+    await expect(
+      dialog.getByText("PayPal Emulator-signed").first(),
+    ).toBeVisible();
     await expect(
       dialog.getByText("This event could not be loaded", { exact: false }),
     ).toHaveCount(0);
@@ -721,7 +723,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     );
   });
 
-  test("a delivery migrated from an older Studio cannot be retried into the app", async ({
+  test("a delivery migrated from an older PayPal Emulator cannot be retried into the app", async ({
     request,
     page,
   }) => {
@@ -785,7 +787,7 @@ test.describe("Fail-closed webhook forwarding", () => {
     });
     db.close();
 
-    // Unverified is only safe when Studio knows it came from loopback. For a
+    // Unverified is only safe when PayPal Emulator knows it came from loopback. For a
     // row that predates origin tracking, it does not.
     const retry = await request.put(ROUTE, { data: { eventId: id } });
     expect(retry.status()).toBe(403);

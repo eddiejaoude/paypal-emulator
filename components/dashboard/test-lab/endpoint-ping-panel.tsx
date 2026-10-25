@@ -63,7 +63,7 @@ export function EndpointPingSection({
     <SandboxSection
       id="endpoint-ping"
       title="Endpoint reachability"
-      description="Ask PayPal to deliver a simulated event to your registered endpoint: verifies delivery and signature validation end-to-end. PayPal generates the payload, so resource IDs won't match Studio data."
+      description="Ask PayPal to deliver a simulated event to your registered endpoint: verifies delivery and signature validation end-to-end. PayPal generates the payload, so resource IDs won't match PayPal Emulator data."
     >
       <form onSubmit={handlePing} className="flex flex-col gap-3">
         <div>

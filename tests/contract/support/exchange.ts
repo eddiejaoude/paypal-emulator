@@ -2,7 +2,7 @@
  * The one request/response shape both surfaces speak.
  *
  * A contract scenario (tests/contract/support/scenarios.ts) is written once
- * and executed twice — against PayPal's sandbox and against Studio's own
+ * and executed twice — against PayPal's sandbox and against PayPal Emulator's own
  * emulator — so neither side may leak its transport into the scenario. What
  * crosses that line is deliberately small: a method, an API path, a body, and
  * which credential to present.

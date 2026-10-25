@@ -12,7 +12,7 @@
  *     answer has to be empty rather than a fallback to fixtures, or a
  *     developer whose filters matched no transactions is shown fabricated
  *     rows as their account.
- *   • an id is Studio's row key, and PayPal's `transaction_id` is a fallback
+ *   • an id is PayPal Emulator's row key, and PayPal's `transaction_id` is a fallback
  *     that must resolve only when it names exactly one row. One
  *     `transaction_id` can cover several reporting rows, and picking one
  *     arbitrarily would show the wrong money on a page whose URL looks right.
@@ -77,7 +77,7 @@ const webhooks = await import("@/lib/webhook-store");
 const { GET: searchGet } = await import("@/app/api/studio/search/route");
 
 /**
- * A stored reporting row. `rowKey` is Studio's key, `transactionId` PayPal's.
+ * A stored reporting row. `rowKey` is PayPal Emulator's key, `transactionId` PayPal's.
  * `overrides` is how a case states the one field it is about — the status the
  * timeline ladder reads, say — without a second seeding path per case.
  */
@@ -387,7 +387,7 @@ describe("the money on a customer profile", () => {
     // Transaction Search sync writes no refundedAmount at all
     // (lib/paypal-api.ts, lib/transaction-status.ts, which maps only
     // D/P/S/V). Nothing enforces it either: the column is REAL NOT NULL
-    // DEFAULT 0 with no CHECK and the status round-trips from older Studio
+    // DEFAULT 0 with no CHECK and the status round-trips from older PayPal Emulator
     // versions, so a migrated database can hold it and the read has to
     // answer for it (#319). Seeded here for the same reason the store is
     // seeded rather than mocked: what is under test is the SQL. The
@@ -593,7 +593,7 @@ describe("the status a timeline claims", () => {
   // Reporting rows and orders walk different ladders in buildTimeline, and
   // the split is the contract: a Transaction Search row reports how a
   // transaction ENDED (status S/V/P/D), never WHAT the event was — that
-  // would take transaction_event_code, which Studio does not persist. So a
+  // would take transaction_event_code, which PayPal Emulator does not persist. So a
   // reporting row never gets an orders-style capture step, and "captured" on
   // one would be an event PayPal never reported.
 
@@ -633,7 +633,7 @@ describe("the status a timeline claims", () => {
   });
 
   it("reports nothing refunded, not the whole amount, when the row carries no refunded total", async () => {
-    // `refundedAmount` is optional and a row migrated from an older Studio
+    // `refundedAmount` is optional and a row migrated from an older PayPal Emulator
     // arrives without one (it reads back as undefined — lib/sync-store,
     // rowToPayment). Falling back to the payment's own amount would tell the
     // developer the entire capture came back.
@@ -808,7 +808,7 @@ describe("a search before the first sync", () => {
   // Nothing here seeds the store: the absent sync marker is what selects the
   // sample branch, and afterEach is what keeps it absent.
 
-  it("finds a reporting row by Studio's row key and by PayPal's transaction id", async () => {
+  it("finds a reporting row by PayPal Emulator's row key and by PayPal's transaction id", async () => {
     const rowKey = (await getPayment(SAMPLE_TRANSACTIONS.completed))?.id ?? "";
 
     const byRowKey = await listPaymentsWithTimelinePage(1, 10, { q: rowKey });
@@ -818,7 +818,7 @@ describe("a search before the first sync", () => {
 
     expect(byRowKey.payments.map((p) => p.id)).toEqual([rowKey]);
     // Held on the promise, not on a clause. A developer pastes the
-    // transaction id from the PayPal dashboard, never Studio's derived key,
+    // transaction id from the PayPal dashboard, never PayPal Emulator's derived key,
     // and an empty page is the wrong answer. A reporting row's key starts
     // with its transaction id (lib/payment-key.ts, transactionRowKey), so
     // the `p.id` clause is what answers this query; #364 removed the

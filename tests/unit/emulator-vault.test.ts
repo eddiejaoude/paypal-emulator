@@ -149,7 +149,7 @@ describe("setup tokens", () => {
         paypal: {
           usage_type: "MERCHANT",
           usage_pattern: "SUBSCRIPTION_PREPAID",
-          description: "Studio subscription",
+          description: "PayPal Emulator subscription",
         },
       },
     });
@@ -734,7 +734,7 @@ describe("the card money path, as sandbox shapes it (#693)", () => {
       ["v2", "checkout", "orders", orderId, "track"],
       {
         capture_id: capture.id,
-        tracking_number: "STUDIO693TRACK",
+        tracking_number: "SAMPLE693TRACK",
         carrier: "FEDEX",
       },
     );

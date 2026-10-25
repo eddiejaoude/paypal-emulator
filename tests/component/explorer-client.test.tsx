@@ -202,7 +202,7 @@ describe("choosing an operation", () => {
     routing.params = new URLSearchParams({ op: CREATE.id });
     actions.load.mockResolvedValue({
       success: false,
-      error: "Studio could not read that operation from the catalog.",
+      error: "PayPal Emulator could not read that operation from the catalog.",
     } satisfies ExplorerOperationResult);
 
     render(<ExplorerClient index={INDEX} target="emulator" />);
@@ -216,7 +216,7 @@ describe("choosing an operation", () => {
     routing.params = new URLSearchParams({ op: CREATE.id });
     actions.load.mockResolvedValue({
       success: false,
-      error: "Studio could not read that operation from the catalog.",
+      error: "PayPal Emulator could not read that operation from the catalog.",
     } satisfies ExplorerOperationResult);
 
     render(<ExplorerClient index={INDEX} target="emulator" />);
@@ -369,7 +369,7 @@ describe("headers the proxy will not carry", () => {
     expect(auth).toHaveProperty("disabled", false);
     expect(auth.getAttribute("aria-disabled")).toBe("true");
     expect(
-      screen.getByText(/Studio mints the token for every call/),
+      screen.getByText(/PayPal Emulator mints the token for every call/),
     ).toBeDefined();
 
     const assertion = screen.getByLabelText("PayPal-Auth-Assertion (optional)");
@@ -557,7 +557,7 @@ describe("sending", () => {
 
     const summary = screen
       .getAllByRole("alert")
-      .find((one) => one.textContent?.includes("Studio did not send"));
+      .find((one) => one.textContent?.includes("PayPal Emulator did not send"));
     expect(summary).toBeDefined();
     expect(summary?.textContent).toContain("/purchase_units");
     expect(summary?.textContent).toContain("A required field is missing.");
@@ -718,7 +718,7 @@ describe("the response pane", () => {
 
     const summary = screen
       .getAllByRole("alert")
-      .find((one) => one.textContent?.includes("Studio did not send"));
+      .find((one) => one.textContent?.includes("PayPal Emulator did not send"));
     expect(summary?.textContent).toContain("no sandbox app stored");
   });
 
@@ -1375,7 +1375,7 @@ describe("test scenarios", () => {
     ).toBeNull();
   });
 
-  it("fills an order id from the orders Studio holds", async () => {
+  it("fills an order id from the orders PayPal Emulator holds", async () => {
     await openScenario(capture, {}, [{ id: "ORD-KNOWN1", status: "APPROVED" }]);
     fireEvent.change(screen.getByLabelText("Known order (optional)"), {
       target: { value: "ORD-KNOWN1" },

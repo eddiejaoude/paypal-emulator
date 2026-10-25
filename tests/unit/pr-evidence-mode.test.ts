@@ -41,7 +41,7 @@ function resolved(config: PlaywrightTestConfig, project: Project, key: UseKey) {
   return project.use?.[key] ?? config.use?.[key];
 }
 
-/** Every Studio server: the entries that carry a throwaway data dir. */
+/** Every PayPal Emulator server: the entries that carry a throwaway data dir. */
 function studioServers(config: PlaywrightTestConfig) {
   return webServersOf(config).filter((server) => server.env?.STUDIO_DATA_DIR);
 }
@@ -145,7 +145,7 @@ describe("PW_PR_EVIDENCE=1", () => {
     });
   });
 
-  it("freezes every Studio server at EVIDENCE_NOW in UTC, except the visual server's own pins", async () => {
+  it("freezes every PayPal Emulator server at EVIDENCE_NOW in UTC, except the visual server's own pins", async () => {
     const { config, evidence } = await loadWith("1");
     const servers = studioServers(config);
     expect(servers.length).toBeGreaterThan(1);

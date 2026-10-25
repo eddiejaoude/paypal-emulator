@@ -1,7 +1,7 @@
 /**
  * The portable debugging session (#360): one journey's recorded evidence,
  * redacted, as a folder of plain files a teammate or PayPal support can open
- * without Studio running.
+ * without PayPal Emulator running.
  *
  * A journey (lib/journey-store.ts) is already the correlated trace: the calls
  * that named one order or one resource, the deliveries whose payload named
@@ -114,16 +114,16 @@ export type EvidenceSource =
 
 /**
  * How each source reads in the files. The emulator line says "synthetic" in
- * so many words, because a reader holding this archive cannot ask Studio
+ * so many words, because a reader holding this archive cannot ask PayPal Emulator
  * which records PayPal produced.
  */
 export const EVIDENCE_SOURCE_LABEL: Record<EvidenceSource, string> = {
-  emulator: "Studio emulator. Synthetic, not PayPal sandbox evidence.",
+  emulator: "PayPal Emulator emulator. Synthetic, not PayPal sandbox evidence.",
   sandbox: "PayPal sandbox.",
   cassette:
     "Cassette replay. Answered from a file recorded earlier, not by PayPal at the time.",
   unconfirmed:
-    "Unconfirmed. Studio could not establish whether PayPal or something else sent it.",
+    "Unconfirmed. PayPal Emulator could not establish whether PayPal or something else sent it.",
 };
 
 export type SessionRecordKind = "request" | "webhook" | "resource";
@@ -144,7 +144,7 @@ export interface SessionRecord {
  *
  *   omitted      the developer left it out, or the archive limit did
  *   truncated    part of it is missing: cut at recording, or to fit a limit
- *   unavailable  Studio never held it
+ *   unavailable  PayPal Emulator never held it
  */
 export type OmissionKind = "omitted" | "truncated" | "unavailable";
 
@@ -301,7 +301,7 @@ function callSource(target: string): EvidenceSource {
 
 /**
  * Where a delivery came from, from how its authenticity was established
- * (lib/webhook-policy.ts). Studio's own signature proves the emulator sent
+ * (lib/webhook-policy.ts). PayPal Emulator's own signature proves the emulator sent
  * it; PayPal's verification or a poll over PayPal's API proves PayPal did;
  * anything else proves neither.
  */
@@ -356,7 +356,7 @@ function requestCandidate(call: JourneyCall, position: number): Candidate {
       kind: "truncated",
       record: key,
       detail:
-        "Studio stored only the first 10,000 characters of this request body when it was recorded.",
+        "PayPal Emulator stored only the first 10,000 characters of this request body when it was recorded.",
     });
   }
   if (call.responseBody.endsWith(INGEST_TRUNCATION_MARK)) {
@@ -364,7 +364,7 @@ function requestCandidate(call: JourneyCall, position: number): Candidate {
       kind: "truncated",
       record: key,
       detail:
-        "Studio stored only the first 20,000 characters of this response body when it was recorded.",
+        "PayPal Emulator stored only the first 20,000 characters of this response body when it was recorded.",
     });
   }
   if (call.status === 0) {
@@ -441,7 +441,7 @@ function webhookCandidate(
     gaps.push({
       kind: "unavailable",
       record: key,
-      detail: "Studio stored no delivery headers for this webhook.",
+      detail: "PayPal Emulator stored no delivery headers for this webhook.",
     });
   }
   if (delivery.attempts.length === 0) {
@@ -449,9 +449,9 @@ function webhookCandidate(
       kind: "unavailable",
       record: key,
       detail: delivery.forwardBlockReason
-        ? "No handler attempt: Studio refused to forward this delivery (see forwarding.blockedBecause)."
+        ? "No handler attempt: PayPal Emulator refused to forward this delivery (see forwarding.blockedBecause)."
         : forwardUrl === null
-          ? "No handler attempt: no forwarding target is configured, so Studio had nowhere to send it."
+          ? "No handler attempt: no forwarding target is configured, so PayPal Emulator had nowhere to send it."
           : "No handler attempt was recorded for this delivery.",
     });
   }
@@ -499,9 +499,9 @@ function webhookCandidate(
 }
 
 /**
- * The resource snapshots Studio holds for this journey: its order's stored
+ * The resource snapshots PayPal Emulator holds for this journey: its order's stored
  * state and the reporting rows that reference that order. Every other
- * resource the calls named is listed as unavailable, because Studio keeps no
+ * resource the calls named is listed as unavailable, because PayPal Emulator keeps no
  * snapshot of a capture or a subscription beyond the responses already here.
  */
 function resourceCandidates(evidence: JourneyEvidence): {
@@ -527,7 +527,7 @@ function resourceCandidates(evidence: JourneyEvidence): {
         id: scrubPathAware(order.id),
         source,
         sourceLabel: EVIDENCE_SOURCE_LABEL[source],
-        snapshot: "Studio's stored payment record for this order.",
+        snapshot: "PayPal Emulator's stored payment record for this order.",
         status: order.status,
         amount: order.amount,
         currency: order.currency,
@@ -579,7 +579,7 @@ function resourceCandidates(evidence: JourneyEvidence): {
   const gaps: SessionOmission[] = [...named].map(([key, label]) => ({
     kind: "unavailable",
     record: key,
-    detail: `Studio keeps no stored snapshot of ${scrubPathAware(label)}. The recorded requests that name it are included.`,
+    detail: `PayPal Emulator keeps no stored snapshot of ${scrubPathAware(label)}. The recorded requests that name it are included.`,
   }));
   return { candidates, gaps };
 }
@@ -627,10 +627,10 @@ function fitEntry(candidate: Candidate): {
 
 const REDACTION_RULES: readonly string[] = [
   "Authorization headers keep their scheme and lose their value.",
-  "Access, refresh and id tokens, client secrets, passwords, card numbers and security codes, and bank account numbers are masked by key in every body, the rule Studio applies when it records a call. The OAuth token response keeps only its token type, lifetime, scope, app id and error fields.",
+  "Access, refresh and id tokens, client secrets, passwords, card numbers and security codes, and bank account numbers are masked by key in every body, the rule PayPal Emulator applies when it records a call. The OAuth token response keeps only its token type, lifetime, scope, app id and error fields.",
   `Names, postal addresses, phone numbers, email addresses, card-shaped numbers, credentials in URLs and long opaque tokens are replaced with ${REDACTED} wherever they appear.`,
-  "Request headers are limited to the ones Studio's proxy forwards, and webhook headers to the content type and PayPal's signature headers.",
-  "Studio's metadata is limited to the fields this manifest names. No credential, environment value or sandbox profile secret is read.",
+  "Request headers are limited to the ones PayPal Emulator's proxy forwards, and webhook headers to the content type and PayPal's signature headers.",
+  "PayPal Emulator's metadata is limited to the fields this manifest names. No credential, environment value or sandbox profile secret is read.",
 ];
 
 /** One Markdown table cell: no pipe and no line break may escape it. */
@@ -652,7 +652,7 @@ interface TraceRow {
 
 /**
  * The journey's own trace, row for row, with each row pointing at the record
- * file that holds its evidence. A row Studio derived rather than recorded (a
+ * file that holds its evidence. A row PayPal Emulator derived rather than recorded (a
  * webhook that was still due) points at nothing, and says so by `record: null`.
  */
 function traceRows(
@@ -742,19 +742,19 @@ function readme(input: {
 }): string {
   const { manifest, trace, notes, files } = input;
   const lines: string[] = [
-    "# PayPal Studio debugging session",
+    "# PayPal Emulator debugging session",
     "",
     `**${cell(manifest.trace.title)}**`,
     "",
-    `Exported ${manifest.generatedAt} from PayPal Studio ${manifest.studio.version}. ` +
-      `Studio was using the ${manifest.studio.modeLabel}` +
+    `Exported ${manifest.generatedAt} from PayPal Emulator ${manifest.studio.version}. ` +
+      `PayPal Emulator was using the ${manifest.studio.modeLabel}` +
       (manifest.studio.profile
         ? `, with the sandbox profile "${cell(manifest.studio.profile)}".`
         : ", with no sandbox profile."),
     `The calls in this trace were answered by: ${manifest.trace.evidenceMode}. ${manifest.trace.recordedFrom}.`,
     "",
-    "Every file here is plain JSON or Markdown: open it in any editor, Studio does not need to be running. " +
-      "Every record names its source. Records from the Studio emulator are synthetic and are not PayPal sandbox evidence.",
+    "Every file here is plain JSON or Markdown: open it in any editor, PayPal Emulator does not need to be running. " +
+      "Every record names its source. Records from the PayPal Emulator emulator are synthetic and are not PayPal sandbox evidence.",
     "",
     "## Reproduction notes",
     "",
@@ -764,7 +764,7 @@ function readme(input: {
     "",
   ];
   if (trace.length === 0) {
-    lines.push("Studio recorded no event for this journey.", "");
+    lines.push("PayPal Emulator recorded no event for this journey.", "");
   } else {
     lines.push(
       "| # | At (ms) | Event | Request | Status | File |",
@@ -945,7 +945,7 @@ export function buildDebugSession(sources: DebugSessionSources): DebugSession {
               kind: "unavailable" as const,
               record: null,
               detail:
-                "Studio holds no recorded call or delivery for this journey.",
+                "PayPal Emulator holds no recorded call or delivery for this journey.",
             },
           ]
         : []),

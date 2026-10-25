@@ -206,7 +206,7 @@ describe("what a response's top-level id actually is", () => {
   });
 
   it("keeps the subscription link when the capture answers with no body", () => {
-    // What Studio's own emulator does: 202 and nothing to read. The path is
+    // What PayPal Emulator's own emulator does: 202 and nothing to read. The path is
     // still evidence, and it is all there is.
     expect(
       refs(
@@ -248,7 +248,7 @@ describe("Orders v2 and Transaction Search stay separate records", () => {
   });
 
   it("never derives an order from a capture id's shape", () => {
-    // lib/event-mapping.ts does exactly this derivation for Studio's own
+    // lib/event-mapping.ts does exactly this derivation for PayPal Emulator's own
     // webhooks, from the `up` link. Here the capture is all that was named,
     // so the capture is all that is linked: an id is opaque.
     const found = refs(

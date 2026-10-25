@@ -20,7 +20,7 @@ import {
 } from "@playwright/test";
 import { SAMPLE_PLANS } from "@/lib/sample-ids";
 
-/** The emulator's base path, relative to the Studio under test. */
+/** The emulator's base path, relative to the PayPal Emulator under test. */
 export const MOCK = "/api/mock";
 
 /**

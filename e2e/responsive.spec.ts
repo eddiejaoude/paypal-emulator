@@ -239,7 +239,7 @@ test.describe("Dashboard on a phone", () => {
     const routes = await navRoutes(drawer(page));
     await page.keyboard.press("Escape");
 
-    // The landing page carries the widest fixed-width content Studio has —
+    // The landing page carries the widest fixed-width content PayPal Emulator has —
     // 236px diagram cards inside a fixed-height canvas, and a <pre> of shell
     // commands — and no nav links to it, so it is named here (#178).
     for (const route of ["/", ...routes]) {

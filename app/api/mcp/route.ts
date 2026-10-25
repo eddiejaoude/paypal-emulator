@@ -2,9 +2,9 @@
  * MCP endpoint — Streamable HTTP transport for the Model Context Protocol.
  *
  * An agent (Claude Code, Cursor, …) POSTs JSON-RPC 2.0 messages here to list
- * and call Studio's tools. Wire it up with:
+ * and call PayPal Emulator's tools. Wire it up with:
  *
- *   claude mcp add --transport http studio http://127.0.0.1:2999/api/mcp
+ *   claude mcp add --transport http PayPal Emulator http://127.0.0.1:2999/api/mcp
  *
  * Off by default: while disabled the endpoint answers a bare 404 to every verb,
  * so it reads as "not here" to anything probing it. The developer enables it
@@ -17,7 +17,7 @@
  *     since non-browser clients send no Origin for the Origin gate to catch.
  *   • Origin, when present, must be loopback — rejects drive-by browser pages
  *     via a fixed allowlist (resistant to DNS rebinding).
- *   • MCP-Protocol-Version, when present, must be a revision Studio speaks —
+ *   • MCP-Protocol-Version, when present, must be a revision PayPal Emulator speaks —
  *     the transport spec requires HTTP 400 otherwise. Absent means a client
  *     written before the header existed; the spec says to assume 2025-03-26
  *     and serve it, not to reject.
@@ -68,7 +68,7 @@ export async function POST(req: Request): Promise<Response> {
   const forbidden = forbiddenLocalControl(req, "MCP endpoint");
   if (forbidden) return forbidden;
 
-  // Version check before the body is read: a client on a revision Studio
+  // Version check before the body is read: a client on a revision PayPal Emulator
   // can't serve gets one clear 400 (with the supported list in `data`) rather
   // than a reply that silently means something else in its dialect.
   const versionError = checkProtocolVersion(

@@ -123,7 +123,7 @@ export async function discardRecordingAction(
  * Follow the newly created checkout instead, preserving the one being left.
  *
  * The two answers to a second root request are deliberately symmetrical: both
- * end with two journeys, and neither merges the evidence. Studio never picks
+ * end with two journeys, and neither merges the evidence. PayPal Emulator never picks
  * for the developer, because the two checkouts can only be told apart by
  * which one they meant.
  */

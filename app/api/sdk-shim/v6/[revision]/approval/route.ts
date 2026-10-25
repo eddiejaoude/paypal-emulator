@@ -1,9 +1,9 @@
 /**
  * GET /api/sdk-shim/v6/<revision>/approval?token=<id>: whether the buyer
- * approved the order, subscription or setup token that Studio's v6 SDK
+ * approved the order, subscription or setup token that PayPal Emulator's v6 SDK
  * shim opened its checkout popup for (#620). lib/sdk-shim/approval.ts decides.
  *
- * This is the one Studio endpoint a developer's page fetches, and that page
+ * This is the one PayPal Emulator endpoint a developer's page fetches, and that page
  * is another origin (its own port), so it is the one route that answers with
  * CORS headers. Kept narrow on purpose:
  *
@@ -60,7 +60,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     return jsonError(
       404,
       "STUDIO_SDK_SHIM_REVISION",
-      `Studio serves its v6 SDK shim at revision ${SDK_SHIM_REVISION} only ` +
+      `PayPal Emulator serves its v6 SDK shim at revision ${SDK_SHIM_REVISION} only ` +
         `(${SDK_SHIM_APPROVAL_PATH}). Reload the page so it loads the current shim.`,
       undefined,
       { headers },
@@ -82,7 +82,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     return jsonError(
       409,
       "STUDIO_EMULATOR_DISABLED",
-      "Studio is showing real PayPal data, so its offline checkout is off " +
+      "PayPal Emulator is showing real PayPal data, so its offline checkout is off " +
         "and nothing was approved here. Load PayPal's SDK from " +
         "https://www.sandbox.paypal.com/web-sdk/v6/core while you test " +
         "against the sandbox.",
@@ -97,7 +97,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
       return jsonError(
         404,
         "STUDIO_TOKEN_NOT_FOUND",
-        `Studio holds no order, subscription or setup token ${token}. It ` +
+        `PayPal Emulator holds no order, subscription or setup token ${token}. It ` +
           "may have been removed by a data reset: create it again.",
         undefined,
         { headers },
@@ -108,9 +108,9 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
     return jsonError(
       500,
       "STUDIO_STORE_UNAVAILABLE",
-      `Studio could not read ${token}: ${
+      `PayPal Emulator could not read ${token}: ${
         err instanceof Error ? err.message : "unknown error"
-      }. Check that Studio's data directory is readable, then try again.`,
+      }. Check that PayPal Emulator's data directory is readable, then try again.`,
       undefined,
       { headers },
     );

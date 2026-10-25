@@ -26,7 +26,7 @@ export function CoverageStrip({
   deliveredSamples: number;
   failed: number;
   /**
-   * Deliveries Studio refused to forward — never mixed into `failed`, which
+   * Deliveries PayPal Emulator refused to forward — never mixed into `failed`, which
    * means "your handler didn't accept it".
    */
   blocked: number;
@@ -63,7 +63,7 @@ export function CoverageStrip({
             {failed}
           </p>
         </Card>
-        <Card title="Deliveries Studio refused to forward because they failed signature verification. Not handler failures: your app never saw them.">
+        <Card title="Deliveries PayPal Emulator refused to forward because they failed signature verification. Not handler failures: your app never saw them.">
           <p className="text-xs text-zinc-400">Blocked</p>
           <p
             className={`mt-2 font-mono text-2xl font-semibold ${blocked > 0 ? "text-orange-400" : "text-zinc-50"}`}

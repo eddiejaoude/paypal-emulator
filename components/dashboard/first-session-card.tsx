@@ -33,8 +33,8 @@ export function FirstSessionCard({ steps }: { steps: FirstSessionStep[] }) {
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
             {allDone
-              ? `All ${steps.length} steps are done: Studio is working with your integration. Record another journey any time to check the full loop again.`
-              : `${done} of ${steps.length} done. Recording a journey from your app is where Studio proves the full loop, step by step, from the first request to your handler's answer.`}
+              ? `All ${steps.length} steps are done: PayPal Emulator is working with your integration. Record another journey any time to check the full loop again.`
+              : `${done} of ${steps.length} done. Recording a journey from your app is where PayPal Emulator proves the full loop, step by step, from the first request to your handler's answer.`}
           </p>
         </div>
         <FirstSessionDismiss allDone={allDone} />

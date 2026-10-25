@@ -11,7 +11,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 import type { ActivityItem } from "@/types";
 
 /**
- * The rail's activity panel: the last few items Studio ingested, plus the two
+ * The rail's activity panel: the last few items PayPal Emulator ingested, plus the two
  * unseen counts its nav rows badge — Activity's (#146) and the API Requests
  * log's, which arrives on the same answer rather than on a poll of its own.
  *

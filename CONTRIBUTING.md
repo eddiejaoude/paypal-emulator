@@ -1,12 +1,12 @@
-# Contributing to PayPal Studio
+# Contributing to PayPal Emulator
 
-Thanks for wanting to help! Studio is a local developer dashboard + PayPal
+Thanks for wanting to help! PayPal Emulator is a local developer dashboard + PayPal
 API emulator; the bar for changes is that they keep the zero-setup offline
 promise intact and never make the emulator lie about how real PayPal behaves.
 
 ## Getting started
 
-Studio needs **Node.js 24 (the Active LTS line) and npm 11**. `.nvmrc` pins
+PayPal Emulator needs **Node.js 24 (the Active LTS line) and npm 11**. `.nvmrc` pins
 the exact version the pre-push gate and CI run, so `nvm use` (or `fnm use`)
 gives you the same runtime and the same bundled npm as every check below. The
 gate refuses to start on any other Node major ("Run `nvm use`: the gate runs
@@ -45,7 +45,7 @@ No PayPal account is needed for most development: offline mode seeds a full
 sample dataset and serves the emulator at `/api/mock`.
 
 A first run with an empty data directory lands on the setup wizard rather than
-the dashboard, because Studio holds no credentials until you give it some.
+the dashboard, because PayPal Emulator holds no credentials until you give it some.
 Click **Start offline instead** to get the sample dataset, or export
 `STUDIO_OFFLINE=1` to pin offline and skip the wizard for good. That is also
 what the test servers and CI do.
@@ -67,7 +67,7 @@ npx playwright test --forbid-only --list      # refuses a focused e2e test; load
 npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
 npm run test:unit:populated                   # the same suite in a throwaway worktree whose .studio/ has data in it
 npm run build             # next build
-npm run audit:prod        # advisories in Studio's and examples/nextjs-checkout's production dependencies (scripts/audit-gate.mjs)
+npm run audit:prod        # advisories in PayPal Emulator's and examples/nextjs-checkout's production dependencies (scripts/audit-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
 git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 npm run coverage:merge                        # both raw dumps → coverage/merged
@@ -286,7 +286,7 @@ machine, which is the push.
 
 ### Secret scanning
 
-Studio handles sandbox client secrets, and request and response bodies get
+PayPal Emulator handles sandbox client secrets, and request and response bodies get
 pasted into fixtures, tests and docs, so both hooks run
 [gitleaks](https://github.com/gitleaks/gitleaks) with the repository's
 `.gitleaks.toml` (#834). GitHub secret scanning and push protection are not
@@ -420,7 +420,7 @@ about that pin, by two different checks, and keeping them apart is the point:
   README to its template (`readmeOf`).
 - **The pin matches upstream.** `npm run paypal:drift` resolves
   PayPal's `main` to an immutable SHA and compares the git blob id of the ten
-  documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
+  documents PayPal Emulator consumes against `lib/emulator/openapi/specs/upstream.json`.
   It reads, it names what moved, and it never writes a tracked file: its only
   write is the untracked cache below. Exit 0 is current, 1 is
   drift with every changed document named, and 2 is "upstream could not be
@@ -469,7 +469,7 @@ The **TypeScript SDK** tab of **Show code** generates calls to
 `lib/sdk-code/paypal-server-sdk.json`, which `scripts/vendor-paypal-sdk.mjs`
 writes from one release of the SDK. `SDK_VERSION` names that release and
 `SDK_INTEGRITY` is its npm `dist.integrity`, checked against the downloaded
-tarball before anything is parsed. The SDK is not a dependency of Studio, so
+tarball before anything is parsed. The SDK is not a dependency of PayPal Emulator, so
 nothing tells you a new release shipped: a bump starts from
 `npm view @paypal/paypal-server-sdk version`. What a developer sees of this
 is described in "The request as code" in `app/docs/api-explorer/page.mdx`.
@@ -620,8 +620,8 @@ rather than by the spec:
 - the viewport is the project's device viewport (1280x720 on the desktop
   projects), and the video is recorded at that size;
 - the color scheme is dark and motion is reduced in the browser; the
-  timezone is UTC in the browser and on every Studio server;
-- the clock is frozen at `EVIDENCE_NOW` on every Studio server (through
+  timezone is UTC in the browser and on every PayPal Emulator server;
+- the clock is frozen at `EVIDENCE_NOW` on every PayPal Emulator server (through
   `e2e/support/frozen-clock.cjs`) and fixed at the same instant in the
   browser (through the coverage fixture every spec imports). The `visual`
   server and spec keep the pins their baselines were taken under.
@@ -630,7 +630,7 @@ A frozen clock gives every write the same timestamp, so a test whose claim is
 about order in time ("an item ingested after the feed was seen is unseen")
 cannot hold under it, however correct the product is. Such a test calls
 `advanceEvidenceClock(page, ms)` from `e2e/support/pr-evidence.ts` between
-the two writes: in evidence mode it moves the page's Studio server forward by
+the two writes: in evidence mode it moves the page's PayPal Emulator server forward by
 `ms` (and only forward) and pins the browser to the same new instant; in a
 normal run it does nothing, because both clocks are real (#990).
 
@@ -791,7 +791,7 @@ because a red test feels like proof.
 ## PayPal sandbox contract suite
 
 `npm run test:contract` is a fourth, **opt-in** layer: it runs the same
-contracts against **PayPal's sandbox** and against Studio's emulator and
+contracts against **PayPal's sandbox** and against PayPal Emulator's emulator and
 diffs the two answers, so the emulator's fidelity is measured against the real
 API instead of against our reading of the docs.
 
@@ -821,7 +821,7 @@ side and the diff.
    and switch to **Sandbox**.
 2. Create a **new sandbox business account** and a **new REST app** on it,
    used for nothing else. The suite creates resources; a throwaway app keeps
-   that residue away from the account you demo Studio with. The app must
+   that residue away from the account you demo PayPal Emulator with. The app must
    accept a card `payment_source`: the Orders v2 scenario captures and refunds
    an order paid with a card (see "The money path" below), and an app that
    refuses the card stops that scenario at its card step. **Invoicing** is
@@ -897,16 +897,16 @@ identifiers are a different matter: neither gate masks `merchant_id` or
   local proxy and accepts nothing but a sandbox host: anything else throws in
   configuration resolution, **before any request is made**
   (`tests/unit/contract-config.test.ts` proves it with `fetch` stubbed to
-  fail). Nothing about that is special to the suite: Studio itself refuses to
+  fail). Nothing about that is special to the suite: PayPal Emulator itself refuses to
   boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or
   `STUDIO_ALLOW_LIVE` set to anything at all), so a shell that could aim the
-  suite at live could not have started Studio either.
+  suite at live could not have started PayPal Emulator either.
 - A sandbox client id and a live one are indistinguishable by inspection:
   both are opaque 80-character strings, so the **host** is the guard.
   Credentials from the live tab of the developer dashboard, sent to the
   sandbox host, earn a 401 and move nothing.
 - **Credentials are never printed.** Everything the suite prints goes through
-  `tests/contract/support/redact.ts`, which composes Studio's two existing
+  `tests/contract/support/redact.ts`, which composes PayPal Emulator's two existing
   gates: `lib/redact.ts` (credentials, by key) and `lib/scrub.ts` (secrets and
   payer identity, by shape). `tests/unit/contract-redaction.test.ts` plants
   real-shaped tokens, card numbers, emails and addresses and asserts none of
@@ -1088,7 +1088,7 @@ Playwright's auto-waiting `toHaveTitle` instead (#508).
 `e2e/visual.spec.ts` (project `visual`) screenshots the surfaces that are
 supposed to hold still: the landing page, the dashboard overview, the payments
 table, the webhook drawer, the docs, the Test Lab, the empty journeys history
-and the journey source chooser. Its Studio server runs with a **frozen clock**
+and the journey source chooser. Its PayPal Emulator server runs with a **frozen clock**
 (`e2e/support/frozen-clock.cjs`), so the seeded dataset renders identical
 pixels on every run. Masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
@@ -1367,7 +1367,7 @@ Before it generates anything, that script checks that both halves arrived
 whole, and exits 1 naming what is missing instead of reporting over what is
 left (#1007):
 
-- every Studio server in `e2e/support/data-dirs.mjs` left a dump written by
+- every PayPal Emulator server in `e2e/support/data-dirs.mjs` left a dump written by
   `next start` itself in `.coverage/e2e-v8/<server>`. The directory is not
   enough: the reset helper, the wait-for-build step and the npx wrapper write
   three dumps into it whatever happens to the server, and a server Playwright
@@ -1592,7 +1592,7 @@ problem as `file:line: message`:
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
-examples are checked as Studio's own routes; other ports (like the reader's
+examples are checked as PayPal Emulator's own routes; other ports (like the reader's
 `http://localhost:3000/api/webhooks/paypal` handler) and all external URLs are
 left alone on purpose.
 
@@ -1627,7 +1627,7 @@ fenced block is a command a reader would paste, and fails.
 
 Exceptions live in the `ALLOWLIST` object at the top of the script and each
 one carries a `why`: platform-provided variables (`GITHUB_*`, `NODE_ENV`) are
-not Studio settings, and the `<your-repo-url>` fallback the landing page
+not PayPal Emulator settings, and the `<your-repo-url>` fallback the landing page
 renders is product copy. Adding an entry is a normal review conversation;
 silently skipping a file is not. When an exception stops matching anything,
 the script says so as a `! stale allowlist` warning, so delete the entry.
@@ -1798,7 +1798,7 @@ on purpose: the point is to catch the copy, not the code.
 
 ## Releases
 
-Studio is released from the default branch; there are no LTS branches, and
+PayPal Emulator is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
 tagging `main` once the whole pre-push gate (the eleven steps under

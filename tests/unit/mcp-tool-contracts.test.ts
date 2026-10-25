@@ -9,7 +9,7 @@
  * What an agent observes is the JSON-RPC reply, so every case here goes in as
  * a `tools/call` message through `handleMessage(message, TOOLS)` and reads the
  * result out of the envelope. No transport stub, no stubbed action, no faked
- * store: the state is seeded through Studio's own stores and entry points,
+ * store: the state is seeded through PayPal Emulator's own stores and entry points,
  * because a handler that refuses correctly against a stub proves nothing about
  * a handler that refuses against a real `state.json`.
  *
@@ -28,7 +28,7 @@
  * `pinnedOfflineByEnv()` true, and both sync entry points then RESEED the
  * samples and answer success (app/actions/sync.ts:205, :348) — the refusal
  * branches this file is about are unreachable under the pin. With the pin
- * absent and no profile stored, offline is still where Studio resolves to
+ * absent and no profile stored, offline is still where PayPal Emulator resolves to
  * (lib/state-store's envForDataSource), which is exactly the state a developer
  * lands in from "Start offline instead".
  *
@@ -269,7 +269,7 @@ describe("refusals when no sandbox profile is stored", () => {
 
     expectRefusal(result, NO_SANDBOX_CREDENTIALS_MESSAGE);
     // The boundary that matters more than the wording: with nothing to
-    // authenticate as, the refusal must leave Studio in the samples. A flip
+    // authenticate as, the refusal must leave PayPal Emulator in the samples. A flip
     // on the way out is an agent pointed at live PayPal by a failed call.
     expect(await getDataSource()).toBe("mock");
   });

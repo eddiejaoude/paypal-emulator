@@ -1,5 +1,5 @@
 /**
- * Write the catalog back to paypal.catalog.ts. Studio runs locally, so "Save"
+ * Write the catalog back to paypal.catalog.ts. PayPal Emulator runs locally, so "Save"
  * in the dashboard means exactly what it says: it rewrites the source file
  * (the one Apply reads and your repo commits). The file stays the source of
  * truth — this just lets you edit it from the UI instead of by hand.

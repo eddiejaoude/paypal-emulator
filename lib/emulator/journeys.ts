@@ -8,9 +8,9 @@ import "server-only";
  * transitions applied by the endpoints an application would call, and the
  * matching webhooks fired AT YOUR HANDLER in the story's own order.
  *
- * Every REST step travels over HTTP through Studio's own recording proxy
+ * Every REST step travels over HTTP through PayPal Emulator's own recording proxy
  * rather than calling the emulator in process. The base is handed in by the
- * caller (app/actions/journey.ts reads the host the developer reached Studio
+ * caller (app/actions/journey.ts reads the host the developer reached PayPal Emulator
  * on) rather than composed from a default port, so a scenario still works on
  * a dev server started with `-p 4000` (#444). The proxy route is the only
  * writer of `api_logs`, so an in-process step left a Test Lab run invisible
@@ -31,12 +31,12 @@ import "server-only";
  * happen:
  *
  *   • The subscription arc — activation, the renewals, the failed payment,
- *     the suspension and the recovery. There Studio stands in for PayPal's
+ *     the suspension and the recovery. There PayPal Emulator stands in for PayPal's
  *     own backoffice rather than for an API client: no merchant call makes a
  *     renewal arrive, so the arc is store writes plus awaited `emitWebhook`.
  *   • `openDisputeForOrder`, because a BUYER opens a dispute and PayPal has
  *     no create API to mirror (lib/emulator/handlers/open-dispute.ts).
- *   • `getSyncedPlans`, a read of Studio's own store to pick a plan to bill.
+ *   • `getSyncedPlans`, a read of PayPal Emulator's own store to pick a plan to bill.
  */
 
 import {
@@ -101,7 +101,7 @@ export interface JourneyRunResult {
  *
  * The same ceiling the bundled example store gives this identical hop
  * (`REQUEST_TIMEOUT_MS`, examples/nextjs-checkout/src/lib/paypal.ts): the
- * call is loopback into Studio's own server, so ten seconds is already a
+ * call is loopback into PayPal Emulator's own server, so ten seconds is already a
  * server that has stopped answering rather than a slow one. There is no
  * such thing here as a request that simply waits — a step with no deadline
  * leaves the Test Lab panel on "Running…" with nothing to report, which is
@@ -138,12 +138,12 @@ async function proxyCall(
   try {
     const res = await fetch(`${proxyBase}/${path}`, {
       method,
-      // Every step of a scenario is Studio's call, never the developer's
+      // Every step of a scenario is PayPal Emulator's call, never the developer's
       // app's, so Health and the Overview leave it out of "your app"
       // (#1052). The recording session still claims it as before.
       headers: { ...init.headers, ...studioOriginHeader("test-lab") },
       ...(init.body === undefined ? {} : { body: init.body }),
-      // Asked of Studio now, and answered by the host it was addressed to:
+      // Asked of PayPal Emulator now, and answered by the host it was addressed to:
       // never Next's data cache, and never a redirect somewhere else — the
       // same fence the proxy itself applies to its forward.
       cache: "no-store",
@@ -182,9 +182,9 @@ async function proxyCall(
 function transportFailure(method: string, path: string, cause: unknown): Error {
   if (isUnexpectedRedirect(cause)) {
     return new Error(
-      `${method} ${path} was answered by a redirect rather than by Studio's ` +
+      `${method} ${path} was answered by a redirect rather than by PayPal Emulator's ` +
         "own proxy, so the scenario stopped instead of following it. Check " +
-        "that nothing else is serving the port Studio runs on, then run the " +
+        "that nothing else is serving the port PayPal Emulator runs on, then run the " +
         "scenario again.",
       { cause },
     );
@@ -199,7 +199,7 @@ function transportFailure(method: string, path: string, cause: unknown): Error {
     );
   }
   return new Error(
-    `Studio could not reach its own proxy for ${method} ${path}. ` +
+    `PayPal Emulator could not reach its own proxy for ${method} ${path}. ` +
       DEV_SERVER_NEXT_STEP,
     { cause },
   );
@@ -819,7 +819,7 @@ const RUNNERS: Record<string, (run: JourneyRun) => Promise<void>> = {
 /** What a run needs from its caller: the proxy base to dial. */
 export interface JourneyRunOptions {
   /**
-   * Studio's own recording proxy, as this request reached Studio
+   * PayPal Emulator's own recording proxy, as this request reached PayPal Emulator
    * (`http://${host}/api/paypal`). Passed in rather than composed here: a
    * base derived from a default port is wrong on every dev server started on
    * another one, and every REST step of a run goes through it (#444).

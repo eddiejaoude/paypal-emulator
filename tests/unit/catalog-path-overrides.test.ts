@@ -49,10 +49,10 @@ tempDataDir("catalog-path-overrides", {
 let scratch: string;
 
 const SAMPLE = {
-  products: { "studio-pro": { name: "Studio Pro" } },
+  products: { "acme-pro": { name: "Acme Pro" } },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Pro Monthly",
       interval: { unit: "MONTH" as const, count: 1 },
       prices: { USD: 20 },
@@ -193,7 +193,7 @@ async function paths() {
   return { lockfilePath, catalogFilePath };
 }
 
-describe("a path override Studio accepts", () => {
+describe("a path override PayPal Emulator accepts", () => {
   it("resolves a relative value against the working directory", async () => {
     setOverrides(join(".tmp-path-overrides", "file.json"));
     const { lockfilePath, catalogFilePath } = await paths();
@@ -381,9 +381,7 @@ describe("the catalog control route with a blank path override", () => {
 
     const res = await post("apply");
     expect(res.status).toBe(200);
-    expect(h.products.map((p) => p.id)).toEqual([
-      productIdForKey("studio-pro"),
-    ]);
+    expect(h.products.map((p) => p.id)).toEqual([productIdForKey("acme-pro")]);
     expect(
       h.plans.map((p) => ({
         id: p.id,
@@ -394,7 +392,7 @@ describe("the catalog control route with a blank path override", () => {
     ).toEqual([
       {
         id: "P-SBX-1",
-        productId: productIdForKey("studio-pro"),
+        productId: productIdForKey("acme-pro"),
         currency: "USD",
         price: 20,
       },

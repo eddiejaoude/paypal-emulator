@@ -131,7 +131,7 @@ describe("redactForStorage — OAuth token exchange", () => {
 
 describe("redactForStorage — ending a token (#1024)", () => {
   // POST /v1/oauth2/token/terminate carries the bearer itself in a `token`
-  // field. Studio records its own "Mint a new token" call through this
+  // field. PayPal Emulator records its own "Mint a new token" call through this
   // gate, and a developer's app calling it through the recording proxy
   // comes through it too.
   it("masks the token being ended in a form body, and keeps the rest", () => {

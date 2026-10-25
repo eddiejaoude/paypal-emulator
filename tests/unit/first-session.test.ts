@@ -5,7 +5,7 @@
  * One install walked from a fresh offline start to all four rows done, in
  * order, because each acceptance criterion is a claim about what does NOT
  * tick as much as what does: the seeded samples, the credential test, a call
- * Studio sent itself (#1052) and an example-store recording all leave the
+ * PayPal Emulator sent itself (#1052) and an example-store recording all leave the
  * developer's rows alone, and each of those is asserted before the thing
  * that should tick arrives.
  */
@@ -131,7 +131,7 @@ describe("the first session card", () => {
     expect(await doneSteps()).toEqual([]);
   });
 
-  it("does not tick Connect for a call Studio sent itself", async () => {
+  it("does not tick Connect for a call PayPal Emulator sent itself", async () => {
     // The API Explorer, a replay, a workflow run, a Test Lab scenario and
     // the example store all reach the proxy, and none of them is the app.
     for (const origin of STUDIO_ORIGINS) {
@@ -139,7 +139,7 @@ describe("the first session card", () => {
     }
     expect(await doneSteps()).toEqual([]);
     expect(await stepDetail("connect")).toBe(
-      "Send one request from your app through Studio's proxy. Sample requests, the credential test and calls Studio sends itself, such as from the API Explorer, do not count.",
+      "Send one request from your app through PayPal Emulator's proxy. Sample requests, the credential test and calls PayPal Emulator sends itself, such as from the API Explorer, do not count.",
     );
   });
 
@@ -148,13 +148,13 @@ describe("the first session card", () => {
     // Neither the journey nor the call its recording captured is the app's.
     expect(await doneSteps()).toEqual([]);
     expect(await stepDetail("record")).toBe(
-      "Only example store recordings are saved so far. They prove Studio and PayPal, not your app, so record one from your application.",
+      "Only example store recordings are saved so far. They prove PayPal Emulator and PayPal, not your app, so record one from your application.",
     );
 
     await saveJourneyFrom("testlab");
     expect(await doneSteps()).toEqual([]);
     expect(await stepDetail("record")).toBe(
-      "Only example store and Test Lab recordings are saved so far. They prove Studio and PayPal, not your app, so record one from your application.",
+      "Only example store and Test Lab recordings are saved so far. They prove PayPal Emulator and PayPal, not your app, so record one from your application.",
     );
   });
 

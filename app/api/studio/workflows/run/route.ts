@@ -5,7 +5,7 @@
  * (#352). The `npm run workflows:run` command (scripts/workflows-run.mjs) is
  * a thin client to this route, the way the catalog CLI is to
  * /api/catalog/[action], so a headless run takes the exact path the Run
- * button takes: the `runWorkflow` Server Action, Studio's recording proxy,
+ * button takes: the `runWorkflow` Server Action, PayPal Emulator's recording proxy,
  * the run store. One runner, one set of assertion results.
  *
  * A workflow with a buyer approval step is refused before anything is sent:
@@ -63,7 +63,7 @@ export async function POST(req: Request): Promise<Response> {
     );
   }
 
-  // Parsed with the event types Studio tracks, as runWorkflow reads it, so
+  // Parsed with the event types PayPal Emulator tracks, as runWorkflow reads it, so
   // this check and the run judge the same definition.
   const read = getWorkflow(workflowId, { eventTypes: TRACKED_EVENT_TYPES });
   if (read.kind !== "workflow") {
@@ -84,7 +84,7 @@ export async function POST(req: Request): Promise<Response> {
   if (!started.success || !started.runId) {
     return errorBody(
       "STUDIO_WORKFLOW_NOT_RUN",
-      started.error ?? "Studio did not start the run.",
+      started.error ?? "PayPal Emulator did not start the run.",
       409,
     );
   }

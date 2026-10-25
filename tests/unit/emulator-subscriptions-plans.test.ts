@@ -98,7 +98,7 @@ async function createPlan(
 ): Promise<string> {
   const product = await call("POST", ["v1", "catalogs", "products"], {
     type: "SERVICE",
-    name: "Studio Test Product",
+    name: "PayPal Emulator Test Product",
     category: "SOFTWARE",
   });
   expect(product.status).toBe(201);
@@ -1048,7 +1048,7 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
   const ADDRESS = {
     name: { full_name: "Test Subscriber" },
     address: {
-      address_line_1: "1 Studio Way",
+      address_line_1: "1 PayPal Emulator Way",
       admin_area_2: "London",
       postal_code: "EC1A 1AA",
       country_code: "GB",
@@ -1319,7 +1319,7 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
         {
           op: "add",
           path: "/subscriber/shipping_address",
-          value: { address: { address_line_1: "1 Studio Way" } },
+          value: { address: { address_line_1: "1 PayPal Emulator Way" } },
         },
         "INVALID_PARAMETER_VALUE",
       ],
@@ -1651,7 +1651,7 @@ describe("POST /v1/billing/plans", () => {
     });
   });
 
-  it("mints its own id, honouring only Studio's reserved offline namespace", async () => {
+  it("mints its own id, honouring only PayPal Emulator's reserved offline namespace", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
       type: "SERVICE",
       id: "PROD-OFFLINE-CATALOG",
@@ -1670,7 +1670,7 @@ describe("POST /v1/billing/plans", () => {
       },
     ];
 
-    // catalog-as-code's P-OFFLINE-… id is Studio's own reserved namespace and
+    // catalog-as-code's P-OFFLINE-… id is PayPal Emulator's own reserved namespace and
     // is honoured, so an offline catalog survives a database reset.
     const reserved = await call("POST", ["v1", "billing", "plans"], {
       id: "P-OFFLINE-PRO-MONTHLY",
@@ -3356,7 +3356,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
 
   const event = { id: "EVT-1", event_type: "PAYMENT.CAPTURE.COMPLETED" };
 
-  it("verifies an untampered Studio-signed delivery", async () => {
+  it("verifies an untampered PayPal Emulator-signed delivery", async () => {
     const res = await call(
       "POST",
       ["v1", "notifications", "verify-webhook-signature"],

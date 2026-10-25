@@ -5,7 +5,7 @@
  * and every way of getting that wrong is a way of crying wolf:
  *
  *   • counting PayPal's clock (`created_at` / `received_at`) instead of
- *     Studio's ingest time — a sync of a month of history would count zero,
+ *     PayPal Emulator's ingest time — a sync of a month of history would count zero,
  *     and the sample re-base would re-announce the entire seeded dataset
  *     every time offline mode boots after a day away;
  *   • re-stamping ingest time on an upsert — a subscriber's status change or

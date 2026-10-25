@@ -99,7 +99,7 @@ if (!realm.__studioUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
 // files are injected at 0% once, in the merged report (see scripts/coverage-common.mjs)
 // — doing it here would corrupt the cross-suite merge.
 const coverageReportOptions: CoverageReportOptions = {
-  name: "Studio unit coverage",
+  name: "PayPal Emulator unit coverage",
   outputDir: "coverage/unit",
   // Raw V8 for the cross-suite merge, lcov for the gate, text-summary for humans.
   reports: [

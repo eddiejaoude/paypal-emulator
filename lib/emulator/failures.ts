@@ -34,7 +34,7 @@ export type { ErrorScenario, FailureScenario };
 /**
  * Failure simulation — two triggers, one set of answers.
  *
- * ── Magic amounts (Studio's own) ─────────────────────────────────────────────
+ * ── Magic amounts (PayPal Emulator's own) ─────────────────────────────────────────────
  *
  * The hardest part of a PayPal integration is the unhappy path, and the
  * happy-path-only emulator made it untestable offline. Stripe-style "magic
@@ -65,7 +65,7 @@ export type { ErrorScenario, FailureScenario };
  *
  * ── PayPal-Mock-Response (PayPal's own) ──────────────────────────────────────
  *
- * Magic amounts are Studio-only, so a decline proven offline had to be
+ * Magic amounts are PayPal Emulator-only, so a decline proven offline had to be
  * re-proven by hand against the sandbox. PayPal's sandbox has its own
  * negative-testing switch — a request header naming the error to simulate:
  *

@@ -383,12 +383,12 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     className="transition-colors hover:bg-zinc-800/40"
                   >
                     <td className="px-5 py-4">
-                      {/* PayPal's id is the label; Studio's row key is what
+                      {/* PayPal's id is the label; PayPal Emulator's row key is what
                           the link addresses. */}
                       <Link
                         href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
                         className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
-                        title={`${paypalIdFor(payment)} · Studio row ${payment.id}`}
+                        title={`${paypalIdFor(payment)} · PayPal Emulator row ${payment.id}`}
                       >
                         {paypalIdFor(payment).length > 20
                           ? `${paypalIdFor(payment).slice(0, 8)}…${paypalIdFor(payment).slice(-6)}`

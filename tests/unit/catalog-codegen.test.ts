@@ -12,11 +12,11 @@ import { diffLines } from "@/lib/catalog/diff-lines";
 
 const SAMPLE = defineCatalog({
   products: {
-    "studio-pro": { name: "Studio Pro", type: "SERVICE", category: "SOFTWARE" },
+    "acme-pro": { name: "Acme Pro", type: "SERVICE", category: "SOFTWARE" },
   },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Pro monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 20, EUR: 19 },
@@ -30,7 +30,7 @@ describe("catalogToCode", () => {
     const code = catalogToCode(SAMPLE);
     expect(code).toContain("defineCatalog({");
     expect(code).toContain('"pro-monthly": {');
-    expect(code).toContain('product: "studio-pro"');
+    expect(code).toContain('product: "acme-pro"');
     expect(code).toContain("prices: { USD: 20, EUR: 19 }");
     expect(code).toContain("trial: { days: 14, price: 0 }");
     expect(code).toContain('interval: { unit: "MONTH", count: 1 }');

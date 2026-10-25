@@ -172,8 +172,8 @@ function Chevron({ open }: { open: boolean }) {
 function Unsupported({ name, reason }: { name: string; reason: string }) {
   return (
     <p className="rounded border border-amber-900/60 bg-amber-950/20 px-3 py-2 text-xs text-amber-300">
-      Studio cannot draw <span className="font-mono">{name}</span> as a form
-      control: {reason}. Edit it on the JSON tab instead.
+      PayPal Emulator cannot draw <span className="font-mono">{name}</span> as a
+      form control: {reason}. Edit it on the JSON tab instead.
     </p>
   );
 }

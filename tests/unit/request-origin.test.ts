@@ -262,7 +262,7 @@ describe("forbiddenTunnel", () => {
     expect(json.name).toBe("STUDIO_FORBIDDEN_HOST");
     expect(json.message).toBe(
       "The search index only accepts requests addressed to localhost. " +
-        "Studio binds 127.0.0.1; a request that arrived under any other " +
+        "PayPal Emulator binds 127.0.0.1; a request that arrived under any other " +
         "host name came from off this machine.",
     );
   });

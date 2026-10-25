@@ -506,7 +506,7 @@ describe("a journey inspected from a record", () => {
     expect(journey.status).toBe("inspected");
     expect(journey.source).toBe("unknown");
     expect(journey.focusOrderId).toBe(ORDER_ID);
-    // Five steps, not six: no session was open, so "Studio is listening"
+    // Five steps, not six: no session was open, so "PayPal Emulator is listening"
     // was never part of this story.
     expect(journey.steps.map((step) => step.id)).toEqual([
       "order-created",
@@ -714,9 +714,9 @@ describe("seeds that are not an order", () => {
   });
 
   it("keeps a delivery whose named order has no evidence, rather than 404-ing it", async () => {
-    // The delivery names an order Studio holds nothing for. The recursive
+    // The delivery names an order PayPal Emulator holds nothing for. The recursive
     // build returns null, and the read falls through to the delivery itself
-    // rather than turning a delivery Studio does hold into a 404 (#444 review).
+    // rather than turning a delivery PayPal Emulator does hold into a 404 (#444 review).
     await addEvent({
       id: "WH-GHOST-ORDER",
       type: "PAYMENT.CAPTURE.COMPLETED",

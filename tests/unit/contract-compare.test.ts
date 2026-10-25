@@ -474,7 +474,7 @@ describe("refusals", () => {
       "does not serve GET /v1/reporting/transactions",
     ],
     [
-      "a cassette miss, which is Studio's answer",
+      "a cassette miss, which is PayPal Emulator's answer",
       recording("cassette", "GET", ORDER_PATCH, 599, {
         name: "STUDIO_CASSETTE_MISS",
       }),
@@ -497,7 +497,7 @@ describe("refusals", () => {
       "storage limit",
     ],
     [
-      "Studio's own route, which sandbox does not have",
+      "PayPal Emulator's own route, which sandbox does not have",
       recording(
         "sandbox",
         "GET",
@@ -506,7 +506,7 @@ describe("refusals", () => {
         {},
       ),
       "unsupported",
-      "Studio's own route",
+      "PayPal Emulator's own route",
     ],
     [
       "a body that is not JSON",

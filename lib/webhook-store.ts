@@ -46,7 +46,7 @@ export interface ForwardAttempt {
   error?: string;
   /**
    * The `paypal-transmission-id` this forward carried: which PayPal attempt
-   * it relayed. A PayPal redelivery carries a new one; Studio's retry
+   * it relayed. A PayPal redelivery carries a new one; PayPal Emulator's retry
    * re-sends the stored one. Absent when the forward carried none, and on
    * attempts recorded before #345.
    */
@@ -92,7 +92,7 @@ export interface ReceivedEventSummary {
   relatedSubscriptionId?: string;
   /**
    * Whether the forward target ACCEPTED this event (2xx). Independent of
-   * `receivedAt` (Studio has it either way), of `verification`, and of
+   * `receivedAt` (PayPal Emulator has it either way), of `verification`, and of
    * `processed`.
    */
   forwarded: boolean;
@@ -104,8 +104,8 @@ export interface ReceivedEventSummary {
   /** Signature verification result. Optional on write; defaults to "unverified". */
   verification?: EventVerification;
   /**
-   * Where the delivery entered Studio. Optional on write; reads back as
-   * "unknown" for rows stored before Studio tracked it. The forward policy
+   * Where the delivery entered PayPal Emulator. Optional on write; reads back as
+   * "unknown" for rows stored before PayPal Emulator tracked it. The forward policy
    * needs it as much as it needs `verification` — "unverified" means something
    * different off the internet than it does on loopback.
    */
@@ -129,7 +129,7 @@ export interface ReceivedEventSummary {
    */
   verificationWebhookId?: string | null;
   /**
-   * Whether Studio applied this event to its own tables — three states, not
+   * Whether PayPal Emulator applied this event to its own tables — three states, not
    * two: true (applied), false (tracked, not applied), null/undefined
    * (unknown; the row predates processing tracking). Never inferred from
    * `verification`: the code that wrote those rows swallowed processing
@@ -138,16 +138,16 @@ export interface ReceivedEventSummary {
   processed?: boolean | null;
   /**
    * Why `processed` is false, when the code that recorded it said: a body
-   * Studio could not read, an event type it does not mirror, or a failure
+   * PayPal Emulator could not read, an event type it does not mirror, or a failure
    * whose detail is in the server log. Null for an applied row, for a row
-   * Studio never tried to apply (an unconfirmed delivery), and for every
+   * PayPal Emulator never tried to apply (an unconfirmed delivery), and for every
    * row written before #876.
    */
   processedReason?: ProcessedReason | null;
   /**
-   * Set when the developer asked Studio for this delivery to go wrong on
+   * Set when the developer asked PayPal Emulator for this delivery to go wrong on
    * purpose (a Test Lab fault case, #359); null for every ordinary delivery.
-   * What makes a deliberately forged or dropped event read as Studio's own
+   * What makes a deliberately forged or dropped event read as PayPal Emulator's own
    * test traffic in the feed, and keeps it out of the handler's acceptance
    * rate.
    */
@@ -160,7 +160,7 @@ export interface ReceivedEvent extends ReceivedEventSummary {
   rawBody: string;
   /**
    * The stored profile whose PayPal app owns `verificationWebhookId`, when
-   * Studio knew it at receipt: only that app's token can ask PayPal about
+   * PayPal Emulator knew it at receipt: only that app's token can ask PayPal about
    * the endpoint's signatures, so a re-verify asks as this profile, not the
    * active one (#837). Null for the seeded STUDIO_TUNNEL_WEBHOOK_ID, which
    * records no owner, for local deliveries, and for rows written before
@@ -215,7 +215,7 @@ const ORIGINS: readonly DeliveryOrigin[] = ["tunnel", "local", "unknown"];
 /**
  * Verification states that make a stored delivery worth keeping forever: it
  * either carries an authenticity proof, or it is still awaiting one and a
- * redelivery can still rescue it. Anything else is a delivery Studio could
+ * redelivery can still rescue it. Anything else is a delivery PayPal Emulator could
  * not authenticate, and — off the internet — is prunable.
  */
 const RETAINED_VERIFICATIONS: Record<string, true> = {
@@ -231,7 +231,7 @@ const RETAINED_VERIFICATIONS: Record<string, true> = {
  * The tunnel is the one internet-reachable surface, so anything can post at
  * it: without a cap, a sender that never verifies can grow webhook_events
  * until the disk is full (the same reason api_logs has MAX_LOGS). Verified,
- * Studio-signed, polled and still-pending rows are never touched, and neither
+ * PayPal Emulator-signed, polled and still-pending rows are never touched, and neither
  * is anything that arrived on loopback.
  */
 export const MAX_UNAUTHENTICATED_TUNNEL_EVENTS = 5000;
@@ -373,7 +373,7 @@ const INSERT_PLACEHOLDERS = `(${INSERT_COLUMN_NAMES.map(() => "?").join(", ")})`
  * — assigning it from `excluded` would make the statement conflict with the
  * very row it is updating.
  *
- * `first_seen_at` is when Studio first stored this delivery, which a later
+ * `first_seen_at` is when PayPal Emulator first stored this delivery, which a later
  * write cannot know better than the first one did. Keeping it out of the SET
  * list is what makes the sample re-base (which re-upserts every seeded
  * delivery on a stale boot) and a poller re-fetch leave the Activity badge
@@ -406,7 +406,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     JSON.stringify(event.attempts),
     event.verification ?? "unverified",
     // "unknown" is a read-time reading of a missing value, never a written
-    // one: a row Studio writes today always knows where it came from.
+    // one: a row PayPal Emulator writes today always knows where it came from.
     event.origin && event.origin !== "unknown" ? event.origin : null,
     event.forwardBlockReason ?? null,
     event.processed === null || event.processed === undefined
@@ -424,7 +424,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     refs.resourceType || null,
     refs.relatedOrderId ?? null,
     refs.relatedSubscriptionId ?? null,
-    // Ingest time: when Studio stored the delivery, not when the delivery
+    // Ingest time: when PayPal Emulator stored the delivery, not when the delivery
     // says it happened. `received_at` is rewritten wholesale by the sample
     // re-base; this is not (see PRESERVED_ON_UPSERT).
     nowIso(),
@@ -529,7 +529,7 @@ export async function addEvents(events: ReceivedEvent[]): Promise<void> {
  *
  * Poll mode's pre-filter, not its guarantee: addEventIfNew's UNIQUE index on
  * payload_event_id is the gate that actually decides. This runs first so a
- * re-fetched event is skipped before Studio signs a forward for it, and it
+ * re-fetched event is skipped before PayPal Emulator signs a forward for it, and it
  * covers the one case the index cannot — a row written before that column
  * existed, whose payload_event_id migrated in as NULL but whose body still
  * carries the id.
@@ -549,7 +549,7 @@ export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
 }
 
 /**
- * Insert a received delivery only if Studio has not stored it before, and
+ * Insert a received delivery only if PayPal Emulator has not stored it before, and
  * report whether this call is the one that stored it. THE dedupe gate: every
  * caller forwards and processes only on `true`, so "one row" and "one
  * forward" are the same guarantee.
@@ -602,7 +602,7 @@ export async function addEventIfNew(event: ReceivedEvent): Promise<boolean> {
  * `limit` exists so the retention RULE can be tested at a handful of rows
  * instead of at the shipped cap — the eviction order and the spared set are
  * the same claims at any limit. Callers pass nothing;
- * MAX_UNAUTHENTICATED_TUNNEL_EVENTS is the only value Studio ever runs with.
+ * MAX_UNAUTHENTICATED_TUNNEL_EVENTS is the only value PayPal Emulator ever runs with.
  */
 export async function pruneUnauthenticatedTunnelEvents(
   limit = MAX_UNAUTHENTICATED_TUNNEL_EVENTS,
@@ -749,7 +749,7 @@ export interface CoverageStat {
   type: string;
   /**
    * Events of this type on file, INCLUDING seeded samples. Receipt has no
-   * handler in it, so provenance doesn't change whether Studio holds a
+   * handler in it, so provenance doesn't change whether PayPal Emulator holds a
    * payload of this type — see statusFor() in lib/coverage.
    */
   seen: number;
@@ -969,7 +969,7 @@ export async function getEventCount(): Promise<number> {
  *
  * The offline seeder re-runs whenever the payments table is empty — including
  * on an offline "Reload samples" — so it must be able to refresh its own
- * fixtures without touching deliveries Studio actually RECEIVED. Those are the
+ * fixtures without touching deliveries PayPal Emulator actually RECEIVED. Those are the
  * record of what arrived: fixtures downloaded from them, handler coverage
  * measured from them, and (for tunnel and poll deliveries) data PayPal will
  * never hand back. Same rule as clearSampleApiLogs().
@@ -1040,7 +1040,7 @@ export async function addAttempt(
 /**
  * Record what processing this event came to. Separate from forwarding on
  * purpose: an event can be processed but never forwarded (no
- * STUDIO_FORWARD_URL), or forwarded but never processed (Studio only acts on
+ * STUDIO_FORWARD_URL), or forwarded but never processed (PayPal Emulator only acts on
  * events PayPal confirmed, or that it fetched itself).
  *
  * Always writes an explicit true/false, with the reason beside a false one.
@@ -1144,7 +1144,7 @@ export async function findEventsByPayloadId(
  * Oldest first: a payment history reads forwards, and the running refund
  * total per sale has to accumulate in delivery order.
  *
- * A delivery whose signature FAILED is not part of it. Studio never acts on
+ * A delivery whose signature FAILED is not part of it. PayPal Emulator never acts on
  * a payload it could not authenticate, and the Test Lab's tampered-body and
  * invalid-signature cases (#359) store exactly that: a forged sale must not
  * become a payment the subscription's transactions list reports.
@@ -1190,7 +1190,7 @@ export async function getSubscriptionSaleDeliveries(
  * point: two concurrent redeliveries of the same event both verify with
  * PayPal, and both then try to promote the row. SQLite settles it — only the
  * caller whose UPDATE reports a changed row gets `true` and goes on to
- * process the event, so Studio applies it exactly once. Forwarding is per
+ * process the event, so PayPal Emulator applies it exactly once. Forwarding is per
  * attempt, not per promotion: every verified attempt, the loser of this
  * UPDATE included, is relayed to the app (see redelivery in
  * lib/webhook-ingest.ts), as PayPal would have delivered each of them.

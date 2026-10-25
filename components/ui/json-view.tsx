@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Highlighted } from "@/components/ui/code-block";
 
 /**
- * The one way Studio shows a developer a JSON body: highlighted, and with the
+ * The one way PayPal Emulator shows a developer a JSON body: highlighted, and with the
  * option of the whole screen.
  *
  * Every payload surface renders through `JsonBlock` — the Explorer's request
@@ -126,7 +126,7 @@ export function ExpandJsonButton({
 /**
  * The body on the whole screen: Escape or Close to leave, Tab kept inside,
  * the page behind pinned, and focus handed back to the Expand button on the
- * way out (lib/focus-trap, the same primitives every other Studio dialog
+ * way out (lib/focus-trap, the same primitives every other PayPal Emulator dialog
  * composes).
  *
  * No copy control of its own: the pane this opened from already carries one,

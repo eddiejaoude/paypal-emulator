@@ -16,7 +16,7 @@ import { SEEDED_PROFILE_ID } from "./support/seeded-profile.mjs";
  * and the working tree's copy is never created (#238).
  *
  * #234 stopped the suite rewriting the developer's committed
- * paypal.catalog.lock.json by giving every Studio server a
+ * paypal.catalog.lock.json by giving every PayPal Emulator server a
  * STUDIO_CATALOG_LOCKFILE inside the throwaway dir it wipes on boot. Three
  * checks watched that, and all three were negative: the config sets the
  * variable (tests/unit/e2e-server-isolation.test.ts), lib/catalog honours it
@@ -112,7 +112,7 @@ async function apply(request: APIRequestContext): Promise<ApplyResponse> {
 let savedState: string | null = null;
 
 test.beforeAll(() => {
-  // A sandbox apply needs a non-offline Studio, and this server's data source
+  // A sandbox apply needs a non-offline PayPal Emulator, and this server's data source
   // is walked through "mock" and back by sandbox-mode.spec.ts. Forced to
   // "real" here and restored afterwards, so this file is order-independent —
   // the same thing approval-real-return.spec.ts does on this server.

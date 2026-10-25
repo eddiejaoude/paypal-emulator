@@ -151,7 +151,7 @@ export async function currentSession(): Promise<string | null> {
 
 /** What the Settings list shows for one cassette on disk. */
 export interface CassetteSummary {
-  /** Discriminates a cassette Studio can read from an entry it cannot. */
+  /** Discriminates a cassette PayPal Emulator can read from an entry it cannot. */
   status: "readable";
   name: string;
   entries: number;
@@ -215,9 +215,12 @@ function cassetteNames(): string[] {
       // No directory yet: nothing has ever been recorded.
       return [];
     }
-    throw new Error(`Studio could not read cassette directory ${dir}.`, {
-      cause: error,
-    });
+    throw new Error(
+      `PayPal Emulator could not read cassette directory ${dir}.`,
+      {
+        cause: error,
+      },
+    );
   }
 }
 
@@ -289,7 +292,7 @@ function unreadableReason(code: string | null): string {
     case "EPERM":
       return "its permissions do not allow a read";
     default:
-      return "Studio could not read it";
+      return "PayPal Emulator could not read it";
   }
 }
 
@@ -523,7 +526,7 @@ const globalForCursors = globalThis as unknown as {
  * how a developer or a test says the previous replay is over.
  *
  * Deliberately not persisted: a cassette is a recording of one session, and a
- * test run that restarts Studio expects the poll to start at PENDING again
+ * test run that restarts PayPal Emulator expects the poll to start at PENDING again
  * rather than resuming wherever the last run stopped.
  */
 function cursors(): Map<string, number> {
@@ -700,15 +703,18 @@ function appendEntry(
   mkdirSync(dir, { recursive: true });
   const read = readCassette(name);
   if (read.kind === "unreadable") {
-    throw new Error(`Studio could not read cassette ${join(dir, name)}.`, {
-      cause: read.cause,
-    });
+    throw new Error(
+      `PayPal Emulator could not read cassette ${join(dir, name)}.`,
+      {
+        cause: read.cause,
+      },
+    );
   }
   if (read.kind === "malformed") {
     // A malformed session may still hold recoverable takes: refuse rather than
     // rewrite it with only this entry (#522).
     throw new MalformedCassetteError(
-      `Studio could not append to malformed cassette ${join(dir, name)}.`,
+      `PayPal Emulator could not append to malformed cassette ${join(dir, name)}.`,
       "cause" in read ? { cause: read.cause } : undefined,
     );
   }
@@ -738,7 +744,7 @@ function appendEntry(
   //
   // The tmp name is unique per call, and the collision it rules out is a
   // CROSS-PROCESS one: `writes` (see recordExchange) already orders this
-  // process's appends, but two Studios sharing a data directory (two
+  // process's appends, but two PayPal Emulator instances sharing a data directory (two
   // `next dev` on one checkout) cannot see each other's chain, so a fixed
   // `<name>.tmp` would let them truncate each other's half-written file and
   // rename the fragment over the cassette. lib/state-store.ts's writeState
@@ -752,7 +758,7 @@ function appendEntry(
     // Never leave the fragment behind, and let the error surface: a swallowed
     // failure would report a recording that never landed.
     rmSync(tmp, { force: true });
-    throw new Error(`Studio could not write cassette ${target}.`, {
+    throw new Error(`PayPal Emulator could not write cassette ${target}.`, {
       cause: err,
     });
   }

@@ -1,6 +1,6 @@
 /**
  * The Test Lab's buyer step, per target (#1022): on the emulator the Orders
- * and Subscriptions panels approve in place through Studio's overlay and offer
+ * and Subscriptions panels approve in place through PayPal Emulator's overlay and offer
  * the magic amounts; on PayPal's sandbox they keep PayPal's approve URL in a
  * new tab and name the sandbox buyer.
  *
@@ -88,7 +88,7 @@ describe("Orders panel on the emulator", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/sandbox buyer/)).toBeNull();
-    // A soft navigation to Studio's own path, not the emulator's absolute
+    // A soft navigation to PayPal Emulator's own path, not the emulator's absolute
     // link, which would be a hard navigation past the overlay.
     expect(screen.queryByRole("link", { name: "approve it" })).toBeNull();
     await userEvent.click(

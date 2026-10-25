@@ -3,7 +3,7 @@
  * both read, so the offline / data-dir logic the two "must agree" on lives in
  * exactly ONE place instead of being copied between them.
  *
- * It used to answer "does Studio have credentials?" too. It cannot any more:
+ * It used to answer "does PayPal Emulator have credentials?" too. It cannot any more:
  * credentials are stored profiles in the state file, so the question is a
  * state read, and this leaf may not import lib/state-store — state-store
  * imports THIS module for `dataDir()`, so the dependency only runs one way.
@@ -53,7 +53,7 @@
 import { resolve } from "node:path";
 
 /**
- * The directory every piece of Studio's local state lives in — the
+ * The directory every piece of PayPal Emulator's local state lives in — the
  * per-environment SQLite files and the shared state.json.
  *
  * STUDIO_DATA_DIR overrides it: the e2e suite points it at a throwaway
@@ -85,7 +85,7 @@ export function dataDir(): string {
 
 /**
  * Resolve a path an environment variable may override: the one rule all three
- * of Studio's path variables get, STUDIO_DATA_DIR, STUDIO_CATALOG_FILE and
+ * of PayPal Emulator's path variables get, STUDIO_DATA_DIR, STUDIO_CATALOG_FILE and
  * STUDIO_CATALOG_LOCKFILE.
  *
  * Two behaviours, both of them lessons:
@@ -162,7 +162,7 @@ export function pinnedOfflineByEnv(): boolean {
  * verbatim, so it is a constant rather than an inline string.
  */
 export const LIVE_REFUSAL_MESSAGE =
-  "Studio never targets PayPal live: it runs against the PayPal sandbox or " +
+  "PayPal Emulator never targets PayPal live: it runs against the PayPal sandbox or " +
   "fully offline. Remove the variable and restart.";
 
 /**
@@ -174,7 +174,7 @@ export const LIVE_REFUSAL_MESSAGE =
  *
  * STUDIO_ALLOW_LIVE counts however it is set — including `false`, including
  * empty. It only ever existed to unlock live writes, so a process still
- * carrying it was configured against an environment Studio no longer has;
+ * carrying it was configured against an environment PayPal Emulator no longer has;
  * quietly resolving that process to sandbox is exactly how a developer ends
  * up believing a live gate is still watching one that is gone.
  *
@@ -186,7 +186,7 @@ export const LIVE_REFUSAL_MESSAGE =
  * Settings called it "not a recognised value". That is the silent downgrade
  * to sandbox this whole refusal exists to prevent, and the contract suite
  * already normalises the same way (tests/contract/support/config.ts), so an
- * unnormalised compare here made Studio's two refusals disagree about the
+ * unnormalised compare here made PayPal Emulator's two refusals disagree about the
  * same variable.
  */
 export function liveIntentDeclared(): string | null {
@@ -213,7 +213,7 @@ let warnedIgnoredEnvironment = false;
  * A NON-live PAYPAL_ENVIRONMENT only warns, and this is the one place that
  * can: it is the last reader of the variable, and boot is the only moment the
  * operator is looking. `PAYPAL_ENVIRONMENT=offline` used to resolve offline
- * even with a credential pair present; that pair is inert now — Studio takes
+ * even with a credential pair present; that pair is inert now — PayPal Emulator takes
  * credentials from stored profiles only — the pin is `STUDIO_OFFLINE=1`
  * alone, and so a stored sandbox makes the first dashboard load run a real
  * token exchange, the opposite of what the operator wrote down. Silently
@@ -228,7 +228,7 @@ export function assertNoLiveIntent(): void {
       warnedIgnoredEnvironment = true;
       console.warn(
         `[studio] PAYPAL_ENVIRONMENT=${environment} is no longer read: ` +
-          "Studio runs against the PayPal sandbox or fully offline. Pin " +
+          "PayPal Emulator runs against the PayPal sandbox or fully offline. Pin " +
           "offline with STUDIO_OFFLINE=1 instead.",
       );
     }

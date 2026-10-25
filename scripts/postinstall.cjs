@@ -3,7 +3,7 @@
  *
  * The tunnel feature needs the cloudflared binary, which Cloudflare publishes
  * on GitHub releases. The `cloudflared` npm package will download it, but
- * performs NO checksum or signature verification — so Studio does the download
+ * performs NO checksum or signature verification — so PayPal Emulator does the download
  * itself, against a SHA-256 pinned per platform asset, and never writes
  * unverified bytes to disk. By default nothing is downloaded at all: this
  * script only prints how to opt in.
@@ -298,7 +298,7 @@ function trustReason(binPath, version) {
       return {
         trusted: false,
         routine: true,
-        reason: "Studio never verified it (no marker)",
+        reason: "PayPal Emulator never verified it (no marker)",
       };
     }
     return {
@@ -331,7 +331,7 @@ function trustReason(binPath, version) {
  * Decide the fate of a cloudflared that is already on disk, and act on it.
  *
  * `existsSync(bin)` used to be the whole check, which is how the dependency's
- * unverified `latest` download became the binary Studio spawns: it lands
+ * unverified `latest` download became the binary PayPal Emulator spawns: it lands
  * before this script runs, so "already present" meant "never verified".
  * Trust now comes from `trustReason` — the marker this script wrote plus a
  * re-hash — and everything else is removed, marker included, because nothing
@@ -361,7 +361,7 @@ function auditExistingBinary(
   if (!routine) {
     warn(`  ⚠ Removing untrusted cloudflared at ${binPath}: ${reason}.`);
     warn(
-      `  ⚠ Studio keeps only the bytes it verified against the pinned SHA-256.`,
+      `  ⚠ PayPal Emulator keeps only the bytes it verified against the pinned SHA-256.`,
     );
   }
   try {
@@ -382,7 +382,7 @@ function auditExistingBinary(
   }
   if (routine) {
     log(
-      `  ℹ Removed the cloudflared npm package's unverified download: Studio only keeps a build it checked against a pinned SHA-256.`,
+      `  ℹ Removed the cloudflared npm package's unverified download: PayPal Emulator only keeps a build it checked against a pinned SHA-256.`,
     );
   }
   return "removed";
@@ -424,7 +424,7 @@ async function main() {
     // laptop must not break `npm install` for a feature you may never use.
     console.warn(`  ⚠ cloudflared download failed: ${err.message}`);
     console.warn(
-      `  ⚠ Studio still works: only the tunnel feature needs this binary.`,
+      `  ⚠ PayPal Emulator still works: only the tunnel feature needs this binary.`,
     );
     console.warn(
       `  ⚠ Retry later with: npm run tunnel:install (e.g. off VPN/proxy)`,

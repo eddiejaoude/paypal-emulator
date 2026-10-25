@@ -1,5 +1,5 @@
 /**
- * `lib/tunnel-webhook` — which PayPal webhook endpoints Studio may delete,
+ * `lib/tunnel-webhook` — which PayPal webhook endpoints PayPal Emulator may delete,
  * and what it does with the one already pointing at the current tunnel
  * (#288).
  *
@@ -10,11 +10,11 @@
  * enforces are the kind that cost somebody else's work when they go wrong:
  *
  *   • a `*.trycloudflare.com` URL is NOT proof of ownership. A teammate's
- *     Studio, or any other tunnel tool, may have registered it against the
+ *     PayPal Emulator, or any other tunnel tool, may have registered it against the
  *     same PayPal app, and deleting it breaks them with no message anywhere.
  *   • an owned id belonging to ANOTHER profile is legitimately absent from
  *     this app's endpoint list, so judging it against that list drops the
- *     only record that it is Studio's to clean up, and leaks it against the
+ *     only record that it is PayPal Emulator's to clean up, and leaks it against the
  *     other app's ten-webhook cap for good.
  *   • an endpoint already at the current URL is adopted, not duplicated:
  *     PayPal refuses a second endpoint for the same URL, so after a delete
@@ -75,7 +75,7 @@ const {
 const { TRACKED_EVENT_TYPES } = await import("@/lib/webhook-subscriptions");
 const { PayPalApiError } = await import("@/lib/paypal-http");
 
-/** The tunnel Studio is registering for. */
+/** The tunnel PayPal Emulator is registering for. */
 const TUNNEL = "https://calm-owl-1234.trycloudflare.com";
 
 /** A PayPal webhook as GET /v1/notifications/webhooks lists it. */
@@ -138,7 +138,7 @@ function deleted(): string[] {
     .map((call) => call.path.replace("/v1/notifications/webhooks/", ""));
 }
 
-/** The ids Studio still claims to own, sorted for comparison. */
+/** The ids PayPal Emulator still claims to own, sorted for comparison. */
 async function ownedIds(): Promise<string[]> {
   return (await getOwnedTunnelWebhooks()).map((entry) => entry.id).sort();
 }
@@ -146,7 +146,7 @@ async function ownedIds(): Promise<string[]> {
 beforeEach(async () => {
   env.offline = false;
   calls = [];
-  // Both profiles back, the first one active: two tests below leave Studio
+  // Both profiles back, the first one active: two tests below leave PayPal Emulator
   // with nothing to authenticate as, and the state file outlives them.
   await setStoredProfiles([
     testProfile({ id: TEST_PROFILE_ID }),
@@ -166,7 +166,7 @@ afterEach(() => {
 });
 
 describe("registerTunnelWebhook", () => {
-  it("registers the tunnel's callback for Studio's tracked events", async () => {
+  it("registers the tunnel's callback for PayPal Emulator's tracked events", async () => {
     stubPayPal([]);
 
     const registered = await registerTunnelWebhook(TUNNEL);
@@ -183,7 +183,7 @@ describe("registerTunnelWebhook", () => {
     // is mounted at WEBHOOK_PATH.
     expect(body.url).toBe(`${TUNNEL}${WEBHOOK_PATH}`);
     // The shared list, not the catch-all `*`. `*` is accepted by PayPal and
-    // read by nothing else in Studio, so the health check compared its
+    // read by nothing else in PayPal Emulator, so the health check compared its
     // critical types against the literal list and reported the tunnel
     // endpoint as missing events it was in fact receiving.
     expect(body.event_types.map((e) => e.name)).toEqual([
@@ -255,7 +255,7 @@ describe("the sweep before a registration", () => {
     expect(await ownedIds()).toEqual(["WH-NEW"]);
   });
 
-  it("leaves an endpoint Studio does not own alone, tunnel URL or not", async () => {
+  it("leaves an endpoint PayPal Emulator does not own alone, tunnel URL or not", async () => {
     // The rule that keeps a teammate's tunnel working. Both shapes are here
     // because the tempting heuristic is the URL: one is another
     // trycloudflare endpoint, one is somebody's real service.
@@ -282,7 +282,7 @@ describe("the sweep before a registration", () => {
     await registerTunnelWebhook(TUNNEL);
 
     expect(deleted()).toEqual(["WH-OLD"]);
-    // And the two it left are not adopted as bookkeeping either: Studio
+    // And the two it left are not adopted as bookkeeping either: PayPal Emulator
     // claims only what it registered.
     expect(await ownedIds()).toEqual(["WH-NEW"]);
   });
@@ -314,7 +314,7 @@ describe("the sweep before a registration", () => {
 
   it("keeps ownership of an endpoint it failed to delete", async () => {
     // The retry semantics: PayPal refused the delete, so the endpoint is
-    // still live and still Studio's problem. Dropping the entry here is how
+    // still live and still PayPal Emulator's problem. Dropping the entry here is how
     // a live endpoint becomes unrecognised — it keeps answering deliveries
     // nobody claims.
     await addOwnedTunnelWebhook("WH-STUCK", TEST_PROFILE_ID);
@@ -420,10 +420,10 @@ describe("adoption instead of a duplicate", () => {
 });
 
 /**
- * A create Studio cannot confirm (#860). Webhooks v1 declares no
+ * A create PayPal Emulator cannot confirm (#860). Webhooks v1 declares no
  * PayPal-Request-Id, so the create is sent once; when its answer leaves open
  * whether PayPal registered the endpoint, the only way to find out is to look.
- * An endpoint found at EXACTLY the tunnel's callback is traffic Studio
+ * An endpoint found at EXACTLY the tunnel's callback is traffic PayPal Emulator
  * already receives, so adopting it is safe where adopting any other
  * trycloudflare URL is not.
  */
@@ -671,7 +671,7 @@ describe("unregisterTunnelWebhook", () => {
     // 404 INVALID_RESOURCE_ID sandbox answers for an id it does not hold
     // (measured 2026-10-01: DELETE /v1/notifications/webhooks/<unknown id>),
     // and deletePayPalWebhookEndpoint reads a 404 as "already gone". So asked
-    // as the active profile, Studio dropped its record of an endpoint that
+    // as the active profile, PayPal Emulator dropped its record of an endpoint that
     // was still live in the other app.
     const ownerClientId = "second-sandbox-client";
     await setStoredProfiles([
@@ -749,7 +749,7 @@ describe("unregisterTunnelWebhook", () => {
     expect(await ownedIds()).toEqual([]);
   });
 
-  it("keeps an entry whose owner may be a profile Studio could not read", async () => {
+  it("keeps an entry whose owner may be a profile PayPal Emulator could not read", async () => {
     // One unreadable profile entry: the missing owner may be that one, so
     // its absence is no proof the profile is gone.
     vi.spyOn(console, "error").mockImplementation(() => undefined);

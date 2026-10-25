@@ -18,7 +18,7 @@ import { getConfig, hasStoredCredentials, setConfig } from "@/lib/state-store";
 /**
  * The first-session card on the Overview (#1027): four rows a new install
  * works through, each a link to the control that does it and a tick derived
- * from data Studio already stores. No evidence pipeline of its own and no
+ * from data PayPal Emulator already stores. No evidence pipeline of its own and no
  * second stepper: the guided journey recorder (#444) is still the place that
  * proves the whole loop, and the card sends the developer there.
  *
@@ -26,7 +26,7 @@ import { getConfig, hasStoredCredentials, setConfig } from "@/lib/state-store";
  * that holds the fact rather than a flag the card sets for itself:
  *
  *   connect  a call through the recording proxy that is not a seeded sample,
- *            not Studio's own credential test, not sent by Studio itself
+ *            not PayPal Emulator's own credential test, not sent by PayPal Emulator itself
  *            (API Explorer, replay, workflow, Test Lab, example store), and
  *            not captured by an example-store or Test Lab recording
  *            (hasDeveloperProxyCall);
@@ -98,7 +98,7 @@ const OTHER_SOURCE_NAMES: Record<Exclude<SelectableSourceId, "app">, string> = {
 /**
  * The record row's sentence when journeys are saved but none came from the
  * application: say which sources they came from rather than tick, because an
- * example-store or Test Lab journey proves Studio and PayPal, not the
+ * example-store or Test Lab journey proves PayPal Emulator and PayPal, not the
  * developer's app (SOURCES in lib/journey-model.ts).
  *
  * Named in JOURNEY_SOURCE_IDS order, not in the order the store returned
@@ -111,7 +111,7 @@ function otherSourcesDetail(sources: readonly SelectableSourceId[]): string {
       names.push(OTHER_SOURCE_NAMES[id]);
     }
   }
-  return `Only ${names.join(" and ")} recordings are saved so far. They prove Studio and PayPal, not your app, so record one from your application.`;
+  return `Only ${names.join(" and ")} recordings are saved so far. They prove PayPal Emulator and PayPal, not your app, so record one from your application.`;
 }
 
 export function firstSessionSteps(
@@ -126,8 +126,8 @@ export function firstSessionSteps(
       href: "/dashboard/connect",
       done: facts.developerCall,
       detail: facts.developerCall
-        ? "Studio's proxy has recorded a call from your app."
-        : "Send one request from your app through Studio's proxy. Sample requests, the credential test and calls Studio sends itself, such as from the API Explorer, do not count.",
+        ? "PayPal Emulator's proxy has recorded a call from your app."
+        : "Send one request from your app through PayPal Emulator's proxy. Sample requests, the credential test and calls PayPal Emulator sends itself, such as from the API Explorer, do not count.",
     },
     {
       id: "record",
@@ -138,7 +138,7 @@ export function firstSessionSteps(
         ? "A journey recorded from your application is saved."
         : otherJourneys
           ? otherSourcesDetail(facts.journeySources)
-          : "Record one checkout from your app and Studio checks all six steps, from listening to your handler's answer.",
+          : "Record one checkout from your app and PayPal Emulator checks all six steps, from listening to your handler's answer.",
     },
     {
       id: "forward",
@@ -146,7 +146,7 @@ export function firstSessionSteps(
       href: FORWARD_TARGET_HREF,
       done: facts.forwardTarget,
       detail: facts.forwardTarget
-        ? "A forward target is set, so Studio delivers every webhook to your handler."
+        ? "A forward target is set, so PayPal Emulator delivers every webhook to your handler."
         : SET_FORWARD_TARGET_NEXT_STEP,
     },
     {
@@ -155,8 +155,8 @@ export function firstSessionSteps(
       href: ADD_SANDBOX_APP_HREF,
       done: facts.sandboxApp,
       detail: facts.sandboxApp
-        ? "A sandbox app is stored, so Studio can switch to PayPal's sandbox."
-        : "Store a PayPal sandbox app so Studio can test against PayPal's sandbox as well as its emulator.",
+        ? "A sandbox app is stored, so PayPal Emulator can switch to PayPal's sandbox."
+        : "Store a PayPal sandbox app so PayPal Emulator can test against PayPal's sandbox as well as its emulator.",
     },
   ];
 }

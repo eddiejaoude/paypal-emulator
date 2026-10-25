@@ -14,7 +14,7 @@ import { at } from "@/tests/support/at";
 /**
  * The actions that are hostile to a shared database (#73 §2.4): a factory
  * reset, a mode reload, and a settings write. They ran nowhere because the
- * single-worker suite shares one Studio — so this project gets its own server
+ * single-worker suite shares one PayPal Emulator — so this project gets its own server
  * and its own data dir (playwright.config.ts), and can therefore delete
  * everything and prove it.
  *
@@ -72,7 +72,7 @@ test.describe("Forward target that is configured but down", () => {
       configured: true,
       url: DEAD_FORWARD_URL,
       host: `127.0.0.1:${DEAD_FORWARD_PORT}`,
-      // false, not null: Studio tried and nothing answered. Reporting this as
+      // false, not null: PayPal Emulator tried and nothing answered. Reporting this as
       // "not configured" would hide every dropped webhook.
       reachable: false,
       unverifiedBypass: false,
@@ -117,7 +117,7 @@ test.describe("Forward target that is configured but down", () => {
         page.getByRole("button", { name: "Clear target" }),
       ).toHaveCount(0);
       await expect(
-        page.getByText("STUDIO_FORWARD_URL in Studio's environment", {
+        page.getByText("STUDIO_FORWARD_URL in PayPal Emulator's environment", {
           exact: true,
         }),
       ).toBeVisible();
@@ -214,13 +214,13 @@ test.describe("Reset all data", () => {
     //
     // `live.db` needs no profile list: no profile can ever claim that name,
     // so it is swept whatever state.json says — and it holds a real
-    // account's rows from a Studio that still had live mode, which is why
+    // account's rows from a PayPal Emulator that still had live mode, which is why
     // the sweep is part of what "delete everything" means and therefore part
     // of what the confirmation has to SAY. The strip used to promise that
     // other environments were untouched while this very click removed them.
     //
     // The sandbox file is the opposite case: this server stores NO profiles,
-    // so Studio cannot tell whether that file belongs to a profile the
+    // so PayPal Emulator cannot tell whether that file belongs to a profile the
     // developer deleted or to one sitting in a state.json it has not read.
     // Deleting it would destroy subscribers that arrive only by webhook and
     // that PayPal has no API to hand back, so it stays and the confirm says
@@ -229,7 +229,10 @@ test.describe("Reset all data", () => {
     writeFileSync(live, "rows a live sync wrote");
     writeFileSync(`${live}-wal`, "and its write-ahead log");
     const unattributed = `${DATA_DIR}/sandbox.ghost-profile.db`;
-    writeFileSync(unattributed, "rows of a profile Studio cannot place");
+    writeFileSync(
+      unattributed,
+      "rows of a profile PayPal Emulator cannot place",
+    );
 
     await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Reset all data" }).click();
@@ -259,7 +262,7 @@ test.describe("Reset all data", () => {
 });
 
 test.describe("Reloading the offline samples", () => {
-  test("an agent can put Studio back on the sample data", async ({
+  test("an agent can put PayPal Emulator back on the sample data", async ({
     page,
     request,
   }) => {

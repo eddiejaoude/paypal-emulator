@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in Studio doesn't work the way it should
+about: Something in PayPal Emulator doesn't work the way it should
 labels: bug
 ---
 
@@ -27,7 +27,7 @@ labels: bug
 **Anything relevant from the terminal or the Sync History page?**
 
 <!-- Sync failures are recorded on /dashboard/logs with their error text.
-     Never paste a sandbox app's client secret: Studio keeps it in
+     Never paste a sandbox app's client secret: PayPal Emulator keeps it in
      .studio/state.json and only ever shows you a masked client id.
      Settings → Diagnostic bundle builds a support-ready snapshot instead
      (version, mode, which variables are set but never their values, recent

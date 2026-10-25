@@ -1,5 +1,5 @@
 /**
- * React keys for the two lists Studio renders from rows that carry no id.
+ * React keys for the two lists PayPal Emulator renders from rows that carry no id.
  *
  * A payment's timeline and a webhook's delivery attempts are both derived,
  * append-and-reorder collections: `buildTimeline` sorts by timestamp, and a
@@ -60,7 +60,7 @@ export function paymentTimelineKey(event: PaymentTimelineEvent): string {
 }
 
 /**
- * A delivery attempt's identity: the instant Studio made the call, where it
+ * A delivery attempt's identity: the instant PayPal Emulator made the call, where it
  * went, and how it ended. A retry always produces a later timestamp, so this
  * survives the drawer re-fetching after a retry.
  */

@@ -3,13 +3,13 @@
  * apply it.
  *
  * A Server Action is a public POST endpoint, so every one of these validators
- * is reachable by anything that can reach Studio — which is why the tables
+ * is reachable by anything that can reach PayPal Emulator — which is why the tables
  * below spend most of their rows on what must be REFUSED. The two halves:
  *
  *   1. The validators, exhaustively, one table per rule. Each table carries
- *      the shapes Studio itself mints (lib/sample-ids.ts, the emulator's
+ *      the shapes PayPal Emulator itself mints (lib/sample-ids.ts, the emulator's
  *      `ORD-`/`CAP-`/`INV2-`/`PP-D-` ids) so a rule can never tighten far
- *      enough to refuse Studio's own data.
+ *      enough to refuse PayPal Emulator's own data.
  *   2. The actions, refusing at the boundary — no token minted, no request
  *      built, nothing reaching `fetch`. That is the guarantee #173 asks for:
  *      no server action reaches paypal-api.ts with an amount it did not parse
@@ -114,7 +114,7 @@ describe("parseMoney", () => {
 
 describe("isPayPalId", () => {
   /**
-   * Studio's own ids first — a rule that refused one of these would break
+   * PayPal Emulator's own ids first — a rule that refused one of these would break
    * the dashboard rather than protect it — then the shapes real PayPal mints.
    */
   const ACCEPTED = [
@@ -181,7 +181,7 @@ describe("isPayPalId", () => {
 });
 
 describe("isTrackedEventType", () => {
-  it("accepts every type Studio subscribes an endpoint to", () => {
+  it("accepts every type PayPal Emulator subscribes an endpoint to", () => {
     expect(TRACKED_EVENT_TYPES.length).toBeGreaterThan(0);
     for (const type of TRACKED_EVENT_TYPES) {
       expect(isTrackedEventType(type)).toBe(true);

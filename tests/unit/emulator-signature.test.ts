@@ -304,7 +304,7 @@ describe("verifyWebhookDelivery — re-serialised parsed body", () => {
 });
 
 describe("isStudioTransmissionId", () => {
-  it("recognises every id family Studio signs", () => {
+  it("recognises every id family PayPal Emulator signs", () => {
     expect(isStudioTransmissionId(`${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(true);
     expect(isStudioTransmissionId(`${POLL_TRANSMISSION_PREFIX}1`)).toBe(true);
     expect(isStudioTransmissionId(`${MOCK_EVENT_ID_PREFIX}001`)).toBe(true);
@@ -319,7 +319,7 @@ describe("isStudioTransmissionId", () => {
     expect(isStudioTransmissionId("")).toBe(false);
   });
 
-  it("matches on prefix only — a Studio prefix elsewhere in the id is not enough", () => {
+  it("matches on prefix only — a PayPal Emulator prefix elsewhere in the id is not enough", () => {
     expect(isStudioTransmissionId(`x${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(false);
     expect(
       isStudioTransmissionId(MOCK_DELIVERY_ID_PREFIX.toLowerCase() + "1"),

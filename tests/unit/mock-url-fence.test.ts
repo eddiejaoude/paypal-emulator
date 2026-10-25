@@ -2,15 +2,15 @@
  * The STUDIO_MOCK_URL loopback fence (lib/env.ts), and the bound port beneath
  * it (#1037).
  *
- * STUDIO_MOCK_URL is where Studio's own PayPal client points in offline mode,
+ * STUDIO_MOCK_URL is where PayPal Emulator's own PayPal client points in offline mode,
  * and its origin is the one the recording proxy URL is built on: the
  * PAYPAL_API_BASE that Connect and the target card on Test Lab, API Explorer
  * and Workflows hand the developer to paste into their app (#1016, #1044). A
  * non-loopback value would redirect both off this machine, so it gets the same
- * fence STUDIO_PAYPAL_API_BASE has: ignored with a warning, and Studio's own
+ * fence STUDIO_PAYPAL_API_BASE has: ignored with a warning, and PayPal Emulator's own
  * address used instead.
  *
- * "Studio's own address" is the port Next is bound to, which `next dev` and
+ * "PayPal Emulator's own address" is the port Next is bound to, which `next dev` and
  * `next start` write to `process.env.PORT` once listening, and 2999 when
  * nothing has (#1037). Every case stubs PORT itself, so a value exported in
  * the developer's shell cannot decide one.
@@ -63,7 +63,7 @@ describe("STUDIO_MOCK_URL", () => {
     const env = await loadEnv(url);
     expect(env.getMockBaseUrl()).toBe(url);
     expect(env.getMockPublicUrl()).toBe(url);
-    // The proxy keeps the override's port, so a Studio served off 2999 never
+    // The proxy keeps the override's port, so a PayPal Emulator served off 2999 never
     // hands out a base URL on a port nothing answers.
     expect(env.getProxyBaseUrl()).toBe(proxy);
     expect(warn).not.toHaveBeenCalled();
@@ -242,7 +242,11 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
 
 describe("isStudioApprovalPage (#1022)", () => {
   it.each([
-    ["the return leg Studio hands out", "http://localhost:2999/approve", true],
+    [
+      "the return leg PayPal Emulator hands out",
+      "http://localhost:2999/approve",
+      true,
+    ],
     [
       "with the PayerID query",
       "http://localhost:2999/approve?token=I-1&PayerID=P",
@@ -251,7 +255,7 @@ describe("isStudioApprovalPage (#1022)", () => {
     ["the cancel leg", "http://localhost:2999/approve?cancelled=1", true],
     ["an app on another loopback port", "http://localhost:3000/approve", false],
     ["another host for the same port", "http://127.0.0.1:2999/approve", false],
-    ["another Studio path", "http://localhost:2999/approved", false],
+    ["another PayPal Emulator path", "http://localhost:2999/approved", false],
     ["an unparseable stored url", "not a url", false],
     ["no url at all", undefined, false],
   ])("%s", async (_, url, expected) => {

@@ -19,10 +19,10 @@ import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
 const ROUTE = "/api/webhooks/paypal";
 
-/** This project's Studio server writes here (see e2e/support/data-dirs.mjs). */
+/** This project's PayPal Emulator server writes here (see e2e/support/data-dirs.mjs). */
 const DATA_DIR = E2E_DATA_DIRS.offline;
 
-/** Studio's documented offline HMAC, as a poll-mode forward carries it. */
+/** PayPal Emulator's documented offline HMAC, as a poll-mode forward carries it. */
 function hmacSign(
   transmissionId: string,
   transmissionTime: string,
@@ -38,7 +38,7 @@ function hmacSign(
 /**
  * PayPal's certificate scheme, signed with THIS install's key — the emulator
  * generated it into the data dir, and the cert route serves its public half.
- * Written from the docs rather than through Studio's own signer, so what is
+ * Written from the docs rather than through PayPal Emulator's own signer, so what is
  * exercised is the receive path's verification, not a round trip.
  */
 function certSign(fields: {
@@ -261,7 +261,7 @@ test.describe("Webhook receive route", () => {
     };
     expect(notFound.name).toBe("STUDIO_EVENT_NOT_FOUND");
     // The message names the id, which is the only way a developer staring at
-    // a 404 can tell a typo from a delivery Studio never stored.
+    // a 404 can tell a typo from a delivery PayPal Emulator never stored.
     expect(notFound.message).toContain("does-not-exist");
   });
 
@@ -286,7 +286,7 @@ test.describe("Webhook receive route", () => {
   // ── Both local signing schemes ────────────────────────────────────────────
   //
   // A local delivery may wear either: PayPal's certificate signature (what
-  // the emulator emits now) or Studio's offline HMAC (poll-mode forwards,
+  // the emulator emits now) or PayPal Emulator's offline HMAC (poll-mode forwards,
   // replayed samples). The route has to check the right one for each.
   //
   // The REJECTION side of both — tampered body, another endpoint's webhook

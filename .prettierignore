@@ -6,7 +6,7 @@ build/
 # Dependencies
 node_modules/
 
-# PayPal Studio local data
+# PayPal Emulator local data
 .studio/
 
 # Generated / lockfiles

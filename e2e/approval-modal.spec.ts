@@ -135,7 +135,7 @@ test.describe("Approval overlay", () => {
     await expect(page.getByText("$83.00")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: "Back to Studio" }),
+      page.getByRole("link", { name: "Back to PayPal Emulator" }),
     ).toBeVisible();
   });
 });

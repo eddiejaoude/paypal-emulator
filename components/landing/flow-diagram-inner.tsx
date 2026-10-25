@@ -190,7 +190,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       type: "studio",
       position: { x: 330, y: 0 },
       style: { width: 300, height: 448 },
-      data: { label: "PayPal Studio", sub: "localhost:2999" },
+      data: { label: "PayPal Emulator", sub: "localhost:2999" },
     },
     {
       id: "app",
@@ -198,7 +198,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       position: { x: 0, y: 150 },
       data: {
         title: "Your app",
-        sub: "PAYPAL_API_BASE points at Studio: the one line you change",
+        sub: "PAYPAL_API_BASE points at PayPal Emulator: the one line you change",
         tone: "blue",
       },
     },
@@ -493,8 +493,8 @@ const CAPTIONS: Record<Mode, string> = {
   offline:
     "No credentials: the emulator answers every call, from orders and approvals to captures and signed webhooks, entirely on your machine. No PayPal account, no internet.",
   tunnel:
-    "Add a sandbox app, switch Studio's API target, and the same base URL forwards to PayPal's sandbox. The Cloudflare tunnel auto-registers as a webhook endpoint, so deliveries hit your local handler in real time: no deploy, no ngrok config.",
-  poll: "No tunnel, no inbound connectivity: Studio polls PayPal for new webhook events every few seconds (works behind any firewall) and forwards them to your local handler, signed by Studio.",
+    "Add a sandbox app, switch PayPal Emulator's API target, and the same base URL forwards to PayPal's sandbox. The Cloudflare tunnel auto-registers as a webhook endpoint, so deliveries hit your local handler in real time: no deploy, no ngrok config.",
+  poll: "No tunnel, no inbound connectivity: PayPal Emulator polls PayPal for new webhook events every few seconds (works behind any firewall) and forwards them to your local handler, signed by PayPal Emulator.",
 };
 
 const MODES: Array<{ id: Mode; label: string; activeChip: string }> = [
@@ -603,7 +603,7 @@ export default function FlowDiagramInner() {
           the page with the diagram mounted. role=figure is named the same way
           and permits the link. */}
       <figure
-        aria-label="Diagram of how Studio sits between your app and PayPal"
+        aria-label="Diagram of how PayPal Emulator sits between your app and PayPal"
         aria-describedby={captionId}
         className="mt-4"
       >

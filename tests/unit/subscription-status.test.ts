@@ -6,7 +6,7 @@
  *   • APPROVED and EXPIRED — statuses PayPal documents and really sends —
  *     were not in the union, so a subscription in either one was written to
  *     SQLite and read back as something else entirely.
- *   • the read fallback was a Studio-invented "PENDING", so an unrecognised
+ *   • the read fallback was a PayPal Emulator-invented "PENDING", so an unrecognised
  *     status became a status the UI treats as normal instead of announcing
  *     itself.
  *
@@ -79,7 +79,7 @@ describe("the documented status set", () => {
     ]);
   });
 
-  it("carries no Studio-invented status — PENDING is not one of PayPal's", () => {
+  it("carries no PayPal Emulator-invented status — PENDING is not one of PayPal's", () => {
     expect(isDocumentedSubscriptionStatus("PENDING")).toBe(false);
   });
 });
@@ -169,7 +169,7 @@ describe("action availability", () => {
   });
 
   it("gates every action on documented statuses only", () => {
-    // An UNKNOWN status must never appear in the table: Studio cannot know
+    // An UNKNOWN status must never appear in the table: PayPal Emulator cannot know
     // what the call would do.
     for (const action of ACTIONS) {
       for (const status of SUBSCRIPTION_ACTION_ALLOWED_FROM[action]) {
@@ -227,7 +227,7 @@ describe("storage round-trip", () => {
   });
 
   it("reads a row written by a future build as UNKNOWN, not as some other status", async () => {
-    // Exactly what a newer Studio (or a hand-edited row) leaves behind. The
+    // Exactly what a newer PayPal Emulator (or a hand-edited row) leaves behind. The
     // old fallback turned this into "PENDING", which the UI renders as a
     // perfectly ordinary in-flight subscription.
     await store.upsertSubscriber(subscriber("I-RT-FUTURE", "ACTIVE"));

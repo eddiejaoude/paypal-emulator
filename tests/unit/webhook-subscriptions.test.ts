@@ -4,10 +4,10 @@
  * `*` is a real value PayPal accepts, not an event name: an endpoint carrying
  * it receives every type. The health check ("Critical event types
  * subscribed", lib/paypal.ts) used to test membership literally, so an
- * endpoint subscribed to everything — which is what Studio's own tunnel used
+ * endpoint subscribed to everything — which is what PayPal Emulator's own tunnel used
  * to register — was reported as missing the very events it was receiving.
  *
- * The other half of that fix is the list Studio registers WITH: one explicit
+ * The other half of that fix is the list PayPal Emulator registers WITH: one explicit
  * catalogue shared by the tunnel and the manual endpoint form, so a
  * subscription is auditable and every Handler Coverage row is reachable.
  */

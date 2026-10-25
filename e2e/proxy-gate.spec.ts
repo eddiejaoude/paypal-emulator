@@ -4,9 +4,9 @@ import { authed, capturedOrder } from "./support/api";
 
 /**
  * The host gate (proxy.ts), the webhook route's fail-closed rule, and the
- * Origin gate on Studio's unauthenticated POST surfaces — the layers that
+ * Origin gate on PayPal Emulator's unauthenticated POST surfaces — the layers that
  * keep the public tunnel, and any web page the developer happens to visit,
- * from driving Studio.
+ * from driving PayPal Emulator.
  *
  * @route /api/studio/activity/seen
  */
@@ -86,7 +86,7 @@ test.describe("Tunnel host gate", () => {
     request,
   }) => {
     // The proxy allows POST /api/webhooks/paypal through — the route itself
-    // must fail closed when Studio never registered a tunnel webhook.
+    // must fail closed when PayPal Emulator never registered a tunnel webhook.
     const res = await request.post("/api/webhooks/paypal", {
       headers: {
         host: TUNNEL_HOST,
@@ -107,7 +107,7 @@ test.describe("Tunnel host gate", () => {
  * CORS gates whether a page may READ a response, not whether it may SEND the
  * request: a cross-origin `fetch(url, { method: "POST", mode: "no-cors" })`
  * arrives and executes. These are the routes that would otherwise let a
- * drive-by page create orders, fire Studio-signed webhooks, push payloads at
+ * drive-by page create orders, fire PayPal Emulator-signed webhooks, push payloads at
  * the developer's own handler, and clear the activity badge they had not
  * looked at yet.
  */
@@ -166,7 +166,7 @@ test.describe("Cross-origin drive-by guard", () => {
   test("a server-side client sending no Origin still works", async ({
     request,
   }) => {
-    // PayPal's SDKs, curl and Studio's own client send no Origin — the gate
+    // PayPal's SDKs, curl and PayPal Emulator's own client send no Origin — the gate
     // must cost them nothing.
     const emulator = await request.post("/api/mock/v2/checkout/orders", {
       headers: await authed(request),
@@ -187,7 +187,7 @@ test.describe("Cross-origin drive-by guard", () => {
     expect(delivery.status()).toBe(200);
   });
 
-  test("Studio's own dashboard origin still works", async ({
+  test("PayPal Emulator's own dashboard origin still works", async ({
     request,
     baseURL,
   }) => {
@@ -255,7 +255,7 @@ test.describe("Cross-origin drive-by guard", () => {
     expect(await unseen(request)).toBe(before);
   });
 
-  test("Studio's own page still clears the activity watermark", async ({
+  test("PayPal Emulator's own page still clears the activity watermark", async ({
     request,
     baseURL,
   }) => {

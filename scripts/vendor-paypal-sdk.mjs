@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * vendor-paypal-sdk — refresh the operation model Studio generates PayPal
+ * vendor-paypal-sdk — refresh the operation model PayPal Emulator generates PayPal
  * Server SDK code from.
  *
  *   npm run paypal:vendor-sdk          # rewrite lib/sdk-code/paypal-server-sdk.json
@@ -19,8 +19,8 @@
  * script downloads that tarball from the npm registry, checks it against the
  * pinned integrity, and parses `src/controllers/*.ts` and `src/models/*.ts`
  * with the TypeScript compiler. Nothing is hand-written and the SDK is not a
- * dependency of Studio: the generated snippets are for the developer's app,
- * and Studio never calls PayPal through it.
+ * dependency of PayPal Emulator: the generated snippets are for the developer's app,
+ * and PayPal Emulator never calls PayPal through it.
  *
  * Only what a REQUEST needs is kept: every controller method except the
  * token exchange (the SDK's `Client` performs that itself), and the models

@@ -35,7 +35,7 @@ function FixtureLibraryButton() {
   const [saved, setSaved] = useState<number | null>(null);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not build the fixture library. Nothing was downloaded: " +
+      "PayPal Emulator could not build the fixture library. Nothing was downloaded: " +
       "try the export again.",
   });
 
@@ -97,14 +97,14 @@ interface Props {
   pageSize: number;
   endpoints: WebhookEndpoint[];
   /**
-   * Studio's tracked event catalogue, for the endpoint event-type editor.
+   * PayPal Emulator's tracked event catalogue, for the endpoint event-type editor.
    * Passed in rather than imported: the catalogue lives behind
    * lib/webhook-subscriptions, which is server-only.
    */
   trackedEventTypes: readonly string[];
   /**
    * Delivery stats computed server-side over the recent (≤200) events.
-   * `blocked` counts deliveries Studio refused to forward — never mixed into
+   * `blocked` counts deliveries PayPal Emulator refused to forward — never mixed into
    * `failed`, which means "your handler didn't accept it".
    *
    * The three counts describe the feed as listed (seeded samples included);
@@ -117,7 +117,7 @@ interface Props {
     deliveredSamples: number;
     failed: number;
     blocked: number;
-    /** Deliveries Studio is holding until PayPal answers — not rejected. */
+    /** Deliveries PayPal Emulator is holding until PayPal answers — not rejected. */
     heldForVerification: number;
     /** 2xx share of real forwarded deliveries; null when there are none. */
     acceptanceRate: number | null;

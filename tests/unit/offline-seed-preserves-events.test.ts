@@ -1,5 +1,5 @@
 /**
- * Re-seeding the offline sample dataset must not destroy deliveries Studio
+ * Re-seeding the offline sample dataset must not destroy deliveries PayPal Emulator
  * received.
  *
  * seedOfflineData() runs on the first dashboard load of an empty store AND on
@@ -108,7 +108,7 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
     const { addEvent, getEvent } = await import("@/lib/webhook-store");
     const { seedOfflineData } = await import("@/lib/emulator/seed");
 
-    // A leftover from an older Studio version whose sample set was bigger.
+    // A leftover from an older PayPal Emulator version whose sample set was bigger.
     await addEvent(receivedEvent(`${MOCK_EVENT_ID_PREFIX}999`, "OLD.SAMPLE"));
     await seedOfflineData("manual");
     expect(await getEvent(`${MOCK_EVENT_ID_PREFIX}999`)).toBe(undefined);

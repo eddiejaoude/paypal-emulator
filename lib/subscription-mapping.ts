@@ -1,5 +1,5 @@
 /**
- * Subscriptions v1 resource → the price Studio stores for a subscriber.
+ * Subscriptions v1 resource → the price PayPal Emulator stores for a subscriber.
  *
  * Two callers meet the same resource: the buyer-approval return fetches a
  * subscription by id (lib/approval-sync.ts) and a BILLING.SUBSCRIPTION.*
@@ -11,7 +11,7 @@
  * A subscription resource never carries its plan's price. What it can carry
  * is `billing_info.last_payment`, which a subscription in its first cycle (a
  * trial, or an activation that arrives before the first charge) does not
- * have. The plan is the only other source: Studio's synced copy, else
+ * have. The plan is the only other source: PayPal Emulator's synced copy, else
  * PayPal's own answer for it. When neither states a price this module says
  * so with null and invents nothing. What happens then is each caller's
  * decision, and they differ: the approval return stores the row with its
@@ -43,7 +43,7 @@ export function subscriptionPrice(
  * PayPal has no such plan.
  *
  * The synced copy first, then PayPal itself: no plan sync writes to
- * `subscribers`, so a subscription priced by a plan Studio has not synced
+ * `subscribers`, so a subscription priced by a plan PayPal Emulator has not synced
  * would otherwise never be priced at all. `token` is asked only on that miss,
  * and must belong to the profile the subscription does. An unreadable plans
  * table counts as a miss rather than a failure, because a machine that has

@@ -1,5 +1,5 @@
 /**
- * `components/ui/tab-keys` — the keyboard layer all three of Studio's
+ * `components/ui/tab-keys` — the keyboard layer all three of PayPal Emulator's
  * tablists wear (#274, #288).
  *
  * One implementation serves a tab that is a `<button>` (connect-wizard's two

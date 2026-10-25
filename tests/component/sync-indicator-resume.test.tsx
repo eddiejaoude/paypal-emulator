@@ -231,7 +231,7 @@ describe("a tab that is hidden, then comes back", () => {
   });
 });
 
-describe("where Studio must not call PayPal on its own", () => {
+describe("where PayPal Emulator must not call PayPal on its own", () => {
   it.each([
     ["on the emulator by choice", { mode: "offline" as const }],
     [

@@ -23,7 +23,7 @@ export default defineConfig({
       env: {
         PAYPAL_API_BASE: `http://127.0.0.1:${STUDIO_STUB_PORT}`,
         // Deliberately absent, and set here so a developer's own
-        // `.env.local` cannot supply them: Studio answers for the emulator's
+        // `.env.local` cannot supply them: PayPal Emulator answers for the emulator's
         // documented pair, and the sandbox target has to fail closed rather
         // than reach PayPal over the network from a test run.
         PAYPAL_CLIENT_ID: "",

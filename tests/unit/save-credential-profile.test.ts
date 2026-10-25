@@ -1,6 +1,6 @@
 /**
  * `saveCredentialProfile` — the one route into a stored credential, and the
- * only place Studio finds out whether a pair is real.
+ * only place PayPal Emulator finds out whether a pair is real.
  *
  * The order is the whole guarantee: shape hints, then a REAL sandbox token
  * exchange with the submitted pair, and only then a write. Nothing may be
@@ -138,7 +138,7 @@ describe("saveCredentialProfile", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBe(SANDBOX_ONLY_REFUSAL_MESSAGE);
-    expect(result.error).toContain("Studio is sandbox-only");
+    expect(result.error).toContain("PayPal Emulator is sandbox-only");
     expect(await listProfileSummaries()).toEqual([]);
     // One attempt only: a refused pair is not a transient failure.
     expect(calls).toHaveLength(1);

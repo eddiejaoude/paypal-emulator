@@ -3,43 +3,43 @@
  * shift the whole suite with E2E_PORT. Shared by playwright.config.ts (which
  * launches the servers) and the specs (which talk to the forward sink).
  *
- *   BASE       offline Studio — the bulk of the suite
- *   BASE-1     credentialed Studio — env-switch.spec.ts. Its PayPal calls go
+ *   BASE       offline PayPal Emulator — the bulk of the suite
+ *   BASE-1     credentialed PayPal Emulator — env-switch.spec.ts. Its PayPal calls go
  *              to a THIRD fake (BASE-15) that answers 401 invalid_client, so
  *              the suite proves a failed first sync without dialling out.
- *   BASE-2     Studio with a forward target — webhook-forward-policy.spec.ts
+ *   BASE-2     PayPal Emulator with a forward target — webhook-forward-policy.spec.ts
  *   BASE-3     the same, plus STUDIO_FORWARD_UNVERIFIED=true — the bypass spec
  *   BASE-4     the forward sink every forwarding server delivers to
- *   BASE-5     Studio with a REGISTERED tunnel webhook, pointed at a fake
+ *   BASE-5     PayPal Emulator with a REGISTERED tunnel webhook, pointed at a fake
  *              PayPal — the only way to exercise verification SUCCESS,
  *              FAILURE and "no answer" end-to-end
  *   BASE-6     that fake PayPal
- *   BASE-7     Studio in SANDBOX mode — credentials present, PayPal calls
+ *   BASE-7     PayPal Emulator in SANDBOX mode — credentials present, PayPal calls
  *              routed to its OWN fake (BASE-8) so a real sync can be proven
  *              end-to-end: rows written, dataSource flipped, per-type sync,
  *              and every non-offline refusal branch.
  *   BASE-8     that second fake PayPal. Separate from BASE-6 on purpose: the
  *              tunnel/poll specs drive that one's mode and event queue, and a
  *              sync project sharing it would be reading someone else's state.
- *   BASE-9     Studio with its own data dir for the DESTRUCTIVE actions
+ *   BASE-9     PayPal Emulator with its own data dir for the DESTRUCTIVE actions
  *              (resetAllData, loadMockData, updateSyncDays), which are
  *              hostile to the shared single-worker database.
- *   BASE-10    Studio for the SURFACE audits — axe over every route, the
+ *   BASE-10    PayPal Emulator for the SURFACE audits — axe over every route, the
  *              Pixel-7 mobile project and the WebKit project. Read-only, so
  *              they can share one server, and its own data dir keeps the one
  *              order the /approve audit creates out of everyone else's data.
- *   BASE-11    Studio for the VISUAL snapshots, alone on an untouched seed
+ *   BASE-11    PayPal Emulator for the VISUAL snapshots, alone on an untouched seed
  *              and with a FROZEN clock (see playwright.config.ts) so every
  *              rendered timestamp is the same pixel on every run.
- *   BASE-12    Studio in SANDBOX mode that RECORDS cassettes, pointed at the
+ *   BASE-12    PayPal Emulator in SANDBOX mode that RECORDS cassettes, pointed at the
  *              BASE-8 fake — the only mode recording is allowed in.
- *   BASE-13    the offline Studio that REPLAYS them, with its own data dir so
+ *   BASE-13    the offline PayPal Emulator that REPLAYS them, with its own data dir so
  *              a cassette copied into it is the only thing it can answer from.
  *   BASE-14    nothing — deliberately never bound, so the forward-target
  *              health check's "unreachable" verdict is a refused connection.
  *   BASE-15    the env-switch server's own fake PayPal, which answers 401
  *              invalid_client to every token exchange.
- *   BASE-16    Studio with NO stored profile and nothing pinning offline —
+ *   BASE-16    PayPal Emulator with NO stored profile and nothing pinning offline —
  *              the only server on which the first-run gate fires, so the
  *              onboarding wizard can be driven end to end (setup.spec.ts).
  *   BASE-17    that server's own fake PayPal. The wizard's save runs a real
@@ -122,7 +122,7 @@ export const SWITCH_FAKE_PAYPAL_PORT = usablePort(15);
 /**
  * The onboarding server, and the PayPal its wizard proves credentials
  * against. Its data dir starts with no profile at all, which is the whole
- * point: every other Studio the suite launches is past the first-run gate.
+ * point: every other PayPal Emulator the suite launches is past the first-run gate.
  */
 export const SETUP_PORT = usablePort(16);
 export const SETUP_FAKE_PAYPAL_PORT = usablePort(17);

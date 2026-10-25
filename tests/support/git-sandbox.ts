@@ -73,9 +73,9 @@ import { scrubGitEnv } from "../../scripts/git-env.mjs";
 const SANDBOX_GIT_ENV = {
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_SYSTEM: "/dev/null",
-  GIT_AUTHOR_NAME: "Studio test",
+  GIT_AUTHOR_NAME: "PayPal Emulator test",
   GIT_AUTHOR_EMAIL: "test@example.invalid",
-  GIT_COMMITTER_NAME: "Studio test",
+  GIT_COMMITTER_NAME: "PayPal Emulator test",
   GIT_COMMITTER_EMAIL: "test@example.invalid",
 } as const;
 

@@ -6,7 +6,7 @@ export const metadata = {
 
 # Payouts
 
-Studio emulates [PayPal Payouts v1](https://developer.paypal.com/docs/api/payments.payouts-batch/v1/)
+PayPal Emulator emulates [PayPal Payouts v1](https://developer.paypal.com/docs/api/payments.payouts-batch/v1/)
 offline, at `/api/mock/v1/payments/payouts`. Payouts are the flow where the
 money leaves you and the outcome arrives **later**: the batch is accepted
 immediately, and only afterwards does each item succeed, fail, get blocked, or
@@ -31,7 +31,7 @@ status of each item for any holds or unclaimed transactions", and the emulator
 holds you to it: a batch can close `SUCCESS` with a `FAILED` item inside it.
 Read the items.
 
-Studio settles the items first and closes the batch second, exactly as
+PayPal Emulator settles the items first and closes the batch second, exactly as
 production does, so a handler that waits for `PAYMENT.PAYOUTSBATCH.SUCCESS`
 and then reads the items finds them already final.
 
@@ -53,7 +53,7 @@ documented 30-day duplicate guard. Follow the link; do not retry.
 
 ## Item outcomes are chosen by the amount
 
-Studio's [magic amounts](/docs/failure-simulation) extend to payouts, using
+PayPal Emulator's [magic amounts](/docs/failure-simulation) extend to payouts, using
 the same cents meanings as the rest of the emulator:
 
 | Amount ends           | What happens                                                                                      |

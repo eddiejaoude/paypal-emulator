@@ -7,7 +7,7 @@
  * them and assert the printed bytes contain none of them.
  *
  * The sentinels are unique, so a failure names exactly which field got
- * through. The rules themselves are Studio's (lib/redact.ts by key,
+ * through. The rules themselves are PayPal Emulator's (lib/redact.ts by key,
  * lib/scrub.ts by shape) and have their own tests; what is pinned here is that
  * the contract suite's printing path runs BOTH of them.
  */

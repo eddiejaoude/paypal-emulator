@@ -102,7 +102,7 @@ export function refName(ref: string): string {
  * table, or a chain longer than the hop cap — comes back AS ITSELF, still
  * carrying its `$ref`. That is the signal the renderer reads: an empty object
  * would draw as a field with no type, no rules and no explanation, which looks
- * like a field PayPal documented loosely rather than one Studio failed to
+ * like a field PayPal documented loosely rather than one PayPal Emulator failed to
  * load. `resolveSchema` never returns a live `$ref` for anything it resolved,
  * so `resolved.$ref !== undefined` means exactly "undrawable, and here is the
  * name to say so with".

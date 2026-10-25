@@ -2,7 +2,7 @@ import { chipStyles, type ChipHue } from "@/components/ui/badge";
 import type { RunStatus, StepStatus } from "@/lib/workflow-runner";
 
 /**
- * A run's and a step's state as a chip. The hue is the outcome (Studio's
+ * A run's and a step's state as a chip. The hue is the outcome (PayPal Emulator's
  * chip vocabulary, components/ui/badge.tsx) and the word is always there, so
  * colour is never the only thing that says a step failed.
  */

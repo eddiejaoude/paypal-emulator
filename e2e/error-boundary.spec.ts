@@ -11,7 +11,7 @@ import { SWITCH_PORT } from "./support/ports";
  * The two error boundaries (#73 §2.5) — no spec triggered either, so neither
  * "it renders" nor "Try again recovers" was ever a claim about running code.
  *
- * Studio deliberately lets store errors throw instead of quietly substituting
+ * PayPal Emulator deliberately lets store errors throw instead of quietly substituting
  * sample data, which makes these boundaries the developer's actual failure
  * experience. The throw comes from the test-only routes gated in
  * lib/e2e-only.ts, armed per browser tab so `reset()` has something to recover
@@ -40,11 +40,11 @@ test.describe("Error boundaries", () => {
 
     const heading = page.getByRole("heading", {
       level: 1,
-      name: "Studio could not load this page",
+      name: "PayPal Emulator could not load this page",
     });
     const alert = page
       .getByRole("alert")
-      .filter({ hasText: "Studio could not load this page" });
+      .filter({ hasText: "PayPal Emulator could not load this page" });
     await expect(heading).toBeVisible();
     await expect(alert).toBeVisible();
     await expect(heading).toBeFocused();
@@ -111,11 +111,11 @@ test.describe("Error boundaries", () => {
 
     const heading = page.getByRole("heading", {
       level: 1,
-      name: "Studio hit an unexpected error",
+      name: "PayPal Emulator hit an unexpected error",
     });
     const alert = page
       .getByRole("alert")
-      .filter({ hasText: "Studio hit an unexpected error" });
+      .filter({ hasText: "PayPal Emulator hit an unexpected error" });
     await expect(heading).toBeVisible();
     await expect(alert).toBeVisible();
     await expect(heading).toBeFocused();
@@ -132,7 +132,7 @@ test.describe("Error boundaries", () => {
       alert.getByRole("link", { name: "Reset all data in Settings" }),
     ).toBeVisible();
     await expect(alert).toContainText(
-      "If Settings does not open either, stop Studio again and delete only the current environment's database files",
+      "If Settings does not open either, stop PayPal Emulator again and delete only the current environment's database files",
     );
     await expect(alert).toContainText(
       "together with the -wal and -shm files beside it.",
@@ -143,7 +143,7 @@ test.describe("Error boundaries", () => {
     await expectPageOutline(
       page,
       "the root error boundary",
-      "Studio hit an unexpected error",
+      "PayPal Emulator hit an unexpected error",
     );
     await expectNoSeriousA11yViolations(page, "the root error boundary");
 
@@ -163,13 +163,13 @@ test.describe("Error boundaries", () => {
     {
       boundary: "dashboard",
       path: "/dashboard/studio-throw?on=server",
-      heading: "Studio could not load this page",
+      heading: "PayPal Emulator could not load this page",
       message: "Forced dashboard server failure",
     },
     {
       boundary: "root",
       path: "/studio-throw?on=server",
-      heading: "Studio hit an unexpected error",
+      heading: "PayPal Emulator hit an unexpected error",
       message: "Forced root server failure",
     },
   ]) {
@@ -202,7 +202,7 @@ test.describe("Error boundaries", () => {
   }) => {
     // Only the offline e2e server sets STUDIO_E2E=1 (playwright.config.ts).
     // On any other server the routes must be indistinguishable from absent —
-    // otherwise this seam would be a way to crash somebody's Studio.
+    // otherwise this seam would be a way to crash somebody's PayPal Emulator.
     const other = `http://localhost:${SWITCH_PORT}`;
     for (const path of ["/studio-throw", "/dashboard/studio-throw"]) {
       const res = await request.get(`${other}${path}`);

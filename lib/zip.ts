@@ -3,7 +3,7 @@ import "server-only";
 /**
  * A store-only (uncompressed) ZIP writer — about eighty lines, no dependency.
  *
- * Studio ships one archive: the webhook fixture library (lib/fixture-library.ts),
+ * PayPal Emulator ships one archive: the webhook fixture library (lib/fixture-library.ts),
  * a couple of dozen small JSON files plus a generated `index.ts`. Every
  * general-purpose zip package brings a stream abstraction, a compressor and a
  * transitive tree for that, and PKZIP's stored method (0) needs none of it:
@@ -18,7 +18,7 @@ import "server-only";
  *
  * Entries are text: the CRC-32 the format requires is the same checksum
  * PayPal's webhook signature carries, so it comes from the one implementation
- * Studio already has (lib/emulator/signature.ts) rather than a second copy.
+ * PayPal Emulator already has (lib/emulator/signature.ts) rather than a second copy.
  */
 
 import { crc32 } from "@/lib/emulator/signature";

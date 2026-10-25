@@ -649,7 +649,7 @@ export async function handlePatchSubscription(
     if (!patchable) {
       return unprocessable(
         "INVALID_PATCH_PATH",
-        `Path "${path}" is not patchable on a subscription. Studio's ` +
+        `Path "${path}" is not patchable on a subscription. PayPal Emulator's ` +
           "emulator accepts /quantity, /shipping_amount, /custom_id and " +
           "/subscriber/shipping_address.",
       );

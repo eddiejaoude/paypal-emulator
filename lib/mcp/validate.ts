@@ -153,7 +153,7 @@ export function rejectUnknownArgs(
 // ─── Result unwrapping ──────────────────────────────────────────────────────────
 
 /**
- * Studio's Server Actions report failure by RESOLVING with `{success:false,
+ * PayPal Emulator's Server Actions report failure by RESOLVING with `{success:false,
  * error}` rather than throwing. Left alone, `tools/call` would wrap that as a
  * success. Rethrow so the failure surfaces as an `isError` tool result.
  *
@@ -170,8 +170,8 @@ export function unwrap<T extends { success: boolean; error?: string }>(
     throw new Error(
       result.error !== undefined && result.error !== ""
         ? result.error
-        : "The Studio action failed and reported no reason. Check the " +
-            "resource in the Studio dashboard for its current state, then " +
+        : "The PayPal Emulator action failed and reported no reason. Check the " +
+            "resource in the PayPal Emulator dashboard for its current state, then " +
             "call this tool again.",
     );
   }

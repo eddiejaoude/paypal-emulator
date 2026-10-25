@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "PayPal Studio Runtime",
+    "title": "PayPal Emulator Runtime",
     "locale": "en",
     "quality_profile": "showcase",
     "repository": {
@@ -193,7 +193,7 @@
     {
       "id": "studio-ui",
       "type": "frontend",
-      "label": "Studio Dashboard",
+      "label": "PayPal Emulator Dashboard",
       "pos": [945, 105],
       "size": [165, 70],
       "sources": [
@@ -236,7 +236,7 @@
   "boundaries": [
     {
       "kind": "region",
-      "label": "Developer workstation: loopback-only Studio and local app",
+      "label": "Developer workstation: loopback-only PayPal Emulator and local app",
       "wraps": [
         "webhook-route",
         "verification-policy",
@@ -352,7 +352,7 @@
       "dot": "rose",
       "title": "Trust and forwarding",
       "items": [
-        "Studio binds to 127.0.0.1 and has no authentication; it must not be exposed directly.",
+        "PayPal Emulator binds to 127.0.0.1 and has no authentication; it must not be exposed directly.",
         "The Quick Tunnel exposes only webhook POST ingress; local management routes remain host-gated.",
         "Tunnel deliveries are forwarded only after PayPal verification; unavailable verification is held and answered 503 for redelivery."
       ]

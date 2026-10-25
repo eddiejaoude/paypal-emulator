@@ -1,7 +1,7 @@
 /**
- * Whether Studio exposes its test-only routes.
+ * Whether PayPal Emulator exposes its test-only routes.
  *
- * Studio deliberately lets store errors throw rather than substituting sample
+ * PayPal Emulator deliberately lets store errors throw rather than substituting sample
  * data (see app/dashboard/error.tsx), so the error boundaries are part of the
  * product — and until something can force a throw on demand, nothing proves
  * they render or that "Try again" recovers. These routes are that seam, and

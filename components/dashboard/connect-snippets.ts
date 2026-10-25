@@ -1,6 +1,6 @@
 /**
  * The connect wizard's snippet templates: the code a developer copies into
- * their own app to talk to Studio's emulator, then to PayPal's sandbox.
+ * their own app to talk to PayPal Emulator's emulator, then to PayPal's sandbox.
  *
  * Prose, not logic — lifted out of the wizard component (#189) so the file
  * that draws three tabbed steps is not also 200 lines of sample application.
@@ -30,11 +30,11 @@ export const ${SDK_CLIENT_EXPORT} = new Client({
 export const sdkInit = `${sdkClient}
 
 // The SDK has no base URL setting: it always calls PayPal's own hosts. To run
-// it offline against Studio's emulator, start your app with the
+// it offline against PayPal Emulator's emulator, start your app with the
 // studio-redirect.mjs preload shown below. Your code stays as it is.`;
 
 /**
- * The preload that runs PayPal's official server SDK against Studio (#308).
+ * The preload that runs PayPal's official server SDK against PayPal Emulator (#308).
  *
  * The SDK has no base URL (`Environment` is a two-value enum), and PayPal's
  * own v6 sample hard-codes the sandbox host for its hand-written calls too,
@@ -53,7 +53,7 @@ export const sdkInit = `${sdkClient}
  * exact string with `node --import`.
  */
 export const studioRedirect = `// studio-redirect.mjs: sends your app's PayPal sandbox API calls to PayPal
-// Studio, with no change to your code. For clients with no base URL setting,
+// PayPal Emulator, with no change to your code. For clients with no base URL setting,
 // such as PayPal's official server SDK or a hard-coded sandbox URL.
 //
 // Load it before your app (Node 20.6 or later):
@@ -79,7 +79,7 @@ const target = new URL(
 );
 const prefix = target.pathname.replace(/\\/$/, "");
 
-// The Studio URL a PayPal request lands on, or null for any other host.
+// The PayPal Emulator URL a PayPal request lands on, or null for any other host.
 function redirected(protocol, hostname, path) {
   if (protocol !== "https:" || !PAYPAL_HOSTS.has(hostname)) return null;
   return new URL(prefix + path, target);
@@ -169,13 +169,13 @@ export function sdkOfflineRun(proxyUrl: string): string {
   return `# Start your app with the preload. PAYPAL_API_BASE goes on the command
 # line because the preload reads it before your framework loads .env.
 # ${SDK_CLIENT_FILE} reads PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET from the
-# .env shown above (Studio accepts any non-empty pair).
+# .env shown above (PayPal Emulator accepts any non-empty pair).
 PAYPAL_API_BASE=${proxyUrl} NODE_OPTIONS=--import=./studio-redirect.mjs npm run dev`;
 }
 
 /**
  * The one line a page changes to run PayPal's v6 web SDK button offline: the
- * SDK `<script src>`, swapped for Studio's shim (#620). Shown as the before
+ * SDK `<script src>`, swapped for PayPal Emulator's shim (#620). Shown as the before
  * and after pair, because the way back to the sandbox is the same line.
  * Highlighted with the `html` snippet dialect (lib/highlight.ts).
  */
@@ -183,27 +183,27 @@ export function sdkShimScriptTag(shimUrl: string): string {
   return `<!-- Before: the v6 web SDK from PayPal, which only runs against paypal.com -->
 <script async src="https://www.sandbox.paypal.com/web-sdk/v6/core" onload="onPayPalWebSdkLoaded()"></script>
 
-<!-- After: the offline shim from Studio. Swap back to test against the sandbox. -->
+<!-- After: the offline shim from PayPal Emulator. Swap back to test against the sandbox. -->
 <script async src="${shimUrl}" onload="onPayPalWebSdkLoaded()"></script>`;
 }
 
 /**
  * The one `.env` step 1 shows above its flavor tabs, so every flavor gets the
- * same base URL: Studio's recording proxy, which reaches the emulator offline
+ * same base URL: PayPal Emulator's recording proxy, which reaches the emulator offline
  * and records each call on API Requests. Pointing it at `/api/mock` instead
  * answered the same calls and recorded none of them (#1016).
  */
 export function envOffline(proxyUrl: string): string {
   return `# .env (your app): every flavor below reads these. PAYPAL_API_BASE is
-# Studio's recording proxy: it reaches the emulator, and every call your app
-# makes is recorded on API Requests. Studio accepts any non-empty pair offline.
+# PayPal Emulator's recording proxy: it reaches the emulator, and every call your app
+# makes is recorded on API Requests. PayPal Emulator accepts any non-empty pair offline.
 PAYPAL_API_BASE=${proxyUrl}
 PAYPAL_CLIENT_ID=studio-mock
 PAYPAL_CLIENT_SECRET=studio-mock`;
 }
 
 export const fetchClient = `// lib/paypal-offline.ts: one tiny client that works against the emulator
-// AND PayPal. Through Studio's proxy only the credentials change between
+// AND PayPal. Through PayPal Emulator's proxy only the credentials change between
 // offline and the sandbox.
 import { randomUUID } from "node:crypto";
 
@@ -271,14 +271,14 @@ export const serverAction = `// app/checkout/actions.ts: a Next.js Server Action
 import { createOrder, captureOrder } from "@/lib/paypal-offline";
 
 export async function startCheckout(amount: string) {
-  const order = await createOrder(amount); // hits Studio's emulator offline
+  const order = await createOrder(amount); // hits PayPal Emulator's emulator offline
   // persist order.id against the user's cart, then send them to approve it…
   return { id: order.id, status: order.status };
 }
 
 export async function finishCheckout(orderId: string) {
   const capture = await captureOrder(orderId);
-  // capture.status === "COMPLETED". Studio also fires the webhook to your app
+  // capture.status === "COMPLETED". PayPal Emulator also fires the webhook to your app
   return capture;
 }`;
 
@@ -301,7 +301,7 @@ export async function finishCheckout(orderId: string) {
  *   The card's prose explains the two calls instead.
  * - jq reads the token out of the first answer so the block runs as pasted,
  *   and the comment line names it, because without it the order goes out
- *   with an empty bearer token and the 401 reads as Studio's fault.
+ *   with an empty bearer token and the 401 reads as PayPal Emulator's fault.
  */
 export function httpRecipe(proxyUrl: string): string {
   return `# Needs curl and jq. Run it from the app folder, next to the .env above.
@@ -318,13 +318,13 @@ curl -sS -X POST "$PAYPAL_API_BASE/v2/checkout/orders" \\
 }
 
 /**
- * PayPal's Python server SDK pointed at Studio (#1031). Like every PayPal
+ * PayPal's Python server SDK pointed at PayPal Emulator (#1031). Like every PayPal
  * server SDK it has no base URL option, but unlike the PHP, Java and .NET
  * ones its host table is a public class-level dict
  * (`paypalserversdk/configuration.py`, `Configuration.environments`), and the
  * token exchange reads the same `Server.DEFAULT` entry as the API calls. So
  * one assignment before the client is built is the whole change. Checked
- * against paypal-server-sdk 2.4.0 and an offline Studio, as #1031 records.
+ * against paypal-server-sdk 2.4.0 and an offline PayPal Emulator, as #1031 records.
  */
 export const pythonSdkOverride = `# app.py: PayPal's Python server SDK (pip install paypal-server-sdk).
 # Run: set -a; . ./.env; set +a; python app.py
@@ -338,9 +338,9 @@ from paypalserversdk.models.order_request import OrderRequest
 from paypalserversdk.models.purchase_unit_request import PurchaseUnitRequest
 from paypalserversdk.paypal_serversdk_client import PaypalServersdkClient
 
-# The one Studio line. The SDK has no base URL option, so point its sandbox
+# The one PayPal Emulator line. The SDK has no base URL option, so point its sandbox
 # host at PAYPAL_API_BASE before building the client: the token exchange and
-# every API call then go to Studio.
+# every API call then go to PayPal Emulator.
 Configuration.environments[Environment.SANDBOX][Server.DEFAULT] = os.environ["PAYPAL_API_BASE"]
 
 client = PaypalServersdkClient(
@@ -364,7 +364,7 @@ order = client.orders.create_order({
 print(order.status_code, order.body.id)`;
 
 export function forwardEnv(forwardUrl: string): string {
-  return `# .env (Studio): where Studio delivers webhook events
+  return `# .env (PayPal Emulator): where PayPal Emulator delivers webhook events
 STUDIO_FORWARD_URL=${forwardUrl}`;
 }
 
@@ -393,7 +393,7 @@ export async function POST(req: Request) {
 
 /**
  * Step 3's `.env`. The variant that keeps `PAYPAL_API_BASE` on the recording
- * proxy comes first, because the proxy follows Studio's own API target: the
+ * proxy comes first, because the proxy follows PayPal Emulator's own API target: the
  * base URL from step 1 still works on the sandbox and every call stays
  * recorded. Going straight to PayPal is still offered, second and commented
  * out, so pasting the whole block keeps the recorded variant, and it says
@@ -403,13 +403,13 @@ export function sandboxAppEnv(proxyUrl: string): string {
   return `# .env (your app): switch from the emulator to PayPal's sandbox.
 # Grab the values from your sandbox app at
 # developer.paypal.com/dashboard → Apps & Credentials → Sandbox.
-# PAYPAL_API_BASE stays on Studio's recording proxy: once Studio's API target
+# PAYPAL_API_BASE stays on PayPal Emulator's recording proxy: once PayPal Emulator's API target
 # is PayPal's sandbox, the proxy forwards there and still records every call.
 PAYPAL_API_BASE=${proxyUrl}
 PAYPAL_CLIENT_ID=<your sandbox client id>
 PAYPAL_CLIENT_SECRET=<your sandbox secret>
 
-# Or call PayPal's sandbox directly. Studio does not record calls made this
+# Or call PayPal's sandbox directly. PayPal Emulator does not record calls made this
 # way, so they never appear on API Requests or Journeys. Use this line instead:
 # PAYPAL_API_BASE=https://api-m.sandbox.paypal.com`;
 }

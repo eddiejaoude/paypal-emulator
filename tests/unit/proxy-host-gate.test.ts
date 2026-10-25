@@ -1,9 +1,9 @@
 /**
  * The tunnel host gate (proxy.ts).
  *
- * The Cloudflare Quick Tunnel forwards the WHOLE app and Studio has no auth,
+ * The Cloudflare Quick Tunnel forwards the WHOLE app and PayPal Emulator has no auth,
  * so this gate is the only thing between the public tunnel URL and every
- * page, Server Action and API route — with Studio's PayPal credentials behind
+ * page, Server Action and API route — with PayPal Emulator's PayPal credentials behind
  * them. Both sides are pinned: loopback traffic passes untouched on every
  * method and path; a tunnel Host may reach exactly one method on exactly one
  * path, and everything else is an empty 404 that reveals nothing.

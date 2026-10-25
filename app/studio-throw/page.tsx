@@ -18,7 +18,7 @@ export default async function StudioThrowPage({
 }) {
   if (!testRoutesEnabled()) notFound();
   if ((await searchParams).on === "server") {
-    throw new Error("Forced root server failure: Studio test route.");
+    throw new Error("Forced root server failure: PayPal Emulator test route.");
   }
 
   return (

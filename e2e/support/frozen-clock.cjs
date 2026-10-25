@@ -1,9 +1,9 @@
 /**
- * Freeze `Date` for one Studio server, so the visual snapshots are of a
+ * Freeze `Date` for one PayPal Emulator server, so the visual snapshots are of a
  * dataset that never moves (#80).
  *
  * Preloaded with `NODE_OPTIONS=--require`, before Next loads, by the "visual"
- * webServer entry in playwright.config.ts, and by every Studio server in a
+ * webServer entry in playwright.config.ts, and by every PayPal Emulator server in a
  * `PW_PR_EVIDENCE=1` run (e2e/support/pr-evidence.ts, #498). It is test
  * support: no product code knows it exists, and a normal run starts no other
  * server with it.

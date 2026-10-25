@@ -5,11 +5,11 @@
  * contract to the page, and send one request the developer authored against
  * it.
  *
- * The send goes through Studio's own recording proxy (`/api/paypal`) on
+ * The send goes through PayPal Emulator's own recording proxy (`/api/paypal`) on
  * loopback rather than straight at the target, for the same two reasons the
  * replay does (app/actions/requests.ts): the proxy is where the header
  * allow-list and the redaction live, so an Explorer request is forwarded and
- * stored under exactly the rules every other request through Studio gets; and
+ * stored under exactly the rules every other request through PayPal Emulator gets; and
  * the proxy RECORDS the call, so a request sent from this page lands on the
  * API Requests page as a row beside the developer's own traffic instead of
  * being an exchange only the Explorer ever saw. A page that bypassed the proxy
@@ -102,7 +102,7 @@ const MAX_RESPONSE_SHOWN = 20_000;
  */
 function unknownOperation(id: string): string {
   return (
-    `${id} is not in the pinned catalog, so Studio has no published contract ` +
+    `${id} is not in the pinned catalog, so PayPal Emulator has no published contract ` +
     "for it. Pick an operation from the list, or run node " +
     "scripts/vendor-openapi.mjs to rebuild the catalog from PayPal's " +
     "specifications."
@@ -197,7 +197,7 @@ export type ExplorerSendResult =
  * A non-2xx answer is a SUCCESS here: an HTTP status is the thing the page
  * exists to show, and a 422 that the Explorer reported as its own failure
  * would teach the developer nothing about the API. `success: false` means
- * Studio refused to send or could not send at all.
+ * PayPal Emulator refused to send or could not send at all.
  */
 export async function sendExplorerRequest(
   draft: ExplorerDraft,
@@ -246,7 +246,7 @@ export async function sendExplorerRequest(
         `${operation.requestBody.mediaTypes.join(" or ")} body, which the ` +
         "Explorer cannot author: it sends application/json only. The " +
         "operation is listed so it reads as published rather than missing. " +
-        "Send this one from your own app through Studio's proxy, which " +
+        "Send this one from your own app through PayPal Emulator's proxy, which " +
         "forwards any content type and records it the same way.",
     );
   }
@@ -263,7 +263,7 @@ export async function sendExplorerRequest(
           `${request.body.length.toLocaleString("en-US")} characters, over ` +
           `the ${MAX_BODY_AUTHORED.toLocaleString("en-US")}-character limit ` +
           "the Explorer parses. Shorten it, or send a body this large from " +
-          "your own app through Studio's proxy.",
+          "your own app through PayPal Emulator's proxy.",
       );
     }
     try {
@@ -453,7 +453,7 @@ export async function sendExplorerRequest(
   }
 
   // Loopback, and validated as such by assertLocalRequest above — so the
-  // request reaches this Studio's own proxy whatever port it runs on.
+  // request reaches this PayPal Emulator's own proxy whatever port it runs on.
   const host = (await headers()).get("host");
 
   const startedAt = Date.now();
@@ -466,7 +466,7 @@ export async function sendExplorerRequest(
         ...request.headers,
         authorization: `Bearer ${token}`,
         ...(draft.scenarioId ? { [SCENARIO_HEADER]: draft.scenarioId } : {}),
-        // Studio sent this, not the developer's app, so Health and the
+        // PayPal Emulator sent this, not the developer's app, so Health and the
         // Overview leave it out of "your app" (#1052).
         ...studioOriginHeader("explorer"),
       },
@@ -478,7 +478,7 @@ export async function sendExplorerRequest(
   } catch (err) {
     // A timeout names the bounded wait; undici's other failures say `fetch
     // failed` and nothing else. The request never left the machine: this
-    // hop is loopback to Studio's own proxy, so the dev server going away IS
+    // hop is loopback to PayPal Emulator's own proxy, so the dev server going away IS
     // the case, and the developer is the person who can start it again.
     return failProxyUnreachable(host, err);
   }
@@ -489,7 +489,7 @@ export async function sendExplorerRequest(
 
   // The response pane is a display surface like the log is, so it gets the
   // log's redaction: a vault or card answer carries a `number`, and no part
-  // of Studio has ever shown one.
+  // of PayPal Emulator has ever shown one.
   const { responseBody } = redactForStorage({
     path: request.path,
     requestBody: "",

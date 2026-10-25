@@ -16,7 +16,7 @@ import {
  *     one row. PayPal's Transaction Search can list two rows under one id
  *     ("A transaction ID is not unique in the reporting system"), and no two
  *     shipped samples share one, so a first-match resolver passed the suite.
- *   • a buyer Studio knows only from a subscription is still a customer. Every
+ *   • a buyer PayPal Emulator knows only from a subscription is still a customer. Every
  *     shipped subscriber also has a payment, so the subscription half of the
  *     `getCustomer` guard never decided anything.
  *   • a refund larger than its capture keeps nothing, never negative money

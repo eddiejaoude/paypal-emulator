@@ -36,7 +36,7 @@ export interface ChaosSettings {
   retryAfterSeconds: number;
 }
 
-/** Every knob at rest — what a Studio with no chaos configured reports. */
+/** Every knob at rest — what a PayPal Emulator with no chaos configured reports. */
 export const CHAOS_OFF: ChaosSettings = {
   latencyMs: 0,
   errorRate: 0,
@@ -45,7 +45,7 @@ export const CHAOS_OFF: ChaosSettings = {
 };
 
 /**
- * Ceilings, so a typo cannot wedge Studio. 30s of added latency is past every
+ * Ceilings, so a typo cannot wedge PayPal Emulator. 30s of added latency is past every
  * client timeout worth testing, and 300s is the longest Retry-After PayPal
  * documents.
  */

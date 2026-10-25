@@ -35,7 +35,7 @@
  * the HTTP client (tests/unit/paypal-http-auth-retry.test.ts owns that).
  *
  * The second block owns the card's copy for a failed test (#914): a refusal
- * in Studio's words with PayPal's answer logged under the reference the
+ * in PayPal Emulator's words with PayPal's answer logged under the reference the
  * sentence names, and a missing answer in words with no reference at all.
  */
 
@@ -242,7 +242,7 @@ describe("testCredentials records the outcome on the profile", () => {
     expect(result).toMatchObject({
       success: false,
       error:
-        "Studio could not complete the token exchange. Check the client id " +
+        "PayPal Emulator could not complete the token exchange. Check the client id " +
         "and secret, then test the app again.",
     });
     // Still no verdict recorded: a throw that never reached PayPal is no
@@ -290,7 +290,7 @@ describe("a refused credential test, in the reader's words (#914)", () => {
       .filter((line) => line.includes("reference "));
   }
 
-  /** Nothing PayPal said, and nothing of Studio's plumbing, is in the copy. */
+  /** Nothing PayPal said, and nothing of PayPal Emulator's plumbing, is in the copy. */
   function expectNoInternals(message: string, ...extra: string[]) {
     for (const internal of [
       "{",
@@ -313,11 +313,11 @@ describe("a refused credential test, in the reader's words (#914)", () => {
     expect(error).toMatch(
       new RegExp(
         `^PayPal refused the credentials in "${TEST_PROFILE_LABEL}" \\(401\\), ` +
-          "so Studio cannot read from or send to that sandbox with them\\. ",
+          "so PayPal Emulator cannot read from or send to that sandbox with them\\. ",
       ),
     );
     expect(error).toContain(
-      "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
+      "PayPal Emulator only accepts the pair from the Sandbox tab of your PayPal app, " +
         `not the Live tab. Add the sandbox again ${ADD_SANDBOX_HINT}.`,
     );
     expectNoInternals(error, "invalid_client", "Client Authentication failed");
@@ -365,7 +365,7 @@ describe("a refused credential test, in the reader's words (#914)", () => {
     expect(error).toMatch(
       new RegExp(
         `^PayPal answered the credential test for "${TEST_PROFILE_LABEL}" ` +
-          "with 503 instead of a token, so Studio could not confirm those " +
+          "with 503 instead of a token, so PayPal Emulator could not confirm those " +
           "credentials work\\. The rows below say what that status usually " +
           "means\\. Test them again once it is fixed\\. ",
       ),
@@ -394,7 +394,7 @@ describe("a refused credential test, in the reader's words (#914)", () => {
     expect(result.success).toBe(false);
     expect(error).toBe(
       `PayPal did not answer the credential test for "${TEST_PROFILE_LABEL}" ` +
-        `on ${host}, so Studio recorded nothing about those credentials. ` +
+        `on ${host}, so PayPal Emulator recorded nothing about those credentials. ` +
         "Check this machine's connection to PayPal, then test again.",
     );
     expectNoInternals(error, "fetch failed", "network", "under reference");

@@ -326,7 +326,7 @@ describe("PayPal webhook route diagnostics", () => {
     });
   });
 
-  it("verifies a Studio forward through Studio and a direct delivery against PayPal", async () => {
+  it("verifies a PayPal Emulator forward through PayPal Emulator and a direct delivery against PayPal", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockImplementation((input) =>
@@ -338,7 +338,7 @@ describe("PayPal webhook route diagnostics", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(console, "info").mockImplementation(() => {});
-    // A delivery PayPal made itself carries no Studio header, so the webhook
+    // A delivery PayPal made itself carries no PayPal Emulator header, so the webhook
     // id can only come from configuration.
     vi.stubEnv("PAYPAL_WEBHOOK_ID", "configured-webhook");
 
@@ -361,8 +361,8 @@ describe("PayPal webhook route diagnostics", () => {
 
     expect(forwarded.status).toBe(204);
     expect(direct.status).toBe(204);
-    // The selector never reaches this route. Studio forwarded the first
-    // delivery, so Studio verifies it and records the exchange; nothing but
+    // The selector never reaches this route. PayPal Emulator forwarded the first
+    // delivery, so PayPal Emulator verifies it and records the exchange; nothing but
     // PayPal can verify the second.
     expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
       "http://127.0.0.1:2999/api/paypal/v1/oauth2/token",

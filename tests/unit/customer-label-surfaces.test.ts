@@ -1,7 +1,7 @@
 /**
  * The customer a payment names outside the Payments list (#1003).
  *
- * An order Studio observed before a payer approved it stores `customer: ""`
+ * An order PayPal Emulator observed before a payer approved it stores `customer: ""`
  * and no `customerName` (lib/order-mapping.ts orderFromDetail). #552 made the
  * Payments list and the payment page say `unknown` for it through
  * `customerLabelFor`; the activity feed and the command palette's index kept

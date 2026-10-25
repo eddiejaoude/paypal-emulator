@@ -98,7 +98,7 @@ describe("buildHar — shape", () => {
 
     expect(har.log.version).toBe("1.2");
     expect(har.log.creator).toEqual({
-      name: "PayPal Studio",
+      name: "PayPal Emulator",
       version: "0.1.0",
     });
     expect(har.log.entries).toHaveLength(1);
@@ -122,7 +122,7 @@ describe("buildHar — shape", () => {
     expect(first.time).toBe(42);
   });
 
-  it("carries Studio's own facts in a _-prefixed field, as the spec requires", () => {
+  it("carries PayPal Emulator's own facts in a _-prefixed field, as the spec requires", () => {
     const first = at(
       buildHar([entry()], { origin: ORIGIN, version: "0.1.0" }).log.entries,
       0,

@@ -76,7 +76,7 @@ export type SandboxResult = ActionResult<{
 }>;
 
 /**
- * A real resource from Studio's data used to hydrate a webhook payload with
+ * A real resource from PayPal Emulator's data used to hydrate a webhook payload with
  * actual IDs, amounts, and customer info so the developer's handler can look up
  * records it already stored. Shared with the offline emulator.
  */
@@ -105,16 +105,16 @@ const ID_REFUSAL =
   "That is not a PayPal id: ids are letters, digits, hyphens and " +
   "underscores. Paste the id from the create response.";
 
-/** What they are told when the event type is not one Studio can fire. */
+/** What they are told when the event type is not one PayPal Emulator can fire. */
 const EVENT_TYPE_REFUSAL =
-  "Unknown event type. Pick one of the event types Studio tracks.";
+  "Unknown event type. Pick one of the event types PayPal Emulator tracks.";
 
 /**
  * What they are told when a payment event is asked of a subscription whose
  * price nothing stated (#881).
  */
 const UNPRICED_SUBSCRIPTION_REFUSAL =
-  "Studio does not know this subscription's price, so it cannot build a payment event for it. Pick a subscription with a price, or fire one of its BILLING.SUBSCRIPTION events.";
+  "PayPal Emulator does not know this subscription's price, so it cannot build a payment event for it. Pick a subscription with a price, or fire one of its BILLING.SUBSCRIPTION events.";
 
 /** Names the surface in `assertLocalRequest`'s refusal. */
 const SURFACE = "Test Lab";
@@ -483,7 +483,7 @@ function eventSequence(
  * Fire a webhook straight at the forward target with no tunnel and no account.
  *
  * When a `resource` is supplied the payload is seeded with that record's real
- * ID, amount, currency, and customer email, and Studio's stored data is moved
+ * ID, amount, currency, and customer email, and PayPal Emulator's stored data is moved
  * to match the event (a capture completes the order, an activation creates a
  * subscriber). That keeps the developer's lookups consistent with the events
  * they receive.
@@ -507,7 +507,7 @@ export async function sandboxFireMockWebhook(
       success: false,
       endpoint: "forward target",
       method: "POST",
-      error: `No forward target is set, so Studio has nowhere to deliver this event. ${SET_FORWARD_TARGET_NEXT_STEP}`,
+      error: `No forward target is set, so PayPal Emulator has nowhere to deliver this event. ${SET_FORWARD_TARGET_NEXT_STEP}`,
     };
   }
 
@@ -532,7 +532,7 @@ export async function sandboxFireMockWebhook(
   // event to carry, and the payload builder's stand-in amount would be a
   // charge PayPal never made against it. The stored row decides, not the
   // caller's object: this is a Server Action, so an amount sent for a row
-  // Studio stores unpriced must not mint a charge. A subscription Studio does
+  // PayPal Emulator stores unpriced must not mint a charge. A subscription PayPal Emulator does
   // not store is judged by what the caller states, both halves of it. Its
   // BILLING.SUBSCRIPTION.* events state no price, so those still fire.
   if (
@@ -587,7 +587,7 @@ export async function sandboxFireMockWebhook(
       method: "POST",
       requestBody,
       responseBody: {
-        message: `Queued: delivering in ${seconds}s. Studio's stored data already moved.`,
+        message: `Queued: delivering in ${seconds}s. PayPal Emulator's stored data already moved.`,
       },
       meta: { delivery: `delayed ${seconds}s`, ...resourceMeta(resource) },
     };
@@ -658,7 +658,7 @@ function deliveredMessage(mode: DeliveryMode, count: number): string {
  * The refusal for a delivery the developer's app did not answer at all.
  *
  * `status === null` is no response at all, so the next step is the target
- * rather than Studio, and Studio's sentence LEADS rather than standing behind
+ * rather than PayPal Emulator, and PayPal Emulator's sentence LEADS rather than standing behind
  * a `||`. lib/forward.ts does not phrase this failure usefully: it hands
  * undici's "fetch failed" through (lib/paypal-http.ts is where that surfaces
  * for the API client) or "Network error" for a non-Error value, and either
@@ -680,12 +680,12 @@ function unansweredError(transportError: string | undefined): string {
 }
 
 /**
- * One Studio-generated fault case (#359): deliver it, then say what the
+ * One PayPal Emulator-generated fault case (#359): deliver it, then say what the
  * developer's app did with it in the terms of what the case tests.
  *
- * Studio's data moves only for a case that models an event PayPal really
+ * PayPal Emulator's data moves only for a case that models an event PayPal really
  * sent (dropped, timed out, stale). A tampered or forged payload is not a
- * state change, and Studio never applies one, so its transition is skipped.
+ * state change, and PayPal Emulator never applies one, so its transition is skipped.
  *
  * For the two forged cases a REFUSAL is the passing result, so `success`
  * reports whether the handler refused: an app that accepts a payload whose
@@ -706,7 +706,7 @@ async function fireFaultCase(
   });
   refreshDashboard();
 
-  const heading = `Studio-generated test: ${label}.`;
+  const heading = `PayPal Emulator-generated test: ${label}.`;
   const base = {
     endpoint: forwardUrl,
     method: "POST" as const,
@@ -715,7 +715,7 @@ async function fireFaultCase(
     ...(outcome.status === null ? {} : { statusCode: outcome.status }),
     meta: {
       delivery: fault,
-      traffic: "Studio-generated test",
+      traffic: "PayPal Emulator-generated test",
       eventId: outcome.eventId,
       ...resourceMeta(resource),
     },
@@ -728,7 +728,7 @@ async function fireFaultCase(
       responseBody: {
         message:
           `${heading} The event is in the Webhooks feed, and no HTTP ` +
-          "delivery was attempted. Studio's stored data already moved, so " +
+          "delivery was attempted. PayPal Emulator's stored data already moved, so " +
           "your app has to notice the missing event and read the resource " +
           "to recover.",
       },
@@ -742,7 +742,7 @@ async function fireFaultCase(
       responseBody: {
         message:
           `${heading} Your app did not answer within ` +
-          `${outcome.timeoutSeconds}s, so Studio stopped waiting and ` +
+          `${outcome.timeoutSeconds}s, so PayPal Emulator stopped waiting and ` +
           "recorded the delivery as failed. PayPal delivers an event it got " +
           "no answer to again, with the same id: Retry forward, in the " +
           "event's drawer on the Webhooks page, does that here.",

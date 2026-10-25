@@ -34,7 +34,7 @@ const CVV = "737";
 const PAYER_EMAIL = "jane.doe@email.com";
 const ADDRESS = "221B Baker Street, London NW1 6XE";
 
-/** Credentials Studio must never echo, whatever field they arrived in. */
+/** Credentials PayPal Emulator must never echo, whatever field they arrived in. */
 const SENTINELS = [
   CLIENT_SECRET,
   BEARER,
@@ -386,7 +386,7 @@ describe("redactBundle", () => {
     const json = JSON.stringify(out);
     expect(json).not.toContain(BEARER);
     expect(json).not.toContain("Bearer");
-    // Defaults fill in for a row stored before Studio tracked these.
+    // Defaults fill in for a row stored before PayPal Emulator tracked these.
     expect(out.webhookDeliveries[0]).toMatchObject({
       verification: "unverified",
       origin: "unknown",

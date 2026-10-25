@@ -1,6 +1,6 @@
 /**
  * The headless run endpoint (#352), against a real temporary data directory
- * and a fetch that stands in for Studio's own recording proxy, as
+ * and a fetch that stands in for PayPal Emulator's own recording proxy, as
  * workflow-action.test.ts drives the Run button's Server Action.
  *
  * @route /api/studio/workflows/run
@@ -9,7 +9,7 @@
  * same Server Action the Run button calls and answers a bounded result; a
  * workflow that needs a buyer is refused before anything is sent; a body,
  * id or workflow it cannot run is refused with a reason; and nothing in the
- * answer carries the token Studio minted.
+ * answer carries the token PayPal Emulator minted.
  */
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -138,7 +138,7 @@ describe("running a saved workflow headlessly", () => {
       "http://127.0.0.1:2999/api/paypal/v1/catalogs/products?page_size=2",
     ]);
     // The run is stored the way an interactive one is, so it is on the
-    // run page of the Studio that ran it.
+    // run page of the PayPal Emulator that ran it.
     expect(await store.getRun(result.runId)).toMatchObject({
       status: "passed",
     });

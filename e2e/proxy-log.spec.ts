@@ -369,7 +369,7 @@ test.describe("Recording API proxy", () => {
     ).toHaveAttribute("href", "/dashboard/requests/errors");
   });
 
-  test("the setup callout shows the one-URL config on Studio's own port", async ({
+  test("the setup callout shows the one-URL config on PayPal Emulator's own port", async ({
     page,
   }) => {
     await page.goto("/dashboard/requests");
@@ -973,7 +973,7 @@ test.describe("Edit and resend", () => {
       .first();
     await row.getByRole("button", { name: /Expand request POST/ }).click();
 
-    // Its credential is a Basic pair Studio never stored, so there is nothing
+    // Its credential is a Basic pair PayPal Emulator never stored, so there is nothing
     // to replay it with — said on the row rather than failing on send.
     await expect(page.getByText("Not replayable")).toBeVisible();
   });
@@ -1056,7 +1056,7 @@ test.describe("Exports", () => {
     };
 
     expect(har.log.version).toBe("1.2");
-    expect(har.log.creator.name).toBe("PayPal Studio");
+    expect(har.log.creator.name).toBe("PayPal Emulator");
     // The order created above, found by its own amount: other specs record
     // POSTs to the same path (including a magic-cent 429), so the path alone
     // does not identify an entry.

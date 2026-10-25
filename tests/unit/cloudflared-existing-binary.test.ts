@@ -5,7 +5,7 @@
  * npm package's own install script downloads the latest release with no
  * checksum, npm runs it before the root `postinstall`, and the old
  * `existsSync(bin)` check then declared the binary "already present" — so
- * unverified bytes became the binary Studio spawns a public tunnel with.
+ * unverified bytes became the binary PayPal Emulator spawns a public tunnel with.
  *
  * The gate is therefore provenance, not existence and not self-report: only
  * the marker `installVerified` writes after a digest check, re-hashed against

@@ -14,7 +14,7 @@
  *
  * Real SQLite in a temp dir; a routing `fetch` stub answers PayPal and the
  * forward target, so "was it verified" and "was it forwarded" are read from
- * the calls Studio made and the row it stored.
+ * the calls PayPal Emulator made and the row it stored.
  */
 import {
   afterEach,
@@ -208,7 +208,7 @@ describe("POST: a delivery", () => {
     expect(res.status).toBe(200);
     const stored = await row(id);
     expect(stored.origin).toBe("local");
-    // A real PayPal delivery replayed locally carries no signature Studio
+    // A real PayPal delivery replayed locally carries no signature PayPal Emulator
     // can check, and loopback is trusted, so it is relayed unverified.
     expect(stored.verification).toBe("unverified");
     expect(stored.forwardBlockReason).toBe(null);

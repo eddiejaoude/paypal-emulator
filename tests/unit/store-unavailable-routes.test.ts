@@ -27,7 +27,7 @@ import { loopbackRequest } from "../support/loopback-request";
  */
 
 /**
- * What a data dir Studio cannot open reports, verbatim from libsql, and the
+ * What a data dir PayPal Emulator cannot open reports, verbatim from libsql, and the
  * reader that reports it. `vi.hoisted` because the mock factories below are
  * lifted above every import — a plain const would not exist yet.
  */

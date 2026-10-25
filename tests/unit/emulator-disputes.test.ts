@@ -132,7 +132,7 @@ function eventResource(rawBody: string): Record<string, unknown> {
  * particular order — a webhook is fire-and-forget, exactly as in production,
  * so a test waits for it instead of assuming it has landed. Matching on the
  * stored `resourceId` is matching on the resource's own `dispute_id`, which
- * is how Studio indexes a dispute event (lib/event-mapping.ts).
+ * is how PayPal Emulator indexes a dispute event (lib/event-mapping.ts).
  */
 async function firedFor(
   disputeId: string,

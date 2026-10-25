@@ -20,7 +20,7 @@ const KNOWN_ORDERS_READ = 50;
 const KNOWN_ORDERS_SHOWN = 20;
 
 /**
- * API Explorer — every operation PayPal publishes for the APIs Studio covers,
+ * API Explorer — every operation PayPal publishes for the APIs PayPal Emulator covers,
  * authored from the published contract and sent through the recording proxy.
  *
  * The catalog is read HERE and never from the client: `lib/explorer/catalog`
@@ -65,9 +65,9 @@ export default async function ExplorerPage({
         <h1 className="text-xl font-semibold text-zinc-50">API Explorer</h1>
         <p className="mt-1 text-sm text-zinc-400">
           Build and send any of the {CATALOG_INDEX.operations.length} operations
-          PayPal publishes for the APIs Studio covers. Every call goes through
-          Studio&apos;s recording proxy, so it lands on API Requests with its
-          headers, body and answer.
+          PayPal publishes for the APIs PayPal Emulator covers. Every call goes
+          through PayPal Emulator&apos;s recording proxy, so it lands on API
+          Requests with its headers, body and answer.
         </p>
       </div>
 

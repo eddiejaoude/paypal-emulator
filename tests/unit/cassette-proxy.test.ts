@@ -192,7 +192,7 @@ describe("recording", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("x-studio-cassette")).toBe("error-malformed");
       expect(warn).toHaveBeenCalledWith(
-        `[studio] Studio could not append to malformed cassette ${path}.`,
+        `[studio] PayPal Emulator could not append to malformed cassette ${path}.`,
         expect.any(SyntaxError),
       );
     } finally {
@@ -260,7 +260,7 @@ describe("recording", () => {
         expect(res.status).toBe(200);
         expect(res.headers.get("x-studio-cassette")).toBe("error-recording");
         expect(report).toHaveBeenCalledWith(
-          `[studio] Studio could not ${action} cassette ${path}.`,
+          `[studio] PayPal Emulator could not ${action} cassette ${path}.`,
           expect.objectContaining({ code }),
         );
       } finally {

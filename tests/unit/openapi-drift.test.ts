@@ -166,7 +166,7 @@ describe("compare: changed, gone, and the documents that are not ours", () => {
   // The constraint that makes this a check on the emulator rather than on
   // upstream's commit log: a docs-only or unrelated-API commit must not
   // report drift.
-  it("ignores upstream documents Studio does not consume", () => {
+  it("ignores upstream documents PayPal Emulator does not consume", () => {
     const result = compare(PINNED, {
       "openapi/a.json": "a".repeat(40),
       "openapi/b.json": "b".repeat(40),

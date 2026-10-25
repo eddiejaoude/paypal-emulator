@@ -18,7 +18,7 @@ export const FORWARD_TIMEOUT_MS = 5_000;
 
 // ─── Unhappy delivery ────────────────────────────────────────────────────────
 //
-// PayPal's webhook delivery is at-least-once and unordered. Studio's was
+// PayPal's webhook delivery is at-least-once and unordered. PayPal Emulator's was
 // neither: every simulated journey delivered each event exactly once, in the
 // order it happened, so a handler with no de-duplication and a handler with
 // perfect de-duplication behaved identically — and the difference only
@@ -106,7 +106,7 @@ export interface ForwardResult {
   /** True when the app ACCEPTED the event (2xx). */
   ok: boolean;
   status: number | null;
-  /** True when Studio gave up waiting at the deadline. */
+  /** True when PayPal Emulator gave up waiting at the deadline. */
   timedOut: boolean;
   attempt: ForwardAttempt;
 }
@@ -188,19 +188,19 @@ export async function forwardToApp(
 
 /**
  * Build the forward headers: content-type, PayPal's signature headers passed
- * through so the app can verify the delivery itself, plus Studio's markers.
+ * through so the app can verify the delivery itself, plus PayPal Emulator's markers.
  *
  * `x-studio-webhook-id` states the endpoint id the delivery was SIGNED as.
  * PayPal's certificate scheme signs that id and sends no header for it, so a
  * receiver has no way to learn it from the wire: an emulator delivery states
  * it in its own source headers, and a real PayPal one arrives with nothing.
- * `verificationWebhookId` is the id Studio resolved and stored for that
+ * `verificationWebhookId` is the id PayPal Emulator resolved and stored for that
  * delivery (`ReceivedEvent.verificationWebhookId`), so passing it closes the
  * gap for tunnel traffic without the developer configuring anything.
  *
  * The stored id WINS over a source header. They can only disagree when a
  * sender made up an `x-studio-webhook-id`, and the stored one is the id
- * Studio checked the delivery against, whatever verdict that produced.
+ * PayPal Emulator checked the delivery against, whatever verdict that produced.
  *
  * It is per delivery, never the currently registered endpoint: the id is
  * inside the signature, so re-stating a newer registration on an older
@@ -208,7 +208,7 @@ export async function forwardToApp(
  *
  * Required, not defaulted: every caller has to answer for the id, so a new
  * forwarding path cannot omit it by accident. `null` is the honest answer
- * where Studio has none, which is a polled event and a row stored before
+ * where PayPal Emulator has none, which is a polled event and a row stored before
  * the id was recorded.
  */
 export function buildForwardHeaders(

@@ -46,7 +46,7 @@ import { DebugSessionExport } from "@/components/dashboard/debug-session-export"
 
 /** Controls and scope copy shown only for a static illustrative reference. */
 export interface IllustrativeJourneyPresentation {
-  /** `null` when no Studio surface can reproduce the reference deterministically. */
+  /** `null` when no PayPal Emulator surface can reproduce the reference deterministically. */
   action: { label: string; href: string } | null;
   actionDescription: string;
 }
@@ -91,7 +91,7 @@ const SOURCE_NOTE: Record<JourneySourceId, string | null> = {
   testlab:
     "Test Lab drove these calls, so nothing in this journey exercises your own application UI.",
   unknown:
-    "Studio was not recording a session when these calls arrived, so this journey says what the records show and nothing about where the traffic came from.",
+    "PayPal Emulator was not recording a session when these calls arrived, so this journey says what the records show and nothing about where the traffic came from.",
   illustrative: null,
 };
 
@@ -238,7 +238,7 @@ function ReadOnlyProvenance({
  * wait was never turned into a failure.
  *
  * What survives verbatim is the repair help: the summary, the link to the
- * Studio surface where the gap is fixed, and the line to configure. Those are
+ * PayPal Emulator surface where the gap is fixed, and the line to configure. Those are
  * what a developer came for, and they lead away from this page rather than
  * pointing at a button it does not have.
  */
@@ -258,7 +258,7 @@ function savedPendingHelp(
       : pending.state === "not-configured"
         ? [
             "Nothing was configured to settle this step, so no evidence for it could arrive in this recording.",
-            "Studio stored and showed every event either way, so nothing was lost while this was unset.",
+            "PayPal Emulator stored and showed every event either way, so nothing was lost while this was unset.",
           ]
         : [
             "Nothing in this journey made this step due, so it was never waiting and never failed.",
@@ -533,7 +533,7 @@ function GuidedJourney({
               ? "Illustrative journey events"
               : "Recorded journey events"
           }
-          emptyLabel="This journey was saved before any request reached Studio's proxy, so it holds no trace."
+          emptyLabel="This journey was saved before any request reached PayPal Emulator's proxy, so it holds no trace."
           resources={journey.resources}
           onSelectResource={selectRow}
         />
@@ -638,7 +638,9 @@ function InspectedEventPanel({
       ? [{ name: "Round trip", value: formatElapsed(event.durationMs) }]
       : []),
     { name: "Recorded at", value: formatElapsed(event.at) },
-    ...(event.note ? [{ name: "Studio note", value: event.note }] : []),
+    ...(event.note
+      ? [{ name: "PayPal Emulator note", value: event.note }]
+      : []),
   ];
   /* An empty object is not a payload: an absence row records that something
      did not happen and carries no body at all, and "{}" in a disclosure
@@ -776,7 +778,7 @@ function InspectedJourney({
               ? "Illustrative journey events"
               : "Recorded journey events"
           }
-          emptyLabel="Studio holds no recorded call, delivery or forwarding attempt that names this id, so this journey has no trace."
+          emptyLabel="PayPal Emulator holds no recorded call, delivery or forwarding attempt that names this id, so this journey has no trace."
           resources={journey.resources}
           onSelectResource={selectEvent}
         />

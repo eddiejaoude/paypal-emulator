@@ -86,7 +86,7 @@ const eslintConfig = defineConfig([
               // type the registry shares with lib/sync-store so the `sync`
               // tool's enum can't drift from the store's SyncDataType union;
               // and lib/money, whose CURRENCY_CODE the tools enforce and
-              // advertise so they can't drift from the rest of Studio (#545).
+              // advertise so they can't drift from the rest of PayPal Emulator (#545).
               regex: "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$))",
               allowTypeImports: true,
               message:

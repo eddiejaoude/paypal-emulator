@@ -150,7 +150,8 @@ function StepDetail({ record, index }: { record: StepRecord; index: number }) {
               <pre className="mt-1 overflow-x-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-zinc-400">
                 {Object.entries(record.request.headers)
                   .map(([name, value]) => `${name}: ${value}`)
-                  .join("\n") || "(none besides the bearer token Studio mints)"}
+                  .join("\n") ||
+                  "(none besides the bearer token PayPal Emulator mints)"}
               </pre>
             </div>
           )}
@@ -250,7 +251,7 @@ export function RunView({
           </p>
           <p className="mt-1 text-xs text-amber-200">
             {run.target === "emulator"
-              ? "The link opens Studio's buyer approval page. Approve there, come back, and resume."
+              ? "The link opens PayPal Emulator's buyer approval page. Approve there, come back, and resume."
               : "The link opens PayPal's sandbox checkout. Sign in with a sandbox personal account from Accounts, approve, come back, and resume."}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-4">

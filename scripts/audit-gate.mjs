@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * audit-gate — `npm audit` for the dependencies Studio and its checkout demo
+ * audit-gate — `npm audit` for the dependencies PayPal Emulator and its checkout demo
  * actually ship.
  *
  *   npm run audit:prod
@@ -20,7 +20,7 @@
  *             annotated in the Actions log as a warning, and written to the
  *             step summary so it is visible without failing the run.
  *
- * `high` is the blocking threshold because Studio is a loopback-only developer
+ * `high` is the blocking threshold because PayPal Emulator is a loopback-only developer
  * tool with no multi-tenant surface: a moderate advisory is worth a warning and
  * a dependabot PR, not a merge block. Anything high or critical WITH a fix is
  * a one-line lockfile change and stays a hard failure.
@@ -35,10 +35,10 @@
  * dependabot PR, audit again.
  *
  * Two packages are audited, each from its own lockfile (AUDITED_PACKAGES):
- * Studio at the repository root, and examples/nextjs-checkout, which has its
+ * PayPal Emulator at the repository root, and examples/nextjs-checkout, which has its
  * own package.json and package-lock.json and is what a developer following
  * the README demo steps installs. The demo once sat on a next release with a
- * critical advisory after Studio had moved off it, because nothing audited it
+ * critical advisory after PayPal Emulator had moved off it, because nothing audited it
  * (#833). Every line and step-summary section names the package it is about.
  *
  * npm audit reads package-lock.json, never node_modules (measured with npm

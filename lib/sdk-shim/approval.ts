@@ -6,7 +6,7 @@ import type { SdkShimApproval } from "@/lib/sdk-shim/protocol";
 
 /**
  * Whether the buyer approved the token the shim's checkout popup was opened
- * for, read from Studio's own records (#620).
+ * for, read from PayPal Emulator's own records (#620).
  *
  * The three resources the shim's sessions create, each with the status that
  * means "the buyer said yes" (lib/emulator/handlers/approve.ts writes them):
@@ -19,7 +19,7 @@ import type { SdkShimApproval } from "@/lib/sdk-shim/protocol";
  * Anything else, PENDING above all, is the buyer cancelling or closing the
  * window, which is what the shim reports through onCancel.
  *
- * Null when Studio holds no such token.
+ * Null when PayPal Emulator holds no such token.
  */
 export async function readShimApproval(
   token: string,

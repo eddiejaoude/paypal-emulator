@@ -25,8 +25,8 @@ export type ReplayMethod = (typeof REPLAY_METHODS)[number];
 
 /**
  * The OAuth exchange is the one recorded request that cannot be replayed from
- * the log: its credential is a Basic pair, and Studio never stored it. A
- * bearer-authenticated call is different — Studio mints those itself (the
+ * the log: its credential is a Basic pair, and PayPal Emulator never stored it. A
+ * bearer-authenticated call is different — PayPal Emulator mints those itself (the
  * emulator's own token endpoint offline, PayPal's with the developer's
  * credentials otherwise), so the redacted Authorization can be re-filled.
  *
@@ -43,7 +43,7 @@ export const TOKEN_EXCHANGE_PATH = "/v1/oauth2/token";
  *                  action substitutes a freshly minted token.
  *   content-length fetch derives it from the body actually sent, so a stale
  *                  value from the recording could only ever disagree.
- *   host           the replay is addressed to Studio's own loopback origin.
+ *   host           the replay is addressed to PayPal Emulator's own loopback origin.
  */
 export const REPLAY_STRIPPED_HEADERS = [
   "authorization",
@@ -106,7 +106,7 @@ export function parseHeaderLines(text: string): Record<string, string> {
  * The path a replay is sent to, normalised the way the recorded rows spell it
  * (leading slash, query preserved, no origin). Anything else — an absolute
  * URL, a traversal, a protocol-relative path — is refused rather than
- * repaired: the replay must reach Studio's own proxy and nothing else.
+ * repaired: the replay must reach PayPal Emulator's own proxy and nothing else.
  */
 export function normaliseReplayPath(input: string): string | null {
   const trimmed = input.trim();

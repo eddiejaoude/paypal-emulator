@@ -48,7 +48,7 @@ export function EmptyRow({
  *
  * `reason` is for a row whose reader needs to know WHY nothing is offered,
  * not only that nothing is: a reporting row's id is a transaction_id, which
- * Studio never sends to an order or capture endpoint (#482). With a reason,
+ * PayPal Emulator never sends to an order or capture endpoint (#482). With a reason,
  * the word becomes a tab stop and the reason is shown the way
  * PaymentProvenanceChip in components/dashboard/payment-provenance.tsx shows
  * its explanation in the same table: hover-only (a `title`) never reaches a

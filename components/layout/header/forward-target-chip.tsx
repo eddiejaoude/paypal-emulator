@@ -144,7 +144,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     );
   }
 
-  // The fail-closed bypass outranks reachability: while it is on, Studio is
+  // The fail-closed bypass outranks reachability: while it is on, PayPal Emulator is
   // relaying deliveries it judged forged, and that must be visible on every
   // page rather than only on the Webhooks one.
   if (health.unverifiedBypass) {
@@ -198,7 +198,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     <Link
       {...transferAttrs}
       href={FORWARD_TARGET_HREF}
-      title={`Studio can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
+      title={`PayPal Emulator can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
       className="toolbar-chip flex items-center gap-1.5 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 hover:bg-red-950/30"
     >
       {glyph}

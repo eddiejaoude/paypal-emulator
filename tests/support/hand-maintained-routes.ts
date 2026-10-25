@@ -124,12 +124,12 @@ export const HAND_MAINTAINED_ROUTES: readonly RouterRoute[] = [
   ungatedRoute(
     "GET",
     ["approve"],
-    "Studio's buyer-approval leg; PayPal's is paypal.com",
+    "PayPal Emulator's buyer-approval leg; PayPal's is paypal.com",
   ),
   ungatedRoute(
     "GET",
     ["v1", "notifications", "certs", "CERT-1"],
-    "Studio serves the verification certificate; Webhooks Management publishes no such operation",
+    "PayPal Emulator serves the verification certificate; Webhooks Management publishes no such operation",
   ),
 
   // ── Disputes v1: vendored, gate deliberately off. That API answers

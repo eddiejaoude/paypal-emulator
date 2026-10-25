@@ -1,6 +1,6 @@
 /**
  * PayPal API emulator endpoint — POST/GET to /api/mock/* behaves like PayPal's
- * REST API, backed by Studio's seeded SQLite store.
+ * REST API, backed by PayPal Emulator's seeded SQLite store.
  *
  * This is the emulator's direct route: it answers like PayPal with no account
  * and no internet, but records nothing. A developer's app should point at the
@@ -46,8 +46,8 @@ export const runtime = "nodejs";
 // ─── Who is allowed to drive the emulator ────────────────────────────────────
 //
 // The emulator's consumers are server-side integrations: PayPal's SDKs, curl,
-// Studio's own client. A browser page must never be one of them — a capture or
-// refund here fires a Studio-SIGNED webhook at STUDIO_FORWARD_URL, and the
+// PayPal Emulator's own client. A browser page must never be one of them — a capture or
+// refund here fires a PayPal Emulator-SIGNED webhook at STUDIO_FORWARD_URL, and the
 // seeded ids are fixed and documented, so blind targeting works.
 //
 // Sending no CORS headers is NOT that defence. CORS gates whether a page may
@@ -58,7 +58,7 @@ export const runtime = "nodejs";
 //   1. Origin — browsers attach `Origin` to every cross-origin request, so a
 //      non-loopback Origin is a page the developer visited (or a LAN
 //      neighbour) and is refused with a 403. Server-side clients send no
-//      Origin and pass; Studio's own dashboard is same-origin and passes.
+//      Origin and pass; PayPal Emulator's own dashboard is same-origin and passes.
 //   2. Content-Type — a mutation that carries a body must declare
 //      `application/json`. Form-encoded, multipart and text/plain are the only
 //      content types a browser can post cross-origin without asking
@@ -397,7 +397,7 @@ function declaresBody(req: Request): boolean {
  * Gate 2 — a mutation that carries a body must declare `application/json`.
  *
  * Bodyless mutations stay allowed: a capture, a void and a full refund all
- * take no body at real PayPal, and Studio's own API client sends none either.
+ * take no body at real PayPal, and PayPal Emulator's own API client sends none either.
  */
 function refuseContentType(req: Request, path: string): NextResponse | null {
   if (!MUTATING_METHODS.has(req.method)) return null;
@@ -430,7 +430,7 @@ function isFormContentType(value: string | null): boolean {
 
 /**
  * The largest multipart body the emulator will read, refused on the declared
- * content length before a byte is parsed. Studio keeps no uploads — a
+ * content length before a byte is parsed. PayPal Emulator keeps no uploads — a
  * document is stored as its name and size — so there is nothing to gain by
  * buffering a large file, and a development tool should not be a place to
  * push megabytes into.
@@ -449,7 +449,7 @@ function refuseOversizeBody(req: Request): NextResponse | null {
       name: "REQUEST_ENTITY_TOO_LARGE",
       message:
         `The request body exceeds the emulator's ` +
-        `${MULTIPART_MAX_BYTES / (1024 * 1024)} MB multipart limit. Studio ` +
+        `${MULTIPART_MAX_BYTES / (1024 * 1024)} MB multipart limit. PayPal Emulator ` +
         "records a document's name and size and stores no file contents.",
     },
     { status: 413 },
@@ -477,7 +477,7 @@ function jsonObject(text: string): Record<string, unknown> {
  * The parsed request: the JSON body every handler reads, whether it is
  * distinct from no body, plus the documents a multipart request carried.
  * `documents` is metadata only: name, size and declared type, because that is
- * all a dispute response shows and all Studio has any business keeping.
+ * all a dispute response shows and all PayPal Emulator has any business keeping.
  *
  * `body` is whatever JSON value the request parsed into. An object is the
  * usual case, a JSON Patch body is an array, and a scalar (`"x"`, `1`,
@@ -631,7 +631,7 @@ function debugIdOf(body: unknown): string {
  * webhook body 500ed in HTML.
  *
  * Deliberately last-resort, not a substitute for handling: the 500 says it is
- * a Studio bug and the stack goes to the server log under the debug id the
+ * a PayPal Emulator bug and the stack goes to the server log under the debug id the
  * caller can quote.
  */
 async function routerAnswer(
@@ -661,8 +661,8 @@ async function routerAnswer(
     );
   } catch (error) {
     const failure = serverError(
-      "The emulator handler failed to answer, which is a Studio bug rather " +
-        "than anything wrong with the request. The stack is in Studio's " +
+      "The emulator handler failed to answer, which is a PayPal Emulator bug rather " +
+        "than anything wrong with the request. The stack is in PayPal Emulator's " +
         "server log under this debug_id.",
     );
     console.warn(
@@ -681,7 +681,7 @@ async function handle(req: Request): Promise<Response> {
   if (forbidden) return forbidden;
 
   // The emulator writes orders and subscribers into the same tables as synced
-  // PayPal data, so serving it while Studio shows real data would mix fake
+  // PayPal data, so serving it while PayPal Emulator shows real data would mix fake
   // records into it. Refuse with a clear pointer instead. The sandbox
   // snapshot (#292) is not offline either, so the same fence keeps emulator
   // records out of the snapshot's file; only the sentence differs, because
@@ -692,9 +692,9 @@ async function handle(req: Request): Promise<Response> {
         name: "STUDIO_EMULATOR_DISABLED",
         message: sandboxSnapshotActive()
           ? snapshotRefusal("The local emulator")
-          : "Studio is showing real PayPal data, so the emulator is disabled " +
+          : "PayPal Emulator is showing real PayPal data, so the emulator is disabled " +
             "to keep sample records out of it. Point your app at PayPal's " +
-            "sandbox (see the Connect tab), or load sample data in Studio's " +
+            "sandbox (see the Connect tab), or load sample data in PayPal Emulator's " +
             "settings to switch back to offline mode.",
       },
       { status: 409 },

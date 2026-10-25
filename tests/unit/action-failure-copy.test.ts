@@ -519,7 +519,7 @@ function recordedSaleOnce(): void {
 
 /** The whole sentence a call site's phrase produces. */
 function sentenceFor(surface: string): string {
-  return `Studio could not ${surface}. Reload the page to see what changed, then try again.`;
+  return `PayPal Emulator could not ${surface}. Reload the page to see what changed, then try again.`;
 }
 
 describe("a throw with no message in it names the surface that failed", () => {
@@ -657,9 +657,9 @@ describe("a throw with no message in it keeps the console's own fields", () => {
     },
   );
 
-  it("boundary: the recovered HTTP status stays absent for Studio's own sentence", async () => {
+  it("boundary: the recovered HTTP status stays absent for PayPal Emulator's own sentence", async () => {
     // `statusFromError` reads "(422)" out of the API client's own wording so
-    // the console can tell a business refusal apart. Studio's sentence has no
+    // the console can tell a business refusal apart. PayPal Emulator's sentence has no
     // status in it, and inventing one would badge the failure as PayPal's.
     throwOnce(vi.mocked(paypalApi.getPayPalToken))("the token mint exploded");
 
@@ -677,7 +677,7 @@ describe("a throw with no message in it keeps the console's own fields", () => {
  * Its own describe rather than a `CONSOLE_SITES` row, because those rows
  * break a seam by throwing and this seam RESOLVES. It is also the one string
  * whose SHAPE the #495 round 1 remediation changed rather than its wording:
- * Studio's sentence used to stand behind a `||` that `lib/forward.ts` always
+ * PayPal Emulator's sentence used to stand behind a `||` that `lib/forward.ts` always
  * won, so it was unreachable in the case it was written for. Both halves are
  * asserted here, because "leads" and "keeps the transport's words" are two
  * claims and a single case could only ever prove one (#495 review,
@@ -706,7 +706,7 @@ describe("a delivery the developer's app never answered", () => {
     delete process.env.STUDIO_FORWARD_URL;
   });
 
-  it("leads with Studio's sentence and keeps the transport's own words", async () => {
+  it("leads with PayPal Emulator's sentence and keeps the transport's own words", async () => {
     // The real timeout string, built the way lib/forward.ts:106 builds it, so
     // this case cannot pin a number the constant no longer produces.
     const transport = `Request timed out after ${forward.FORWARD_TIMEOUT_MS / 1000}s`;
@@ -726,7 +726,7 @@ describe("a delivery the developer's app never answered", () => {
     expect(result.error).toBe(
       `${STUDIO_SENTENCE} The transport reported: ${transport}.`,
     );
-    // The half that was unreachable: Studio's sentence is FIRST, so a reader
+    // The half that was unreachable: PayPal Emulator's sentence is FIRST, so a reader
     // who stops at the first full stop still has the next step.
     expect(result.error?.startsWith(STUDIO_SENTENCE)).toBe(true);
     expect(result.error).not.toMatch(/[—–]/);
@@ -778,7 +778,7 @@ const EXPLAINERS: readonly (readonly [
 ])[] = [
   [
     "buyer approval",
-    "Studio's emulator refused that approval and gave no reason. Reload " +
+    "PayPal Emulator's emulator refused that approval and gave no reason. Reload " +
       "the page to see whether it was already approved, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
@@ -796,7 +796,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "dispute actions",
-    "Studio's emulator refused that dispute action and gave no reason. " +
+    "PayPal Emulator's emulator refused that dispute action and gave no reason. " +
       "Reload the page to see whether the dispute moved, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
@@ -812,7 +812,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "subscription actions",
-    "Studio's emulator refused that subscription action and gave no reason. " +
+    "PayPal Emulator's emulator refused that subscription action and gave no reason. " +
       "Reload the page to see the subscription's status, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
@@ -828,7 +828,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "invoice actions",
-    "Studio's emulator refused that invoice action and gave no reason. " +
+    "PayPal Emulator's emulator refused that invoice action and gave no reason. " +
       "Reload the page to see the invoice's status, then try again.",
     (body) => {
       vi.mocked(invoicing.handleSendInvoice).mockImplementationOnce(
@@ -844,7 +844,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "vault delete",
-    "Studio's emulator refused to forget that payment method and gave no " +
+    "PayPal Emulator's emulator refused to forget that payment method and gave no " +
       "reason. Reload the page to see whether it went, then try again.",
     (body) => {
       vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(
@@ -859,7 +859,7 @@ const EXPLAINERS: readonly (readonly [
   ],
   [
     "payout item cancel",
-    "Studio's emulator refused to cancel that payout item and gave no " +
+    "PayPal Emulator's emulator refused to cancel that payout item and gave no " +
       "reason. Reload the page to see the item's status, then try again.",
     (body) => {
       vi.mocked(payoutHandlers.handleCancelPayoutItem).mockImplementationOnce(
@@ -947,7 +947,7 @@ describe("the MCP tool bridge's refusal", () => {
         amount: "480.00",
       }),
     ).rejects.toThrow(
-      "Studio's emulator refused to create that invoice and gave no reason. " +
+      "PayPal Emulator's emulator refused to create that invoice and gave no reason. " +
         "Check the amount and the recipient, then call again.",
     );
   });

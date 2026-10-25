@@ -70,7 +70,7 @@ export function EventFeed({
           explanation={
             acceptanceRate === null
               ? "Seeded sample deliveries don't count because their outcomes are fixtures. Capture an order from the Test Lab to measure your handler."
-              : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} Studio forwarded that your handler answered 2xx. Seeded samples and Test Lab fault tests excluded.`
+              : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} PayPal Emulator forwarded that your handler answered 2xx. Seeded samples and Test Lab fault tests excluded.`
           }
         >
           {acceptanceRate === null
@@ -128,7 +128,7 @@ export function EventFeed({
                     // pruneUnauthenticatedTunnelEvents (lib/webhook-store)
                     // sweeps them; a factory reset empties the history too.
                     message="No stored delivery matches this count."
-                    hint="Studio keeps only the newest failed or unverified tunnel deliveries, so these have been pruned."
+                    hint="PayPal Emulator keeps only the newest failed or unverified tunnel deliveries, so these have been pruned."
                   />
                 ) : (
                   <EmptyRow
@@ -166,7 +166,7 @@ export function EventFeed({
                         <Explanation
                           wrapperClassName="ml-2"
                           className="border border-sky-900 bg-sky-950/40 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
-                          explanation={`Studio-generated test traffic. ${FAULT_CASES[event.faultCase].detail}`}
+                          explanation={`PayPal Emulator-generated test traffic. ${FAULT_CASES[event.faultCase].detail}`}
                         >
                           test: {FAULT_CASES[event.faultCase].label}
                         </Explanation>
@@ -184,7 +184,7 @@ export function EventFeed({
                         <Explanation
                           wrapperClassName="ml-2"
                           className="border border-amber-900 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-medium text-amber-400"
-                          explanation="Studio could not reach PayPal to verify this delivery. It is held, not rejected. Re-verify it from the drawer."
+                          explanation="PayPal Emulator could not reach PayPal to verify this delivery. It is held, not rejected. Re-verify it from the drawer."
                         >
                           verification pending
                         </Explanation>
@@ -193,7 +193,7 @@ export function EventFeed({
                         <Explanation
                           wrapperClassName="ml-2"
                           className="border border-orange-900 bg-orange-950/40 px-1.5 py-0.5 text-[10px] font-medium text-orange-400"
-                          explanation="Studio did not forward this delivery to your app."
+                          explanation="PayPal Emulator did not forward this delivery to your app."
                         >
                           not forwarded
                         </Explanation>
@@ -212,7 +212,7 @@ export function EventFeed({
                           <Explanation
                             wrapperClassName="ml-2"
                             className="border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400"
-                            explanation="Signature not checked. Studio needs credentials and an active tunnel-registered webhook to verify."
+                            explanation="Signature not checked. PayPal Emulator needs credentials and an active tunnel-registered webhook to verify."
                           >
                             unverified
                           </Explanation>
@@ -286,18 +286,20 @@ export function EventFeed({
 // ─── Status badge with tooltip ────────────────────────────────────────────────
 
 const STATUS_TOOLTIPS: Record<WebhookDeliveryStatus, string> = {
-  DELIVERED: "Studio forwarded the event and your endpoint returned 2xx.",
+  DELIVERED:
+    "PayPal Emulator forwarded the event and your endpoint returned 2xx.",
   FAILED:
     "Delivery failed because the endpoint returned an error or timed out.",
   BLOCKED:
-    "Studio refused to forward this delivery because it did not pass signature " +
+    "PayPal Emulator refused to forward this delivery because it did not pass signature " +
     "verification. Stored here for inspection. Your app never received it.",
-  PENDING: "Received by Studio but not forwarded (no forward target set).",
+  PENDING:
+    "Received by PayPal Emulator but not forwarded (no forward target set).",
 };
 
 /** A dropped fault test is PENDING for its own reason, not a missing URL. */
 const DROPPED_TOOLTIP =
-  "Dropped on purpose by a Studio-generated test. No HTTP delivery was attempted.";
+  "Dropped on purpose by a PayPal Emulator-generated test. No HTTP delivery was attempted.";
 
 function StatusCell({
   status,

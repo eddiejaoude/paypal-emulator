@@ -53,7 +53,7 @@ import { nowIso } from "@/lib/now";
 import { CURRENCY_CODE_ANY_CASE, roundMinorUnits } from "@/lib/money";
 
 /**
- * The invoice number format Studio mints and increments: PayPal's own default
+ * The invoice number format PayPal Emulator mints and increments: PayPal's own default
  * is "the auto-incremented number from the last number", and a fixed-width
  * prefix is what lets the store answer "the highest so far" with a plain MAX.
  */
@@ -73,7 +73,7 @@ function dateOnly(iso: string): string {
 
 /**
  * The number after `previous`, or the first one when there is no previous (or
- * when it is not in Studio's own format — a developer who posts their own
+ * when it is not in PayPal Emulator's own format — a developer who posts their own
  * number keeps it, and the counter simply restarts from a number nothing has
  * used).
  */
@@ -205,7 +205,7 @@ function itemDetails(
  * `primary_recipients`, and 201 to `detail.currency_code: "usd"`. Two
  * `requiredList`s and the upper-case half of the currency rule refused all
  * three, under a comment that first claimed PayPal did and then kept them
- * for Studio's sake; #265 deleted them. The "Invoicing v2" scenario in
+ * for PayPal Emulator's sake; #265 deleted them. The "Invoicing v2" scenario in
  * tests/contract/support/scenarios.ts sends each request, so the next
  * credentialed run measures them again instead of this comment.
  *
@@ -495,7 +495,7 @@ export async function handleUpdateInvoice(
  * https://developer.paypal.com/docs/api/invoicing/v2/#invoices_send
  *
  * No webhook: PayPal's Invoicing event list has no "sent" event. The
- * recipient is notified by email, which is not a thing Studio can or should
+ * recipient is notified by email, which is not a thing PayPal Emulator can or should
  * simulate as a webhook.
  *
  * Only the status is checked, so a draft that names nobody (accepted on
@@ -656,7 +656,7 @@ const QR_DEFAULT_PIXELS = 500;
  * as PayPal answers it.
  *
  * WHICH URL IS IN THE CODE. At PayPal the `pay` code opens the hosted payer
- * checkout and the `details` code opens the invoice's hosted view. Studio
+ * checkout and the `details` code opens the invoice's hosted view. PayPal Emulator
  * hosts neither page, so the codes carry the invoice's OWN two links
  * instead: `details` encodes its `self` link — the URL `send` hands back —
  * and `pay` encodes the `record-payment` endpoint, which is what settling an
@@ -685,7 +685,7 @@ export async function handleGenerateInvoiceQrCode(
   // wrong. So `handlerOwned` empties both properties in the vendored slice
   // and these rules stand exactly as they did before #227.
   //
-  // Studio is stricter than sandbox on the fraction, deliberately: a
+  // PayPal Emulator is stricter than sandbox on the fraction, deliberately: a
   // half-pixel image is a mistake worth naming offline. And it answers
   // INVALID_PARAMETER_VALUE where sandbox answers
   // `/width INVALID_INTEGER_MIN_VALUE` — a name absent from

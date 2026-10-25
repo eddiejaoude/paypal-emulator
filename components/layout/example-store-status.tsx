@@ -5,7 +5,7 @@ import type { ExampleStoreHealth } from "@/lib/example-store";
 
 /**
  * What the sidebar knows about the bundled example store. `unknown` until
- * the first answer, and again whenever Studio's own endpoint gives none: the
+ * the first answer, and again whenever PayPal Emulator's own endpoint gives none: the
  * rail says nothing rather than guess either way.
  */
 export type ExampleStoreState = "unknown" | "running" | "stopped";

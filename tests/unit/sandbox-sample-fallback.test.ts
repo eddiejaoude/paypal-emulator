@@ -8,7 +8,7 @@
  * "has this data type ever been synced into the current environment's
  * database", and a new profile gets its own empty `sandbox.<id>.db`
  * (lib/db.ts). The answer was no, so `lib/mock.ts` answered instead, and its
- * rows rendered while Studio was authenticating as that sandbox app against
+ * rows rendered while PayPal Emulator was authenticating as that sandbox app against
  * api-m.sandbox.paypal.com. A developer cannot tell those apart from their own
  * account's data.
  *
@@ -110,7 +110,7 @@ describe("an unsynced sandbox app", () => {
     expect(stats.completedPayments).toBe(0);
     expect(stats.activeSubscriptions).toBe(0);
     expect(stats.revenue).not.toEqual(mock.mockStats.revenue);
-    // Webhook health is measured from Studio's own deliveries in every mode,
+    // Webhook health is measured from PayPal Emulator's own deliveries in every mode,
     // so it stays a real verdict over an empty window rather than a sample.
     expect(stats.webhookAcceptance.measured).toBe(0);
   });
@@ -141,7 +141,7 @@ describe("why an empty page is empty", () => {
 
     expect(hint).toContain("The last sync finished at");
     expect(hint).toContain("returned nothing");
-    // Both PayPal causes are named, because both are outside Studio.
+    // Both PayPal causes are named, because both are outside PayPal Emulator.
     expect(hint).toContain("Transaction Search");
     expect(hint).toContain("reporting API");
     // The proxy used to be ruled OUT here ("recorded on API Requests, and

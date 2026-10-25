@@ -210,7 +210,7 @@ export function Header({
             </span>
           </Button>
 
-          {/* Which sandbox app Studio is authenticated as, and the "+" every
+          {/* Which sandbox app PayPal Emulator is authenticated as, and the "+" every
               "add a sandbox with + in the header" sentence points at. First in
               the chip row: it is the identity the rest of them are about. */}
           <SandboxSwitcher

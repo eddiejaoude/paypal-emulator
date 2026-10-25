@@ -7,7 +7,7 @@
 // don't exist yet. Running here, after `playwright test` returns, they do.
 //
 // The browser half was already added to monocart's on-disk cache by
-// e2e/support/coverage-fixture.ts during the run; here we add every Studio
+// e2e/support/coverage-fixture.ts during the run; here we add every PayPal Emulator
 // server's dump and generate the combined e2e report.
 //
 // Before generating anything it checks that both halves arrived whole (#1007).
@@ -56,10 +56,10 @@ import {
 } from "./coverage-common.mjs";
 
 /**
- * Every Studio server a full run boots, by the name its dump directory
+ * Every PayPal Emulator server a full run boots, by the name its dump directory
  * carries. The same list playwright.config.ts types each server's `name`
  * against, and tests/unit/e2e-server-isolation.test.ts holds the config to
- * exactly one Studio webServer per entry, so a server added there is expected
+ * exactly one PayPal Emulator webServer per entry, so a server added there is expected
  * here without anyone editing this file. `Object.keys` answers `string[]`
  * for any object, so the element type is restated as the keys it reads.
  *

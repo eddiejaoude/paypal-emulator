@@ -5,7 +5,7 @@
  * `/dashboard/payments/<the PayPal id>`, and that route resolves through
  * `getPaymentById`, which answers on `row_key` first. So an id string that is
  * BOTH an Orders v2 order id and a reporting row's `transaction_id` — which
- * PayPal never promises cannot happen, and which Studio keeps apart
+ * PayPal never promises cannot happen, and which PayPal Emulator keeps apart
  * everywhere else — opened the ORDER from a link the `?kind=transaction` view
  * had just emitted.
  *

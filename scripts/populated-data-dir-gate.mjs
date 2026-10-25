@@ -24,7 +24,7 @@
  * into the repository you are working in. Two reasons, both hard rules rather
  * than tidiness: `.studio/` holds rows PayPal will not hand back (subscribers
  * arrive only from webhook deliveries and cannot be re-fetched), and a
- * developer may have Studio running against it right now. Nothing here writes
+ * developer may have PayPal Emulator running against it right now. Nothing here writes
  * to, reads from, or stats the real one.
  *
  * The seed is deliberately not credentials: one stored profile with synthetic
@@ -61,7 +61,7 @@ const SEEDED_RUNS = [
 
 /**
  * A state file with a stored profile, because a profile is the only thing
- * that puts Studio in a credentialed mode: a test that reads the real state
+ * that puts PayPal Emulator in a credentialed mode: a test that reads the real state
  * file gets a different mode from the one it set up, which is the other half
  * of what #285 could do. The ids are synthetic and belong to no PayPal app.
  */

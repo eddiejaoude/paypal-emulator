@@ -104,7 +104,7 @@ test.describe("First session card", () => {
     );
     // The reason travels with the link (aria-describedby on the detail).
     await expect(connect.getByRole("link")).toHaveAccessibleDescription(
-      "Studio's proxy has recorded a call from your app.",
+      "PayPal Emulator's proxy has recorded a call from your app.",
     );
   });
 

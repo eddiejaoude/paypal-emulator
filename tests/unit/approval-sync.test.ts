@@ -1,7 +1,7 @@
 /**
  * The read a real buyer-approval return triggers (#183): lib/approval-sync.ts
  * maps an Orders v2 order and a Subscriptions v1 subscription into the rows
- * Studio stores.
+ * PayPal Emulator stores.
  *
  * All of it is fallback chains, and only two canned happy paths ever ran
  * (approval-real-return.spec.ts, sandbox only). The fallbacks are what matter,
@@ -38,7 +38,7 @@ const h = vi.hoisted(() => ({
   inserted: [] as unknown[],
   upserted: [] as unknown[],
   plansCalls: { n: 0 },
-  /** PayPal's answer for a plan Studio has not synced; null is a 404. */
+  /** PayPal's answer for a plan PayPal Emulator has not synced; null is a 404. */
   livePlan: null as unknown,
   planAsks: [] as string[],
   /** PayPal does not answer the plan read: a timeout, a 5xx, a 401. */
@@ -173,7 +173,7 @@ describe("syncApprovedOrder", () => {
     ["APPROVED", "APPROVED"],
     ["COMPLETED", "COMPLETED"],
     ["VOIDED", "VOIDED"],
-    // CREATED is a created-but-unapproved order, which Studio's payments model
+    // CREATED is a created-but-unapproved order, which PayPal Emulator's payments model
     // calls PENDING. So is anything else PayPal might add.
     ["CREATED", "PENDING"],
     ["SAVED", "PENDING"],
@@ -349,7 +349,7 @@ describe("syncApprovedSubscription", () => {
     expect(h.planAsks).toEqual([]);
   });
 
-  it("asks PayPal for a plan Studio has not synced", async () => {
+  it("asks PayPal for a plan PayPal Emulator has not synced", async () => {
     // The same lookup the webhook path makes (lib/subscription-mapping.ts).
     h.livePlan = {
       name: "Live Plan",

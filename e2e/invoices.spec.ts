@@ -129,7 +129,7 @@ test.describe("Invoicing API", () => {
     expect(paid.due_amount.value).toBe("0.00");
     expect(paid.payments.paid_amount.value).toBe("500.00");
 
-    // Every INVOICING.INVOICE.* delivery reached Studio's own feed.
+    // Every INVOICING.INVOICE.* delivery reached PayPal Emulator's own feed.
     await expect(async () => {
       const feed = await request.get(
         `${MOCK}/v1/notifications/webhooks-events/nope`,

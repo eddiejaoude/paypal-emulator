@@ -6,7 +6,7 @@
  * records the PayPal-assigned ids apply captured, keyed by logical plan and
  * then by the sandbox profile whose app assigned them, so the runtime
  * resolver and drift detection can map "pro-monthly@USD" to the right P-… for
- * the account Studio is currently authenticating as (see `sandboxSlot`).
+ * the account PayPal Emulator is currently authenticating as (see `sandboxSlot`).
  *
  * Offline is deliberately absent — offline ids are deterministic (lib/catalog/
  * ids), so there is nothing to record and nothing to drift on a reset.
@@ -143,7 +143,7 @@ export async function readLockfile(): Promise<Lockfile> {
  * Copy unattributed ids into the sole stored profile's slot. See above.
  *
  * When the owner IS a guess (zero or several stored profiles, or a list
- * Studio cannot trust), the flat ids are kept and left unread, and that is
+ * PayPal Emulator cannot trust), the flat ids are kept and left unread, and that is
  * said out loud. Silence made the upgrade invisible: the developer's recorded
  * plan ids look lost, and the first apply under either profile re-creates
  * every plan in whichever app those ids belonged to. Plans cannot be deleted
@@ -191,7 +191,7 @@ function reportUnadoptedLegacySlot(lock: Lockfile, profileCount: number): void {
   console.warn(
     `[studio] ${lockfilePath()} records plan ids under the unattributed ` +
       `"${LEGACY_SANDBOX_SLOT}" slot (${signature}), written before ids were ` +
-      "keyed per sandbox profile. Studio cannot say which PayPal app " +
+      "keyed per sandbox profile. PayPal Emulator cannot say which PayPal app " +
       "assigned them: " +
       (profileCount === 0
         ? "no sandbox profile is stored"

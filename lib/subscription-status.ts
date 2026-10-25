@@ -5,13 +5,13 @@
  *
  * PayPal documents six statuses (see SUBSCRIPTION_STATUSES in types/index)
  * and will add more without asking. Three boundaries carry a status into
- * Studio — a webhook resource, an API response, and a stored row — and each
+ * PayPal Emulator — a webhook resource, an API response, and a stored row — and each
  * one used to narrow it with its own list, which is how APPROVED and EXPIRED
- * came to be dropped on the floor while a Studio-only "PENDING" filled in
+ * came to be dropped on the floor while a PayPal Emulator-only "PENDING" filled in
  * for anything unrecognised. Everything now goes through
  * `parseSubscriptionStatus`, and anything unrecognised becomes the explicit
  * UNKNOWN — visible in the UI, actionless, and logged once with its raw
- * value, never quietly re-labelled as a status Studio does understand.
+ * value, never quietly re-labelled as a status PayPal Emulator does understand.
  *
  * Pure and dependency-free (no "server-only"): the emulator, the stores, the
  * Server Actions and the client components all read the same tables.
@@ -32,14 +32,14 @@ export function isDocumentedSubscriptionStatus(
 }
 
 /**
- * Raw values already reported. A status Studio cannot read is worth one line
+ * Raw values already reported. A status PayPal Emulator cannot read is worth one line
  * in the log — an ACTIVE subscription re-read on every page render is not
  * worth thousands, and a flooded log is one nobody looks at.
  */
 const reportedUnknown = new Set<string>();
 
 /**
- * Narrow any boundary value to a status Studio can act on.
+ * Narrow any boundary value to a status PayPal Emulator can act on.
  *
  * Unknown values (including `null`, a number, or a future PayPal status)
  * become UNKNOWN and are logged once each with the raw value, so the
@@ -71,7 +71,7 @@ export type SubscriptionAction = "suspend" | "cancel" | "activate";
  *   cancel   — anything not already over, including one the buyer has
  *              approved but that has not started billing.
  * CANCELLED and EXPIRED are terminal: they accept nothing, and neither does
- * UNKNOWN, because Studio cannot know what it would be doing.
+ * UNKNOWN, because PayPal Emulator cannot know what it would be doing.
  *
  * The emulator enforces this table, the Subscriptions page shows only the
  * buttons it permits, and real PayPal answers 422
@@ -121,7 +121,7 @@ export function canPatchSubscription(status: SubscriptionStatus): boolean {
 
 /**
  * How each status reads to a developer: the timeline's label, its dot colour
- * (Studio's timeline palette, see CustomerTimelineEvent), and the sentence
+ * (PayPal Emulator's timeline palette, see CustomerTimelineEvent), and the sentence
  * the Subscriptions page uses when a row has nothing left to act on.
  *
  * Exhaustive by construction — a seventh status cannot compile without a
@@ -226,7 +226,7 @@ type NextBillingAbsence = "Unknown" | "No next charge";
  * cancelled later would otherwise keep whichever word was true when it was
  * written. The word is a function of where the subscription is now.
  *
- * "Unknown" wherever billing can still happen and Studio has not learned
+ * "Unknown" wherever billing can still happen and PayPal Emulator has not learned
  * when: the buyer has not approved yet, PayPal has not reached the
  * subscription's start_time, or a suspended subscription is waiting to
  * resume. "No next charge" only where there can never be another one.

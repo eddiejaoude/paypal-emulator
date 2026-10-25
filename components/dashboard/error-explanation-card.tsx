@@ -55,7 +55,7 @@ export function SandboxStatusLink() {
  * One catalog explanation of a PayPal error: the identifier, what it means,
  * the likely cause, the fix, and PayPal's page for it.
  *
- * Server-safe (no hooks) and shared by the two places Studio explains an
+ * Server-safe (no hooks) and shared by the two places PayPal Emulator explains an
  * error: the API Requests inspector under one failed call, and the
  * recurring-error inbox under a group of them (#355). One component, so the
  * same identifier never reads two ways.

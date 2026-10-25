@@ -17,7 +17,7 @@ import { nowIso } from "@/lib/now";
 /**
  * Invoice store — offline-emulated Invoicing v2 records.
  *
- * Invoices only exist offline: PayPal's Invoicing API is not part of Studio's
+ * Invoices only exist offline: PayPal's Invoicing API is not part of PayPal Emulator's
  * sync (there is nothing to mirror until a developer connects an account with
  * invoices on it), so every row here is an emulator artifact and is wiped
  * with the other offline data on reset.
@@ -227,7 +227,7 @@ export async function countInvoices(): Promise<InvoiceCounts> {
 /**
  * The highest invoice NUMBER on file, or null when the table is empty.
  *
- * Read as a plain MAX over the text column: Studio's numbers are the
+ * Read as a plain MAX over the text column: PayPal Emulator's numbers are the
  * zero-padded `INV-0007` form the seeder and generate-next-invoice-number
  * mint, and for a fixed-width prefix lexicographic order IS numeric order.
  * A developer who posts their own number in another format simply gets the
@@ -264,7 +264,7 @@ export async function setInvoiceStatus(
  * The payment list, the total and the status move in ONE statement, because
  * PayPal reports all three and an integration reconciles across them: a
  * PAID invoice whose paid_amount lagged behind its transactions would be a
- * contradiction Studio invented.
+ * contradiction PayPal Emulator invented.
  */
 export async function recordInvoicePayment(
   invoice: Invoice,

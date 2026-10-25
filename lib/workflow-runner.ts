@@ -7,7 +7,7 @@ import "server-only";
  * Everything the runner touches outside itself arrives through `RunnerPorts`
  * (dependency injection), so the rules below are unit-tested without a
  * server: the Server Action (app/actions/workflow.ts) wires the ports to
- * Studio's own recording proxy, the webhook store, the published catalog and
+ * PayPal Emulator's own recording proxy, the webhook store, the published catalog and
  * the compatibility matrix.
  *
  * A run is a plain JSON value. It carries a snapshot of the definition it
@@ -169,7 +169,7 @@ export interface WebhookObservation {
   lastStatus: number | null;
 }
 
-/** What Studio knows about serving one operation. */
+/** What PayPal Emulator knows about serving one operation. */
 export interface StepCapability {
   /** False when the emulator has no route for it. */
   servedOffline: boolean;
@@ -193,14 +193,14 @@ export interface RunnerPorts {
   capability(method: string, path: string): StepCapability;
   /**
    * Store the run as it stands. Called before each request goes out and
-   * after each step, so a Studio that stops mid-advance leaves on disk the
+   * after each step, so a PayPal Emulator that stops mid-advance leaves on disk the
    * step that was in flight and the idempotency key it sent.
    */
   save(run: WorkflowRun): Promise<void>;
 }
 
 /**
- * Studio's answer to `RunnerPorts.capability`: the compatibility matrix
+ * PayPal Emulator's answer to `RunnerPorts.capability`: the compatibility matrix
  * (lib/emulator/compatibility-matrix.ts), which is where the repository
  * records whether the emulator serves an operation and whether a
  * credentialed run has compared it with the sandbox. A template segment such
@@ -383,7 +383,7 @@ async function waitForWebhook(
       observed:
         `no ${assertion.eventType} naming ${resourceId} arrived in time` +
         (target === "sandbox"
-          ? ". Sandbox deliveries reach Studio through the tunnel or the " +
+          ? ". Sandbox deliveries reach PayPal Emulator through the tunnel or the " +
             "poller: check the Webhooks page"
           : ""),
     };
@@ -530,7 +530,7 @@ async function runRequestStep(
   const replayed =
     record.attempts > 1 && sentKey !== undefined && sentKey === earlierKey;
 
-  // On disk before it goes out: if Studio stops while this call is in
+  // On disk before it goes out: if PayPal Emulator stops while this call is in
   // flight, the stored run names THIS step and carries the key on the wire,
   // so a retry resends it and PayPal answers with the first call's result
   // rather than acting twice (settleStaleRun).
@@ -573,7 +573,7 @@ async function runRequestStep(
 
   // Strict cassette replay that finds no recording answers 599 instead of
   // falling through to the emulator (lib/cassette.ts). That answer is
-  // Studio's refusal, not a target's, so the step fails on it whatever its
+  // PayPal Emulator's refusal, not a target's, so the step fails on it whatever its
   // assertions say: a step with no status assertion would otherwise pass on
   // an answer nothing gave (#352).
   if (
@@ -771,7 +771,7 @@ const STALE_MARGIN_MS = 30_000;
  * going: from `nextStep` to the next approval or the end, each request step
  * waits at most `requestTimeoutMs` for its answer and then each webhook
  * assertion for its window. A run still marked running after that was left
- * by a Studio that stopped mid-run (`settleStaleRun`).
+ * by a PayPal Emulator that stopped mid-run (`settleStaleRun`).
  */
 export function beginAdvance(
   run: WorkflowRun,
@@ -792,12 +792,12 @@ export function beginAdvance(
 
 /**
  * A run as it should be read. One stored as running past its `staleAfter`
- * is not running: the process advancing it stopped (Studio restarted or was
+ * is not running: the process advancing it stopped (PayPal Emulator restarted or was
  * closed mid-wait) before it could save an outcome, and nothing will. The
  * runner saves the run before each call goes out and after each step
  * (`RunnerPorts.save`), so `nextStep` is the step that was in flight and
  * `requestIds` holds the key that call sent. The run reads as failed on that
- * step, with check `Studio`, so it can be retried instead of answering
+ * step, with check `PayPal Emulator`, so it can be retried instead of answering
  * "already running" forever.
  */
 export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
@@ -834,7 +834,7 @@ export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
     Object.keys(step.headers).some(
       (name) => name.toLowerCase() === REQUEST_ID_HEADER.toLowerCase(),
     );
-  const stopped = "Studio stopped (it was restarted or closed)";
+  const stopped = "PayPal Emulator stopped (it was restarted or closed)";
   // A step that earns a key has it saved before its call goes out, so no
   // saved key means either a call PayPal documents no key for, or a call
   // that never went out.
@@ -872,7 +872,7 @@ export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
     firstFailure: run.firstFailure ?? {
       index,
       stepName: step.name,
-      check: "Studio",
+      check: "PayPal Emulator",
       observed,
       ...(sentKey === undefined ? {} : { requestId: sentKey }),
     },
@@ -1021,7 +1021,7 @@ export interface HeadlessResult {
  * failure: each step's outcome, its assertions in the words the run page
  * uses, its duration, and the ids that find the call again.
  *
- * A run Studio itself stopped (the runner threw: `advanceAndSave` in
+ * A run PayPal Emulator itself stopped (the runner threw: `advanceAndSave` in
  * app/actions/workflow.ts) records `firstFailure` but leaves the step in
  * flight `not-run`. That step is reported failed here, with the check and
  * what was observed, so a failed run always names a failed step and a JUnit

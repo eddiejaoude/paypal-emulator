@@ -93,7 +93,9 @@ test.describe("Test Lab", () => {
     await expect(page.getByText(new RegExp(MODE_LABEL.sandbox))).toHaveCount(0);
 
     // What the dashboard strip cannot say: where the calls actually go.
-    await expect(target).toContainText("hits Studio's built-in emulator");
+    await expect(target).toContainText(
+      "hits PayPal Emulator's built-in emulator",
+    );
 
     // PayPal's card guidance is sandbox-only — those cards are declined by
     // the emulator, which has its own mechanism (magic amounts).
@@ -440,7 +442,7 @@ test.describe("Test Lab", () => {
     );
     // The panel stays the one the reader was on while the URL is masked.
     await expect(page.getByLabel("Billing plan")).toBeVisible();
-    // Studio's own /approve is the create call's return_url; following it
+    // PayPal Emulator's own /approve is the create call's return_url; following it
     // would be a hard navigation out of the overlay, so approval settles in
     // place instead.
     await approveInOverlay(page, "Subscription approved");

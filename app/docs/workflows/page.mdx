@@ -2,7 +2,7 @@
 
 A PayPal lifecycle is a sequence, not one request: create an order, send the buyer to approve it, capture it, refund the capture, and check the webhook that followed. A **workflow** is that sequence saved once and run again: ordered requests, values carried from one answer into the next request, assertions on every answer, and a pause where a buyer has to approve. It is at **/dashboard/workflows**, under Build & test, and `g` `f` gets you there.
 
-Every step leaves through Studio's [recording proxy](/docs/api-proxy), so it runs against whichever API target is set (the local emulator or PayPal's sandbox) and lands on API Requests like any other call. A workflow cannot reach live PayPal: see [What a workflow cannot do](#what-a-workflow-cannot-do).
+Every step leaves through PayPal Emulator's [recording proxy](/docs/api-proxy), so it runs against whichever API target is set (the local emulator or PayPal's sandbox) and lands on API Requests like any other call. A workflow cannot reach live PayPal: see [What a workflow cannot do](#what-a-workflow-cannot-do).
 
 ## Start a workflow
 
@@ -10,7 +10,7 @@ The Workflows page offers three starts:
 
 - **Add the checkout example** saves a four step lifecycle: create a 25.00 USD order, pause for buyer approval, capture it (asserting the status, the response shape and the `PAYMENT.CAPTURE.COMPLETED` webhook), and refund 5.00 USD. It runs unchanged against both targets.
 - **Create workflow** starts an empty one with the name you give it.
-- **Import workflow** takes a definition another Studio exported with **Copy definition**.
+- **Import workflow** takes a definition another PayPal Emulator exported with **Copy definition**.
 
 A request you already sent becomes a step from where you sent it. On API Requests, expand a row and press **Add to workflow**. In the API Explorer, open **Save as a workflow step** under the request preview. Both add the request as the next step of the workflow you pick, or start a new one with it, and neither keeps the `Authorization` or `PayPal-Request-Id` the original carried: each run mints its own. A recorded step starts with one assertion, the status it answered when it was recorded. The step keeps the concrete ids it was sent with, so the next edit is to replace them with variables such as `{{order_id}}`.
 
@@ -67,7 +67,7 @@ A request step names a `method` and a `path` under the proxy (a query string is 
 
 `{{name}}` in a path, a header value, a string anywhere in a body, an approval link or a webhook assertion's resource id is replaced with a value an earlier step extracted. A value put into a path is URL-encoded, so an id can never change which endpoint is called. A step that names a variable no earlier step extracts is refused when you save.
 
-Three variables exist before the first step: `{{run.id}}`, and `{{studio.return_url}}` and `{{studio.cancel_url}}`, which point a buyer back at Studio's approval page.
+Three variables exist before the first step: `{{run.id}}`, and `{{studio.return_url}}` and `{{studio.cancel_url}}`, which point a buyer back at PayPal Emulator's approval page.
 
 ### Extracting values
 
@@ -80,7 +80,7 @@ Each entry in `extract` writes one variable from the answer:
 | `json`   | A JSON pointer into the body, such as `/purchase_units/0/payments/captures/0/id`                     |
 | `link`   | The `href` of the HATEOAS link with this `rel`, from the top level or from the object `at` points at |
 
-Values are read from the answer after Studio's redaction, the same text API Requests stores. A token or a card number in a response reaches the next step as the mask the log shows, never as the secret.
+Values are read from the answer after PayPal Emulator's redaction, the same text API Requests stores. A token or a card number in a response reaches the next step as the mask the log shows, never as the secret.
 
 ### Assertions
 
@@ -93,37 +93,37 @@ Values are read from the answer after Studio's redaction, the same text API Requ
 | `latency` | The call answered within `maxMs`                                                                                        |
 | `webhook` | A delivery of `eventType` naming `resourceId` arrives within `withinMs` (up to 60 seconds, 15 by default)               |
 
-A webhook assertion also says what your own handler must have answered: `"handler": "any"` accepts any delivery, `"accepted"` needs your forward target to have answered it with a 2xx, and `"rejected"` needs a delivery attempt your handler did not accept. The event type must be one Studio tracks, so a typo is refused at save instead of waiting out every run.
+A webhook assertion also says what your own handler must have answered: `"handler": "any"` accepts any delivery, `"accepted"` needs your forward target to have answered it with a 2xx, and `"rejected"` needs a delivery attempt your handler did not accept. The event type must be one PayPal Emulator tracks, so a typo is refused at save instead of waiting out every run.
 
 ## Running
 
 **Run workflow** starts a run against the current API target, and the page shows it as it stands.
 
-- **Buyer approval pauses the run.** Approval happens in a browser, so the run stops at the approval step and shows the link. On the emulator it opens Studio's approval page; on the sandbox it opens PayPal's own checkout, where you sign in with a sandbox personal account from Accounts. Approve there, come back, and press **Buyer approved, resume run**. The next step's own assertions are what prove the buyer did: a capture of an unapproved order answers 422.
+- **Buyer approval pauses the run.** Approval happens in a browser, so the run stops at the approval step and shows the link. On the emulator it opens PayPal Emulator's approval page; on the sandbox it opens PayPal's own checkout, where you sign in with a sandbox personal account from Accounts. Approve there, come back, and press **Buyer approved, resume run**. The next step's own assertions are what prove the buyer did: a capture of an unapproved order answers 422.
 - **The first failure is stated in full.** The run names the step, the check, what was expected, what was observed, and links the recorded API request that answered, so the call itself is one click away.
-- **A retry keeps its idempotency key.** Retrying a failed run continues that same run from the step that failed, with the variables it already has. Studio adds a `PayPal-Request-Id` to every step whose operation PayPal documents one for, and a retried step sends the key its first attempt sent, so a retried capture is the same capture rather than a second charge ([PayPal's idempotency guidance](https://developer.paypal.com/reference/guidelines/idempotency/)). A step with no documented key is sent again as a new call. If the first attempt reached PayPal, the retry is a replay, and a replayed create, capture or refund answers `200` where the first call answered `201`, so on a retried step that resent its key a `status` assertion of `201` also accepts `200` and says it was a replay.
-- **A restart never leaves a run running.** Studio saves a run before each step's call goes out, with the `PayPal-Request-Id` that call carries, and again after each step. If Studio restarts or closes while a step is waiting for its answer or for a webhook, the run reads as failed on that step once the longest wait it could still be in has passed, with the check `Studio`, and can be retried from there. The retry resends the saved key, so if the call reached PayPal, PayPal answers with the first call's result instead of acting twice. Only a step whose operation PayPal documents no key for is sent again as a new call.
-- **A cassette miss fails its step.** With strict cassette replay on, a call no recording answers gets Studio's `599` refusal instead of an emulator answer, and the step fails with the check `Cassette` whatever its assertions say.
-- **Every run is recorded** with each step's request (headers and body after redaction, never the bearer token Studio minted), its answer, the values it extracted, each assertion's expected and observed value, and how long it took.
+- **A retry keeps its idempotency key.** Retrying a failed run continues that same run from the step that failed, with the variables it already has. PayPal Emulator adds a `PayPal-Request-Id` to every step whose operation PayPal documents one for, and a retried step sends the key its first attempt sent, so a retried capture is the same capture rather than a second charge ([PayPal's idempotency guidance](https://developer.paypal.com/reference/guidelines/idempotency/)). A step with no documented key is sent again as a new call. If the first attempt reached PayPal, the retry is a replay, and a replayed create, capture or refund answers `200` where the first call answered `201`, so on a retried step that resent its key a `status` assertion of `201` also accepts `200` and says it was a replay.
+- **A restart never leaves a run running.** PayPal Emulator saves a run before each step's call goes out, with the `PayPal-Request-Id` that call carries, and again after each step. If PayPal Emulator restarts or closes while a step is waiting for its answer or for a webhook, the run reads as failed on that step once the longest wait it could still be in has passed, with the check `PayPal Emulator`, and can be retried from there. The retry resends the saved key, so if the call reached PayPal, PayPal answers with the first call's result instead of acting twice. Only a step whose operation PayPal documents no key for is sent again as a new call.
+- **A cassette miss fails its step.** With strict cassette replay on, a call no recording answers gets PayPal Emulator's `599` refusal instead of an emulator answer, and the step fails with the check `Cassette` whatever its assertions say.
+- **Every run is recorded** with each step's request (headers and body after redaction, never the bearer token PayPal Emulator minted), its answer, the values it extracted, each assertion's expected and observed value, and how long it took.
 
 A run keeps a copy of the definition it started with, so editing the workflow while a run is paused cannot change the steps still to come.
 
 ### Offline and sandbox evidence
 
-Definitions are files in Studio's data directory (`workflows/`), shared by both modes, so one workflow runs against the emulator and the sandbox alike. Runs belong to the environment they ran in, like every other record: switching mode switches which runs you see, never which workflows exist.
+Definitions are files in PayPal Emulator's data directory (`workflows/`), shared by both modes, so one workflow runs against the emulator and the sandbox alike. Runs belong to the environment they ran in, like every other record: switching mode switches which runs you see, never which workflows exist.
 
 Offline, a run first checks that the emulator serves every request in it; a workflow with an operation the emulator does not serve stops before sending anything and says which step to run on the sandbox instead. Each step's record also says what its answer is evidence of. The [compatibility evidence](/docs/compatibility) says which operations have been compared with the sandbox, and a step whose operation has no recorded comparison says that its pass is emulator evidence, not sandbox parity.
 
 ## Running from the command line
 
-`npm run workflows:run` runs saved workflows without the dashboard, so a local CI step fails when a PayPal lifecycle your integration depends on regresses. Build Studio with `npm run build` after each Studio update, because the command starts whatever that build holds, then name each workflow by its saved id or by the path of an exported definition:
+`npm run workflows:run` runs saved workflows without the dashboard, so a local CI step fails when a PayPal lifecycle your integration depends on regresses. Build PayPal Emulator with `npm run build` after each PayPal Emulator update, because the command starts whatever that build holds, then name each workflow by its saved id or by the path of an exported definition:
 
 ```bash
 npm run workflows:run -- wf-0123456789ab flows/refund.json
 npm run workflows:run -- --format junit --output workflow-results.xml flows/refund.json
 ```
 
-- **Isolated.** Each invocation starts its own Studio from the build, on a free loopback port with a fresh temporary data directory, so two runs at once share no database, port, idempotency key or cassette, and your own Studio and data are untouched. The run goes through the same runner as **Run workflow**, so it reports the assertions the run page would show.
+- **Isolated.** Each invocation starts its own PayPal Emulator from the build, on a free loopback port with a fresh temporary data directory, so two runs at once share no database, port, idempotency key or cassette, and your own PayPal Emulator and data are untouched. The run goes through the same runner as **Run workflow**, so it reports the assertions the run page would show.
 - **Local by default.** It runs on the Local emulator. `--cassettes <dir>` replays a copy of those cassettes in strict mode instead. `--sandbox --profile <id or label>` runs against the PayPal sandbox with one stored sandbox app, and needs both flags. It refuses to start when live intent is declared, in the shell or in a `.env` file such as `.env.local`.
 - **Not for buyer approval.** A workflow with an approval step is reported as unsupported and nothing is sent, because nobody is there to approve. Run it from the Workflows page instead.
 - **Results, and a failing exit status.** Progress goes to stderr; results go to stdout or `--output` as JSON or, with `--format junit`, JUnit XML. Each step reports its outcome, assertions, duration and the ids that find the call again, never a credential or a payload. The command exits `0` only when every workflow passed, and `1` when any failed, was unsupported or could not run, including one still running after 300 seconds, the most one workflow may take. It exits `2` when the command itself failed, and `130` when interrupted, without writing results.
@@ -131,5 +131,5 @@ npm run workflows:run -- --format junit --output workflow-results.xml flows/refu
 ## What a workflow cannot do
 
 - **Reach live PayPal.** A step's path is a path under the proxy, never a URL, and the proxy forwards only to the emulator or the sandbox. An approval link must be on this machine or on PayPal's sandbox over HTTPS. A path or link written out in full is refused at save; one built from variables is checked again when the run reaches it.
-- **Hold a credential.** Studio mints the bearer token for each run, and a step may not set `Authorization`. Values are extracted from redacted answers.
+- **Hold a credential.** PayPal Emulator mints the bearer token for each run, and a step may not set `Authorization`. Values are extracted from redacted answers.
 - **Run a script.** The format is declarative on purpose: every rule is a keyword the runner reads. Postman's pre-request and test scripts would need a maintained JavaScript sandbox, so they are out of scope.

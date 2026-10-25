@@ -198,13 +198,14 @@ export function SyncSettingsForm({ currentDays, hasSyncedData }: Props) {
                 sync.ts) — the sandbox app's own `sandbox.<id>.db` is not
                 opened, let alone written. This box used to promise "this will
                 clear all synced PayPal data", which is the one thing a
-                developer would rightly refuse to click, and a promise Studio
+                developer would rightly refuse to click, and a promise PayPal Emulator
                 does not keep either way. */}
             <p className="text-xs text-amber-300">
-              This points Studio at the {MODE_LABEL.offline.toLowerCase()} and
-              shows its sample data. Nothing is deleted: your synced sandbox
-              data stays in that app&apos;s own database and comes back when you
-              switch the {MODE_CONTROL_LABEL} back.
+              This points PayPal Emulator at the{" "}
+              {MODE_LABEL.offline.toLowerCase()} and shows its sample data.
+              Nothing is deleted: your synced sandbox data stays in that
+              app&apos;s own database and comes back when you switch the{" "}
+              {MODE_CONTROL_LABEL} back.
             </p>
             <div className="mt-3 flex items-center gap-2">
               <Button onClick={() => setMockState("idle")}>Cancel</Button>

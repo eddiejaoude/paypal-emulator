@@ -424,7 +424,7 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
     expect(res.status).toBe(500);
     expect(body(res).name).toBe("INTERNAL_SERVER_ERROR");
     expect(body(res).debug_id).toMatch(/^mock-/);
-    // Says which row, so the malformed body can be found in Studio's feed.
+    // Says which row, so the malformed body can be found in PayPal Emulator's feed.
     expect(String(body(res).message)).toContain("WH-MOCK-MALFORMED");
     expect(String(body(res).message)).toContain("not JSON");
   });

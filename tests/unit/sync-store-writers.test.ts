@@ -465,7 +465,7 @@ describe("insertProduct / getProductById", () => {
   it("round-trips a product and replaces one inserted again", async () => {
     const product: Product = {
       id: "PROD-INS1",
-      name: "Studio",
+      name: "PayPal Emulator",
       description: "A dev tool",
       type: "SERVICE",
       category: "SOFTWARE",
@@ -474,9 +474,9 @@ describe("insertProduct / getProductById", () => {
     await store.insertProduct(product);
     expect(await store.getProductById("PROD-INS1")).toEqual(product);
 
-    await store.insertProduct({ ...product, name: "Studio Pro" });
+    await store.insertProduct({ ...product, name: "Acme Pro" });
     expect(await store.getSyncedProducts()).toHaveLength(1);
-    expect((await store.getProductById("PROD-INS1"))?.name).toBe("Studio Pro");
+    expect((await store.getProductById("PROD-INS1"))?.name).toBe("Acme Pro");
   });
 
   it("returns null for an unknown product — this is the plan-create gate", async () => {
@@ -1016,7 +1016,7 @@ describe("resetAllStudioData", () => {
     expect(await store.getSubscribers()).toEqual([]);
   });
 
-  it("deletes a live.db left behind by a Studio that still had live mode", async () => {
+  it("deletes a live.db left behind by a PayPal Emulator that still had live mode", async () => {
     // The file a machine upgrading past #274 is left holding: live is no
     // longer in ALL_ENVS, so no query can empty it and no surface can even
     // report it — a real account's transaction metadata and subscriber
@@ -1038,7 +1038,7 @@ describe("resetAllStudioData", () => {
     expect(info).toHaveBeenCalledWith(expect.stringContaining("live.db"));
     info.mockRestore();
 
-    // The environment Studio does have is emptied, not deleted.
+    // The environment PayPal Emulator does have is emptied, not deleted.
     expect(existsSync(join(dataDir, "offline.db"))).toBe(true);
   });
 });

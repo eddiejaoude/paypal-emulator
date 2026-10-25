@@ -46,7 +46,9 @@ describe("describeSyncCoverage", () => {
     // reads as broken copy in the state a first per-type sync leaves.
     const sentence = describeSyncCoverage(["plans"], ["transactions"]);
 
-    expect(sentence).toContain("Studio has synced plans, but not transactions");
+    expect(sentence).toContain(
+      "PayPal Emulator has synced plans, but not transactions",
+    );
   });
 
   it("names both halves after a run that lost transactions", () => {
@@ -56,7 +58,7 @@ describe("describeSyncCoverage", () => {
     );
 
     expect(sentence).toContain(
-      "Studio has synced plans, webhook_endpoints and webhook_events",
+      "PayPal Emulator has synced plans, webhook_endpoints and webhook_events",
     );
     expect(sentence).toContain("but not transactions");
     // The claim that was reported as wrong.
@@ -101,7 +103,7 @@ describe("describeSyncCoverage", () => {
  *      notice with nothing in it.
  */
 describe("syncFailureNotice", () => {
-  const DEFAULT = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
+  const DEFAULT = `PayPal Emulator could not finish the sync. ${SYNC_NEXT_STEP}`;
 
   it("says nothing when everything landed", () => {
     expect(syncFailureNotice({ success: true })).toBeNull();
@@ -172,9 +174,9 @@ describe("describeSyncPartial", () => {
   const NEXT =
     "Every other data type was updated: retry the failed ones from the sync menu.";
   const REFUSAL =
-    "PayPal refused Transaction Search for this app (403), so Studio could " +
+    "PayPal refused Transaction Search for this app (403), so PayPal Emulator could " +
     "not read its transactions. PayPal's full answer is in the terminal " +
-    "running Studio, under reference abcd1234.";
+    "running PayPal Emulator, under reference abcd1234.";
 
   it("adds no second full stop after a message that ends in one", () => {
     const sentence = describeSyncPartial([

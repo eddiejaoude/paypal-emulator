@@ -61,7 +61,7 @@ import {
 import { PayPalApiError } from "@/lib/paypal-http";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// Studio's PayPal client asks state.json whether the sandbox snapshot
+// PayPal Emulator's PayPal client asks state.json whether the sandbox snapshot
 // is on (#292) before every request, so it needs a data dir to ask.
 tempDataDir("paypal-api-mutators");
 
@@ -226,7 +226,7 @@ describe("plan prices on the wire", () => {
   }
 
   const planInput = {
-    productId: "STUDIO_PRO",
+    productId: "ACME_PRO",
     name: "Team",
     description: "",
     interval: "MONTH" as const,
@@ -432,7 +432,7 @@ describe("captureAuthorizationById", () => {
     expect(only().method).toBe("POST");
     expect(only().path).toBe("/v2/payments/authorizations/AUTH-XYZ/capture");
     // The field defaults to FALSE at PayPal, which would leave the
-    // authorization open — Studio's UI says this is the act that moves it.
+    // authorization open — PayPal Emulator's UI says this is the act that moves it.
     expect(sentJson()).toEqual({ final_capture: true });
   });
 
@@ -508,7 +508,7 @@ describe("refundCaptureById", () => {
 // ─── Subscriptions v1 ────────────────────────────────────────────────────────
 
 describe("createPayPalSubscription", () => {
-  it("POSTs the plan, the subscriber and Studio's approval return urls", async () => {
+  it("POSTs the plan, the subscriber and PayPal Emulator's approval return urls", async () => {
     replyWith({
       id: "I-SUB",
       status: "APPROVAL_PENDING",
@@ -558,12 +558,12 @@ describe("createPayPalSubscription", () => {
 describe("suspend / cancel / activate", () => {
   it("posts each action to its own path with a default reason", async () => {
     const expected = [
-      [suspendPayPalSubscription, "suspend", "Suspended from PayPal Studio"],
-      [cancelPayPalSubscription, "cancel", "Cancelled from PayPal Studio"],
+      [suspendPayPalSubscription, "suspend", "Suspended from PayPal Emulator"],
+      [cancelPayPalSubscription, "cancel", "Cancelled from PayPal Emulator"],
       [
         activatePayPalSubscription,
         "activate",
-        "Reactivated from PayPal Studio",
+        "Reactivated from PayPal Emulator",
       ],
     ] as const;
 
@@ -895,7 +895,7 @@ describe("updatePayPalWebhookEndpoint", () => {
 
   it("refuses an empty change locally instead of sending an empty patch", async () => {
     // PayPal answers an empty patch array with a validation error about the
-    // body, which reads as "Studio sent something wrong" rather than as
+    // body, which reads as "PayPal Emulator sent something wrong" rather than as
     // "you changed nothing".
     replyWith(RESTATED);
 

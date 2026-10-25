@@ -233,7 +233,7 @@ describe("generateSdkCode", () => {
       "as a list in its own format",
     ],
     [
-      "a body Studio redacted when it recorded it",
+      "a body PayPal Emulator redacted when it recorded it",
       {
         method: "POST",
         path: "/v3/vault/payment-tokens",
@@ -242,7 +242,7 @@ describe("generateSdkCode", () => {
       "redacted",
     ],
     [
-      "a body Studio stored truncated",
+      "a body PayPal Emulator stored truncated",
       {
         method: "POST",
         path: "/v2/checkout/orders",

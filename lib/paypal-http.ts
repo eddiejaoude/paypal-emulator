@@ -132,7 +132,7 @@ export class PayPalApiError extends Error {
  * reporting it links PayPal's sandbox status page (#1033). The redirect
  * fence is not one: it names something other than PayPal answering for the
  * configured base, which the status page cannot explain. Anything that is
- * not a PayPalApiError (a refusal Studio already translated into its own
+ * not a PayPalApiError (a refusal PayPal Emulator already translated into its own
  * sentence, such as the Transaction Search 403) is not one either.
  */
 export function isPayPalSideFailure(err: unknown): boolean {
@@ -142,7 +142,7 @@ export function isPayPalSideFailure(err: unknown): boolean {
 }
 
 /**
- * Log a refusal Studio has translated into its own sentence, and return the
+ * Log a refusal PayPal Emulator has translated into its own sentence, and return the
  * sentence that points the reader at the log line.
  *
  * Two audiences (#826): the copy gets what happened and what to do next,
@@ -158,7 +158,7 @@ export function isPayPalSideFailure(err: unknown): boolean {
 export function logRefusal(err: PayPalApiError, what: string): string {
   const reference = randomUUID().slice(0, 8);
   console.error(`[studio] reference ${reference}: ${what}. ${err.message}`);
-  return `PayPal's full answer is in the terminal running Studio, under reference ${reference}.`;
+  return `PayPal's full answer is in the terminal running PayPal Emulator, under reference ${reference}.`;
 }
 
 export interface PayPalResponse<T> {
@@ -221,7 +221,7 @@ export interface PayPalRequestInit {
    * Absolute API base for this one request, instead of the current mode's
    * (`getApiBase()`). Credential proof and named-profile comparison/sync use
    * this to reach PayPal sandbox independently of the active dashboard target.
-   * Callers may only supply bases already resolved by Studio's environment
+   * Callers may only supply bases already resolved by PayPal Emulator's environment
    * fence; `apiRequestUrl` still enforces that every path remains inside it.
    */
   baseUrl?: string;
@@ -276,7 +276,7 @@ function retryAfterMs(res: Response | null): number | null {
  * `//host`, an authority the parser rejects outright, and — because the
  * offline base carries a path (`http://127.0.0.1:2999/api/mock`) — a `../`
  * that the parser normalises away, which would have left the emulator behind
- * and hit Studio's own routes on loopback instead.
+ * and hit PayPal Emulator's own routes on loopback instead.
  */
 function apiRequestUrl(base: string, path: string): string {
   const baseUrl = new URL(base);
@@ -410,7 +410,7 @@ export async function paypalRequest<T = unknown>(
   init: PayPalRequestInit = {},
 ): Promise<PayPalResponse<T>> {
   const method = init.method ?? "GET";
-  // The one network fence the sandbox snapshot needs: every Studio-side
+  // The one network fence the sandbox snapshot needs: every PayPal Emulator-side
   // PayPal call comes through here, `init.baseUrl` included (the save-time
   // credential proof), so refusing here is what makes "no network calls" a
   // property rather than a list of callers that each remembered. Thrown, not

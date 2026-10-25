@@ -1,7 +1,7 @@
 /**
  * The MCP `create_invoice` tool writes only where invoices live (#668).
  *
- * Invoices exist only in `offline.db`: Studio's sync does not mirror PayPal's
+ * Invoices exist only in `offline.db`: PayPal Emulator's sync does not mirror PayPal's
  * Invoicing API. `create_invoice` is the one invoice write that drives the
  * emulator's handler without a Server Action in between, and that handler
  * writes through whichever database is current. On the sandbox target that

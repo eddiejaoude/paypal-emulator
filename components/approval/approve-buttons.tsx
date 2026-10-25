@@ -25,14 +25,14 @@ interface Props {
   /** Whether a return_url exists — shown in the post-approve explainer. */
   hasReturnUrl: boolean;
   /**
-   * Whether the return_url / cancel_url is Studio's own approval page
+   * Whether the return_url / cancel_url is PayPal Emulator's own approval page
    * (lib/env.ts isStudioApprovalPage), decided on the server by the
    * function that builds that URL. The Test Lab's subscriptions send it.
    */
   returnsToStudio?: boolean;
   cancelsToStudio?: boolean;
   /**
-   * Set when Studio's v6 SDK shim opened this page as its checkout popup: the
+   * Set when PayPal Emulator's v6 SDK shim opened this page as its checkout popup: the
    * app window's (loopback) origin, which hears about the buyer's choice
    * instead of being redirected (#620).
    */
@@ -58,7 +58,7 @@ const noSubscribe = () => () => {};
  *
  * In the SDK shim's popup there is no redirect, as in PayPal's own popup:
  * the page tells the window that opened it and closes, and the shim reads
- * the outcome from Studio and calls onApprove or onCancel. If the browser
+ * the outcome from PayPal Emulator and calls onApprove or onCancel. If the browser
  * keeps the window open, it settles into the same end states.
  */
 export function ApproveButtons({
@@ -74,7 +74,7 @@ export function ApproveButtons({
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
   // In the dashboard overlay the URL already is /approve. A return_url or
-  // cancel_url that is Studio's own approval page would hard-navigate there
+  // cancel_url that is PayPal Emulator's own approval page would hard-navigate there
   // and drop the page beneath the overlay, only to show this consent again,
   // so the choice settles here and the copy below says why. The standalone
   // page still follows it: a workflow run reads the PayerID that return leg
@@ -125,7 +125,7 @@ export function ApproveButtons({
   /**
    * Tell the shim's page the buyer chose, then close like PayPal's popup.
    * Only the origin app/approve/page.tsx vetted can receive it, and the
-   * message says nothing about WHICH choice: the shim asks Studio. With no
+   * message says nothing about WHICH choice: the shim asks PayPal Emulator. With no
    * window to tell (the URL was opened by hand), this does nothing and the
    * caller carries on as for any other approve page.
    */
@@ -148,7 +148,7 @@ export function ApproveButtons({
         // what failed and gave no next step (#495 review, 4046468057).
         setError(
           result.error ??
-            `Studio could not approve ${subject}. Reload the page to see ` +
+            `PayPal Emulator could not approve ${subject}. Reload the page to see ` +
               "whether it already went through, then try again.",
         );
         setState("error");
@@ -203,7 +203,7 @@ export function ApproveButtons({
           {toldShim ? (
             "Your app's window has been told and runs its onApprove next. You can close this window."
           ) : settleApprove ? (
-            "Its return_url is Studio's own approval page, so the choice settled here and the page beneath kept its place."
+            "Its return_url is PayPal Emulator's own approval page, so the choice settled here and the page beneath kept its place."
           ) : kind === "setup-token" ? (
             "With real PayPal the buyer would return to the setup token's return_url."
           ) : (
@@ -237,7 +237,7 @@ export function ApproveButtons({
           {toldShim ? (
             "Your app's window has been told and runs its onCancel next. You can close this window."
           ) : settleCancel ? (
-            "Its cancel_url is Studio's own approval page, so the choice settled here and the page beneath kept its place."
+            "Its cancel_url is PayPal Emulator's own approval page, so the choice settled here and the page beneath kept its place."
           ) : kind === "setup-token" ? (
             "With real PayPal the buyer would land on the setup token's cancel_url."
           ) : (

@@ -35,7 +35,7 @@ function repo(files: Record<string, string>): string {
 /** A README whose Configuration table documents exactly `names`. */
 function readme(names: string[], extra = ""): string {
   const rows = names.map((n) => `| \`${n}\` | No | Something. |`).join("\n");
-  return `# Studio
+  return `# PayPal Emulator
 
 ## Configuration
 
@@ -104,7 +104,7 @@ describe("check:docs — env table", () => {
 
   it("reads code, not comments that discuss a variable", () => {
     // e2e/support/cloudflared.ts explains the upstream package's own
-    // `process.env.CLOUDFLARED_BIN`. Documenting that in Studio's
+    // `process.env.CLOUDFLARED_BIN`. Documenting that in PayPal Emulator's
     // Configuration table would be a lie in the other direction, so a
     // comment is prose about a variable and not a read of it.
     const root = repo({
@@ -422,7 +422,7 @@ describe("check:docs — links, routes and anchors", () => {
     expect(problemsOf(root)).toEqual([]);
   });
 
-  it("checks Studio's own localhost examples but leaves the reader's app alone", () => {
+  it("checks PayPal Emulator's own localhost examples but leaves the reader's app alone", () => {
     const root = repo({
       "README.md": readme(
         [],
@@ -828,7 +828,7 @@ describe("check:docs — .env.example", () => {
 
   it("counts a commented-out variable as offered", () => {
     // Most of the file is commented out on purpose — an unset variable is
-    // what makes Studio run offline — so a row is "offered" when the reader
+    // what makes PayPal Emulator run offline — so a row is "offered" when the reader
     // can find and uncomment it.
     const root = repo({
       "README.md": readme(["STUDIO_WIDGET_URL"]),

@@ -22,7 +22,7 @@ import { at } from "@/tests/support/at";
  *            the forward sink, and the feed opens it by id; "tunnel"
  *            reports the unavailable relay.
  *
- * Runs on the "forward" project: an offline Studio with the sample dataset
+ * Runs on the "forward" project: an offline PayPal Emulator with the sample dataset
  * that also has a STUDIO_FORWARD_URL, so a fired webhook is actually
  * delivered and recorded in the feed — the only place "it appears in the
  * feed" is provable end to end, the same reason webhook-resend.spec rides
@@ -154,7 +154,7 @@ function paletteAction(page: Page, command: string): Promise<Response> {
 
 /**
  * The ids of every `eventType` delivery the forward sink has received, read
- * from each envelope's own `id`: the id Studio stores the delivery under and
+ * from each envelope's own `id`: the id PayPal Emulator stores the delivery under and
  * the one `/dashboard/webhooks?event=` opens (lib/emulator/events.ts,
  * deliverOnce). The sink's inbox is never reset and never paged, so a set
  * difference across one action names exactly the deliveries that action
@@ -286,7 +286,7 @@ test.describe("Command palette", () => {
     expect(delivered).toHaveLength(1);
     const id = at(delivered, 0);
 
-    // And Studio's feed holds it: the payload drawer the feed opens for that
+    // And PayPal Emulator's feed holds it: the payload drawer the feed opens for that
     // id, the same deep link a ⌘K event result uses. Named by the loaded
     // event's type, because an id the store does not have still opens a
     // drawer, labelled "Webhook event details", that says it could not load.

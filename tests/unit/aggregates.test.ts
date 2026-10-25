@@ -18,7 +18,7 @@ const storePromise = import("@/lib/sync-store");
 /**
  * A Transaction Search reporting row — deliberately has no `intent`.
  *
- * These fixtures set `id` (Studio's row key) by hand so the assertions can
+ * These fixtures set `id` (PayPal Emulator's row key) by hand so the assertions can
  * name rows readably; a real sync derives it with withRowKey(). PayPal's
  * transaction_id defaults to the same value, which is what the pre-row-key
  * data looked like.
@@ -262,7 +262,7 @@ describe("a refund larger than its capture", () => {
     // it) and the Transaction Search sync writes no refundedAmount at all
     // (lib/paypal-api.ts). Nothing enforces it either: refunded_amount is
     // REAL NOT NULL DEFAULT 0 with no CHECK, and PARTIALLY_REFUNDED
-    // round-trips from older Studio versions, so a stored row can hold it
+    // round-trips from older PayPal Emulator versions, so a stored row can hold it
     // and this read has to answer for it (#319). Unclamped, `refunded`
     // claims 35 came back out of a 20 capture, so `net` reads 35 against a
     // currency whose only untouched payment was 50: the account appears to

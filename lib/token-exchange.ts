@@ -59,7 +59,7 @@ interface TokenResponseBody {
 }
 
 /**
- * One recorded exchange, parsed — or null when the body is not JSON Studio
+ * One recorded exchange, parsed — or null when the body is not JSON PayPal Emulator
  * can read (a truncated capture, an HTML error page from a proxy in front of
  * PayPal). A row that says nothing is worse than no row.
  */

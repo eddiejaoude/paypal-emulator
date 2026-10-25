@@ -73,7 +73,7 @@ export function ChaosSettingsForm({ initial }: { initial: ChaosSettings }) {
   const [saved, setSaved] = useState<ChaosSettings>(initial);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not save the chaos settings. Reload the page to see " +
+      "PayPal Emulator could not save the chaos settings. Reload the page to see " +
       "what the emulator is using, then apply again.",
   });
 

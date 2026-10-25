@@ -1,7 +1,7 @@
 /**
  * Poll-mode webhook relay ("pull mode") — the tunnel alternative.
  *
- * Instead of exposing a public URL for PayPal to push to, Studio polls
+ * Instead of exposing a public URL for PayPal to push to, PayPal Emulator polls
  * PayPal's webhook-events API and feeds anything new through the SAME
  * pipeline as tunnel deliveries: store in SQLite, forward to
  * STUDIO_FORWARD_URL, apply state transitions, notify the UI. No inbound
@@ -10,7 +10,7 @@
  * Dedup, in three layers (events must never be forwarded twice):
  *   1. Rows are keyed by PayPal's globally-unique EVENT id (WH-…) via
  *      addEventIfNew — re-fetching the same event across polls and across
- *      Studio restarts is a durable, DB-enforced no-op.
+ *      PayPal Emulator restarts is a durable, DB-enforced no-op.
  *   2. A watermark (persisted per PROFILE as `poll_cursor:sandbox:<id>`,
  *      advancing with the newest create_time of a FULLY consumed window)
  *      bounds each fetch, re-requesting a 60s overlap so clock skew can't
@@ -21,7 +21,7 @@
  *      same logical event.
  *
  * The watermark survives restarts on purpose: a cursor that reset to "now"
- * would silently drop everything created while Studio was down. It only
+ * would silently drop everything created while PayPal Emulator was down. It only
  * advances once the whole window has been paged in (webhooks-events
  * paginates by HATEOAS `next`, see fetchPayPalWebhookEventsRaw), because
  * advancing on a partial page would strand every event behind it.
@@ -31,7 +31,7 @@
  * on the first success — a sustained 429 must not be re-requested every
  * tick, and the current backoff is part of the state the chip renders.
  *
- * Trust model: polled events carry verification "polled" — Studio fetched
+ * Trust model: polled events carry verification "polled" — PayPal Emulator fetched
  * them from PayPal over authenticated TLS, so they're authentic by
  * provenance and safe to act on, but there was no delivery to
  * signature-check, so a forwarded copy can never pass the app's own
@@ -118,9 +118,9 @@ const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1_000;
  * (lib/state-store.ts), so a single key made the watermark shared too: after
  * a profile switch the relay resumed from the OTHER app's newest event and
  * silently skipped everything of the new app's that was older than it. The
- * `:sandbox` middle stays for the flat key an earlier Studio wrote, which is
+ * `:sandbox` middle stays for the flat key an earlier PayPal Emulator wrote, which is
  * still read once as the fallback below — a session that resumed from "now"
- * instead would replay nothing and drop whatever arrived while Studio was
+ * instead would replay nothing and drop whatever arrived while PayPal Emulator was
  * down.
  */
 function cursorKey(profileId: string | null): string {
@@ -204,7 +204,7 @@ async function resumeCursorMs(key: string): Promise<number> {
  * Why polling may not run right now, or null when it may.
  *
  * Shared by `startPolling` and `reanchorPolling` because a profile change can
- * put Studio into either refusal while the relay is already ticking: deleting
+ * put PayPal Emulator into either refusal while the relay is already ticking: deleting
  * the last profile leaves nothing to authenticate as, and the mode that falls
  * out of that is offline. Re-anchoring without asking kept the loop running
  * against the emulator's own environment, writing polled events into
@@ -233,7 +233,7 @@ async function pollingRefusal(): Promise<string | null> {
  * Start polling.
  *
  * The relay resumes where the last session left off — the persisted
- * `poll_cursor` watermark — so events created while Studio was down are
+ * `poll_cursor` watermark — so events created while PayPal Emulator was down are
  * relayed rather than dropped. On a first run there is no cursor and
  * relaying begins now: older events are history, to be inspected via sync,
  * exactly like starting a tunnel.
@@ -382,10 +382,10 @@ async function pollTick(
       const rawBody = JSON.stringify(envelope.body);
 
       // PayPal never DELIVERED this event, so no PayPal signature exists.
-      // Sign the forward with Studio's documented offline scheme instead:
+      // Sign the forward with PayPal Emulator's documented offline scheme instead:
       // the recording proxy answers verify-webhook-signature for
       // STUDIO-POLL- transmission ids locally, so a handler that verifies
-      // through Studio's API base accepts (and can tamper-reject) polled
+      // through PayPal Emulator's API base accepts (and can tamper-reject) polled
       // events exactly like pushed ones. Headers are stored on the event so
       // UI-driven retries re-forward the identical signed delivery.
       const transmissionId = `${POLL_TRANSMISSION_PREFIX}${envelope.id}`;
@@ -407,7 +407,7 @@ async function pollTick(
 
       // Polled events go through the same gate as every other delivery, so
       // there is exactly one place that decides what may reach the app. They
-      // pass: Studio fetched them from PayPal itself, over authenticated TLS.
+      // pass: PayPal Emulator fetched them from PayPal itself, over authenticated TLS.
       const decision = decideForward({
         verification: "polled",
         origin: "local",
@@ -422,7 +422,7 @@ async function pollTick(
         forwarded: false,
         attempts: [],
         verification: "polled",
-        // Studio fetched this itself, outbound: nothing arrived at the tunnel,
+        // PayPal Emulator fetched this itself, outbound: nothing arrived at the tunnel,
         // so it carries the same origin as any other local delivery.
         origin: "local",
         forwardBlockReason: decision.blockReason,
@@ -457,7 +457,7 @@ async function pollTick(
       // Polled events are authentic by provenance (fetched from PayPal over
       // authenticated TLS) — apply state transitions like verified ones.
       // "Processed" is recorded separately from "forwarded": an event can be
-      // applied to Studio's tables while the app's handler rejected it. Any
+      // applied to PayPal Emulator's tables while the app's handler rejected it. Any
       // PayPal read it needs asks with this tick's token, the profile the
       // tick polls as, not whichever profile is active by then. A throw is
       // logged with the id and type, never the body, and recorded as failed.

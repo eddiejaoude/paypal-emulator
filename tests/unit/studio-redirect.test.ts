@@ -11,9 +11,9 @@ import { studioRedirect } from "@/components/dashboard/connect-snippets";
  * `studio-redirect.mjs` is the file the Connect page and the v6 sample docs
  * page tell a developer to load into their own Node process (#308). It is
  * the only thing between PayPal's official SDK, which has no base URL
- * setting, and Studio: if it rewrites a call wrongly, the developer's first
+ * setting, and PayPal Emulator: if it rewrites a call wrongly, the developer's first
  * request goes to PayPal with `studio-mock` credentials and fails with a 401
- * that reads as Studio's fault.
+ * that reads as PayPal Emulator's fault.
  *
  * So the snippet's own text is written to disk and loaded with
  * `node --import`, exactly as the docs say, and a stand-in server records

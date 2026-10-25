@@ -838,8 +838,8 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     // nobody has measured sandbox against: WEBHOOK_PATCH_ANY_EVENT_NAME and
     // WEBHOOK_CREATE_ANY_EVENT_NAME in lib/emulator/compatibility-matrix.ts.
     // #1146 owns the refusal. Beside the measured name: a typo of a real
-    // one, and a real PayPal name Studio never emits (it is not in
-    // WEBHOOK_EVENTS), which a refusal on Studio's own list would wrongly
+    // one, and a real PayPal name PayPal Emulator never emits (it is not in
+    // WEBHOOK_EVENTS), which a refusal on PayPal Emulator's own list would wrongly
     // turn away.
     const names = [
       "NOT.A.REAL.EVENT",

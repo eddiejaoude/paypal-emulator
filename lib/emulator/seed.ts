@@ -1,5 +1,5 @@
 /**
- * Offline seed — loads Studio's sample dataset into SQLite so the whole product
+ * Offline seed — loads PayPal Emulator's sample dataset into SQLite so the whole product
  * works with zero credentials.
  *
  * In offline mode the dashboard reads from the same synced_* tables it uses for
@@ -115,7 +115,7 @@ export async function seedOfflineData(trigger: SyncTrigger): Promise<void> {
 
   await upsertSubscribers(mockSubscribers);
 
-  // Only the previous SAMPLES are cleared — deliveries Studio actually
+  // Only the previous SAMPLES are cleared — deliveries PayPal Emulator actually
   // received stay. This runs on every offline "Reload samples", and the event
   // feed is the record of what arrived: wiping it would throw away tunnel and
   // poll deliveries PayPal can never re-send, the fixtures developers pull
@@ -211,7 +211,7 @@ export async function seedOfflineData(trigger: SyncTrigger): Promise<void> {
   // played offline and then added credentials would see the seeded rows
   // presented as freshly-synced real data (seeding stamps sync_meta), and the
   // first real sync couldn't tell it needs to purge the sample subscribers
-  // and events. "mock" keeps Studio in offline mode — with the explicit
+  // and events. "mock" keeps PayPal Emulator in offline mode — with the explicit
   // "Sync real data" CTA — until the developer pulls their live data.
   //
   // NOT while the first-run question is still open, though. On a fresh clone
@@ -375,7 +375,7 @@ async function seedSamplePayouts(dayMs: number): Promise<void> {
     id: SAMPLE_PAYOUT_BATCHES.pending,
     status: "PENDING",
     senderBatchId: SAMPLE_PAYOUT_SENDER_BATCH_IDS.pending,
-    emailSubject: "You have money from Studio Marketplace",
+    emailSubject: "You have money from Acme Marketplace",
     amount: 240,
     currency: "USD",
     fees: 0,
@@ -497,7 +497,7 @@ async function seedSamplePayouts(dayMs: number): Promise<void> {
 
 /**
  * The freshness re-base runs ONCE per process, memoized like the database
- * open itself (lib/db.ts): samples can only go stale while Studio is DOWN, so
+ * open itself (lib/db.ts): samples can only go stale while PayPal Emulator is DOWN, so
  * re-probing on every emulator request would pay a query for an answer that
  * cannot change while the process lives.
  */

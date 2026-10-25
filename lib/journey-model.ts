@@ -35,7 +35,7 @@ import {
  *   waiting        — the evidence is still due. A wait never ages into a
  *                    failure, because "it has been a while" is not evidence.
  *   failed         — the evidence arrived and says the step did not pass.
- *   not-configured — Studio cannot observe this step until the developer
+ *   not-configured — PayPal Emulator cannot observe this step until the developer
  *                    configures something (a forwarding target, today).
  *   not-expected   — nothing is due. A capture that PayPal refused mints no
  *                    capture webhook, so the webhook step is not waiting for
@@ -47,8 +47,8 @@ import {
 /* ------------------------------------------------------------------ */
 
 /**
- * The actor lanes. Four rather than six: "Studio proxy" and "Webhook relay"
- * are both Studio, and a hop through it is a badge on the line rather than a
+ * The actor lanes. Four rather than six: "PayPal Emulator proxy" and "Webhook relay"
+ * are both PayPal Emulator, and a hop through it is a badge on the line rather than a
  * lane of its own, which is what keeps one API call on one row (#356 review
  * item 8).
  */
@@ -64,7 +64,7 @@ export type ExperienceState =
 
 /**
  * A state a call left behind. `voice: "api"` is PayPal's own value and stays
- * verbatim (`CREATED`); `voice: "studio"` is Studio's word and follows the
+ * verbatim (`CREATED`); `voice: "PayPal Emulator"` is PayPal Emulator's word and follows the
  * house sentence case (`Not created`). `absent` marks the states that record
  * something did NOT happen, so absence has one look everywhere.
  */
@@ -85,7 +85,7 @@ export interface JourneyEvent {
   durationMs?: number;
   from: LaneId;
   to: LaneId;
-  /** Draws the "via Studio" suffix instead of a Studio lane hop. */
+  /** Draws the "via PayPal Emulator" suffix instead of a PayPal Emulator lane hop. */
   viaStudio?: boolean;
   title: string;
   /** Request line of a call. */
@@ -96,7 +96,7 @@ export interface JourneyEvent {
   status?: string;
   /** PayPal's name for the status, shown under the status when it failed. */
   statusLabel?: string;
-  /** Studio's own note about the hop: "Signature verified". */
+  /** PayPal Emulator's own note about the hop: "Signature verified". */
   note?: string;
   outcome: Outcome;
   summary: string;
@@ -156,8 +156,8 @@ export type SelectableSourceId = (typeof JOURNEY_SOURCE_IDS)[number];
 
 /**
  * `unknown` and `illustrative` are not selectable and never reach a session
- * row. `unknown` is recorded evidence whose source Studio cannot identify.
- * `illustrative` is deterministic synthetic data shipped with Studio.
+ * row. `unknown` is recorded evidence whose source PayPal Emulator cannot identify.
+ * `illustrative` is deterministic synthetic data shipped with PayPal Emulator.
  */
 export type JourneySourceId = SelectableSourceId | "unknown" | "illustrative";
 
@@ -174,7 +174,7 @@ export type PendingState = "waiting" | "not-configured" | "not-expected";
 /**
  * How a settled or pending fact reads as a chip wherever a journey is
  * summarised. Six states rather than five: `waiting-later` is the one the
- * review asked for, a step Studio is not yet listening for, so a stepper of
+ * review asked for, a step PayPal Emulator is not yet listening for, so a stepper of
  * six cells does not show four identical blue clocks. The single home for the
  * type, because a Server Component cannot read it out of a "use client"
  * module and every surface that draws a chip needs it.
@@ -228,9 +228,9 @@ export const SOURCES: readonly [Source, ...Source[]] = [
     coverage: "Proves your own checkout UI end to end.",
     coverageTone: "green",
     description:
-      "Studio watches its proxy while you check out in your own application, so the recording is your integration rather than a simulation of it.",
+      "PayPal Emulator watches its proxy while you check out in your own application, so the recording is your integration rather than a simulation of it.",
     traceCaption:
-      "Recorded from your application through Studio's proxy. Select a row to inspect its evidence.",
+      "Recorded from your application through PayPal Emulator's proxy. Select a row to inspect its evidence.",
     firstRequest: "The first request your application sends",
   },
   {
@@ -241,12 +241,12 @@ export const SOURCES: readonly [Source, ...Source[]] = [
     hasBuyerScreen: true,
     badge: "Example application",
     recommendation: "Fastest",
-    coverage: "Proves Studio and PayPal, not your UI.",
+    coverage: "Proves PayPal Emulator and PayPal, not your UI.",
     coverageTone: "amber",
     description:
-      "The bundled storefront at 127.0.0.1:2998 already points at Studio's proxy. Its recordings are kept as examples and are never listed as your own history.",
+      "The bundled storefront at 127.0.0.1:2998 already points at PayPal Emulator's proxy. Its recordings are kept as examples and are never listed as your own history.",
     traceCaption:
-      "Recorded from the bundled example store. It proves Studio and PayPal, not your application UI.",
+      "Recorded from the bundled example store. It proves PayPal Emulator and PayPal, not your application UI.",
     firstRequest: "The first request the example store sends",
   },
   {
@@ -255,11 +255,11 @@ export const SOURCES: readonly [Source, ...Source[]] = [
     recordedFrom: "Recorded by Test Lab",
     hasBuyerScreen: false,
     badge: "Test Lab",
-    recommendation: "Studio-generated",
+    recommendation: "PayPal Emulator-generated",
     coverage: "Does not exercise your application UI.",
     coverageTone: "amber",
     description:
-      "Studio makes the calls itself. Useful when you need activity to inspect, and honest about what it leaves untested: no request comes from your application.",
+      "PayPal Emulator makes the calls itself. Useful when you need activity to inspect, and honest about what it leaves untested: no request comes from your application.",
     traceCaption:
       "Test Lab drove these calls. Nothing here proves your application UI.",
     firstRequest: "The first call a scenario makes",
@@ -270,7 +270,7 @@ export const DEFAULT_SOURCE = SOURCES[0];
 
 /**
  * A journey inspected from a record rather than recorded as a session. It
- * claims nothing: Studio has the calls and can say what they show, and it has
+ * claims nothing: PayPal Emulator has the calls and can say what they show, and it has
  * no idea which application made them, so no coverage sentence is earned.
  */
 export const UNKNOWN_SOURCE: Source = {
@@ -281,10 +281,10 @@ export const UNKNOWN_SOURCE: Source = {
   badge: "Not recorded as a session",
   recommendation: "",
   coverage:
-    "Studio did not record this as a session, so it proves nothing about your UI.",
+    "PayPal Emulator did not record this as a session, so it proves nothing about your UI.",
   coverageTone: "zinc",
   description:
-    "Built from the calls, deliveries and attempts Studio already held for this resource. Record a journey to watch the same story arrive.",
+    "Built from the calls, deliveries and attempts PayPal Emulator already held for this resource. Record a journey to watch the same story arrive.",
   traceCaption:
     "Reconstructed from recorded evidence. Matched on explicit recorded values only.",
   firstRequest: "The first recorded call",
@@ -302,7 +302,7 @@ export const ILLUSTRATIVE_SOURCE: Source = {
     "Synthetic reference. It did not come from your application or PayPal sandbox.",
   coverageTone: "zinc",
   description:
-    "Deterministic synthetic data shipped with Studio as a read-only reference.",
+    "Deterministic synthetic data shipped with PayPal Emulator as a read-only reference.",
   traceCaption:
     "Synthetic reference. It did not come from your application or PayPal sandbox. Select a row to inspect its evidence.",
   firstRequest: "The first illustrative request",
@@ -395,7 +395,7 @@ export type JourneyOutcome = "complete" | "failed" | "incomplete";
  * it: the journey was built on demand from a resource id a developer opened
  * from the records they were already reading (#447). `illustrative` is also
  * outside persistence, but unlike `inspected` it contains only the static
- * synthetic reference data shipped with Studio.
+ * synthetic reference data shipped with PayPal Emulator.
  */
 export type JourneyStatus =
   "recording" | "saved" | "discarded" | "inspected" | "illustrative";
@@ -493,7 +493,7 @@ export interface OtherRoot {
 /* Evidence input                                                      */
 /* ------------------------------------------------------------------ */
 
-/** One recorded call on Studio's proxy, with the ids it explicitly named. */
+/** One recorded call on PayPal Emulator's proxy, with the ids it explicitly named. */
 export interface JourneyCall {
   id: string;
   method: string;
@@ -544,7 +544,7 @@ export interface JourneyDelivery {
 }
 
 /**
- * The order's own resource state, as Studio's payment record holds it.
+ * The order's own resource state, as PayPal Emulator's payment record holds it.
  *
  * No timestamp: an Orders v2 record carries `createdAt` and nothing that
  * dates a later transition (`updatedAt` exists on reporting rows only, see
@@ -602,7 +602,7 @@ export interface JourneyEvidence {
    * `paypal_reference_id` with type `ODR`. Shown as a later match and never
    * merged into the order: reporting reconciles asynchronously, the two are
    * different objects with different ids, and merging them would claim
-   * PayPal reported a transaction Studio observed as an order (#356).
+   * PayPal reported a transaction PayPal Emulator observed as an order (#356).
    */
   reportedTransactions?: readonly JourneyReportedTransaction[];
   order?: JourneyOrderState;
@@ -810,22 +810,22 @@ function approveLinkOf(body: string): string | undefined {
 
 const WHY: Record<JourneyStepId, string> = {
   listening:
-    "A recording only holds calls that reached Studio's proxy, so the session has to be open before your application sends anything.",
+    "A recording only holds calls that reached PayPal Emulator's proxy, so the session has to be open before your application sends anything.",
   "order-created":
-    "One round trip proves three things at once: your application called PayPal through Studio rather than directly, the call was a real Orders v2 create, and PayPal answered with the order id every later step is matched against.",
+    "One round trip proves three things at once: your application called PayPal through PayPal Emulator rather than directly, the call was a real Orders v2 create, and PayPal answered with the order id every later step is matched against.",
   approved:
-    "An order that nobody approved cannot be captured. Studio takes approval from an event or a resource state, never from how long the order has been sitting there.",
+    "An order that nobody approved cannot be captured. PayPal Emulator takes approval from an event or a resource state, never from how long the order has been sitting there.",
   captured:
     "Capture is where money moves. A failed capture is a finished step with a reason, not a gap in the story.",
   webhook:
-    "Most integrations settle on the webhook rather than the capture response, and an event Studio could not authenticate is never forwarded, so delivery and verdict belong to one step.",
+    "Most integrations settle on the webhook rather than the capture response, and an event PayPal Emulator could not authenticate is never forwarded, so delivery and verdict belong to one step.",
   handler:
-    "This is your code's own verdict. Studio shows the target, the status, how long it took, and every attempt, so a 500 in your handler does not read as a PayPal problem.",
+    "This is your code's own verdict. PayPal Emulator shows the target, the status, how long it took, and every attempt, so a 500 in your handler does not read as a PayPal problem.",
 };
 
 const TITLES: Record<JourneyStepId, string> = {
-  listening: "Studio is listening",
-  "order-created": "Order created through Studio",
+  listening: "PayPal Emulator is listening",
+  "order-created": "Order created through PayPal Emulator",
   approved: "Buyer approved",
   captured: "Capture completed or failed",
   webhook: "Webhook received and verified",
@@ -835,7 +835,8 @@ const TITLES: Record<JourneyStepId, string> = {
 function connectHelp(proxyBase: string, source: Source): StepHelp {
   if (source.id === "example") {
     return {
-      summary: "Studio has not received a request from the example store yet.",
+      summary:
+        "PayPal Emulator has not received a request from the example store yet.",
       ...(source.url
         ? {
             action: {
@@ -854,7 +855,7 @@ function connectHelp(proxyBase: string, source: Source): StepHelp {
         text: "cd examples/nextjs-checkout && npm run dev",
       },
       steps: [
-        "Create the fixed-price order, approve it on Studio's buyer page, and capture it back in the storefront.",
+        "Create the fixed-price order, approve it on PayPal Emulator's buyer page, and capture it back in the storefront.",
         "If the page does not load, the storefront is not running yet: start it, then open the store again.",
       ],
     };
@@ -869,13 +870,14 @@ function connectHelp(proxyBase: string, source: Source): StepHelp {
     };
   }
   return {
-    summary: "Studio has not received a request from your application yet.",
+    summary:
+      "PayPal Emulator has not received a request from your application yet.",
     action: { label: "Open connection help", href: "/dashboard/connect" },
     snippet: { label: "Point your application here", text: proxyBase },
     steps: [
-      "Set PAYPAL_API_BASE to Studio's proxy, then restart your dev server. Next.js reads .env.local at boot, so a running server keeps the old base URL.",
-      "A call that reaches api-m.sandbox.paypal.com directly is invisible to Studio, so this step stays waiting until a request arrives on the proxy.",
-      "Studio completes this step from the recorded request itself, not from a reachability check.",
+      "Set PAYPAL_API_BASE to PayPal Emulator's proxy, then restart your dev server. Next.js reads .env.local at boot, so a running server keeps the old base URL.",
+      "A call that reaches api-m.sandbox.paypal.com directly is invisible to PayPal Emulator, so this step stays waiting until a request arrives on the proxy.",
+      "PayPal Emulator completes this step from the recorded request itself, not from a reachability check.",
     ],
   };
 }
@@ -1192,9 +1194,9 @@ function inspectRecords(evidence: JourneyEvidence, root: JourneyRoot): Journey {
       ...(error?.issue ? { note: error.issue } : {}),
       outcome: failed ? "error" : "success",
       summary: failed
-        ? "Studio recorded this call and the target refused it. The recorded response says why."
-        : "Studio recorded this call on its proxy, and the target answered it.",
-      evidenceLabel: `recorded on Studio's proxy, ids read from the request path and the response body`,
+        ? "PayPal Emulator recorded this call and the target refused it. The recorded response says why."
+        : "PayPal Emulator recorded this call on its proxy, and the target answered it.",
+      evidenceLabel: `recorded on PayPal Emulator's proxy, ids read from the request path and the response body`,
       requestEvidence: evidenceBody(call.requestBody),
       responseEvidence: evidenceBody(call.responseBody),
       experience: failed ? "error" : "success",
@@ -1366,7 +1368,7 @@ function project(input: ProjectInput): Built {
   const steps: JourneyStep[] = [];
   const targetLabel = evidence.targetLabel;
 
-  /* 1. Studio is listening. The session itself settles it, and the evidence
+  /* 1. PayPal Emulator is listening. The session itself settles it, and the evidence
         is the session: an open recording and the base URL it watches. */
   /* An INSPECTED journey never had a session, so this step is not part of its
      story rather than being checked off from something that did not happen.
@@ -1390,11 +1392,11 @@ function project(input: ProjectInput): Built {
     });
   }
 
-  /* 2. Order created through Studio. */
+  /* 2. Order created through PayPal Emulator. */
   /* With no create call in this window, the order id ALONE is not evidence
-     that Studio recorded a create: it can arrive as a reference another call
+     that PayPal Emulator recorded a create: it can arrive as a reference another call
      carried, or as the id a developer opened the inspector on. The order is
-     created where a recorded value says so, the order record Studio holds or
+     created where a recorded value says so, the order record PayPal Emulator holds or
      another recorded call PayPal ANSWERED about that id, and the step waits
      otherwise rather than checking itself off (round 2 review).
 
@@ -1431,14 +1433,14 @@ function project(input: ProjectInput): Built {
       },
       status: String(focusCall.status),
       ...(failed ? { statusLabel: errorOf(focusCall.responseBody)?.name } : {}),
-      note: "First request on Studio's proxy",
+      note: "First request on PayPal Emulator's proxy",
       outcome: failed ? "error" : "success",
       summary: failed
-        ? "Your application reached Studio's proxy, and the create order call was refused before an order existed."
-        : "Your application asked for an order through Studio's proxy, and the target answered with an order id.",
+        ? "Your application reached PayPal Emulator's proxy, and the create order call was refused before an order existed."
+        : "Your application asked for an order through PayPal Emulator's proxy, and the target answered with an order id.",
       evidenceLabel: failed
-        ? "request recorded on Studio's proxy, error name read from the response body"
-        : `request recorded on Studio's proxy, and the order id read from the response body`,
+        ? "request recorded on PayPal Emulator's proxy, error name read from the response body"
+        : `request recorded on PayPal Emulator's proxy, and the order id read from the response body`,
       requestEvidence: evidenceBody(focusCall.requestBody),
       responseEvidence: evidenceBody(focusCall.responseBody),
       ...(retries[focusCall.id]
@@ -1478,11 +1480,11 @@ function project(input: ProjectInput): Built {
                 payload: { response: evidenceBody(focusCall.responseBody) },
               },
               summary:
-                "The call reached Studio, so the connection works. PayPal refused to create the order, and the recorded response says why.",
+                "The call reached PayPal Emulator, so the connection works. PayPal refused to create the order, and the recorded response says why.",
               action: { label: "Open recorded response", href: REQUESTS_HREF },
               steps: [
                 "Read the issue name in the response: credentials, a malformed body and an unsupported currency all refuse the create.",
-                "Fix the request in your application and record again. Studio keeps this failure as the step's result rather than waiting for an order that was refused.",
+                "Fix the request in your application and record again. PayPal Emulator keeps this failure as the step's result rather than waiting for an order that was refused.",
               ],
             },
           }
@@ -1573,13 +1575,13 @@ function project(input: ProjectInput): Built {
       pending: {
         state: "waiting",
         summary:
-          "Studio has no record of this order being created: the create call is not in this recording, and no order record names it.",
+          "PayPal Emulator has no record of this order being created: the create call is not in this recording, and no order record names it.",
         action: {
           label: "Open recorded requests",
           href: requestsFor(focusOrderId),
         },
         steps: [
-          "The order id came from a recorded value that named it, which is not evidence that a create reached Studio's proxy.",
+          "The order id came from a recorded value that named it, which is not evidence that a create reached PayPal Emulator's proxy.",
           "Record a checkout through the proxy, and this step settles from the create round trip itself.",
         ],
       },
@@ -1651,7 +1653,7 @@ function project(input: ProjectInput): Built {
       pending: {
         state: "waiting",
         summary:
-          "Studio has not recorded an order yet, so there is nothing for a buyer to approve.",
+          "PayPal Emulator has not recorded an order yet, so there is nothing for a buyer to approve.",
         steps: [
           "This step waits on the one above it: approval is always evidence about one order id.",
         ],
@@ -1681,7 +1683,7 @@ function project(input: ProjectInput): Built {
           : {}),
         steps: [
           "Open the approve link from the create order response, or send the buyer to it from your application.",
-          "Studio completes this step from an approval event, an explicit PayPal resource state, or a later capture request for this order. Elapsed time is never evidence.",
+          "PayPal Emulator completes this step from an approval event, an explicit PayPal resource state, or a later capture request for this order. Elapsed time is never evidence.",
         ],
       },
     });
@@ -1715,7 +1717,7 @@ function project(input: ProjectInput): Built {
       ...(error?.issue ? { note: error.issue } : {}),
       outcome: failed ? "error" : "success",
       summary: failed
-        ? `PayPal refused the capture${error?.issue ? ` with ${error.issue}` : ""}. Studio records the refusal as this step's result: no money moved.`
+        ? `PayPal refused the capture${error?.issue ? ` with ${error.issue}` : ""}. PayPal Emulator records the refusal as this step's result: no money moved.`
         : "Your application captured the approved order, and the target returned a completed capture.",
       evidenceLabel: failed
         ? "order id in the request path, issue name in the response body"
@@ -1800,7 +1802,7 @@ function project(input: ProjectInput): Built {
               steps: [
                 "Capture each order once: a retry after a successful capture returns an issue rather than a second payment.",
                 "If your approval return route can run twice, make capture idempotent behind your own order record.",
-                "Studio keeps the failure as the step's result, so the journey stays readable instead of looking unfinished.",
+                "PayPal Emulator keeps the failure as the step's result, so the journey stays readable instead of looking unfinished.",
               ],
             },
           }
@@ -1859,7 +1861,7 @@ function project(input: ProjectInput): Built {
       focusEvent: -1,
       pending: {
         state: "waiting",
-        summary: "Studio has not recorded an order to capture yet.",
+        summary: "PayPal Emulator has not recorded an order to capture yet.",
         steps: [
           "A capture always names an order id in its request path, so this step waits on the create above.",
         ],
@@ -1876,10 +1878,10 @@ function project(input: ProjectInput): Built {
         state: "waiting",
         summary: approval
           ? "The buyer approved, and your application has not captured yet."
-          : "Studio is waiting for your application to capture this order.",
+          : "PayPal Emulator is waiting for your application to capture this order.",
         steps: [
           "Return to your application so its approval return route runs and calls capture.",
-          "Studio matches the capture by the order id in the request path, so a capture for another order starts its own journey.",
+          "PayPal Emulator matches the capture by the order id in the request path, so a capture for another order starts its own journey.",
         ],
       },
     });
@@ -1908,7 +1910,7 @@ function project(input: ProjectInput): Built {
       detail: "No capture was created",
       outcome: "missing",
       summary:
-        "There is no capture, so no capture webhook is due. Studio marks this not expected rather than waiting, so a rejected capture does not read as a delivery problem.",
+        "There is no capture, so no capture webhook is due. PayPal Emulator marks this not expected rather than waiting, so a rejected capture does not read as a delivery problem.",
       evidenceLabel: "no capture id exists for this order in this recording",
       requestEvidence: { capture_id: null, reason: "capture refused" },
       experience: "error",
@@ -1950,7 +1952,7 @@ function project(input: ProjectInput): Built {
       detail: "Waiting for a delivery naming this capture",
       outcome: "missing",
       summary:
-        "Delivery is asynchronous. Studio keeps this open rather than deciding that the webhook will never come.",
+        "Delivery is asynchronous. PayPal Emulator keeps this open rather than deciding that the webhook will never come.",
       evidenceLabel: "no stored webhook names this order or capture",
       requestEvidence: {
         searched_for: {
@@ -1965,7 +1967,7 @@ function project(input: ProjectInput): Built {
           kind: "Webhook",
           to: "Not received",
           voice: "studio",
-          /* Blue, not amber: Studio is still listening for this, which is the
+          /* Blue, not amber: PayPal Emulator is still listening for this, which is the
              same thing the checklist's waiting chip says. */
           tone: "blue",
           absent: true,
@@ -1984,7 +1986,7 @@ function project(input: ProjectInput): Built {
           "No stored webhook names this order or capture, so there is nothing to verify yet. Delivery is asynchronous and can take minutes.",
         action: { label: "Open webhooks", href: "/dashboard/webhooks" },
         steps: [
-          "Check that your webhook subscription includes PAYMENT.CAPTURE.COMPLETED and points at this Studio.",
+          "Check that your webhook subscription includes PAYMENT.CAPTURE.COMPLETED and points at this PayPal Emulator.",
           "Waiting never becomes a failure here: a missing webhook is shown as missing until one arrives.",
           "Saving now keeps this recording, honestly labeled as incomplete, so you can come back to it.",
         ],
@@ -2018,7 +2020,7 @@ function project(input: ProjectInput): Built {
           "No webhook naming this order or capture has arrived yet, and no capture has been recorded either.",
         action: { label: "Open webhooks", href: "/dashboard/webhooks" },
         steps: [
-          "Studio only completes this step when the payload names the order or the capture, so an unrelated event cannot close it.",
+          "PayPal Emulator only completes this step when the payload names the order or the capture, so an unrelated event cannot close it.",
           "A payload that arrives and fails verification fails this step rather than leaving it waiting, and is never forwarded to your handler.",
         ],
       },
@@ -2076,7 +2078,7 @@ function project(input: ProjectInput): Built {
       note: "A later match, not merged with the order",
       outcome: "success",
       summary:
-        "PayPal's reporting API later returned a transaction that names this order as its reference. It is a separate record with its own id, and Studio keeps the two apart.",
+        "PayPal's reporting API later returned a transaction that names this order as its reference. It is a separate record with its own id, and PayPal Emulator keeps the two apart.",
       evidenceLabel:
         "order id in the reporting row's paypal_reference_id, with type ODR",
       requestEvidence: {
@@ -2185,7 +2187,7 @@ function approvalEvent(
       note: "A resource state, so no arrival time was recorded",
       outcome: "success",
       summary:
-        "PayPal's own state for this order says the buyer approved it, so Studio takes approval from the resource rather than from the clock. The state is a snapshot read now rather than a transition time, so this row is ordered after the call that created the order rather than timed.",
+        "PayPal's own state for this order says the buyer approved it, so PayPal Emulator takes approval from the resource rather than from the clock. The state is a snapshot read now rather than a transition time, so this row is ordered after the call that created the order rather than timed.",
       evidenceLabel: `order ${orderId ?? "unknown"} recorded as ${approval.status}`,
       requestEvidence: { order_id: orderId ?? null, status: approval.status },
       experience: "processing",
@@ -2242,7 +2244,7 @@ function approvalEvidence(
         ...(orderId ? [{ name: "Order", value: orderId, mono: true }] : []),
         {
           name: "Why it counts",
-          value: "The state is PayPal's own, not a Studio guess",
+          value: "The state is PayPal's own, not a PayPal Emulator guess",
         },
       ],
       ...(orderId
@@ -2273,11 +2275,11 @@ function approvalEvidence(
   };
 }
 
-/** Studio's copy for a stored verification verdict. */
+/** PayPal Emulator's copy for a stored verification verdict. */
 const VERIFICATION_LABELS: Record<EventVerification, string> = {
   verified: "Verified by PayPal",
-  "studio-signed": "Verified against Studio's own signature",
-  polled: "Fetched by Studio over an authenticated connection",
+  "studio-signed": "Verified against PayPal Emulator's own signature",
+  polled: "Fetched by PayPal Emulator over an authenticated connection",
   failed: "Rejected: the signature did not verify",
   unverified: "Not verified",
   "verification-pending": "Verification not answered yet",
@@ -2307,10 +2309,10 @@ function deliveryEvent(
     note: VERIFICATION_LABELS[delivery.verification],
     outcome: verified ? "success" : pending ? "missing" : "error",
     summary: verified
-      ? "The delivery names this payment explicitly, and Studio verified its signature against the raw body before parsing it."
+      ? "The delivery names this payment explicitly, and PayPal Emulator verified its signature against the raw body before parsing it."
       : pending
-        ? "The delivery arrived and its signature has not been answered yet, so Studio holds it rather than deciding either way."
-        : "The delivery arrived and Studio could not authenticate it, so it was never forwarded to your handler.",
+        ? "The delivery arrived and its signature has not been answered yet, so PayPal Emulator holds it rather than deciding either way."
+        : "The delivery arrived and PayPal Emulator could not authenticate it, so it was never forwarded to your handler.",
     evidenceLabel:
       captureId && resourceId === captureId
         ? `capture id ${captureId} in the webhook resource`
@@ -2390,10 +2392,10 @@ function webhookStep(
       pending: {
         state: "waiting",
         summary:
-          "The delivery arrived and PayPal has not answered the signature check yet, so Studio is holding it rather than guessing.",
+          "The delivery arrived and PayPal has not answered the signature check yet, so PayPal Emulator is holding it rather than guessing.",
         action: record,
         steps: [
-          "Studio retries the check and settles the verdict on the stored event, so this step flips without another recording.",
+          "PayPal Emulator retries the check and settles the verdict on the stored event, so this step flips without another recording.",
           "Nothing is forwarded while a verdict is outstanding: an unauthenticated event must not reach your handler.",
         ],
       },
@@ -2407,11 +2409,11 @@ function webhookStep(
     focusEvent,
     failure: {
       evidence,
-      summary: `Studio stored the delivery, and its verdict was "${VERIFICATION_LABELS[delivery.verification]}", so the event was not forwarded.`,
+      summary: `PayPal Emulator stored the delivery, and its verdict was "${VERIFICATION_LABELS[delivery.verification]}", so the event was not forwarded.`,
       action: record,
       steps: [
-        "Check that the webhook id Studio verifies against is the one that signed the delivery: a payload signed for another endpoint fails here.",
-        "Studio keeps the event and its verdict either way, so nothing is lost while this is repaired.",
+        "Check that the webhook id PayPal Emulator verifies against is the one that signed the delivery: a payload signed for another endpoint fails here.",
+        "PayPal Emulator keeps the event and its verdict either way, so nothing is lost while this is repaired.",
       ],
     },
   };
@@ -2485,15 +2487,15 @@ function handlerStep(input: {
         evidence,
         summary:
           last.status === null
-            ? "Studio forwarded the event and your handler did not answer, so the delivery is stored and unacknowledged."
-            : `Your handler answered ${last.status}, so it rejected an event Studio had already verified.`,
+            ? "PayPal Emulator forwarded the event and your handler did not answer, so the delivery is stored and unacknowledged."
+            : `Your handler answered ${last.status}, so it rejected an event PayPal Emulator had already verified.`,
         action: {
           label: "Open forwarding attempts",
           href: `/dashboard/webhooks?event=${encodeURIComponent(delivery.id)}`,
         },
         steps: [
           "Read your own handler's log for this event id: the failure is in your code's verdict, not in PayPal's delivery.",
-          "Studio keeps the event, so retrying the forward after a fix does not need another checkout.",
+          "PayPal Emulator keeps the event, so retrying the forward after a fix does not need another checkout.",
         ],
       },
     };
@@ -2509,7 +2511,7 @@ function handlerStep(input: {
       pending: {
         state: "not-configured",
         summary:
-          "No forward target is set, so Studio has nowhere to send a verified event.",
+          "No forward target is set, so PayPal Emulator has nowhere to send a verified event.",
         // The control that sets it, not the Settings page around it: the
         // bare /dashboard/settings opens the Sandbox tab, which has no
         // forward target on it at all.
@@ -2521,8 +2523,8 @@ function handlerStep(input: {
           text: "http://localhost:3000/api/webhooks/paypal",
         },
         steps: [
-          "Studio stores and shows every event either way, so nothing is lost while this is unset.",
-          "With a target set, Studio records the status, the duration, and each attempt against the event.",
+          "PayPal Emulator stores and shows every event either way, so nothing is lost while this is unset.",
+          "With a target set, PayPal Emulator records the status, the duration, and each attempt against the event.",
         ],
       },
     };
@@ -2555,10 +2557,10 @@ function handlerStep(input: {
       pending: {
         state: "not-expected",
         summary:
-          "The delivery was not verified, so Studio did not forward it. An unauthenticated event must never reach your handler.",
+          "The delivery was not verified, so PayPal Emulator did not forward it. An unauthenticated event must never reach your handler.",
         action: { label: "Open webhooks", href: "/dashboard/webhooks" },
         steps: [
-          "Settle the verification above: a forward is only due for an event Studio could authenticate.",
+          "Settle the verification above: a forward is only due for an event PayPal Emulator could authenticate.",
         ],
       },
     };
@@ -2572,7 +2574,8 @@ function handlerStep(input: {
     focusEvent: -1,
     pending: {
       state: "waiting",
-      summary: "Studio has not forwarded an event to your handler yet.",
+      summary:
+        "PayPal Emulator has not forwarded an event to your handler yet.",
       steps: [
         `A verified event is forwarded to ${forwardUrl} as soon as it arrives, so this step waits on the two steps above it.`,
       ],
@@ -2609,10 +2612,10 @@ function attemptEvent(
     note: `Attempt ${index + 1} of ${total}`,
     outcome: ok ? "success" : "error",
     summary: ok
-      ? "Studio forwarded the verified event to your handler, and your handler accepted it."
+      ? "PayPal Emulator forwarded the verified event to your handler, and your handler accepted it."
       : attempt.status === null
-        ? "Studio forwarded the verified event and your handler did not answer."
-        : "Studio forwarded the verified event and your handler rejected it.",
+        ? "PayPal Emulator forwarded the verified event and your handler did not answer."
+        : "PayPal Emulator forwarded the verified event and your handler rejected it.",
     evidenceLabel: "forwarding attempt recorded against this webhook id",
     requestEvidence: { target: attempt.targetUrl, attempt: index + 1 },
     responseEvidence: {
@@ -2729,7 +2732,7 @@ export function outcomeChip(summary: JourneyOutcomeSummary): {
     };
   }
   /* Complete, but a not-configured handler was never observed: the chip says
-     what went unseen rather than a bare "Complete" over a step Studio could
+     what went unseen rather than a bare "Complete" over a step PayPal Emulator could
      not check. A complete journey with fewer completed steps than total is
      exactly that handler. */
   return {

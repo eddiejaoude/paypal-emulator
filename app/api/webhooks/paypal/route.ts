@@ -64,7 +64,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   // After the tunnel gate, so a stray tunnel request still gets the empty
-  // 404 and learns nothing about which state Studio is in.
+  // 404 and learns nothing about which state PayPal Emulator is in.
   const frozen = snapshotRefusalResponse("Receiving a webhook delivery");
   if (frozen) return frozen;
 
@@ -117,7 +117,7 @@ function snapshotRefusalResponse(what: string): NextResponse | null {
  * delivery). proxy.ts already answers every other tunneled request with an
  * empty 404, and this verb and PATCH refuse it a second time with the shared
  * local-control gate, so neither layer is the only thing standing between
- * the internet and Studio's own controls. That gate reads the Cloudflare
+ * the internet and PayPal Emulator's own controls. That gate reads the Cloudflare
  * edge headers as well as the Host (#936), then the Origin, and answers with
  * the 403 every other local control surface uses rather than proxy.ts's
  * empty 404: the route's existence is no secret, since it is the one path
@@ -154,7 +154,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
 }
 
 /**
- * Re-verify endpoint — asks PayPal AGAIN about a delivery Studio is holding.
+ * Re-verify endpoint — asks PayPal AGAIN about a delivery PayPal Emulator is holding.
  * Called from the Webhooks UI's "Re-verify signature" button, which replaces
  * the retry button for held events — see `reverifyDelivery` for why no amount
  * of forwarding can do this job.

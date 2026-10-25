@@ -3,7 +3,7 @@
 /**
  * The Settings control for the webhook forward target (#1015): a URL field, a
  * save and a clear. It replaced a read-only row that every "set
- * STUDIO_FORWARD_URL" prompt in Studio linked to, so the first webhook to a
+ * STUDIO_FORWARD_URL" prompt in PayPal Emulator linked to, so the first webhook to a
  * developer's own handler took an edit to .env.local and a restart.
  *
  * The server decides and words every refusal (`forwardTargetProblem`,
@@ -73,7 +73,7 @@ export function ForwardTargetForm({
   const field = useRef<HTMLInputElement>(null);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not save the forward target. Reload the page to see which target is set, then try again.",
+      "PayPal Emulator could not save the forward target. Reload the page to see which target is set, then try again.",
   });
 
   const ids = useId();
@@ -127,7 +127,7 @@ export function ForwardTargetForm({
           ? shadowed
             ? `${FORWARD_TARGET_ENV_LOCKED} ${shadowedTargetNotice(shadowed)}`
             : FORWARD_TARGET_ENV_LOCKED
-          : "Your app's webhook handler on this machine: localhost, 127.0.0.1 or [::1]. The next event Studio receives or fires goes there, with no restart."}
+          : "Your app's webhook handler on this machine: localhost, 127.0.0.1 or [::1]. The next event PayPal Emulator receives or fires goes there, with no restart."}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Input
@@ -171,8 +171,8 @@ export function ForwardTargetForm({
         {outcome && !error && (
           <p className="mt-2 text-xs text-green-400">
             {outcome === "saved"
-              ? "Forward target saved. Studio delivers the next event there."
-              : "Forward target cleared. Studio stores every event and forwards none."}
+              ? "Forward target saved. PayPal Emulator delivers the next event there."
+              : "Forward target cleared. PayPal Emulator stores every event and forwards none."}
           </p>
         )}
       </div>

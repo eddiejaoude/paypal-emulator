@@ -140,7 +140,7 @@ function customerOf(
   const merchantCustomerId = asString(customer.merchant_customer_id);
   // A merchant customer reference that IS an email is the buyer's address —
   // PayPal documents the field as the merchant's own representation of the
-  // customer, and Studio's dashboard groups buyers by email, so it is the
+  // customer, and PayPal Emulator's dashboard groups buyers by email, so it is the
   // one case where the reference tells us who the saved method belongs to.
   const known = merchantCustomerId.includes("@") ? merchantCustomerId : email;
   return {
@@ -198,7 +198,7 @@ export async function handleCreateSetupToken(
       invalid(
         "MISSING_REQUIRED_PARAMETER",
         "/payment_source",
-        "The payment method to vault with the instrument details. Studio's emulator vaults `card` and `paypal`.",
+        "The payment method to vault with the instrument details. PayPal Emulator's emulator vaults `card` and `paypal`.",
       ),
     );
   }

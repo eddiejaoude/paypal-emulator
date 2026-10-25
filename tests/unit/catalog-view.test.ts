@@ -81,10 +81,10 @@ vi.mock("@/lib/catalog/apply", () => ({
 
 /** A catalog that normalizes cleanly — one product, one plan, one currency. */
 const CATALOG: CatalogInput = {
-  products: { "studio-pro": { name: "Studio Pro" } },
+  products: { "acme-pro": { name: "Acme Pro" } },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Pro Monthly",
       interval: { unit: "MONTH" },
       prices: { USD: 20 },

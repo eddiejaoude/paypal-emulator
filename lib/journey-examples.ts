@@ -29,8 +29,8 @@ const HANDLER_TARGET = "https://merchant.example.invalid/webhooks/paypal";
 function listeningStep(exampleId: string): JourneyStep {
   return {
     id: "listening",
-    title: "Studio is listening",
-    why: "The reference begins at Studio's proxy, where a real journey would first become observable.",
+    title: "PayPal Emulator is listening",
+    why: "The reference begins at PayPal Emulator's proxy, where a real journey would first become observable.",
     state: "completed",
     focusEvent: -1,
     evidence: {
@@ -47,7 +47,7 @@ function listeningStep(exampleId: string): JourneyStep {
 function orderCreatedStep(orderId: string, amount: RecordedMoney): JourneyStep {
   return {
     id: "order-created",
-    title: "Order created through Studio",
+    title: "Order created through PayPal Emulator",
     why: "The create response names the order that every later event must match.",
     state: "completed",
     focusEvent: 0,
@@ -110,7 +110,7 @@ function createOrderEvent(
     statusLabel: "CREATED",
     outcome: "success",
     summary:
-      "The illustrative application created an order through Studio's proxy.",
+      "The illustrative application created an order through PayPal Emulator's proxy.",
     evidenceLabel: "Synthetic order id in the illustrative response",
     requestEvidence: {
       intent: "CAPTURE",
@@ -217,7 +217,7 @@ function webhookVerifiedEvent(
     note: "Signature verified",
     outcome: "success",
     summary:
-      "Studio received the illustrative event and verified its signature before forwarding it.",
+      "PayPal Emulator received the illustrative event and verified its signature before forwarding it.",
     evidenceLabel: "Synthetic webhook payload and verification result",
     requestEvidence: {
       id: eventId,
@@ -264,7 +264,7 @@ function verifiedWebhookStep(eventId: string, captureId: string): JourneyStep {
   return {
     id: "webhook",
     title: "Webhook received and verified",
-    why: "A handler should only receive an event after Studio has authenticated it.",
+    why: "A handler should only receive an event after PayPal Emulator has authenticated it.",
     state: "completed",
     focusEvent: 3,
     evidence: {
@@ -687,7 +687,7 @@ export const JOURNEY_EXAMPLES: readonly JourneyExample[] = [
       href: "/dashboard/journeys/record?source=example",
     },
     actionDescription:
-      "Run the bundled example store against the local emulator, or switch Studio's target to PayPal sandbox before recording.",
+      "Run the bundled example store against the local emulator, or switch PayPal Emulator's target to PayPal sandbox before recording.",
   },
   {
     description:
@@ -706,7 +706,7 @@ export const JOURNEY_EXAMPLES: readonly JourneyExample[] = [
     journey: WEBHOOK_RETRY_RECOVERED,
     action: null,
     actionDescription:
-      "No run action is available because Studio does not yet have a deterministic handler that fails once and then accepts a manual retry.",
+      "No run action is available because PayPal Emulator does not yet have a deterministic handler that fails once and then accepts a manual retry.",
   },
 ];
 

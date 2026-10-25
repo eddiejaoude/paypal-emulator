@@ -118,7 +118,7 @@ async function snapshot(): Promise<string> {
 }
 
 describe("exportDebugSession", () => {
-  it("exports the order's journey without changing Studio or calling out", async () => {
+  it("exports the order's journey without changing PayPal Emulator or calling out", async () => {
     const fetchTrap = vi.fn(async () => {
       throw new Error("the export reached fetch");
     });

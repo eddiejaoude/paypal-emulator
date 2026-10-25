@@ -18,7 +18,7 @@ export interface WorkflowChoice {
  * definition file, and API Requests re-renders on each live refresh for a
  * form that is closed until a row is opened.
  *
- * Parsed with the event types Studio tracks, the options the Workflows page
+ * Parsed with the event types PayPal Emulator tracks, the options the Workflows page
  * and addStepToWorkflow use, so the picker never offers a workflow that
  * adding to would refuse as unreadable.
  *

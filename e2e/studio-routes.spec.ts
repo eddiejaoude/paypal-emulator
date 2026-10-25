@@ -217,7 +217,7 @@ test.describe("/api/studio/sync-status", () => {
   }) => {
     // The first-run gate wants zero profiles AND no data source chosen AND no
     // offline pin. This server has the first two and STUDIO_OFFLINE=1, which
-    // is Studio's way of saying the choice was made in the environment — so
+    // is PayPal Emulator's way of saying the choice was made in the environment — so
     // the wizard must not fire.
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -233,7 +233,7 @@ test.describe("/api/studio/stream", () => {
   }) => {
     // Read the stream from a real tab, as the dashboard does, but assert the
     // route's own contract: the headers a proxy must not buffer, and the
-    // opening frame Studio writes before any event exists. (The push-on-
+    // opening frame PayPal Emulator writes before any event exists. (The push-on-
     // delivery half rides the same in-process bus the receive route emits on;
     // it is not asserted here — reading a pushed frame from a tab proved
     // flaky against a production build, and a flaky test is worse than an

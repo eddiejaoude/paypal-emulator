@@ -23,7 +23,7 @@ import { WEBHOOK_HEALTH_WINDOW } from "@/lib/webhook-health";
 import { fmtCurrency, fmtRelativeTime } from "@/lib/format";
 import type { CurrencyBreakdown } from "@/types";
 
-/** The window Studio syncs when `sync_days` has never been set. */
+/** The window PayPal Emulator syncs when `sync_days` has never been set. */
 export const DEFAULT_SYNC_DAYS = 7;
 
 /**
@@ -119,7 +119,7 @@ export function paymentScopeDetail(scope: PaymentDataScope): string {
  * next to the labels so a definition and the wording that summarises it
  * cannot be changed apart.
  *
- * Every money definition also says where the payments Studio has seen but
+ * Every money definition also says where the payments PayPal Emulator has seen but
  * PayPal has not reported go, because #323 made those rows listed but
  * uncounted (getPaymentAggregates sums LEDGER_PAYMENT_SOURCES only): a
  * captured payment on the Payments page over a zero on the Overview is
@@ -129,29 +129,29 @@ export const METRIC_DEFINITIONS = {
   grossRevenue:
     "Gross revenue: every payment successfully captured, including ones " +
     "refunded later. One figure per currency. Different currencies are " +
-    "never added together. Payments Studio observed before PayPal reported " +
+    "never added together. Payments PayPal Emulator observed before PayPal reported " +
     "them are listed on the Payments page and are not added into this total.",
   refunds:
     "Refunds: captures PayPal reports as reversed, plus the refunded portion " +
     "of partially-refunded ones. The reversal's own negative row is not " +
-    "counted again. A payment Studio observed before PayPal reported it has " +
+    "counted again. A payment PayPal Emulator observed before PayPal reported it has " +
     "no reported refund, so it is listed on the Payments page and counts " +
     "nothing here.",
   fees:
     "PayPal fees: fees kept by PayPal on these rows. Known only for synced " +
     "Transaction Search rows. The offline emulator records no fee. A " +
-    "payment Studio observed before PayPal reported it has no reported fee " +
+    "payment PayPal Emulator observed before PayPal reported it has no reported fee " +
     "either, so it is listed on the Payments page and adds nothing to this " +
     "figure.",
   net:
-    "Net: gross revenue minus refunds minus PayPal fees. Payments Studio " +
+    "Net: gross revenue minus refunds minus PayPal fees. Payments PayPal Emulator " +
     "observed before PayPal reported them are listed on the Payments page " +
     "and are in none of those three figures, so they move net only once " +
     "PayPal reports them.",
   completedPayments:
     "Payment rows whose status is COMPLETED right now. A payment refunded " +
     "later drops out of this count, while its capture stays in gross " +
-    "revenue. A payment Studio observed before PayPal reported it is listed " +
+    "revenue. A payment PayPal Emulator observed before PayPal reported it is listed " +
     "on the Payments page and is not counted here, even while its status " +
     "already reads COMPLETED.",
   activeSubscriptions:
@@ -162,7 +162,7 @@ export const METRIC_DEFINITIONS = {
   // the page's disclosure, which is exactly the drift this module prevents:
   // the card itself had nothing to show behind its info button.
   handlerAcceptance:
-    `Handler acceptance: the share of Studio's last ${WEBHOOK_HEALTH_WINDOW} ` +
+    `Handler acceptance: the share of PayPal Emulator's last ${WEBHOOK_HEALTH_WINDOW} ` +
     "real webhook deliveries your handler accepted. Seeded sample events " +
     "never count towards it.",
 } as const;

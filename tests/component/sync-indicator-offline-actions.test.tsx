@@ -85,7 +85,7 @@ describe("SyncIndicator, on the emulator with no stored sandbox app", () => {
     const button = screen.getByRole("button", { name: "Reload samples" });
     // The promise the button makes.
     expect(button.getAttribute("title")).toBe(
-      "Reseed the emulator's sample dataset. Studio stays on the local emulator.",
+      "Reseed the emulator's sample dataset. PayPal Emulator stays on the local emulator.",
     );
 
     await user.click(button);

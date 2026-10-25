@@ -9,7 +9,7 @@ import { CREDENTIALS_WARNING } from "@/components/layout/error-recovery-advice";
  * Error boundary for every dashboard page. Without this, any server-side
  * throw (a locked/corrupt SQLite file, a failed PayPal call in a server
  * component) drops the developer onto Next's unstyled error screen with no
- * way back — and Studio deliberately lets store errors throw rather than
+ * way back — and PayPal Emulator deliberately lets store errors throw rather than
  * silently substituting sample data.
  *
  * The heading is the page's only <h1>: the dashboard chrome renders no page
@@ -40,11 +40,12 @@ export default function DashboardError({
           tabIndex={-1}
           className="text-base font-semibold text-red-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
         >
-          Studio could not load this page
+          PayPal Emulator could not load this page
         </h1>
         <p className="mt-2 text-sm text-zinc-400">
           This is usually a local data problem (a locked or corrupted database
-          file in Studio&apos;s data directory) or a failed PayPal API call.
+          file in PayPal Emulator&apos;s data directory) or a failed PayPal API
+          call.
         </p>
         {/* The digest is the only handle on a Server Component failure under
             `next start`, where Next replaces the message with a generic one
@@ -69,7 +70,7 @@ export default function DashboardError({
         </div>
         {/* zinc-400, not zinc-500: 3.67:1 at 12px is a serious axe
             finding, and secondary text is zinc-400 everywhere else in
-            Studio (AA-asserted in e2e/dashboard.spec.ts).
+            PayPal Emulator (AA-asserted in e2e/dashboard.spec.ts).
 
             The narrowest fix first (#845). This line used to say "delete
             .studio/", which also deletes state.json and with it every stored
@@ -78,7 +79,8 @@ export default function DashboardError({
             fetched again. Reset all data clears one environment and keeps
             the credentials (app/actions/reset.ts). */}
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-          Still failing? Stop Studio and restart it. If the page still fails,{" "}
+          Still failing? Stop PayPal Emulator and restart it. If the page still
+          fails,{" "}
           <Link
             href="/dashboard/settings?tab=maintenance#danger-zone"
             className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"

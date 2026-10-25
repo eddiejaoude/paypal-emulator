@@ -4,7 +4,7 @@
  * What is held here is the half of the command that needs no server: which
  * invocations it refuses, the isolated data directory it builds (one per
  * run, sharing no file with the developer's directory or another run), the
- * environment its Studio starts with, and the results it writes and the exit
+ * environment its PayPal Emulator starts with, and the results it writes and the exit
  * code it returns. The route it calls is held by
  * workflow-run-route.test.ts; a run end to end is the smoke run in the pull
  * request, because it needs a production build.
@@ -249,7 +249,7 @@ describe("live PayPal", () => {
       { PAYPAL_ENVIRONMENT: " LIVE " },
     ],
   ])("refuses to start with %s", (_, env) => {
-    expect(liveIntentProblem(env)).toMatch(/Studio has no live mode/);
+    expect(liveIntentProblem(env)).toMatch(/PayPal Emulator has no live mode/);
   });
 
   it("starts with sandbox or no environment named", () => {
@@ -366,7 +366,7 @@ describe("reading workflows and sandbox apps", () => {
 });
 
 describe("the isolated data directory", () => {
-  it("holds the workflows under fresh ids and an emulator Studio's settings", () => {
+  it("holds the workflows under fresh ids and an emulator PayPal Emulator's settings", () => {
     const dir = scratch();
     const named = seedDataDir(dir, {
       sources: [
@@ -455,7 +455,7 @@ describe("the isolated data directory", () => {
   });
 });
 
-describe("the isolated Studio", () => {
+describe("the isolated PayPal Emulator", () => {
   it("points every file and its emulator at the run's own directory and port", () => {
     const env = studioEnv(
       {
@@ -520,7 +520,7 @@ describe("results", () => {
     });
     expect(entryFor(NAMED, 500, null)).toMatchObject({
       status: "error",
-      message: "Studio answered HTTP 500.",
+      message: "PayPal Emulator answered HTTP 500.",
     });
     // A 200 that is not a result is not a pass.
     expect(entryFor(NAMED, 200, {})).toMatchObject({ status: "error" });
@@ -592,7 +592,7 @@ describe("results", () => {
     });
     const xml = renderJunit(report);
     expect(xml).toMatch(
-      /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<testsuites name="PayPal Studio workflows" tests="6" failures="1" errors="1" time="2\.000"/,
+      /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<testsuites name="PayPal Emulator workflows" tests="6" failures="1" errors="1" time="2\.000"/,
     );
     expect(xml).toContain(
       '<testsuite name="Read &amp; check &lt;products&gt;" tests="3" failures="1" errors="0" skipped="1" time="1.234"',
@@ -617,10 +617,10 @@ describe("results", () => {
   });
 
   const STOPPED =
-    "Studio stopped (it was restarted or closed) while this step was running.";
+    "PayPal Emulator stopped (it was restarted or closed) while this step was running.";
 
   /**
-   * A run Studio stopped mid-step, as `headlessResult` reports it: the step
+   * A run PayPal Emulator stopped mid-step, as `headlessResult` reports it: the step
    * in flight failed with no assertion, carrying the check and observation
    * (held in tests/unit/workflow-runner.test.ts).
    */
@@ -637,7 +637,7 @@ describe("results", () => {
               status: stepInFlight === "marked" ? "failed" : "not-run",
               assertions: [],
               ...(stepInFlight === "marked"
-                ? { error: `Studio: ${STOPPED}` }
+                ? { error: `PayPal Emulator: ${STOPPED}` }
                 : {}),
             }
           : step,
@@ -645,7 +645,7 @@ describe("results", () => {
       firstFailure: {
         index: 1,
         stepName: "Read one",
-        check: "Studio",
+        check: "PayPal Emulator",
         observed: STOPPED,
       },
     };
@@ -663,14 +663,14 @@ describe("results", () => {
       }),
     );
     expect(xml).toContain(
-      '<testsuites name="PayPal Studio workflows" tests="3" failures="1" errors="0"',
+      '<testsuites name="PayPal Emulator workflows" tests="3" failures="1" errors="0"',
     );
     expect(xml).toContain('tests="3" failures="1" errors="0" skipped="1"');
     expect(xml).toContain(
-      `<failure type="Studio" message="Studio: ${STOPPED}">`,
+      `<failure type="PayPal Emulator" message="PayPal Emulator: ${STOPPED}">`,
     );
     expect(progressLines(entry)[1]).toBe(
-      `  ✗ 2. Read one\n      Studio: ${STOPPED}`,
+      `  ✗ 2. Read one\n      PayPal Emulator: ${STOPPED}`,
     );
   });
 
@@ -778,7 +778,7 @@ describe("the command's own failures exit 2 and leave nothing behind", () => {
       fakeRoot(false),
     );
     expect(code).toBe(2);
-    expect(said).toContain("No Studio build found.");
+    expect(said).toContain("No PayPal Emulator build found.");
   });
 
   it("turns a thrown error into exit 2 with its message, not a stack trace and exit 1", async () => {
@@ -792,11 +792,11 @@ describe("the command's own failures exit 2 and leave nothing behind", () => {
     expect(said).toMatch(/^The command stopped: ENOENT/m);
   });
 
-  it("removes the run's data directory when Studio does not boot", async () => {
+  it("removes the run's data directory when PayPal Emulator does not boot", async () => {
     const tmp = scratch();
     const { code, said } = await mainIn(tmp, [workflowFile()], fakeRoot(true));
     expect(code).toBe(2);
-    expect(said).toContain("Studio exited before it answered.");
+    expect(said).toContain("PayPal Emulator exited before it answered.");
     expect(readdirSync(tmp)).toEqual([]);
   });
 });
@@ -853,7 +853,7 @@ describe("live intent in a .env file", () => {
       /^STUDIO_ALLOW_LIVE is set, in the shell or in a \.env file/,
     ],
   ])(
-    "refuses %s in .env.local, which the child Studio would otherwise never see",
+    "refuses %s in .env.local, which the child PayPal Emulator would otherwise never see",
     (line, refusal) => {
       const child = runCopy(`${line}\n`);
       expect(child.status).toBe(2);
@@ -864,6 +864,6 @@ describe("live intent in a .env file", () => {
   it("goes on to the build check with a .env.local that declares nothing live", () => {
     const child = runCopy("PAYPAL_ENVIRONMENT=sandbox\n");
     expect(child.status).toBe(2);
-    expect(child.stderr).toMatch(/^No Studio build found/);
+    expect(child.stderr).toMatch(/^No PayPal Emulator build found/);
   });
 });

@@ -31,21 +31,21 @@ import { afterAll } from "vitest";
  */
 export interface TempDataDirOptions {
   /**
-   * Which of Studio's two modes the file runs in. `"offline"` (the usual
+   * Which of PayPal Emulator's two modes the file runs in. `"offline"` (the usual
    * choice: the emulator-backed mode most stores are exercised in) pins it
    * with STUDIO_OFFLINE=1; `"sandbox"` and `null` both unpin it, leaving the
    * mode to fall out of whether a profile is stored. Omitted leaves whatever
    * the process already had.
    *
    * PAYPAL_ENVIRONMENT is not what decides this any more, and is deleted
-   * whenever this option is passed: the only thing Studio still reads it for
+   * whenever this option is passed: the only thing PayPal Emulator still reads it for
    * is the live-intent boot refusal, so a value inherited from the
    * developer's shell would refuse the run rather than change the mode.
    */
   environment?: "offline" | "sandbox" | null;
   /**
    * `true` seeds ONE stored credential profile into `state.json` before the
-   * modules under test load it — that is the only way Studio reaches a
+   * modules under test load it — that is the only way PayPal Emulator reaches a
    * credentialed mode, because a credential comes from a stored profile and
    * from nowhere else. `false` leaves the data dir empty (no profile
    * reachable → offline is forced).
@@ -61,7 +61,7 @@ export interface TempDataDirOptions {
   profiles?: 1 | 2;
   /**
    * Delete STUDIO_FORWARD_URL. Set this whenever the file exercises webhook
-   * emission: with no forward target `emitWebhook` records into Studio's own
+   * emission: with no forward target `emitWebhook` records into PayPal Emulator's own
    * feed in-process instead of trying to POST anywhere.
    *
    * The env var is the only half that needs deleting. A forward target can

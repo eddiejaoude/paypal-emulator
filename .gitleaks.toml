@@ -18,7 +18,7 @@
 # has a shape, to that shape too, so the same rule still fires on those files
 # for anything else.
 
-title = "PayPal Dev Studio"
+title = "PayPal Dev PayPal Emulator"
 
 [extend]
 useDefault = true

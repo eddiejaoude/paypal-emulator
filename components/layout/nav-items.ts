@@ -186,7 +186,7 @@ export const navItems: readonly NavItem[] = [
   },
   {
     key: "explorer",
-    // Test Lab drives the flows Studio has forms for; API Explorer drives
+    // Test Lab drives the flows PayPal Emulator has forms for; API Explorer drives
     // anything in PayPal's published catalog. Both make calls.
     label: "API Explorer",
     href: "/dashboard/explorer",

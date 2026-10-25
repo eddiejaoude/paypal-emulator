@@ -27,7 +27,7 @@ import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form
  *
  *   1. the gate fires
  *   2. every step before the sandbox offers "Start offline instead", and
- *      every step says Studio is not affiliated with PayPal (#1026)
+ *      every step says PayPal Emulator is not affiliated with PayPal (#1026)
  *   3. the gate is dashboard-only: the emulator, the proxy, the webhook
  *      receiver and the MCP endpoint all still answer mid-onboarding
  *   4. a pair PayPal refuses persists NOTHING and the gate still fires
@@ -170,7 +170,7 @@ test.describe("First-run onboarding", () => {
 
     await expect(page).toHaveURL(/\/setup$/);
     await expect(
-      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+      page.getByRole("heading", { name: "Welcome to PayPal Emulator" }),
     ).toBeVisible();
     // The escape is offered, and it is a Button because it has to RECORD the
     // choice: a plain link to /dashboard would bounce straight back here.
@@ -195,7 +195,7 @@ test.describe("First-run onboarding", () => {
 
     await page.goto("/setup");
     await expect(
-      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+      page.getByRole("heading", { name: "Welcome to PayPal Emulator" }),
     ).toBeVisible();
     await expect(offline).toHaveCount(1);
     await expectBesideContinue(offline, cont);
@@ -223,7 +223,7 @@ test.describe("First-run onboarding", () => {
     expect(state().dataSource).toBeNull();
   });
 
-  test("the Welcome step names the simulator's limits, and every step says Studio is not affiliated with PayPal", async ({
+  test("the Welcome step names the simulator's limits, and every step says PayPal Emulator is not affiliated with PayPal", async ({
     page,
   }) => {
     // #1026: the wizard is the first screen a cloned-and-running developer
@@ -235,7 +235,7 @@ test.describe("First-run onboarding", () => {
 
     await page.goto("/setup");
     await expect(
-      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+      page.getByRole("heading", { name: "Welcome to PayPal Emulator" }),
     ).toBeVisible();
     await expect(
       page.getByText("only posts to a listener it can reach on HTTPS port 443"),
@@ -277,7 +277,7 @@ test.describe("First-run onboarding", () => {
     request,
   }) => {
     // The gate lives in the dashboard layout, NOT in middleware, precisely so
-    // an app already pointed at Studio does not stop working because the
+    // an app already pointed at PayPal Emulator does not stop working because the
     // dashboard has not been set up yet. Moving it up a layer would turn every
     // assertion below into a 307 to /setup.
     const token = await mintToken(request);
@@ -325,7 +325,7 @@ test.describe("First-run onboarding", () => {
     expect(mcp.status()).toBe(404);
     expect(mcp.headers().location).toBeUndefined();
 
-    // None of that counted as setting Studio up.
+    // None of that counted as setting PayPal Emulator up.
     expect(storedProfiles()).toEqual([]);
     expect(state().dataSource).toBeNull();
   });
@@ -342,7 +342,7 @@ test.describe("First-run onboarding", () => {
     await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     const refusal =
-      "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.";
+      "Those credentials were refused by PayPal's sandbox. PayPal Emulator is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.";
     await expect(form.getByRole("alert")).toHaveText(refusal, {
       timeout: 30_000,
     });
@@ -358,7 +358,7 @@ test.describe("First-run onboarding", () => {
     await expect(
       page.getByRole("heading", { name: "You're connected" }),
     ).toHaveCount(0);
-    // And the gate is still armed, because nothing about Studio changed.
+    // And the gate is still armed, because nothing about PayPal Emulator changed.
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/setup$/);
   });
@@ -557,7 +557,7 @@ test.describe("First-run onboarding", () => {
     await expect(page.getByTestId("verified-card")).toContainText("Yes");
     await expect(page.locator("aside").getByText("sandbox ✓")).toBeVisible();
 
-    // Now the pair is revoked or rotated at PayPal. Nothing about Studio's
+    // Now the pair is revoked or rotated at PayPal. Nothing about PayPal Emulator's
     // stored copy changes — the next exchange just 401s.
     await fakeMode(request, "BAD_CREDENTIALS");
 
@@ -679,7 +679,7 @@ test.describe("Setup wizard accessibility", () => {
     ).toHaveAttribute("data-hydrated", "true");
 
     await expect(
-      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+      page.getByRole("heading", { name: "Welcome to PayPal Emulator" }),
     ).not.toBeFocused();
     expect(
       await page.evaluate(() => document.activeElement === document.body),

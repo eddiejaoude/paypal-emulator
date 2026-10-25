@@ -46,7 +46,7 @@ const TEXT: Record<StudioMode, string> = {
 };
 
 /**
- * The sidebar's API-target control: WHERE Studio sends PayPal requests. The
+ * The sidebar's API-target control: WHERE PayPal Emulator sends PayPal requests. The
  * header chip picks WHICH sandbox app authenticates one; this picks whether a
  * request reaches PayPal at all. So the heading names the question and the
  * value names what answers a call — the Local emulator, or the PayPal
@@ -105,7 +105,7 @@ export function EnvToggle({
       window.dispatchEvent(new Event("paypal:synced"));
       if (firstSync) {
         setSyncing(true);
-        // Studio's call, not one the developer asked for: they asked for a
+        // PayPal Emulator's call, not one the developer asked for: they asked for a
         // mode, so Sync History records this first sync as automatic.
         const sync = await syncAll("auto");
         if (!sync.success) {

@@ -170,7 +170,7 @@ describe("an inspected journey with no checkout guide (#356)", () => {
     // A path short enough to paint whole is named once, with no path segment.
     expect(
       screen.getByRole("button", {
-        name: /^Create subscription, POST \/v1\/billing\/subscriptions, via Studio, status 201 CREATED, at 0 ms$/,
+        name: /^Create subscription, POST \/v1\/billing\/subscriptions, via PayPal Emulator, status 201 CREATED, at 0 ms$/,
       }),
     ).toBeTruthy();
 
@@ -178,7 +178,7 @@ describe("an inspected journey with no checkout guide (#356)", () => {
     // carries the full path after the visible words.
     await user.click(
       screen.getByRole("button", {
-        name: /^Activate subscription, POST \/\.\.\.\/activate, via Studio, path \/v1\/billing\/subscriptions\/activate, status 204, Attempt 2 of 2 of one idempotent request, PayPal-Request-Id REQ-9F2K, at 900 ms$/,
+        name: /^Activate subscription, POST \/\.\.\.\/activate, via PayPal Emulator, path \/v1\/billing\/subscriptions\/activate, status 204, Attempt 2 of 2 of one idempotent request, PayPal-Request-Id REQ-9F2K, at 900 ms$/,
       }),
     );
 

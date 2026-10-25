@@ -9,7 +9,7 @@
  * with the fresh token: exactly once, never in a loop, never for the token
  * exchange itself, and never as a different profile than the token's (#837).
  *
- * Retry-After: PayPal's rate-limit answer names how long to wait. Studio's
+ * Retry-After: PayPal's rate-limit answer names how long to wait. PayPal Emulator's
  * own retry budget may not shorten it — a 30s instruction retried after 5s
  * spends the quota again and is refused. When the instruction doesn't fit the
  * budget the 429 is surfaced, carrying retryAfterMs for callers that keep
@@ -87,13 +87,13 @@ import { ADD_SANDBOX_HINT } from "@/lib/setup-credentials";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// Studio's PayPal client asks state.json whether the sandbox snapshot
+// PayPal Emulator's PayPal client asks state.json whether the sandbox snapshot
 // is on (#292) before every request, so it needs a data dir to ask.
 tempDataDir("paypal-http-auth-retry");
 
 /**
  * Stand in for the network, with the PayPal base stripped off every
- * recorded path. `reply` sees each request in the order Studio made it;
+ * recorded path. `reply` sees each request in the order PayPal Emulator made it;
  * the returned array is the transcript to assert on.
  */
 function stubFetch(
@@ -467,7 +467,7 @@ describe("a refused token exchange, in the reader's words (#826)", () => {
     // Composed from the constant the sentence composes, so moving the
     // control changes one definition and not this assertion.
     expect(message).toContain(
-      "Studio only accepts the pair from the Sandbox tab of your PayPal app, " +
+      "PayPal Emulator only accepts the pair from the Sandbox tab of your PayPal app, " +
         `not the Live tab. Add the sandbox again ${ADD_SANDBOX_HINT}.`,
     );
     // None of PayPal's own answer reaches the copy: no JSON, no OAuth error

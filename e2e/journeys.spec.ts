@@ -6,7 +6,7 @@ import { at } from "@/tests/support/at";
  * Journeys — one-click stories. Each run must produce the step log AND the
  * matching state across Orders, Subscriptions, Disputes, and the feed — and,
  * since #444, the recorded calls on API Requests: a journey drives its steps
- * through Studio's own recording proxy, so a Test Lab run is evidence in the
+ * through PayPal Emulator's own recording proxy, so a Test Lab run is evidence in the
  * same place an application's traffic is.
  *
  * @action runJourneyAction

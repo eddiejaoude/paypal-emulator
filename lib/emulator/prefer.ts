@@ -37,7 +37,7 @@
  * router in-process passes no headers (handlers/router.ts,
  * EmulatorRequestOptions) and gets the full body, but no such caller reaches
  * an operation below today: the in-process server actions call approve,
- * vault reads, dispute actions and subscription lifecycle routes. Studio's
+ * vault reads, dispute actions and subscription lifecycle routes. PayPal Emulator's
  * Test Lab and Payments page reach these operations over HTTP through
  * lib/paypal-api.ts, get the minimal default like any integration, and read
  * only what it carries (an id, links, and an authorization id inside
@@ -320,7 +320,7 @@ export const VOID_OPERATION =
  * The void's 200 for `return=representation`, from the authorization read
  * its 204 leaves behind. Measured: the authorization, VOIDED, with `amount`,
  * `seller_protection`, the three times and a `self` link alone. The read
- * Studio answers carries `supplementary_data` and an `up` link to the order
+ * PayPal Emulator answers carries `supplementary_data` and an `up` link to the order
  * beside those, which sandbox's void does not send, so they are dropped here
  * rather than taught.
  */

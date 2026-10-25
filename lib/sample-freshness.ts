@@ -51,7 +51,7 @@ import type { InValue } from "@libsql/client";
  *
  * The seeded deliveries are re-dated WHOLE — receipt time, forward-attempt
  * log, the `PayPal-Transmission-Time` header and every timestamp inside the
- * body — and then RE-SIGNED, because Studio minted and signed those
+ * body — and then RE-SIGNED, because PayPal Emulator minted and signed those
  * deliveries itself with its own published offline key (lib/emulator/
  * signature.ts). Leaving the envelope behind would have put a last-week
  * `create_time` and transmission time in the drawer of a row the feed dates
@@ -115,7 +115,7 @@ function idListMarker(ids: string[]): Marker {
  * value is observable, so this is a shape decision rather than a shortcut —
  * the wire serves it as `create_time` on GET /v1/catalogs/products
  * (productWire, lib/emulator/handlers/plans.ts), and an old absolute date is
- * what a parent should carry beside plans dated last week. Studio's own
+ * what a parent should carry beside plans dated last week. PayPal Emulator's own
  * screens read the product for its id alone (LiveProduct is `{ id, name }`,
  * lib/catalog/diff.ts), so no page can present it as a stale showcase.
  */
@@ -224,7 +224,7 @@ export async function refreshSampleTimestamps(): Promise<number> {
   // load-bearing for more than readability: `first_seen_at` (the ingest time
   // the Activity badge counts, lib/activity-store.ts) is a column on
   // synced_transactions, webhook_events and subscribers, and it must NOT
-  // move. It records when Studio learned about a row — which this re-base
+  // move. It records when PayPal Emulator learned about a row — which this re-base
   // does not change — so shifting it would re-announce the whole seeded
   // dataset as new activity on the first boot after a day away. Do not add
   // it here, and do not replace these lists with "every TEXT column".
@@ -356,12 +356,12 @@ async function reDatedSampleDeliveries(
 
 /**
  * The body with every timestamp it carries moved, re-serialised compactly —
- * the form Studio delivers in, and the form the signature is taken over.
+ * the form PayPal Emulator delivers in, and the form the signature is taken over.
  *
  * The walk looks for the SHAPE of an ISO-8601 instant rather than a list of
  * field names, so a payload that gains a `create_time` (or any other time
  * PayPal sends) is re-dated without this file having to learn about it. A body
- * that is not JSON is handed back untouched: those are bytes Studio received,
+ * that is not JSON is handed back untouched: those are bytes PayPal Emulator received,
  * not a fixture it may rewrite.
  */
 function reDatedBody(rawBody: string, shiftMs: number): string {

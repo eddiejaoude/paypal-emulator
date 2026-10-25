@@ -13,7 +13,7 @@ export interface SearchItem {
    * labelling them as such would misstate what the developer is looking at.
    */
   type: "order" | "transaction" | "event" | "subscriber";
-  /** Studio's key for the row — matches the href, not a PayPal id. */
+  /** PayPal Emulator's key for the row — matches the href, not a PayPal id. */
   id: string;
   /** What the row is CALLED: PayPal's order id or transaction_id. */
   label: string;
@@ -56,7 +56,7 @@ export async function GET(req: Request): Promise<Response> {
     const events = allEvents.slice(0, MAX_INDEX_ROWS_PER_SOURCE);
 
     const items: SearchItem[] = [
-      // `id` is Studio's row key (what the href addresses), `label` is
+      // `id` is PayPal Emulator's row key (what the href addresses), `label` is
       // PayPal's id (what the developer types). The overlay matches on both,
       // so pasting a transaction_id finds every row reported under it.
       ...payments.map((p): SearchItem => ({

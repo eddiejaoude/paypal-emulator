@@ -2,7 +2,7 @@
 
 /**
  * A request written as code: TypeScript against the official PayPal Server
- * SDK, and cURL against Studio's proxy (#362).
+ * SDK, and cURL against PayPal Emulator's proxy (#362).
  *
  * One component for the two places a request is on screen, the API
  * Explorer's preview and an expanded row on API Requests, so the snippets,
@@ -42,7 +42,7 @@ export function GeneratedCode({
   idPrefix,
 }: {
   request: CodeRequest;
-  /** The caller's cURL command, already pointed at Studio's proxy. */
+  /** The caller's cURL command, already pointed at PayPal Emulator's proxy. */
   curl: string;
   /** Unique per instance, for the tab and panel ids. */
   idPrefix: string;
@@ -105,7 +105,8 @@ export function GeneratedCode({
                 , for TypeScript 5 in a Next.js app: the ES2022 library, Node
                 types and bundler module resolution. It calls PayPal&apos;s
                 sandbox directly. The SDK has no setting for any other host, so
-                this call does not go through Studio and is not recorded here.
+                this call does not go through PayPal Emulator and is not
+                recorded here.
               </p>
               <SnippetCard
                 code={sdkClient}
@@ -138,11 +139,11 @@ export function GeneratedCode({
           className="flex flex-col gap-3"
         >
           <p className="text-xs text-zinc-400">
-            Sends the call through Studio&apos;s proxy, which forwards it to the
-            current API target and records it on API Requests. Studio holds only
-            a mask of the credential, so the command reads it from your shell:
-            PAYPAL_ACCESS_TOKEN for a bearer call, or PAYPAL_CLIENT_ID and
-            PAYPAL_CLIENT_SECRET for a token exchange.
+            Sends the call through PayPal Emulator&apos;s proxy, which forwards
+            it to the current API target and records it on API Requests. PayPal
+            Emulator holds only a mask of the credential, so the command reads
+            it from your shell: PAYPAL_ACCESS_TOKEN for a bearer call, or
+            PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET for a token exchange.
           </p>
           {curlCard}
         </div>

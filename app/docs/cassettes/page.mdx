@@ -22,7 +22,7 @@ One file per recording **session**, the stretch between switching Record on and 
 .studio/cassettes/2026-03-17T14-23-45-123Z.json
 ```
 
-The file name starts with the instant the session started. If a session opens in the same millisecond as an earlier one (a script or an agent toggling Record), the name gains a `_001` suffix rather than sharing the earlier session's file, so one file still means one session. Restarting the dev server mid-session keeps appending to the same cassette; switching to Off closes it, so the next recording starts a fresh file. A cassette is an ordinary JSON file: copy it into another Studio's data directory (`STUDIO_DATA_DIR`), commit it next to the test that needs it, or hand it to a colleague reproducing your bug.
+The file name starts with the instant the session started. If a session opens in the same millisecond as an earlier one (a script or an agent toggling Record), the name gains a `_001` suffix rather than sharing the earlier session's file, so one file still means one session. Restarting the dev server mid-session keeps appending to the same cassette; switching to Off closes it, so the next recording starts a fresh file. A cassette is an ordinary JSON file: copy it into another PayPal Emulator's data directory (`STUDIO_DATA_DIR`), commit it next to the test that needs it, or hand it to a colleague reproducing your bug.
 
 ```json
 {
@@ -44,7 +44,7 @@ The file name starts with the instant the session started. If a session opens in
 }
 ```
 
-A textual response is stored verbatim, so replay returns the same bytes; anything else (a QR-code PNG) is stored `base64`. A response over 1 MB is **not** recorded, because replay could not reproduce it exactly, and the proxy says so on that call with `x-studio-cassette: skipped-too-large`. If the current session file is malformed, Studio preserves it for repair, logs the cause, and returns `x-studio-cassette: error-malformed` instead of replacing the file. If a filesystem failure prevents reading or writing the active cassette, Studio leaves the PayPal response intact, logs the error and its cause, and returns `x-studio-cassette: error-recording` so it is not mistaken for the size limit.
+A textual response is stored verbatim, so replay returns the same bytes; anything else (a QR-code PNG) is stored `base64`. A response over 1 MB is **not** recorded, because replay could not reproduce it exactly, and the proxy says so on that call with `x-studio-cassette: skipped-too-large`. If the current session file is malformed, PayPal Emulator preserves it for repair, logs the cause, and returns `x-studio-cassette: error-malformed` instead of replacing the file. If a filesystem failure prevents reading or writing the active cassette, PayPal Emulator leaves the PayPal response intact, logs the error and its cause, and returns `x-studio-cassette: error-recording` so it is not mistaken for the size limit.
 
 ## Nothing credential-bearing is recorded
 
@@ -73,10 +73,10 @@ Once the takes run out, replay keeps serving the last one, which is what polling
 
 Every key starts at its first take again when:
 
-- a cassette is added, deleted or edited, because Studio reloads its index and rewinds with it, or
+- a cassette is added, deleted or edited, because PayPal Emulator reloads its index and rewinds with it, or
 - a cassette mode is picked in Settings, which is how you say the previous run is over.
 
-How far each key has been replayed lives in the Studio process and is never written to disk, so restarting the dev server also starts the poll from the top. Nothing in a cassette file records it either, which is why two Studios replaying one committed cassette do not interfere.
+How far each key has been replayed lives in the PayPal Emulator process and is never written to disk, so restarting the dev server also starts the poll from the top. Nothing in a cassette file records it either, which is why two PayPal Emulator instances replaying one committed cassette do not interfere.
 
 Cassettes recorded before ordering existed hold one entry per key. That reads back as a one-take sequence and replays exactly as it always did, so nothing on disk needs converting.
 
@@ -95,7 +95,7 @@ content-type: application/json
 
 {
   "name": "STUDIO_CASSETTE_MISS",
-  "message": "No cassette entry for POST /v2/checkout/orders. Strict replay is on, so Studio refused instead of falling through to the emulator. Record this call, or turn strict replay off.",
+  "message": "No cassette entry for POST /v2/checkout/orders. Strict replay is on, so PayPal Emulator refused instead of falling through to the emulator. Record this call, or turn strict replay off.",
   "details": [{ "issue": "CASSETTE_MISS", "field": "key", "value": "POST /v2/checkout/orders {…}" }]
 }
 ```
@@ -109,7 +109,7 @@ Every replayed answer carries `x-studio-cassette: replay`, and its row on the **
 ## A recorded session, end to end
 
 ```bash
-# 1. Studio in Sandbox mode, Settings → Testing → Cassette mode → Record
+# 1. PayPal Emulator in Sandbox mode, Settings → Testing → Cassette mode → Record
 curl -X POST localhost:2999/api/paypal/v2/checkout/orders \
   -H "authorization: Bearer $PAYPAL_ACCESS_TOKEN" \
   -H 'content-type: application/json' \
@@ -119,6 +119,6 @@ curl -X POST localhost:2999/api/paypal/v2/checkout/orders \
 # 2. Copy the cassette wherever the tests run
 cp .studio/cassettes/2026-03-17T14-23-45-123Z.json ../ci-fixtures/checkout.json
 
-# 3. Studio offline, Settings → Testing → Cassette mode → Replay (+ Strict for CI)
+# 3. PayPal Emulator offline, Settings → Testing → Cassette mode → Replay (+ Strict for CI)
 #    The same three calls now answer identically, with no network involved.
 ```

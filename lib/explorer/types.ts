@@ -42,7 +42,7 @@ export function isExplorerMethod(value: string): value is ExplorerMethod {
 }
 
 /**
- * Curated, read-only requests that cover Studio's common PayPal surfaces and
+ * Curated, read-only requests that cover PayPal Emulator's common PayPal surfaces and
  * need no input before Send. The catalog test guards that promise against
  * upstream OpenAPI changes; the Explorer filters these ids through the current
  * index so a removed operation can never become a dead control.

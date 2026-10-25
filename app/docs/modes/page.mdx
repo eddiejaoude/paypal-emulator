@@ -1,34 +1,34 @@
 # Modes
 
-Studio makes **two separate choices**, and one action that changes both at once. They are the thing to get straight before anything else on this page:
+PayPal Emulator makes **two separate choices**, and one action that changes both at once. They are the thing to get straight before anything else on this page:
 
-| The choice                                         | What it decides                                                                  | The control                                                       |
-| -------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| **API target**: Local emulator or PayPal sandbox   | **Where** a PayPal request goes: Studio's built-in emulator, or PayPal's sandbox | **API target**, at the foot of the sidebar                        |
-| **Sandbox app**: which stored credential profile   | **Who** a request to PayPal authenticates as                                     | The **Sandbox app** chip in the header, and its **+**             |
-| _(the action)_ **Switch to PayPal sandbox & sync** | Changes the API target **and** pulls that app's data in one click                | The sync chip's menu, top-right, while the emulator is the target |
+| The choice                                         | What it decides                                                                           | The control                                                       |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| **API target**: Local emulator or PayPal sandbox   | **Where** a PayPal request goes: PayPal Emulator's built-in emulator, or PayPal's sandbox | **API target**, at the foot of the sidebar                        |
+| **Sandbox app**: which stored credential profile   | **Who** a request to PayPal authenticates as                                              | The **Sandbox app** chip in the header, and its **+**             |
+| _(the action)_ **Switch to PayPal sandbox & sync** | Changes the API target **and** pulls that app's data in one click                         | The sync chip's menu, top-right, while the emulator is the target |
 
-Choosing or adding a sandbox app does **not** change the API target. That is deliberate: a demo running on sample data must not start making real calls because someone added an app to a list. The one exception is the **first run**: the setup wizard's "Add a sandbox" both stores the app and switches Studio to PayPal's sandbox, because at that moment you have said what you came for. Every later add, from the header **+** or from **Settings → Sandbox**, stores and selects and leaves the target alone.
+Choosing or adding a sandbox app does **not** change the API target. That is deliberate: a demo running on sample data must not start making real calls because someone added an app to a list. The one exception is the **first run**: the setup wizard's "Add a sandbox" both stores the app and switches PayPal Emulator to PayPal's sandbox, because at that moment you have said what you came for. Every later add, from the header **+** or from **Settings → Sandbox**, stores and selects and leaves the target alone.
 
 ## The two API targets
 
-| API target                  | When                                                            | What it means                                                                                                             |
-| --------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **Local emulator** (violet) | No sandbox app saved, `STUDIO_OFFLINE=1`, or you switched to it | Studio's built-in emulator answers its supported PayPal routes, backed by `offline.db` and sample data. No PayPal account |
-| **PayPal sandbox** (green)  | A saved sandbox app is selected and the emulator is not pinned  | Real API calls to `api-m.sandbox.paypal.com` as that app: **simulated money**, never real money                           |
+| API target                  | When                                                            | What it means                                                                                                                      |
+| --------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator** (violet) | No sandbox app saved, `STUDIO_OFFLINE=1`, or you switched to it | PayPal Emulator's built-in emulator answers its supported PayPal routes, backed by `offline.db` and sample data. No PayPal account |
+| **PayPal sandbox** (green)  | A saved sandbox app is selected and the emulator is not pinned  | Real API calls to `api-m.sandbox.paypal.com` as that app: **simulated money**, never real money                                    |
 
 `offline` and `sandbox` are still the identifiers in the state file, the API and the MCP tools; **Local emulator** and **PayPal sandbox** are what those two values are called on screen.
 
-The emulator covers the core workflows Studio documents, not every PayPal API
+The emulator covers the core workflows PayPal Emulator documents, not every PayPal API
 operation. See the
 [emulator and sandbox coverage table](/docs/emulator#coverage-compared-with-paypal-sandbox)
 before using it for a new integration.
 
-There is **no live mode**. Studio cannot be pointed at production: declaring live intent (`PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything) refuses startup rather than being quietly downgraded. PayPal's sandbox moves simulated money between test accounts, so nothing you do here can charge anyone.
+There is **no live mode**. PayPal Emulator cannot be pointed at production: declaring live intent (`PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything) refuses startup rather than being quietly downgraded. PayPal's sandbox moves simulated money between test accounts, so nothing you do here can charge anyone.
 
 ## What leaves your machine
 
-Studio runs on your machine and binds to `127.0.0.1`. It has no hosted service behind it: no Studio account, no backend, no telemetry. What talks to the outside world is decided by the API target, plus two things you can opt into deliberately.
+PayPal Emulator runs on your machine and binds to `127.0.0.1`. It has no hosted service behind it: no PayPal Emulator account, no backend, no telemetry. What talks to the outside world is decided by the API target, plus two things you can opt into deliberately.
 
 | Where you are      | Talks to                                                                  | What crosses the wire                                                                                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,7 +37,7 @@ Studio runs on your machine and binds to `127.0.0.1`. It has no hosted service b
 | **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                                               |
 | **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS` (default 10s): outbound only, no public URL. **Requires the PayPal sandbox target**                                                                                                                          |
 
-**What the emulator target does not prevent.** Saving a sandbox app exchanges the pair you paste for a real token against `api-m.sandbox.paypal.com` **before** it stores anything, and it does that whichever API target is current; that is what refuses a Live-tab credential on the spot instead of failing hours later. So "the emulator makes no calls to PayPal" is true of _working_ with Studio and not of _configuring_ it.
+**What the emulator target does not prevent.** Saving a sandbox app exchanges the pair you paste for a real token against `api-m.sandbox.paypal.com` **before** it stores anything, and it does that whichever API target is current; that is what refuses a Live-tab credential on the spot instead of failing hours later. So "the emulator makes no calls to PayPal" is true of _working_ with PayPal Emulator and not of _configuring_ it.
 
 The two header controls behave differently, and it is worth keeping them apart:
 
@@ -47,8 +47,8 @@ The two header controls behave differently, and it is worth keeping them apart:
 And in **every** mode:
 
 - **The database is local.** One SQLite file per environment in the data dir: no external database, no cloud sync. **One database file per environment**, below, covers how switching moves between them.
-- **Credentials stay on your machine, in Studio's data dir.** A sandbox app's client id and secret are written to `.studio/state.json` (gitignored, mode 0600, plaintext, the same posture as the `.env.local` file it replaces), read server-side only, and never sent anywhere except to PayPal's API to mint a token. What renders is the masked client id; the pair itself reaches your browser only when you press **Show credentials** on that app in Settings → Sandbox, which asks the server for that one profile, puts a copy chip on each half, and hides it again after a minute. Deleting the app removes them. Studio never writes to your `.env.local`, and never reads a credential out of it: a `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` pair left in that file is ignored.
-- **Nothing is deployed.** Studio is the process you started. The only surface ever reachable from the internet is a single webhook route, and only while a tunnel is running. The [tunnel host gate](/docs/webhooks) rejects everything else with an empty 404.
+- **Credentials stay on your machine, in PayPal Emulator's data dir.** A sandbox app's client id and secret are written to `.studio/state.json` (gitignored, mode 0600, plaintext, the same posture as the `.env.local` file it replaces), read server-side only, and never sent anywhere except to PayPal's API to mint a token. What renders is the masked client id; the pair itself reaches your browser only when you press **Show credentials** on that app in Settings → Sandbox, which asks the server for that one profile, puts a copy chip on each half, and hides it again after a minute. Deleting the app removes them. PayPal Emulator never writes to your `.env.local`, and never reads a credential out of it: a `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` pair left in that file is ignored.
+- **Nothing is deployed.** PayPal Emulator is the process you started. The only surface ever reachable from the internet is a single webhook route, and only while a tunnel is running. The [tunnel host gate](/docs/webhooks) rejects everything else with an empty 404.
 
 The threat model behind these statements is [SECURITY.md](https://github.com/eddiejaoude/paypal-dev-studio/blob/main/SECURITY.md) in the repository.
 
@@ -56,30 +56,30 @@ The threat model behind these statements is [SECURITY.md](https://github.com/edd
 
 Sandbox credentials are added in the dashboard, not in a file, and there are exactly three places to do it: the first run opens a wizard, the header's **+** adds another sandbox app from any page, and **Settings → Sandbox** lists what is stored, adds one, and is where an app is deleted (with **Also delete its data** if you want its rows gone too). Get the pair at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard) → **Apps & Credentials** → **Sandbox** tab.
 
-Studio exchanges what you paste for a token against `api-m.sandbox.paypal.com` before it stores anything, so a Live-tab credential is refused on the spot, and there is nothing to restart, because no environment variable is involved.
+PayPal Emulator exchanges what you paste for a token against `api-m.sandbox.paypal.com` before it stores anything, so a Live-tab credential is refused on the spot, and there is nothing to restart, because no environment variable is involved.
 
-Several sandbox apps can be stored at once, and the **Sandbox app** chip beside the search box is where you pick between them. Open it and every stored app lists what there is to know about it: the name you gave it, the masked client id, the `app_id` PayPal reported, whether Studio has ever exchanged that pair for a token and when, the sandbox account email and your own note. Choosing one selects it, drops the cached token so the next call is made as the new app, and (when the API target is PayPal's sandbox) re-renders the dashboard as that app. **+** in the same chip adds another without leaving the page.
+Several sandbox apps can be stored at once, and the **Sandbox app** chip beside the search box is where you pick between them. Open it and every stored app lists what there is to know about it: the name you gave it, the masked client id, the `app_id` PayPal reported, whether PayPal Emulator has ever exchanged that pair for a token and when, the sandbox account email and your own note. Choosing one selects it, drops the cached token so the next call is made as the new app, and (when the API target is PayPal's sandbox) re-renders the dashboard as that app. **+** in the same chip adds another without leaving the page.
 
 ### The tick means verified, not connected
 
-A **✓** means PayPal handed Studio a token for that exact pair _at some point_. It is a record of a past exchange, not a live connection, and Studio holds no session with PayPal between calls. It is shown identically while the local emulator is answering everything, which is why the chip also carries a violet **not in use** marker in that case, and why the row in the menu says _selected_ rather than _active_.
+A **✓** means PayPal handed PayPal Emulator a token for that exact pair _at some point_. It is a record of a past exchange, not a live connection, and PayPal Emulator holds no session with PayPal between calls. It is shown identically while the local emulator is answering everything, which is why the chip also carries a violet **not in use** marker in that case, and why the row in the menu says _selected_ rather than _active_.
 
-- **✓**: credentials verified with PayPal. Every app added through Studio starts here: the exchange above happens before anything is stored.
-- **?**: credentials not verified yet. No exchange has ever been recorded, so it only shows for an app something other than Studio's add flow put into `state.json`.
+- **✓**: credentials verified with PayPal. Every app added through PayPal Emulator starts here: the exchange above happens before anything is stored.
+- **?**: credentials not verified yet. No exchange has ever been recorded, so it only shows for an app something other than PayPal Emulator's add flow put into `state.json`.
 - **✗**: credentials refused by PayPal. That app cannot serve a single call until you paste its current secret.
 
 The sidebar badge reports the same three states for whichever app is selected, in the same three colors and from the same table: `sandbox ✓`, `sandbox ?`, `sandbox ✗`. With nothing stored it reads `no sandbox` in neutral zinc. Its tooltip says which of the two questions it is answering, because that changes with the API target: on PayPal's sandbox it opens "Authenticating as …", and on the local emulator it says the app is selected for sandbox mode and is not authenticating anything right now.
 
 ### Choosing an app while the emulator is the target
 
-Adding or choosing a sandbox app **activates** it; it does not move you off the local emulator. The API target resolves to the emulator before it ever reads which app is selected (`envForDataSource` in `lib/state-store.ts`), and Studio's own PayPal client sends the emulator's placeholder pair while it is there, so your selection decides who the **next** sync authenticates as, and changes nothing on screen. The menu says so before you click, and a toast confirms which app it will be, because the dashboard cannot: it is still rendering `offline.db` either way.
+Adding or choosing a sandbox app **activates** it; it does not move you off the local emulator. The API target resolves to the emulator before it ever reads which app is selected (`envForDataSource` in `lib/state-store.ts`), and PayPal Emulator's own PayPal client sends the emulator's placeholder pair while it is there, so your selection decides who the **next** sync authenticates as, and changes nothing on screen. The menu says so before you click, and a toast confirms which app it will be, because the dashboard cannot: it is still rendering `offline.db` either way.
 
 Two controls change the target, and the menu names both: **API target** at the foot of the sidebar, or **Switch to PayPal sandbox & sync** in the sync menu (top-right), which switches _and_ pulls the first batch. With `STUDIO_OFFLINE=1` there is no route out from the UI at all, so the note names that variable instead of pointing at a control that would refuse you.
 
 `.env.local` holds no credentials at all, and a normal setup needs nothing in it. The webhook forward target is the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target): it takes a handler on this machine (`localhost`, `127.0.0.1` or `[::1]`) and applies to the next event with no restart. `STUDIO_FORWARD_URL` is the override for a host Settings will not accept, such as one on your LAN or in a container. When it is set it takes precedence, and the Settings field is locked with the reason beside it:
 
 ```bash
-# .env.local in Studio
+# .env.local in PayPal Emulator
 # Optional: forward to a host Settings will not accept (overrides Settings)
 STUDIO_FORWARD_URL=http://192.168.1.20:3000/api/webhooks/paypal
 
@@ -92,7 +92,7 @@ STUDIO_OFFLINE=1
 Three states leave the sidebar control as a read-only badge, and it prints the reason under it rather than hiding it in a tooltip:
 
 - **No sandbox app is stored.** There is nowhere to switch to. Add one with **+** in the header, and the control unlocks.
-- **`STUDIO_OFFLINE=1` is set.** The emulator is pinned whatever is stored. Remove the variable from your environment **and restart Studio**. It is read from the process environment, so unsetting it in a shell that is not the one running Studio changes nothing. While it is set, the sync menu's action reads **Reload samples** and reseeds the emulator's sample data; it never offers to contact PayPal, because it could not.
+- **`STUDIO_OFFLINE=1` is set.** The emulator is pinned whatever is stored. Remove the variable from your environment **and restart PayPal Emulator**. It is read from the process environment, so unsetting it in a shell that is not the one running PayPal Emulator changes nothing. While it is set, the sync menu's action reads **Reload samples** and reseeds the emulator's sample data; it never offers to contact PayPal, because it could not.
 - **The [sandbox snapshot](#sandbox-snapshot) is open.** The badge reads **Sandbox snapshot**. Leave it with **Go back online** on the strip above the page, which syncs nothing; the sidebar control unlocks once you are back on PayPal's sandbox.
 
 ## Sandbox snapshot
@@ -105,14 +105,14 @@ The **sandbox snapshot** shows the selected sandbox app's last-synced data and m
 
 **What is refused.** Every action that would call PayPal or change data refuses with a message naming the snapshot, rather than failing on the network:
 
-- Studio's own PayPal client refuses every request before it is sent (`lib/paypal-http.ts`), so nothing reaches PayPal however it is asked.
+- PayPal Emulator's own PayPal client refuses every request before it is sent (`lib/paypal-http.ts`), so nothing reaches PayPal however it is asked.
 - Every Server Action that calls PayPal or writes the database refuses before it starts: syncing, the Test Lab, order, subscription, dispute, invoice, payout and saved payment method actions, webhook endpoint changes, catalog apply, testing, saving, switching and deleting sandbox apps, request replay and API Explorer sends, running, resuming, retrying and deleting [workflows](/docs/workflows), journeys and journey recording, approving an order, removing an observed payment, resetting data, and starting the tunnel or poll mode. `tests/unit/snapshot-action-gate.test.ts` calls every Server Action in a snapshot, so a new one cannot skip the refusal unnoticed.
 - The routes your app or a script can reach: the recording proxy (`/api/paypal`) and the webhook receiver answer `409 STUDIO_SANDBOX_SNAPSHOT`, the emulator (`/api/mock`) answers `409 STUDIO_EMULATOR_DISABLED` as it does on any sandbox, and `/api/catalog/*` refuses every verb. A buyer returning to `/approve` is not recorded; the resource lands on your next sync.
 - The sample seed refuses outright, so no sample row and no emulator record can reach the snapshot's file.
 
 Settings that live in `state.json` and touch neither PayPal nor the database still save: the sync window and Transaction Search filters (both used by the next sync), chaos, cassettes, MCP, dismissing the Overview's first session card, and edits to `paypal.catalog.ts`. So do workflow definitions, which are files beside `state.json`: you can create, edit and add steps to a workflow in the snapshot and run it once you are back online.
 
-**Leaving it.** Click **Go back online** on the strip, in the sync menu or in ⌘K. That points Studio back at PayPal's sandbox and syncs nothing: the rows stay exactly as they were until you click **Sync sandbox data**.
+**Leaving it.** Click **Go back online** on the strip, in the sync menu or in ⌘K. That points PayPal Emulator back at PayPal's sandbox and syncs nothing: the rows stay exactly as they were until you click **Sync sandbox data**.
 
 ## One database file per environment
 
@@ -123,36 +123,36 @@ Each environment keeps its own SQLite file in the data dir:
 
 Switching the API target, or the app, just **switches files**. It is not a reset and it destroys nothing:
 
-- **Local emulator → PayPal sandbox** points Studio at the selected app's file and shows its last-synced state immediately (subscribers included). It does **not** re-sync; use **Sync sandbox data** when you want to refresh it. The one exception is the **first ever** switch: when that app has never synced, the control reads **Switch to the PayPal sandbox & run the first sync** and runs it as part of the switch, so you land on your data instead of empty pages (and if that sync fails, you stay switched with the error shown).
-- **PayPal sandbox → Local emulator** points Studio at `offline.db`, seeding the sample dataset only if that file is empty. Your synced sandbox rows are not touched and are there when you switch back.
-- **Sandbox app → another sandbox app** points Studio at that app's own file. Nothing is copied, merged or cleared.
+- **Local emulator → PayPal sandbox** points PayPal Emulator at the selected app's file and shows its last-synced state immediately (subscribers included). It does **not** re-sync; use **Sync sandbox data** when you want to refresh it. The one exception is the **first ever** switch: when that app has never synced, the control reads **Switch to the PayPal sandbox & run the first sync** and runs it as part of the switch, so you land on your data instead of empty pages (and if that sync fails, you stay switched with the error shown).
+- **PayPal sandbox → Local emulator** points PayPal Emulator at `offline.db`, seeding the sample dataset only if that file is empty. Your synced sandbox rows are not touched and are there when you switch back.
+- **Sandbox app → another sandbox app** points PayPal Emulator at that app's own file. Nothing is copied, merged or cleared.
 
 This matters most for **subscribers**: PayPal has no list-subscribers API, so they only ever accumulate from `BILLING.SUBSCRIPTION.*` webhook deliveries and can never be re-fetched. Giving every app its own file means a round trip (sandbox → emulator → sandbox) leaves it untouched, and two sandbox accounts can never end up sharing one dataset, which, for rows nothing can re-fetch, would be unfixable.
 
-Because switching is non-destructive, the control is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings → Maintenance. It clears the file for the environment you're currently in, and sweeps the files of sandbox apps you have deleted. The confirmation names each of those files before you click. Two states stop the sandbox half of that sweep: if Studio cannot read the app list in `state.json`, it cannot tell an orphaned sandbox file from a live one, so it sweeps none of them and leaves `state.json` for you to fix; and if `state.json` stores no apps at all while `sandbox.*.db` files are sitting next to it, it cannot tell whose they are, so it keeps every one. Either way it says which case it is in, in the confirmation and in the server log.
+Because switching is non-destructive, the control is a single click with no "this replaces your data" warning. To deliberately wipe one environment, use **Reset all data** in Settings → Maintenance. It clears the file for the environment you're currently in, and sweeps the files of sandbox apps you have deleted. The confirmation names each of those files before you click. Two states stop the sandbox half of that sweep: if PayPal Emulator cannot read the app list in `state.json`, it cannot tell an orphaned sandbox file from a live one, so it sweeps none of them and leaves `state.json` for you to fix; and if `state.json` stores no apps at all while `sandbox.*.db` files are sitting next to it, it cannot tell whose they are, so it keeps every one. Either way it says which case it is in, in the confirmation and in the server log.
 
 Deleting a sandbox app **keeps** its database file: tick **Also delete its data** in the delete prompt when you want the rows gone as well. The default is to keep, because a mis-click cannot be undone for data PayPal will not hand back. Adding a sandbox app under a name you have used before gives a **new** profile id, and therefore a new file: an id whose file is still on disk counts as taken, so a kept file is never re-attached to a different PayPal account. The kept one stays at `.studio/sandbox.<profileId>.db` under its old id, yours to keep by hand or delete.
 
-Webhook deliveries are filed by what they **are**, not by what's on screen: a delivery arriving through the tunnel is written to the file of the app whose PayPal app registered that endpoint, even if the API target is the local emulator, and even if you have since switched to another sandbox app. Switching apps with a tunnel up also moves the registration: Studio deletes the old app's endpoint and registers a fresh one under the new app.
+Webhook deliveries are filed by what they **are**, not by what's on screen: a delivery arriving through the tunnel is written to the file of the app whose PayPal app registered that endpoint, even if the API target is the local emulator, and even if you have since switched to another sandbox app. Switching apps with a tunnel up also moves the registration: PayPal Emulator deletes the old app's endpoint and registers a fresh one under the new app.
 
 What's shared across environments lives outside the database, in `.studio/state.json`: the API-target flag, shared settings such as the sync window, and every sandbox app (client id and secret in plain text, which is why the file is written with mode 0600 and gitignored).
 
 ## Where your app's calls go
 
-Your app has its own configuration, and Studio only decides the part that runs through Studio:
+Your app has its own configuration, and PayPal Emulator only decides the part that runs through PayPal Emulator:
 
-| Your app's `PAYPAL_API_BASE`       | Where its calls land                                                                                                                                                                                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `http://localhost:2999/api/paypal` | **Follows Studio's API target** for the destination URL (the emulator, or PayPal's sandbox) and records every call on **API Requests** ([recording proxy](/docs/api-proxy)). It forwards **your** `Authorization` header unchanged; see below |
-| `http://localhost:2999/api/mock`   | The emulator, always, and **only** while the emulator is the API target. Point Studio at PayPal's sandbox and this route answers `409 STUDIO_EMULATOR_DISABLED`, so sample records cannot leak into real data. No recording                   |
-| `https://api-m.sandbox.paypal.com` | Straight to PayPal, bypassing Studio entirely. **Studio never rewrites your app's configuration**: this stays exactly what you set it to, whatever the API target says                                                                        |
+| Your app's `PAYPAL_API_BASE`       | Where its calls land                                                                                                                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `http://localhost:2999/api/paypal` | **Follows PayPal Emulator's API target** for the destination URL (the emulator, or PayPal's sandbox) and records every call on **API Requests** ([recording proxy](/docs/api-proxy)). It forwards **your** `Authorization` header unchanged; see below |
+| `http://localhost:2999/api/mock`   | The emulator, always, and **only** while the emulator is the API target. Point PayPal Emulator at PayPal's sandbox and this route answers `409 STUDIO_EMULATOR_DISABLED`, so sample records cannot leak into real data. No recording                   |
+| `https://api-m.sandbox.paypal.com` | Straight to PayPal, bypassing PayPal Emulator entirely. **PayPal Emulator never rewrites your app's configuration**: this stays exactly what you set it to, whatever the API target says                                                               |
 
 ### The proxy routes; it does not authenticate for you
 
-The selected **Sandbox app** is the credential Studio uses for **its own**
+The selected **Sandbox app** is the credential PayPal Emulator uses for **its own**
 calls: sync, the Health check, the Test Lab, tunnel webhook registration. The
 proxy is a different thing: it forwards your request's `Authorization` header
-and body **unchanged** to whichever target Studio is on, and never substitutes
+and body **unchanged** to whichever target PayPal Emulator is on, and never substitutes
 a stored profile's credentials for yours.
 
 Two consequences worth knowing before you switch:
@@ -170,10 +170,10 @@ Two consequences worth knowing before you switch:
 
 The **Test Lab** (`/dashboard/sandbox`) is the one page whose every control makes a call, so it names its target twice, in a card above the forms and on the chip beside the shared response console:
 
-| Target             | When                                 | What it means                                                    |
-| ------------------ | ------------------------------------ | ---------------------------------------------------------------- |
-| **Local emulator** | The API target is the local emulator | Calls hit Studio's own emulator at `STUDIO_MOCK_URL`; no account |
-| **PayPal sandbox** | The API target is PayPal's sandbox   | Real calls against PayPal's sandbox; simulated money             |
+| Target             | When                                 | What it means                                                             |
+| ------------------ | ------------------------------------ | ------------------------------------------------------------------------- |
+| **Local emulator** | The API target is the local emulator | Calls hit PayPal Emulator's own emulator at `STUDIO_MOCK_URL`; no account |
+| **PayPal sandbox** | The API target is PayPal's sandbox   | Real calls against PayPal's sandbox; simulated money                      |
 
 The tools follow the target rather than the page: magic amounts, the `PayPal-Request-Id` idempotency card and the [scripted scenarios](/docs/scenarios) render only for the emulator, and PayPal's test cards and rejection triggers only on the sandbox.
 
@@ -181,7 +181,7 @@ The tools follow the target rather than the page: magic amounts, the `PayPal-Req
 
 Clicking **Load sample data** in Settings → Webhooks & sync sets the API target to the local emulator _even when a sandbox app is selected_, so a demo can never fire a real API call. The sidebar's API target turns violet and reads **Local emulator**, the sync chip in the header reads "Sample data", and the emulator turns on.
 
-Nothing is deleted by that. Studio points every store at `offline.db` and seeds it only if it is empty; your synced sandbox rows stay in that app's own file and are on screen again the moment you switch the API target back.
+Nothing is deleted by that. PayPal Emulator points every store at `offline.db` and seeds it only if it is empty; your synced sandbox rows stay in that app's own file and are on screen again the moment you switch the API target back.
 
 ## Syncing
 
@@ -191,14 +191,14 @@ A sync **replaces** that environment's synced rows with what PayPal returned; it
 
 One sync runs per sandbox app at a time. A second one that asks for what is already being fetched (another tab, or an agent's MCP `sync` call) waits for it and shows its result; one that asks for something else waits for the run in progress to finish, then starts. A run whose answer matches what is already stored refreshes no other tab, so a form you are typing in there keeps its focus.
 
-Billing plans and webhook endpoints also refresh on their own, when a tab comes back into view or a page finishes loading in a visible tab, and they were last synced more than five minutes ago. PayPal sends Studio no event when either changes, so a return to the tab is when Studio checks. Nothing happens while a tab is hidden, on the local emulator, with `STUDIO_OFFLINE=1`, or with no sandbox app stored, and a type that has never been synced waits for you to sync it. Transactions never refresh this way: PayPal takes up to three hours to publish a payment to Transaction Search, so asking sooner returns nothing new. **Sync History** marks each run **Manual** or **Automatic**.
+Billing plans and webhook endpoints also refresh on their own, when a tab comes back into view or a page finishes loading in a visible tab, and they were last synced more than five minutes ago. PayPal sends PayPal Emulator no event when either changes, so a return to the tab is when PayPal Emulator checks. Nothing happens while a tab is hidden, on the local emulator, with `STUDIO_OFFLINE=1`, or with no sandbox app stored, and a type that has never been synced waits for you to sync it. Transactions never refresh this way: PayPal takes up to three hours to publish a payment to Transaction Search, so asking sooner returns nothing new. **Sync History** marks each run **Manual** or **Automatic**.
 
-Before the first sync of a sandbox app, that app's database is empty and the dashboard says so rather than filling itself in: a blue strip names the state, and Payments, Customers and Activity render empty with a hint naming the fix. Sample rows are the **local emulator's** dataset and appear on that target only. Studio used to fall back to them here too, which made a brand-new sandbox app look like it already had a payment history.
+Before the first sync of a sandbox app, that app's database is empty and the dashboard says so rather than filling itself in: a blue strip names the state, and Payments, Customers and Activity render empty with a hint naming the fix. Sample rows are the **local emulator's** dataset and appear on that target only. PayPal Emulator used to fall back to them here too, which made a brand-new sandbox app look like it already had a payment history.
 
 ### Comparing all stored sandboxes
 
 Open **Sandboxes** to inspect every stored PayPal sandbox app side by side.
-The first render is local-only: Studio reads safe profile summaries and existing
+The first render is local-only: PayPal Emulator reads safe profile summaries and existing
 `sandbox.<profileId>.db` files. A profile whose file does not exist reads
 **Never synced**, and viewing the page does not create the file.
 
@@ -222,66 +222,66 @@ one action on this page that performs the existing whole-dashboard switch.
 
 Most of what your app sends through the [recording proxy](/docs/api-proxy) is recorded on **API Requests** and nowhere else: the proxy writes no subscriber rows. Orders are the exception, and an observed order reaches further than the Payments page. There is no separate customers table: the Customers page is derived from the `customer` column of the payments rows, so an observed order carrying a payer email lists that payer on Customers straight away, and the payment and the payer carry the same observed mark. An order that exists at PayPal reaches these pages four ways:
 
-- **A successful Orders v2 call through the proxy**, while PayPal's sandbox is the target. An answer that carries the amount puts the order on the Payments page immediately, marked as one Studio observed rather than one PayPal has reported. Every capture and authorize carries it. A create carries it only when your app asked PayPal for the full representation, because the minimal create answer is an id, a status and links with no money in it, and Studio will not invent a currency: that order is listed when you capture or authorize it. It is listed and not counted: the Overview figures leave it out until PayPal reports it, and the sync that brings the reporting row in takes the observation's place rather than doubling it. The proxy forwards whatever credentials your app sent, but the row lands in the database of the sandbox app selected in Studio, so if those are two different accounts the observation stays marked for good: the selected app's Transaction Search will never publish it. A row in that state, and one from a checkout the buyer abandoned, can be removed: **Remove** on the Payments table deletes Studio's row and leaves the order at PayPal untouched.
-- **A sync.** `GET /v1/reporting/transactions` is the source of every reported payment row on the sandbox target, and the only thing that moves an observed one into the Overview figures. Two things commonly make it return nothing for a fresh app: **Transaction Search** is an opt-in feature you enable on the app at developer.paypal.com (without it the call is refused `403`, and Studio's sync error says so), and a payment takes a while to appear in PayPal's reporting API after it is made. A sync that finishes with zero rows is not the same as never syncing, so the empty pages say which one happened and when.
-- **A webhook delivery**, through Studio's own [tunnel](/docs/webhooks) or the poll relay. A webhook you registered by hand in PayPal's dashboard cannot deliver here: PayPal has no route to your machine, and Studio only accepts deliveries for an endpoint it registered itself while its tunnel was up. `BILLING.SUBSCRIPTION.*` events write subscriber rows. A `PAYMENT.CAPTURE.COMPLETED` (or `PENDING`, or `DECLINED`) whose signature PayPal verified, or that the poll relay fetched, puts its order on the Payments page marked **confirmed**, with the capture's status and PayPal's fee: it updates the order if Studio already observed it and adds it if not. Like an observed order it is listed and not counted, and the reporting row that names the order replaces it when Transaction Search publishes the payment. A capture event for a payment a sync has already brought in (a redelivery, or the poll relay catching up after Studio was stopped) adds nothing, so the payment is never listed twice. A delivery that failed verification, is still waiting for PayPal's answer, or that Studio signed itself writes no payment row.
-- **Buyer approval through Studio's own approve page**, which fetches the order and stores it. A checkout that redirects back to your own app never passes through it.
+- **A successful Orders v2 call through the proxy**, while PayPal's sandbox is the target. An answer that carries the amount puts the order on the Payments page immediately, marked as one PayPal Emulator observed rather than one PayPal has reported. Every capture and authorize carries it. A create carries it only when your app asked PayPal for the full representation, because the minimal create answer is an id, a status and links with no money in it, and PayPal Emulator will not invent a currency: that order is listed when you capture or authorize it. It is listed and not counted: the Overview figures leave it out until PayPal reports it, and the sync that brings the reporting row in takes the observation's place rather than doubling it. The proxy forwards whatever credentials your app sent, but the row lands in the database of the sandbox app selected in PayPal Emulator, so if those are two different accounts the observation stays marked for good: the selected app's Transaction Search will never publish it. A row in that state, and one from a checkout the buyer abandoned, can be removed: **Remove** on the Payments table deletes PayPal Emulator's row and leaves the order at PayPal untouched.
+- **A sync.** `GET /v1/reporting/transactions` is the source of every reported payment row on the sandbox target, and the only thing that moves an observed one into the Overview figures. Two things commonly make it return nothing for a fresh app: **Transaction Search** is an opt-in feature you enable on the app at developer.paypal.com (without it the call is refused `403`, and PayPal Emulator's sync error says so), and a payment takes a while to appear in PayPal's reporting API after it is made. A sync that finishes with zero rows is not the same as never syncing, so the empty pages say which one happened and when.
+- **A webhook delivery**, through PayPal Emulator's own [tunnel](/docs/webhooks) or the poll relay. A webhook you registered by hand in PayPal's dashboard cannot deliver here: PayPal has no route to your machine, and PayPal Emulator only accepts deliveries for an endpoint it registered itself while its tunnel was up. `BILLING.SUBSCRIPTION.*` events write subscriber rows. A `PAYMENT.CAPTURE.COMPLETED` (or `PENDING`, or `DECLINED`) whose signature PayPal verified, or that the poll relay fetched, puts its order on the Payments page marked **confirmed**, with the capture's status and PayPal's fee: it updates the order if PayPal Emulator already observed it and adds it if not. Like an observed order it is listed and not counted, and the reporting row that names the order replaces it when Transaction Search publishes the payment. A capture event for a payment a sync has already brought in (a redelivery, or the poll relay catching up after PayPal Emulator was stopped) adds nothing, so the payment is never listed twice. A delivery that failed verification, is still waiting for PayPal's answer, or that PayPal Emulator signed itself writes no payment row.
+- **Buyer approval through PayPal Emulator's own approve page**, which fetches the order and stores it. A checkout that redirects back to your own app never passes through it.
 
 ## Two payment models: orders and transactions
 
-The Payments page lists two genuinely different PayPal objects, and Studio keeps them apart rather than flattening one into the other. Every row is tagged with its `kind`:
+The Payments page lists two genuinely different PayPal objects, and PayPal Emulator keeps them apart rather than flattening one into the other. Every row is tagged with its `kind`:
 
-|                     | **Order** (`kind: "order"`)                                                                                                                                              | **Transaction** (`kind: "transaction"`)                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| PayPal API          | Orders v2: `POST /v2/checkout/orders`                                                                                                                                    | Transaction Search: `GET /v1/reporting/transactions`                                                     |
-| What it is          | A checkout resource you created                                                                                                                                          | A reporting record of a transaction event: pending, denied, successful, or reversed                      |
-| PayPal id           | Studio's `ORD-…` offline; PayPal's own order id for one observed on the sandbox                                                                                          | PayPal's `transaction_id` (not necessarily a capture id, and not unique)                                 |
-| Studio row key      | The order id itself: an Orders v2 id already identifies one thing                                                                                                        | Derived from the immutable reporting fields: transaction id, event code, initiation date, reference pair |
-| `intent`            | **Real**: `CAPTURE` or `AUTHORIZE`, and it gates the lifecycle                                                                                                           | **None.** The reporting API does not report one                                                          |
-| Where it comes from | The offline emulator as you build against it, the recording proxy watching one your app created, Studio fetching one after a buyer approval, or a verified capture event | A sync against your sandbox account (sample rows stand in offline)                                       |
+|                         | **Order** (`kind: "order"`)                                                                                                                                                       | **Transaction** (`kind: "transaction"`)                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| PayPal API              | Orders v2: `POST /v2/checkout/orders`                                                                                                                                             | Transaction Search: `GET /v1/reporting/transactions`                                                     |
+| What it is              | A checkout resource you created                                                                                                                                                   | A reporting record of a transaction event: pending, denied, successful, or reversed                      |
+| PayPal id               | PayPal Emulator's `ORD-…` offline; PayPal's own order id for one observed on the sandbox                                                                                          | PayPal's `transaction_id` (not necessarily a capture id, and not unique)                                 |
+| PayPal Emulator row key | The order id itself: an Orders v2 id already identifies one thing                                                                                                                 | Derived from the immutable reporting fields: transaction id, event code, initiation date, reference pair |
+| `intent`                | **Real**: `CAPTURE` or `AUTHORIZE`, and it gates the lifecycle                                                                                                                    | **None.** The reporting API does not report one                                                          |
+| Where it comes from     | The offline emulator as you build against it, the recording proxy watching one your app created, PayPal Emulator fetching one after a buyer approval, or a verified capture event | A sync against your sandbox account (sample rows stand in offline)                                       |
 
-Why it matters: Transaction Search returns no intent, so a synced row that displayed `CAPTURE` would be showing you a value PayPal never sent. Studio stores `NULL` there and the UI says **Transaction** instead. Equally, an Orders v2 order's intent is real data: the Payments table shows it as `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**. A reporting record gets no lifecycle buttons at all: its `transaction_id` is not guaranteed to identify a capture, so Studio never calls order or capture endpoints with one, and the server actions refuse it even when invoked directly.
+Why it matters: Transaction Search returns no intent, so a synced row that displayed `CAPTURE` would be showing you a value PayPal never sent. PayPal Emulator stores `NULL` there and the UI says **Transaction** instead. Equally, an Orders v2 order's intent is real data: the Payments table shows it as `Order · CAPTURE` / `Order · AUTHORIZE`, and it still decides whether the row offers **Capture** or **Authorize**. A reporting record gets no lifecycle buttons at all: its `transaction_id` is not guaranteed to identify a capture, so PayPal Emulator never calls order or capture endpoints with one, and the server actions refuse it even when invoked directly.
 
-The lifecycle buttons themselves belong to the emulator. An order row on the sandbox target reads **emulator only**: those actions send capture and authorization ids derived from the order id, which address nothing in your PayPal account, so Studio refuses them on the server and does not offer them on the page. An observed order moves on the same way it was created: capture it from your server with the Orders v2 call your app already makes, or refund it from your PayPal account.
+The lifecycle buttons themselves belong to the emulator. An order row on the sandbox target reads **emulator only**: those actions send capture and authorization ids derived from the order id, which address nothing in your PayPal account, so PayPal Emulator refuses them on the server and does not offer them on the page. An observed order moves on the same way it was created: capture it from your server with the Orders v2 call your app already makes, or refund it from your PayPal account.
 
-The label describes Studio's actions, not the order. A request forwarded to PayPal's sandbox creates a real sandbox order even when its row says **emulator only**.
+The label describes PayPal Emulator's actions, not the order. A request forwarded to PayPal's sandbox creates a real sandbox order even when its row says **emulator only**.
 
-| Payment row situation        | Exists at PayPal sandbox? | **emulator only** appears?                                      | Studio action buttons work?                                                       | How to advance it                                                                                  |
-| ---------------------------- | ------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Local emulator order         | No                        | No                                                              | Yes                                                                               | Use Studio's lifecycle buttons.                                                                    |
-| Proxied sandbox order        | Yes                       | Yes, except while awaiting the buyer or after a terminal result | Only **Remove**, which deletes Studio's observation and changes nothing at PayPal | Call the PayPal sandbox Orders API from your application.                                          |
-| Fetched sandbox order        | Yes                       | Yes, except while awaiting the buyer or after a terminal result | Only **Remove**, which deletes Studio's observation and changes nothing at PayPal | Call the PayPal sandbox Orders API from your application.                                          |
-| Confirmed sandbox order      | Yes                       | Yes, except while awaiting the buyer or after a terminal result | Only **Remove**, which deletes Studio's observation and changes nothing at PayPal | Call the PayPal sandbox Orders API from your application.                                          |
-| Synced reporting transaction | Yes                       | No                                                              | No                                                                                | Use the correct resource id held by your application, or manage it in your PayPal sandbox account. |
+| Payment row situation        | Exists at PayPal sandbox? | **emulator only** appears?                                      | PayPal Emulator action buttons work?                                                       | How to advance it                                                                                  |
+| ---------------------------- | ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Local emulator order         | No                        | No                                                              | Yes                                                                                        | Use PayPal Emulator's lifecycle buttons.                                                           |
+| Proxied sandbox order        | Yes                       | Yes, except while awaiting the buyer or after a terminal result | Only **Remove**, which deletes PayPal Emulator's observation and changes nothing at PayPal | Call the PayPal sandbox Orders API from your application.                                          |
+| Fetched sandbox order        | Yes                       | Yes, except while awaiting the buyer or after a terminal result | Only **Remove**, which deletes PayPal Emulator's observation and changes nothing at PayPal | Call the PayPal sandbox Orders API from your application.                                          |
+| Confirmed sandbox order      | Yes                       | Yes, except while awaiting the buyer or after a terminal result | Only **Remove**, which deletes PayPal Emulator's observation and changes nothing at PayPal | Call the PayPal sandbox Orders API from your application.                                          |
+| Synced reporting transaction | Yes                       | No                                                              | No                                                                                         | Use the correct resource id held by your application, or manage it in your PayPal sandbox account. |
 
-When Transaction Search later publishes the payment, its reporting transaction supersedes Studio's observed order row. A sync does not create another order row.
+When Transaction Search later publishes the payment, its reporting transaction supersedes PayPal Emulator's observed order row. A sync does not create another order row.
 
 A pending sandbox order reads **awaiting buyer** instead. A refunded, declined, or voided order shows neither label because it has no remaining lifecycle action.
 
 ### When one transaction id covers several rows
 
-A `transaction_id` does not identify one row. PayPal's Transaction Search reference says the same id can come back twice (once balance affecting, once not) and that each row's `transaction_event_code` is what tells them apart, so Studio never uses the id as a primary key. Every row instead gets a **row key** built only from the fields PayPal documents as fixed: the transaction id, the event code, `transaction_initiation_date`, and the `paypal_reference_id`/`paypal_reference_id_type` pair. `transaction_updated_date` is excluded, because it moves exactly when the key must not: a row reported pending today and successful tomorrow keeps the key, and the URL, it already had. Rows PayPal returns identically twice are dropped as paging repeats; rows that differ in anything PayPal sent are kept and numbered `~2`, `~3`. The reasoning in full, with PayPal's own wording quoted, is in the README under [When one transaction id covers several rows](https://github.com/eddiejaoude/paypal-dev-studio/blob/main/README.md#when-one-transaction-id-covers-several-rows).
+A `transaction_id` does not identify one row. PayPal's Transaction Search reference says the same id can come back twice (once balance affecting, once not) and that each row's `transaction_event_code` is what tells them apart, so PayPal Emulator never uses the id as a primary key. Every row instead gets a **row key** built only from the fields PayPal documents as fixed: the transaction id, the event code, `transaction_initiation_date`, and the `paypal_reference_id`/`paypal_reference_id_type` pair. `transaction_updated_date` is excluded, because it moves exactly when the key must not: a row reported pending today and successful tomorrow keeps the key, and the URL, it already had. Rows PayPal returns identically twice are dropped as paging repeats; rows that differ in anything PayPal sent are kept and numbered `~2`, `~3`. The reasoning in full, with PayPal's own wording quoted, is in the README under [When one transaction id covers several rows](https://github.com/eddiejaoude/paypal-dev-studio/blob/main/README.md#when-one-transaction-id-covers-several-rows).
 
 Two consequences are visible on the Payments page:
 
 - **Fee and hold rows appear.** The sync asks for them with `balance_affecting_records_only=N`; the parameter defaults to `Y`, which returns balance-affecting rows only and would hide the second row of PayPal's own example. So a payment fee (`T0107`), a hold or a pending authorization lands as an ordinary reporting **Transaction** row beside the payment it belongs to, each with its own event code. These are the rows your PayPal account statement shows too.
-- **The initiation date is stored in UTC.** PayPal reports it in the time zone of the account, and Studio sorts, ranges and date-filters that column as text, where an offset timestamp would order by its wall clock instead of its instant. The key still hashes the string PayPal sent, so a link saved before that change resolves to the same row.
+- **The initiation date is stored in UTC.** PayPal reports it in the time zone of the account, and PayPal Emulator sorts, ranges and date-filters that column as text, where an offset timestamp would order by its wall clock instead of its instant. The key still hashes the string PayPal sent, so a link saved before that change resolves to the same row.
 
-On screen you still see PayPal's `transaction_id`; the row key lives in Studio's URLs and database, and the Payments table, the detail header and search each label which id is whose. A link carrying only a `transaction_id` resolves while exactly one row answers to it; when several do, Studio lists them instead of guessing.
+On screen you still see PayPal's `transaction_id`; the row key lives in PayPal Emulator's URLs and database, and the Payments table, the detail header and search each label which id is whose. A link carrying only a `transaction_id` resolves while exactly one row answers to it; when several do, PayPal Emulator lists them instead of guessing.
 
-A reporting record's relationship to another PayPal resource is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. Studio keeps both verbatim and calls the reference an **order** only when the type is `ODR`; the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labeled as such.
+A reporting record's relationship to another PayPal resource is the pair PayPal actually sends: `paypal_reference_id` and `paypal_reference_id_type`. PayPal Emulator keeps both verbatim and calls the reference an **order** only when the type is `ODR`; the same id with type `TXN`, `SUB`, or `PAP` points at a transaction, a subscription, or a pre-approved payment, and is labeled as such.
 
 ## Emulator → sandbox: the same code
 
 Your app's integration code doesn't change between targets. If you point it at the [recording proxy](/docs/api-proxy), even the base URL stays the same:
 
 1. Build against the local emulator.
-2. Add a sandbox app to Studio with **+** in the header. This stores and selects it, but the API target has **not** moved yet.
+2. Add a sandbox app to PayPal Emulator with **+** in the header. This stores and selects it, but the API target has **not** moved yet.
 3. Switch: **API target** at the foot of the sidebar, or **Switch to PayPal sandbox & sync** in the sync menu to switch and pull its data in one step.
 
 Step 3 is the one that reroutes `/api/paypal`. Adding an app on its own never does; that is the whole reason the two controls are separate. (The first-run wizard is the exception: its add both stores the app and switches, because that is what you opened it for.)
 
-The **Connect** page in Studio has copy-paste snippets for each step, and the **Health** page runs honest per-target checks (emulator: is it answering? sandbox: do your credentials exchange for a token, are critical webhook events subscribed?).
+The **Connect** page in PayPal Emulator has copy-paste snippets for each step, and the **Health** page runs honest per-target checks (emulator: is it answering? sandbox: do your credentials exchange for a token, are critical webhook events subscribed?).
 
 ## Troubleshooting
 
@@ -289,27 +289,27 @@ Each entry names the symptom and links to the section that already explains it.
 
 ### Saving a sandbox app says the credentials were refused
 
-PayPal's sandbox refused the pair when Studio exchanged it for a token, so nothing was stored. PayPal's own code for that refusal is `invalid_client`, the name the **Test credentials** card and the error explainer use. Either the pair came from the **Live** tab of your app, or one half was mistyped. Copy both halves again from the **Sandbox** tab, as [where credentials come from](#where-credentials-come-from) describes.
+PayPal's sandbox refused the pair when PayPal Emulator exchanged it for a token, so nothing was stored. PayPal's own code for that refusal is `invalid_client`, the name the **Test credentials** card and the error explainer use. Either the pair came from the **Live** tab of your app, or one half was mistyped. Copy both halves again from the **Sandbox** tab, as [where credentials come from](#where-credentials-come-from) describes.
 
 ### My app's calls do not appear on API Requests
 
-Only the recording proxy records. A `PAYPAL_API_BASE` of `http://localhost:2999/api/mock` reaches the emulator without recording anything, and PayPal's own host bypasses Studio entirely. Point your app at `http://localhost:2999/api/paypal`, as [where your app's calls go](#where-your-apps-calls-go) shows.
+Only the recording proxy records. A `PAYPAL_API_BASE` of `http://localhost:2999/api/mock` reaches the emulator without recording anything, and PayPal's own host bypasses PayPal Emulator entirely. Point your app at `http://localhost:2999/api/paypal`, as [where your app's calls go](#where-your-apps-calls-go) shows.
 
 ### Payments is empty after enabling Transaction Search
 
-A sync keeps getting `403` while PayPal still hands out a token minted before you enabled the feature: it returns the same token for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785). Studio drops its own copy as soon as PayPal refuses it, so the token to end is the one PayPal holds.
+A sync keeps getting `403` while PayPal still hands out a token minted before you enabled the feature: it returns the same token for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785). PayPal Emulator drops its own copy as soon as PayPal refuses it, so the token to end is the one PayPal holds.
 
-Once a sync has been refused for that reason, the sync menu in the header offers **Mint a new token** on the sandbox target (not in the sandbox snapshot). Click it: Studio asks PayPal to end the old token, mints a new one, and says whether the new one carries the reporting scope. If it does, click **Sync sandbox data**. If it still does not, Transaction Search is off for the app: turn it on at developer.paypal.com, then click **Mint a new token** again.
+Once a sync has been refused for that reason, the sync menu in the header offers **Mint a new token** on the sandbox target (not in the sandbox snapshot). Click it: PayPal Emulator asks PayPal to end the old token, mints a new one, and says whether the new one carries the reporting scope. If it does, click **Sync sandbox data**. If it still does not, Transaction Search is off for the app: turn it on at developer.paypal.com, then click **Mint a new token** again.
 
 Once the scope is live, a payment takes up to three hours to appear in Transaction Search ([PayPal's reporting API reference](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/reporting_transactions_v1.json)), so a sync that finds nothing is not a failure. [Syncing](#syncing) covers what a sync fetches.
 
 ### Webhook verification says FAILURE
 
-PayPal checked the signature and rejected it, so Studio stores the delivery for inspection and never forwards it. That is a different state from Studio failing to reach PayPal to ask, which holds the delivery and lets PayPal retry. ["PayPal said no" is not "Studio could not ask"](/docs/webhooks#paypal-said-no-is-not-studio-could-not-ask) tells the two apart.
+PayPal checked the signature and rejected it, so PayPal Emulator stores the delivery for inspection and never forwards it. That is a different state from PayPal Emulator failing to reach PayPal to ask, which holds the delivery and lets PayPal retry. ["PayPal said no" is not "PayPal Emulator could not ask"](/docs/webhooks#paypal-said-no-is-not-studio-could-not-ask) tells the two apart.
 
 ### Forwarding attempts show no answer
 
-Studio has nowhere to deliver, or cannot reach where it delivers. The header chip reads **Webhooks: off** when no forward target is set, and names the host followed by **unreachable** when your app is not answering there. Start your app, or set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target). [Acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery) lists what PayPal is told in each case.
+PayPal Emulator has nowhere to deliver, or cannot reach where it delivers. The header chip reads **Webhooks: off** when no forward target is set, and names the host followed by **unreachable** when your app is not answering there. Start your app, or set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target). [Acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery) lists what PayPal is told in each case.
 
 ### Which sandbox account approves an order
 

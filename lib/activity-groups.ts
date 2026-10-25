@@ -11,7 +11,7 @@
  * matches on (paymentIdsNamedBy and subscriptionIdsNamedBy in
  * lib/request-correlation.ts):
  *
- *   • a payment is keyed by Studio's row key. For an order that IS the order
+ *   • a payment is keyed by PayPal Emulator's row key. For an order that IS the order
  *     id a capture, authorization or refund delivery names in
  *     `relatedOrderId`, which is how the Payments timeline attaches them.
  *     For a Transaction Search reporting row it is the key lib/payment-key.ts

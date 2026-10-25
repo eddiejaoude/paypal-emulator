@@ -193,7 +193,7 @@ describe("unwrap", () => {
     ["an empty error string", { success: false, error: "" }],
   ])("names a next step when a failure carries %s", (_label, result) => {
     expect(() => unwrap(result)).toThrow(
-      /The Studio action failed and reported no reason\. .*call this tool again\./,
+      /The PayPal Emulator action failed and reported no reason\. .*call this tool again\./,
     );
   });
 });
@@ -212,7 +212,7 @@ describe("tunnelOrThrow / pollerOrThrow", () => {
     // clause of its own, which is the duplication #431 removed.
     const webhookError =
       "PayPal would not register this tunnel's webhook: 401. No events " +
-      "will reach Studio until one is registered: stop and start the tunnel " +
+      "will reach PayPal Emulator until one is registered: stop and start the tunnel " +
       "to try again.";
 
     expect(() => tunnelOrThrow({ error: null, webhookError })).toThrow(

@@ -1,5 +1,5 @@
 /**
- * What a delivery IS, and what may leave Studio because of it — the front
+ * What a delivery IS, and what may leave PayPal Emulator because of it — the front
  * half of lib/webhook-ingest.ts: readBodyCapped, resolveVerification,
  * isPlausiblySigned, forwardStored / queueForwardStored and the refusal log.
  *
@@ -132,7 +132,7 @@ describe("resolveVerification — a delivery off the tunnel", () => {
     expect(await ask({ timeoutMs: 20 })).toBe("verification-pending");
   });
 
-  it("is held when PayPal answers something Studio cannot read", async () => {
+  it("is held when PayPal answers something PayPal Emulator cannot read", async () => {
     router.on(VERIFY_PATH, { text: "<html>maintenance</html>" });
     expect(await ask({})).toBe("verification-pending");
   });
@@ -147,7 +147,7 @@ describe("resolveVerification — a delivery off the tunnel", () => {
   it("is terminally unverified when no answer is possible for it", async () => {
     router.on(VERIFY_PATH, { neverAnswers: true });
     // Not plausibly signed: signature-less junk gets a definitive answer and
-    // a 2xx rather than a 503 it can retry at Studio forever.
+    // a 2xx rather than a 503 it can retry at PayPal Emulator forever.
     expect(await ask({ recoverable: false, timeoutMs: 20 })).toBe("unverified");
   });
 
@@ -156,7 +156,7 @@ describe("resolveVerification — a delivery off the tunnel", () => {
     expect(router.calls).toHaveLength(0);
   });
 
-  it("is unverified without asking when Studio has no credentials", async () => {
+  it("is unverified without asking when PayPal Emulator has no credentials", async () => {
     // No stored profile is the whole of "no credentials" now — the env pair
     // stopped being one in Phase 2.
     await clearStoredProfiles();
@@ -165,7 +165,7 @@ describe("resolveVerification — a delivery off the tunnel", () => {
   });
 
   it("never accepts a locally-signed tunnel delivery", async () => {
-    // Studio's offline key is published and the emulator's certificate is
+    // PayPal Emulator's offline key is published and the emulator's certificate is
     // served to anyone who asks, so a tunnel delivery wearing either is
     // exactly what an attacker would send. Only PayPal's answer counts.
     const rawBody = eventBody({ id: "WH-LOCAL-SIGNED-OVER-TUNNEL" });
@@ -288,7 +288,7 @@ describe("resolveVerification — a delivery that reached loopback", () => {
     ).toBe("studio-signed");
   });
 
-  it("is failed when a Studio-signed delivery was tampered with", async () => {
+  it("is failed when a PayPal Emulator-signed delivery was tampered with", async () => {
     const rawBody = eventBody({ id: "WH-HMAC-TAMPERED" });
     const { signWebhookDelivery } = await openSignature();
     const transmissionId = "WH-MOCK-HMAC-2";
@@ -307,9 +307,9 @@ describe("resolveVerification — a delivery that reached loopback", () => {
     ).toBe("failed");
   });
 
-  it("is unverified for a delivery carrying no signature Studio can check", async () => {
+  it("is unverified for a delivery carrying no signature PayPal Emulator can check", async () => {
     // A replayed REAL PayPal delivery, or a hand-rolled curl: its
-    // transmission id is not one Studio issued, so there is no Studio HMAC
+    // transmission id is not one PayPal Emulator issued, so there is no PayPal Emulator HMAC
     // to compare and it must not be reported as tampered.
     const rawBody = eventBody({ id: "WH-REPLAYED-REAL" });
     expect(

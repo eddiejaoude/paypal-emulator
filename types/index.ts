@@ -10,13 +10,13 @@ import type { Money } from "@/lib/money";
 
 // ─── Payments: two distinct PayPal models ────────────────────────────────────
 //
-// PayPal exposes money in two shapes and Studio keeps them apart, because
+// PayPal exposes money in two shapes and PayPal Emulator keeps them apart, because
 // conflating them means inventing fields PayPal never sent:
 //
 //   Order              an Orders v2 resource (POST /v2/checkout/orders). A
 //                      checkout object with a real `intent` — CAPTURE or
-//                      AUTHORIZE — that drives its lifecycle. Studio's offline
-//                      emulator creates these; its ids are Studio's `ORD-…`.
+//                      AUTHORIZE — that drives its lifecycle. PayPal Emulator's offline
+//                      emulator creates these; its ids are PayPal Emulator's `ORD-…`.
 //
 //   PaymentTransaction a reporting record from Transaction Search
 //                      (GET /v1/reporting/transactions), classified by its own
@@ -27,7 +27,7 @@ import type { Money } from "@/lib/money";
 //                      `transaction_id` (kept verbatim in `transactionId`) is
 //                      not guaranteed to identify a capture. PayPal states
 //                      outright that a transaction ID "is not unique in the
-//                      reporting system", so Studio keys the row itself: `id`
+//                      reporting system", so PayPal Emulator keys the row itself: `id`
 //                      (see lib/payment-key.ts). Its tie to another PayPal
 //                      resource is `paypal_reference_id` +
 //                      `paypal_reference_id_type`.
@@ -36,12 +36,12 @@ import type { Money } from "@/lib/money";
 // discriminated by `kind`. Never widen one into the other: an `Order` without
 // a genuine intent, or a `PaymentTransaction` with one, is fabricated data.
 
-// Status values Studio renders for a payment row.
+// Status values PayPal Emulator renders for a payment row.
 // APPROVED = buyer approved, awaiting capture (set by the emulator's /approve)
 // AUTHORIZED = funds reserved (intent AUTHORIZE), awaiting capture or void
 // PARTIALLY_REFUNDED / PENDING (settlement) mirror real capture statuses:
 // a capture can be partially refunded, and an eCheck capture returns 201
-// while its money is still settling. PENDING_SETTLEMENT is Studio's row
+// while its money is still settling. PENDING_SETTLEMENT is PayPal Emulator's row
 // label for the latter (the wire responses use PayPal's real shapes).
 export type PaymentStatus =
   | "COMPLETED"
@@ -58,7 +58,7 @@ export type PaymentStatus =
  * The statuses a reporting record can hold. APPROVED / AUTHORIZED / VOIDED
  * are Orders v2 lifecycle states — Transaction Search has no code for them
  * (see lib/transaction-status.ts), so they can only ever describe an Order.
- * PARTIALLY_REFUNDED stays in the union for round-tripping: pre-split Studio
+ * PARTIALLY_REFUNDED stays in the union for round-tripping: pre-split PayPal Emulator
  * versions could write it to a synced row, and migrated databases keep it.
  */
 export type TransactionStatus = Exclude<
@@ -80,7 +80,7 @@ export type PayPalReferenceType = "ODR" | "TXN" | "SUB" | "PAP" | (string & {});
 /** Fields every payment row on the Payments page has, whatever its kind. */
 export interface PaymentBase {
   /**
-   * STUDIO'S ROW KEY — the primary key of one row in Studio's mirror, and the
+   * PAYPAL EMULATOR'S ROW KEY — the primary key of one row in PayPal Emulator's mirror, and the
    * `/dashboard/payments/<id>` URL segment. For an `Order` it is the Orders v2
    * order id, which identifies a single PayPal resource. For a
    * `PaymentTransaction` it is derived from the immutable reporting fields
@@ -131,7 +131,7 @@ export interface Order extends PaymentBase {
 
 /**
  * A row returned by Transaction Search. There is deliberately no `intent`:
- * the reporting API does not report one, and Studio must not invent it.
+ * the reporting API does not report one, and PayPal Emulator must not invent it.
  */
 export interface PaymentTransaction extends PaymentBase {
   kind: "transaction";
@@ -143,7 +143,7 @@ export interface PaymentTransaction extends PaymentBase {
    * NOT a row identifier. PayPal's Transaction Search reference states
    * outright: "A transaction ID is not unique in the reporting system. The
    * response can list two transactions with the same ID." Every row instead
-   * carries its own `eventCode` classifying what that row records. Studio
+   * carries its own `eventCode` classifying what that row records. PayPal Emulator
    * therefore keys rows by `id` and treats a shared transaction_id as
    * ordinary, not as a conflict to resolve by dropping data.
    */
@@ -187,11 +187,11 @@ export type PaymentRecord = Order | PaymentTransaction;
  *   'emulator'   — a resource the local emulator created. Offline there is
  *                  no reporting API, so the emulator IS the ledger and its
  *                  rows count.
- *   'proxy'      — an order Studio saw pass through the recording proxy when
+ *   'proxy'      — an order PayPal Emulator saw pass through the recording proxy when
  *                  the developer's own app called PayPal. Real, and hours
  *                  ahead of Transaction Search, which takes up to three
  *                  hours to publish a transaction.
- *   'orders_api' — an order Studio fetched from the Orders v2 API by id,
+ *   'orders_api' — an order PayPal Emulator fetched from the Orders v2 API by id,
  *                  after a buyer approval return (lib/approval-sync.ts).
  *   'webhook'    — an order a signature-verified (or polled) capture event
  *                  confirmed: PayPal itself said the money moved, carrying
@@ -279,7 +279,7 @@ export function orderIntent(payment: PaymentRecord): OrderIntent | undefined {
 /**
  * The PayPal-side id to SHOW for a row — an order's Orders v2 id, or a
  * reporting row's `transaction_id`. This is the value a developer recognises
- * and can look up at PayPal; `payment.id` is Studio's row key and is not.
+ * and can look up at PayPal; `payment.id` is PayPal Emulator's row key and is not.
  */
 export function paypalIdFor(payment: PaymentRecord): string {
   return isPaymentTransaction(payment) ? payment.transactionId : payment.id;
@@ -287,7 +287,7 @@ export function paypalIdFor(payment: PaymentRecord): string {
 
 /**
  * The customer to SHOW for a row: the payer's name, else their email, else
- * the word "unknown". An order Studio observed before a payer approved it
+ * the word "unknown". An order PayPal Emulator observed before a payer approved it
  * names neither (lib/order-mapping.ts stores `customer: ""`), and an empty
  * string on screen reads as nothing at all, to a screen reader most of all
  * (#552). Only `customer` addresses a customer page, so a caller links this
@@ -336,7 +336,7 @@ export type DocumentedSubscriptionStatus =
   (typeof SUBSCRIPTION_STATUSES)[number];
 
 /**
- * What Studio stores and renders: a documented status, or the explicit
+ * What PayPal Emulator stores and renders: a documented status, or the explicit
  * UNKNOWN it uses for anything else — a status PayPal adds after this build,
  * or a row written by a future one. UNKNOWN is never a silent stand-in for a
  * real status: it wears its own badge, offers no lifecycle action, and the
@@ -381,7 +381,7 @@ export interface BillingPlan {
    * twice is not a fourteen-day trial billed once, and `total_cycles` 12 is
    * not the 0 that means "until cancelled" (issue #370).
    *
-   * Absent on a plan Studio synced or seeded, which declared none, and on a
+   * Absent on a plan PayPal Emulator synced or seeded, which declared none, and on a
    * row written before this field existed, whose declared cycles the older
    * build dropped rather than stored. Either way the flattened columns above
    * are all that survives, and the read rebuilds from them through
@@ -414,7 +414,7 @@ export interface Subscriber {
   nextBillingDate: string;
   /**
    * What the subscriber pays per cycle, or null when nothing PayPal sent
-   * states it: no last payment yet, and a plan Studio could not read or that
+   * states it: no last payment yet, and a plan PayPal Emulator could not read or that
    * has no fixed price. Null is shown as the word "Unknown" and never enters
    * a money figure, because 0 USD would be a price and a currency PayPal
    * never named (issue #881).
@@ -443,7 +443,7 @@ export interface Subscriber {
 
 /**
  * The subscription fields `PATCH /v1/billing/subscriptions/{id}` may override,
- * as Studio stores them. PayPal's patchable set is wider (pricing schemes,
+ * as PayPal Emulator stores them. PayPal's patchable set is wider (pricing schemes,
  * total cycles, taxes, payment preferences, start_time, payment source); these
  * four are the subscription-level ones that do not require modelling a plan
  * override inside the subscription, and each is echoed back by the GET.
@@ -465,12 +465,12 @@ export interface SubscriptionOverrides {
 
 // Webhook types
 //
-// Forwarding state — what happened between Studio and YOUR app. It says
+// Forwarding state — what happened between PayPal Emulator and YOUR app. It says
 // nothing about whether the event was verified or processed; those are
 // separate fields on WebhookEvent.
 //   DELIVERED — your handler returned 2xx
 //   FAILED    — forwarded, but your handler errored, refused, or timed out
-//   BLOCKED   — Studio refused to forward it (see blockReason)
+//   BLOCKED   — PayPal Emulator refused to forward it (see blockReason)
 //   PENDING   — never forwarded (no STUDIO_FORWARD_URL configured)
 export type WebhookDeliveryStatus =
   "DELIVERED" | "FAILED" | "BLOCKED" | "PENDING";
@@ -490,7 +490,7 @@ export interface WebhookDeliveryAttempt {
   error?: string;
   /** The PayPal transmission id the attempt carried, when it carried one. */
   transmissionId?: string;
-  /** What sent it; absent on attempts recorded before Studio tracked it. */
+  /** What sent it; absent on attempts recorded before PayPal Emulator tracked it. */
   trigger?: ForwardTrigger;
 }
 
@@ -518,18 +518,18 @@ export interface WebhookEvent {
    */
   verification?: EventVerification;
   /**
-   * Why Studio's forward policy refused to relay this delivery — null when it
+   * Why PayPal Emulator's forward policy refused to relay this delivery — null when it
    * was allowed. Present alongside a DELIVERED/FAILED status only when the
    * development bypass forwarded a rejected delivery anyway.
    */
   blockReason?: ForwardBlockReason | null;
   /**
-   * Where the delivery entered Studio. "unknown" for events stored before
-   * Studio tracked it — the forward policy treats that strictly.
+   * Where the delivery entered PayPal Emulator. "unknown" for events stored before
+   * PayPal Emulator tracked it — the forward policy treats that strictly.
    */
   origin?: DeliveryOrigin;
   /**
-   * Whether Studio applied this event to its own tables:
+   * Whether PayPal Emulator applied this event to its own tables:
    *   true  — applied
    *   false — tracked, and not applied
    *   null  — unknown; the event predates processing tracking, and the code
@@ -538,20 +538,20 @@ export interface WebhookEvent {
    */
   processed?: boolean | null;
   /**
-   * Why `processed` is false, when Studio recorded one (#876): see
+   * Why `processed` is false, when PayPal Emulator recorded one (#876): see
    * ProcessedReason in lib/webhook-policy.ts. Null for an applied event, for
-   * one Studio never tried to apply, and for one stored before reasons were.
+   * one PayPal Emulator never tried to apply, and for one stored before reasons were.
    */
   processedReason?: ProcessedReason | null;
   /**
    * The Test Lab fault case this delivery was deliberately made to exercise
-   * (#359), or null for an ordinary delivery. Marks it as Studio-generated
+   * (#359), or null for an ordinary delivery. Marks it as PayPal Emulator-generated
    * test traffic, and keeps it out of the handler's acceptance rate.
    */
   faultCase?: FaultCase | null;
   timestamp: string;
   /**
-   * How many times Studio's Retry forward re-sent this delivery. A PayPal
+   * How many times PayPal Emulator's Retry forward re-sent this delivery. A PayPal
    * redelivery is not a retry: it is another delivery, listed in `attempts`
    * with its own transmission id. See retryCount in lib/event-mapping.ts.
    */
@@ -596,7 +596,7 @@ export interface HealthCheck {
 // Environment
 export interface AppCredentials {
   clientId: string;
-  /** Studio only ever authenticates against PayPal's sandbox. */
+  /** PayPal Emulator only ever authenticates against PayPal's sandbox. */
   environment: "sandbox";
 }
 
@@ -609,7 +609,7 @@ export interface TunnelState {
   /** Why PayPal webhook registration failed (tunnel itself may still be up). */
   webhookError: string | null;
   /**
-   * True while Studio is automatically re-establishing a tunnel whose
+   * True while PayPal Emulator is automatically re-establishing a tunnel whose
    * process died unexpectedly. The UI shows this as its own state — the
    * tunnel is neither up nor cleanly stopped.
    */
@@ -682,7 +682,7 @@ export interface DashboardStats {
   completedPayments: number;
   activeSubscriptions: number;
   /**
-   * Handler acceptance over Studio's recent REAL webhook deliveries — the one
+   * Handler acceptance over PayPal Emulator's recent REAL webhook deliveries — the one
    * shared definition in lib/webhook-health. `rate` is null when there are no
    * real deliveries to measure (seeded samples never count), and `measured`
    * says how many deliveries it is measured over.
@@ -698,7 +698,7 @@ export type ActivityKind = "payment" | "webhook" | "subscriber";
 /**
  * How the item went, as a value rather than a colour.
  *
- * `blocked` is its own state on purpose: a delivery Studio refused to forward
+ * `blocked` is its own state on purpose: a delivery PayPal Emulator refused to forward
  * is not "still on its way" (`pending`) and not a handler failure (`failed`).
  * `neutral` is for the states where nothing is pending and nothing went
  * wrong — a voided authorization, a cancelled subscription.
@@ -747,7 +747,7 @@ export type ActivityItemDetail =
       kind: "payment";
       /** PayPal's id: the order id, or a reporting row's transaction_id. */
       resourceId: string;
-      /** Studio's row key, which is what tells two reporting rows apart. */
+      /** PayPal Emulator's row key, which is what tells two reporting rows apart. */
       rowKey: string;
       amount: Money;
     }
@@ -802,7 +802,7 @@ export interface ActivityGroup {
 
 // ─── Webhook event types ─────────────────────────────────────────────────────
 //
-// The event names Studio handles, as one shared constant so a typo in a new
+// The event names PayPal Emulator handles, as one shared constant so a typo in a new
 // branch fails typechecking instead of silently never matching. Names are
 // taken from PayPal's own list (developer.paypal.com/api/rest/webhooks/
 // event-names) — tests/unit/fixtures/paypal-event-names.txt holds a
@@ -858,7 +858,7 @@ export const WEBHOOK_EVENTS = {
   PAYOUTS_ITEM_CANCELED: "PAYMENT.PAYOUTS-ITEM.CANCELED",
   // The vault's two events. PayPal also sends
   // VAULT.PAYMENT-TOKEN.DELETION-INITIATED, for the asynchronous deletion a
-  // buyer starts from their own PayPal account; Studio's delete is the
+  // buyer starts from their own PayPal account; PayPal Emulator's delete is the
   // merchant's API call, which completes synchronously and sends DELETED.
   VAULT_PAYMENT_TOKEN_CREATED: "VAULT.PAYMENT-TOKEN.CREATED",
   VAULT_PAYMENT_TOKEN_DELETED: "VAULT.PAYMENT-TOKEN.DELETED",
@@ -922,7 +922,7 @@ export interface Dispute {
 
 /**
  * Who acted on a dispute. PayPal's own actor enum also has `ARBITER` (a
- * PayPal agent); Studio has no agents, so a transition is either the
+ * PayPal agent); PayPal Emulator has no agents, so a transition is either the
  * merchant's or the simulated buyer's.
  * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-message
  */
@@ -945,7 +945,7 @@ export type DisputeOfferType =
 export type DisputeOfferEvent = "PROPOSED" | "ACCEPTED" | "DENIED";
 
 /**
- * An uploaded evidence or message document. Studio stores the METADATA a
+ * An uploaded evidence or message document. PayPal Emulator stores the METADATA a
  * dispute response shows and never the bytes: the emulator is a development
  * tool, and a directory of buyers' receipts is not something it should own.
  */
@@ -1033,7 +1033,7 @@ export interface OrderTracker {
 //
 // Modelled on PayPal's Invoicing v2 shapes. Only the statuses the emulator can
 // actually reach are modelled: PayPal documents seventeen (MARKED_AS_PAID,
-// PAID_EXTERNAL, SHARED, …) and inventing a transition into one Studio never
+// PAID_EXTERNAL, SHARED, …) and inventing a transition into one PayPal Emulator never
 // performs would teach an integration a lifecycle production does not offer.
 // https://developer.paypal.com/docs/api/invoicing/v2/#definition-invoice_status
 
@@ -1043,7 +1043,7 @@ export type InvoiceStatus =
 /** One invoice line item — `items[]` in the Invoicing v2 invoice. */
 export interface InvoiceItem {
   name: string;
-  /** PayPal sends the quantity as a string; Studio stores the number. */
+  /** PayPal sends the quantity as a string; PayPal Emulator stores the number. */
   quantity: number;
   unitAmount: number;
 }
@@ -1055,7 +1055,7 @@ export interface InvoiceItem {
  * `method` is PayPal's whole `payment_method` enum, as
  * lib/emulator/openapi/specs/invoicing_v2.json carries it. It listed five of
  * the eight until #227 vendored that slice: `CREDIT_CARD`, `DEBIT_CARD` and
- * `OTHER` are values PayPal accepts and Studio answered 400 for, which is the
+ * `OTHER` are values PayPal accepts and PayPal Emulator answered 400 for, which is the
  * offline/sandbox disagreement this emulator exists to prevent, in the
  * direction that is harder to notice.
  * https://developer.paypal.com/docs/api/invoicing/v2/#definition-payment_detail
@@ -1114,7 +1114,7 @@ export interface Invoice {
 // PayPal's batch_enum and transaction_enum, minus the values only its own
 // portal can produce: a batch CANCELED comes from cancelling an uploaded
 // payouts file, and ONHOLD/REFUNDED/REVERSED items from PayPal's own risk and
-// reversal machinery. Studio reaches PENDING → PROCESSING → SUCCESS | DENIED,
+// reversal machinery. PayPal Emulator reaches PENDING → PROCESSING → SUCCESS | DENIED,
 // and per item SUCCESS | FAILED | BLOCKED | UNCLAIMED | RETURNED.
 // https://developer.paypal.com/docs/api/payments.payouts-batch/v1/#definition-batch_status
 
@@ -1180,7 +1180,7 @@ export type VaultTokenKind = "SETUP" | "PAYMENT";
 
 /**
  * PayPal's `payment_token_status`, restricted to the values this flow reaches.
- * PayPal also documents TOKENIZED (network tokenization, which Studio does
+ * PayPal also documents TOKENIZED (network tokenization, which PayPal Emulator does
  * not emulate).
  * https://developer.paypal.com/docs/api/payment-tokens/v3/#definition-payment_token_status
  */
@@ -1198,7 +1198,7 @@ export type VaultSourceType = "CARD" | "PAYPAL";
 /**
  * A saved payment method, or the setup token on its way to becoming one.
  *
- * Studio stores what PayPal returns and nothing more: for a card that is the
+ * PayPal Emulator stores what PayPal returns and nothing more: for a card that is the
  * brand, the last four digits and the expiry — never the number, never the
  * security code, which is exactly the point of a vault.
  */
@@ -1216,7 +1216,7 @@ export interface VaultToken {
   /**
    * The caller's own customer reference (`customer.merchant_customer_id`),
    * when it sent one. PayPal's documented purpose for it is mapping its
-   * customer id onto the merchant's, so Studio keeps it verbatim.
+   * customer id onto the merchant's, so PayPal Emulator keeps it verbatim.
    */
   merchantCustomerId?: string;
   /**

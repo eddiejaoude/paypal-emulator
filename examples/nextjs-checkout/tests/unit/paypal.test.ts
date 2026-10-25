@@ -67,7 +67,7 @@ describe("PayPal client boundaries", () => {
     ]) {
       vi.stubEnv("PAYPAL_API_BASE", refused);
       expect(() => checkoutApiBase("studio"), refused).toThrow(
-        /loopback Studio server/,
+        /loopback PayPal Emulator server/,
       );
       expect(checkoutApiBase("sandbox").hostname).toBe(
         "api-m.sandbox.paypal.com",
@@ -75,11 +75,11 @@ describe("PayPal client boundaries", () => {
     }
   });
 
-  it("links to the Studio it is configured to talk to", () => {
+  it("links to the PayPal Emulator it is configured to talk to", () => {
     expect(checkoutDashboardUrl("studio")).toBe(
       "http://127.0.0.1:2999/dashboard/requests",
     );
-    // A hardcoded default port would send a developer running Studio
+    // A hardcoded default port would send a developer running PayPal Emulator
     // elsewhere to a page that is not there.
     vi.stubEnv("PAYPAL_API_BASE", "http://localhost:4999/api/paypal");
     expect(checkoutDashboardUrl("studio")).toBe(
@@ -105,7 +105,7 @@ describe("PayPal client boundaries", () => {
     await expect(createOrder(order)).resolves.toEqual({
       ok: false,
       message:
-        "PayPal sandbox needs your own sandbox credentials. Set PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in .env.local, restart the demo, then try again. Switch back to Studio to run the demo offline.",
+        "PayPal sandbox needs your own sandbox credentials. Set PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in .env.local, restart the demo, then try again. Switch back to PayPal Emulator to run the demo offline.",
     });
 
     // Whitespace is not a credential, and only the variable that is actually
@@ -123,7 +123,7 @@ describe("PayPal client boundaries", () => {
     // have asked PayPal for a token with a credential pair nobody owns.
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // Studio keeps the emulator's documented pair, so offline needs no file.
+    // PayPal Emulator keeps the emulator's documented pair, so offline needs no file.
     vi.stubEnv("PAYPAL_CLIENT_ID", "");
     vi.stubEnv("PAYPAL_CLIENT_SECRET", "");
     fetchMock.mockResolvedValueOnce(
@@ -154,7 +154,7 @@ describe("PayPal client boundaries", () => {
     await captureOrder("ORDER-1", "request-2", "sandbox");
 
     // The same credentials against a second target exchange a second token:
-    // a cache key without the base would have replayed Studio's token to
+    // a cache key without the base would have replayed PayPal Emulator's token to
     // PayPal.
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
@@ -170,9 +170,9 @@ describe("PayPal client boundaries", () => {
       new Headers(fetchMock.mock.calls[3]?.[1]?.headers).get("Authorization"),
     ).toBe("Bearer sandbox-token");
 
-    // Studio is told the call is its own example store's, token exchange
+    // PayPal Emulator is told the call is its own example store's, token exchange
     // included, so its Overview and Health never count the demo as the
-    // reader's app. PayPal's sandbox is never sent Studio's header.
+    // reader's app. PayPal's sandbox is never sent PayPal Emulator's header.
     for (const index of [0, 1]) {
       expect(
         new Headers(fetchMock.mock.calls[index]?.[1]?.headers).get(
@@ -189,16 +189,16 @@ describe("PayPal client boundaries", () => {
     }
   });
 
-  it("verifies a forwarded delivery through Studio and any other against PayPal", () => {
+  it("verifies a forwarded delivery through PayPal Emulator and any other against PayPal", () => {
     expect(
       webhookVerificationTarget(new Headers({ "x-studio-forwarded": "1" })),
     ).toBe("studio");
-    // Studio re-forwards with the same marker, whatever it carries.
+    // PayPal Emulator re-forwards with the same marker, whatever it carries.
     expect(
       webhookVerificationTarget(new Headers({ "x-studio-forwarded": "retry" })),
     ).toBe("studio");
     expect(webhookVerificationTarget(new Headers())).toBe("sandbox");
-    // An empty value is not a Studio forward: PayPal delivered it.
+    // An empty value is not a PayPal Emulator forward: PayPal delivered it.
     expect(
       webhookVerificationTarget(new Headers({ "x-studio-forwarded": "" })),
     ).toBe("sandbox");
@@ -401,9 +401,9 @@ describe("PayPal client boundaries", () => {
     return error;
   }
 
-  /** The copy a refused Studio connection produces for one address. */
+  /** The copy a refused PayPal Emulator connection produces for one address. */
   function studioUnreachable(address: string): string {
-    return `Studio could not be reached at ${address}, the address PAYPAL_API_BASE resolves to. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`;
+    return `PayPal Emulator could not be reached at ${address}, the address PAYPAL_API_BASE resolves to. Start PayPal Emulator offline there, or point PAYPAL_API_BASE at the PayPal Emulator you are running, then try again.`;
   }
 
   it.each([
@@ -451,7 +451,7 @@ describe("PayPal client boundaries", () => {
       address: "127.0.0.1:2996",
       timedOut: true,
       message:
-        "Studio took too long to answer at 127.0.0.1:2996, the address PAYPAL_API_BASE resolves to. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.",
+        "PayPal Emulator took too long to answer at 127.0.0.1:2996, the address PAYPAL_API_BASE resolves to. Check that PayPal Emulator is running there, or point PAYPAL_API_BASE at the PayPal Emulator you are running, then try again.",
     },
     {
       boundary: "the sandbox, whose address no variable can move",
@@ -635,7 +635,7 @@ describe("PayPal client boundaries", () => {
     });
   });
 
-  it("refuses an approval link that is not loopback Studio", async () => {
+  it("refuses an approval link that is not loopback PayPal Emulator", async () => {
     vi.stubEnv("DEMO_APP_URL", "http://127.attacker.example:2998");
     expect(() => demoAppUrl()).toThrow(/loopback address/);
 
@@ -662,7 +662,7 @@ describe("PayPal client boundaries", () => {
   });
 
   it("accepts the emulator's own approval link across loopback names", () => {
-    // Verbatim from Studio's offline emulator: its HATEOAS links are built
+    // Verbatim from PayPal Emulator's offline emulator: its HATEOAS links are built
     // from `localhost` while PAYPAL_API_BASE (stubbed above) is `127.0.0.1`.
     const approveUrl = "http://localhost:2999/api/mock/approve?token=ORDER-1";
     expect(
@@ -687,7 +687,7 @@ describe("PayPal client boundaries", () => {
       ok: true,
       value: sandboxApproval,
     });
-    // Studio's own approve page is the wrong answer for an order PayPal
+    // PayPal Emulator's own approve page is the wrong answer for an order PayPal
     // created: nothing on this machine knows that order.
     expect(
       approvalUrl(

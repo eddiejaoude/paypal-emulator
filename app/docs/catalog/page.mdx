@@ -34,8 +34,8 @@ import { defineCatalog } from "@/lib/catalog/schema";
 
 export default defineCatalog({
   products: {
-    "studio-pro": {
-      name: "Studio Pro",
+    "acme-pro": {
+      name: "Acme Pro",
       description: "The Pro tier of our SaaS.",
       type: "SERVICE",
       category: "SOFTWARE",
@@ -43,7 +43,7 @@ export default defineCatalog({
   },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Pro monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 20, EUR: 19 }, // two PayPal plans
@@ -57,7 +57,7 @@ A price carries no more decimal places than its currency allows: two for most cu
 
 ## Applying
 
-The CLI is a thin client to Studio's own API, so there is exactly one code path to PayPal (retries and idempotency are reused). **Studio must be running** (`npm run dev`), and the environment you pass must match the mode Studio is in.
+The CLI is a thin client to PayPal Emulator's own API, so there is exactly one code path to PayPal (retries and idempotency are reused). **PayPal Emulator must be running** (`npm run dev`), and the environment you pass must match the mode PayPal Emulator is in.
 
 | Command                           | Does                                                      |
 | --------------------------------- | --------------------------------------------------------- |
@@ -100,8 +100,8 @@ If a key has no id yet, `planId` throws a directed error telling you to run `cat
 ```
 
 - **Offline is absent**: those ids are deterministic.
-- **Products are absent**: their ids are set explicitly on create, so they're the same everywhere and derived from the key (`studio-pro` → `STUDIO_PRO`).
-- **A flat `"sandbox"` entry** is what a pre-per-profile Studio wrote. It is still read, and when you have exactly one sandbox profile it is adopted into that profile's slot on first read, so an existing lockfile keeps working and no plan is created twice.
+- **Products are absent**: their ids are set explicitly on create, so they're the same everywhere and derived from the key (`acme-pro` → `ACME_PRO`).
+- **A flat `"sandbox"` entry** is what a pre-per-profile PayPal Emulator wrote. It is still read, and when you have exactly one sandbox profile it is adopted into that profile's slot on first read, so an existing lockfile keeps working and no plan is created twice.
 
 Sharing the catalog file and its lockfile gives a teammate everything they need; they run Apply against their own environment and get the same plans. The slot names your profile id, so a teammate whose profile is named differently applies into a slot of their own rather than reading ids from an account they cannot reach.
 
@@ -136,7 +136,7 @@ Pointing a plan at a **different product** is refused for the same reason, and t
 
 ```
 ✗ plan pro-monthly@USD needs a revision
-    product LEGACY_PRO → STUDIO_PRO
+    product LEGACY_PRO → ACME_PRO
 ```
 
 Point the plan back at its original product, or declare a new plan under the new one. Current subscribers stay where they are.
@@ -157,7 +157,7 @@ Everything on the page reads `paypal.catalog.ts` **from disk**, so a Save (or a 
 
 ## CI: fail the build on drift
 
-`catalog:status` exits non-zero when the environment has drifted from the file (or an immutable change is blocked), so a workflow can gate on it. Studio itself must be running, so build it once and start it against the offline emulator:
+`catalog:status` exits non-zero when the environment has drifted from the file (or an immutable change is blocked), so a workflow can gate on it. PayPal Emulator itself must be running, so build it once and start it against the offline emulator:
 
 ```yaml
 # .github/workflows/catalog-drift.yml
@@ -175,16 +175,16 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run build
-      - name: Start Studio
+      - name: Start PayPal Emulator
         run: npx next start -p 2999 &
-      - name: Wait for Studio
+      - name: Wait for PayPal Emulator
         run: |
           node -e "(async()=>{for(let i=0;i<60;i++){try{await fetch('http://127.0.0.1:2999');process.exit(0)}catch{}await new Promise(r=>setTimeout(r,1000))}process.exit(1)})()"
       - run: npm run catalog:apply -- offline # seed the throwaway emulator
       - run: npm run catalog:status -- offline
 ```
 
-Offline state in CI is throwaway, so the interesting assertion is the apply itself: the catalog file is valid, every id derives, and nothing is blocked by an immutable change. To gate on real sandbox drift instead, drop `STUDIO_OFFLINE` and add a sandbox profile to the Studio the workflow starts. Credentials come from the dashboard now, so a CI run needs a step that posts them rather than two environment variables.
+Offline state in CI is throwaway, so the interesting assertion is the apply itself: the catalog file is valid, every id derives, and nothing is blocked by an immutable change. To gate on real sandbox drift instead, drop `STUDIO_OFFLINE` and add a sandbox profile to the PayPal Emulator the workflow starts. Credentials come from the dashboard now, so a CI run needs a step that posts them rather than two environment variables.
 
 ## Not yet
 

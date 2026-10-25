@@ -9,7 +9,7 @@ import { appPageRoutes } from "./support/routes";
  */
 
 const PAGES: Array<[string, string]> = [
-  ["/docs", "PayPal Studio"],
+  ["/docs", "PayPal Emulator"],
   ["/docs/features", "Every feature"],
   ["/docs/modes", "Modes"],
   ["/docs/keyboard", "Keyboard shortcuts"],
@@ -43,7 +43,7 @@ test.describe("Docs", () => {
   test("the first Tab is a skip link into main", async ({ page }) => {
     await page.goto("/docs");
     await expect(
-      page.getByRole("heading", { level: 1, name: "PayPal Studio" }),
+      page.getByRole("heading", { level: 1, name: "PayPal Emulator" }),
     ).toBeVisible();
 
     await page.keyboard.press("Tab");
@@ -62,8 +62,8 @@ test.describe("Docs", () => {
   // The docs index is one of the two screens a cloned-and-running developer
   // reads first, so it carries the trademark line too (#1026). Once: it is a
   // callout under the intro, not page chrome repeated on every docs page.
-  // No "open-source" in it while #899 decides whether Studio may say that.
-  test("the docs index says once that Studio is not affiliated with PayPal", async ({
+  // No "open-source" in it while #899 decides whether PayPal Emulator may say that.
+  test("the docs index says once that PayPal Emulator is not affiliated with PayPal", async ({
     page,
   }) => {
     await page.goto("/docs");

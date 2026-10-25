@@ -2,10 +2,10 @@
  * A stand-in for PayPal's REST API, for tests that need to control what
  * verify-webhook-signature answers.
  *
- * Studio's whole fail-closed design turns on three different answers to one
+ * PayPal Emulator's whole fail-closed design turns on three different answers to one
  * question — SUCCESS, FAILURE, and "no answer at all" — and the last one is
  * unreachable in a test suite that can only talk to the real PayPal. This
- * serves the two endpoints Studio calls on that path and lets a spec choose
+ * serves the two endpoints PayPal Emulator calls on that path and lets a spec choose
  * the reply:
  *
  *   POST /v1/oauth2/token                            → an access token
@@ -106,8 +106,8 @@
  * That is how the env-switch server gets its 401 (#229) — no spec on it
  * touches /_mode, and it must not have to.
  *
- * Studio only ever talks to this because a test set STUDIO_PAYPAL_API_BASE,
- * which is loopback-only (see lib/env.ts) — the only PayPal host Studio can
+ * PayPal Emulator only ever talks to this because a test set STUDIO_PAYPAL_API_BASE,
+ * which is loopback-only (see lib/env.ts) — the only PayPal host PayPal Emulator can
  * resolve without it is the sandbox.
  */
 import { createServer } from "node:http";
@@ -124,7 +124,7 @@ let pollFailure = null;
 let pollRequests = [];
 /**
  * Whether a next-page request waits for a list request with no start_time,
- * and the parked answers. It lets a spec put Studio's auto-sync, which lists
+ * and the parked answers. It lets a spec put PayPal Emulator's auto-sync, which lists
  * this endpoint with no window, in the middle of the relay's paging on every
  * run instead of only when the machine is slow enough (#1042).
  */
@@ -142,9 +142,9 @@ let parkedPages = [];
  */
 const HOLD_CAP_MS = 10_000;
 
-/** Every verification request received, so specs can assert Studio asked. */
+/** Every verification request received, so specs can assert PayPal Emulator asked. */
 const verifications = [];
-/** Every simulate-event request, so specs can assert what Studio asked for. */
+/** Every simulate-event request, so specs can assert what PayPal Emulator asked for. */
 const simulations = [];
 /** Every Transaction Search query, so specs can assert the filters sent (#49). */
 let searches = [];
@@ -182,7 +182,7 @@ const catalogPlans = new Map();
  */
 const UNSCOPED_TOKEN = "FAKE-TOKEN-UNSCOPED";
 let staleToken = false;
-/** Every terminate body received, so a spec can assert what Studio sent. */
+/** Every terminate body received, so a spec can assert what PayPal Emulator sent. */
 let terminations = [];
 
 /**
@@ -190,7 +190,7 @@ let terminations = [];
  * falls inside whatever sync window the test set, and shaped as the real
  * report is: two rows, one of them the fee row that shares its
  * transaction_id (`balance_affecting_records_only=N` is what asks for it),
- * which is exactly the pair Studio's row keys exist for.
+ * which is exactly the pair PayPal Emulator's row keys exist for.
  *
  * Plus whatever a spec registered at POST /_reported-orders: PayPal publishes
  * an order hours after it happened, and that delay is the whole subject of
@@ -236,7 +236,7 @@ function transactionsPage() {
 /**
  * The reporting row PayPal publishes for an order, hours after it was made.
  * `paypal_reference_id` + type 'ODR' is the only thing tying it back to the
- * order id, which is exactly what Studio's supersede pass reads.
+ * order id, which is exactly what PayPal Emulator's supersede pass reads.
  */
 function reportedOrderRow(order, at) {
   return {
@@ -391,7 +391,7 @@ function activeSubscription(id) {
 
 /**
  * The prefix of a subscription id this fake answers as one in its first
- * cycle: no `billing_info.last_payment`, on a plan Studio never synced and
+ * cycle: no `billing_info.last_payment`, on a plan PayPal Emulator never synced and
  * this fake does not hold, so nothing states its price (#881).
  */
 const UNPRICED_SUBSCRIPTION_PREFIX = "I-TRIAL";
@@ -493,7 +493,7 @@ createServer((req, res) => {
   if (req.method === "GET" && url === "/_webhook-patches") {
     return json(res, 200, webhookPatches);
   }
-  // How many token exchanges arrived. What Studio's PayPal traffic COSTS is a
+  // How many token exchanges arrived. What PayPal Emulator's PayPal traffic COSTS is a
   // claim the docs make (once per sync attempt, once per uncached /dashboard
   // render), and this is the only place it can be counted (#229).
   if (req.method === "GET" && url === "/_tokens") {
@@ -720,7 +720,7 @@ createServer((req, res) => {
 
     if (req.method === "POST" && url === "/v1/oauth2/token") {
       // Counted before the mode is consulted: a refused exchange is still a
-      // request that left Studio, which is the thing being measured.
+      // request that left PayPal Emulator, which is the thing being measured.
       tokenRequests += 1;
       const authorization = String(req.headers.authorization ?? "");
       const encoded = authorization.startsWith("Basic ")
@@ -740,7 +740,7 @@ createServer((req, res) => {
           error_description: "Client Authentication failed",
         });
       }
-      // Short-lived on purpose: Studio caches tokens per API base, and a long
+      // Short-lived on purpose: PayPal Emulator caches tokens per API base, and a long
       // TTL would let one spec's token outlive the mode it was minted under.
       // `scope` and `app_id` are what the token inspector reads, and real
       // PayPal sends both on every exchange.
@@ -771,7 +771,7 @@ createServer((req, res) => {
         transmission_id: payload.transmission_id,
         transmission_time: payload.transmission_time,
         eventId: payload.webhook_event?.id,
-        // The request BYTES, so a spec can prove Studio spliced the delivery
+        // The request BYTES, so a spec can prove PayPal Emulator spliced the delivery
         // it received in verbatim rather than re-serialising it.
         raw,
         mode,
@@ -781,7 +781,7 @@ createServer((req, res) => {
       if (mode === "GARBAGE") return json(res, 200, { unexpected: true });
       // What real PayPal answers when the verification request itself is
       // invalid — junk cert_url, malformed fields. A verdict on the QUESTION,
-      // not the signature: Studio must settle these, never hold them.
+      // not the signature: PayPal Emulator must settle these, never hold them.
       if (mode === "INVALID") {
         return json(res, 400, {
           name: "VALIDATION_ERROR",
@@ -790,7 +790,7 @@ createServer((req, res) => {
         });
       }
       // A PayPal that accepts the request and then says nothing — the case
-      // that used to cost Studio 15s × 3 attempts plus backoff, i.e. far
+      // that used to cost PayPal Emulator 15s × 3 attempts plus backoff, i.e. far
       // more than PayPal's own ~30s acknowledgement window. The socket is
       // simply left open; whatever ends this call is the CALLER's budget.
       if (mode === "HANG") return;
@@ -988,7 +988,7 @@ createServer((req, res) => {
       });
     }
 
-    // Anything else Studio might call while these specs run.
+    // Anything else PayPal Emulator might call while these specs run.
     return json(res, 404, { name: "RESOURCE_NOT_FOUND" });
   });
 }).listen(PORT, "127.0.0.1");

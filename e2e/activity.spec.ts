@@ -12,7 +12,7 @@ import type { ActivityItem } from "@/types";
  *
  * Four claims, none of which a unit test can make: the page groups the SAME
  * feed the sidebar panel shows, a group opens and closes the way a Payments
- * row does, the badge counts what Studio ingests and clears when the page is
+ * row does, the badge counts what PayPal Emulator ingests and clears when the page is
  * looked at, and no resource page grows an unseen count. Health's persistent
  * pass/warn/fail status (#452) is deliberately not an unseen badge and is
  * excluded from that last claim.

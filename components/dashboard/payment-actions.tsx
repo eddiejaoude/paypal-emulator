@@ -40,13 +40,13 @@ interface Props {
   /** Already refunded (partial refunds) — remaining = amount − this. */
   refundedAmount?: number;
   /**
-   * Whether Studio's API target is its local emulator. Every action below
+   * Whether PayPal Emulator's API target is its local emulator. Every action below
    * only exists there, so this decides whether the row has any at all.
    */
   offline: boolean;
   /**
-   * How Studio came to have this row. An observation (`proxy` or
-   * `orders_api`) is the one kind Studio may forget, because it is the one
+   * How PayPal Emulator came to have this row. An observation (`proxy` or
+   * `orders_api`) is the one kind PayPal Emulator may forget, because it is the one
    * kind PayPal might never report: the sync owns a `reporting` row and the
    * reseed owns an `emulator` one.
    */
@@ -61,7 +61,7 @@ type Confirming = "refund" | "void" | "remove" | null;
  * refuses all six actions outside offline mode, for exactly this reason.
  */
 const EMULATOR_ONLY =
-  "This order is real in PayPal's sandbox. Only Studio's lifecycle actions " +
+  "This order is real in PayPal's sandbox. Only PayPal Emulator's lifecycle actions " +
   "are emulator only because their capture and authorization ids do not " +
   "identify resources at PayPal.";
 
@@ -71,7 +71,7 @@ const EMULATOR_ONLY =
  * pressing it, not after.
  */
 const REMOVAL_WHY =
-  "Removes the row from Studio only. The order still exists at PayPal and " +
+  "Removes the row from PayPal Emulator only. The order still exists at PayPal and " +
   "nothing is sent there. Use it when PayPal will never report the " +
   "payment: an abandoned checkout, or an order belonging to a different " +
   "sandbox profile.";
@@ -163,7 +163,7 @@ function NoActionsNote({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [cancelClose, placeTooltip, tooltipVisible]);
-  // A sandbox order waits for its buyer at PayPal, where Studio's own
+  // A sandbox order waits for its buyer at PayPal, where PayPal Emulator's own
   // approval page cannot stand in for the wallet.
   if (status === "PENDING") {
     return <span className="text-[11px] text-zinc-400">awaiting buyer</span>;
@@ -262,7 +262,7 @@ export function PaymentActions({
   const toast = useToast();
   const { run: runAction, isPending } = useServerAction({
     fallbackError:
-      "Studio could not update that payment. Reload the page to see the " +
+      "PayPal Emulator could not update that payment. Reload the page to see the " +
       "payment's status, then try again.",
   });
   const [confirming, setConfirming] = useState<Confirming>(null);
@@ -296,7 +296,7 @@ export function PaymentActions({
   // Focus follows the question, both ways. The press that asks it unmounts
   // the button it came from, so without this focus falls to <body>: the
   // question is on screen with nobody told about it, and the answer takes
-  // several tabs to reach. Keep is the safe half, which is where Studio's
+  // several tabs to reach. Keep is the safe half, which is where PayPal Emulator's
   // two other confirmations put it (settings-reset.tsx,
   // settings-credentials.tsx). Keep then unmounts itself, so the way back
   // is the control the developer started from.
@@ -383,10 +383,10 @@ export function PaymentActions({
     status === "REFUNDED" || status === "DECLINED" || status === "VOIDED";
   const refundable = status === "COMPLETED" || status === "PARTIALLY_REFUNDED";
 
-  // An observation: Studio saw this payment before PayPal reported it, and
+  // An observation: PayPal Emulator saw this payment before PayPal reported it, and
   // PayPal may never report it (an abandoned checkout, or an order belonging
   // to a sandbox profile other than the selected one). That is the one row
-  // Studio owns outright, so it is the one row with a Remove: a sync owns a
+  // PayPal Emulator owns outright, so it is the one row with a Remove: a sync owns a
   // `reporting` row and the reseed owns an `emulator` one, and
   // removeObservedPayment refuses both whatever this component renders.
   //

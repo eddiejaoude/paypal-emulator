@@ -33,7 +33,7 @@ export async function ApprovalCard({
 }: {
   token?: string;
   /**
-   * The app window's origin when Studio's v6 SDK shim opened this page as its
+   * The app window's origin when PayPal Emulator's v6 SDK shim opened this page as its
    * checkout popup (#620); app/approve/page.tsx has already checked it.
    */
   shimOpenerOrigin?: string;
@@ -46,8 +46,8 @@ export async function ApprovalCard({
           Offline checkout unavailable
         </SectionLabel>
         <p className="mt-2 text-sm text-zinc-300">
-          Studio is showing real PayPal data, so the offline checkout is
-          disabled. Real orders are approved by a sandbox buyer at PayPal.
+          PayPal Emulator is showing real PayPal data, so the offline checkout
+          is disabled. Real orders are approved by a sandbox buyer at PayPal.
         </p>
       </>
     );

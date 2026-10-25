@@ -30,7 +30,7 @@ export type CheckoutActionState = {
 
 /**
  * The selected target is browser state: a session cookie, so a new browser
- * starts on Studio and nothing about the choice outlives the window. The
+ * starts on PayPal Emulator and nothing about the choice outlives the window. The
  * webhook route never reads it, because a delivery carries its own evidence.
  */
 export async function selectedCheckoutTarget(): Promise<CheckoutTarget> {

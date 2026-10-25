@@ -8,7 +8,8 @@ import { LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
 
 export const metadata: Metadata = {
-  title: "PayPal Studio: the local developer dashboard for PayPal integrations",
+  title:
+    "PayPal Emulator: the local developer dashboard for PayPal integrations",
   description:
     "Open-source local dashboard for your PayPal integration: inspect payments, subscriptions, and webhooks, fire real API calls, and rehearse every failure, fully offline, with no PayPal account.",
 };
@@ -73,7 +74,7 @@ const DATA_FLOW: Array<{ mode: string; detail: string }> = [
   {
     mode: "Local emulator",
     detail:
-      "No PayPal account, and no call from the dashboard, the emulator or your integration reaches PayPal. It all answers on your machine. Saving a sandbox app is the one exception: Studio verifies the pair with PayPal before storing it.",
+      "No PayPal account, and no call from the dashboard, the emulator or your integration reaches PayPal. It all answers on your machine. Saving a sandbox app is the one exception: PayPal Emulator verifies the pair with PayPal before storing it.",
   },
   {
     mode: "PayPal sandbox",
@@ -105,7 +106,7 @@ const RESULTS: Array<{ title: string; desc: string }> = [
     title: "A webhook handler you trust",
     // "a subscriber's first quarter" is the journey's own name
     // (lib/journey-catalog.ts) — the page used to promise "a month", which
-    // is not a story Studio fires.
+    // is not a story PayPal Emulator fires.
     desc: "You've watched it verify signatures, reject tampered payloads, and survive a subscriber's first quarter fired in one click.",
   },
   {
@@ -122,7 +123,9 @@ function Wordmark() {
       <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-900 text-zinc-300">
         <IconStudioMark />
       </span>
-      <span className="text-sm font-semibold text-zinc-100">PayPal Studio</span>
+      <span className="text-sm font-semibold text-zinc-100">
+        PayPal Emulator
+      </span>
     </span>
   );
 }
@@ -186,9 +189,9 @@ export default function Home() {
             The local developer dashboard for your PayPal integration
           </h1>
           <p className="mt-5 max-w-2xl text-base leading-relaxed text-zinc-400 sm:text-lg">
-            Think Prisma Studio, but for payments: run Studio beside your app to
-            inspect orders, subscriptions, and webhooks, fire real API calls,
-            and rehearse every failure,{" "}
+            Run PayPal Emulator beside your app to inspect orders,
+            subscriptions, and webhooks, fire real API calls, and rehearse every
+            failure,{" "}
             <span className="text-zinc-200">
               fully offline, with no PayPal account
             </span>
@@ -254,9 +257,9 @@ export default function Home() {
             How it fits together
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
-            One Studio process gives your app a PayPal API, a webhook pipeline,
-            and a dashboard over everything that happens. Point your app at one
-            URL; Studio decides where it goes.
+            One PayPal Emulator process gives your app a PayPal API, a webhook
+            pipeline, and a dashboard over everything that happens. Point your
+            app at one URL; PayPal Emulator decides where it goes.
           </p>
           <div className="mt-6">
             <FlowDiagram />
@@ -270,7 +273,7 @@ export default function Home() {
             What leaves your machine
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
-            Studio runs on your machine and binds to{" "}
+            PayPal Emulator runs on your machine and binds to{" "}
             <code className="font-mono text-zinc-300">127.0.0.1</code>. What
             talks to the outside world depends on the mode you are in, and
             nothing but PayPal and the tunnel you start ever does.
@@ -304,11 +307,11 @@ export default function Home() {
               </h2>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
                 The happy path is the easy part of a payments integration.
-                Studio is built around everything else.
+                PayPal Emulator is built around everything else.
               </p>
             </div>
             {/* The grid is the curated subset — LANDING_CARDS, the features
-                marked as highlights — and everything Studio ships is one
+                marked as highlights — and everything PayPal Emulator ships is one
                 click away in the matrix, which renders from the same list.
                 No count is written here or on /docs/features: both read
                 LANDING_CARDS.length. */}
@@ -381,10 +384,10 @@ export default function Home() {
             Free, open source, yours
           </h2>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400">
-            Studio is MIT-licensed and built to be forked: stamp your own repo
-            URL with one command, keep the emulator in your template, and give
-            everyone who clones your project a working PayPal from the first{" "}
-            <code className="font-mono text-zinc-300">npm run dev</code>.
+            PayPal Emulator is MIT-licensed and built to be forked: stamp your
+            own repo URL with one command, keep the emulator in your template,
+            and give everyone who clones your project a working PayPal from the
+            first <code className="font-mono text-zinc-300">npm run dev</code>.
             Issues, ideas, and pull requests are welcome.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -424,8 +427,8 @@ export default function Home() {
             trademarks of PayPal, Inc. This is an independent open-source
             developer tool that integrates with PayPal&apos;s public APIs and is
             not endorsed by, sponsored by, or associated with PayPal, Inc.
-            Studio runs on your machine, binds to 127.0.0.1, and should never be
-            exposed to a network.
+            PayPal Emulator runs on your machine, binds to 127.0.0.1, and should
+            never be exposed to a network.
           </p>
         </footer>
       </main>

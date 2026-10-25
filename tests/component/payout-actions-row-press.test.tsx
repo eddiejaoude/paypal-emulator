@@ -272,7 +272,7 @@ describe("pressing the payout batch row away from its actions", () => {
 
 /**
  * The cell's status gate, which had nothing holding it before this branch: a
- * batch PayPal has closed offers no step for Studio to take at all
+ * batch PayPal has closed offers no step for PayPal Emulator to take at all
  * (app/actions/payout.ts refuses those transitions, so a button there could
  * only be refused). Nothing in the propagation guard can move that line, and
  * both cases passed on the base commit; they are here because "no button" is

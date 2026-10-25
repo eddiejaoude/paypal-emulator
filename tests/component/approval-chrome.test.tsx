@@ -17,7 +17,7 @@ function renderChrome(kind: ApprovalReturn["kind"]) {
   return render(
     <ApprovalChrome
       kind={kind}
-      footerEnd={<a href="/dashboard">Back to Studio</a>}
+      footerEnd={<a href="/dashboard">Back to PayPal Emulator</a>}
     >
       <p>card body</p>
     </ApprovalChrome>,
@@ -33,7 +33,9 @@ describe("ApprovalChrome", () => {
     expect(text).toContain("Simulated buyer approval: no account, no money.");
     expect(text).not.toMatch(/PayPal sandbox|PayPal's sandbox/);
     expect(screen.getByText("card body")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to Studio" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Back to PayPal Emulator" }),
+    ).toBeTruthy();
   });
 
   it.each<ApprovalReturn["kind"]>([
@@ -50,6 +52,8 @@ describe("ApprovalChrome", () => {
     );
     expect(text).not.toMatch(/offline|simulated|no account/i);
     expect(screen.getByText("card body")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to Studio" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Back to PayPal Emulator" }),
+    ).toBeTruthy();
   });
 });

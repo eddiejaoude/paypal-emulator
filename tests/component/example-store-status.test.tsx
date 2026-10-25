@@ -4,7 +4,7 @@
  * "Open example store" is offered on every install, and it opened a dead tab
  * whenever the store had not been started. So while the store does not
  * answer, the rail says so beside the link and names the command that starts
- * it; once it answers, the line goes away without a reload; and when Studio
+ * it; once it answers, the line goes away without a reload; and when PayPal Emulator
  * cannot say either way, the rail claims nothing.
  */
 import {
@@ -112,7 +112,7 @@ function renderRail() {
 }
 
 const STATUS =
-  /^Not running\. Stop Studio, then run npm run demo to start both\.$/;
+  /^Not running\. Stop PayPal Emulator, then run npm run demo to start both\.$/;
 
 describe("the example store status", () => {
   it("says the store is not running, as the link's description", async () => {
@@ -154,14 +154,17 @@ describe("the example store status", () => {
     ["an error status", { body: { reachable: false }, status: 500 }],
     ["a body of the wrong shape", { body: { reachable: "no" }, status: 200 }],
     ["an empty body", { body: null, status: 200 }],
-  ])("claims nothing when Studio answers with %s", async (_case, answer) => {
-    store = answer;
-    const rail = renderRail();
+  ])(
+    "claims nothing when PayPal Emulator answers with %s",
+    async (_case, answer) => {
+      store = answer;
+      const rail = renderRail();
 
-    // Asserted only once the hook has read this answer, so a hook that
-    // mishandled it could not render the line a tick after the check.
-    const read = await checksRead(1);
-    expect(rail.queryByText(/Not running/)).toBeNull();
-    expect(read.delayMs).toBe(EXAMPLE_STORE_RECHECK_MS);
-  });
+      // Asserted only once the hook has read this answer, so a hook that
+      // mishandled it could not render the line a tick after the check.
+      const read = await checksRead(1);
+      expect(rail.queryByText(/Not running/)).toBeNull();
+      expect(read.delayMs).toBe(EXAMPLE_STORE_RECHECK_MS);
+    },
+  );
 });

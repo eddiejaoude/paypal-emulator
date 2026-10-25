@@ -35,7 +35,7 @@ export function PayoutBatchActions({
     // Names the Process batch and Complete batch buttons below rather than
     // inventing a verb (#415 review).
     fallbackError:
-      "Studio could not process or complete that payout batch. Reload the " +
+      "PayPal Emulator could not process or complete that payout batch. Reload the " +
       "page to see the batch's status, then try again.",
   });
 
@@ -108,7 +108,7 @@ export function PayoutItemActions({
   const toast = useToast();
   const { run: runAction, isPending } = useServerAction({
     fallbackError:
-      "Studio could not cancel that payout item. Reload the page to see " +
+      "PayPal Emulator could not cancel that payout item. Reload the page to see " +
       "the item's status, then try again.",
   });
   const [confirmingCancel, setConfirmingCancel] = useState(false);

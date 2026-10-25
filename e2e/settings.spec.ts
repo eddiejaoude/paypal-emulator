@@ -70,7 +70,7 @@ test.describe("Settings & subscriptions pages", () => {
   }) => {
     await page.goto(settingsUrl("sandbox"));
 
-    // Offline, the test targets the emulator's own token endpoint — Studio
+    // Offline, the test targets the emulator's own token endpoint — PayPal Emulator
     // lives under the rule it hands the developer, so the exchange is real.
     const inspector = page.getByTestId("token-inspector");
     await expect(inspector).toBeVisible();
@@ -83,7 +83,7 @@ test.describe("Settings & subscriptions pages", () => {
     // "offline emulator" is the profile name the test reports when there is
     // no stored sandbox: offline, the emulator's own pair is what the
     // dashboard authenticates with, so testing anything else would test a
-    // credential Studio does not use.
+    // credential PayPal Emulator does not use.
     await expect(
       page.getByText(/offline emulator works against offline/),
     ).toBeVisible({ timeout: 30_000 });
@@ -105,7 +105,7 @@ test.describe("Settings & subscriptions pages", () => {
 
     // A field that takes the handler's URL, with the two buttons that change
     // it, rather than the read-only STUDIO_FORWARD_URL row every "Open
-    // Settings" in Studio used to land on (#1015). This server sets no
+    // Settings" in PayPal Emulator used to land on (#1015). This server sets no
     // forward target, so nothing is locked.
     const field = page.getByLabel("Forward target URL");
     await expect(field).toBeEditable();
@@ -233,7 +233,7 @@ test.describe("Settings & subscriptions pages", () => {
     expect(json).toContain('"STUDIO_DATA_DIR": true');
     expect(json).toContain('"PAYPAL_ENVIRONMENT": false');
 
-    // Nothing credential- or person-shaped, from a Studio that has just
+    // Nothing credential- or person-shaped, from a PayPal Emulator that has just
     // served a page, seeded its samples and recorded its own API calls.
     expect(json).not.toContain("Bearer ");
     expect(json).not.toContain("client_secret");
@@ -298,7 +298,7 @@ test.describe("Settings & subscriptions pages", () => {
  *
  * The deliveries go to a listener this file starts on an ephemeral loopback
  * port, so "the next mock event reached the saved target" is asserted at the
- * far end rather than from Studio's own account of it.
+ * far end rather than from PayPal Emulator's own account of it.
  *
  * @action saveForwardTarget
  */
@@ -337,7 +337,7 @@ test.describe("Webhook forward target", () => {
     await closed.promise;
   });
 
-  // The target outlives the test, and this Studio is shared with the rest of
+  // The target outlives the test, and this PayPal Emulator is shared with the rest of
   // the suite: handler-coverage.spec.ts asserts the no-target zero-state, so
   // nothing here may leave one behind, pass or fail.
   test.afterEach(async ({ page }) => {
@@ -476,7 +476,7 @@ test.describe("Webhook forward target", () => {
  * Chaos is on the Testing tab. The chip's `#chaos` deep link into it, and
  * the tabs themselves, are e2e/settings-tabs.spec.ts.
  *
- * Every test here restores chaos to off before it finishes — this Studio is
+ * Every test here restores chaos to off before it finishes — this PayPal Emulator is
  * shared with the rest of the suite, and a stray 100% error rate would fail
  * every spec that runs after it.
  *
@@ -485,7 +485,7 @@ test.describe("Webhook forward target", () => {
 test.describe("Chaos settings", () => {
   const STATUS = "chaos-status";
 
-  // Chaos outlives the tab, and this Studio is shared with the rest of the
+  // Chaos outlives the tab, and this PayPal Emulator is shared with the rest of the
   // suite — leave it off so no later spec inherits a flaky emulator.
   test.afterEach(async ({ page }) => {
     await setChaos(page, {});

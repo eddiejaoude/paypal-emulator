@@ -5,7 +5,7 @@
  * whatever PayPal answered on its way back to the developer's app: it may be
  * truncated, it may be an error object, it may be the placeholder the proxy
  * writes for bytes that were never text. None of those may throw, and none of
- * them may become a payment row, because a row Studio cannot reconcile is
+ * them may become a payment row, because a row PayPal Emulator cannot reconcile is
  * worse than no row at all.
  *
  * No database and no network: the module reads no environment and writes
@@ -222,7 +222,7 @@ describe("orderFromResponseBody", () => {
   it("stores a created-but-unapproved order as pending", () => {
     // A create asked for the full representation does carry the money, so
     // unlike the minimal answer above it is a row, and CREATED is the wire
-    // word for what Studio's payments model calls PENDING.
+    // word for what PayPal Emulator's payments model calls PENDING.
     const row = orderFromResponseBody(
       JSON.stringify({
         id: ORDER_ID,

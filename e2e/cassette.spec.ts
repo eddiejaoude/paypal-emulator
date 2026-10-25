@@ -19,17 +19,17 @@ import { at, key } from "@/tests/support/at";
 /**
  * Cassette record & replay (#44).
  *
- * The acceptance criterion is a round trip across TWO Studios, which is why
+ * The acceptance criterion is a round trip across TWO PayPal Emulator instances, which is why
  * this spec drives both: a sandbox-mode server records a create → capture →
  * refund session (plus the token exchange, so redaction-on-write is proven on
  * real credentials-bearing traffic) against the fake PayPal, the cassette file
- * is copied into an offline Studio's data dir exactly as a developer would
- * commit it, and that Studio replays it byte-for-byte with no PayPal in reach.
+ * is copied into an offline PayPal Emulator's data dir exactly as a developer would
+ * commit it, and that PayPal Emulator replays it byte-for-byte with no PayPal in reach.
  *
  * Serial: every step is the next one's precondition.
  *
  * Cassette record & replay is on the Settings page's Testing tab, on both
- * Studios — the tab has to be named, or the radio group is not mounted.
+ * PayPal Emulator instances — the tab has to be named, or the radio group is not mounted.
  *
  * @action updateCassetteMode
  * @action updateCassetteStrict
@@ -105,7 +105,7 @@ async function answer(
  * identified by `next-action` on the page's own path, narrowed here to the
  * one whose argument is this mode, so no other action on the page can
  * satisfy it.
- * Without it, the serial tests after a pick fire proxied calls at a Studio
+ * Without it, the serial tests after a pick fire proxied calls at a PayPal Emulator
  * still in the previous mode and report "create was not served from the
  * cassette" with no hint of why (#477, #499).
  */
@@ -328,10 +328,10 @@ test.describe("Recording a sandbox session", () => {
 });
 
 test.describe("Replaying it offline", () => {
-  test("the cassette copies into the offline Studio and replay turns on", async ({
+  test("the cassette copies into the offline PayPal Emulator and replay turns on", async ({
     page,
   }) => {
-    // A cassette is a file: moving one between Studios (or committing it) is
+    // A cassette is a file: moving one between PayPal Emulator instances (or committing it) is
     // the whole point, so the spec moves it the way a developer would.
     mkdirSync(join(REPLAY_DIR, "cassettes"), { recursive: true });
     copyFileSync(

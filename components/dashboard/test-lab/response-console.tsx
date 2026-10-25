@@ -75,7 +75,7 @@ export function ResponseConsole({
   // On the emulator the approve step is the panel's in-place control
   // (buyer-approval.tsx, #1022). A chip linking the emulator's absolute
   // approve URL would be a second route to the standalone page, in a new tab,
-  // whose "Back to Studio" skips the capture step (#1091). On PayPal's sandbox
+  // whose "Back to PayPal Emulator" skips the capture step (#1091). On PayPal's sandbox
   // that URL is the only route, so the chip stays there.
   const chips = Object.entries(result?.meta ?? {}).filter(
     ([k]) => !(target === "emulator" && k === "approveUrl"),

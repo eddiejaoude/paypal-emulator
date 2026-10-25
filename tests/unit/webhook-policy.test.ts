@@ -1,6 +1,6 @@
 /**
  * The webhook forward policy (lib/webhook-policy.ts) — the rule that decides
- * what may leave Studio for the developer's app.
+ * what may leave PayPal Emulator for the developer's app.
  *
  * Every (origin × verification) pair is pinned here, because the whole point
  * of the module is that the answer never depends on where in the codebase you
@@ -56,7 +56,7 @@ describe("forwardBlockReason — the default (no bypass)", () => {
   });
 
   it("refuses an unverified delivery whose origin was never recorded", () => {
-    // Rows stored before Studio tracked origin could have come off the
+    // Rows stored before PayPal Emulator tracked origin could have come off the
     // tunnel. "We don't know" resolves to the strict answer, not the
     // convenient one — and says which refusal it is.
     expect(forwardBlockReason("unverified", "unknown")).toBe(
@@ -65,14 +65,14 @@ describe("forwardBlockReason — the default (no bypass)", () => {
   });
 
   it("keeps authentic deliveries retryable even with an unrecorded origin", () => {
-    // Upgrading Studio must not strand a legitimate event that predates the
+    // Upgrading PayPal Emulator must not strand a legitimate event that predates the
     // origin column.
     expect(forwardBlockReason("verified", "unknown")).toBeNull();
     expect(forwardBlockReason("studio-signed", "unknown")).toBeNull();
     expect(forwardBlockReason("polled", "unknown")).toBeNull();
   });
 
-  it("forwards PayPal-verified, Studio-signed and polled deliveries", () => {
+  it("forwards PayPal-verified, PayPal Emulator-signed and polled deliveries", () => {
     expect(forwardBlockReason("verified", "tunnel")).toBeNull();
     expect(forwardBlockReason("verified", "local")).toBeNull();
     expect(forwardBlockReason("studio-signed", "local")).toBeNull();
@@ -216,7 +216,7 @@ describe("decideForward — every verification × origin × override cell, pinne
     ["studio-signed", "tunnel", true, ALLOW],
     ["studio-signed", "local", true, ALLOW],
     ["studio-signed", "unknown", true, ALLOW],
-    // polled — Studio fetched it itself.
+    // polled — PayPal Emulator fetched it itself.
     ["polled", "tunnel", false, ALLOW],
     ["polled", "local", false, ALLOW],
     ["polled", "unknown", false, ALLOW],
@@ -340,7 +340,7 @@ describe("describeOverride", () => {
 });
 
 describe("FORWARD_BLOCK_REASONS — operator-facing copy", () => {
-  // Each refusal's explanation has to say three things: what Studio found,
+  // Each refusal's explanation has to say three things: what PayPal Emulator found,
   // that it kept the delivery, and that it did not forward it. Pinned phrase
   // by phrase so no sentence can quietly go missing.
   it("signature-failed: a forgery, stored, not forwarded", () => {
@@ -361,7 +361,7 @@ describe("FORWARD_BLOCK_REASONS — operator-facing copy", () => {
   it("unverified-unknown-origin: pre-origin-tracking row, fail closed", () => {
     const copy = FORWARD_BLOCK_REASONS["unverified-unknown-origin"];
     expect(copy).toContain(
-      "Stored before Studio recorded where deliveries came from",
+      "Stored before PayPal Emulator recorded where deliveries came from",
     );
     expect(copy).toContain("signature was never confirmed");
     expect(copy).toContain("from the public tunnel or from this machine");

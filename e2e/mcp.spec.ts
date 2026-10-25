@@ -174,7 +174,7 @@ test.describe("MCP endpoint", () => {
     expect(names).toContain("get_status");
     expect(names).toContain("list_payments");
 
-    // tools/call get_status → reflects Studio's current (offline) mode.
+    // tools/call get_status → reflects PayPal Emulator's current (offline) mode.
     const called = await rpc(request, "tools/call", {
       name: "get_status",
       arguments: {},
@@ -261,7 +261,7 @@ test.describe("MCP endpoint", () => {
     // Precedence, not copy. This server is BOTH pinned offline
     // (STUDIO_OFFLINE=1) and profile-free, so the mode check has two true
     // things it could say and only one of them is useful: a developer told
-    // "no sandbox app saved" saves one, and the pin keeps Studio offline
+    // "no sandbox app saved" saves one, and the pin keeps PayPal Emulator offline
     // anyway. Compared against the exported constant, so this holds the
     // decision rather than the sentence. The third rung — a profile saved,
     // which loses to the pin too — needs a credentialed offline server, and
@@ -337,7 +337,7 @@ test.describe("MCP endpoint", () => {
     // per currency.
 
     // list_webhook_events rather than list_webhook_endpoints: the endpoints
-    // tool hands back the registry Studio already stores, while this one is
+    // tool hands back the registry PayPal Emulator already stores, while this one is
     // the only read that DERIVES a delivery status from three independent
     // stored facts (forwarded, attempts, block reason) and attaches the body
     // the handler was actually sent. That derivation is what an agent quotes
@@ -357,8 +357,8 @@ test.describe("MCP endpoint", () => {
     expect(delivered.retries).toBe(0);
 
     // Forwarded and refused by the handler (500) is FAILED, not BLOCKED:
-    // Studio did relay it, so blockReason stays null. Reporting a handler's
-    // own 500 as "Studio refused to forward this" sends the developer to the
+    // PayPal Emulator did relay it, so blockReason stays null. Reporting a handler's
+    // own 500 as "PayPal Emulator refused to forward this" sends the developer to the
     // wrong end of the wire.
     const failed = seededDelivery(events, SAMPLE_EVENTS.captureDenied);
     expect(failed.status).toBe("FAILED");
@@ -373,7 +373,7 @@ test.describe("MCP endpoint", () => {
 
     // The other states stay independent of that outcome: a seeded delivery
     // is studio-signed and never reported as PayPal-verified, it was applied
-    // to Studio's own tables, and it carries its OWN body — the envelope ids
+    // to PayPal Emulator's own tables, and it carries its OWN body — the envelope ids
     // match the row, which is what a positional body lookup would break.
     expect(delivered.verification).toBe("studio-signed");
     expect(delivered.processed).toBe(true);

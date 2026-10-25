@@ -1,13 +1,13 @@
 /**
  * The persisted credential-profile model (#274 phase 2) — what `state.json`
- * holds, and what Studio makes of it.
+ * holds, and what PayPal Emulator makes of it.
  *
  * Profiles are the ONLY credentials now: `.env.local` stopped being a
  * credential source, so every question that used to have an environment
  * variable as its answer has a stored profile as its answer instead, and
  * "there is no profile" has to be a first-class state rather than the
  * fall-through it used to be. The cases below are the ones a running server
- * cannot stage — malformed state, a profile written by an older Studio, an
+ * cannot stage — malformed state, a profile written by an older PayPal Emulator, an
  * active id naming something that was deleted.
  *
  * The real store against a throwaway data dir, deliberately: a mocked one

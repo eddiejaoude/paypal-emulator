@@ -13,6 +13,6 @@
  * the state this file covers is "a modal is up and the page beneath it is
  * unknown", and the page beneath the approval overlay is the dashboard.
  * `notFound()` would be the other option — the docs' way of keeping the old
- * 404 — but Studio has a working page to show, so showing it beats refusing.
+ * 404 — but PayPal Emulator has a working page to show, so showing it beats refusing.
  */
 export { default } from "./page";

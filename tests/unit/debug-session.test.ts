@@ -10,7 +10,7 @@
  *   - every record left out, cut short or never recorded is named in the
  *     manifest, and the per-file and whole-archive limits hold;
  *   - a create, capture and webhook trace opens from a cold copy of the zip,
- *     read here by a reader that shares no code with Studio.
+ *     read here by a reader that shares no code with PayPal Emulator.
  */
 import {
   mkdtempSync,
@@ -438,11 +438,11 @@ describe("what the manifest says is missing", () => {
       kind: "unavailable",
       record: "webhook:WH-QUIET",
       detail:
-        "No handler attempt: no forwarding target is configured, so Studio had nowhere to send it.",
+        "No handler attempt: no forwarding target is configured, so PayPal Emulator had nowhere to send it.",
     });
   });
 
-  it("names a resource Studio holds no snapshot of", () => {
+  it("names a resource PayPal Emulator holds no snapshot of", () => {
     const session = buildDebugSession(sources());
     expect(session.manifest.omissions).toContainEqual(
       expect.objectContaining({
@@ -601,7 +601,7 @@ describe("the order records are listed and kept in", () => {
 
 /**
  * Extract a stored (method 0) zip to `dir` from its central directory, and
- * check each entry's CRC with node:zlib. Nothing here comes from Studio.
+ * check each entry's CRC with node:zlib. Nothing here comes from PayPal Emulator.
  */
 function extract(zip: Buffer, dir: string): string[] {
   const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));

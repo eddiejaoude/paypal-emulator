@@ -30,7 +30,7 @@ import { openSimulateMenu } from "./support/simulate";
 import { TEST_LAB_TABS } from "@/lib/test-lab";
 
 /**
- * The automated accessibility audit (#73 §2.8): axe over every surface Studio
+ * The automated accessibility audit (#73 §2.8): axe over every surface PayPal Emulator
  * ships, failing on serious/critical violations.
  *
  * The routes come from the FILESYSTEM — the same walk over app/ that
@@ -41,7 +41,7 @@ import { TEST_LAB_TABS } from "@/lib/test-lab";
  * "simplify" it back) — and not from the rendered navigation. They used to come from `nav a`, which sounds derived and is
  * not: a page nothing in the nav links to was silently absent from a suite
  * reporting an axe pass over "every route". /dashboard/settings hangs off the
- * sidebar FOOTER, so the busiest page in Studio had never been audited once,
+ * sidebar FOOTER, so the busiest page in PayPal Emulator had never been audited once,
  * and a critical unlabelled input sat there behind that pass. A page added
  * under app/ is now audited whether or not anything links to it.
  * Interactive state gets its own audits. axe sees only what is on screen, so
@@ -725,12 +725,12 @@ test.describe("Accessibility", () => {
     // Dirtied by label, the way that spec dirties it, and deliberately NOT
     // saved: this server's throwaway catalog file has to stay exactly as the
     // other surface suites found it.
-    await page.getByLabel("studio-pro product name").fill("Studio Pro Edited");
+    await page.getByLabel("acme-pro product name").fill("Acme Pro Edited");
     await expect(page.getByText("· unsaved changes")).toBeVisible();
 
     // The accessibility TREE, not a class name. Chromium exposes the block
     // as one text run, and before #413 that run read
-    // `name: "Studio Pro", name: "Studio Pro Edited",` — the same field
+    // `name: "Acme Pro", name: "Acme Pro Edited",` — the same field
     // twice, with the tint and the aria-hidden gutter marker carrying the
     // difference and nothing saying it. A test that asserted `sr-only` was
     // on a span would pass with the span empty.
@@ -739,7 +739,7 @@ test.describe("Accessibility", () => {
     // is parsed as YAML, and a literal ": " inside the pattern is a nested
     // mapping ("Nested mappings are not allowed in compact mappings").
     await expect(page.getByRole("main")).toMatchAriaSnapshot(`
-      - text: /Removed:\\s+name:\\s+"Studio Pro",\\s+Added:\\s+name:\\s+"Studio Pro Edited",/
+      - text: /Removed:\\s+name:\\s+"Acme Pro",\\s+Added:\\s+name:\\s+"Acme Pro Edited",/
     `);
 
     // Workaround for an axe-core defect (#669): the diff's code block, a

@@ -20,7 +20,7 @@ import type {
  * cannot).
  *
  * Determinism comes from the server, not from tolerances. This project runs
- * against its own Studio (port BASE-12) with a FROZEN clock, so the seeded
+ * against its own PayPal Emulator (port BASE-12) with a FROZEN clock, so the seeded
  * dataset is written at one fixed instant and every date the dashboard
  * renders is the same string on every run — see e2e/support/frozen-clock.cjs
  * for why masking a timestamp cell cannot achieve that (a masked cell still
@@ -214,7 +214,7 @@ function dashdrawAnimations(page: Page): Promise<string[]> {
  * pattern, joined with ", " and with ICU's narrow no-break space normalised,
  * because that is the shape lib/format.ts produces and this must not be
  * lib/format.ts: `fmtDateTimeMedium` resolves the timezone of whatever
- * process calls it, which here is the test runner rather than Studio.
+ * process calls it, which here is the test runner rather than PayPal Emulator.
  */
 const UTC_DATE = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
@@ -232,7 +232,7 @@ const UTC_TIME = new Intl.DateTimeFormat("en-US", {
  * The "visual" server's own data dir, wiped and re-seeded on every boot
  * (e2e/support/data-dirs.mjs). Read here for the same reason
  * e2e/webhook-verify.spec.ts reads its server's file: some claims are about
- * what Studio STORED, and the only witness to that is the store.
+ * what PayPal Emulator STORED, and the only witness to that is the store.
  */
 const VISUAL_DATA_DIR = E2E_DATA_DIRS.visual;
 
@@ -366,7 +366,7 @@ async function countJourneys(): Promise<number> {
 }
 
 /**
- * The scope chip a freshly-seeded offline Studio prints. Transcribed rather
+ * The scope chip a freshly-seeded offline PayPal Emulator prints. Transcribed rather
  * than imported: `paymentScopeLabel` lives in lib/dashboard-metrics, which
  * reaches `server-only` through lib/paypal-api.
  *
@@ -1039,7 +1039,7 @@ test.describe("Visual regression", () => {
   //
   // Two stable states: the empty recordings history with its separate
   // illustrative examples, and the source chooser. Both are read-only renders
-  // of a Studio that has recorded nothing. The example data is static and
+  // of a PayPal Emulator that has recorded nothing. The example data is static and
   // never changes the database count guarded below.
   //
   // WHY THE TWO STATES THAT CARRY EVIDENCE — a live recording and a saved
@@ -1139,7 +1139,7 @@ test.describe("Visual regression", () => {
     // source cards: it names what a session opened now would record against,
     // read on the server as the page rendered, and this server is offline.
     await expect(
-      page.getByText("Studio will record against the local emulator", {
+      page.getByText("PayPal Emulator will record against the local emulator", {
         exact: false,
       }),
     ).toBeVisible();

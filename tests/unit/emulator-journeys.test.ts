@@ -2,7 +2,7 @@
  * `runJourney` — the guided multi-step stories behind the Test Lab's
  * journey buttons.
  *
- * A journey is the one place Studio scripts the emulator on a developer's
+ * A journey is the one place PayPal Emulator scripts the emulator on a developer's
  * behalf, so the step ORDER is the contract: it is what the docs promise and
  * what the webhook feed shows. Each journey is run for real here — against a
  * temp SQLite file, through the emulator's own endpoints — and asserted on
@@ -13,7 +13,7 @@
  * declined, .19 hard 422, .29 rate-limited-then-retried), and a journey that
  * silently swallowed one would still report success.
  *
- * Since #444 a journey's REST steps travel over HTTP through Studio's
+ * Since #444 a journey's REST steps travel over HTTP through PayPal Emulator's
  * recording proxy instead of calling the emulator in process, so this file
  * has to supply the one thing a vitest process lacks: a socket. `fetch` is
  * stubbed to hand each request to the REAL route that would have answered
@@ -525,7 +525,7 @@ describe("what a developer reads when a run stops", () => {
       proxyBase: PROXY_BASE,
     });
     expect(result.error).toBe(
-      "Studio could not reach its own proxy for POST v1/oauth2/token. " +
+      "PayPal Emulator could not reach its own proxy for POST v1/oauth2/token. " +
         "Check that the dev server is still running and send again.",
     );
   });
@@ -570,8 +570,8 @@ describe("what a developer reads when a run stops", () => {
     });
     expect(result.error).toBe(
       "POST v1/oauth2/token was answered by a redirect rather than by " +
-        "Studio's own proxy, so the scenario stopped instead of following " +
-        "it. Check that nothing else is serving the port Studio runs on, " +
+        "PayPal Emulator's own proxy, so the scenario stopped instead of following " +
+        "it. Check that nothing else is serving the port PayPal Emulator runs on, " +
         "then run the scenario again.",
     );
   });
@@ -599,7 +599,7 @@ describe("what a developer reads when a run stops", () => {
     // to survive "nothing completed" too.
     expect(result.steps).toEqual([]);
     expect(result.error).toBe(
-      "Studio could not finish that scenario. Run it again, and check the " +
+      "PayPal Emulator could not finish that scenario. Run it again, and check the " +
         "step list on the card for how far it got.",
     );
   });

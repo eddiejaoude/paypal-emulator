@@ -243,7 +243,7 @@ describe("live endpoints", () => {
     );
   });
 
-  it("still runs when Studio itself is pointed at sandbox", () => {
+  it("still runs when PayPal Emulator itself is pointed at sandbox", () => {
     const config = resolveContractConfig({
       ...CREDENTIALS,
       PAYPAL_ENVIRONMENT: "sandbox",

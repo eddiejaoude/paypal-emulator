@@ -6,7 +6,7 @@
  *   POST /api/catalog/plan   { env }        → full dry-run diff, no writes
  *   POST /api/catalog/apply  { env }        → reconcile the environment
  *
- * The requested env must match the mode Studio is running in — Studio decides
+ * The requested env must match the mode PayPal Emulator is running in — PayPal Emulator decides
  * its mode from credentials + the persisted data source (lib/env), and this
  * route never overrides that.
  *
@@ -32,17 +32,17 @@ function errorBody(name: string, message: string, status: number) {
 }
 
 /**
- * The environments the CLI may ask for. Studio has no live mode (#274), and
+ * The environments the CLI may ask for. PayPal Emulator has no live mode (#274), and
  * `live` used to be a real target here, so a stale `catalog:apply -- live`
  * has to be told that rather than be measured against the running mode: the
- * mismatch answer below reads "restart Studio in live mode", which is now
+ * mismatch answer below reads "restart PayPal Emulator in live mode", which is now
  * advice to do something that refuses to boot.
  */
 const TARGETABLE_ENVS = ["offline", "sandbox"];
 
 /**
  * Reject an env the CLI cannot target at all, then the sandbox snapshot, then
- * one that doesn't match Studio's running mode.
+ * one that doesn't match PayPal Emulator's running mode.
  *
  * The snapshot (#292) refuses every verb, `status` and `plan` included: all
  * three read the live catalog from PayPal (lib/catalog/apply.ts planCatalog),
@@ -54,7 +54,7 @@ async function envRefusal(
   if (requested && !TARGETABLE_ENVS.includes(requested)) {
     return errorBody(
       "CATALOG_ENV_UNKNOWN",
-      `Unknown environment "${requested}". Studio has no live mode: ` +
+      `Unknown environment "${requested}". PayPal Emulator has no live mode: ` +
         `target offline or sandbox.`,
       400,
     );
@@ -70,8 +70,8 @@ async function envRefusal(
   if (requested && requested !== mode) {
     return errorBody(
       "CATALOG_ENV_MISMATCH",
-      `You asked for "${requested}", but Studio is running in "${mode}" mode. ` +
-        `Restart Studio in ${requested} mode, or target ${mode}.`,
+      `You asked for "${requested}", but PayPal Emulator is running in "${mode}" mode. ` +
+        `Restart PayPal Emulator in ${requested} mode, or target ${mode}.`,
       409,
     );
   }

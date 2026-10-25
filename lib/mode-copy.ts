@@ -1,5 +1,5 @@
 /**
- * The words Studio uses for its two API targets, and for the controls that
+ * The words PayPal Emulator uses for its two API targets, and for the controls that
  * move between them. ONE definition each, because the sidebar, the header
  * chips, the data-source strip, the Server Actions that refuse a switch and
  * the docs all render the same sentences. A sentence that more than one
@@ -17,10 +17,10 @@
 import type { SyncDataType, SyncTypeFailure } from "@/lib/sync-data-types";
 
 /**
- * Studio's two operating modes. Defined here rather than in lib/env.ts, which
+ * PayPal Emulator's two operating modes. Defined here rather than in lib/env.ts, which
  * is `server-only` and so cannot be the shared home; env.ts re-exports it.
  *
- *   offline — every PayPal call is answered by Studio's built-in emulator.
+ *   offline — every PayPal call is answered by PayPal Emulator's built-in emulator.
  *   sandbox — calls go to PayPal's sandbox as the active credential profile.
  *
  * There is no third mode: live intent is refused at boot (lib/env-flags.ts).
@@ -45,7 +45,7 @@ export const SANDBOX_APP_LABEL = "Sandbox app";
 /** The sync menu's emulator action: it LEAVES the emulator and then syncs. */
 export const SWITCH_AND_SYNC_ACTION = "Switch to PayPal sandbox & sync";
 
-/** The sync menu's action while Studio is already on the sandbox. */
+/** The sync menu's action while PayPal Emulator is already on the sandbox. */
 export const SYNC_SANDBOX_ACTION = "Sync sandbox data";
 
 /** The sync menu's action when there is nothing but the emulator to refresh. */
@@ -83,11 +83,11 @@ export const SYNC_STATE_LABEL = {
  */
 export const OFFLINE_PIN_HINT =
   "STUDIO_OFFLINE=1 pins the local emulator. Remove it from your environment " +
-  "and restart Studio to reach PayPal's sandbox.";
+  "and restart PayPal Emulator to reach PayPal's sandbox.";
 
 /** What a stored profile is FOR while the emulator is answering. */
 export const PROFILE_IDLE_HINT =
-  "Studio is using the local emulator, so this app is not in use. Your " +
+  "PayPal Emulator is using the local emulator, so this app is not in use. Your " +
   "choice is saved for PayPal sandbox mode.";
 
 // ─── Sandbox snapshot (#292) ──────────────────────────────────────────────────
@@ -114,7 +114,7 @@ export const LEAVE_SNAPSHOT_ACTION = "Go back online";
  */
 export function snapshotRefusal(what: string): string {
   return (
-    `${what} is off in the ${SNAPSHOT_LABEL.toLowerCase()}: Studio is ` +
+    `${what} is off in the ${SNAPSHOT_LABEL.toLowerCase()}: PayPal Emulator is ` +
     `showing your last-synced sandbox data and makes no PayPal calls and no ` +
     `changes to it. Click ${LEAVE_SNAPSHOT_ACTION} first.`
   );
@@ -122,7 +122,7 @@ export function snapshotRefusal(what: string): string {
 
 /**
  * What a tick means, and what it does not: a RECORD of a past exchange, not a
- * live connection. Studio holds no session with PayPal between calls.
+ * live connection. PayPal Emulator holds no session with PayPal between calls.
  */
 export const VERIFIED_MEANING =
   "PayPal accepted these credentials when they were last tested. It is a " +
@@ -132,7 +132,7 @@ export const VERIFIED_MEANING =
 
 /**
  * Why an invoice write is refused outside the emulator. Invoices exist only in
- * `offline.db`: Studio's sync does not mirror PayPal's Invoicing API, so a
+ * `offline.db`: PayPal Emulator's sync does not mirror PayPal's Invoicing API, so a
  * write anywhere else would put an invoice the developer never created at
  * PayPal into the sandbox app's own file. Shared by the Invoices page's
  * Server Actions (app/actions/invoice.ts) and the MCP `create_invoice` tool
@@ -140,14 +140,14 @@ export const VERIFIED_MEANING =
  * without going through those actions (#668).
  */
 export const INVOICE_OFFLINE_ONLY =
-  "Invoice actions are offline-only: they drive Studio's emulator, whose " +
+  "Invoice actions are offline-only: they drive PayPal Emulator's emulator, whose " +
   "invoices exist only in the offline database. Manage real invoices from " +
   "your PayPal account.";
 
-// ─── Studio's own origin ──────────────────────────────────────────────────────
+// ─── PayPal Emulator's own origin ──────────────────────────────────────────────────────
 
 /**
- * The only next step there is when Studio's OWN origin does not answer: the
+ * The only next step there is when PayPal Emulator's OWN origin does not answer: the
  * developer reading it is the person who can start their dev server again.
  * One string because three different hops have the same answer, and a second
  * copy of it is how the sentences drift apart (#414, #444): a replay and an
@@ -164,10 +164,10 @@ export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
 /**
- * The path Studio's MCP endpoint answers on (app/api/mcp/route.ts). Shared by
+ * The path PayPal Emulator's MCP endpoint answers on (app/api/mcp/route.ts). Shared by
  * the toolbar toggle, which shows it under the browser's origin, and the
  * startup wiring block (lib/startup-wiring.ts), which prints it under
- * Studio's, so the two cannot name different endpoints.
+ * PayPal Emulator's, so the two cannot name different endpoints.
  */
 export const MCP_PATH = "/api/mcp";
 
@@ -220,7 +220,7 @@ export const ADD_SANDBOX_APP_HREF =
  * way (the STUDIO_OFFLINE=1 lock on the API target is the precedent).
  */
 export const FORWARD_TARGET_ENV_LOCKED =
-  "STUDIO_FORWARD_URL in Studio's environment sets the forward target, and it takes precedence over this field. Unset it and restart Studio to set the target here.";
+  "STUDIO_FORWARD_URL in PayPal Emulator's environment sets the forward target, and it takes precedence over this field. Unset it and restart PayPal Emulator to set the target here.";
 
 /**
  * What the locked field adds when a target saved in Settings is waiting
@@ -252,7 +252,7 @@ export function shadowedTargetNotice(url: string): string {
  * `@/app/actions/result` reverses the direction every other lib module keeps.
  */
 export const SCENARIO_STOPPED =
-  "Studio could not finish that scenario. Run it again, and check the step " +
+  "PayPal Emulator could not finish that scenario. Run it again, and check the step " +
   "list on the card for how far it got.";
 
 // ─── Sync failures ────────────────────────────────────────────────────────────
@@ -276,7 +276,7 @@ export const SYNC_NEXT_STEP =
  * named what failed and gave no next step, and two callers took it by
  * default (components/layout/header/tunnel-toggle.tsx).
  */
-export const SYNC_FAILED = `Studio could not finish the sync. ${SYNC_NEXT_STEP}`;
+export const SYNC_FAILED = `PayPal Emulator could not finish the sync. ${SYNC_NEXT_STEP}`;
 
 /**
  * What a sync that joined a run already in progress says. Its result is that
@@ -386,7 +386,7 @@ export function describeSyncCoverage(
   // straight after a bold headline, and "plans, webhook_endpoints and ..." as
   // the first words of a sentence reads as a fragment.
   return (
-    `Studio has synced ${namedTypes(synced)}, but not ` +
+    `PayPal Emulator has synced ${namedTypes(synced)}, but not ` +
     `${namedTypes(missing)}, so Payments, Customers and Activity have ` +
     "nothing to show."
   );

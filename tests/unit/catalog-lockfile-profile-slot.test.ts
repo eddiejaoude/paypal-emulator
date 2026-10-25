@@ -106,7 +106,7 @@ describe("a flat lockfile slot with exactly one stored profile", () => {
   });
 });
 
-describe("a flat lockfile slot Studio cannot attribute", () => {
+describe("a flat lockfile slot PayPal Emulator cannot attribute", () => {
   beforeEach(async () => {
     await setStoredProfiles([
       testProfile({ id: TEST_PROFILE_ID }),
@@ -157,7 +157,7 @@ describe("a flat lockfile slot Studio cannot attribute", () => {
 
     await readLockfile();
 
-    // Zero profiles is not "one profile Studio can attribute to": the ids
+    // Zero profiles is not "one profile PayPal Emulator can attribute to": the ids
     // belong to an app that is no longer stored, so they stay put.
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("no sandbox profile is stored"),

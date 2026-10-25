@@ -68,7 +68,7 @@ test.describe("Illustrative journey references", () => {
     ).toHaveAttribute("href", "/dashboard/journeys/record?source=example");
     await expect(
       page.getByText(
-        "Run the bundled example store against the local emulator, or switch Studio's target to PayPal sandbox before recording.",
+        "Run the bundled example store against the local emulator, or switch PayPal Emulator's target to PayPal sandbox before recording.",
       ),
     ).toBeVisible();
     await expectNoSeriousA11yViolations(
@@ -154,7 +154,7 @@ test.describe("Illustrative journey references", () => {
     await expect(page.getByText("7.0 s", { exact: true })).toBeVisible();
     await expect(
       page.getByText(
-        "No run action is available because Studio does not yet have a deterministic handler that fails once and then accepts a manual retry.",
+        "No run action is available because PayPal Emulator does not yet have a deterministic handler that fails once and then accepts a manual retry.",
       ),
     ).toBeVisible();
     await expect(

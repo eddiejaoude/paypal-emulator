@@ -2,7 +2,7 @@ import "server-only";
 
 /**
  * The redacted diagnostic bundle — what a developer can hand to a maintainer
- * (or paste in an issue) to explain what Studio was doing, without handing
+ * (or paste in an issue) to explain what PayPal Emulator was doing, without handing
  * over their credentials or their buyers' personal data.
  *
  * Two rules make that claim checkable:
@@ -58,9 +58,9 @@ import { scrub } from "@/lib/scrub";
  * looking at.
  *
  * 3: `config.PAYPAL_CLIENT_ID` / `config.PAYPAL_CLIENT_SECRET` are gone.
- * Studio reads no credential from the process environment at all now, so
+ * PayPal Emulator reads no credential from the process environment at all now, so
  * those flags answered a question about the bundle's own reader rather than
- * about Studio — and a reader who saw `true` would reasonably conclude the
+ * about PayPal Emulator — and a reader who saw `true` would reasonably conclude the
  * variable was in play.
  */
 export const BUNDLE_SCHEMA_VERSION = 3;
@@ -81,12 +81,12 @@ export const WEBHOOK_DELIVERY_LIMIT = 50;
 export const FORWARD_ATTEMPT_LIMIT = 10;
 
 /**
- * Every environment variable Studio reads, in one list. The bundle reports
+ * Every environment variable PayPal Emulator reads, in one list. The bundle reports
  * PRESENCE only — `true`/`false`, never a character of the value — so this
  * list can name a secret without the bundle carrying one.
  *
  * PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET are deliberately absent: nothing
- * in Studio reads them (credentials are stored profiles — see
+ * in PayPal Emulator reads them (credentials are stored profiles — see
  * lib/credential-profiles.ts), so a flag for them would describe the
  * developer's shell, not this process. PAYPAL_ENVIRONMENT stays because
  * assertNoLiveIntent in lib/env-flags.ts is still its reader: a non-live

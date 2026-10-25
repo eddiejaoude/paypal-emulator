@@ -1,7 +1,7 @@
 /**
  * Minimal MCP (Model Context Protocol) server over JSON-RPC 2.0.
  *
- * Studio speaks the Streamable HTTP transport: a client POSTs JSON-RPC messages
+ * PayPal Emulator speaks the Streamable HTTP transport: a client POSTs JSON-RPC messages
  * to /api/mcp and reads a JSON-RPC reply back. That's the whole surface an
  * agent (Claude Code, Cursor, …) needs to list and call tools — so rather than
  * pull in the full @modelcontextprotocol SDK (and its transport/stdio machinery
@@ -18,7 +18,7 @@
 import { rejectUnknownArgs } from "@/lib/mcp/validate";
 
 /**
- * The MCP protocol revision Studio implements. 2025-06-18 matches the behavior
+ * The MCP protocol revision PayPal Emulator implements. 2025-06-18 matches the behavior
  * actually implemented here: Streamable HTTP (single POST, no SSE GET stream)
  * with JSON-RPC batching rejected — and 2025-06-18 is precisely the revision
  * that REMOVED batching, so it is the only one this server can honestly claim.
@@ -26,7 +26,7 @@ import { rejectUnknownArgs } from "@/lib/mcp/validate";
 export const PROTOCOL_VERSION = "2025-06-18";
 
 /**
- * Every protocol revision Studio can speak — just the one. Advertising
+ * Every protocol revision PayPal Emulator can speak — just the one. Advertising
  * 2025-03-26 or 2024-11-05 would promise the batching their transports
  * require, which app/api/mcp/route.ts refuses; a client offering one is
  * negotiated onto 2025-06-18 on `initialize`, and a request whose
@@ -38,7 +38,7 @@ export const SUPPORTED_VERSIONS: readonly string[] = [PROTOCOL_VERSION];
 /**
  * The revision to assume when a request carries NO MCP-Protocol-Version
  * header. Fixed by the spec at 2025-03-26, for clients written before the
- * header existed — so an absent header is explicitly not an error. Studio's
+ * header existed — so an absent header is explicitly not an error. PayPal Emulator's
  * replies are identical across revisions (nothing is version-gated apart from
  * batching, refused for every version), so the assumption costs nothing.
  */
@@ -121,7 +121,7 @@ export function fail(
  * Returns null when the request may proceed, or the JSON-RPC error body to
  * send with HTTP 400 — which the Streamable HTTP spec *mandates* for a header
  * naming a revision the server doesn't support. `data.supported` lists what
- * Studio actually speaks, so the client can retry on a real revision instead
+ * PayPal Emulator actually speaks, so the client can retry on a real revision instead
  * of guessing (the error alone doesn't tell it what to do).
  *
  * An absent header is accepted, not rejected: the spec says to assume
@@ -207,7 +207,7 @@ export async function handleMessage(
           : PROTOCOL_VERSION;
       // Negotiate per the lifecycle spec: echo the client's version when we
       // implement it, otherwise answer with the revision we do implement so
-      // the client can decide whether to continue or disconnect. Studio
+      // the client can decide whether to continue or disconnect. PayPal Emulator
       // implements exactly one, so an older client is always answered
       // 2025-06-18 rather than told "yes" to batching it can't have.
       const protocolVersion = SUPPORTED_VERSIONS.includes(requested)

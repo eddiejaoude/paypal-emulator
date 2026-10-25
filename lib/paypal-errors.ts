@@ -72,7 +72,7 @@ export const PAYMENTS_V1_UPGRADE_GUIDE =
 /**
  * PayPal's own status page for the sandbox: where a call that got no answer,
  * or a 5xx, sends the developer, because that is the network's or PayPal's
- * side and nothing in Studio or the stored credentials can fix it. Here, in
+ * side and nothing in PayPal Emulator or the stored credentials can fix it. Here, in
  * this client-safe leaf, so a client component and the HTTP client can link
  * it without pulling in the module that renders Health (#1023, #1033).
  */
@@ -94,7 +94,7 @@ export function isPayPalSideStatus(status: number): boolean {
  * Whether a recorded call's failure links PayPal's sandbox status page: it
  * went to the sandbox, and PayPal did not answer or answered with a 5xx.
  * Never for the emulator or a cassette: a `.59` magic-amount 500 and a
- * status 0 from a stopped Studio are local, and PayPal's page cannot
+ * status 0 from a stopped PayPal Emulator are local, and PayPal's page cannot
  * explain them. A link only: nothing fetches the page, so it adds no row to
  * what leaves the machine (SECURITY.md).
  */
@@ -110,15 +110,15 @@ export function linksSandboxStatus(target: string, status: number): boolean {
 const RATE_LIMIT_REACHED: CatalogEntry = {
   meaning: "Too many requests: PayPal is throttling this app.",
   cause: "Request bursts, tight retry loops, or polling without backoff.",
-  fix: "Honor the Retry-After header, back off exponentially, and KEEP the same PayPal-Request-Id on the retry so it can't double-create. (Studio's emulator simulates this with amounts ending in .29.)",
+  fix: "Honor the Retry-After header, back off exponentially, and KEEP the same PayPal-Request-Id on the retry so it can't double-create. (PayPal Emulator's emulator simulates this with amounts ending in .29.)",
   docsUrl: RESPONSES_DOCS,
 };
 
 const NO_RESPONSE: CatalogEntry = {
   meaning: "The request never reached its target: no HTTP response at all.",
   cause:
-    "Offline: the emulator isn't running (is Studio up?). Online: no network route to PayPal, or a proxy/firewall in the way.",
-  fix: "Check Studio is running and the machine can reach the target, then retry.",
+    "Offline: the emulator isn't running (is PayPal Emulator up?). Online: no network route to PayPal, or a proxy/firewall in the way.",
+  fix: "Check PayPal Emulator is running and the machine can reach the target, then retry.",
 };
 
 /** Specific identifiers: details[].issue, top-level name, or OAuth error. */
@@ -128,7 +128,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning:
       "The buyer's funding source (card, balance, or bank) declined the payment.",
     cause:
-      "Insufficient funds, card restrictions, or a risk decline. In Studio's emulator: any amount ending in .19.",
+      "Insufficient funds, card restrictions, or a risk decline. In PayPal Emulator's emulator: any amount ending in .19.",
     fix: "Restart the approval so the buyer can pick another funding source, then capture again. Never blind-retry the same instrument. This is the documented recoverable decline.",
     docsUrl: FUNDING_FAILURE_DOCS,
   },
@@ -214,7 +214,7 @@ const CATALOG: Record<string, CatalogEntry> = {
   CAPTURE_STATUS_NOT_COMPLETED: {
     meaning: "The capture hasn't settled yet, so it can't be refunded.",
     cause:
-      "An eCheck/bank-funded capture is still PENDING (in Studio: the .49 magic amount before you click Settle).",
+      "An eCheck/bank-funded capture is still PENDING (in PayPal Emulator: the .49 magic amount before you click Settle).",
     fix: "Wait for PAYMENT.CAPTURE.COMPLETED (offline: the row's Settle button), then refund.",
     docsUrl: ORDERS_DOCS,
   },
@@ -371,7 +371,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "This PayPal app already has the maximum of 10 webhook endpoints.",
     cause:
       "Leftover registrations, often dead tunnel URLs from previous sessions or other tools.",
-    fix: "Delete stale endpoints on the Webhooks page (Studio auto-sweeps only the ones it created), then register again.",
+    fix: "Delete stale endpoints on the Webhooks page (PayPal Emulator auto-sweeps only the ones it created), then register again.",
     docsUrl: RESPONSES_DOCS,
   },
   // ── Auth / access ──────────────────────────────────────────────────────────
@@ -393,7 +393,7 @@ const CATALOG: Record<string, CatalogEntry> = {
     meaning: "The credentials are valid but not allowed to do this.",
     cause:
       "The app lacks a required feature or scope, e.g. Transaction Search not enabled, or a partner-only endpoint.",
-    fix: `Enable the feature on your app in the developer dashboard, then get a new access token: PayPal keeps handing back a token issued before the change, without the new scope, until it expires (up to nine hours). Press "${MINT_TOKEN_ACTION}" in the sync menu to end Studio's, or end your app's own with POST /v1/oauth2/token/terminate. Transaction Search then takes up to three hours to publish a transaction. Otherwise check the endpoint's required scopes.`,
+    fix: `Enable the feature on your app in the developer dashboard, then get a new access token: PayPal keeps handing back a token issued before the change, without the new scope, until it expires (up to nine hours). Press "${MINT_TOKEN_ACTION}" in the sync menu to end PayPal Emulator's, or end your app's own with POST /v1/oauth2/token/terminate. Transaction Search then takes up to three hours to publish a transaction. Otherwise check the endpoint's required scopes.`,
     docsUrl: RESPONSES_DOCS,
   },
   PERMISSION_DENIED: {
@@ -519,7 +519,7 @@ export function errorIdentifiers(responseBody: string): string[] {
 }
 
 /**
- * The catalog's explanation of one identifier, or undefined when Studio has
+ * The catalog's explanation of one identifier, or undefined when PayPal Emulator has
  * none. Never a status fallback: a caller that must not guess (the inbox)
  * gets a miss it can state, not generic advice dressed as specific.
  */
@@ -646,7 +646,7 @@ const PAYMENTS_V1: CatalogEntry = {
   meaning:
     "This is a Payments v1 call. PayPal has deprecated Payments v1 and will remove it: Orders v2 and Payments v2 replace it.",
   cause:
-    "Offline, Studio's emulator does not serve Payments v1, so every v1 call answers 404 whatever id it names. Against PayPal's sandbox, a 404 here means the id does not exist. Code built on paypal-rest-sdk, an older tutorial or generated code often still calls v1.",
+    "Offline, PayPal Emulator's emulator does not serve Payments v1, so every v1 call answers 404 whatever id it names. Against PayPal's sandbox, a 404 here means the id does not exist. Code built on paypal-rest-sdk, an older tutorial or generated code often still calls v1.",
   fix: "Create the payment with POST /v2/checkout/orders and capture or authorize it there, then use /v2/payments for captures, refunds and authorizations. PayPal's upgrade guide maps every v1 call to its replacement.",
   docsUrl: PAYMENTS_V1_UPGRADE_GUIDE,
 };

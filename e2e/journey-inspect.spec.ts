@@ -17,14 +17,14 @@ import type { SearchItem } from "@/app/api/studio/search/route";
  * The journey inspector, end to end (#356, #447, #448).
  *
  * The other half of e2e/journey-recording.spec.ts. That spec proves a
- * recording session: Studio was listening, and the six-step checkout guide
+ * recording session: PayPal Emulator was listening, and the six-step checkout guide
  * checks itself off as the evidence arrives. This one proves the read-only
  * inspector, which is the case #356 exists for: a developer is already
  * looking at one failing request, one payment or one delivery, presses
  * Inspect, and gets the whole story of the id that row was showing, built on
  * demand from records no session ever claimed.
  *
- * Every assertion is about evidence Studio recorded through its proxy. The
+ * Every assertion is about evidence PayPal Emulator recorded through its proxy. The
  * calls below go through /api/paypal rather than /api/mock deliberately: the
  * emulator route records nothing (app/docs/api-proxy/page.mdx), so a call
  * that skips the proxy cannot appear in any journey, and a spec that used the
@@ -34,7 +34,7 @@ import type { SearchItem } from "@/app/api/studio/search/route";
  *
  *   A seed nothing recorded is a 404, not a journey with empty regions. The
  *   store returns null and the route calls notFound(), because an empty story
- *   is a claim about a resource Studio has never seen.
+ *   is a claim about a resource PayPal Emulator has never seen.
  *
  *   A non-checkout root carries NO checkout guide. The six steps are #444's
  *   guide to one checkout, and not one of them is a claim about a
@@ -86,7 +86,7 @@ async function recordedCheckout(
 /**
  * The transmission id of the stored delivery whose payload names `resourceId`.
  *
- * Read from Studio's own search index, which carries `${resourceId} ·
+ * Read from PayPal Emulator's own search index, which carries `${resourceId} ·
  * ${status}` as each event row's sub-label and the `?event=` deep link as its
  * href. Polled rather than slept on: the emulator signs and delivers its
  * capture event asynchronously, so the observable condition is the delivery
@@ -133,12 +133,12 @@ test.describe("Inspecting a journey from a recorded id", () => {
     // the capture: the widening in journeyEvidenceForResource, observable.
     await expect(
       page.getByRole("button", {
-        name: /^Create order, POST \/v2\/checkout\/orders, via Studio/,
+        name: /^Create order, POST \/v2\/checkout\/orders, via PayPal Emulator/,
       }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", {
-        name: /^Capture order, POST \/\.\.\.\/capture, via Studio/,
+        name: /^Capture order, POST \/\.\.\.\/capture, via PayPal Emulator/,
       }),
     ).toBeVisible();
     await expect(page.getByText(orderId).first()).toBeVisible();
@@ -174,10 +174,10 @@ test.describe("Inspecting a journey from a recorded id", () => {
     ).toBeVisible();
 
     // The trace holds the recorded call. Named by the facts eventLabel()
-    // prints: what the call was, that it crossed Studio, and its request line.
+    // prints: what the call was, that it crossed PayPal Emulator, and its request line.
     await expect(
       page.getByRole("button", {
-        name: /^POST subscriptions, POST \/v1\/billing\/subscriptions, via Studio/,
+        name: /^POST subscriptions, POST \/v1\/billing\/subscriptions, via PayPal Emulator/,
       }),
     ).toBeVisible();
 
@@ -254,7 +254,7 @@ test.describe("Inspecting a journey from a recorded id", () => {
     await expect(page).toHaveURL(new RegExp(`/dashboard/journeys/${orderId}$`));
     await expect(
       page.getByRole("button", {
-        name: /^Create order, POST \/v2\/checkout\/orders, via Studio/,
+        name: /^Create order, POST \/v2\/checkout\/orders, via PayPal Emulator/,
       }),
     ).toBeVisible();
 

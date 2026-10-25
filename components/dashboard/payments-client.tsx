@@ -178,7 +178,7 @@ export function PaymentsClient({
    * recording proxy wrote it from PayPal's own answer. `showActions` is
    * false on a sandbox app whose transactions sync has not succeeded (a
    * fresh app, or one refused 403 for want of Transaction Search), and that
-   * used to hide the whole Actions column, so the row Studio owns outright
+   * used to hide the whole Actions column, so the row PayPal Emulator owns outright
    * was the one row with no way to remove it (#339).
    */
   const actionsColumn =
@@ -241,7 +241,7 @@ export function PaymentsClient({
           <h1 className="text-xl font-semibold text-zinc-50">Payments</h1>
           <p className="mt-1 text-sm text-zinc-400">
             {synced
-              ? "Reporting records from PayPal Transaction Search, each classified by its own transaction event code, plus any order Studio observed before PayPal reported it. PayPal documents that a transaction ID is not unique across these rows, so Studio keys every row itself and shows the event code alongside."
+              ? "Reporting records from PayPal Transaction Search, each classified by its own transaction event code, plus any order PayPal Emulator observed before PayPal reported it. PayPal documents that a transaction ID is not unique across these rows, so PayPal Emulator keys every row itself and shows the event code alongside."
               : "One-off payments across your integration."}
           </p>
         </div>
@@ -283,7 +283,7 @@ export function PaymentsClient({
                 </th>
                 <th
                   className="px-5 py-3.5 text-left font-medium text-zinc-400"
-                  title="PayPal's id: an order id, or a reporting row's transaction_id. Follow the link for Studio's row key."
+                  title="PayPal's id: an order id, or a reporting row's transaction_id. Follow the link for PayPal Emulator's row key."
                 >
                   PayPal ID
                 </th>
@@ -343,7 +343,7 @@ export function PaymentsClient({
                             // then the row key — two rows CAN share a
                             // transaction_id, and identical labels would make
                             // them indistinguishable to a screen reader.
-                            aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${paypalIdFor(payment)}, Studio row ${payment.id}`}
+                            aria-label={`${isOpen ? "Collapse" : "Expand"} timeline for payment ${paypalIdFor(payment)}, PayPal Emulator row ${payment.id}`}
                             className="h-11 w-11 rounded sm:h-auto sm:w-auto sm:p-1"
                           >
                             <IconChevron open={isOpen} />
@@ -351,7 +351,7 @@ export function PaymentsClient({
                         </td>
                         <td className="px-5 py-4">
                           {/* The link TEXT is PayPal's id — the one a developer
-                            recognises — while the href carries Studio's row
+                            recognises — while the href carries PayPal Emulator's row
                             key, which is what actually addresses this row. */}
                           <Link
                             href={`/dashboard/payments/${encodeURIComponent(payment.id)}`}
@@ -359,7 +359,7 @@ export function PaymentsClient({
                             className="font-mono text-xs font-medium text-zinc-300 hover:text-blue-400 transition-colors"
                             title={
                               isPaymentTransaction(payment)
-                                ? `PayPal transaction_id ${payment.transactionId} · Studio row ${payment.id}`
+                                ? `PayPal transaction_id ${payment.transactionId} · PayPal Emulator row ${payment.id}`
                                 : payment.id
                             }
                           >
@@ -462,11 +462,11 @@ export function PaymentsClient({
                             ) : (
                               // No lifecycle actions for a reporting row: its
                               // id is a transaction_id, not necessarily a
-                              // capture id, so Studio never sends it to order
+                              // capture id, so PayPal Emulator never sends it to order
                               // or capture endpoints (the server actions
                               // refuse it too). The same word every other
                               // inert row in this column shows, plus why.
-                              <NoActions reason="A Transaction Search reporting row. Studio drives the Orders v2 lifecycle only, so manage this payment from your PayPal account." />
+                              <NoActions reason="A Transaction Search reporting row. PayPal Emulator drives the Orders v2 lifecycle only, so manage this payment from your PayPal account." />
                             )}
                           </td>
                         )}

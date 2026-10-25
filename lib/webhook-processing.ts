@@ -9,12 +9,12 @@
  * ingestion paths can never apply different transitions.
  *
  * Returns what the event came to: applied, or skipped with the reason a body
- * Studio could not act on was refused (lib/webhook-policy.ts, ProcessOutcome).
+ * PayPal Emulator could not act on was refused (lib/webhook-policy.ts, ProcessOutcome).
  * A real fault is a throw. Both callers catch it, log it with the event's id
  * and type, and record the event as not applied, so a processing hiccup never
  * breaks event receipt and never passes for an apply.
  *
- * The one PayPal read here (a plan Studio has not synced, to price a
+ * The one PayPal read here (a plan PayPal Emulator has not synced, to price a
  * subscriber) asks as the profile the delivery belongs to, which only the
  * caller knows: it hands in the token getter. A tunnel delivery passes its
  * endpoint owner's token, the poller the token of the profile it polls as.
@@ -83,7 +83,7 @@ async function storedOrder(
 }
 
 /**
- * A capture PayPal told Studio about, written onto the order it belongs to
+ * A capture PayPal told PayPal Emulator about, written onto the order it belongs to
  * as a `webhook` row: listed and marked `confirmed`, never counted, and
  * superseded by the reporting row that names the order with type ODR when
  * Transaction Search publishes it (#334).
@@ -94,12 +94,12 @@ async function storedOrder(
  *
  * Reached only through processWebhookEvent, whose callers are the verified
  * branch of the webhook route and the poller: a forged, held, unverifiable or
- * Studio-signed delivery never gets here (lib/webhook-ingest.ts).
+ * PayPal Emulator-signed delivery never gets here (lib/webhook-ingest.ts).
  *
  * Which order: the one PayPal names in `supplementary_data.related_ids`.
  * When the capture names none, an emulator capture id (`CAP-X`) still leads
  * to its order (`ORD-X`, lib/emulator/wire.ts orderIdForCapture), but only to
- * one Studio already holds: an id's shape is enough to find a row, never to
+ * one PayPal Emulator already holds: an id's shape is enough to find a row, never to
  * invent one.
  *
  * A row that outranks a confirmation (the ledger: `reporting` or `emulator`)
@@ -148,13 +148,13 @@ function text(value: unknown): string | undefined {
 /**
  * The plan columns a resource naming `planId` changes on `stored`. The same
  * plan changes nothing but a name PayPal states. A different plan takes its
- * name and recurring price from Studio's synced copy or, failing that, from
+ * name and recurring price from PayPal Emulator's synced copy or, failing that, from
  * PayPal (lib/subscription-mapping.ts). A different plan that states no
  * price, or that PayPal could not be asked about, leaves the price unknown
  * (#881): the stored price describes the plan the subscriber has left, and
  * the emulator's own revise applies the same rule (lib/emulator/events.ts).
  * A failed lookup still costs nothing else in the event (the status, the
- * plan id) for a subscriber Studio already has.
+ * plan id) for a subscriber PayPal Emulator already has.
  */
 async function planChange(
   stored: Subscriber,
@@ -178,7 +178,7 @@ async function planChange(
   };
 }
 
-/** The outcome for an event Studio read but did not act on. */
+/** The outcome for an event PayPal Emulator read but did not act on. */
 function skipped(reason: ProcessSkipReason): ProcessOutcome {
   return { outcome: "skipped", reason };
 }
@@ -186,8 +186,8 @@ function skipped(reason: ProcessSkipReason): ProcessOutcome {
 const APPLIED: ProcessOutcome = { outcome: "applied" };
 
 /**
- * Apply one event to Studio's tables. `token` gets a PayPal token for the
- * profile the event belongs to; it is asked only when a plan Studio has not
+ * Apply one event to PayPal Emulator's tables. `token` gets a PayPal token for the
+ * profile the event belongs to; it is asked only when a plan PayPal Emulator has not
  * synced has to be read.
  */
 export async function processWebhookEvent(
@@ -246,7 +246,7 @@ export async function processWebhookEvent(
         }
         const plan = await resolvePlan(planId, token);
         const price = subscriptionPrice(lastPayment, plan);
-        // No last payment, and neither Studio's synced plans nor PayPal state
+        // No last payment, and neither PayPal Emulator's synced plans nor PayPal state
         // a price for the plan. A row priced 0 USD would state one PayPal
         // never did, and nothing else ever creates this subscriber, so the
         // event is refused. A decision with a known cause, not a fault: it is
@@ -270,7 +270,7 @@ export async function processWebhookEvent(
         // A plan change (revise): re-map the local record to the plan the
         // resource now carries, priced by that plan rather than by
         // last_payment, which still describes the previous plan. Entitlement
-        // re-mapping is the developer's handler's job; Studio just mirrors
+        // re-mapping is the developer's handler's job; PayPal Emulator just mirrors
         // the subscription.
         if (!planId) break;
         const stored = await getSubscriberById(subId);
@@ -300,7 +300,7 @@ export async function processWebhookEvent(
         // BILLING.SUBSCRIPTION.SUSPENDED only if it gives up. The delivered
         // subscription resource carries its real status; mirror that instead
         // of inventing a transition — and only when PayPal named a status
-        // this build documents, since writing UNKNOWN over a status Studio
+        // this build documents, since writing UNKNOWN over a status PayPal Emulator
         // already knows would lose information the event never contested.
         const status = parseSubscriptionStatus(resource.status);
         if (isDocumentedSubscriptionStatus(status)) {
@@ -326,7 +326,7 @@ export async function processWebhookEvent(
     // A v1 sale states its money as `{ total, currency }`. It prices only a
     // subscriber stored with no known price (#881): a sale's total can carry
     // a prorated cycle, shipping or a captured balance, so it never replaces
-    // a price Studio already has.
+    // a price PayPal Emulator already has.
     const amount = resource.amount as Record<string, unknown> | undefined;
     const paid = parseWireMoney({
       value: amount?.total,

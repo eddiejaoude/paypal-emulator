@@ -54,7 +54,7 @@ describe("the shared feature list", () => {
    * `/docs/keyboard` and `/docs/command-palette` went unlisted. What is exempt
    * is what describes the set rather than a capability in it: the index, the
    * matrix itself, and the `/docs/examples/**` walkthroughs of the sample
-   * applications under `examples/`, which are built ON Studio's features and
+   * applications under `examples/`, which are built ON PayPal Emulator's features and
    * add none.
    */
   it("references every docs page from at least one feature", () => {
@@ -178,7 +178,7 @@ function routeExists(href: string): boolean {
  * The docs pages a feature is expected to point at: every `app/docs/**` MDX
  * route bar the index, the matrix, and the example walkthroughs — the first
  * two describe the set rather than a capability in it, and an example is an
- * application built on the set, so a matrix row for it would claim a Studio
+ * application built on the set, so a matrix row for it would claim a PayPal Emulator
  * capability that does not exist.
  */
 function docsRouteExempt(route: string): boolean {

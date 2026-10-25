@@ -253,7 +253,7 @@ export const ALL_OPERATIONS: Operation[] = Object.values(BY_SHAPE).flat();
 
 /**
  * The gated operation `segments` addresses, or null when this gate validates
- * none: PayPal publishes no contract for it (the token exchange, Studio's
+ * none: PayPal publishes no contract for it (the token exchange, PayPal Emulator's
  * approve leg, and every path the router answers with a 404), its slice is
  * ungated (Disputes v1, Payouts v1), or the operation itself is vendored
  * with `gate: false` (find-eligible-methods), so its handler owns its
@@ -685,7 +685,7 @@ function javaDouble(value: number): string {
  * because narrowing them would break what the handler does with them.
  * Keyed by `Operation.id`.
  *
- *   • `POST /v1/billing/plans` `id`: undeclared, and Studio's own. The
+ *   • `POST /v1/billing/plans` `id`: undeclared, and PayPal Emulator's own. The
  *     deterministic `P-OFFLINE-…` plan id catalog-as-code sends when it
  *     applies offline (lib/catalog/apply.ts), which handleCreatePlan
  *     honours in that reserved namespace alone and ignores otherwise, so an

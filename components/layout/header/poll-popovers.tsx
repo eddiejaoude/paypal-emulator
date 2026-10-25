@@ -90,12 +90,12 @@ export function PollingDetails({
       <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
         <p className="text-xs text-zinc-400">
           PayPal never delivered these events, so forwards are{" "}
-          <strong className="text-zinc-400">signed by Studio</strong> instead: a
-          handler that verifies through Studio&apos;s API base (the{" "}
-          <code className="font-mono text-zinc-400">/api/paypal</code> proxy or
-          the emulator) gets SUCCESS (and FAILURE on tampering) exactly like a
-          pushed delivery. Verifying against PayPal directly can&apos;t pass;
-          forwards carry{" "}
+          <strong className="text-zinc-400">signed by PayPal Emulator</strong>{" "}
+          instead: a handler that verifies through PayPal Emulator&apos;s API
+          base (the <code className="font-mono text-zinc-400">/api/paypal</code>{" "}
+          proxy or the emulator) gets SUCCESS (and FAILURE on tampering) exactly
+          like a pushed delivery. Verifying against PayPal directly can&apos;t
+          pass; forwards carry{" "}
           <code className="font-mono text-zinc-400">
             x-studio-signature-verification: polled
           </code>{" "}

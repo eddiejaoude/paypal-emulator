@@ -6,7 +6,7 @@ import {
 } from "../../lib/focus-trap";
 
 /**
- * The focus trap shared by every Studio dialog (#3). These are the rules a
+ * The focus trap shared by every PayPal Emulator dialog (#3). These are the rules a
  * keyboard user feels: Tab never escapes an open dialog, and the page behind
  * it is left exactly as it was found.
  */

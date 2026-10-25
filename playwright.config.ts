@@ -40,7 +40,7 @@ import {
 } from "./e2e/support/server-selection";
 
 /**
- * E2E suite — 12 Studio servers, one per environment a spec needs. Ports are
+ * E2E suite — 12 PayPal Emulator servers, one per environment a spec needs. Ports are
  * the DEFAULT base (E2E_PORT shifts the whole map; see e2e/support/ports.ts).
  *
  * Every one of them keeps its data in its own child of ONE disposable root,
@@ -76,7 +76,7 @@ import {
  *     STUDIO_FORWARD_UNVERIFIED=true, so the development bypass is exercised
  *     for real rather than asserted about.
  *
- *   • port 3994 (project "tunnel"): Studio with credentials, a SEEDED tunnel
+ *   • port 3994 (project "tunnel"): PayPal Emulator with credentials, a SEEDED tunnel
  *     webhook registration and its PayPal API base pointed at a fake PayPal on
  *     3993. That is the only way to reach the registered-tunnel path, where
  *     verification actually returns SUCCESS / FAILURE / no answer at all.
@@ -114,7 +114,7 @@ import {
  *     replays it on the offline server, which has its own data dir so the
  *     copied cassette is the only thing it can answer from.
  *
- *   • ports 3983 / 3982 (project "setup"): the ONBOARDING pair. This Studio
+ *   • ports 3983 / 3982 (project "setup"): the ONBOARDING pair. This PayPal Emulator
  *     boots with zero stored profiles and nothing pinning offline, which is
  *     the only state the first-run gate fires in — every other server here is
  *     deliberately past it. Its own fake PayPal answers the wizard's token
@@ -125,7 +125,7 @@ import {
  * scripts), not inside a webServer command: Playwright boots webServers before
  * globalSetup, so the build cannot live in globalSetup, and keeping it out of
  * the server commands means NODE_V8_COVERAGE instruments only the servers, not
- * the build (#73 §1.6). All 12 Studio servers therefore share the one
+ * the build (#73 §1.6). All 12 PayPal Emulator servers therefore share the one
  * pre-built .next and just wait for its BUILD_ID before `next start`.
  *
  * A full run boots all seventeen entries in `webServer`. A focused one boots
@@ -190,7 +190,7 @@ type StudioServerSpec = {
 };
 
 /**
- * The one shape every Studio Next `webServer` entry takes (#25). The data dir is
+ * The one shape every PayPal Emulator Next `webServer` entry takes (#25). The data dir is
  * wiped HERE, not in globalSetup — Playwright boots web servers before
  * globalSetup runs, and deleting the SQLite file under a live connection poisons
  * every later write (SQLITE_READONLY_DBMOVED).
@@ -220,7 +220,7 @@ function studioServer({ name, port, profile, env }: StudioServerSpec) {
     // exiting, and SIGKILL is untrappable so it would write nothing (#73 §1.2).
     gracefulShutdown: { signal: "SIGTERM", timeout: 15_000 } as const,
     env: {
-      // No Studio server the suite launches can spawn a Cloudflare Quick
+      // No PayPal Emulator server the suite launches can spawn a Cloudflare Quick
       // Tunnel: they are all pointed at a binary that does not exist, so
       // startTunnel's refusal is the branch under test on every machine
       // whether or not `npm run tunnel:install` has been run (#185). Listed
@@ -347,7 +347,7 @@ const dedicatedProjects = [
     // one server on which the write path exists at all (#238).
     // credential-profiles rides it because saving a profile runs a real
     // sandbox token exchange, and this server's fake is what answers it.
-    // sandbox-snapshot rides it too: the snapshot is a state of a Studio
+    // sandbox-snapshot rides it too: the snapshot is a state of a PayPal Emulator
     // that is ON the sandbox, and "no PayPal call" is only countable at this
     // server's fake (#292).
     testMatch:
@@ -364,7 +364,7 @@ const dedicatedProjects = [
     // Recording is sandbox-only and replay is offline-only, so this spec needs
     // BOTH: it records against the fake through the sandbox-mode server below,
     // copies the cassette file across, and replays it on its own offline
-    // Studio (CASSETTE_REPLAY_PORT, addressed absolutely from the spec).
+    // PayPal Emulator (CASSETTE_REPLAY_PORT, addressed absolutely from the spec).
     testMatch: /cassette\.spec\.ts/,
   },
 ];
@@ -852,7 +852,7 @@ const suite = defineConfig({
       port: SANDBOX_PORT,
       profile: { clientId: "test-client-id", secret: "test-secret" },
       env: {
-        // A Studio that is genuinely NOT offline: credentials present, mode
+        // A PayPal Emulator that is genuinely NOT offline: credentials present, mode
         // sandbox, and every PayPal call answered by the fake above with
         // canned data. That is what makes a successful sync — rows written and
         // dataSource flipped to "real" — provable, and what turns each
@@ -902,7 +902,7 @@ const suite = defineConfig({
         // them as absolute strings, so without this every screenshot differs
         // from the last by the width of a changed date — which masking cannot
         // fix, because a masked table cell still resizes its column
-        // (e2e/support/frozen-clock.cjs). Under PW_PR_EVIDENCE=1 every Studio
+        // (e2e/support/frozen-clock.cjs). Under PW_PR_EVIDENCE=1 every PayPal Emulator
         // server is frozen too, at EVIDENCE_NOW (e2e/support/pr-evidence.ts),
         // and this server keeps FROZEN_NOW because this `env` is spread after
         // EVIDENCE_SERVER_ENV in studioServer and wins.

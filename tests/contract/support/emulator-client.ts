@@ -1,5 +1,5 @@
 /**
- * The emulator surface: Studio's own `/api/mock` route, in process.
+ * The emulator surface: PayPal Emulator's own `/api/mock` route, in process.
  *
  * WHY THE ROUTE AND NOT `handleEmulatorRequest`, and why not a real server.
  *
@@ -127,7 +127,7 @@ export class EmulatorClient implements ContractClient {
       await this.authorization(request.auth),
     );
 
-    // Addressed to `localhost:2999`, Studio's own dev origin, which the
+    // Addressed to `localhost:2999`, PayPal Emulator's own dev origin, which the
     // route's Host gate accepts and the emulator's HATEOAS links are minted
     // against (lib/env.ts → getMockPublicUrl). No Origin header: a
     // server-side client sends none, and that is what the route's Origin gate

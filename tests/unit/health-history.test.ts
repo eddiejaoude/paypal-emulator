@@ -8,7 +8,7 @@
  * long, so a call made a minute ago is missing from "Last hour"; a 2xx or a
  * 499 filed in the wrong class at the edge of a range; three calls with one
  * failure reported as a regression; and a hand-edited link answered as
- * though Studio had written it.
+ * though PayPal Emulator had written it.
  */
 import { describe, expect, it } from "vitest";
 import {

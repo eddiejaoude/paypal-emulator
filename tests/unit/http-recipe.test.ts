@@ -15,7 +15,7 @@ import {
  * it: saved and run as a script, and pasted at an interactive prompt. The
  * `.env` step 1 shows is written to disk, the recipe's own text goes to
  * `bash`, and a stand-in server answers the token exchange and the order the
- * way the emulator does. The real offline Studio run (token, then 201, both
+ * way the emulator does. The real offline PayPal Emulator run (token, then 201, both
  * on API Requests) is recorded on the pull request; what this pins is the
  * request shapes and the guard, since the guard is what keeps an empty base
  * from sending `studio-mock` credentials anywhere.

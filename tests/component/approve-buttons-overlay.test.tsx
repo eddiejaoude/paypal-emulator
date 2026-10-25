@@ -2,11 +2,11 @@
  * `components/approval/approve-buttons` inside the dashboard overlay (#1022).
  *
  * In the overlay the URL already is /approve. A return_url or cancel_url that
- * the server found to be Studio's own approval page (`returnsToStudio`,
+ * the server found to be PayPal Emulator's own approval page (`returnsToStudio`,
  * `cancelsToStudio`, from lib/env.ts isStudioApprovalPage) must settle in
  * place, and the copy must say so rather than promise a redirect. An app's
  * own URL, a loopback /approve included, is still followed; and the
- * standalone page keeps following Studio's own, because a workflow run's
+ * standalone page keeps following PayPal Emulator's own, because a workflow run's
  * buyer step reads the PayerID it carries.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,7 +52,7 @@ async function press(name: string) {
   await userEvent.click(screen.getByRole("button", { name }));
 }
 
-describe("ApproveButtons and Studio's own return leg", () => {
+describe("ApproveButtons and PayPal Emulator's own return leg", () => {
   it("settles approval in place inside the overlay, and says why", async () => {
     approveOrderAction.mockResolvedValueOnce({
       success: true,
@@ -64,7 +64,7 @@ describe("ApproveButtons and Studio's own return leg", () => {
     await press("Approve payment");
     expect(await screen.findByText("Subscription approved")).toBeTruthy();
     expect(
-      screen.getByText(/return_url is Studio's own approval page/),
+      screen.getByText(/return_url is PayPal Emulator's own approval page/),
     ).toBeTruthy();
     expect(screen.queryByText(/would be redirected/)).toBeNull();
     expect(assign).not.toHaveBeenCalled();
@@ -75,7 +75,7 @@ describe("ApproveButtons and Studio's own return leg", () => {
     await press("Cancel and return");
     expect(await screen.findByText("Checkout cancelled")).toBeTruthy();
     expect(
-      screen.getByText(/cancel_url is Studio's own approval page/),
+      screen.getByText(/cancel_url is PayPal Emulator's own approval page/),
     ).toBeTruthy();
     expect(assign).not.toHaveBeenCalled();
   });
@@ -89,7 +89,7 @@ describe("ApproveButtons and Studio's own return leg", () => {
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(app));
   });
 
-  it("boundary: the standalone page follows Studio's own return_url", async () => {
+  it("boundary: the standalone page follows PayPal Emulator's own return_url", async () => {
     approveOrderAction.mockResolvedValueOnce({
       success: true,
       returnUrl: STUDIO_RETURN,

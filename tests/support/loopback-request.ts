@@ -7,7 +7,7 @@
  * (`forbiddenTunnel` or `forbiddenLocalControl` in
  * lib/request-origin.ts, #858 and #944), and a `Request` built in a test
  * carries no Host header unless one is set, which that gate reads as a
- * request from off this machine. A test that calls a handler as Studio's own
+ * request from off this machine. A test that calls a handler as PayPal Emulator's own
  * dashboard, the developer's app server or the developer's page builds its
  * request here; `init` carries its other headers and its body, and the Host
  * it sets is always the loopback one. The handlers that run no Host gate are

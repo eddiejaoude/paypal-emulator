@@ -179,7 +179,7 @@ describe("sandbox apply (mocked PayPal)", () => {
     // A random per-call key only dedupes retries inside one apply. These keys
     // are derived from the logical identity, so a create whose id never
     // reached the lockfile is replayed — not duplicated — by the next apply.
-    expect(h.requestIds).toContain("catalog:product:STUDIO_PRO");
+    expect(h.requestIds).toContain("catalog:product:ACME_PRO");
     for (const p of desired.plans) {
       expect(h.requestIds).toContain(`catalog:plan:${p.key}`);
     }

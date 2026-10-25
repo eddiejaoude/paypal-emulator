@@ -71,7 +71,7 @@ const FIRST = "2026-09-15T09-00-00.json";
 const SECOND = "2026-09-15T10-00-00.json";
 
 /**
- * Offline, mode off, strict off: the state the panel is in on a fresh Studio,
+ * Offline, mode off, strict off: the state the panel is in on a fresh PayPal Emulator,
  * and the one where Replay is the enabled radio (Record needs sandbox, and a
  * disabled radio cannot be the subject of a failure).
  */
@@ -142,10 +142,10 @@ async function disableTakesFocus(control: HTMLElement) {
 }
 
 const MODE_FAILED =
-  "Studio could not change the cassette mode. Reload the page to see " +
+  "PayPal Emulator could not change the cassette mode. Reload the page to see " +
   "whether it changed, then try again.";
 const STRICT_FAILED =
-  "Studio could not change strict replay. Reload the page to see whether " +
+  "PayPal Emulator could not change strict replay. Reload the page to see whether " +
   "it changed, then try again.";
 
 beforeEach(() => {
@@ -197,13 +197,13 @@ describe("the cassette panel's mode radio", () => {
   });
 
   it("boundary, the server refuses with its own sentence: shows that sentence rather than the fallback", async () => {
-    // The reachable returned failure: this page was rendered while Studio was
+    // The reachable returned failure: this page was rendered while PayPal Emulator was
     // offline, the mode moved to sandbox in another tab, and the server's
     // refusal names the switch to make. Flattening it to the generic
     // sentence would lose the only useful half of the answer.
     const refusal =
       "Replay serves recorded answers instead of calling PayPal, so it " +
-      "only runs offline. Switch Studio to Offline first.";
+      "only runs offline. Switch PayPal Emulator to Offline first.";
     updateCassetteMode.mockResolvedValueOnce({
       success: false,
       error: refusal,
@@ -288,7 +288,7 @@ describe("the cassette panel's one message region", () => {
 
     await waitFor(() =>
       expect(message().textContent).toBe(
-        "Studio could not delete that cassette. Reload the page to see " +
+        "PayPal Emulator could not delete that cassette. Reload the page to see " +
           "whether it went, then try again.",
       ),
     );

@@ -8,7 +8,7 @@
  *
  *   - when the state is on at all: only with a profile to show and no
  *     STUDIO_OFFLINE pin, and always on that profile's own file;
- *   - the network fence in Studio's PayPal client, which refuses before a
+ *   - the network fence in PayPal Emulator's PayPal client, which refuses before a
  *     request exists;
  *   - Health, which runs only the checks that need no PayPal call and sends
  *     a sync it suggests through Go back online first;
@@ -181,7 +181,7 @@ describe("the snapshot's file", () => {
     const { withDbEnv } = await import("@/lib/db");
     const store = await import("@/lib/sync-store");
     // "The last sync": one reporting row and a stamped sync_meta, written
-    // while Studio was on the sandbox.
+    // while PayPal Emulator was on the sandbox.
     await setSource("real");
     await withDbEnv(SANDBOX, async () => {
       await store.replacePayments([SYNCED], "reporting", ["reporting"]);

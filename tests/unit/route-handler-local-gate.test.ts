@@ -21,7 +21,7 @@ import { tempDataDir } from "../support/temp-data-dir";
  * recording proxy and the SDK shim that used to be the only gate: a matcher
  * added to the proxy, or a regression in it, would have published the search
  * index (payer emails, order and transaction ids), the activity feed and the
- * live stream at the tunnel URL, and let anyone spend Studio's sandbox token
+ * live stream at the tunnel URL, and let anyone spend PayPal Emulator's sandbox token
  * through the recording proxy. So each handler now runs the Host gate itself
  * (`forbiddenTunnel`, or `forbiddenLocalControl` where it also checks Origin),
  * the route-handler half of what tests/unit/server-action-local-gate.test.ts
@@ -46,7 +46,7 @@ tempDataDir("route-handler-local-gate", {
 
 // Nothing in this file may leave the machine. The health route probes the
 // emulator over HTTP (lib/paypal getHealthChecks), which offline means the
-// default http://localhost:2999, the developer's own Studio. A refused fetch
+// default http://localhost:2999, the developer's own PayPal Emulator. A refused fetch
 // is a failed probe, which the route still summarizes with a 200.
 vi.stubGlobal(
   "fetch",
@@ -220,7 +220,7 @@ const PROXY_TARGET_UNREACHABLE: LoopbackCase = {
 /**
  * The handlers #944 put on the gate, every verb each one exports, which must
  * never move to NOT_HOST_GATED: the emulator, the recording proxy (which
- * spends Studio's sandbox token) and the v6 SDK shim. Each with one loopback
+ * spends PayPal Emulator's sandbox token) and the v6 SDK shim. Each with one loopback
  * request whose status only the handler past its gate can give, so a gate
  * that refused a loopback request fails here. The per-route tests
  * (emulator-*, proxy-route, sdk-shim-routes) hold the full answers.
@@ -257,7 +257,7 @@ const ISSUE_944_LOOPBACK: Readonly<Record<string, LoopbackCase>> = {
     url: "/api/sdk-shim/v6/1/core",
     params: { revision: "1" },
     status: 200,
-    why: "the shim script, served while Studio is offline",
+    why: "the shim script, served while PayPal Emulator is offline",
   },
 };
 

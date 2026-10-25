@@ -20,7 +20,7 @@ import { loopbackRequest } from "../support/loopback-request";
  * mock was told to say (#274 review). Credentials and PAYPAL_ENVIRONMENT=sandbox
  * in a throwaway data directory put the real resolution on the non-offline
  * branch instead, so `getApiBase()` runs its own code and the expected URL
- * is the one Studio would really dial.
+ * is the one PayPal Emulator would really dial.
  */
 tempDataDir("proxy-route", {
   environment: "sandbox",
@@ -37,7 +37,7 @@ tempDataDir("proxy-route", {
  */
 delete process.env.STUDIO_PAYPAL_API_BASE;
 
-/** The one base a non-offline Studio resolves with no override set. */
+/** The one base a non-offline PayPal Emulator resolves with no override set. */
 const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
 
 const hoisted = vi.hoisted(() => ({
@@ -241,7 +241,7 @@ describe("forwarding to PayPal's sandbox", () => {
   });
 
   it("forwards verify-webhook-signature to PayPal, not to the emulator", async () => {
-    // The one path with a Studio-signed shortcut (a poll-mode transmission id
+    // The one path with a PayPal Emulator-signed shortcut (a poll-mode transmission id
     // is answered locally), so a real PayPal transmission id has to be seen
     // leaving for PayPal rather than verified in-process.
     fetchMock.mockResolvedValue(
@@ -352,7 +352,7 @@ describe("what gets recorded", () => {
 
   it("forwards PayPal's negative-testing header and records it with the call", async () => {
     // The emulator and the sandbox both honour PayPal-Mock-Response, and the
-    // proxy is the base URL Studio tells an app to use: dropping the header
+    // proxy is the base URL PayPal Emulator tells an app to use: dropping the header
     // here made the documented negative-testing path unreachable (#351).
     fetchMock.mockResolvedValue(new Response("{}", { status: 422 }));
     const mock = '{"mock_application_codes":"INSTRUMENT_DECLINED"}';
@@ -411,7 +411,7 @@ describe("what gets recorded", () => {
     }
   });
 
-  it("records which part of Studio sent a call, and never forwards it", async () => {
+  it("records which part of PayPal Emulator sent a call, and never forwards it", async () => {
     // #1052: the readers that mean "your app" leave a row with an origin
     // out, so the origin has to reach the row and must not reach PayPal.
     fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
@@ -561,7 +561,7 @@ describe("a target that misbehaves", () => {
   it("refuses a redirect off the target and says so", async () => {
     // targetUrl is built from getApiBase(), and a loopback
     // STUDIO_PAYPAL_API_BASE stand-in answering 307 would otherwise move the
-    // developer's request to a host Studio was never pointed at — while the
+    // developer's request to a host PayPal Emulator was never pointed at — while the
     // Requests-page row went on naming the configured target (#274 security
     // review residual). Undici reports the refusal exactly as it reports a
     // DNS failure, `TypeError: fetch failed` with the reason on `cause`, so

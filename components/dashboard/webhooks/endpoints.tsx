@@ -34,7 +34,7 @@ export function EndpointsSection({
   endpoints: WebhookEndpoint[];
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
-  /** Studio's tracked catalogue — what the event-type editor offers. */
+  /** PayPal Emulator's tracked catalogue — what the event-type editor offers. */
   trackedEventTypes: readonly string[];
 }) {
   return (
@@ -79,7 +79,7 @@ function AddEndpointForm() {
   const [url, setUrl] = useState("");
   const { run, isPending, error, setError } = useServerAction({
     fallbackError:
-      "Studio could not create that endpoint. Reload the page to see " +
+      "PayPal Emulator could not create that endpoint. Reload the page to see " +
       "whether it was added, then try again.",
   });
 
@@ -116,7 +116,7 @@ function AddEndpointForm() {
           </p>
         )}
         <p className="text-[11px] text-zinc-400">
-          Subscribes to Studio&apos;s tracked event catalog
+          Subscribes to PayPal Emulator&apos;s tracked event catalog
         </p>
       </div>
       <Button
@@ -158,7 +158,7 @@ function EndpointCard({
 }: EndpointCardProps) {
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not delete that endpoint. Reload the page to see " +
+      "PayPal Emulator could not delete that endpoint. Reload the page to see " +
       "whether it went, then try again.",
   });
   const [deleted, setDeleted] = useState(false);
@@ -223,7 +223,7 @@ function EndpointCard({
         <div className="mt-3 rounded-md border border-red-900/50 bg-red-950/20 px-4 py-3">
           <p className="text-xs font-medium text-red-300">
             Delete this endpoint from your PayPal app? PayPal will stop
-            delivering events to it. This cannot be undone from Studio.
+            delivering events to it. This cannot be undone from PayPal Emulator.
           </p>
           <div className="mt-3 flex items-center gap-2">
             <Button onClick={() => setConfirming(false)}>Cancel</Button>
@@ -293,9 +293,9 @@ function EndpointCard({
  * replaces "delete it and register it again", the only way to change a
  * subscription before #49.
  *
- * The list offered is Studio's tracked catalogue plus whatever the endpoint
+ * The list offered is PayPal Emulator's tracked catalogue plus whatever the endpoint
  * already carries: an endpoint registered elsewhere may be subscribed to
- * events Studio does not track (or to PayPal's `*`), and an editor that
+ * events PayPal Emulator does not track (or to PayPal's `*`), and an editor that
  * silently dropped them would turn a save into an unannounced unsubscribe.
  */
 function EventTypeEditor({
@@ -310,7 +310,7 @@ function EventTypeEditor({
   const [selected, setSelected] = useState<string[]>(endpoint.events);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not update this endpoint's event types. Reload the page " +
+      "PayPal Emulator could not update this endpoint's event types. Reload the page " +
       "to see which are subscribed, then try again.",
   });
 

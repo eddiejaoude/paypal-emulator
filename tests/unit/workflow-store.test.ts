@@ -119,7 +119,7 @@ describe("workflow definitions on disk", () => {
   });
 
   it("lists for the Add to workflow picker only what adding to would accept", async () => {
-    // A definition is readable or not depending on the event types Studio
+    // A definition is readable or not depending on the event types PayPal Emulator
     // tracks, so the picker's route must parse with them, the way
     // addStepToWorkflow does, or it offers a workflow adding to refuses.
     const text = JSON.stringify({
@@ -233,7 +233,7 @@ describe("workflow runs", () => {
     expect((await store.getRun(live.id))?.status).toBe("running");
     expect(await store.getRun(left.id)).toMatchObject({
       status: "failed",
-      firstFailure: { check: "Studio" },
+      firstFailure: { check: "PayPal Emulator" },
     });
     expect(
       (await store.listRuns("wf-cccccccccccc")).map((r) => [r.id, r.status]),

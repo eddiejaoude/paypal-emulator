@@ -1,5 +1,5 @@
 /**
- * Studio's v6 web SDK shim (lib/sdk-shim/browser.ts).
+ * PayPal Emulator's v6 web SDK shim (lib/sdk-shim/browser.ts).
  *
  * One test runs the RENDERED script through an indirect eval, which sees only
  * the global scope: that is what a developer's page gives it, so a reference
@@ -12,7 +12,7 @@
  * and the shim agree on: what is eligible, what createInstance refuses,
  * what an unimplemented component says, which start() calls fail before a
  * window opens, which messages are ignored, and that the callback that
- * fires is the one Studio's record says.
+ * fires is the one PayPal Emulator's record says.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -147,16 +147,16 @@ describe("createInstance", () => {
     });
   });
 
-  it("refuses with Studio's reason when Studio is not offline", async () => {
+  it("refuses with PayPal Emulator's reason when PayPal Emulator is not offline", async () => {
     const ns = install({
       ...CONFIG,
-      unavailable: "Studio shows sandbox data.",
+      unavailable: "PayPal Emulator shows sandbox data.",
     });
     await expect(
       ns.createInstance({ clientId: "a", components: ["paypal-payments"] }),
     ).rejects.toMatchObject({
       code: "ERR_STUDIO_NOT_OFFLINE",
-      message: "Studio shows sandbox data.",
+      message: "PayPal Emulator shows sandbox data.",
     });
   });
 });
@@ -335,7 +335,7 @@ describe("the approval round trip", () => {
       "I-1",
     ],
   ] as const)(
-    "%s: onApprove gets the id back once Studio says the buyer approved it",
+    "%s: onApprove gets the id back once PayPal Emulator says the buyer approved it",
     async (_, factory, field, id) => {
       const fetched = studioSays({ approved: true });
       const popup = popupWindow();
@@ -367,7 +367,7 @@ describe("the approval round trip", () => {
     },
   );
 
-  it("runs onCancel, not onApprove, when Studio says the buyer did not approve", async () => {
+  it("runs onCancel, not onApprove, when PayPal Emulator says the buyer did not approve", async () => {
     studioSays({ approved: false });
     popupWindow();
     const onApprove = vi.fn();
@@ -396,7 +396,7 @@ describe("the approval round trip", () => {
     });
   });
 
-  it("asks Studio when the buyer closes the popup without choosing", async () => {
+  it("asks PayPal Emulator when the buyer closes the popup without choosing", async () => {
     studioSays({ approved: false });
     const popup = popupWindow();
     let closed = false;
@@ -454,7 +454,7 @@ describe("the approval round trip", () => {
     expect(onApprove).not.toHaveBeenCalled();
   });
 
-  it("hands an onApprove failure to onError, and Studio's refusal too", async () => {
+  it("hands an onApprove failure to onError, and PayPal Emulator's refusal too", async () => {
     studioSays({ approved: true });
     let popup = popupWindow();
     const captureFailed = new Error("Order capture failed");
@@ -479,7 +479,10 @@ describe("the approval round trip", () => {
     vi.restoreAllMocks();
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     studioSays(
-      { name: "STUDIO_TOKEN_NOT_FOUND", message: "Studio holds no ORD-6." },
+      {
+        name: "STUDIO_TOKEN_NOT_FOUND",
+        message: "PayPal Emulator holds no ORD-6.",
+      },
       404,
     );
     popup = popupWindow();
@@ -499,7 +502,7 @@ describe("the approval round trip", () => {
     expect(refused).toHaveBeenCalledWith(
       expect.objectContaining({
         code: "ERR_APPROVAL_UNREADABLE",
-        message: "Studio holds no ORD-6.",
+        message: "PayPal Emulator holds no ORD-6.",
       }),
     );
   });
@@ -568,10 +571,10 @@ describe("<paypal-button>", () => {
     ["pay", "Pay with PayPal"],
     ["subscribe", "Subscribe with PayPal"],
     ["", "PayPal"],
-  ])("labels type=%j as %s and says it is Studio's", (type, label) => {
+  ])("labels type=%j as %s and says it is PayPal Emulator's", (type, label) => {
     const text = inner(button({ type })).textContent;
     expect(text).toContain(label);
-    expect(text).toContain("Studio offline checkout");
+    expect(text).toContain("PayPal Emulator offline checkout");
   });
 
   it("delivers a click on its button to the page's listener on the element", () => {

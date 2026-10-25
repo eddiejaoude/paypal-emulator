@@ -172,7 +172,7 @@ describe("a profile switch while a sync is in flight", () => {
     expect(second).toEqual([]);
 
     // `sync_meta` is the "last synced" the header and the switch gate read.
-    // Marked on the profile the run belongs to, or Studio tells the developer
+    // Marked on the profile the run belongs to, or PayPal Emulator tells the developer
     // an account is up to date on the strength of another account's fetch.
     const [firstMeta, secondMeta] = await Promise.all([
       withDbEnv(FIRST, () => store.getAllSyncMeta()),

@@ -105,7 +105,7 @@ describe("two profiles synced in turn", () => {
       withDbEnv(SECOND, () => store.getSyncedPayments()),
     ]);
 
-    // `id` is Studio's row key, which is derived from the transaction id it
+    // `id` is PayPal Emulator's row key, which is derived from the transaction id it
     // was built from — enough to say whose row this is.
     expect(first.map((p) => p.id)).toEqual([payment("FIRST-1").id]);
     expect(second.map((p) => p.id)).toEqual([payment("SECOND-1").id]);
@@ -147,7 +147,7 @@ describe("a tunnel delivery while a different profile is active", () => {
     // whatever bearer arrived, and ingest verifying the owner's webhook_id
     // with the ACTIVE profile's token looked indistinguishable from correct.
     router.ownWebhook("WH-OWNED-BY-SECOND", SECOND_CLIENT_ID);
-    // …while Studio is authenticating (and rendering) as the first.
+    // …while PayPal Emulator is authenticating (and rendering) as the first.
     const { activeProfileIdSync } = await import("@/lib/state-store");
     expect(activeProfileIdSync()).toBe(TEST_PROFILE_ID);
 
@@ -222,7 +222,7 @@ describe("a tunnel activation priced by a plan only the owning app has", () => {
     router.ownWebhook("WH-OWNED-BY-SECOND", SECOND_CLIENT_ID);
     // The plan lives in the SECOND profile's app too: PayPal answers 404 to
     // any other app's token, exactly as it would for a plan that app cannot
-    // see. Studio has synced no plans, so this read is the only price source.
+    // see. PayPal Emulator has synced no plans, so this read is the only price source.
     router.on(PLAN_PATH, (call) =>
       call.headers.authorization ===
       `Bearer ${tokenForClient(SECOND_CLIENT_ID)}`

@@ -6,7 +6,7 @@
  * Four policies, all installed before each test file is evaluated:
  *
  * 1. The inherited `STUDIO_DATA_DIR` is replaced by a quarantine directory.
- *    A module alias can refuse a data dir Studio resolves in THIS process,
+ *    A module alias can refuse a data dir PayPal Emulator resolves in THIS process,
  *    but nothing in-process can see what a child does: several unit files
  *    launch `node scripts/*.mjs`, `git` and the pre-push hook, and a child
  *    inherits the environment. With no variable set it would resolve the
@@ -20,7 +20,7 @@
  * 3. The child-process launchers are patched, for the one case the
  *    quarantine cannot reach: an environment a test builds from scratch
  *    rather than inherits.
- * 4. An inherited `PORT` is removed. Studio derives its own origin, its
+ * 4. An inherited `PORT` is removed. PayPal Emulator derives its own origin, its
  *    emulator URLs and its tunnel target from the port Next is bound to
  *    (lib/env.ts `getStudioPort`), so a `PORT` left in the developer's shell
  *    would move every expected `localhost:2999` in the suite and fail files

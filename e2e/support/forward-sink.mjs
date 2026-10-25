@@ -1,10 +1,10 @@
 /**
  * The developer's app, for test purposes — a minimal HTTP sink that records
- * every webhook Studio forwards to it.
+ * every webhook PayPal Emulator forwards to it.
  *
- * The fail-closed policy is a claim about what NEVER leaves Studio, and the
+ * The fail-closed policy is a claim about what NEVER leaves PayPal Emulator, and the
  * only way to prove that is to stand at the other end and confirm nothing
- * arrived. Two Studio servers deliver here (fail-closed and bypass); specs
+ * arrived. Two PayPal Emulator servers deliver here (fail-closed and bypass); specs
  * tell their deliveries apart by transmission id, so the inbox is never reset
  * mid-run.
  *
@@ -16,7 +16,7 @@
  *                    the next two deliveries of WH-1 get a 500 and then no
  *                    answer at all, and every one after that a 200 again. A
  *                    receiver that fails and then recovers is the case
- *                    Studio's acknowledgment has to report to PayPal (#345).
+ *                    PayPal Emulator's acknowledgment has to report to PayPal (#345).
  *                    Keyed by event id, like the inbox, so the servers that
  *                    share this sink cannot spend each other's script. A
  *                    script that does not parse is answered 400 with the

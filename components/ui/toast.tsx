@@ -64,7 +64,7 @@ interface ToastItem {
  * with the message it belongs to and reachable with the keyboard.
  */
 export interface ToastLink {
-  /** A route inside Studio — followed as a soft navigation. */
+  /** A route inside PayPal Emulator — followed as a soft navigation. */
   href: string;
   /** Link text. Defaults to {@link LINK_LABEL}. */
   label?: string;
@@ -153,7 +153,7 @@ export interface ActionDetail {
    * Where what the action just did now lives: the payment row it captured,
    * the event it fired. Only ever built from an id the action itself owns —
    * the toast never guesses a route — and only set when the destination
-   * really holds the resource (offline actions write Studio's own tables; a
+   * really holds the resource (offline actions write PayPal Emulator's own tables; a
    * sandbox one has nothing local to link to).
    */
   href?: string;
@@ -356,7 +356,7 @@ function reducedMotionQuery(): MediaQueryList {
 
 /**
  * The OS-level reduced-motion preference, kept current — a developer can
- * flip it while Studio is open. Read as an external store rather than
+ * flip it while PayPal Emulator is open. Read as an external store rather than
  * mirrored into state: the browser owns this value, and `false` is the
  * server snapshot (the host renders empty there, so nothing animates).
  */

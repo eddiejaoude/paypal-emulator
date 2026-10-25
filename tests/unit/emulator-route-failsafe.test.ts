@@ -71,7 +71,7 @@ describe("a handler that throws", () => {
       };
       expect(failure.name).toBe("INTERNAL_SERVER_ERROR");
       expect(failure.debug_id).toMatch(/^mock-/);
-      expect(failure.message).toContain("Studio bug");
+      expect(failure.message).toContain("PayPal Emulator bug");
 
       // The stack goes to the server log under the same debug id the caller
       // was handed, which is what makes a bug report actionable.

@@ -310,12 +310,12 @@ test.describe("Payments page actions", () => {
     await page.goto(`/dashboard/payments/${id}`);
 
     // The two copy controls each name the id they take: one is a PayPal id,
-    // the other is Studio's row key and must never reach a PayPal API.
+    // the other is PayPal Emulator's row key and must never reach a PayPal API.
     await expect(
       page.getByRole("button", { name: "Copy PayPal ID" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Copy Studio row key" }),
+      page.getByRole("button", { name: "Copy PayPal Emulator row key" }),
     ).toBeVisible();
 
     // A COMPLETED order used to offer Refund in the table and nothing here.
@@ -375,7 +375,7 @@ test.describe("Payments page actions", () => {
       new RegExp(`/dashboard/payments/${id}(\\?|$)`),
     );
     await expect(
-      page.getByText("Studio row key", { exact: true }),
+      page.getByText("PayPal Emulator row key", { exact: true }),
     ).toBeVisible();
     // Followed, so it has said its piece: the card doesn't hang over the page
     // it just navigated to.

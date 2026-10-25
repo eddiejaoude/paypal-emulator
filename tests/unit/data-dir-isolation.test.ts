@@ -512,7 +512,7 @@ describe("the boot with a blank STUDIO_DATA_DIR", () => {
 describe("the data dir a child process gets", () => {
   // The hole no in-process guard can close: five unit files launch `node`,
   // `git` or the pre-push hook, and a child resolves its own paths in its own
-  // process. With STUDIO_DATA_DIR simply absent, anything of Studio's it ran
+  // process. With STUDIO_DATA_DIR simply absent, anything of PayPal Emulator's it ran
   // would resolve the developer's real `.studio` and write there with nothing
   // watching. tests/setup.ts therefore leaves the variable set at all times.
   const printDataDir = ["-p", "process.env.STUDIO_DATA_DIR ?? 'unset'"];

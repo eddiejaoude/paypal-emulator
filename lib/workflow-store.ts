@@ -100,7 +100,7 @@ function readWorkflowFile(id: string, options: ParseOptions): ReadResult {
     if (errorCode(err) === "ENOENT") return { kind: "absent" };
     return {
       kind: "unreadable",
-      reason: `Studio could not read the file (${errorCode(err) ?? "unknown error"}).`,
+      reason: `PayPal Emulator could not read the file (${errorCode(err) ?? "unknown error"}).`,
     };
   }
   let raw: unknown;
@@ -137,7 +137,9 @@ function workflowIds(): string[] {
     names = readdirSync(workflowDir());
   } catch (err) {
     if (errorCode(err) === "ENOENT") return [];
-    throw new Error(`Studio could not list ${workflowDir()}.`, { cause: err });
+    throw new Error(`PayPal Emulator could not list ${workflowDir()}.`, {
+      cause: err,
+    });
   }
   return names
     .filter((name) => name.endsWith(".json"))
@@ -198,7 +200,7 @@ export function writeWorkflow(workflow: StoredWorkflow): void {
     renameSync(tmp, target);
   } catch (err) {
     rmSync(tmp, { force: true });
-    throw new Error(`Studio could not write workflow ${target}.`, {
+    throw new Error(`PayPal Emulator could not write workflow ${target}.`, {
       cause: err,
     });
   }
@@ -222,7 +224,7 @@ export async function deleteWorkflow(id: string): Promise<boolean> {
     rmSync(target);
   } catch (err) {
     if (errorCode(err) === "ENOENT") return false;
-    throw new Error(`Studio could not delete workflow ${target}.`, {
+    throw new Error(`PayPal Emulator could not delete workflow ${target}.`, {
       cause: err,
     });
   }
@@ -256,7 +258,7 @@ const RUN_STATUSES: readonly RunStatus[] = [
  * The columns a list reads, as a summary. A row stored as running carries
  * its `run` JSON (the queries select it for those rows only) and is read
  * through settleStaleRun, the rule getRun applies, so a run left running by
- * a Studio that stopped reads the same in a list as it does opened: failed
+ * a PayPal Emulator that stopped reads the same in a list as it does opened: failed
  * on the step in flight, or passed when every step's outcome was saved and
  * only the run's own was not.
  */

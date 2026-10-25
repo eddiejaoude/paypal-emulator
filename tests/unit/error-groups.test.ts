@@ -116,7 +116,7 @@ describe("grouping failed calls", () => {
     ).toBe("sample");
   });
 
-  it("never merges a failure Studio sent itself with the same failure from the app", () => {
+  it("never merges a failure PayPal Emulator sent itself with the same failure from the app", () => {
     // #1052: an Explorer send and the app's own call to the same endpoint
     // can fail identically, and "your traffic" would be false for one.
     const inbox = groupFailures([
@@ -172,7 +172,7 @@ describe("grouping failed calls", () => {
   it.each([
     ["no response", 0, "", "network"],
     [
-      "a Studio refusal",
+      "a PayPal Emulator refusal",
       413,
       JSON.stringify({ name: "STUDIO_PAYLOAD_TOO_LARGE", message: "Too big" }),
       "studio-refusal",

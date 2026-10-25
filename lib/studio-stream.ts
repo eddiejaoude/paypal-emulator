@@ -1,6 +1,6 @@
 /**
  * The typed half of the live channel (#523). One discriminated union names a
- * data movement Studio can paint as a pulse, carried end to end:
+ * data movement PayPal Emulator can paint as a pulse, carried end to end:
  *
  *   producer ── eventBus "studio:transfer" ──▶ /api/studio/stream
  *      ── SSE frame "event: transfer" ──▶ header EventSource
@@ -19,7 +19,7 @@
 /** What moved through the system. */
 export type StudioTransferKind = "api-request" | "webhook" | "sync";
 
-/** Which way it moved, from Studio's seat in the middle. */
+/** Which way it moved, from PayPal Emulator's seat in the middle. */
 export type StudioTransferDirection = "outbound" | "inbound";
 
 /** How it ended, when the producer knows. */

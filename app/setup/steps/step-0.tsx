@@ -2,7 +2,7 @@ import { SandboxLimits } from "@/components/landing/sandbox-limits";
 import { StepHeading } from "@/app/setup/steps/step-heading";
 
 /**
- * Step 1 of the wizard: what Studio is, what PayPal's own webhook simulator
+ * Step 1 of the wizard: what PayPal Emulator is, what PayPal's own webhook simulator
  * cannot do that it does (#1026), and why the offline door beside
  * Continue is a real first choice. The door itself is the wizard's own "Start
  * offline instead" control, on every step until a sandbox is connected: it has
@@ -21,7 +21,7 @@ export function Step0({
         {/* The step's title is the page's title: one step is on screen at a
             time, so this is the wizard's <h1> (#134), and where focus lands
             when the developer comes back to this step (#844). */}
-        <StepHeading ref={headingRef}>Welcome to PayPal Studio</StepHeading>
+        <StepHeading ref={headingRef}>Welcome to PayPal Emulator</StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
           A local developer dashboard for managing your PayPal integration:
           orders, subscriptions, webhooks, and sandbox tooling, all in one

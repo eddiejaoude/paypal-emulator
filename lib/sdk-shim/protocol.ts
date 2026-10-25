@@ -1,5 +1,5 @@
 /**
- * The contract between Studio's v6 web SDK shim (#620) and the two Studio
+ * The contract between PayPal Emulator's v6 web SDK shim (#620) and the two PayPal Emulator
  * surfaces it talks to: the approve page it opens as the checkout popup, and
  * the approval endpoint it reads the outcome from.
  *
@@ -62,8 +62,8 @@ export interface SdkShimMessage {
 /**
  * What the approval endpoint answers for a token: which resource it is and
  * whether the buyer approved it. `approved` is decided on the server so the
- * shim carries no copy of Studio's status vocabulary. The status itself is
- * left out on purpose: Studio's store holds a fresh order as PENDING while
+ * shim carries no copy of PayPal Emulator's status vocabulary. The status itself is
+ * left out on purpose: PayPal Emulator's store holds a fresh order as PENDING while
  * the Orders API presents it as CREATED, and a developer's page should not
  * see a status its own GET of the order never shows.
  */

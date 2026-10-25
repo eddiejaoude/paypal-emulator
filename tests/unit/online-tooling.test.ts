@@ -52,7 +52,7 @@ describe("Transaction Search filters", () => {
   it("keeps PayPal's four status codes and drops anything else", () => {
     expect(parseTransactionFilters({ status: "s" })).toEqual({ status: "S" });
     expect(parseTransactionFilters({ status: "V" })).toEqual({ status: "V" });
-    // PayPal documents D, P, S and V — "COMPLETED" is Studio's own vocabulary
+    // PayPal documents D, P, S and V — "COMPLETED" is PayPal Emulator's own vocabulary
     // and would be answered with a 400.
     expect(parseTransactionFilters({ status: "COMPLETED" })).toEqual({});
   });

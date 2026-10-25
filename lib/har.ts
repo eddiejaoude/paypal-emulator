@@ -71,7 +71,7 @@ export interface Har {
 export interface HarOptions {
   /** Origin the recorded paths hang off, e.g. `http://localhost:2999`. */
   origin: string;
-  /** Studio's version, for HAR's `creator` block. */
+  /** PayPal Emulator's version, for HAR's `creator` block. */
   version: string;
 }
 
@@ -91,7 +91,7 @@ function urlFor(
   return { url: url.toString(), queryString };
 }
 
-/** The media type a recorded body claims, from the headers Studio kept. */
+/** The media type a recorded body claims, from the headers PayPal Emulator kept. */
 function mediaType(headers: Record<string, string>, fallback: string): string {
   for (const [name, value] of Object.entries(headers)) {
     if (name.toLowerCase() === "content-type") return value;
@@ -152,7 +152,7 @@ function buildHarEntry(entry: ApiLogEntry, options: HarOptions): HarEntry {
             postData: { mimeType: requestType, text: redacted.requestBody },
           }
         : {}),
-      // Unknown, not zero: Studio keeps the headers it forwards, not the
+      // Unknown, not zero: PayPal Emulator keeps the headers it forwards, not the
       // bytes on the wire, and -1 is HAR's "not available".
       headersSize: -1,
       bodySize: redacted.requestBody ? redacted.requestBody.length : 0,
@@ -193,7 +193,7 @@ export function buildHar(entries: ApiLogEntry[], options: HarOptions): Har {
   return {
     log: {
       version: "1.2",
-      creator: { name: "PayPal Studio", version: options.version },
+      creator: { name: "PayPal Emulator", version: options.version },
       // Oldest first: a HAR is a session transcript, and devtools lists it in
       // the order it is given. The page shows newest first.
       entries: [...entries]

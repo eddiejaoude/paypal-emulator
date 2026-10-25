@@ -59,7 +59,7 @@ async function one(sql: string): Promise<Record<string, unknown>> {
 
 /**
  * Put every stored row `BACKDATE_DAYS` into the past — the state a developer
- * who seeded last week and reopened Studio today has on disk. Called while
+ * who seeded last week and reopened PayPal Emulator today has on disk. Called while
  * the database holds nothing BUT the seeded samples, so it needs no marker of
  * its own; the real rows are inserted afterwards.
  */
@@ -235,7 +235,7 @@ beforeAll(async () => {
     ],
     verification: "verified",
   });
-  // A poll-mode forward: Studio signed this one too, but it is a record of a
+  // A poll-mode forward: PayPal Emulator signed this one too, but it is a record of a
   // delivery that really happened, so the re-base must leave it alone.
   await addEvent({
     id: "STUDIO-POLL-REAL-1",
@@ -545,7 +545,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     );
     expect(payment.created_at).toBe(REAL_ROW_AT);
 
-    // A tunnel delivery, envelope included: Studio did not mint this one and
+    // A tunnel delivery, envelope included: PayPal Emulator did not mint this one and
     // could not re-sign it, and the moment it arrived is a fact.
     const event = await one(
       `SELECT received_at, attempts, headers, raw_body FROM webhook_events
@@ -559,7 +559,7 @@ describe("offline boot — re-basing a stale sample dataset", () => {
     expect(String(event.headers)).toBe(seededBefore.tunnelHeaders);
     expect(String(event.raw_body)).toBe(seededBefore.tunnelRawBody);
 
-    // A poll-mode forward carries a Studio signature too — and is still a
+    // A poll-mode forward carries a PayPal Emulator signature too — and is still a
     // record of a delivery that happened, so it is not a sample.
     const polled = await one(
       `SELECT received_at, headers, raw_body FROM webhook_events

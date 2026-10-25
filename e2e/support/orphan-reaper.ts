@@ -75,14 +75,14 @@ import * as PORT_MAP from "./ports";
  *     spawn one at all: every server it starts is pointed at a missing
  *     binary (e2e/support/cloudflared.ts), even though those servers are
  *     bound to suite ports and a tunnel from one would now publish that port.
- *     And a developer's Studio publishes the port it was started on
+ *     And a developer's PayPal Emulator publishes the port it was started on
  *     (lib/tunnel.ts `getTunnelTarget`), which is 2999 under `npm run dev`,
  *     outside the window e2e/support/ports.ts derives (E2E_PORT, descending
  *     from 3999). So the only cloudflared this can reap is one holding a
  *     suite port AND publishing one, and the tunnel a developer started
  *     deliberately survives by construction only while their `-p` stays
- *     outside that window. A developer who moves Studio into it collides
- *     with the suite on Studio's own port first, and that holder is
+ *     outside that window. A developer who moves PayPal Emulator into it collides
+ *     with the suite on PayPal Emulator's own port first, and that holder is
  *     judged by the `next start` rule above, not by this one.
  *
  * Anything else holding a suite port is NOT killed. The run stops instead,

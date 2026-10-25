@@ -152,7 +152,7 @@ Three things can happen instead, all of them PayPal's own behaviour:
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | a 3D Secure **step-up** test card  | `201 PAYER_ACTION_REQUIRED` with a `payer-action` link; nothing is charged or authorized yet                                    |
 | a rejection trigger in `card.name` | `201` whose ORDER is `COMPLETED` and whose CAPTURE is `DECLINED`, or whose AUTHORIZATION is `DENIED`, with `processor_response` |
-| an amount ending `.19`             | `422 INSTRUMENT_DECLINED`: Studio's [magic amount](/docs/failure-simulation)                                                    |
+| an amount ending `.19`             | `422 INSTRUMENT_DECLINED`: PayPal Emulator's [magic amount](/docs/failure-simulation)                                           |
 
 **Read the capture or the authorization, not the order.** PayPal's own decline
 sample answers `"status": "COMPLETED"` at the order level with a `DECLINED`

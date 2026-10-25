@@ -33,7 +33,7 @@ import { nowIso } from "@/lib/now";
 
 /**
  * Whether this order's authorization was DENIED in its create call: a card
- * AUTHORIZE order whose card carried a rejection trigger. Studio's payment
+ * AUTHORIZE order whose card carried a rejection trigger. PayPal Emulator's payment
  * row has one DECLINED status for every refusal, and an AUTHORIZE order also
  * reaches it when the CAPTURE of its authorization is declined (the magic
  * amount in lib/emulator/handlers/payments.ts). The rejection trigger is what

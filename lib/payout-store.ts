@@ -23,7 +23,7 @@ import { nowIso } from "@/lib/now";
  * is not a thing PayPal ever reports, and leaving them lazily-loaded would
  * only invite a page to render a batch total with an empty item list under it.
  *
- * Payouts only exist offline (Studio's sync does not mirror them), so these
+ * Payouts only exist offline (PayPal Emulator's sync does not mirror them), so these
  * rows are emulator artifacts and are wiped with the rest of the offline data.
  */
 

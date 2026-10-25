@@ -10,7 +10,7 @@
  *     the server render succeeds and the failure is a client-side render
  *     error. React hands the real Error to the boundary — a server-side throw
  *     would arrive in a production build as a digest with the message
- *     stripped, and the test could not tell Studio's boundary apart from
+ *     stripped, and the test could not tell PayPal Emulator's boundary apart from
  *     Next's own screen.
  *
  *   • Arming lives in sessionStorage, keyed per boundary, not in a module
@@ -26,7 +26,7 @@ export function ThrowOnRender({ label }: { label: string }) {
     window.sessionStorage.getItem(key) !== "disarmed";
 
   if (armed) {
-    throw new Error(`Forced ${label} failure: Studio test route.`);
+    throw new Error(`Forced ${label} failure: PayPal Emulator test route.`);
   }
 
   return (

@@ -18,7 +18,7 @@
  *   • tokens are minted here and remembered here, so a made-up bearer value
  *     never passes;
  *   • the store is bounded and prunes expired entries — a long-running
- *     Studio that mints a token per request must not grow without limit.
+ *     PayPal Emulator that mints a token per request must not grow without limit.
  */
 
 import {

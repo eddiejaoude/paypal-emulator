@@ -1,5 +1,5 @@
 /**
- * Migration test for the oldest shape Studio still upgrades: the pre-split,
+ * Migration test for the oldest shape PayPal Emulator still upgrades: the pre-split,
  * pre-row-key synced_transactions table.
  *
  * That table stored every row as an order — `intent` was NOT NULL DEFAULT
@@ -53,7 +53,7 @@ beforeAll(async () => {
         raw             TEXT NOT NULL DEFAULT '{}'
       )`,
       // A synced reporting row that PayPal tied to a real order (ODR). Its
-      // raw archive is what the pre-split code wrote: Studio's own mapped
+      // raw archive is what the pre-split code wrote: PayPal Emulator's own mapped
       // object, invented "intent": "CAPTURE" included.
       `INSERT INTO synced_transactions
          (id, status, amount, currency, fee, paypal_order_id, customer, created_at, intent, raw)

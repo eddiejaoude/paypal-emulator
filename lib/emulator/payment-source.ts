@@ -6,7 +6,7 @@ import "server-only";
  * moving.
  *
  * The wallet flow needs none of this: the buyer picks their instrument on
- * paypal.com, and Studio only ever knows the payer. A CARD order is
+ * paypal.com, and PayPal Emulator only ever knows the payer. A CARD order is
  * different, because the caller names the instrument itself and PayPal's
  * answer depends on which card it is:
  *

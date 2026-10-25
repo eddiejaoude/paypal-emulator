@@ -8,7 +8,7 @@
  * and only then does each item succeed, fail, get blocked, or sit UNCLAIMED
  * until the recipient opens a PayPal account. Marketplaces get that wrong in
  * production because sandbox makes it tedious to reach, so the emulator makes
- * every one of those states reachable: the batch advances from Studio's
+ * every one of those states reachable: the batch advances from PayPal Emulator's
  * Payouts page (app/actions/payout.ts), and each item's outcome is selected by
  * its own magic amount, using the SAME cents table as the rest of the
  * emulator (lib/emulator/failures.ts) rather than a second convention:
@@ -267,7 +267,7 @@ function duplicateBatch(
  *
  * The batch lands PENDING ("your payout requests were received and will be
  * processed soon"), with a zero fee: PayPal populates the fee only once the
- * batch reaches PROCESSING. Advance it from Studio's Payouts page.
+ * batch reaches PROCESSING. Advance it from PayPal Emulator's Payouts page.
  */
 export async function handleCreatePayout(
   body: Json,

@@ -1,6 +1,6 @@
 /**
  * Tests for e2e/support/reset-data-dir.mjs, the recursive delete every e2e
- * Studio server runs before it boots (#830).
+ * PayPal Emulator server runs before it boots (#830).
  *
  * What it must NOT delete is the contract that matters: `.studio/` holds the
  * developer's databases, webhook history, cassettes, signing key and

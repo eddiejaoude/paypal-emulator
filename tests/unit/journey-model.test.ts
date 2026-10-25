@@ -280,7 +280,7 @@ describe("an empty recording", () => {
     expect(journey.outcome).toBe("incomplete");
     expect(journey.stoppedAt).toEqual({
       position: 2,
-      title: "Order created through Studio",
+      title: "Order created through PayPal Emulator",
     });
     expect(journey.title).toBe("Recording with no checkout yet");
   });
@@ -524,7 +524,7 @@ describe("a refused create order", () => {
   );
 
   it("fails the connection step rather than claiming the app is not connected", () => {
-    // The call reached Studio, so the proxy IS connected. What failed is the
+    // The call reached PayPal Emulator, so the proxy IS connected. What failed is the
     // create, and the step says so.
     expect(stateOf(journey.steps, "order-created")).toBe("failed");
     expect(journey.steps[1]?.failure?.evidence.fields[0]).toEqual({
@@ -556,7 +556,7 @@ describe("a refused create order", () => {
 });
 
 describe("a recording whose create call is not in the window", () => {
-  it("settles the create step from the order record Studio holds", () => {
+  it("settles the create step from the order record PayPal Emulator holds", () => {
     const journey = buildJourney({
       ...evidenceFor({ focusOrderId: ORDER_ID }),
       order: {
@@ -581,7 +581,7 @@ describe("a recording whose create call is not in the window", () => {
     );
     // The later steps read the order as created: approval comes from the
     // recorded state, and capture waits on the application rather than on an
-    // order Studio supposedly never saw.
+    // order PayPal Emulator supposedly never saw.
     expect(stateOf(journey.steps, "approved")).toBe("completed");
     expect(stateOf(journey.steps, "captured")).toBe("waiting");
     expect(journey.steps[3]?.pending?.summary).toBe(
@@ -591,14 +591,14 @@ describe("a recording whose create call is not in the window", () => {
 
   it("waits when the order id is the only evidence, with no order record either", () => {
     // The boundary: the id can arrive as a reference another call carried, so
-    // on its own it is not evidence that a create reached Studio's proxy. The
+    // on its own it is not evidence that a create reached PayPal Emulator's proxy. The
     // step waits rather than checking itself off.
     const journey = buildJourney(evidenceFor({ focusOrderId: ORDER_ID }));
     const created = journey.steps[1];
     expect(created?.id).toBe("order-created");
     expect(created?.state).toBe("waiting");
     expect(created?.pending?.summary).toBe(
-      "Studio has no record of this order being created: the create call is not in this recording, and no order record names it.",
+      "PayPal Emulator has no record of this order being created: the create call is not in this recording, and no order record names it.",
     );
     expect(created?.pending?.action).toEqual({
       label: "Open recorded requests",
@@ -607,7 +607,7 @@ describe("a recording whose create call is not in the window", () => {
     // Nothing below it claims the order exists either.
     expect(stateOf(journey.steps, "approved")).toBe("waiting");
     expect(journey.steps[2]?.pending?.summary).toBe(
-      "Studio has not recorded an order yet, so there is nothing for a buyer to approve.",
+      "PayPal Emulator has not recorded an order yet, so there is nothing for a buyer to approve.",
     );
   });
 
@@ -736,7 +736,7 @@ describe("webhook correlation", () => {
     expect(stateOf(journey.steps, "webhook")).toBe("waiting");
   });
 
-  it("does not expect a forward for a delivery Studio could not authenticate", () => {
+  it("does not expect a forward for a delivery PayPal Emulator could not authenticate", () => {
     const journey = buildJourney(
       evidenceFor({
         calls: [createOrder(), captureOrder()],
@@ -756,7 +756,7 @@ describe("webhook correlation", () => {
 });
 
 describe("the handler step", () => {
-  it("says not configured when Studio has no forwarding target", () => {
+  it("says not configured when PayPal Emulator has no forwarding target", () => {
     const journey = buildJourney(
       evidenceFor({
         calls: [createOrder(), captureOrder()],
@@ -1047,7 +1047,7 @@ describe("source-specific waiting help", () => {
   it("points an application recording at connection help with the proxy base", () => {
     const journey = buildJourney(evidenceFor());
     expect(journey.steps[1]?.pending?.summary).toBe(
-      "Studio has not received a request from your application yet.",
+      "PayPal Emulator has not received a request from your application yet.",
     );
     expect(journey.steps[1]?.pending?.action).toEqual({
       label: "Open connection help",
@@ -1061,7 +1061,7 @@ describe("source-specific waiting help", () => {
   it("points an example-store recording at the storefront in a new tab", () => {
     const journey = buildJourney(evidenceFor({ source: "example" }));
     expect(journey.steps[1]?.pending?.summary).toBe(
-      "Studio has not received a request from the example store yet.",
+      "PayPal Emulator has not received a request from the example store yet.",
     );
     expect(journey.steps[1]?.pending?.action).toEqual({
       label: "Open the example store",
@@ -1079,7 +1079,7 @@ describe("source-specific waiting help", () => {
   it("points a Test Lab recording at Test Lab", () => {
     const journey = buildJourney(evidenceFor({ source: "testlab" }));
     // No application is involved in a Test Lab recording, so the summary
-    // cannot say Studio is waiting on one.
+    // cannot say PayPal Emulator is waiting on one.
     expect(journey.steps[1]?.pending?.summary).toBe(
       "No scenario has made a call yet.",
     );

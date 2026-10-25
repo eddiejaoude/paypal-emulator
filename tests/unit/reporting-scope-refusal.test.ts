@@ -5,7 +5,7 @@
  * `https://uri.paypal.com/services/reporting/search/read`, which an app only
  * gets in a token minted after the feature was ticked. PayPal hands the same
  * token back to every exchange until it expires, up to nine hours, and
- * Studio's own cache kept it for as long again, so a developer who enabled
+ * PayPal Emulator's own cache kept it for as long again, so a developer who enabled
  * the feature and synced "a few minutes" later met the same 403 for hours,
  * told to wait a few minutes.
  *
@@ -208,14 +208,14 @@ describe("a 403 on a reporting read drops that pair's token", () => {
       await expect(fetch(active)).rejects.toThrow(/\(403\)/);
 
       // The active pair exchanges again (PayPal may well hand the same token
-      // back: that is its cache, not Studio's)...
+      // back: that is its cache, not PayPal Emulator's)...
       await getPayPalToken();
       expect(exchanges(fake).map(clientIdOf)).toEqual([
         "client-id",
         "client-other",
         "client-id",
       ]);
-      // ...and the other app's token is still served from Studio's cache.
+      // ...and the other app's token is still served from PayPal Emulator's cache.
       expect(await getPayPalTokenForProfile(OTHER_ID)).toBe(other);
       expect(exchanges(fake)).toHaveLength(3);
     },
@@ -235,10 +235,10 @@ describe("the refusal says which case applies", () => {
 
     const message = (failure as Error).message;
     expect(message).toMatch(
-      /^PayPal refused Transaction Search for this app \(403\), so Studio could not read its transactions\. /,
+      /^PayPal refused Transaction Search for this app \(403\), so PayPal Emulator could not read its transactions\. /,
     );
     expect(message).toContain(
-      "The token Studio used, minted 2026-10-22 10:15 (Europe/London), does not carry the reporting scope",
+      "The token PayPal Emulator used, minted 2026-10-22 10:15 (Europe/London), does not carry the reporting scope",
     );
     expect(message).toContain('the "Transaction Search" feature on your app');
     expect(message).toContain(
@@ -269,10 +269,10 @@ describe("the refusal says which case applies", () => {
 
     const message = (failure as Error).message;
     expect(message).toMatch(
-      /^PayPal refused the balances read for this app \(403\), so Studio could not read its balances\. /,
+      /^PayPal refused the balances read for this app \(403\), so PayPal Emulator could not read its balances\. /,
     );
     expect(message).toContain(
-      "The token Studio used carries the reporting scope, so Transaction Search is on for this app.",
+      "The token PayPal Emulator used carries the reporting scope, so Transaction Search is on for this app.",
     );
     expect(message).toContain("up to three hours to publish balances");
     expect(message).not.toContain("turned on after");
@@ -364,7 +364,7 @@ describe(`${MINT_TOKEN_ACTION}: ending the token PayPal keeps handing out`, () =
     expect(ended.status).toBe(200);
     expect(ended.label).toBe("Reporting app");
     expect(ended.scopes).toContain(REPORTING_SCOPE);
-    // The replacement is what Studio now serves, without another exchange.
+    // The replacement is what PayPal Emulator now serves, without another exchange.
     const fresh = await getPayPalToken();
     expect(fresh).not.toBe(old);
     expect(exchanges(fake)).toHaveLength(2);

@@ -1,5 +1,5 @@
 /**
- * Everything Studio and PayPal can say about WHICH sandbox app a stored
+ * Everything PayPal Emulator and PayPal can say about WHICH sandbox app a stored
  * profile is: the masked client id and the `app_id` PayPal reported, whether a
  * token exchange has ever succeeded with the pair and when, the sandbox
  * account it belongs to, and the developer's own note.
@@ -19,11 +19,11 @@ import type { CredentialProfileSummary } from "@/lib/credential-profiles";
 import { fmtDateTimeFull } from "@/lib/format";
 import { VERIFIED_MEANING } from "@/lib/mode-copy";
 
-/** How much Studio actually knows about a profile's credentials working. */
+/** How much PayPal Emulator actually knows about a profile's credentials working. */
 export type ProfileVerification = "verified" | "failed" | "never";
 
 /**
- * "Verified" means PayPal handed Studio a token for this exact pair AT SOME
+ * "Verified" means PayPal handed PayPal Emulator a token for this exact pair AT SOME
  * POINT — a record of a past exchange, not a live connection, and shown
  * identically while the emulator answers every request. Every surface that
  * renders it says so (VERIFIED_MEANING). The other two states are
@@ -110,7 +110,7 @@ export const VERIFICATION_PRESENTATION: Record<
   verified: {
     glyph: "✓",
     // "credentials verified", not "verified": the shorter word made the tick
-    // a claim about Studio's CONNECTION, which it has never been.
+    // a claim about PayPal Emulator's CONNECTION, which it has never been.
     word: "credentials verified with PayPal",
     chipClass: "border-zinc-800 bg-zinc-900 hover:border-zinc-700",
     badgeLabel: "sandbox ✓",

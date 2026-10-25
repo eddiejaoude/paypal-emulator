@@ -9,11 +9,11 @@
  * (what the Workflows page exports). Every one runs in order, and the
  * process exits 0 only when every one passed.
  *
- * Isolation. Each invocation starts its OWN Studio: `next start` from the
+ * Isolation. Each invocation starts its OWN PayPal Emulator: `next start` from the
  * existing `.next` build, on a free loopback port, with a fresh temporary
  * data directory. So two invocations at once share no database, port,
  * idempotency key (minted per run by the runner) or cassette (copied into
- * each directory), and the developer's own Studio and `.studio/` are never
+ * each directory), and the developer's own PayPal Emulator and `.studio/` are never
  * touched. The run itself goes through the thin route
  * app/api/studio/workflows/run, which calls the same `runWorkflow` Server
  * Action as the Run button, so a headless run and an interactive one are
@@ -23,7 +23,7 @@
  * strict replay from a copy of those cassettes instead, where a call with no
  * recording fails its step. `--sandbox --profile <id or label>` runs
  * against the PayPal sandbox with one stored sandbox app; both flags are
- * required, so a remote run is never the accident. Studio has no live mode,
+ * required, so a remote run is never the accident. PayPal Emulator has no live mode,
  * and this command refuses to start when live intent is declared, in the
  * shell or in a `.env` file `next start` would load.
  *
@@ -37,7 +37,7 @@
  *
  * Exit codes: 0 every workflow passed; 1 at least one failed, was refused as
  * unsupported, or could not run (including one past RUN_TIMEOUT_MS); 2 the
- * command itself failed (bad arguments, no build, Studio did not boot, a
+ * command itself failed (bad arguments, no build, PayPal Emulator did not boot, a
  * results file it could not write); 130 interrupted, with no results
  * written.
  */
@@ -71,7 +71,7 @@ import nextEnv from "@next/env";
 export const RESULTS_FORMAT = "paypal-studio-workflow-results";
 export const RESULTS_VERSION = 1;
 
-/** How long Studio may take to answer its first request. */
+/** How long PayPal Emulator may take to answer its first request. */
 export const BOOT_TIMEOUT_MS = 60_000;
 /**
  * How long one workflow may run. Node's fetch gives up waiting for response
@@ -87,12 +87,12 @@ const LOG_LINES_SHOWN = 40;
 
 /** The ids the workflow store mints, and the only file names it reads. */
 const WORKFLOW_ID = /^wf-[0-9a-f]{12}$/;
-/** The cassette file names Studio reads (lib/cassette.ts isCassetteFileName). */
+/** The cassette file names PayPal Emulator reads (lib/cassette.ts isCassetteFileName). */
 const CASSETTE_FILE = /^[\w-]+\.json$/;
 
 const USAGE = `Usage: npm run workflows:run -- [options] <workflow>...
 
-Runs saved Studio workflows headlessly and exits non-zero when any fails.
+Runs saved PayPal Emulator workflows headlessly and exits non-zero when any fails.
 <workflow> is a saved workflow id (wf-...) or the path of a definition file.
 
 Options:
@@ -106,13 +106,13 @@ Options:
   --keep-data-dir       keep the run's temporary data directory afterwards
   --help                show this message
 
-Needs a current build: run npm run build after each Studio update.
+Needs a current build: run npm run build after each PayPal Emulator update.
 
 Exit codes:
   0    every workflow passed
   1    a workflow failed, was unsupported, or could not run (one workflow may
        run for at most ${RUN_TIMEOUT_MS / 1000} s)
-  2    the command failed: bad arguments, no build, Studio did not boot, or
+  2    the command failed: bad arguments, no build, PayPal Emulator did not boot, or
        the results could not be written
   130  interrupted; no results are written`;
 
@@ -227,8 +227,8 @@ export function parseArgs(argv) {
 }
 
 /**
- * Why this process must not start Studio, or null. The same two signals
- * lib/env-flags.ts `liveIntentDeclared` refuses: Studio has no live mode,
+ * Why this process must not start PayPal Emulator, or null. The same two signals
+ * lib/env-flags.ts `liveIntentDeclared` refuses: PayPal Emulator has no live mode,
  * and a run that was asked for one stops here rather than becoming a
  * sandbox run nobody asked for.
  *
@@ -237,10 +237,10 @@ export function parseArgs(argv) {
  */
 export function liveIntentProblem(env) {
   if (env.STUDIO_ALLOW_LIVE !== undefined) {
-    return "STUDIO_ALLOW_LIVE is set, in the shell or in a .env file Studio reads. Studio has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
+    return "STUDIO_ALLOW_LIVE is set, in the shell or in a .env file PayPal Emulator reads. PayPal Emulator has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
   }
   if (env.PAYPAL_ENVIRONMENT?.trim().toLowerCase() === "live") {
-    return "PAYPAL_ENVIRONMENT is live, in the shell or in a .env file Studio reads. Studio has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
+    return "PAYPAL_ENVIRONMENT is live, in the shell or in a .env file PayPal Emulator reads. PayPal Emulator has no live mode, so workflows run only against the Local emulator or the PayPal sandbox. Remove it, then run again.";
   }
   return null;
 }
@@ -250,7 +250,7 @@ export function liveIntentProblem(env) {
 /**
  * Each named workflow, read. A saved id is read from `<dataDir>/workflows`;
  * anything else is a definition file path. The text is not judged here:
- * Studio parses it, the way an import does, and refuses what it must.
+ * PayPal Emulator parses it, the way an import does, and refuses what it must.
  *
  * @param {string[]} names
  * @param {string} dataDir absolute
@@ -297,7 +297,7 @@ export function findProfile(stateText, name) {
     return {
       ok: false,
       error:
-        "The data directory's state.json could not be read as Studio's settings.",
+        "The data directory's state.json could not be read as PayPal Emulator's settings.",
     };
   }
   if (!Array.isArray(profiles)) profiles = [];
@@ -318,12 +318,12 @@ export function findProfile(stateText, name) {
     ok: false,
     error:
       valid.length === 0
-        ? "No sandbox app is stored in that data directory. Add one in Studio first."
+        ? "No sandbox app is stored in that data directory. Add one in PayPal Emulator first."
         : `No stored sandbox app has the id or label ${name}. Stored: ${valid.map((p) => p.label).join(", ")}.`,
   };
 }
 
-// ─── The isolated Studio ─────────────────────────────────────────────────────
+// ─── The isolated PayPal Emulator ─────────────────────────────────────────────────────
 
 /** @returns {string} a workflow id in the store's own shape */
 export function newWorkflowId() {
@@ -331,7 +331,7 @@ export function newWorkflowId() {
 }
 
 /**
- * Fill a fresh data directory: Studio's settings for the chosen target, the
+ * Fill a fresh data directory: PayPal Emulator's settings for the chosen target, the
  * workflows to run under freshly minted ids, and a copy of the cassettes.
  * Copies rather than links, so a run can never write into the developer's
  * own directory and two runs never share a file.
@@ -380,9 +380,9 @@ export function seedDataDir(dir, { sources, profile, cassettes }) {
 }
 
 /**
- * The environment the run's Studio starts with. Everything that names a
+ * The environment the run's PayPal Emulator starts with. Everything that names a
  * file or a port points into the run's own directory and port, so nothing
- * reaches the developer's Studio: STUDIO_MOCK_URL above all, or the proxy
+ * reaches the developer's PayPal Emulator: STUDIO_MOCK_URL above all, or the proxy
  * would forward offline calls to the emulator on port 2999.
  *
  * The child reads no `.env` file itself. `run` has already loaded them with
@@ -430,7 +430,7 @@ export async function freePort() {
 }
 
 /**
- * Wait until the run's Studio answers, or say why it never will.
+ * Wait until the run's PayPal Emulator answers, or say why it never will.
  *
  * @param {string} base
  * @param {{ exited: () => boolean }} child
@@ -440,7 +440,7 @@ async function waitForStudio(base, child) {
   const deadline = Date.now() + BOOT_TIMEOUT_MS;
   let last = "no answer yet";
   while (Date.now() < deadline) {
-    if (child.exited()) return "Studio exited before it answered.";
+    if (child.exited()) return "PayPal Emulator exited before it answered.";
     try {
       const res = await fetch(`${base}/api/studio/workflows`, {
         signal: AbortSignal.timeout(2_000),
@@ -455,7 +455,7 @@ async function waitForStudio(base, child) {
     }
     await delay(250);
   }
-  return `Studio did not answer within ${BOOT_TIMEOUT_MS / 1000} s (last: ${last}).`;
+  return `PayPal Emulator did not answer within ${BOOT_TIMEOUT_MS / 1000} s (last: ${last}).`;
 }
 
 // ─── Results ─────────────────────────────────────────────────────────────────
@@ -517,7 +517,7 @@ export function entryFor(named, status, body) {
   const message =
     "message" in record && typeof record.message === "string"
       ? record.message
-      : `Studio answered HTTP ${status}.`;
+      : `PayPal Emulator answered HTTP ${status}.`;
   return {
     ...named,
     status:
@@ -661,7 +661,7 @@ export function renderJunit(report) {
   const { summary } = report;
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<testsuites name="PayPal Studio workflows" tests="${report.workflows.reduce((n, e) => n + (e.result ? e.result.steps.length : 1), 0)}" failures="${report.workflows.reduce((n, e) => n + (e.result ? e.result.steps.filter((s) => s.status === "failed").length : 0), 0)}" errors="${summary.unsupported + summary.errors}" time="${seconds(report.durationMs)}" timestamp="${xml(report.startedAt)}">`,
+    `<testsuites name="PayPal Emulator workflows" tests="${report.workflows.reduce((n, e) => n + (e.result ? e.result.steps.length : 1), 0)}" failures="${report.workflows.reduce((n, e) => n + (e.result ? e.result.steps.filter((s) => s.status === "failed").length : 0), 0)}" errors="${summary.unsupported + summary.errors}" time="${seconds(report.durationMs)}" timestamp="${xml(report.startedAt)}">`,
     ...suites,
     "</testsuites>",
     "",
@@ -751,7 +751,7 @@ async function run(argv, root) {
   const { options } = parsed;
   // The .env files `next start` would load, loaded the way it loads them
   // (production mode, the shell winning over a file), so the live refusal
-  // and the default data directory read what Studio itself would read. A
+  // and the default data directory read what PayPal Emulator itself would read. A
   // PAYPAL_ENVIRONMENT=live in .env.local stops `npm run dev` at boot, and
   // must stop this command too rather than be blanked for the child.
   nextEnv.loadEnvConfig(root, false, {
@@ -766,7 +766,7 @@ async function run(argv, root) {
 
   // `npm run` starts the script in the package root and leaves the shell's
   // directory in INIT_CWD, so paths the developer typed resolve there. The
-  // default data directory resolves against the root, as Studio's does.
+  // default data directory resolves against the root, as PayPal Emulator's does.
   const typedFrom = process.env.INIT_CWD?.trim() || process.cwd();
   const developerDir = options.dataDir
     ? resolve(typedFrom, options.dataDir)
@@ -787,7 +787,7 @@ async function run(argv, root) {
       stateText = readFileSync(join(developerDir, "state.json"), "utf8");
     } catch {
       say(
-        `No Studio settings in ${developerDir}, so there is no sandbox app to run with.`,
+        `No PayPal Emulator settings in ${developerDir}, so there is no sandbox app to run with.`,
       );
       return 2;
     }
@@ -818,7 +818,7 @@ async function run(argv, root) {
   }
   if (!existsSync(join(root, ".next", "BUILD_ID"))) {
     say(
-      "No Studio build found. Run npm run build, then run this command again.",
+      "No PayPal Emulator build found. Run npm run build, then run this command again.",
     );
     return 2;
   }
@@ -859,11 +859,11 @@ async function run(argv, root) {
       else rmSync(dataDir, { recursive: true, force: true });
     })());
   // `on`, not `once`: a second Ctrl-C while the first stop is still
-  // waiting for Studio to exit is a no-op, rather than Node's default exit
-  // with Studio still running and the data directory still on disk.
+  // waiting for PayPal Emulator to exit is a no-op, rather than Node's default exit
+  // with PayPal Emulator still running and the data directory still on disk.
   const interrupted = () => {
     if (stopping) return;
-    say("Interrupted: stopping Studio. No results are written.");
+    say("Interrupted: stopping PayPal Emulator. No results are written.");
     void stop().then(() => process.exit(INTERRUPTED));
   };
   process.on("SIGINT", interrupted);
@@ -882,7 +882,7 @@ async function run(argv, root) {
     const base = `http://127.0.0.1:${port}`;
     say(
       `Running ${named.length} ${named.length === 1 ? "workflow" : "workflows"} on ${where}.` +
-        ` Isolated Studio on port ${port}, data directory ${dataDir}.`,
+        ` Isolated PayPal Emulator on port ${port}, data directory ${dataDir}.`,
     );
 
     /** @type {string[]} */
@@ -920,7 +920,7 @@ async function run(argv, root) {
     // A spawn that fails emits `error` and never `exit`; the boot wait
     // then reports it with this line.
     child.once("error", (err) => {
-      log.push(`Studio could not start: ${err.message}`);
+      log.push(`PayPal Emulator could not start: ${err.message}`);
       exited = true;
       markClosed(undefined);
     });
@@ -954,7 +954,7 @@ async function run(argv, root) {
           body = JSON.parse(raw);
         } catch {
           body = {
-            message: `Studio answered HTTP ${res.status} with a body that is not JSON.`,
+            message: `PayPal Emulator answered HTTP ${res.status} with a body that is not JSON.`,
           };
         }
         entry = entryFor(workflow, res.status, body);
@@ -964,7 +964,7 @@ async function run(argv, root) {
           message:
             err instanceof Error && err.name === "TimeoutError"
               ? `The run did not finish within ${RUN_TIMEOUT_MS / 1000} s, the most one workflow may take.`
-              : `Studio did not answer: ${err instanceof Error ? err.message : String(err)}.`,
+              : `PayPal Emulator did not answer: ${err instanceof Error ? err.message : String(err)}.`,
         });
       }
       if (entry.result) say(`  ${entry.result.name}`);

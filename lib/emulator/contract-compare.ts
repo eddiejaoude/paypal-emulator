@@ -7,7 +7,7 @@
  * WHAT IT READS, and what it never does. Two rows of the API Requests log:
  * a call the recording proxy forwarded to PayPal's sandbox (or replayed from
  * a cassette of one), and a call the emulator answered. It sends nothing.
- * Studio forwards to one target at a time (lib/env.ts `getMode`), so a fresh
+ * PayPal Emulator forwards to one target at a time (lib/env.ts `getMode`), so a fresh
  * call to both would need a mode switch between the halves, and sending a
  * WRITE to both creates state on each that neither can roll back. Recordings
  * the developer already made are the safe input.
@@ -106,7 +106,7 @@ export const STATUS_PATH = "(HTTP status)";
 /** What the page says it normalised, in one place so it cannot drift. */
 export const NORMALISED_VALUES: readonly string[] = [
   "timestamps become <time>",
-  "PayPal and Studio resource ids become <id>",
+  "PayPal and PayPal Emulator resource ids become <id>",
   "the host of every link becomes <host>, and the emulator's /api/mock prefix is dropped, so a link keeps its path",
   "debug_id becomes <debug-id>",
 ];
@@ -214,7 +214,7 @@ function parseStored(
       refusal: {
         kind: "unavailable",
         reason:
-          `The ${side} ${part} body was cut at Studio's storage limit when it ` +
+          `The ${side} ${part} body was cut at PayPal Emulator's storage limit when it ` +
           `was recorded, so its shape cannot be read whole. Make the call ` +
           `again with a smaller answer, or compare a different recording.`,
       },
@@ -262,7 +262,7 @@ export function sandboxEligibility(answer: RecordedAnswer): SandboxVerdict {
       refusal: {
         kind: "unsupported",
         reason:
-          "This is Studio's own answer to a call the cassette did not hold, " +
+          "This is PayPal Emulator's own answer to a call the cassette did not hold, " +
           "not a recorded sandbox answer.",
       },
     };
@@ -291,13 +291,13 @@ export function sandboxEligibility(answer: RecordedAnswer): SandboxVerdict {
       },
     };
   }
-  if (row.family === "Studio's own routes") {
+  if (row.family === "PayPal Emulator's own routes") {
     return {
       ok: false,
       refusal: {
         kind: "unsupported",
         reason:
-          `${row.operation} is Studio's own route rather than a PayPal API, ` +
+          `${row.operation} is PayPal Emulator's own route rather than a PayPal API, ` +
           `so sandbox has no answer of its own to compare.`,
       },
     };
@@ -318,7 +318,7 @@ export function isEmulatorCandidate(
 // ─── Normalisation ───────────────────────────────────────────────────────────
 
 /**
- * Studio's emulator path prefix, which every link the emulator mints carries
+ * PayPal Emulator's emulator path prefix, which every link the emulator mints carries
  * (lib/env.ts `getMockBaseUrl`). The recording proxy at /api/paypal rewrites
  * no link, so no recorded answer carries that prefix.
  */
@@ -644,7 +644,7 @@ export interface IntentionalDifference {
 
 export const INTENTIONAL_DIFFERENCES: readonly IntentionalDifference[] = [
   {
-    // The approve leg is Studio's own page (app/approve/page.tsx, minted by
+    // The approve leg is PayPal Emulator's own page (app/approve/page.tsx, minted by
     // lib/env.ts), where sandbox's points at paypal.com's checkout.
     operations: ["POST /v2/checkout/orders", "GET /v2/checkout/orders/{id}"],
     path: /^links\[rel=(?:approve|payer-action)\]\.href$/,
@@ -1026,7 +1026,7 @@ export function compareRecordings(
           reason:
             `${row.operation} changes state, and these two recordings sent ` +
             `different request bodies, so their answers are to different ` +
-            `inputs. Studio will not send the write again to line them up: ` +
+            `inputs. PayPal Emulator will not send the write again to line them up: ` +
             `neither target can roll it back. Compare an emulator recording ` +
             `that sent the same body.`,
         },

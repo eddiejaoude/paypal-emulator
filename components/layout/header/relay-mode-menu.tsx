@@ -1,7 +1,7 @@
 /**
- * The two ways Studio can receive PayPal's webhooks, offered only while
+ * The two ways PayPal Emulator can receive PayPal's webhooks, offered only while
  * neither is running: a Cloudflare tunnel (PayPal pushes, signatures intact)
- * or polling (Studio pulls, forwards Studio-signed). They are mutually
+ * or polling (PayPal Emulator pulls, forwards PayPal Emulator-signed). They are mutually
  * exclusive, which is why one menu picks between them rather than two chips
  * competing in the toolbar.
  */
@@ -45,9 +45,9 @@ export function RelayModeMenu({
           Poll PayPal <span className="text-zinc-400">(no tunnel)</span>
         </p>
         <p className="mt-0.5 text-[11px] text-zinc-400">
-          Studio pulls new events every few seconds: no inbound connectivity,
-          works behind firewalls. Forwards are Studio-signed and verify through
-          Studio&apos;s API base.
+          PayPal Emulator pulls new events every few seconds: no inbound
+          connectivity, works behind firewalls. Forwards are PayPal
+          Emulator-signed and verify through PayPal Emulator&apos;s API base.
         </p>
       </Button>
     </div>

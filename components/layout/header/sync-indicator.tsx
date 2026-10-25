@@ -170,7 +170,7 @@ export function SyncIndicator({
 
   // ── Resume: refresh what is due when this tab comes back ───────────────────
 
-  // Studio calls PayPal on its own only where a manual sync would reach
+  // PayPal Emulator calls PayPal on its own only where a manual sync would reach
   // PayPal without leaving anything: not on the emulator (by choice or by
   // STUDIO_OFFLINE=1), not with no sandbox profile stored, and not in the
   // sandbox snapshot, which refuses every sync (#292). All four are on the
@@ -274,7 +274,7 @@ export function SyncIndicator({
 
   /**
    * Enter or leave the sandbox snapshot. Neither one syncs: entering keeps
-   * the rows already stored, and leaving only points Studio back at PayPal,
+   * the rows already stored, and leaving only points PayPal Emulator back at PayPal,
    * so the next sync stays the developer's own click. `paypal:synced` is the
    * nudge every other mode switch sends, so the activity feed and this chip
    * re-read the state they render.
@@ -295,7 +295,7 @@ export function SyncIndicator({
         tone: "error",
         text:
           result.error ??
-          `Studio could not ${enter ? "open" : "leave"} the ${SNAPSHOT_LABEL.toLowerCase()}. Try again.`,
+          `PayPal Emulator could not ${enter ? "open" : "leave"} the ${SNAPSHOT_LABEL.toLowerCase()}. Try again.`,
       });
     }
     window.dispatchEvent(new Event("paypal:synced"));
@@ -343,7 +343,7 @@ export function SyncIndicator({
             tone: "error",
             text:
               result.error ??
-              `Studio could not mint a new token. Press "${MINT_TOKEN_ACTION}" again.`,
+              `PayPal Emulator could not mint a new token. Press "${MINT_TOKEN_ACTION}" again.`,
           },
     );
     await fetchStatus();
@@ -442,9 +442,9 @@ export function SyncIndicator({
         disabled={syncing === "all"}
         title={
           offline
-            ? `${MODE_LABEL.offline}: the dashboard is showing Studio's sample data, not your sandbox. Click to manage.`
+            ? `${MODE_LABEL.offline}: the dashboard is showing PayPal Emulator's sample data, not your sandbox. Click to manage.`
             : snapshot
-              ? `${SNAPSHOT_LABEL}, synced ${fmtRelativeTime(mostRecent).toLowerCase()}. Studio makes no PayPal calls. Click to go back online.`
+              ? `${SNAPSHOT_LABEL}, synced ${fmtRelativeTime(mostRecent).toLowerCase()}. PayPal Emulator makes no PayPal calls. Click to go back online.`
               : globalStatus === "never"
                 ? `${MODE_LABEL.sandbox}: nothing synced yet. Click to sync`
                 : globalStatus === "stale"
@@ -502,15 +502,15 @@ export function SyncIndicator({
                   ref={snapshotButton}
                   onClick={() => void handleSnapshot(false)}
                   disabled={!!syncing}
-                  title={`Point Studio back at PayPal's sandbox. Nothing syncs until you click ${SYNC_SANDBOX_ACTION}.`}
+                  title={`Point PayPal Emulator back at PayPal's sandbox. Nothing syncs until you click ${SYNC_SANDBOX_ACTION}.`}
                   className="w-full justify-center font-medium"
                 >
                   {LEAVE_SNAPSHOT_ACTION}
                 </Button>
                 <p className="text-[11px] leading-snug text-amber-300/90">
-                  Studio is showing this sandbox app&apos;s last-synced data and
-                  makes no PayPal calls. Actions that call PayPal or change data
-                  are off. Going back online syncs nothing.
+                  PayPal Emulator is showing this sandbox app&apos;s last-synced
+                  data and makes no PayPal calls. Actions that call PayPal or
+                  change data are off. Going back online syncs nothing.
                 </p>
               </div>
             ) : (
@@ -542,9 +542,9 @@ export function SyncIndicator({
                     disabled={!!syncing}
                     title={
                       reloadingSamples
-                        ? "Reseed the emulator's sample dataset. Studio stays on the local emulator."
+                        ? "Reseed the emulator's sample dataset. PayPal Emulator stays on the local emulator."
                         : offline
-                          ? `Leave the ${MODE_LABEL.offline.toLowerCase()}, point Studio at PayPal's sandbox as the selected sandbox app, and sync.`
+                          ? `Leave the ${MODE_LABEL.offline.toLowerCase()}, point PayPal Emulator at PayPal's sandbox as the selected sandbox app, and sync.`
                           : "Sync every data type from PayPal's sandbox"
                     }
                     className={
@@ -644,7 +644,7 @@ export function SyncIndicator({
                     disabled={!!syncing || offline || snapshot}
                     title={
                       offline
-                        ? `Per-type sync needs PayPal's sandbox: Studio is on the ${MODE_LABEL.offline.toLowerCase()}`
+                        ? `Per-type sync needs PayPal's sandbox: PayPal Emulator is on the ${MODE_LABEL.offline.toLowerCase()}`
                         : snapshot
                           ? snapshotRefusal("Syncing")
                           : TYPE_SUB[m.dataType]

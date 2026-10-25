@@ -314,7 +314,7 @@ describe("buildExplorerRequest", () => {
         headers: {
           "PayPal-Request-Id": "studio-1",
           Prefer: "return=representation",
-          // Studio mints this one. A draft that set it would either leak a
+          // PayPal Emulator mints this one. A draft that set it would either leak a
           // token or overwrite the real credential.
           Authorization: "Bearer attacker",
           "PayPal-Auth-Assertion": "nope",
@@ -446,7 +446,7 @@ describe("the Explorer's header controls against the proxy's allow-list", () => 
   // tells the developer where each one went.
   it("hides only the three the developer does not own", () => {
     expect(forwarded.filter((name) => !offered.includes(name))).toEqual([
-      // Studio mints the token.
+      // PayPal Emulator mints the token.
       "authorization",
       // Follows from the body.
       "content-type",

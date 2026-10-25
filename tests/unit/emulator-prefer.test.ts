@@ -249,7 +249,7 @@ describe("POST /v2/checkout/orders", () => {
     ]);
   });
 
-  it("boundary: Studio's own in-process callers pass no headers and keep the full order", async () => {
+  it("boundary: PayPal Emulator's own in-process callers pass no headers and keep the full order", async () => {
     const res = await handlers.handleEmulatorRequest("POST", ORDERS, ORDER);
     expect(res.status).toBe(201);
     expect(body(res).intent).toBe("CAPTURE");

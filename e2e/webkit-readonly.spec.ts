@@ -3,7 +3,7 @@ import { unfoldNavGroup } from "./support/nav-groups";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
- * Studio in WebKit — the `webkit` project (#73 Part 3, §2.8).
+ * PayPal Emulator in WebKit — the `webkit` project (#73 Part 3, §2.8).
  *
  * 40 specs run in Chromium and none in anything else, so a Safari-only
  * failure (a `:has()` that renders differently, an unsupported API in a
@@ -19,7 +19,7 @@ import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 const READ_ONLY_ROUTES: Array<[string, string]> = [
   ["/", "The local developer dashboard for your PayPal integration"],
-  ["/docs", "PayPal Studio"],
+  ["/docs", "PayPal Emulator"],
   ["/dashboard", "Overview"],
   ["/dashboard/payments", "Payments"],
   ["/dashboard/subscriptions", "Subscriptions"],

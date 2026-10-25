@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * demo: Studio and the bundled checkout demo, started together (#1030).
+ * demo: PayPal Emulator and the bundled checkout demo, started together (#1030).
  *
  *   npm run demo
  *
@@ -9,7 +9,7 @@
  *
  *   1. `npm ci` in examples/nextjs-checkout, only when its node_modules is
  *      missing, so a second run starts at once.
- *   2. Studio's `npm run dev`, with STUDIO_OFFLINE=1 and STUDIO_FORWARD_URL
+ *   2. PayPal Emulator's `npm run dev`, with STUDIO_OFFLINE=1 and STUDIO_FORWARD_URL
  *      aimed at the storefront's webhook handler.
  *   3. The storefront's `npm run dev`, in its own directory.
  *
@@ -24,7 +24,7 @@
  * already describe, and pinning makes that independent of whatever sandbox
  * profiles the developer has stored. With it, the first-run wizard never
  * blocks the dashboard (firstRunUnanswered, lib/state-store.ts) and orders are
- * approved on Studio's local buyer page.
+ * approved on PayPal Emulator's local buyer page.
  *
  * The demo stays an independent project (#320): this only runs its own npm
  * scripts in its own directory. Nothing is linked, imported or installed
@@ -278,8 +278,8 @@ function announceWhenReady(done, out) {
       out.write(
         [
           "",
-          "Studio and the checkout demo are running:",
-          `  Studio:         ${STUDIO_ORIGIN}/dashboard`,
+          "PayPal Emulator and the checkout demo are running:",
+          `  PayPal Emulator:         ${STUDIO_ORIGIN}/dashboard`,
           `  Checkout demo:  ${STORE_ORIGIN}`,
           "Press Ctrl+C to stop both, and again to stop them at once.",
           "",

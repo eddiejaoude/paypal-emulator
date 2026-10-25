@@ -46,7 +46,7 @@ export function AddToWorkflow({
   const [added, setAdded] = useState<AddStepResult | null>(null);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not add the step. Open the workflow to see whether it was added, then try again.",
+      "PayPal Emulator could not add the step. Open the workflow to see whether it was added, then try again.",
   });
 
   useEffect(() => {
@@ -134,8 +134,8 @@ export function AddToWorkflow({
       </div>
       {listFailed && (
         <InlineError role="alert">
-          Studio could not list your saved workflows, so only a new workflow is
-          offered. Reload the page to list them again.
+          PayPal Emulator could not list your saved workflows, so only a new
+          workflow is offered. Reload the page to list them again.
         </InlineError>
       )}
       {error && <InlineError role="alert">{error}</InlineError>}
@@ -144,7 +144,7 @@ export function AddToWorkflow({
           <>
             Added as step {added.stepNumber}.{" "}
             {added.masked &&
-              "The recorded body held values Studio masked: replace them before running. "}
+              "The recorded body held values PayPal Emulator masked: replace them before running. "}
             Replace ids from this call with variables such as{" "}
             <code className="font-mono">{"{{order_id}}"}</code> in the
             definition.{" "}

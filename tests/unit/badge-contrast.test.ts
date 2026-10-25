@@ -114,7 +114,7 @@ describe("badge hues", () => {
       "REFUNDED",
       "VOIDED",
     ]);
-    // Studio's own refusal keeps its own hue: it is not a handler failure.
+    // PayPal Emulator's own refusal keeps its own hue: it is not a handler failure.
     expect(byHue("blocked")).toEqual(["BLOCKED"]);
     // A status PayPal reports that this build does not document is its own
     // outcome — never dressed as settled, failed or over.

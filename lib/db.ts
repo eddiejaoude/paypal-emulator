@@ -25,7 +25,7 @@ import { extractResourceRefs } from "./request-correlation";
 import { toUtcIso } from "./payment-key";
 
 /**
- * LibSQL (SQLite) client for PayPal Studio — one database file PER
+ * LibSQL (SQLite) client for PayPal Emulator — one database file PER
  * environment, where "environment" means offline OR ONE SANDBOX PROFILE.
  *
  * Offline gets `offline.db`; every stored sandbox profile gets its own
@@ -72,7 +72,7 @@ const OFFLINE_DB_FILE = "offline.db";
  * them back, so nothing else needs to know the shape.
  *
  * A bare `sandbox.db` never matches: the id group needs at least one
- * character. Nothing in Studio writes, reads or adopts that name — every
+ * character. Nothing in PayPal Emulator writes, reads or adopts that name — every
  * sandbox's data lives in `sandbox.<profileId>.db`.
  */
 const SANDBOX_DB_FILE = /^sandbox\.(.+)\.db$/;
@@ -81,7 +81,7 @@ const SANDBOX_DB_FILE = /^sandbox\.(.+)\.db$/;
 const LEGACY_DB_FILE = "events.db";
 
 /**
- * Database files an EARLIER Studio wrote that this one can never open.
+ * Database files an EARLIER PayPal Emulator wrote that this one can never open.
  *
  * `live.db` is the only fixed member: before live mode was removed, a sync
  * against a real account wrote production transaction metadata and subscriber
@@ -92,13 +92,13 @@ const LEGACY_DB_FILE = "events.db";
  * (removeOrphanedEnvDbs below).
  *
  * A bare `sandbox.db` is deliberately NOT a member, and is neither swept nor
- * adopted. `live.db` earns its place because a released Studio really did
+ * adopted. `live.db` earns its place because a released PayPal Emulator really did
  * write one; the only machines that can hold a `sandbox.db` are pre-release
  * installs whose upgrade path this branch dropped on purpose, so there is no
- * released-Studio file to clean up and nothing that could say which profile
+ * released-PayPal Emulator file to clean up and nothing that could say which profile
  * an unattributed sandbox file belongs to. Deleting a developer's only copy
  * of webhook-only rows on a guess is the one thing worse than leaving a file
- * Studio never opens: whoever has one moves or removes it by hand.
+ * PayPal Emulator never opens: whoever has one moves or removes it by hand.
  */
 const ORPHANED_DB_FILES = ["live.db"];
 
@@ -261,9 +261,9 @@ export type UnsweptSandboxDbs = "unreadable-list" | "unattributed-files";
  */
 export const UNSWEPT_SANDBOX_DBS_MESSAGE: Record<UnsweptSandboxDbs, string> = {
   "unreadable-list":
-    "[studio] Reset left every sandbox database in place: state.json does not say which profiles exist, so Studio cannot tell which files are orphaned. Fix or move that file, then reset again.",
+    "[studio] Reset left every sandbox database in place: state.json does not say which profiles exist, so PayPal Emulator cannot tell which files are orphaned. Fix or move that file, then reset again.",
   "unattributed-files":
-    "[studio] Reset left every sandbox database in place: state.json stores no sandbox profiles, yet the data directory holds sandbox database files. Studio cannot tell whose they are, so it deleted none of them. Add the profile they belong to, or remove the files by hand.",
+    "[studio] Reset left every sandbox database in place: state.json stores no sandbox profiles, yet the data directory holds sandbox database files. PayPal Emulator cannot tell whose they are, so it deleted none of them. Add the profile they belong to, or remove the files by hand.",
 };
 
 /**
@@ -326,7 +326,7 @@ export function listOrphanedEnvDbs(): {
  * these are the files that promise could not otherwise keep.
  *
  * The sandbox half runs ONLY while the stored profile list is authoritative
- * AND says something Studio can act on (`unswept` above), and that gate is
+ * AND says something PayPal Emulator can act on (`unswept` above), and that gate is
  * the whole reason this function is worth reading twice. It used to derive
  * "orphaned" from `readCredentialProfiles()`, the read-only parser that
  * answers "no profiles" for a hand-broken `credential_profiles`, for a
@@ -336,7 +336,7 @@ export function listOrphanedEnvDbs(): {
  * all data" into "delete every sandbox account's subscribers" — rows that
  * arrive only by webhook and that no PayPal API can hand back. In that state
  * the mode also resolves to offline, so the confirm strip was promising the
- * other environments were untouched as it happened. A list Studio cannot
+ * other environments were untouched as it happened. A list PayPal Emulator cannot
  * read, or cannot attribute, means it does not know what is orphaned, and the
  * only safe answer to that is to sweep nothing but `live.db` — which needs no
  * list, because no profile can ever claim it.
@@ -475,7 +475,7 @@ async function bootstrapDb(path: string): Promise<Client> {
   // pool is widened later.
   //
   // Connection pragmas, set before the first query touches the file:
-  //   journal_mode=WAL — readers don't block the writer and vice versa. Studio
+  //   journal_mode=WAL — readers don't block the writer and vice versa. PayPal Emulator
   //     renders several server components against one file at once while the
   //     webhook route writes to it; on the default rollback journal those
   //     collide as SQLITE_BUSY. WAL is persistent (a property of the file), so
@@ -506,7 +506,7 @@ async function bootstrapDb(path: string): Promise<Client> {
 //
 // WAL mode keeps every commit in `<file>-wal` until a checkpoint copies it
 // into the database file. SQLite checkpoints on its own only at 1000 pages
-// and when the LAST connection to a file closes, and Studio closed a
+// and when the LAST connection to a file closes, and PayPal Emulator closed a
 // connection only before deleting its file. A dev server stopped with Ctrl-C
 // therefore left a profile's rows in the sidecar beside a 4 KB `.db`, and a
 // copy or backup of the `.db` alone was an empty database (#868). The log is
@@ -539,7 +539,7 @@ function liveDbs(): Map<Client, string> {
  * Copy the log into the database file, and say so when it did not all go.
  * Maintenance, not a failure: a checkpoint that cannot finish leaves every
  * row readable through the sidecar, so it warns and never throws. Throwing
- * at open would turn "the rows are still in the sidecar" into "Studio cannot
+ * at open would turn "the rows are still in the sidecar" into "PayPal Emulator cannot
  * open the database", because openDb drops a failed open and the next
  * caller fails the same way.
  */
@@ -816,7 +816,7 @@ const SYNCED_TRANSACTIONS_COLUMNS = `
         -- and treating those as the ledger keeps existing files behaving
         -- exactly as they did.
         source                   TEXT NOT NULL DEFAULT 'reporting',
-        -- When STUDIO first stored this row, as opposed to when PayPal says
+        -- When PAYPAL EMULATOR first stored this row, as opposed to when PayPal says
         -- the transaction began. created_at is PayPal's clock (a reporting
         -- row's transaction_initiation_date), so a sync of a month of
         -- history writes 300 rows all dated in the past, and the sample
@@ -853,14 +853,14 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- decision is recomputed from verification + origin, never from a
         -- stored verdict alone.
         delivery_origin TEXT,
-        -- Whether Studio applied this event to its own tables: 1 applied,
+        -- Whether PayPal Emulator applied this event to its own tables: 1 applied,
         -- 0 not applied, NULL unknown (the row predates this column, and the
         -- code that wrote it swallowed processing errors: success cannot be
         -- proven retroactively, so it is never claimed).
         processed_state INTEGER,
         -- Why a row reads "not applied" (lib/webhook-policy.ts,
         -- ProcessedReason), NULL when nobody said: an applied row, a row
-        -- Studio never tried to apply, or one written before #876. Never
+        -- PayPal Emulator never tried to apply, or one written before #876. Never
         -- backfilled, and never the error text itself.
         processed_reason TEXT,
         -- The webhook endpoint id PayPal delivered to, kept so a delivery
@@ -899,7 +899,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         resource_type TEXT,
         related_order_id TEXT,
         related_subscription_id TEXT,
-        -- When Studio first stored this delivery. received_at is the instant
+        -- When PayPal Emulator first stored this delivery. received_at is the instant
         -- the delivery claims, which the sample re-base rewrites for the
         -- whole seeded set; this column is written once, at insert, and the
         -- upsert's SET list excludes it. NULL only on a row migrated in from
@@ -930,7 +930,7 @@ export async function ensureSchema(db: Client): Promise<void> {
       //   'order'       — an Orders v2 resource created by the emulator,
       //                   whose `intent` is genuine and NOT NULL in practice.
       //
-      // IDENTITY: the primary key is `row_key`, STUDIO's key for one row —
+      // IDENTITY: the primary key is `row_key`, PAYPAL EMULATOR's key for one row —
       // NOT PayPal's transaction_id. PayPal states outright that a
       // transaction ID "is not unique in the reporting system" and that a
       // response can list two rows with the same one, each carrying its own
@@ -1016,7 +1016,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         amount            REAL NOT NULL DEFAULT 0,
         currency          TEXT NOT NULL DEFAULT 'USD',
         -- 0 when nothing PayPal sent states this subscription's price (no
-        -- last payment, and no plan price Studio could read): amount and
+        -- last payment, and no plan price PayPal Emulator could read): amount and
         -- currency above then hold 0 and '' and mean nothing. A flag rather
         -- than NULLs because SQLite cannot drop the NOT NULL on the two
         -- columns above with ALTER (issue #881).
@@ -1037,7 +1037,7 @@ export async function ensureSchema(db: Client): Promise<void> {
         overrides         TEXT NOT NULL DEFAULT '{}',
         created_at        TEXT NOT NULL,
         raw               TEXT NOT NULL DEFAULT '{}',
-        -- When Studio first stored this subscriber. created_at comes off the
+        -- When PayPal Emulator first stored this subscriber. created_at comes off the
         -- webhook resource (PayPal's clock again) and a status change
         -- re-upserts the row, so neither is "when this arrived". The
         -- upsert's SET list excludes this column, so it survives every later
@@ -1141,15 +1141,15 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- The PayPal-Request-Id the caller sent, when it sent one. Added by
         -- ALTER below as well, for a file created before it existed.
         request_id       TEXT,
-        -- The Studio-local recording session that was open when the proxy
+        -- The PayPal Emulator-local recording session that was open when the proxy
         -- recorded this call, never sent to PayPal (#444). Added by ALTER
         -- below as well, for a file created before it existed.
         session_id       TEXT,
         -- The API Explorer test scenario the request was sent under, a
-        -- Studio-local id never sent to PayPal (#351). Added by ALTER below
+        -- PayPal Emulator-local id never sent to PayPal (#351). Added by ALTER below
         -- as well, for a file created before it existed.
         scenario_id      TEXT,
-        -- Which sender inside Studio made the call (x-studio-origin,
+        -- Which sender inside PayPal Emulator made the call (x-studio-origin,
         -- lib/proxy-headers.ts, #1052); NULL is the developer's app. Added
         -- by ALTER below as well, for a file created before it existed.
         origin           TEXT,
@@ -1579,7 +1579,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   // carry. Same shape as session_id above.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN scenario_id TEXT`);
 
-  // Which sender inside Studio made a call (#1052). Never backfilled, and
+  // Which sender inside PayPal Emulator made a call (#1052). Never backfilled, and
   // nothing could be: an older row carries no trace of who sent it (the
   // header was never recorded), so it stays NULL and every "your app"
   // reader counts it exactly as it did before this column existed. Guessing
@@ -1645,7 +1645,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   // PayPal resource that could tell it from a real zero. Only the new flag is
   // written, so the stored amount and currency survive untouched. A genuine
   // zero priced before this build reads "Unknown" until an event states its
-  // price again, which understates what Studio knows but never states a
+  // price again, which understates what PayPal Emulator knows but never states a
   // false price.
   //
   // In one write batch with its ALTER (see addColumn): no read falls back the
@@ -1668,7 +1668,7 @@ export async function ensureSchema(db: Client): Promise<void> {
   // A fresh offline install then seeds the sample dataset milliseconds after
   // this, which WOULD count — so the seeder marks itself seen when it
   // finishes (lib/emulator/seed.ts). A real sync deliberately does not: 300
-  // rows Studio has never held before are exactly what the badge is for.
+  // rows PayPal Emulator has never held before are exactly what the badge is for.
   await db.execute({
     sql: `INSERT OR IGNORE INTO studio_config (key, value) VALUES (?, ?)`,
     args: [ACTIVITY_SEEN_KEY, nowIso()],
@@ -1966,7 +1966,7 @@ async function normalizeStoredTimestamps(db: Client): Promise<void> {
  * mid-way leaves the old table intact.
  *
  * How rows are classified: `kind` when the file already has it, otherwise by
- * id prefix — Studio's emulator is the only writer of Orders v2 rows and
+ * id prefix — PayPal Emulator's emulator is the only writer of Orders v2 rows and
  * always mints `ORD-<suffix>` ids, while Transaction Search ids are PayPal's
  * own (never prefixed). The codebase already relied on exactly this
  * distinction to decide which timeline to render, so it reclassifies existing
@@ -1986,7 +1986,7 @@ async function normalizeStoredTimestamps(db: Client): Promise<void> {
  * came from.
  *
  * The `raw` column needs the same treatment as the `intent` column: pre-split
- * rows archived Studio's own mapped object, so a reporting row's raw JSON
+ * rows archived PayPal Emulator's own mapped object, so a reporting row's raw JSON
  * carries the invented `"intent": "CAPTURE"` too. It is stripped with
  * json_remove for reporting rows only — an order's raw keeps its genuine
  * intent, and raw that isn't valid JSON is copied untouched rather than

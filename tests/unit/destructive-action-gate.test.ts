@@ -245,12 +245,12 @@ describe("removeObservedPayment", () => {
     expect(result.error).toMatch(/Reload the page/);
   });
 
-  it("reports a payment Studio does not hold", async () => {
+  it("reports a payment PayPal Emulator does not hold", async () => {
     storedPayment = null;
     const { removeObservedPayment } = await import("@/app/actions/reset");
 
     const result = await removeObservedPayment("ORD-GONE-9");
-    expect(result.error).toMatch(/not in Studio's store/);
+    expect(result.error).toMatch(/not in PayPal Emulator's store/);
     expect(forgetObservedPayment).not.toHaveBeenCalled();
   });
 });

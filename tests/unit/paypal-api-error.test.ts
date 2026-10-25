@@ -11,7 +11,7 @@
  * under a reference instead.)
  *
  * Both are chains of conditionals (lib/paypal-http.ts:94-105 and 117-120) over
- * inputs Studio does not choose: PayPal answers JSON, a proxy in front of it
+ * inputs PayPal Emulator does not choose: PayPal answers JSON, a proxy in front of it
  * answers HTML, a 202 or a refused connection answers nothing at all, and
  * only some answers carry a debug id. Each arm is a different sentence, and
  * the arms with no test are the ones that read wrong — a status slot saying
@@ -203,8 +203,10 @@ describe("isPayPalSideFailure, whether PayPal's side failed", () => {
     ["a 422", new PayPalApiError({ ...call, status: 422 })],
     ["a 403", new PayPalApiError({ ...call, status: 403 })],
     [
-      "a plain Error, how a refusal Studio translated arrives",
-      new Error("PayPal refused the call, so Studio could not read it."),
+      "a plain Error, how a refusal PayPal Emulator translated arrives",
+      new Error(
+        "PayPal refused the call, so PayPal Emulator could not read it.",
+      ),
     ],
     ["a thrown value that is not an error", "fetch failed"],
     ["nothing at all", undefined],

@@ -55,7 +55,7 @@ describe("a recording handed no checkout guide (#356)", () => {
     );
 
     expect(screen.getByRole("alert").textContent).toBe(
-      "Studio cannot show the checkout guide for this recording, because " +
+      "PayPal Emulator cannot show the checkout guide for this recording, because " +
         "the recording has no checkout at its root. Nothing was lost: the " +
         "session is still open and every call is still being recorded. Open " +
         "the journeys list to read what it has recorded so far.",

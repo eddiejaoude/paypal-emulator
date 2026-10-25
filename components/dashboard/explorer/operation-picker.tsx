@@ -6,7 +6,7 @@
  *
  * The ARIA and keyboard behaviour is the command palette's
  * (components/layout/command-palette.tsx), deliberately: combobox +
- * aria-activedescendant is already Studio's answer for "arrow keys move a
+ * aria-activedescendant is already PayPal Emulator's answer for "arrow keys move a
  * highlight the text field never leaves", and a second answer on a second
  * surface is what a screen-reader user would have to learn twice. The one
  * difference is where the keys are listened for — on the input rather than on
@@ -27,7 +27,7 @@ import { METHOD_STYLES } from "@/components/dashboard/request-styles";
 
 /**
  * Method paint from the API Requests table's own map, so one method is one
- * color across Studio. Never the only carrier of meaning: the chip spells the
+ * color across PayPal Emulator. Never the only carrier of meaning: the chip spells the
  * method out.
  */
 export function MethodChip({ method }: { method: ExplorerMethod }) {

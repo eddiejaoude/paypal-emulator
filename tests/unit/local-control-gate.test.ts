@@ -1,7 +1,7 @@
 /**
  * The gate the two local CONTROL surfaces share (lib/request-origin): the
  * catalog endpoint, which reconciles a real sandbox, and the MCP endpoint,
- * which exposes every Studio tool.
+ * which exposes every PayPal Emulator tool.
  *
  * Unit-tested rather than driven over HTTP because the tunnel host gate
  * (proxy.ts) answers a non-loopback Host with an empty 404 before any route
@@ -62,7 +62,7 @@ describe("forbiddenLocalControl", () => {
 
   it("refuses a request with no Host at all", async () => {
     // Constructed without the header — an HTTP/1.1 client always sends one, so
-    // its absence is not a client Studio should answer.
+    // its absence is not a client PayPal Emulator should answer.
     const res = forbiddenLocalControl(request({}), "x")!;
     expect(res.status).toBe(403);
     expect((await refusal(res)).name).toBe("STUDIO_FORBIDDEN_HOST");

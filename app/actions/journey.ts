@@ -23,7 +23,7 @@ function refuse(journeyId: string, error: string): JourneyRunResult {
 export async function runJourneyAction(
   journeyId: string,
 ): Promise<JourneyRunResult> {
-  // A scenario mints a bearer token and drives HTTP through Studio's own
+  // A scenario mints a bearer token and drives HTTP through PayPal Emulator's own
   // proxy, which writes `api_logs` rows that the open recording session
   // claims. That is local control of this machine's data, so it takes the
   // same gate every credentialed action has (app/actions/requests.ts,
@@ -42,12 +42,12 @@ export async function runJourneyAction(
   }
 
   // Loopback, and validated as such by assertLocalRequest above — so a
-  // scenario reaches this Studio's own proxy whatever port it runs on.
+  // scenario reaches this PayPal Emulator's own proxy whatever port it runs on.
   const host = (await headers()).get("host");
   if (!host) {
     return refuse(
       journeyId,
-      "Studio could not reach its own proxy for this scenario, because the " +
+      "PayPal Emulator could not reach its own proxy for this scenario, because the " +
         "request arrived without a host to answer on. " +
         DEV_SERVER_NEXT_STEP,
     );

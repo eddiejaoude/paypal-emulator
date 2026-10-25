@@ -77,7 +77,7 @@ function RunRow({ run }: { run: SyncRun }) {
         {fmtDateTimeFull(run.startedAt)}
       </td>
       {/* Who started it. An automatic run (a tab returning to view, a relay
-          starting, the seed healing an empty store) is Studio's own
+          starting, the seed healing an empty store) is PayPal Emulator's own
           activity, not the developer pressing Sync again (#334). */}
       <td className="px-5 py-4 text-xs text-zinc-400">
         {SYNC_TRIGGER_LABEL[run.trigger]}
@@ -203,7 +203,7 @@ export default async function SyncHistoryPage() {
               : "Never"
           }
           sub={lastSyncFull ?? "No data written yet"}
-          definition={`When Studio last wrote synced data. ${paymentScopeDetail(scope)}`}
+          definition={`When PayPal Emulator last wrote synced data. ${paymentScopeDetail(scope)}`}
         />
       </div>
 

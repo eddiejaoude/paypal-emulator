@@ -6,12 +6,12 @@
  * Lab write gate, live mode's refusal of STUDIO_FORWARD_UNVERIFIED, and the
  * `liveWritesEnabled` / `assertLiveMutationAllowed` cases. Every one of those
  * asked the same question: given a process pointed at live PayPal, what does
- * Studio disable? There is no such process any more, so the only questions
+ * PayPal Emulator disable? There is no such process any more, so the only questions
  * left are whether it starts at all and where its credentialed calls go.
  *
  * The trap the first half exists for: a `=== "true"` reading of
  * STUDIO_ALLOW_LIVE makes `STUDIO_ALLOW_LIVE=false` a silent carrier of live
- * intent — the operator wrote the variable down, Studio read it as "no live
+ * intent — the operator wrote the variable down, PayPal Emulator read it as "no live
  * writes" and started anyway. The refusal keys on the variable being SET,
  * whatever it says, and `"false"` and `"0"` are pinned below because those
  * are the two values a truthiness check gets wrong.
@@ -32,7 +32,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 
 /**
  * The data dir has to be redirected before lib/env and lib/state-store load,
- * so it happens at module scope like every other file that opens Studio's
+ * so it happens at module scope like every other file that opens PayPal Emulator's
  * state. Credentials and a sandbox environment are what make the second half
  * non-offline — an offline process answers with the emulator's URL and never
  * reaches the branch under test.
@@ -83,7 +83,7 @@ describe("liveIntentDeclared", () => {
     (value) => {
       env({ PAYPAL_ENVIRONMENT: "sandbox", STUDIO_ALLOW_LIVE: value });
       // No value, not even "false", is reported as the absence of intent: the
-      // variable exists nowhere else in Studio, so writing it down at all is
+      // variable exists nowhere else in PayPal Emulator, so writing it down at all is
       // a request for the mode that no longer exists.
       expect(liveIntentDeclared()).toBe("STUDIO_ALLOW_LIVE");
     },
@@ -207,7 +207,7 @@ describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
       expect(assertFresh).not.toThrow();
 
       expect(warn).toHaveBeenCalledWith(
-        `[studio] PAYPAL_ENVIRONMENT=${value} is no longer read: Studio runs ` +
+        `[studio] PAYPAL_ENVIRONMENT=${value} is no longer read: PayPal Emulator runs ` +
           "against the PayPal sandbox or fully offline. Pin offline with " +
           "STUDIO_OFFLINE=1 instead.",
       );
@@ -254,9 +254,9 @@ describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
 });
 
 describe("LIVE_REFUSAL_MESSAGE", () => {
-  it("says what Studio does run against, and what to do about it", () => {
+  it("says what PayPal Emulator does run against, and what to do about it", () => {
     // The refusal is the only place an operator learns that live is not a
-    // mode Studio has, so it names both modes it does have and the fix.
+    // mode PayPal Emulator has, so it names both modes it does have and the fix.
     expect(LIVE_REFUSAL_MESSAGE).toContain("never targets PayPal live");
     expect(LIVE_REFUSAL_MESSAGE).toContain("PayPal sandbox");
     expect(LIVE_REFUSAL_MESSAGE).toContain("offline");

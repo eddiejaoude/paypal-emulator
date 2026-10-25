@@ -24,7 +24,7 @@ import type { JourneySummary } from "@/lib/journey-store";
  *
  * The tone assertions read a class name, which this file otherwise avoids. A
  * tone IS the observation there: the review finding was that a saved
- * incomplete journey wore the blue "Studio is still listening" look on a page
+ * incomplete journey wore the blue "PayPal Emulator is still listening" look on a page
  * that cannot listen, and colour is the only thing that carried it.
  */
 
@@ -68,8 +68,8 @@ const CAPTURE: JourneyEvent = {
 
 const LISTENING: JourneyStep = {
   id: "listening",
-  title: "Studio is listening",
-  why: "Nothing can be recorded until your application sends through Studio's proxy.",
+  title: "PayPal Emulator is listening",
+  why: "Nothing can be recorded until your application sends through PayPal Emulator's proxy.",
   state: "completed",
   focusEvent: -1,
   evidence: {
@@ -258,7 +258,7 @@ describe("a saved journey's outcome, in one word and one sentence", () => {
     render(<JourneyDetail journey={COMPLETE_UNOBSERVED} arrived={false} />);
 
     // A complete journey is not necessarily a fully CHECKED one, and "Complete"
-    // over a step Studio could not observe is the claim #444 exists to stop.
+    // over a step PayPal Emulator could not observe is the claim #444 exists to stop.
     expect(chipFor("Complete, handler not configured").textContent).toBe(
       "Complete, handler not configured",
     );
@@ -300,7 +300,7 @@ describe("a saved journey's outcome, in one word and one sentence", () => {
     ).toBeTruthy();
 
     // The chip and the card agree, and neither wears the blue that means
-    // "Studio is still listening": nothing on this page can record.
+    // "PayPal Emulator is still listening": nothing on this page can record.
     expect(chipFor("Incomplete: 3 of 4").className).not.toContain("blue");
     expect(bannerBar(/^Incomplete: 3 of 4\./).className).not.toContain("blue");
 

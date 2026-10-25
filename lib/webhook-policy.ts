@@ -1,5 +1,5 @@
 /**
- * Webhook receive policy — the one place that decides what Studio does with a
+ * Webhook receive policy — the one place that decides what PayPal Emulator does with a
  * delivery once it holds one.
  *
  * Deliberately pure (no `server-only`, no env reads, no I/O) so the rules can
@@ -8,16 +8,16 @@
  *
  * Four INDEPENDENT states describe a delivery. None implies another:
  *
- *   received  — Studio stored it. Always true for a stored row.
+ *   received  — PayPal Emulator stored it. Always true for a stored row.
  *   verified  — how (and whether) its authenticity was established.
  *   forwarded — whether STUDIO_FORWARD_URL accepted it. A delivery can be
  *               received and rejected, received and never forwarded, or
  *               forwarded and refused by the handler.
- *   processed — whether Studio applied it to its own tables.
+ *   processed — whether PayPal Emulator applied it to its own tables.
  *
- * The rule that matters: **a delivery Studio could not authenticate is not
- * relayed to the developer's app.** Studio sits in front of that app; passing
- * a forged payload on with a "we couldn't check this" header makes Studio the
+ * The rule that matters: **a delivery PayPal Emulator could not authenticate is not
+ * relayed to the developer's app.** PayPal Emulator sits in front of that app; passing
+ * a forged payload on with a "we couldn't check this" header makes PayPal Emulator the
  * attacker's delivery mechanism, and a header is the wrong place to carry a
  * security decision that has already been made.
  */
@@ -26,12 +26,12 @@
  * How a delivery's authenticity was established.
  *
  *   verified      — PayPal's verify-webhook-signature API returned SUCCESS.
- *   studio-signed — Studio's own documented offline HMAC scheme
+ *   studio-signed — PayPal Emulator's own documented offline HMAC scheme
  *                   (lib/emulator/signature.ts) validated the delivery. Only
  *                   ever assigned to LOCAL-origin deliveries: the offline key
- *                   is published, so it proves "this came from Studio's
+ *                   is published, so it proves "this came from PayPal Emulator's
  *                   emulator, untampered", never "this came from PayPal".
- *   polled        — fetched by Studio from PayPal's webhook-events API over
+ *   polled        — fetched by PayPal Emulator from PayPal's webhook-events API over
  *                   authenticated TLS (pull mode). Authentic by provenance;
  *                   there was no delivery to signature-check.
  *   failed        — a signature was presented and did NOT verify. Forged or
@@ -41,14 +41,14 @@
  *                   it carried no signature to check. A terminal state — a
  *                   retry would land in exactly the same place.
  *   verification-pending
- *                 — a plausible signed tunnel delivery that Studio could not
+ *                 — a plausible signed tunnel delivery that PayPal Emulator could not
  *                   REACH PayPal to check: a network error, a token failure,
  *                   a timeout, an outage, an unusable response. Distinct from
  *                   `unverified` because it is RECOVERABLE: the answer exists,
- *                   Studio just does not have it yet. Studio answers these
+ *                   PayPal Emulator just does not have it yet. PayPal Emulator answers these
  *                   with a retryable status so PayPal delivers again, and the
  *                   event can also be re-verified on demand from the UI.
- *                   Studio-internal vocabulary — PayPal has no such status.
+ *                   PayPal Emulator-internal vocabulary — PayPal has no such status.
  */
 export type EventVerification =
   | "verified"
@@ -59,15 +59,15 @@ export type EventVerification =
   | "verification-pending";
 
 /**
- * Where a delivery entered Studio.
+ * Where a delivery entered PayPal Emulator.
  *
  *   tunnel  — arrived over the public Cloudflare tunnel. Internet-reachable,
  *             so anyone can POST it: only PayPal's own verification counts.
  *   local   — arrived on the loopback interface (the emulator, the Sandbox
  *             simulator, the poller, a curl replay). Reaching it already means
- *             code execution on this machine, which is outside Studio's threat
+ *             code execution on this machine, which is outside PayPal Emulator's threat
  *             model.
- *   unknown — Studio did not record an origin. Only ever a stored row from
+ *   unknown — PayPal Emulator did not record an origin. Only ever a stored row from
  *             before origin tracking existed: the safe reading of "we have no
  *             idea where this came from" is the strict one, so it is treated
  *             like tunnel traffic rather than trusted like loopback.
@@ -77,7 +77,7 @@ export type DeliveryOrigin = "tunnel" | "local" | "unknown";
 /**
  * What sent one forward attempt. "delivery": an arriving delivery was
  * relayed (PayPal's first attempt or a redelivery, the emulator, a poll, a
- * loopback caller). "retry": Studio's Retry forward re-sent the stored
+ * loopback caller). "retry": PayPal Emulator's Retry forward re-sent the stored
  * delivery, which the handler sees as `x-studio-retry`.
  */
 export type ForwardTrigger = "delivery" | "retry";
@@ -93,17 +93,17 @@ export type ForwardBlockReason =
 export const FORWARD_BLOCK_REASONS: Record<ForwardBlockReason, string> = {
   "signature-failed":
     "Signature verification returned FAILURE: this payload is forged or was " +
-    "modified in transit. Studio stored it for inspection and did not forward it.",
+    "modified in transit. PayPal Emulator stored it for inspection and did not forward it.",
   "unverified-tunnel":
     "Arrived through the public tunnel without a confirmed PayPal signature, " +
-    "so Studio cannot tell it apart from a forged delivery. Stored for " +
+    "so PayPal Emulator cannot tell it apart from a forged delivery. Stored for " +
     "inspection, not forwarded.",
   "unverified-unknown-origin":
-    "Stored before Studio recorded where deliveries came from, and its " +
-    "signature was never confirmed. Studio cannot tell whether it arrived " +
+    "Stored before PayPal Emulator recorded where deliveries came from, and its " +
+    "signature was never confirmed. PayPal Emulator cannot tell whether it arrived " +
     "from the public tunnel or from this machine, so it is not forwarded.",
   "verification-pending":
-    "Studio could not reach PayPal to check this signature. It is held, not " +
+    "PayPal Emulator could not reach PayPal to check this signature. It is held, not " +
     "rejected: PayPal was asked to deliver again, and you can re-verify it " +
     "from here. Nothing is forwarded until PayPal answers.",
 };
@@ -152,11 +152,11 @@ export function forwardBlockReason(
   // from. Never relayed by default.
   if (verification === "failed") return "signature-failed";
 
-  // Held, not judged: Studio has not been able to ask PayPal yet. Forwarding
+  // Held, not judged: PayPal Emulator has not been able to ask PayPal yet. Forwarding
   // now would relay a payload that may still turn out to be forged.
   if (verification === "verification-pending") return "verification-pending";
 
-  // Anything Studio could not authenticate is refused when it came off the
+  // Anything PayPal Emulator could not authenticate is refused when it came off the
   // internet. Locally, "unverified" only means nobody signed it — the sender
   // already had loopback access, so relaying it changes no trust boundary and
   // keeps hand-rolled `curl` deliveries working.
@@ -169,7 +169,7 @@ export function forwardBlockReason(
   }
 
   // verified (PayPal), studio-signed (offline HMAC, local only), and polled
-  // (fetched by Studio itself) all forward.
+  // (fetched by PayPal Emulator itself) all forward.
   return null;
 }
 
@@ -193,10 +193,10 @@ export function decideForward(input: {
   return { forward: false, blockReason, overridden: false };
 }
 
-// ─── Studio-generated fault cases (#359) ─────────────────────────────────────
+// ─── PayPal Emulator-generated fault cases (#359) ─────────────────────────────────────
 
 /**
- * A delivery the developer asked Studio to get wrong, from the Test Lab, so a
+ * A delivery the developer asked PayPal Emulator to get wrong, from the Test Lab, so a
  * handler's recovery and rejection paths can be exercised on demand. PayPal's
  * own simulator cannot do this: its events are tied to no app or real
  * transaction, cannot be resent, and cannot be checked through the postback
@@ -210,8 +210,8 @@ export function decideForward(input: {
  *   invalid-signature  the body is untouched; the signature is not one the
  *                      signing certificate made.
  *
- * Always local and always Studio's own traffic: none of these touch PayPal,
- * the tunnel, or a delivery Studio received from anyone else.
+ * Always local and always PayPal Emulator's own traffic: none of these touch PayPal,
+ * the tunnel, or a delivery PayPal Emulator received from anyone else.
  */
 export type FaultCase =
   | "dropped"
@@ -223,11 +223,11 @@ export type FaultCase =
 export interface FaultCaseInfo {
   /** The short name the feed's chip carries. */
   label: string;
-  /** What Studio did, in full. Shown in the drawer. */
+  /** What PayPal Emulator did, in full. Shown in the drawer. */
   detail: string;
   /**
    * The case exists to test a REFUSAL: what it sends does not verify, and a
-   * correct handler refuses it. These are the only deliveries Studio sends
+   * correct handler refuses it. These are the only deliveries PayPal Emulator sends
    * that its own forward policy refuses (see decideFaultForward).
    */
   testsRefusal: boolean;
@@ -237,8 +237,8 @@ export const FAULT_CASES: Record<FaultCase, FaultCaseInfo> = {
   dropped: {
     label: "dropped",
     detail:
-      "When this test was fired, Studio recorded the event and sent " +
-      "nothing, as if PayPal never delivered it. Studio's stored data " +
+      "When this test was fired, PayPal Emulator recorded the event and sent " +
+      "nothing, as if PayPal never delivered it. PayPal Emulator's stored data " +
       "moved anyway, so your app has to notice the missing event and read " +
       "the resource to recover. Retry forward, in this event's drawer on " +
       "the Webhooks page, is an ordinary delivery of the same event id.",
@@ -247,7 +247,7 @@ export const FAULT_CASES: Record<FaultCase, FaultCaseInfo> = {
   "receiver-timeout": {
     label: "receiver timeout",
     detail:
-      "Studio gave your app the " +
+      "PayPal Emulator gave your app the " +
       "deadline chosen in the Test Lab and recorded what it observed. PayPal " +
       "treats a delivery it gets no answer to as failed and delivers the " +
       "same event again. Retry forward, in this event's drawer on the " +
@@ -265,7 +265,7 @@ export const FAULT_CASES: Record<FaultCase, FaultCaseInfo> = {
   "tampered-body": {
     label: "tampered body",
     detail:
-      "Studio signed the original " +
+      "PayPal Emulator signed the original " +
       "body, then changed the amount (or the summary, for an event with no " +
       "amount) and sent the changed body with the original signature. A " +
       "handler that verifies the signature refuses it.",
@@ -296,8 +296,8 @@ export function isFaultCase(value: string): value is FaultCase {
  * STUDIO_FORWARD_UNVERIFIED bypass, which is not involved here.
  *
  * Why sending those is safe when relaying a forged tunnel delivery is not:
- * Studio built this payload itself, on this machine, for the developer's own
- * handler. The fail-closed rule exists so Studio never becomes a delivery
+ * PayPal Emulator built this payload itself, on this machine, for the developer's own
+ * handler. The fail-closed rule exists so PayPal Emulator never becomes a delivery
  * mechanism for somebody ELSE's forgery.
  */
 export function decideFaultForward(
@@ -319,7 +319,7 @@ export function decideFaultForward(
 // ─── Processing outcome (#876) ───────────────────────────────────────────────
 
 /**
- * Why Studio did not apply an event it was entitled to act on, decided by
+ * Why PayPal Emulator did not apply an event it was entitled to act on, decided by
  * processWebhookEvent (lib/webhook-processing.ts).
  *
  *   body-not-json           the body does not parse.
@@ -328,11 +328,11 @@ export function decideFaultForward(
  *                           envelope with the field missing).
  *   no-subscription-id      a subscription event, or a subscription sale,
  *                           whose resource names no subscription.
- *   no-price                an activation for a subscriber Studio does not
+ *   no-price                an activation for a subscriber PayPal Emulator does not
  *                           have, with no last payment, on a plan whose
- *                           price neither Studio's synced plans nor PayPal
+ *                           price neither PayPal Emulator's synced plans nor PayPal
  *                           state: storing it would invent a price.
- *   unsupported-event-type  an event type Studio does not mirror.
+ *   unsupported-event-type  an event type PayPal Emulator does not mirror.
  */
 export type ProcessSkipReason =
   | "body-not-json"
@@ -361,17 +361,17 @@ export type ProcessedReason = ProcessSkipReason | "failed";
  */
 export const PROCESSED_REASONS: Record<ProcessedReason, string> = {
   "body-not-json":
-    "Studio did not apply this event to its own tables: its body is not JSON.",
+    "PayPal Emulator did not apply this event to its own tables: its body is not JSON.",
   "no-resource":
-    "Studio did not apply this event to its own tables: its body has no resource to apply.",
+    "PayPal Emulator did not apply this event to its own tables: its body has no resource to apply.",
   "no-subscription-id":
-    "Studio did not apply this event to its own tables: its resource names no subscription.",
+    "PayPal Emulator did not apply this event to its own tables: its resource names no subscription.",
   "no-price":
-    "Studio did not apply this event to its own tables: it carries no last payment and no price is known for its plan, so storing the subscription would invent one.",
+    "PayPal Emulator did not apply this event to its own tables: it carries no last payment and no price is known for its plan, so storing the subscription would invent one.",
   "unsupported-event-type":
-    "Studio did not apply this event to its own tables: it does not act on this event type.",
+    "PayPal Emulator did not apply this event to its own tables: it does not act on this event type.",
   failed:
-    "Studio hit an error applying this event. The server log has the details under this event id.",
+    "PayPal Emulator hit an error applying this event. The server log has the details under this event id.",
 };
 
 /** True for the stored reason names, and for nothing else a row can hold. */
@@ -386,13 +386,13 @@ export const UNVERIFIED_FORWARD_ENV = "STUDIO_FORWARD_UNVERIFIED";
  * Whether the bypass is on, from the raw environment value.
  *
  * It exists for one narrow local-development job: exercising your handler's
- * own rejection path against payloads Studio has already judged untrustworthy.
+ * own rejection path against payloads PayPal Emulator has already judged untrustworthy.
  * What keeps it from becoming a foothold is that it is an environment
  * variable, so only whoever starts the process can set it — a browser
- * session, or anything that reaches Studio's unauthenticated UI, can never
+ * session, or anything that reaches PayPal Emulator's unauthenticated UI, can never
  * turn it on.
  *
- * Studio itself only ever binds loopback (see the `dev`/`start` scripts and
+ * PayPal Emulator itself only ever binds loopback (see the `dev`/`start` scripts and
  * SECURITY.md), which is what makes "development-only" meaningful here.
  */
 export function resolveUnverifiedForwardOverride(

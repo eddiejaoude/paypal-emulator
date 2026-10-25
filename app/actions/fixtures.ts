@@ -7,7 +7,7 @@
  * signed with its per-install key, both of which are server-only, so the
  * archive cannot be assembled in the browser. What crosses is the zip,
  * base64-encoded; the SAVE is client-side (`URL.createObjectURL`), the way
- * the diagnostic bundle's download is — Studio exposes no file endpoint and a
+ * the diagnostic bundle's download is — PayPal Emulator exposes no file endpoint and a
  * generated archive is not a reason to add one.
  *
  * Gated with `assertLocalRequest`: the archive describes the developer's own

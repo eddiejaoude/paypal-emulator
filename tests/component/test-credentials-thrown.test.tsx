@@ -53,7 +53,7 @@ describe("the Test credentials panel", () => {
     // before the fix the card rendered nothing on the thrown path.
     await waitFor(() =>
       screen.getByText(
-        "Studio could not test those credentials. Nothing about the " +
+        "PayPal Emulator could not test those credentials. Nothing about the " +
           "sandbox changed: try the test again.",
       ),
     );
@@ -86,7 +86,7 @@ describe("the Test credentials panel", () => {
     // presence proves the result was not flattened to the fallback sentence.
     screen.getByText(/different environment/);
     expect(
-      screen.queryByText(/Studio could not test those credentials/),
+      screen.queryByText(/PayPal Emulator could not test those credentials/),
     ).toBeNull();
   });
 });

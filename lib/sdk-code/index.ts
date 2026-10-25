@@ -105,7 +105,7 @@ export type SdkCode =
   | { ok: false; reason: string };
 
 /**
- * Headers the SDK sets itself and Studio does not ask it to: the token it
+ * Headers the SDK sets itself and PayPal Emulator does not ask it to: the token it
  * mints, the content type of the body it serializes, and the JSON it accepts.
  * Every other header on the request has to map to an SDK argument.
  */
@@ -231,7 +231,7 @@ function render(
       return { ok: true, text: JSON.stringify(value) };
     case "bigint":
       return refuse(
-        `The SDK types ${where(pointer)} as a bigint, which Studio does not write.`,
+        `The SDK types ${where(pointer)} as a bigint, which PayPal Emulator does not write.`,
       );
     case "enum": {
       const members = MODEL.enums[type.name] ?? {};
@@ -325,7 +325,7 @@ function queryValue(name: string, raw: string, type: SdkType): Rendered {
       );
     default:
       return refuse(
-        `The SDK serializes the ${name} query parameter as a list in its own format, so Studio cannot promise it sends "${raw}" as written.`,
+        `The SDK serializes the ${name} query parameter as a list in its own format, so PayPal Emulator cannot promise it sends "${raw}" as written.`,
       );
   }
 }
@@ -414,12 +414,12 @@ export function generateSdkCode(request: CodeRequest): SdkCode {
     }
     if (body.endsWith(TRUNCATED)) {
       return refuse(
-        "Studio stored only the start of this request's body, so it cannot be written out in full.",
+        "PayPal Emulator stored only the start of this request's body, so it cannot be written out in full.",
       );
     }
     if (body.includes(MASK)) {
       return refuse(
-        "This request's body was redacted when Studio recorded it, so the SDK call would send the mask instead of the value.",
+        "This request's body was redacted when PayPal Emulator recorded it, so the SDK call would send the mask instead of the value.",
       );
     }
     let parsed: unknown;

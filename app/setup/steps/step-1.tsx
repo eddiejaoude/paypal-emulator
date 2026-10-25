@@ -3,7 +3,7 @@ import { StepHeading } from "@/app/setup/steps/step-heading";
 
 /**
  * Step 2: create a PayPal app. Four instructions and a link out — nothing
- * on this step is Studio's to do.
+ * on this step is PayPal Emulator's to do.
  */
 
 export function Step1({
@@ -16,7 +16,7 @@ export function Step1({
       <div>
         <StepHeading ref={headingRef}>Create a PayPal app</StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
-          PayPal Studio needs an app to authenticate API requests. You&apos;ll
+          PayPal Emulator needs an app to authenticate API requests. You&apos;ll
           create one (or use an existing one) in the PayPal Developer Dashboard.
         </p>
       </div>
@@ -41,7 +41,7 @@ export function Step1({
           },
           {
             step: "3",
-            text: 'Click Create App: give it a name like "PayPal Studio"',
+            text: 'Click Create App: give it a name like "PayPal Emulator"',
           },
           {
             step: "4",

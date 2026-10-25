@@ -9,7 +9,7 @@
  * dependency: it is the CRC-32 implementation PayPal's own webhook
  * verification sample imports, used verbatim in
  * tests/unit/emulator-cert.test.ts so the emulator's signature is checked by
- * PayPal's code and PayPal's checksum rather than by Studio's own.
+ * PayPal's code and PayPal's checksum rather than by PayPal Emulator's own.
  */
 declare module "buffer-crc32" {
   interface BufferCrc32 {

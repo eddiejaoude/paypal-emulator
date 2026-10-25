@@ -12,7 +12,7 @@ import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 /**
  * The buyer-approval page handling a REAL PayPal return (#68).
  *
- * Since #66 Studio sends its own /approve route as the return_url/cancel_url.
+ * Since #66 PayPal Emulator sends its own /approve route as the return_url/cancel_url.
  * In sandbox mode a real buyer approves on paypal.com and is redirected back
  * with PayPal's own query (subscription_id + ba_token, or token + PayerID).
  * The page classifies that return (lib/approval-return.ts), fetches the single
@@ -33,7 +33,7 @@ const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
 let savedState: string | null = null;
 
 test.beforeAll(() => {
-  // A real return only happens when Studio is NOT offline. The sandbox server
+  // A real return only happens when PayPal Emulator is NOT offline. The sandbox server
   // is non-offline whenever its data source is anything but "mock"; force it
   // to "real" so this file is order-independent (sandbox-mode.spec.ts walks
   // the source through "mock" and back), and restore it afterwards.
@@ -91,7 +91,7 @@ test.describe("Buyer approval — real PayPal return", () => {
   test("an approved subscription nothing prices shows Unknown, never $0.00", async ({
     page,
   }) => {
-    // No last payment, on a plan neither Studio nor the fake holds (#881):
+    // No last payment, on a plan neither PayPal Emulator nor the fake holds (#881):
     // the approval is still stored, with its price unknown.
     const id = "I-TRIAL0001";
     await page.goto(

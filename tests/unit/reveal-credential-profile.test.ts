@@ -2,7 +2,7 @@
  * `revealCredentialProfile` — the one path that hands a stored PayPal
  * credential back to a browser.
  *
- * Settings' "Show credentials" exists because Studio holds the pair a
+ * Settings' "Show credentials" exists because PayPal Emulator holds the pair a
  * developer pasted in and shows the mask everywhere else, so the value they
  * need for their own `.env` was the one thing they had to go back to PayPal's
  * dashboard for. That makes this action the exception to the rule the rest of
@@ -13,7 +13,7 @@
  *   • an id nothing stores is refused, rather than answered with an empty pair
  *     the UI would put on the clipboard and call a credential;
  *   • a request that is not addressed to loopback never reaches the state file
- *     at all, because a Server Action is a public endpoint and Studio's tunnel
+ *     at all, because a Server Action is a public endpoint and PayPal Emulator's tunnel
  *     covers the whole app.
  */
 

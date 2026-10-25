@@ -2,7 +2,7 @@
  * The stubbed `fetch` the transport suites stand on.
  *
  * Four suites needed the same three things — replace global `fetch`, record
- * what Studio sent, answer with a canned response — and each grew its own
+ * what PayPal Emulator sent, answer with a canned response — and each grew its own
  * copy, which then drifted: one recorded `init` verbatim, one only the
  * Authorization and PayPal-Request-Id headers, one stripped the API base off
  * the url and one did not, and two of the four spelled `json()` with a

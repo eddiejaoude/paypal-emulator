@@ -63,7 +63,7 @@ test.describe("Dashboard shell & offline mode", () => {
     const card = page.getByTestId("balance-card");
 
     // Offline the figure comes from the emulator's reporting handler, which
-    // derives it from the payments Studio holds — so the card is labelled as
+    // derives it from the payments PayPal Emulator holds — so the card is labelled as
     // emulated rather than presented as an account balance from PayPal.
     await expect(card).toBeVisible();
     await expect(card.getByText("emulator")).toBeVisible();
@@ -266,7 +266,7 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(
         page.getByRole("main").getByRole("heading", { level: 1 }),
       ).toHaveText(title);
-      await expect(page).toHaveTitle(`${title} · PayPal Studio`);
+      await expect(page).toHaveTitle(`${title} · PayPal Emulator`);
     }
 
     // Accounts keeps one home: the page Build & test points at.
@@ -347,7 +347,7 @@ test.describe("Dashboard shell & offline mode", () => {
 
     const rail = page.locator("aside");
     const notRunning =
-      "Not running. Stop Studio, then run npm run demo to start both.";
+      "Not running. Stop PayPal Emulator, then run npm run demo to start both.";
     const status = rail.getByText(notRunning);
     const storeLink = rail.getByRole("link", {
       name: "Open example store in a new tab",
@@ -450,7 +450,7 @@ test.describe("Dashboard shell & offline mode", () => {
 
     for (const [route, title] of routes) {
       await page.goto(route);
-      await expect(page).toHaveTitle(`${title} · PayPal Studio`);
+      await expect(page).toHaveTitle(`${title} · PayPal Emulator`);
       // Exactly one: the header's copy is gone, so each page ships its own.
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     }

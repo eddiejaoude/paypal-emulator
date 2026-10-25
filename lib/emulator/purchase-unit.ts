@@ -4,7 +4,7 @@ import "server-only";
  * Per-order purchase-unit detail — everything `PATCH /v2/checkout/orders/{id}`
  * can change that is not money.
  *
- * The order's amount and currency live in Studio's payment row (they drive the
+ * The order's amount and currency live in PayPal Emulator's payment row (they drive the
  * dashboard, the capture and the webhook resource, so they have to survive a
  * restart). The rest of the purchase unit — its description, custom_id,
  * invoice_id, soft_descriptor, payee, shipping and items, plus the amount's

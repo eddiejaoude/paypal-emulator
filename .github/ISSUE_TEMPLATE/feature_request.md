@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest something that would make Studio more useful for PayPal development
+about: Suggest something that would make PayPal Emulator more useful for PayPal development
 labels: enhancement
 ---
 

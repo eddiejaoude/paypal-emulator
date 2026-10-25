@@ -554,18 +554,18 @@ describe("failures", () => {
     const { ports } = fake({
       answer: () => ({
         ok: false,
-        error: "Studio could not reach its own proxy.",
+        error: "PayPal Emulator could not reach its own proxy.",
       }),
     });
     const run = await advanceRun(start(oneStep({})), ports);
     expect(run.firstFailure).toMatchObject({
       check: "Request",
-      observed: "Studio could not reach its own proxy.",
+      observed: "PayPal Emulator could not reach its own proxy.",
     });
     expect(run.steps[0]?.request?.path).toBe("/v2/checkout/orders");
   });
 
-  it("stops rather than open an approval link that is not Studio or the sandbox", async () => {
+  it("stops rather than open an approval link that is not PayPal Emulator or the sandbox", async () => {
     const live = ["https://www", "paypal", "com/checkoutnow?token=1"].join(".");
     const { ports } = fake({
       answer: () =>
@@ -849,7 +849,11 @@ describe("transitions", () => {
     const stale = settleStaleRun(run, 10 * 60_000);
     expect(stale).toMatchObject({
       status: "failed",
-      firstFailure: { index: 0, stepName: "Create order", check: "Studio" },
+      firstFailure: {
+        index: 0,
+        stepName: "Create order",
+        check: "PayPal Emulator",
+      },
     });
     expect(stale.firstFailure?.observed).toMatch(/had not gone out yet/);
     expect(stale.steps[0]).toMatchObject({ status: "failed", attempts: 0 });
@@ -866,12 +870,12 @@ describe("transitions", () => {
     beginAdvance(run, 0, 1_000);
     const stopped = fake({
       answer: () => {
-        throw new Error("Studio stopped");
+        throw new Error("PayPal Emulator stopped");
       },
     });
     await expect(advanceRun(run, stopped.ports)).rejects.toThrow();
 
-    // What a restarted Studio reads: the step in flight and its key.
+    // What a restarted PayPal Emulator reads: the step in flight and its key.
     const left = stopped.saved.at(-1);
     if (!left) throw new Error("nothing was stored");
     expect(left).toMatchObject({ nextStep: 0, requestIds: { "0": "key-1" } });
@@ -879,7 +883,7 @@ describe("transitions", () => {
     expect(stale.steps[0]).toMatchObject({ attempts: 1, requestId: "key-1" });
     expect(stale.firstFailure).toMatchObject({
       index: 0,
-      check: "Studio",
+      check: "PayPal Emulator",
       requestId: "key-1",
       observed: expect.stringMatching(/resends this step's PayPal-Request-Id/),
     });
@@ -902,7 +906,7 @@ describe("transitions", () => {
     beginAdvance(run, 0, 1_000);
     const stopped = fake({
       answer: () => {
-        throw new Error("Studio stopped");
+        throw new Error("PayPal Emulator stopped");
       },
     });
     await expect(advanceRun(run, stopped.ports)).rejects.toThrow();
@@ -913,7 +917,7 @@ describe("transitions", () => {
     const stale = settleStaleRun(left, 10 * 60_000);
     expect(stale.steps[0]).toMatchObject({ requestId: "author-key" });
     expect(stale.firstFailure).toMatchObject({
-      check: "Studio",
+      check: "PayPal Emulator",
       requestId: "author-key",
       observed: expect.stringMatching(
         /PayPal-Request-Id this step's definition sets/,
@@ -939,11 +943,12 @@ describe("transitions", () => {
     const resumed = resumeRun(run, "t");
     if (!resumed.ok) throw new Error(resumed.error);
     beginAdvance(run, 0, 1_000);
-    // The resume runs capture then refund in one advance; Studio stops
+    // The resume runs capture then refund in one advance; PayPal Emulator stops
     // while the refund is out.
     const stopped = fake({
       answer: (request) => {
-        if (request.path.endsWith("/refund")) throw new Error("Studio stopped");
+        if (request.path.endsWith("/refund"))
+          throw new Error("PayPal Emulator stopped");
         return checkoutTarget(request);
       },
     });
@@ -955,7 +960,7 @@ describe("transitions", () => {
     expect(stale.steps[2]).toMatchObject({ status: "passed" });
     expect(stale.firstFailure).toMatchObject({
       index: 3,
-      check: "Studio",
+      check: "PayPal Emulator",
       requestId: left.requestIds["3"],
     });
     expect(left.requestIds["3"]).toBeDefined();
@@ -976,7 +981,10 @@ describe("transitions", () => {
     approval.nextStep = 1;
     beginAdvance(approval, 0, 1_000);
     const stale = settleStaleRun(approval, 10 * 60_000);
-    expect(stale.firstFailure).toMatchObject({ index: 1, check: "Studio" });
+    expect(stale.firstFailure).toMatchObject({
+      index: 1,
+      check: "PayPal Emulator",
+    });
     expect(stale.firstFailure?.observed).toMatch(/pauses it here again/);
   });
 
@@ -997,7 +1005,10 @@ describe("transitions", () => {
     expect(settleStaleRun(run, 2_000 + window).status).toBe("running");
 
     const stale = settleStaleRun(run, 2_000 + window + 10 * 60_000);
-    expect(stale.firstFailure).toMatchObject({ index: 2, check: "Studio" });
+    expect(stale.firstFailure).toMatchObject({
+      index: 2,
+      check: "PayPal Emulator",
+    });
     // The key this step saved is resent, and the failure says so.
     expect(stale.firstFailure?.observed).toMatch(/resends this step's/);
   });
@@ -1208,12 +1219,12 @@ describe("headless runs (#352)", () => {
     run.firstFailure = {
       index,
       stepName: run.steps[index]?.name ?? `Step ${index + 1}`,
-      check: "Studio",
-      observed: "Studio could not save the run.",
+      check: "PayPal Emulator",
+      observed: "PayPal Emulator could not save the run.",
     };
   }
 
-  it("reports the step a run Studio stopped was on as failed, with the check and what was observed", async () => {
+  it("reports the step a run PayPal Emulator stopped was on as failed, with the check and what was observed", async () => {
     const { ports } = fake({
       answer: (request) => {
         if (request.path !== "/v2/checkout/orders") {
@@ -1235,7 +1246,7 @@ describe("headless runs (#352)", () => {
       "failed",
     ]);
     expect(result.steps[1]?.error).toBe(
-      "Studio: Studio could not save the run.",
+      "PayPal Emulator: PayPal Emulator could not save the run.",
     );
   });
 

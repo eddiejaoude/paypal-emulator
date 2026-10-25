@@ -6,7 +6,7 @@ import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
 
 /**
  * Saved API workflows (#361), driven through the UI on the OFFLINE server, so
- * every step really goes through Studio's recording proxy to the emulator.
+ * every step really goes through PayPal Emulator's recording proxy to the emulator.
  *
  * What is asserted is what the issue promises a developer:
  *   • the checkout example runs create, approve, capture (with its webhook)
@@ -143,7 +143,7 @@ test.describe("Workflows", () => {
     ).toBeVisible();
     // A soft navigation: the title arrives with the route's metadata a moment
     // after the content, so wait for it before auditing (see a11y.spec.ts).
-    await expect(page).toHaveTitle("Workflow · PayPal Studio");
+    await expect(page).toHaveTitle("Workflow · PayPal Emulator");
     await expectNoSeriousA11yViolations(
       page,
       "a workflow run paused for approval",
@@ -178,7 +178,7 @@ test.describe("Workflows", () => {
     );
     await expect(stepRecord(page, 3)).toContainText("Passed");
     await expect(stepRecord(page, 4)).toContainText("Passed");
-    // The credential Studio minted for the run is never part of its record.
+    // The credential PayPal Emulator minted for the run is never part of its record.
     await expect(page.getByRole("main")).not.toContainText(
       /Bearer [A-Za-z0-9]/,
     );
@@ -219,7 +219,7 @@ test.describe("Workflows", () => {
     await expect(runSummary(page)).toContainText("Failed");
     // A soft navigation: the title arrives with the route's metadata a moment
     // after the content, so wait for it before auditing (see a11y.spec.ts).
-    await expect(page).toHaveTitle("Workflow · PayPal Studio");
+    await expect(page).toHaveTitle("Workflow · PayPal Emulator");
     await expectNoSeriousA11yViolations(page, "a failed workflow run");
 
     const firstAttempt = await stepRecord(page, 3).textContent();

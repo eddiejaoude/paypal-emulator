@@ -1,7 +1,7 @@
 /**
- * Studio has exactly one mark, and it is not a PayPal one.
+ * PayPal Emulator has exactly one mark, and it is not a PayPal one.
  *
- * README's first callout says Studio is "not affiliated with PayPal" and that
+ * README's first callout says PayPal Emulator is "not affiliated with PayPal" and that
  * "PayPal and the PayPal logo are trademarks of PayPal, Inc.". Every surface
  * honoured that with a neutral `>_` terminal prompt except the setup wizard,
  * which drew a double-"P" monogram on a white tile — the first screen a new
@@ -47,7 +47,7 @@ const MONOGRAM_PATHS = [
  * A "P" is a bowl on a stem: run right, arc back to the same x on an equal
  * radius, close the letterform. Coordinates and radii are free, so a redrawn
  * or rescaled monogram is caught too — but the shape is specific enough that
- * nothing in Studio's icon set draws it.
+ * nothing in PayPal Emulator's icon set draws it.
  *
  * Matched only against paths that PAINT AN AREA. Stroked outlines legitimately
  * arc back on themselves: the dashboard's "$" is two such arcs on a vertical
@@ -104,7 +104,7 @@ const paintedPaths = (files: string[]): Painted[] => {
   return found;
 };
 
-describe("the Studio mark", () => {
+describe("the PayPal Emulator mark", () => {
   const files = drawingFiles();
 
   it("finds the drawings to check", () => {
@@ -134,7 +134,7 @@ describe("the Studio mark", () => {
 
     expect(
       offenders,
-      `A filled path draws a letter "P". Studio is not affiliated with PayPal ` +
+      `A filled path draws a letter "P". PayPal Emulator is not affiliated with PayPal ` +
         `(README's first callout), so its marks must not echo PayPal's logo. ` +
         `Use <${MARK} /> from "${MARK_MODULE}".\n  ${offenders.join("\n  ")}`,
     ).toEqual([]);

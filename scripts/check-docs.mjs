@@ -46,7 +46,7 @@
  * placeholder in a file never breaks an unrelated PR) and should be deleted.
  *
  * Deliberately NOT checked: external URLs (a link checker that needs the
- * network is a flaky test), and `localhost` ports other than Studio's own
+ * network is a flaky test), and `localhost` ports other than PayPal Emulator's own
  * 2999 — `http://localhost:3000/api/webhooks/paypal` is the reader's app, not
  * a route of ours.
  *
@@ -66,7 +66,7 @@ import { headingSlug } from "../lib/heading-slug.mjs";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
-/** Directories never worth walking: build output, deps, local Studio data. */
+/** Directories never worth walking: build output, deps, local PayPal Emulator data. */
 const SKIP_DIRS = new Set([
   "node_modules",
   ".git",
@@ -94,7 +94,7 @@ const ENV_SURFACE = "lib/, app/, scripts/, e2e/ or a root config";
 
 /**
  * Where an environment answer captured at module load is a bug (check:
- * env-lazy): the modules that load inside Studio's long-lived process. ESM
+ * env-lazy): the modules that load inside PayPal Emulator's long-lived process. ESM
  * hoists imports above every statement, so a constant initialized as one of
  * these loads is answered before any caller — a test, a route, a second
  * profile — can say what it should have been (#285, #286).
@@ -182,7 +182,7 @@ const PLACEHOLDERS = ["OWNER/REPO", "<your-repo-url>", "<repo-url>"];
 const ARCHITECTURE_SPEC = /\.architecture\.json$/;
 const CITATIONS_SUFFIX = ".citations.json";
 
-/** Studio's own dev origins — a path here is one of our routes. */
+/** PayPal Emulator's own dev origins — a path here is one of our routes. */
 const SELF_ORIGINS = [
   "http://localhost:2999",
   "http://127.0.0.1:2999",
@@ -199,7 +199,7 @@ const BARE_ROUTE = /(?<![\w./-])(\/(?:docs|dashboard|setup)(?:\/[\w~-]+)*)/g;
 const ALLOWLIST = {
   /**
    * Environment variables that must NOT be in the README's Configuration
-   * table: they are provided by a platform, not set by a Studio user.
+   * table: they are provided by a platform, not set by a PayPal Emulator user.
    */
   env: {
     NODE_ENV:
@@ -207,7 +207,7 @@ const ALLOWLIST = {
     NEXT_RUNTIME:
       "Set by Next.js per bundle, not by the user (instrumentation.ts skips the Edge instances, which have no process to exit).",
     NO_COLOR:
-      "Cross-tool convention honored by scripts/catalog.mjs output, not a Studio setting.",
+      "Cross-tool convention honored by scripts/catalog.mjs output, not a PayPal Emulator setting.",
     GITHUB_STEP_SUMMARY: "GitHub Actions runner variable (coverage gate).",
     GITHUB_ACTIONS:
       "GitHub Actions runner variable (audit gate: switches warnings to ::warning:: annotations).",
@@ -215,7 +215,7 @@ const ALLOWLIST = {
     GITHUB_EVENT_NAME: "GitHub Actions runner variable (coverage gate).",
     GITHUB_EVENT_PATH: "GitHub Actions runner variable (coverage gate).",
     COVERAGE_PR_IS_FORK:
-      "Set by CI for fork PRs, where the gate cannot comment; not a Studio setting.",
+      "Set by CI for fork PRs, where the gate cannot comment; not a PayPal Emulator setting.",
     CI: "Set by the runner; playwright.config.ts reads it for retries and reporters, and lib/startup-wiring.ts to keep the startup wiring block out of CI logs.",
     VITEST_WORKER_ID:
       "Set by vitest inside a test worker; vitest.config.ts reads it so the notice for a run with no coverage (and so no unit floor) is armed in the main process only.",
@@ -224,7 +224,7 @@ const ALLOWLIST = {
     FAKE_PAYPAL_PORT:
       "Passed to the loopback PayPal stand-in by playwright.config.ts; derived from E2E_PORT.",
     FAKE_PAYPAL_MODE:
-      "Passed to the loopback PayPal stand-in by playwright.config.ts, so the env-switch server's instance refuses from its first request; not a Studio setting.",
+      "Passed to the loopback PayPal stand-in by playwright.config.ts, so the env-switch server's instance refuses from its first request; not a PayPal Emulator setting.",
     SINK_PORT:
       "Passed to the forward sink by playwright.config.ts; derived from E2E_PORT.",
     STUDIO_FROZEN_NOW:
@@ -259,7 +259,7 @@ const ALLOWLIST = {
    */
   envExample: {
     PAYPAL_ENVIRONMENT:
-      "Only read by the live-intent boot refusal (lib/env-flags.ts). Offering it in .env.example would advertise a variable whose only remaining value refuses to start. Studio takes NO credentials from the environment, which is why PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET have no row in the README table and no exception here.",
+      "Only read by the live-intent boot refusal (lib/env-flags.ts). Offering it in .env.example would advertise a variable whose only remaining value refuses to start. PayPal Emulator takes NO credentials from the environment, which is why PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET have no row in the README table and no exception here.",
     STUDIO_URL:
       "Read by the `npm run catalog:*` CLI, which does not load .env.local.",
     CLOUDFLARED_AUTO_INSTALL:
@@ -280,7 +280,7 @@ const ALLOWLIST = {
     PAYPAL_CONTRACT_CLIENT_SECRET:
       "The contract suite's own credentials, documented in CONTRIBUTING and read from .env.contract.local.",
     PAYPAL_CONTRACT_REQUIRED:
-      "The contract suite's own gate, documented in CONTRIBUTING and read from .env.contract.local or a CI env block. Nothing a Studio user sets, so it has no Configuration row.",
+      "The contract suite's own gate, documented in CONTRIBUTING and read from .env.contract.local or a CI env block. Nothing a PayPal Emulator user sets, so it has no Configuration row.",
   },
 
   /**
@@ -301,7 +301,7 @@ const ALLOWLIST = {
     {
       file: "app/docs/page.mdx",
       text: "<your-repo-url>",
-      why: "Generic clone instruction for readers of a fork whose URL Studio cannot know.",
+      why: "Generic clone instruction for readers of a fork whose URL PayPal Emulator cannot know.",
     },
   ],
 
@@ -533,7 +533,7 @@ function importedFile(spec, fromAbs, root, known) {
  * module in the surface that reads the environment anywhere exports answers
  * that depend on when they were asked for.
  *
- * Scoped to the modules that load inside Studio's long-lived process.
+ * Scoped to the modules that load inside PayPal Emulator's long-lived process.
  * scripts/, e2e/ and the root configs are deliberately out: each is one shot
  * (a CLI invocation, a Playwright or Vitest run, one build), so a value read
  * as they load cannot outlive the answer it was read for.
@@ -938,7 +938,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
       .forEach((line, i) => {
         // A comment naming `process.env.X` is prose about a variable, not a
         // read of it: e2e/support/cloudflared.ts explains the upstream
-        // package's own CLOUDFLARED_BIN, and documenting that in Studio's
+        // package's own CLOUDFLARED_BIN, and documenting that in PayPal Emulator's
         // Configuration table would be a lie in the other direction.
         if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
         const re =

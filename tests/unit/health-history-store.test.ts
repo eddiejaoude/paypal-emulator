@@ -149,10 +149,10 @@ describe("API calls through the proxy", () => {
     expect(before.total).toBe(0);
   });
 
-  it("reads latency from the round trip recorded on the row, and none for a call Studio answered itself", async () => {
+  it("reads latency from the round trip recorded on the row, and none for a call PayPal Emulator answered itself", async () => {
     fetchMock.mockResolvedValue(answer(200, { id: "ORDER-OK" }));
     await proxy("v2/checkout/orders/ORDER-OK");
-    // Over the proxy's body limit: refused by Studio, never sent anywhere.
+    // Over the proxy's body limit: refused by PayPal Emulator, never sent anywhere.
     const refused = await proxy("v2/checkout/orders", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -172,7 +172,7 @@ describe("API calls through the proxy", () => {
     });
   });
 
-  it("leaves a call Studio sent itself out of the counts and the calls behind them", async () => {
+  it("leaves a call PayPal Emulator sent itself out of the counts and the calls behind them", async () => {
     // #1052: an API Explorer send, a replay, a workflow run, a Test Lab
     // scenario and the example store all go through this same proxy, and
     // none of them is the developer's app. Each is still recorded, so the
@@ -201,7 +201,7 @@ describe("API calls through the proxy", () => {
     await proxy("v2/checkout/orders/MISSING-APP");
 
     const { metrics, ranges } = await history();
-    // The app's one call, and nothing Studio sent: no failures, no success,
+    // The app's one call, and nothing PayPal Emulator sent: no failures, no success,
     // and one latency sample (the app's round trip) rather than seven.
     expect(metrics.api.current).toEqual({ "not-found": 1 });
     expect(

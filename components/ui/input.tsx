@@ -1,6 +1,6 @@
 /**
  * The text field, lifted verbatim out of sandbox-client.tsx's local `Input`
- * wrapper (#98) so every form in Studio can use the same field instead of
+ * wrapper (#98) so every form in PayPal Emulator can use the same field instead of
  * re-typing the class string. The `mt-1 w-full` comes with the lift: the
  * wrapper was written for a stacked `<label>` + field pair, which is how every
  * current call site uses it. Layout-only overrides (a narrower field, a

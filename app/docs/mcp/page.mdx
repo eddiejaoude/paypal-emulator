@@ -1,6 +1,6 @@
 # MCP server
 
-Studio exposes its tools to AI coding agents over the **Model Context Protocol (MCP)**. Turn it on from the toolbar, point your agent at the endpoint, and it can drive the same things you drive from the dashboard (sync, switch modes, run the tunnel, create and capture orders, manage subscriptions, apply your catalog), plus read back what your integration actually did.
+PayPal Emulator exposes its tools to AI coding agents over the **Model Context Protocol (MCP)**. Turn it on from the toolbar, point your agent at the endpoint, and it can drive the same things you drive from the dashboard (sync, switch modes, run the tunnel, create and capture orders, manage subscriptions, apply your catalog), plus read back what your integration actually did.
 
 It covers the offline-and-observability side: it drives the emulator or your sandbox, and it answers **what did my integration do, and does my sandbox match my code**. PayPal's own MCP server, `@paypal/mcp`, is built for working on a real sandbox account, and plenty of setups run both. The two share five tool names, and [beside PayPal's MCP server](#beside-paypals-mcp-server) says which one to use for what.
 
@@ -8,13 +8,13 @@ It covers the offline-and-observability side: it drives the emulator or your san
 
 Click **MCP off** in the header. It flips to **MCP on** and shows the connect command.
 
-There's no separate process to launch: the endpoint is a route handler inside Studio's own server, so it's live at `http://127.0.0.1:2999/api/mcp` the moment you enable it. The toggle just flips a persisted flag, off by default, because the tools can drive real sandbox state.
+There's no separate process to launch: the endpoint is a route handler inside PayPal Emulator's own server, so it's live at `http://127.0.0.1:2999/api/mcp` the moment you enable it. The toggle just flips a persisted flag, off by default, because the tools can drive real sandbox state.
 
 ## Connect your agent
 
-Studio speaks the **Streamable HTTP** transport, so clients connect to a URL (no stdio process to spawn).
+PayPal Emulator speaks the **Streamable HTTP** transport, so clients connect to a URL (no stdio process to spawn).
 
-It implements **protocol revision `2025-06-18`**, the one that removed JSON-RPC batching, which this endpoint doesn't accept. An older client is negotiated onto it at `initialize`, so mainstream clients just work. A request whose `MCP-Protocol-Version` header names a revision Studio doesn't speak gets a `400` listing the ones it does; a request with no header at all is served (the spec's backwards-compatible default).
+It implements **protocol revision `2025-06-18`**, the one that removed JSON-RPC batching, which this endpoint doesn't accept. An older client is negotiated onto it at `initialize`, so mainstream clients just work. A request whose `MCP-Protocol-Version` header names a revision PayPal Emulator doesn't speak gets a `400` listing the ones it does; a request with no header at all is served (the spec's backwards-compatible default).
 
 **Claude Code:**
 
@@ -38,7 +38,7 @@ That's it: no API key, no OAuth. The endpoint is bound to `127.0.0.1` and refuse
 
 ## What the agent sees
 
-The MCP mirrors Studio's **current mode**. Reads come from the same local mirror the dashboard uses; mutations hit whatever Studio is pointed at: the built-in emulator offline, your real sandbox when connected. Call `get_status` first to see which.
+The MCP mirrors PayPal Emulator's **current mode**. Reads come from the same local mirror the dashboard uses; mutations hit whatever PayPal Emulator is pointed at: the built-in emulator offline, your real sandbox when connected. Call `get_status` first to see which.
 
 One thing worth knowing: read tools reflect the **local mirror**, which lags a mutation until a sync runs. If the agent creates something in sandbox and then lists and doesn't see it, have it call `sync` (there's a tool for exactly this), the same as clicking **Sync** in the header.
 
@@ -60,8 +60,8 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 | `authorize_order` · `capture_authorization` · `void_authorization`                       | Authorize → capture / void flow                                                                                                                             |
 | `create_subscription` · `subscription_action`                                            | Subscriptions v1 (create; suspend / cancel / activate)                                                                                                      |
 | `simulate_webhook`                                                                       | Ask PayPal to deliver a test event (sandbox)                                                                                                                |
-| `fire_mock_webhook`                                                                      | Studio-signed test delivery to the forward target (Settings, or `STUDIO_FORWARD_URL`); works offline                                                        |
-| `list_invoices` · `create_invoice` · `send_invoice` · `pay_invoice` · `cancel_invoice`   | [Invoicing v2](/docs/invoicing): draft, send, record the balance as paid, cancel. Offline only: Studio does not mirror PayPal's Invoicing API               |
+| `fire_mock_webhook`                                                                      | PayPal Emulator-signed test delivery to the forward target (Settings, or `STUDIO_FORWARD_URL`); works offline                                               |
+| `list_invoices` · `create_invoice` · `send_invoice` · `pay_invoice` · `cancel_invoice`   | [Invoicing v2](/docs/invoicing): draft, send, record the balance as paid, cancel. Offline only: PayPal Emulator does not mirror PayPal's Invoicing API      |
 | `list_payouts` · `process_payout_batch` · `complete_payout_batch` · `cancel_payout_item` | [Payouts v1](/docs/payouts): read batches with their items, move a batch PENDING → PROCESSING → SUCCESS (or DENIED), return an unclaimed item. Offline only |
 | `catalog_status` · `catalog_apply`                                                       | Catalog-as-code dry-run and reconcile                                                                                                                       |
 
@@ -69,20 +69,20 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 
 - **Opt-in.** The endpoint answers a bare 404 until you enable it, and you can disable it any time from the same toolbar control.
 - **Local only.** Bound to `127.0.0.1`, and the endpoint itself refuses any request not addressed to localhost (so a custom `-H 0.0.0.0` bind doesn't expose it to the LAN). Browser requests are additionally checked against a fixed loopback `Origin` allowlist (resistant to DNS-rebinding).
-- **There is no live account to reach.** Studio refuses to boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything), so `set_mode` has `offline` and `sandbox` to choose between and nothing else. No tool call can escalate past the sandbox.
+- **There is no live account to reach.** PayPal Emulator refuses to boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or `STUDIO_ALLOW_LIVE` set to anything), so `set_mode` has `offline` and `sandbox` to choose between and nothing else. No tool call can escalate past the sandbox.
 
 ## Beside PayPal's MCP server
 
 PayPal publishes its own local MCP server, [`@paypal/mcp`](https://www.npmjs.com/package/@paypal/mcp), built on its [agent toolkit](https://github.com/paypal/agent-toolkit). Five tool names exist on both servers: `create_order`, `create_subscription`, `create_invoice`, `list_invoices` and `send_invoice` (compared with `tools/list` against `@paypal/mcp` 1.8.1 on 2026-10-24). The same name does not mean the same job:
 
-- **Studio's server** is for the emulator, the calls your integration made through the recording proxy, and webhooks. Its mutations go wherever Studio points (the emulator offline, your sandbox when connected), and its invoice tools are offline only.
-- **PayPal's server** is for operations on your real sandbox account. It knows nothing of Studio's recorded calls or webhook deliveries.
+- **PayPal Emulator's server** is for the emulator, the calls your integration made through the recording proxy, and webhooks. Its mutations go wherever PayPal Emulator points (the emulator offline, your sandbox when connected), and its invoice tools are offline only.
+- **PayPal's server** is for operations on your real sandbox account. It knows nothing of PayPal Emulator's recorded calls or webhook deliveries.
 
 Your client keeps the two apart by the name you registered each server under. Claude Code, for example, calls them `mcp__studio__create_order` and `mcp__paypal__create_order` ([Claude Code permissions](https://code.claude.com/docs/en/permissions)), so a prompt can name the server it means and a permission rule can allow or deny one server's copy.
 
 ### Run PayPal's server against the emulator
 
-To try PayPal's server with no sandbox account, point it at Studio's emulator. Its calls then show on **API Requests** like your app's. Studio has to be offline, and stay offline while PayPal's server runs: only the emulator mints the token below, and only the emulator accepts it. Checked with `@paypal/mcp` 1.8.1 (agent toolkit 1.8.0 and 1.11.0) on Node 24.
+To try PayPal's server with no sandbox account, point it at PayPal Emulator's emulator. Its calls then show on **API Requests** like your app's. PayPal Emulator has to be offline, and stay offline while PayPal's server runs: only the emulator mints the token below, and only the emulator accepts it. Checked with `@paypal/mcp` 1.8.1 (agent toolkit 1.8.0 and 1.11.0) on Node 24.
 
 1. Get a token from the emulator through the recording proxy. Offline, any non-empty client id and secret pass:
 
@@ -91,11 +91,11 @@ To try PayPal's server with no sandbox account, point it at Studio's emulator. I
      -u "any:any" -d grant_type=client_credentials | jq -r .access_token
    ```
 
-   It prints the token. The token is valid for nine hours, only against this Studio, and Studio forgets it when it restarts.
+   It prints the token. The token is valid for nine hours, only against this PayPal Emulator, and PayPal Emulator forgets it when it restarts.
 
-2. Save `studio-redirect.mjs` from the **Connect** page (the **Official SDK** tab). PayPal's toolkit has the sandbox host built in and no base URL setting, so this preload is what sends its calls to Studio.
+2. Save `studio-redirect.mjs` from the **Connect** page (the **Official SDK** tab). PayPal's toolkit has the sandbox host built in and no base URL setting, so this preload is what sends its calls to PayPal Emulator.
 
-3. Add PayPal's server beside Studio's in your `mcp.json`, with the token and the absolute path to the preload:
+3. Add PayPal's server beside PayPal Emulator's in your `mcp.json`, with the token and the absolute path to the preload:
 
    ```json
    {
@@ -121,18 +121,18 @@ To try PayPal's server with no sandbox account, point it at Studio's emulator. I
 
 4. Ask the agent to create an order with PayPal's server. The answer carries an emulator order id (`ORD-…`) with `status: PAYER_ACTION_REQUIRED`, and the call is on **API Requests** with the `emulator` badge.
 
-A token from anywhere else is refused: one from your sandbox app, an earlier Studio run, or a teammate. The emulator accepts only tokens it minted itself, so the call answers `401` and PayPal's server reports `The token passed in was not found in the system`. Mint a fresh one with step 1.
+A token from anywhere else is refused: one from your sandbox app, an earlier PayPal Emulator run, or a teammate. The emulator accepts only tokens it minted itself, so the call answers `401` and PayPal's server reports `The token passed in was not found in the system`. Mint a fresh one with step 1.
 
-Studio will not hand PayPal's server a sandbox token: no button, MCP tool or route reads one out. Studio holds the token it gets for your sandbox profile in memory for its own calls only, and never writes it down or reads it out: the proxy redacts token answers before it records them, and the token inspector in [Settings, under Sandbox profiles](/dashboard/settings?tab=sandbox#sandbox-profiles), shows the app id, scopes and expiry, never the token. A sandbox credential is still a credential. To use PayPal's server on your real sandbox, give it a token from your own sandbox app, as [PayPal's instructions for generating an access token](https://github.com/paypal/paypal-mcp-server#generating-an-access-token) describe.
+PayPal Emulator will not hand PayPal's server a sandbox token: no button, MCP tool or route reads one out. PayPal Emulator holds the token it gets for your sandbox profile in memory for its own calls only, and never writes it down or reads it out: the proxy redacts token answers before it records them, and the token inspector in [Settings, under Sandbox profiles](/dashboard/settings?tab=sandbox#sandbox-profiles), shows the app id, scopes and expiry, never the token. A sandbox credential is still a credential. To use PayPal's server on your real sandbox, give it a token from your own sandbox app, as [PayPal's instructions for generating an access token](https://github.com/paypal/paypal-mcp-server#generating-an-access-token) describe.
 
 ## Troubleshooting
 
 - **Bare `404` from the endpoint**: it's disabled. Enable it from the toolbar.
-- **`403` from the endpoint**: the request carried a non-loopback `Origin` (a browser page), or addressed Studio by a non-localhost hostname. MCP clients connecting to `127.0.0.1` send no Origin and pass.
-- **`400` with "Unsupported MCP-Protocol-Version"**: your client pinned a retired revision. Studio speaks `2025-06-18` only (the `data.supported` field in the error lists it); let the client negotiate at `initialize` instead of pinning.
-- **A tool call fails with "Unknown argument"**: the argument name isn't in that tool's schema. Studio refuses undeclared arguments rather than dropping them, so a typo can't quietly change what a call does (a mistyped refund `amount` would otherwise refund everything). Check the tool's `inputSchema` from `tools/list`.
+- **`403` from the endpoint**: the request carried a non-loopback `Origin` (a browser page), or addressed PayPal Emulator by a non-localhost hostname. MCP clients connecting to `127.0.0.1` send no Origin and pass.
+- **`400` with "Unsupported MCP-Protocol-Version"**: your client pinned a retired revision. PayPal Emulator speaks `2025-06-18` only (the `data.supported` field in the error lists it); let the client negotiate at `initialize` instead of pinning.
+- **A tool call fails with "Unknown argument"**: the argument name isn't in that tool's schema. PayPal Emulator refuses undeclared arguments rather than dropping them, so a typo can't quietly change what a call does (a mistyped refund `amount` would otherwise refund everything). Check the tool's `inputSchema` from `tools/list`.
 - **Agent created something in sandbox but a list is empty**: the mirror is stale; run the `sync` tool.
-- **`sync` refuses with "parked in offline mode"**: Studio has a sandbox profile but is showing samples. Pass `exitOffline: true` to confirm leaving offline and calling real PayPal.
+- **`sync` refuses with "parked in offline mode"**: PayPal Emulator has a sandbox profile but is showing samples. Pass `exitOffline: true` to confirm leaving offline and calling real PayPal.
 - **`No sandbox credentials: add a sandbox with + in the header.`**: no sandbox profile is stored, so there is nothing to authenticate as. `sync` and `set_mode: "sandbox"` both refuse with this, and a browser gets the identical sentence. Add one from the **+** beside the sandbox chip in the header, or from the **Settings** page; PayPal has to accept the pair before it is stored, and no restart is involved.
-- **`STUDIO_OFFLINE=1 pins offline mode`**: the process was started with offline pinned, so `set_mode: "sandbox"` cannot be honored whatever is stored. Remove the variable and restart Studio.
-- **PayPal's server answers `The token passed in was not found in the system`**: its `PAYPAL_ACCESS_TOKEN` did not come from this Studio's emulator, or Studio has restarted since it did. Mint a new one as [run PayPal's server against the emulator](#run-paypals-server-against-the-emulator) shows, and restart the server from your client.
+- **`STUDIO_OFFLINE=1 pins offline mode`**: the process was started with offline pinned, so `set_mode: "sandbox"` cannot be honored whatever is stored. Remove the variable and restart PayPal Emulator.
+- **PayPal's server answers `The token passed in was not found in the system`**: its `PAYPAL_ACCESS_TOKEN` did not come from this PayPal Emulator's emulator, or PayPal Emulator has restarted since it did. Mint a new one as [run PayPal's server against the emulator](#run-paypals-server-against-the-emulator) shows, and restart the server from your client.

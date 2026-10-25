@@ -483,7 +483,7 @@ describe("syncAll", () => {
     const result = await syncAll("manual");
 
     const expected =
-      "Studio could not get an access token for the sync. Check the " +
+      "PayPal Emulator could not get an access token for the sync. Check the " +
       "selected sandbox app's credentials in Settings, then sync again.";
     expect(result).toEqual({ success: false, error: expected });
     expect((await lastSandboxRun())?.error).toBe(expected);
@@ -542,7 +542,7 @@ describe("syncDataType", () => {
     expect(result).toEqual({
       success: false,
       error:
-        "Studio could not sync plans. Check the selected sandbox app's " +
+        "PayPal Emulator could not sync plans. Check the selected sandbox app's " +
         "credentials in Settings, then sync again.",
     });
     expect(await getDataSource()).toBe("mock");
@@ -690,7 +690,7 @@ describe("going back online with the tunnel up", () => {
         call.url.includes("/v1/notifications/webhooks"),
     );
 
-  /** Start the tunnel while Studio is on the emulator, as a developer does. */
+  /** Start the tunnel while PayPal Emulator is on the emulator, as a developer does. */
   async function startTunnelOffline(): Promise<void> {
     await setDataSource("mock");
     forbidNetwork();
@@ -1335,7 +1335,7 @@ describe("syncDueOnResume (#334)", () => {
       success: true,
       synced: ["plans", "webhook_endpoints"],
     });
-    // Transactions are three hours behind at PayPal whatever Studio does,
+    // Transactions are three hours behind at PayPal whatever PayPal Emulator does,
     // and the deliveries count would be a PayPal call caused by a poll.
     expect(calls.some((url) => url.includes("/v1/reporting/"))).toBe(false);
     expect(calls.some((url) => url.includes("webhooks-events"))).toBe(false);
@@ -1467,7 +1467,7 @@ describe("syncDueOnResume (#334)", () => {
 
   it.each([
     [
-      "Studio switched to the emulator",
+      "PayPal Emulator switched to the emulator",
       async () => {
         await setDataSource("mock");
       },
@@ -1515,7 +1515,7 @@ describe("syncDueOnResume (#334)", () => {
     },
   );
 
-  it("does not move Studio off the emulator", async () => {
+  it("does not move PayPal Emulator off the emulator", async () => {
     await setDataSource("mock");
     forbidNetwork();
 

@@ -10,7 +10,7 @@
  * three specs that cover it used to `test.skip()` themselves into silence on
  * any checkout that had run `npm run tunnel:install`.
  *
- * So every Studio server the suite launches is pointed HERE instead
+ * So every PayPal Emulator server the suite launches is pointed HERE instead
  * (playwright.config.ts). The path is absolute and outside the repo, so it is
  * the same verdict on every machine, before and after `npm run tunnel:install`,
  * and no spec needs to ask what is installed. The specs assert it is missing

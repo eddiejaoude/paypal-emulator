@@ -72,7 +72,7 @@ describe("normaliseBody", () => {
   });
 
   it("keeps a clock KEY whose value is not a timestamp", () => {
-    // `create_time: "soon"` is data, not an instant Studio may flatten.
+    // `create_time: "soon"` is data, not an instant PayPal Emulator may flatten.
     expect(normaliseBody('{"create_time":"soon"}', "application/json")).toBe(
       '{"create_time":"soon"}',
     );

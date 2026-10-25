@@ -47,7 +47,7 @@ export const TARGET_TONE: Record<
  * getProxyBaseUrl(), the value Connect shows as PAYPAL_API_BASE. It used to be
  * the emulator's direct route, which answers without recording, so an app
  * pointed at it left API Requests and Journeys empty (#1044). The page's own
- * calls are not given a URL: Studio dials the emulator on its loopback
+ * calls are not given a URL: PayPal Emulator dials the emulator on its loopback
  * address, which is not one the developer should copy.
  *
  * `testId` is the caller's, because each page's specs look for their own
@@ -81,10 +81,10 @@ export function TargetIndicator({
         <p className={`mt-0.5 text-xs ${tone.detail}`}>
           {target === "emulator" ? (
             <>
-              Every call on this page hits Studio&apos;s built-in emulator. No
-              PayPal account or internet needed: point your own app at{" "}
-              <code className="font-mono text-violet-300">{proxyUrl}</code>, the
-              base URL from{" "}
+              Every call on this page hits PayPal Emulator&apos;s built-in
+              emulator. No PayPal account or internet needed: point your own app
+              at <code className="font-mono text-violet-300">{proxyUrl}</code>,
+              the base URL from{" "}
               <Link
                 href="/dashboard/connect"
                 className="underline underline-offset-2 hover:text-violet-200"

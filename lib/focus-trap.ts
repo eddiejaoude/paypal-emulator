@@ -1,5 +1,5 @@
 /**
- * The two primitives every modal surface in Studio needs: keeping Tab inside
+ * The two primitives every modal surface in PayPal Emulator needs: keeping Tab inside
  * the dialog, and pinning the page behind it.
  *
  * Both were hand-copied into each dialog, and the copies drifted: the payload

@@ -7,7 +7,7 @@ import { at } from "@/tests/support/at";
 /**
  * The development-only bypass, switched on for real.
  *
- * This spec runs against a Studio server started with
+ * This spec runs against a PayPal Emulator server started with
  * STUDIO_FORWARD_UNVERIFIED=true (see playwright.config.ts). It proves two
  * things that only matter together: the escape hatch works, and it is
  * impossible to leave running unnoticed — every surface says so, and the
@@ -75,7 +75,7 @@ function expectSinkDeliveries(request: APIRequestContext, id: string) {
 }
 
 /**
- * Offline Studio seeds its sample dataset on the first dashboard render, and
+ * Offline PayPal Emulator seeds its sample dataset on the first dashboard render, and
  * that seed RESETS the event store. Touch the dashboard once before any
  * delivery so the seed is done — otherwise a delivery stored before it would
  * be wiped, and this suite would be testing the seeder, not the policy.

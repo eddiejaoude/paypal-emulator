@@ -15,7 +15,7 @@ interface Props {
   mode: "offline" | "sandbox";
   /**
    * What the reset deletes BESIDES the current environment's own file, from
-   * `listOrphanedEnvDbs()`: `files` are the basenames nothing in this Studio
+   * `listOrphanedEnvDbs()`: `files` are the basenames nothing in this PayPal Emulator
    * can open any more (a pre-removal `live.db`, the file of a deleted
    * profile), and `unswept` names the reason the sandbox half of that sweep
    * cannot run at all, or is null when it can.
@@ -38,12 +38,12 @@ interface Props {
  */
 const UNSWEPT_SENTENCE: Record<UnsweptSandboxDbs, string> = {
   "unreadable-list":
-    " Studio cannot read the profile list in state.json, so it cannot tell" +
+    " PayPal Emulator cannot read the profile list in state.json, so it cannot tell" +
     " which sandbox files are orphaned: every profile's database file is left" +
     " exactly where it is.",
   "unattributed-files":
     " state.json stores no sandbox profiles, yet the data directory holds" +
-    " sandbox database files: Studio cannot tell whose they are, so every one" +
+    " sandbox database files: PayPal Emulator cannot tell whose they are, so every one" +
     " of them is left exactly where it is.",
 };
 
@@ -73,7 +73,9 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
       // A refusal deleted nothing (the sandbox snapshot, #292), so its own
       // sentence is the whole answer.
       if (!result.success) {
-        setError(result.error ?? "Studio did not reset your data. Try again.");
+        setError(
+          result.error ?? "PayPal Emulator did not reset your data. Try again.",
+        );
         setState("idle");
         return;
       }
@@ -138,7 +140,8 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
                 {orphaned.files.length === 1
                   ? "one file"
                   : `${orphaned.files.length} files`}{" "}
-                in the data directory that nothing in Studio can open any more:{" "}
+                in the data directory that nothing in PayPal Emulator can open
+                any more:{" "}
                 <span className="font-mono">{orphaned.files.join(", ")}</span>.
               </>
             )}
@@ -181,7 +184,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
             , and sync history. Other sandbox profiles keep their own database
             files.
             {orphaned.files.length > 0 &&
-              " Files nothing in Studio can open any more are deleted too."}
+              " Files nothing in PayPal Emulator can open any more are deleted too."}
           </p>
         </div>
         <Button

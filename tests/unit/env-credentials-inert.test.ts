@@ -1,7 +1,7 @@
 /**
  * A PayPal credential pair in the process environment is INERT (#289).
  *
- * `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` used to be Studio's
+ * `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` used to be PayPal Emulator's
  * credentials, and then — for one release — a pair still in `.env.local` was
  * imported once on boot as a stored profile. Neither is true any more: a
  * sandbox is added in the first-run wizard, the header switcher's "+", or
@@ -10,9 +10,9 @@
  * This file is the fence around that. The failure it guards against is
  * silent and expensive: a reader who re-adds an env read (a "convenience"
  * for CI, a resurrected import) gives `.env.local` authority over which
- * PayPal app Studio authenticates as, and the plaintext file the whole
+ * PayPal app PayPal Emulator authenticates as, and the plaintext file the whole
  * feature exists to retire becomes load-bearing again. Nothing on screen
- * would say so — Studio would simply have credentials nobody typed into it.
+ * would say so — PayPal Emulator would simply have credentials nobody typed into it.
  *
  * Asserted through the REAL boot hook and the real resolver, with a pair
  * exported and an empty data dir, because that is exactly the shape of the
@@ -26,7 +26,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 
 // No profile seeded: everything below asks whether the environment can
 // produce one. `environment: null` leaves the mode to fall out of the stored
-// profiles, so a pair that WAS read would also flip Studio to sandbox mode.
+// profiles, so a pair that WAS read would also flip PayPal Emulator to sandbox mode.
 const dir = tempDataDir("env-credentials-inert", {
   environment: null,
   credentials: false,
@@ -103,7 +103,7 @@ it("stays offline, because a pair is not a stored sandbox", async () => {
   expect(storedProfileCount()).toBe(0);
 
   // The mode a dashboard render would show. Sandbox mode is only reachable
-  // through a stored profile, so an env read would surface here as Studio
+  // through a stored profile, so an env read would surface here as PayPal Emulator
   // silently going online against an app the developer never added.
   const { getMode } = await import("@/lib/env");
   expect(await getMode()).toBe("offline");

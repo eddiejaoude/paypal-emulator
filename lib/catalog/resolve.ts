@@ -8,7 +8,7 @@
  * Offline the id is a pure function of the key (no lockfile, survives resets).
  * Sandbox reads the PayPal-assigned id from paypal.catalog.lock.json.
  *
- * Server-side: resolution consults the current mode (which reads Studio's
+ * Server-side: resolution consults the current mode (which reads PayPal Emulator's
  * persisted data source), so call it from Server Components / Actions.
  */
 

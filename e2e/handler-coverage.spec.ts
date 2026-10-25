@@ -6,9 +6,9 @@ import { capturedOrder } from "./support/api";
  * webhook handler has proven it can process.
  *
  * The e2e environment has no forward target, which is also the state a
- * developer opens Studio in for the first time. Nothing can be covered
+ * developer opens PayPal Emulator in for the first time. Nothing can be covered
  * without somewhere to deliver, so the panel reports the missing target once
- * instead of 20 rows of gaps Studio created itself. The measured side of the
+ * instead of 20 rows of gaps PayPal Emulator created itself. The measured side of the
  * report (rows, verdicts, the acceptance rate) is proven in
  * webhook-forward-policy.spec.ts, against a server that has a forward target
  * and a sink that answers 200.
@@ -21,7 +21,7 @@ test.describe("Handler coverage", () => {
   }) => {
     // Guarantee at least one PAYMENT.CAPTURE.COMPLETED event exists,
     // independent of which other specs ran first — the zero-state must hold
-    // even when Studio HAS events, because it still has nowhere to send them.
+    // even when PayPal Emulator HAS events, because it still has nowhere to send them.
     await capturedOrder(request, { amount: "21.00" });
 
     await page.goto("/dashboard/webhooks");

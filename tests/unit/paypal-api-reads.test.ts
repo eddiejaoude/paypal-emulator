@@ -1,6 +1,6 @@
 /**
  * The READ side of lib/paypal-api.ts: how a PayPal answer becomes the object
- * Studio compares, shows and decides on. The mutating half is pinned by
+ * PayPal Emulator compares, shows and decides on. The mutating half is pinned by
  * paypal-api-mutators.test.ts, and the plans QUERY by
  * billing-plans-query.test.ts; what neither covers is the parsing, the
  * pagination cap, and the two error paths that a caller reads as an answer.
@@ -56,7 +56,7 @@ import {
 import { PayPalApiError } from "@/lib/paypal-http";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// Studio's PayPal client asks state.json whether the sandbox snapshot
+// PayPal Emulator's PayPal client asks state.json whether the sandbox snapshot
 // is on (#292) before every request, so it needs a data dir to ask.
 tempDataDir("paypal-api-reads");
 
@@ -294,7 +294,7 @@ describe("reading one plan that may not exist", () => {
   });
 });
 
-describe("a plan's terms, for a subscription priced by a plan Studio has not synced", () => {
+describe("a plan's terms, for a subscription priced by a plan PayPal Emulator has not synced", () => {
   it("takes the name and the REGULAR cycle's price, amount with currency", async () => {
     replyWith(
       planPayload({
@@ -521,14 +521,14 @@ describe("a 403 from Transaction Search, in the reader's words (#826)", () => {
       read: "balances",
       fetch: () => fetchPayPalBalances("TOKEN-1"),
       opens:
-        "PayPal refused the balances read for this app (403), so Studio could not read its balances.",
+        "PayPal refused the balances read for this app (403), so PayPal Emulator could not read its balances.",
       logs: "PayPal refused the balances read for this app (403)",
     },
     {
       read: "transactions",
       fetch: () => fetchPayPalTransactions("TOKEN-1", 7),
       opens:
-        "PayPal refused Transaction Search for this app (403), so Studio could not read its transactions.",
+        "PayPal refused Transaction Search for this app (403), so PayPal Emulator could not read its transactions.",
       logs: "PayPal refused Transaction Search for this app (403)",
     },
   ])(

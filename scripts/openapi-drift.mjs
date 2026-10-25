@@ -21,7 +21,7 @@
  *
  * ─── What it compares ───────────────────────────────────────────────────────
  *
- * The ten documents Studio actually consumes, one by one, NOT the upstream
+ * The ten documents PayPal Emulator actually consumes, one by one, NOT the upstream
  * repository's commit. Upstream carries thirteen documents under `openapi/`
  * and a docs-only or unrelated-API commit must not report emulator drift.
  *
@@ -320,7 +320,7 @@ function ageOf(stamp, now) {
 
 /**
  * The pinned baseline: upstream's commit, and the blob id of each document
- * Studio consumes at it.
+ * PayPal Emulator consumes at it.
  *
  * @typedef {{ repository?: string, commit: string, documents: Record<string, string> }} PinRecord
  */
@@ -396,7 +396,7 @@ export async function run({
 
   trace("step 3/3  compare git blob ids, document by document");
   const { changed, missing, current } = compare(record, tree);
-  // The documents upstream carries that Studio does not consume. Listed, not
+  // The documents upstream carries that PayPal Emulator does not consume. Listed, not
   // counted: this is the constraint that makes the check one on the emulator
   // rather than on upstream's commit log, and "3 ignored" asks the reader to
   // take on trust which three.
@@ -427,7 +427,7 @@ export async function run({
   }
   for (const file of theirs) {
     trace(
-      `ignored  ${file.padEnd(column)}  ${tree[`${UPSTREAM_DIR}${file}`].slice(0, 8)}  not consumed by Studio`,
+      `ignored  ${file.padEnd(column)}  ${tree[`${UPSTREAM_DIR}${file}`].slice(0, 8)}  not consumed by PayPal Emulator`,
     );
   }
 
@@ -464,7 +464,7 @@ export async function run({
         ? `openapi-drift: current. ${current.length} documents pinned at ${pinned.slice(0, 8)}, which is ${UPSTREAM_BRANCH}.`
         : // The interesting case, and the reason this compares documents
           // rather than commits: upstream moved, and none of it was ours.
-          `openapi-drift: current. ${UPSTREAM_BRANCH} is ${upstreamCommit.slice(0, 8)} and we pin ${pinned.slice(0, 8)}, but all ${current.length} documents Studio consumes are byte-identical.`,
+          `openapi-drift: current. ${UPSTREAM_BRANCH} is ${upstreamCommit.slice(0, 8)} and we pin ${pinned.slice(0, 8)}, but all ${current.length} documents PayPal Emulator consumes are byte-identical.`,
     );
     return 0;
   }

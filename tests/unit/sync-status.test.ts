@@ -192,7 +192,7 @@ describe("the sync window", () => {
 });
 
 describe("whether a sandbox profile is saved", () => {
-  it("is false when Studio has no stored profile", async () => {
+  it("is false when PayPal Emulator has no stored profile", async () => {
     await expect(buildSyncStatus()).resolves.toMatchObject({
       hasProfiles: false,
     });

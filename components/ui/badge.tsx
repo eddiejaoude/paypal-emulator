@@ -22,10 +22,10 @@ export type BadgeHue =
   | "failed"
   /** Over, with nothing to act on. */
   | "inert"
-  /** Studio refused to forward it — a policy decision, not a handler failure. */
+  /** PayPal Emulator refused to forward it — a policy decision, not a handler failure. */
   | "blocked"
   /**
-   * Studio cannot classify the outcome: PayPal reported a status this build
+   * PayPal Emulator cannot classify the outcome: PayPal reported a status this build
    * does not document. Its own hue because the honest answer is "unknown",
    * not "fine" (settled) or "over" (inert) — see SubscriptionStatus.
    */
@@ -117,7 +117,7 @@ export const statusHues: Record<string, BadgeHue> = {
   CANCELLED: "failed",
   EXPIRED: "inert", // the term ran out — terminal, nothing to act on
   // A status PayPal reports that this build does not document. Explicit, so
-  // it can never be read as one Studio does understand.
+  // it can never be read as one PayPal Emulator does understand.
   UNKNOWN: "unknown",
   INACTIVE: "inert",
   // Webhooks

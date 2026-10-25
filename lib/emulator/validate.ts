@@ -443,7 +443,7 @@ export function moneyValue(
  * text before calling), and what sandbox pairs with a boolean's text was
  * not measured.
  *
- * The description is Studio's: sandbox sends the message key
+ * The description is PayPal Emulator's: sandbox sends the message key
  * `subscription.capture.amount.invalid`, and nothing branches on it.
  */
 export function captureAmount(value: unknown): ValidationDetail | null {

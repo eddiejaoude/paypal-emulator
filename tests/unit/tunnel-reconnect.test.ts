@@ -153,17 +153,17 @@ describe("startup", () => {
 
   // The header's "Forwarding to" line renders getTunnelTarget(), so it is
   // only true while that is the origin the process is spawned against (#1020).
-  it("dials the target the header names, on Studio's default port", async () => {
+  it("dials the target the header names, on PayPal Emulator's default port", async () => {
     await startActive();
     expect(getTunnelTarget()).toBe("http://127.0.0.1:2999");
     expect(hoisted.quick).toHaveBeenCalledTimes(1);
     expect(hoisted.quick).toHaveBeenCalledWith(getTunnelTarget());
   });
 
-  // A Studio started with `-p 4000`: Next writes the bound port to PORT, and
+  // A PayPal Emulator started with `-p 4000`: Next writes the bound port to PORT, and
   // the tunnel has to publish that port rather than a 2999 nothing answers
   // on (#1037). Read when the tunnel starts, not when the module loaded.
-  it("dials the port Studio is bound to", async () => {
+  it("dials the port PayPal Emulator is bound to", async () => {
     vi.stubEnv("PORT", "4000");
     await startActive();
     expect(getTunnelTarget()).toBe("http://127.0.0.1:4000");
@@ -248,7 +248,7 @@ describe("auto-recovery", () => {
     // The sentence is the whole answer now: the tunnel popover and the MCP
     // tunnel tools print `webhookError` verbatim, where each used to append
     // its own clause about deliveries not arriving (#431).
-    expect(state.webhookError).toMatch(/No events will reach Studio/);
+    expect(state.webhookError).toMatch(/No events will reach PayPal Emulator/);
     expect(state.webhookError).toMatch(/stop and start the tunnel/);
   });
 
@@ -267,7 +267,7 @@ describe("auto-recovery", () => {
 
     expect(getTunnelState().webhookError).toBe(
       "PayPal would not register this tunnel's webhook. No events will " +
-        "reach Studio until one is registered: stop and start the tunnel to " +
+        "reach PayPal Emulator until one is registered: stop and start the tunnel to " +
         "try again, and delete an unused endpoint on the Webhooks page " +
         "first if PayPal named the endpoint limit.",
     );
@@ -327,7 +327,7 @@ describe("auto-recovery", () => {
  * the credentials that created it, before a removal takes them away.
  * Leaving it registered means PayPal keeps delivering to an endpoint the
  * developer has switched away from, it counts against that app's ten-webhook
- * cap with nothing able to remove it, and Studio verifies those deliveries
+ * cap with nothing able to remove it, and PayPal Emulator verifies those deliveries
  * with the new profile's token — a question PayPal can only refuse.
  */
 describe("moving the registration to another app", () => {
@@ -372,10 +372,10 @@ describe("moving the registration to another app", () => {
       async () => undefined,
     );
 
-    // The endpoint is still live at PayPal whatever Studio managed to do.
-    // Forgetting it made Studio blind twice over: its deliveries were then
+    // The endpoint is still live at PayPal whatever PayPal Emulator managed to do.
+    // Forgetting it made PayPal Emulator blind twice over: its deliveries were then
     // verified against whatever replaced it and filed against whatever was
-    // active, and the record that this endpoint is Studio's to remove was
+    // active, and the record that this endpoint is PayPal Emulator's to remove was
     // gone from tunnel state.
     expect(getTunnelState().webhookId).toBe("WH-STUCK");
     expect(getRegisteredTunnelWebhook()).toEqual({
@@ -439,7 +439,7 @@ describe("moving the registration to another app", () => {
     expect(getTunnelState().webhookError).toBeNull();
   });
 
-  it("moves the registration when the activation itself brings Studio online", async () => {
+  it("moves the registration when the activation itself brings PayPal Emulator online", async () => {
     await startActive();
     setTunnelWebhookId("WH-A", "profile-a");
     hoisted.registerTunnelWebhook.mockResolvedValueOnce({
@@ -500,7 +500,7 @@ describe("moving the registration to another app", () => {
 
     // Deleting a profile that neither owns the endpoint nor is the active one
     // used to tear the registration down and build it again: a new webhook
-    // id and a window in which PayPal delivers to an endpoint Studio has
+    // id and a window in which PayPal delivers to an endpoint PayPal Emulator has
     // already forgotten, for a profile the tunnel never knew about.
     await withTunnelWebhookHandover(
       { removing: "profile-c" },

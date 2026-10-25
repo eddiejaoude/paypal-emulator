@@ -101,7 +101,7 @@ function sampleEvent(opts: {
       resourceType: opts.resourceType,
       resource: opts.resource,
       createTime: opts.receivedAt,
-      summary: `${opts.type}: mock event from PayPal Studio`,
+      summary: `${opts.type}: mock event from PayPal Emulator`,
     }),
   );
   return {
@@ -116,7 +116,7 @@ function sampleEvent(opts: {
     rawBody,
     forwarded: opts.forwarded,
     attempts: opts.attempts,
-    // Signed above with Studio's offline key over this exact body — so the
+    // Signed above with PayPal Emulator's offline key over this exact body — so the
     // feed reports what these are rather than calling them "unverified".
     verification: "studio-signed",
     origin: "local",

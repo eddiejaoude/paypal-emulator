@@ -320,7 +320,8 @@ export function OrdersSection({
               required
             />
             <p className="mt-1.5 text-xs text-zinc-400">
-              Enter any valid order ID, including one Studio has not seen.
+              Enter any valid order ID, including one PayPal Emulator has not
+              seen.
             </p>
           </div>
           <SubmitButton

@@ -19,7 +19,7 @@ import { InlineError } from "@/components/ui/inline-error";
 /**
  * Cassette record / replay, on the Settings page.
  *
- * Three exclusive states, so a radio group rather than three switches: Studio
+ * Three exclusive states, so a radio group rather than three switches: PayPal Emulator
  * is recording, replaying, or doing neither. Which two are available depends on
  * the mode — recording needs a real target, replaying needs the emulator behind
  * it — and the unavailable one is disabled WITH its reason on screen, because
@@ -37,7 +37,7 @@ interface Props {
   /** The cassette the open recording session appends to, if any. */
   session: string | null;
   cassettes: CassetteListing[];
-  /** Studio's current mode — record needs sandbox, replay needs offline. */
+  /** PayPal Emulator's current mode — record needs sandbox, replay needs offline. */
   offline: boolean;
 }
 
@@ -67,13 +67,13 @@ const MODE_COPY: Record<CassetteMode, { label: string; description: string }> =
  * "could not delete that cassette" is not what a failed mode change says.
  */
 const MODE_CHANGE_FAILED =
-  "Studio could not change the cassette mode. Reload the page to see " +
+  "PayPal Emulator could not change the cassette mode. Reload the page to see " +
   "whether it changed, then try again.";
 const STRICT_CHANGE_FAILED =
-  "Studio could not change strict replay. Reload the page to see whether " +
+  "PayPal Emulator could not change strict replay. Reload the page to see whether " +
   "it changed, then try again.";
 const DELETE_FAILED =
-  "Studio could not delete that cassette. Reload the page to see " +
+  "PayPal Emulator could not delete that cassette. Reload the page to see " +
   "whether it went, then try again.";
 
 /**
@@ -392,7 +392,7 @@ export function CassetteSettings({
                       {cassette.environment}
                     </span>
                   ) : (
-                    // An entry Studio could not read, where a healthy
+                    // An entry PayPal Emulator could not read, where a healthy
                     // cassette shows its size (#254). The word carries the
                     // meaning rather than the color, and no field is filled
                     // with a dash: a dangling symlink has no exchange count

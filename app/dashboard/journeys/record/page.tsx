@@ -19,7 +19,7 @@ interface PageProps {
  * Two states, and the server decides which: an open `journeys` row means a
  * session is recording, so the page renders the guide built from the evidence
  * that row's recording id was stamped onto; no open row means the developer is
- * choosing what Studio should watch.
+ * choosing what PayPal Emulator should watch.
  *
  * The guide stays live without an activity stream of its own. The proxy emits
  * REFRESH_UI after each call it records, the header's single EventSource

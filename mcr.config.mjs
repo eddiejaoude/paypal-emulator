@@ -81,7 +81,7 @@ const touchesOurSource = (url) => {
  *
  * monocart's default resolver reads the `sourceMappingURL` comment and, for a
  * client chunk, requests `http://host/_next/static/chunks/<hash>.js.map` from
- * the Studio server that happens to still be running. The build that produced
+ * the PayPal Emulator server that happens to still be running. The build that produced
  * the chunk is right there on disk, so read it there: no request per chunk per
  * test, and the browser half no longer depends on Next choosing to serve
  * `.map` files (#93).
@@ -112,7 +112,7 @@ const entryFilter = (entry) => {
 
 /** @type {import("monocart-coverage-reports").CoverageReportOptions} */
 const config = {
-  name: "Studio e2e coverage",
+  name: "PayPal Emulator e2e coverage",
   // Repo root — source paths are normalized relative to it.
   baseDir: process.cwd(),
   outputDir: E2E_COVERAGE_REPORT_DIR,

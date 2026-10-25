@@ -4,7 +4,7 @@
  * /studio-throw and /dashboard/studio-throw force a throw so the two error
  * boundaries can be driven (see e2e/error-boundary.spec.ts). Off STUDIO_E2E
  * they must be indistinguishable from routes that do not exist — otherwise
- * the seam is a way to crash somebody's Studio.
+ * the seam is a way to crash somebody's PayPal Emulator.
  *
  * Each page also calls `notFound()`, and that used to be enough. It is not
  * any more for the one under /dashboard: app/dashboard/loading.tsx puts a

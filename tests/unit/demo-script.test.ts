@@ -95,7 +95,7 @@ const WITH_GRANDCHILD = `
 `;
 
 describe("demoChildren", () => {
-  it("pins Studio offline with the storefront's handler as the forward target", () => {
+  it("pins PayPal Emulator offline with the storefront's handler as the forward target", () => {
     const [studio, store] = demoChildren("/repo", {
       PATH: "/bin",
       STUDIO_OFFLINE: "0",
@@ -121,7 +121,7 @@ describe("demoChildren", () => {
       cwd: join("/repo", "examples", "nextjs-checkout"),
     });
     // The storefront is an independent project: it is given the caller's
-    // environment, not Studio's pins.
+    // environment, not PayPal Emulator's pins.
     expect(store?.env).toEqual({
       PATH: "/bin",
       STUDIO_OFFLINE: "0",

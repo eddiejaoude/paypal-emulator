@@ -25,7 +25,7 @@ import type {
  * only card columns — a development-time vault that stored real PANs would be
  * a liability with no upside.
  *
- * Vault tokens only exist offline (Studio's sync does not mirror them), so
+ * Vault tokens only exist offline (PayPal Emulator's sync does not mirror them), so
  * these rows are emulator artifacts and are wiped with the rest of the
  * offline data.
  */

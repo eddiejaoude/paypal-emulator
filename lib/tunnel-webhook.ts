@@ -52,17 +52,17 @@ export interface RegisteredTunnelWebhook {
  * returns the id of an owned endpoint that is ALREADY registered at the
  * current URL, for the caller to adopt instead of creating a second one.
  *
- * That adoption is the retry path for an endpoint Studio could not delete.
+ * That adoption is the retry path for an endpoint PayPal Emulator could not delete.
  * The old code skipped a same-URL endpoint and then created another for the
  * same URL, which PayPal refuses as a duplicate — so after a failed release
  * (the tunnel URL has not changed; only the profile has), switching back to
  * the app that still holds the endpoint could not re-register at all until
  * the tunnel was restarted, and the live endpoint kept answering deliveries
- * that Studio no longer recognised.
+ * that PayPal Emulator no longer recognised.
  *
- * Only endpoints Studio itself registered (tracked by id in the state file)
+ * Only endpoints PayPal Emulator itself registered (tracked by id in the state file)
  * are swept. A *.trycloudflare.com URL is NOT proof of ownership — a
- * teammate's Studio or any other tunnel-based tool may have registered it
+ * teammate's PayPal Emulator or any other tunnel-based tool may have registered it
  * against the same PayPal app, and deleting it would break them silently.
  * Unknown endpoints are left alone; the Webhooks page lists them for an
  * explicit, human-confirmed delete.
@@ -70,7 +70,7 @@ export interface RegisteredTunnelWebhook {
  * Scoped to the endpoints this app can actually see: `endpoints` came from
  * ONE profile's token, so an owned id belonging to another profile is
  * legitimately absent from it. Judging those against this list would delete
- * the only record that they are Studio's to clean up, leaking them against
+ * the only record that they are PayPal Emulator's to clean up, leaking them against
  * the other app's cap for good.
  */
 async function reconcileTunnelWebhooks(
@@ -132,9 +132,9 @@ function endpointMayExistAfter(err: unknown): boolean {
  * there is none or the list could not be read.
  *
  * Exact, not a prefix match like the sweep's: the sweep only ever compares
- * endpoints Studio already owns, while this one may claim an endpoint Studio
+ * endpoints PayPal Emulator already owns, while this one may claim an endpoint PayPal Emulator
  * never recorded, and only an endpoint delivering to this tunnel's own
- * receiver is traffic Studio already gets. Any other trycloudflare URL may be
+ * receiver is traffic PayPal Emulator already gets. Any other trycloudflare URL may be
  * a teammate's (see reconcileTunnelWebhooks).
  */
 async function endpointAt(
@@ -153,13 +153,13 @@ async function endpointAt(
 }
 
 /**
- * Register `url` as a PayPal webhook endpoint subscribed to Studio's tracked
- * event types, sweeping Studio's own stale tunnel registrations first, and
+ * Register `url` as a PayPal webhook endpoint subscribed to PayPal Emulator's tracked
+ * event types, sweeping PayPal Emulator's own stale tunnel registrations first, and
  * record ownership of the new id.
  *
  * The list is the shared one the manual endpoint form uses
  * (lib/webhook-subscriptions.ts). This path used to register the catch-all
- * `*` instead, which PayPal accepts but nothing else in Studio reads: the
+ * `*` instead, which PayPal accepts but nothing else in PayPal Emulator reads: the
  * health check compared its critical types against the literal list and
  * reported the tunnel endpoint as missing events it was in fact receiving.
  *
@@ -172,7 +172,7 @@ async function endpointAt(
  * a 5xx, or a 400 or 422 that may be PayPal refusing a duplicate URL) is
  * followed by one look at the app's endpoints: one at exactly this tunnel's
  * callback is adopted and recorded as owned, because whoever registered it,
- * everything it delivers already arrives at this Studio's receiver. Without
+ * everything it delivers already arrives at this PayPal Emulator's receiver. Without
  * that, an endpoint whose create answer was lost held one of the app's ten
  * slots with no owner for the sweep to delete it as, and blocked this URL
  * from registering again (#860).
@@ -254,10 +254,10 @@ export async function registerTunnelWebhook(
  * false answer tells a handover the endpoint is still there.
  *
  * An entry whose owner is no longer a stored profile is dropped without a
- * request. Studio holds no credentials for that app any more, so no token can
+ * request. PayPal Emulator holds no credentials for that app any more, so no token can
  * delete it, and no start sweeps it (each sweep reads only its own profile's
  * entries): kept, it would sit in the owned list for good. Only when the
- * profile list was read in full, though. A profile Studio could not read is
+ * profile list was read in full, though. A profile PayPal Emulator could not read is
  * not a profile that does not exist, so then the token lookup throws and the
  * entry stays owned until the list is fixed.
  */

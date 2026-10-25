@@ -5,11 +5,11 @@
  * add-a-sandbox form, and the profile switcher.
  *
  * All of them are local-control actions: they read or rewrite the credentials
- * Studio authenticates with, so they take the same loopback gate the reset
+ * PayPal Emulator authenticates with, so they take the same loopback gate the reset
  * and tunnel actions do rather than trusting proxy.ts alone.
  *
  * Adding a profile PROVES the pair against PayPal's sandbox before anything
- * is written. Studio has no other way to tell a sandbox credential from a
+ * is written. PayPal Emulator has no other way to tell a sandbox credential from a
  * live one — the two tabs of a PayPal app hand out identically shaped
  * strings, and a live pair stored here would sit in the UI looking configured
  * while every call it made came back 401.
@@ -127,7 +127,7 @@ async function failedTestMessage(
 ): Promise<string | null> {
   const failure = exchange.apiError;
   // Not PayPal's client: a pass, a 200 with no token, or a messageless
-  // throw, each of which `error` already says in Studio's words.
+  // throw, each of which `error` already says in PayPal Emulator's words.
   if (!failure) return exchange.error;
 
   if (failure.status === null) {
@@ -140,17 +140,17 @@ async function failedTestMessage(
     );
     const host = new URL(await getApiBase()).host;
     return offline
-      ? `Studio's own emulator on ${host} did not answer the credential ` +
+      ? `PayPal Emulator's own emulator on ${host} did not answer the credential ` +
           "test. Check that the dev server is still running, then test again."
       : `PayPal did not answer the credential test for "${profile}" on ` +
-          `${host}, so Studio recorded nothing about those credentials. ` +
+          `${host}, so PayPal Emulator recorded nothing about those credentials. ` +
           "Check this machine's connection to PayPal, then test again.";
   }
 
   if (pairRefused(exchange)) return refusedPairMessage(profile, exchange);
   const what = `PayPal answered the credential test for "${profile}" with ${failure.status}`;
   return (
-    `${what} instead of a token, so Studio could not confirm those ` +
+    `${what} instead of a token, so PayPal Emulator could not confirm those ` +
     "credentials work. The rows below say what that status usually means. " +
     "Test them again once it is fixed. " +
     logRefusal(failure, what)
@@ -160,7 +160,7 @@ async function failedTestMessage(
 /**
  * PayPal's sandbox token endpoint. The save-time proof goes here and nowhere
  * else — not through `getApiBase()`, which resolves to the local emulator
- * while Studio is offline. The emulator accepts any non-empty pair, so
+ * while PayPal Emulator is offline. The emulator accepts any non-empty pair, so
  * proving credentials through it would prove nothing and would store a live
  * pair as if PayPal had blessed it.
  *
@@ -191,7 +191,7 @@ export async function testCredentials(): Promise<TestCredentialsResult> {
   ]);
 
   // Offline the emulator's own pair is what the dashboard authenticates with,
-  // so testing anything else would test a credential Studio does not use.
+  // so testing anything else would test a credential PayPal Emulator does not use.
   // Online with no stored profile there is nothing to test at all.
   if (!offline && !credentials) return fail(NO_SANDBOX_CREDENTIALS_MESSAGE);
   const clientId = offline ? OFFLINE_CLIENT_ID : (credentials?.clientId ?? "");
@@ -318,7 +318,7 @@ export async function mintNewToken(): Promise<MintTokenResult> {
     responseBody: ended.responseBody,
   });
   await addApiLog({
-    // Studio's own call, not the developer's app: the same prefix keeps it
+    // PayPal Emulator's own call, not the developer's app: the same prefix keeps it
     // out of the app's health counts (lib/error-groups.ts).
     id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
     method: "POST",
@@ -354,7 +354,7 @@ export async function mintNewToken(): Promise<MintTokenResult> {
   }
 
   if (ended.mintError) {
-    const what = `PayPal ended the old token for ${profile}, but Studio could not mint a new one`;
+    const what = `PayPal ended the old token for ${profile}, but PayPal Emulator could not mint a new one`;
     // A PayPalApiError is PayPal's raw answer: the terminal keeps it under
     // the reference the sentence names. Anything else (the 401 sentence
     // mintToken writes for a refused pair) is already the reader's words.
@@ -402,7 +402,7 @@ export async function mintNewToken(): Promise<MintTokenResult> {
  * `activateAsDataSource` separates the two callers. The first-run wizard is
  * the developer saying "connect me", so it flips the data source to real. The
  * header "+" and Settings are the developer adding an app while already
- * running; whether Studio is pointed at sandbox or offline stays their
+ * running; whether PayPal Emulator is pointed at sandbox or offline stays their
  * explicit choice, and silently switching it under them would move the data
  * every open page is showing.
  */
@@ -494,7 +494,7 @@ export async function saveCredentialProfile(input: {
 }
 
 /**
- * Switch the app Studio authenticates as. Everything that has to move with
+ * Switch the app PayPal Emulator authenticates as. Everything that has to move with
  * the switch moves inside `activateProfile` — the tunnel's PayPal
  * registration, the cached token and the poll watermark.
  *
@@ -503,7 +503,7 @@ export async function saveCredentialProfile(input: {
  * spent all three on a change that did not happen: the live webhook endpoint
  * was deleted and re-created under the very same profile (a new id against
  * that app's cap of ten, and a second or two in which PayPal delivered to an
- * endpoint Studio had already forgotten), a token good for nine hours was
+ * endpoint PayPal Emulator had already forgotten), a token good for nine hours was
  * dropped, and the poll relay was re-anchored and restarted. Read through
  * the WRITE reader, so an unreadable `credential_profiles` still says so
  * rather than reporting every stored profile as missing.
@@ -566,7 +566,7 @@ export async function revealCredentialProfile(
  * last one. Returning it to null would make the first-run gate
  * (app/dashboard/layout.tsx) fire again and bounce a developer who is simply
  * tidying up into the setup wizard. With no profiles left, mode resolution
- * already reports offline (lib/state-store's `envForDataSource`), so Studio
+ * already reports offline (lib/state-store's `envForDataSource`), so PayPal Emulator
  * falls back to the emulator and the layout banner asks for a sandbox.
  *
  * Only the id that came BACK from `deleteCredentialProfile` reaches the
@@ -611,7 +611,7 @@ export async function removeCredentialProfile(
 }
 
 /**
- * Every path that changes WHICH sandbox app Studio authenticates as goes
+ * Every path that changes WHICH sandbox app PayPal Emulator authenticates as goes
  * through here. Three things have to happen around such a change, and a call
  * site that remembers two of them is a bug that hides for a whole session:
  *

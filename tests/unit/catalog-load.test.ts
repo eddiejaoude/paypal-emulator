@@ -50,11 +50,11 @@ import { defineCatalog } from "@/lib/catalog/schema";
 
 export default defineCatalog({
   products: {
-    "studio-pro": { name: "Edited Pro" },
+    "acme-pro": { name: "Edited Pro" },
   },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Edited Monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 42 },
@@ -83,10 +83,10 @@ export default defineCatalog({
 import "server-only";
 
 export default defineCatalog({
-  products: { "studio-pro": { name: "Wrapped Pro" } },
+  products: { "acme-pro": { name: "Wrapped Pro" } },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Wrapped Monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 7 },
@@ -97,7 +97,7 @@ export default defineCatalog({
     );
     const loaded = await loadCatalogInput();
     expect(loaded.source).toBe("disk");
-    expect(key(loaded.catalog.products, "studio-pro").name).toBe("Wrapped Pro");
+    expect(key(loaded.catalog.products, "acme-pro").name).toBe("Wrapped Pro");
     expect(key(loaded.catalog.plans, "pro-monthly").prices.USD).toBe(7);
   });
 

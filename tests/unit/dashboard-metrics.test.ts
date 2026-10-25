@@ -315,7 +315,7 @@ describe("snapshotHeading", () => {
 
 /**
  * A Transaction Search reporting row, in the same shape the store's own
- * currency tests use (tests/unit/aggregates.test.ts): `id` is Studio's row
+ * currency tests use (tests/unit/aggregates.test.ts): `id` is PayPal Emulator's row
  * key, set by hand so assertions can name rows readably.
  */
 function tx(

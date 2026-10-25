@@ -67,7 +67,7 @@ test.describe("Landing page", () => {
     expect(body).not.toContain("env var from emulator to sandbox");
   });
 
-  test("the results list names the journey Studio actually fires", async ({
+  test("the results list names the journey PayPal Emulator actually fires", async ({
     page,
   }) => {
     await page.goto("/");
@@ -93,7 +93,7 @@ test.describe("Landing page", () => {
     await expect(flow.getByText("Webhook relay")).toBeVisible();
     await expect(flow.getByText("Cloudflare tunnel")).toBeVisible();
 
-    // The one PayPal host Studio can reach — the diagram names it rather
+    // The one PayPal host PayPal Emulator can reach — the diagram names it rather
     // than "PayPal", so a reader can see where the calls go.
     await expect(flow.getByText("api-m.sandbox.paypal.com")).toBeVisible();
 
@@ -133,7 +133,7 @@ test.describe("Landing page", () => {
     await expect(pollChip).toHaveAttribute("aria-pressed", "true");
     await expect(tunnelChip).toHaveAttribute("aria-pressed", "false");
     await expect(
-      page.getByText("Studio polls PayPal for new webhook events"),
+      page.getByText("PayPal Emulator polls PayPal for new webhook events"),
     ).toBeVisible();
     await expect(
       flow.getByText("polled every few seconds: no tunnel"),
@@ -194,7 +194,7 @@ test.describe("Landing page", () => {
     // renders a focusable attribution link inside the canvas (see the
     // component for why role="img" is a serious axe violation there).
     const diagram = page.getByRole("figure", {
-      name: "Diagram of how Studio sits between your app and PayPal",
+      name: "Diagram of how PayPal Emulator sits between your app and PayPal",
     });
     await expect(diagram).toBeVisible();
 
@@ -358,7 +358,7 @@ test.describe("Landing page locality claims", () => {
       // Phase 2 (#274) removed the env pair outright, which makes the state
       // file the ONLY place a credential lives — so the page now names it,
       // and the two-places wording it replaced ("credentials stay on your
-      // machine … Studio's data dir for saved profiles") is what would read
+      // machine … PayPal Emulator's data dir for saved profiles") is what would read
       // as drift today.
       "your sandbox credentials live in .studio/state.json",
       "plaintext, 0600, on your machine only",
@@ -371,7 +371,7 @@ test.describe("Landing page locality claims", () => {
     // against is someone restoring a shorter, wrong sentence.
     const body = await page.locator("body").innerText();
     expect(body).not.toContain("stay in your .env.local");
-    expect(body).not.toContain("Studio's data dir for saved profiles");
+    expect(body).not.toContain("PayPal Emulator's data dir for saved profiles");
     expect(body).not.toContain("No PayPal account and no calls to PayPal");
 
     // The detail lives with the mode documentation, one click away.
@@ -393,7 +393,7 @@ test.describe("Landing page locality claims", () => {
 });
 
 /**
- * Issue #8. The grid stays the curated subset; everything Studio ships is one
+ * Issue #8. The grid stays the curated subset; everything PayPal Emulator ships is one
  * click away in the matrix. Both surfaces render from `lib/features.ts`, and
  * that is what makes the "one click" claim hold as features are added — so
  * the test asserts against the list rather than a copy of it, and no number

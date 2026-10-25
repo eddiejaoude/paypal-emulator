@@ -72,14 +72,14 @@ describe("parseWorkflowDefinition", () => {
     );
     for (const path of [live, "//evil.example/v2/orders", "/v2/../v1/x"]) {
       expect(errorsOf(withStep({ path })).join(" ")).toMatch(
-        /not a path under Studio's proxy/,
+        /not a path under PayPal Emulator's proxy/,
       );
     }
   });
 
   it("refuses the token exchange as a step", () => {
     expect(errorsOf(withStep({ path: "/v1/oauth2/token" })).join(" ")).toMatch(
-      /cannot be a step: Studio mints the bearer token/,
+      /cannot be a step: PayPal Emulator mints the bearer token/,
     );
   });
 
@@ -146,12 +146,12 @@ describe("parseWorkflowDefinition", () => {
     expect(errorsOf(tooEarly)).toHaveLength(1);
   });
 
-  it("refuses an extraction into Studio's own namespaces", () => {
+  it("refuses an extraction into PayPal Emulator's own namespaces", () => {
     expect(
       errorsOf(
         withStep({ extract: [{ variable: "run.id", from: "status" }] }),
       ).join(" "),
-    ).toMatch(/namespace Studio defines/);
+    ).toMatch(/namespace PayPal Emulator defines/);
   });
 
   it("accepts the built-in variables anywhere", () => {
@@ -210,7 +210,7 @@ describe("parseWorkflowDefinition", () => {
     expect(webhook(0)).toHaveLength(1);
   });
 
-  it("refuses a webhook type Studio does not know, when given the catalogue", () => {
+  it("refuses a webhook type PayPal Emulator does not know, when given the catalogue", () => {
     const step = withStep({
       assert: [
         {
@@ -222,7 +222,7 @@ describe("parseWorkflowDefinition", () => {
     });
     expect(errorsOf(step)).toEqual([]);
     expect(errorsOf(step, ["PAYMENT.CAPTURE.COMPLETED"]).join(" ")).toMatch(
-      /not an event type Studio knows/,
+      /not an event type PayPal Emulator knows/,
     );
   });
 
@@ -271,7 +271,7 @@ describe("parseWorkflowDefinition", () => {
     expect(errors).toHaveLength(4);
   });
 
-  it("refuses an approval link that is not Studio or the sandbox", () => {
+  it("refuses an approval link that is not PayPal Emulator or the sandbox", () => {
     const raw = {
       format: "paypal-studio-workflow",
       version: 1,
@@ -530,7 +530,7 @@ describe("jsonEqual", () => {
 });
 
 describe("approvalUrlProblem", () => {
-  it("allows Studio's own loopback pages and PayPal's sandbox checkout", () => {
+  it("allows PayPal Emulator's own loopback pages and PayPal's sandbox checkout", () => {
     for (const url of [
       "http://127.0.0.1:2999/api/mock/approve?token=ORD-1",
       "http://localhost:2999/approve?token=ORD-1",
@@ -561,7 +561,7 @@ describe("stepPathProblem", () => {
 
   it("refuses the proxy's own prefix, which the path must not repeat", () => {
     expect(stepPathProblem("/api/paypal/v2/checkout/orders")).toMatch(
-      /not a path under Studio's proxy/,
+      /not a path under PayPal Emulator's proxy/,
     );
   });
 });

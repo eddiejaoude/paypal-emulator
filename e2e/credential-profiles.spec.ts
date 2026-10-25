@@ -14,7 +14,7 @@ import { settingsUrl } from "./support/settings";
 
 /**
  * The sandbox-profile surfaces (#274) — the Settings card and the header
- * switcher: adding, switching and forgetting the credentials Studio
+ * switcher: adding, switching and forgetting the credentials PayPal Emulator
  * authenticates with.
  *
  * The card is on Settings' Sandbox tab, so every navigation here names it —
@@ -503,7 +503,7 @@ test.describe("Sandbox apps", () => {
 
     // The harness (e2e/support/reset-data-dir.mjs) wrote the pair into
     // `state.json` with no token exchange behind it, which is the only way a
-    // profile reaches Studio unverified — the "+" below proves a pair before
+    // profile reaches PayPal Emulator unverified — the "+" below proves a pair before
     // storing it. So the header must NOT present the seeded one as verified.
     await expect(face).toHaveAccessibleName(
       new RegExp(`${SEEDED_LABEL}, credentials not verified yet`),
@@ -537,7 +537,7 @@ test.describe("Sandbox apps", () => {
     await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     // PayPal accepted it, so the sheet closes and the header names the app
-    // Studio is now authenticated as — with the tick the exchange earned.
+    // PayPal Emulator is now authenticated as — with the tick the exchange earned.
     await expect(sheet).toHaveCount(0, { timeout: 30_000 });
     await expect(face).toHaveAccessibleName(
       new RegExp(`${HEADER_LABEL}, credentials verified with PayPal`),

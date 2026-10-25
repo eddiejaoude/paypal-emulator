@@ -69,7 +69,7 @@ export function pairRefused(exchange: CredentialExchange): boolean {
 }
 
 /**
- * The sentence for a refused pair, in Studio's words, for the Test
+ * The sentence for a refused pair, in PayPal Emulator's words, for the Test
  * credentials card and Health alike so the two cannot drift. PayPal's own
  * answer is logged under the reference the last sentence names
  * (`logRefusal`, #914), never shown.
@@ -80,8 +80,8 @@ export function refusedPairMessage(
 ): string {
   const what = `PayPal refused the credentials in "${profile}"`;
   return (
-    `${what} (${exchange.status}), so Studio cannot read from or send to ` +
-    "that sandbox with them. Studio only accepts the pair from the Sandbox " +
+    `${what} (${exchange.status}), so PayPal Emulator cannot read from or send to ` +
+    "that sandbox with them. PayPal Emulator only accepts the pair from the Sandbox " +
     "tab of your PayPal app, not the Live tab. Add the sandbox again " +
     `${ADD_SANDBOX_HINT}.` +
     (exchange.apiError ? ` ${logRefusal(exchange.apiError, what)}` : "")
@@ -175,7 +175,7 @@ export async function exchangeCredentials(args: {
         err,
       );
       outcome.error =
-        "Studio could not complete the token exchange. Check the client id " +
+        "PayPal Emulator could not complete the token exchange. Check the client id " +
         "and secret, then test the app again.";
     }
   }
@@ -188,7 +188,7 @@ export async function exchangeCredentials(args: {
     responseBody: outcome.rawBody,
   });
   await addApiLog({
-    // The prefix is how the recurring-error inbox says Studio's own check
+    // The prefix is how the recurring-error inbox says PayPal Emulator's own check
     // made this call rather than the developer's app (lib/error-groups.ts).
     id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
     method: "POST",

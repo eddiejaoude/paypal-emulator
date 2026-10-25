@@ -1,10 +1,10 @@
 /**
- * The two routes behind Studio's v6 web SDK shim (#620).
+ * The two routes behind PayPal Emulator's v6 web SDK shim (#620).
  *
- *   - `core` serves the script: JavaScript, never cached, marked as Studio's,
+ *   - `core` serves the script: JavaScript, never cached, marked as PayPal Emulator's,
  *     and pointed at the origin the page loaded it from.
- *   - `approval` is the one Studio endpoint a developer's page fetches from
- *     its own origin, so it is the one place Studio sends CORS headers. The
+ *   - `approval` is the one PayPal Emulator endpoint a developer's page fetches from
+ *     its own origin, so it is the one place PayPal Emulator sends CORS headers. The
  *     boundaries that matter: a loopback Origin is echoed (never `*`), any
  *     other Origin is refused before anything is read, and refusals carry the
  *     headers too, so the shim can show the developer why.
@@ -77,7 +77,7 @@ async function buyerApproves(id: string): Promise<void> {
 }
 
 describe("GET core", () => {
-  it("serves the shim as JavaScript, uncached, marked as Studio's, pointed at the origin that asked", async () => {
+  it("serves the shim as JavaScript, uncached, marked as PayPal Emulator's, pointed at the origin that asked", async () => {
     const res = await core.GET(
       // Built by hand, not with loopbackRequest: the script's studioOrigin
       // comes from the requesting URL, and this case asserts that with a

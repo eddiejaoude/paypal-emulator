@@ -11,7 +11,7 @@ import { at } from "@/tests/support/at";
  * Poll-mode relay: the relay mode dropdown on the tunnel chip, the honest
  * refusal path (the e2e environment has no PayPal credentials, so selecting
  * poll mode must surface a clear error, never a fake success), and the
- * proxy's local verification of Studio-poll-signed deliveries — the piece
+ * proxy's local verification of PayPal Emulator-poll-signed deliveries — the piece
  * that lets a handler's verify-webhook-signature call pass for polled
  * events without any dev-only branching.
  * (The relay engine itself is covered by tests/unit/poller.test.ts.)
@@ -56,7 +56,7 @@ test.describe("Webhook relay mode menu", () => {
       menu.getByRole("menuitem", { name: /Poll PayPal/ }),
     ).toBeVisible();
     // The verification story is stated up front, not discovered in production
-    await expect(menu).toContainText("Studio-signed");
+    await expect(menu).toContainText("PayPal Emulator-signed");
   });
 
   test("selecting poll mode without credentials fails loudly and is dismissible", async ({
@@ -77,7 +77,7 @@ test.describe("Webhook relay mode menu", () => {
     // The refusal names what is missing and where to add it: the header "+",
     // because that is the only place a credential can come from. A message
     // naming an environment variable would send a developer to edit a file
-    // Studio ignores. Same sentence as every other sandbox-only refusal
+    // PayPal Emulator ignores. Same sentence as every other sandbox-only refusal
     // (NO_SANDBOX_CREDENTIALS_MESSAGE), so the fix is stated once.
     await expect(
       page.getByText(
@@ -114,7 +114,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
       transmission_sig: sign(transmissionId, transmissionTime, rawBody),
     };
 
-    // Untampered: the proxy answers locally, marked as Studio-verified
+    // Untampered: the proxy answers locally, marked as PayPal Emulator-verified
     const ok = await request.post(
       "/api/paypal/v1/notifications/verify-webhook-signature",
       {
@@ -149,7 +149,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
     ).toBe("FAILURE");
   });
 
-  test("non-poll verifications pass through without the Studio marker", async ({
+  test("non-poll verifications pass through without the PayPal Emulator marker", async ({
     request,
   }) => {
     const res = await request.post(
@@ -166,7 +166,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
         },
       },
     );
-    // Routed to the mode's real target (the emulator offline) — Studio's
+    // Routed to the mode's real target (the emulator offline) — PayPal Emulator's
     // poll-verification branch must not have answered it.
     expect(res.headers()["x-studio-verified-by"]).toBeUndefined();
   });
@@ -181,7 +181,7 @@ test.describe("Proxy verification of poll-signed deliveries", () => {
  * every webServer before any project starts, see playwright.config.ts) and
  * read the far end from the same fake PayPal and recording sink the tunnel
  * spec uses — the assertions are made on what PayPal was ASKED and what the
- * app RECEIVED, never on Studio's account of itself.
+ * app RECEIVED, never on PayPal Emulator's account of itself.
  */
 const CREDENTIALED = `http://localhost:${TUNNEL_PORT}`;
 
@@ -437,7 +437,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     await stopPolling(page);
     const stoppedAt = Date.now();
 
-    // Studio is "down" for a few seconds — long enough that resuming from
+    // PayPal Emulator is "down" for a few seconds — long enough that resuming from
     // the cursor is distinguishable from restarting at "now".
     await queueEvents(request, []);
     await page.waitForTimeout(6_000);
@@ -464,7 +464,7 @@ test.describe("Relay engine: paging, cursor and backoff", () => {
     // The resumed window starts at the persisted watermark (which cannot be
     // newer than the moment polling stopped) minus the 60s overlap. A cursor
     // that reset to "now" would have asked for stoppedAt − 54s or later, and
-    // silently skipped everything created while Studio was down.
+    // silently skipped everything created while PayPal Emulator was down.
     const resumed = at(await relayPolls(request), 0);
     expect(Date.parse(String(resumed.startTime))).toBeLessThanOrEqual(
       stoppedAt - 60_000,

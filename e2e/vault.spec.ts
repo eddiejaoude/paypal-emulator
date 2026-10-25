@@ -3,7 +3,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed } from "./support/api";
 
 /**
- * The vault and card journeys, end to end against a running Studio.
+ * The vault and card journeys, end to end against a running PayPal Emulator.
  *
  * Three flows, each one a thing an integration gets wrong against sandbox:
  *   • save a method during a purchase, then charge the token with no buyer —

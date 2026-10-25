@@ -16,7 +16,7 @@ import type { Dispatch, SetStateAction } from "react";
  * inline-error forms (one action, its message shown in place):
  *
  *   const { run, isPending, error } = useServerAction({
- *     fallbackError: "Studio could not delete that endpoint. Reload the " +
+ *     fallbackError: "PayPal Emulator could not delete that endpoint. Reload the " +
  *       "page to see whether it went, then try again.",
  *   });
  *   run(() => deleteWebhookEndpoint(id), { onSuccess: () => setGone(true) });

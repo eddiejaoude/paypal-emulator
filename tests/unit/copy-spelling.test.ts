@@ -100,7 +100,7 @@ const OWNED_ELSEWHERE: ReadonlyArray<{ uk: RegExp; reason: string }> = [
 
 describe("US spelling in copy (#689)", () => {
   it.each([
-    ["a quoted string", `const a = "Studio's tracked catalogue";`],
+    ["a quoted string", `const a = "PayPal Emulator's tracked catalogue";`],
     ["a template's static text", "const b = `honour ${retry} and retry`;"],
     ["JSX text", "const c = <p>how you will recognise it</p>;"],
     ["a sentence-case label", `const d = { label: "Unauthorised" };`],

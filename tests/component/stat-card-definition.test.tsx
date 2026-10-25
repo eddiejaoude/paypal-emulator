@@ -4,7 +4,7 @@
  *
  * Every card on the Overview states a number whose meaning is not obvious
  * from its label: "Completed Payments" counts settled ledger rows and
- * deliberately excludes the payments Studio has only OBSERVED, which is the
+ * deliberately excludes the payments PayPal Emulator has only OBSERVED, which is the
  * whole reason the provenance chip exists. That explanation used to be a
  * `title` attribute — no keyboard route to it, and no reliable announcement —
  * so it is now a button with a described panel.

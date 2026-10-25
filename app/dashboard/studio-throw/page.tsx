@@ -23,7 +23,9 @@ export default async function DashboardThrowPage({
 }) {
   if (!testRoutesEnabled()) notFound();
   if ((await searchParams).on === "server") {
-    throw new Error("Forced dashboard server failure: Studio test route.");
+    throw new Error(
+      "Forced dashboard server failure: PayPal Emulator test route.",
+    );
   }
 
   return (

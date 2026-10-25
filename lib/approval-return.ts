@@ -1,7 +1,7 @@
 /**
  * The buyer-approval return classifier.
  *
- * Since #66 Studio hands PayPal its own `/approve` route as the
+ * Since #66 PayPal Emulator hands PayPal its own `/approve` route as the
  * return_url/cancel_url. Offline that lands back on the emulator flow, whose
  * ids are deterministic (lib/emulator/wire.ts). In sandbox a REAL PayPal
  * buyer is redirected here after approving on paypal.com, and the query shape
@@ -30,7 +30,7 @@ export interface ApprovalReturnParams {
   ba_token?: string;
   /** Orders: the payer id, present on approval and absent on cancel. */
   PayerID?: string;
-  /** "1" when Studio's own cancel_url was the landing (either resource). */
+  /** "1" when PayPal Emulator's own cancel_url was the landing (either resource). */
   cancelled?: string;
 }
 

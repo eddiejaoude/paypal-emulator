@@ -96,7 +96,7 @@ describe("the five status→colour maps collapse to one (#188)", () => {
       SUCCESS: "border-green-900/50 bg-green-950/40 text-green-400",
       FAILED: "border-red-900/50 bg-red-950/40 text-red-400",
       // PayPal blocking a payout is the payout failing. The `blocked` hue is
-      // Studio's own refusal to forward a webhook — a different claim, and
+      // PayPal Emulator's own refusal to forward a webhook — a different claim, and
       // orange; this chip has always been red.
       BLOCKED: "border-red-900/50 bg-red-950/40 text-red-400",
       UNCLAIMED: "border-amber-900/50 bg-amber-950/40 text-amber-400",

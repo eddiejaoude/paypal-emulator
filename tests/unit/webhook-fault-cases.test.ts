@@ -1,6 +1,6 @@
 /**
  * The Test Lab fault cases (#359), end to end through the Server Action: what
- * reaches the developer's handler, what Studio records, and what the response
+ * reaches the developer's handler, what PayPal Emulator records, and what the response
  * console says about it.
  *
  * Asserted at the stubbed handler and against the emulator's real signing
@@ -91,7 +91,7 @@ function verifies(headers: Record<string, string>, body: string): boolean {
 
 async function storedRow(eventId: string | undefined) {
   const row = await store.getEvent(eventId ?? "");
-  if (!row) throw new Error(`Studio stored no row for ${eventId}`);
+  if (!row) throw new Error(`PayPal Emulator stored no row for ${eventId}`);
   return row;
 }
 
@@ -282,7 +282,7 @@ describe("fault tests stay out of the handler's record", () => {
     const after = (await store.getCoverageStats()).find(
       (s) => s.type === EVENT,
     );
-    // Seen, because Studio holds it; never counted as a handler outcome.
+    // Seen, because PayPal Emulator holds it; never counted as a handler outcome.
     expect(after?.seen).toBe((before?.seen ?? 0) + 1);
     expect(after?.total ?? 0).toBe(before?.total ?? 0);
     expect(after?.attempted ?? 0).toBe(before?.attempted ?? 0);

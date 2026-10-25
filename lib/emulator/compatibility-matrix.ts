@@ -15,7 +15,7 @@
  *     the vendored slices resolve reads "vendored OpenAPI" whatever the row
  *     claims, and the guard fails the claim rather than the page printing it.
  *   • the replay differences — `replayRuleFor` is asked, per row, so an
- *     operation whose `PayPal-Request-Id` replay is Studio's approximation
+ *     operation whose `PayPal-Request-Id` replay is PayPal Emulator's approximation
  *     says so here without a second copy of that table's reasoning.
  *   • every count the page prints, computed at render from these rows.
  *
@@ -121,7 +121,7 @@ export interface MatrixRow {
   /**
    * Every row is served offline: that is what being a row means, and the
    * guard dispatches each one against the router to keep it true. The
-   * operations Studio does NOT serve are the ones with no row, listed by name
+   * operations PayPal Emulator does NOT serve are the ones with no row, listed by name
    * on `/docs/emulator`.
    */
   readonly servedOffline: boolean;
@@ -715,7 +715,7 @@ const AUTHORIZATION_READ_RUN_848: SandboxComparison = {
     `${AUTHORIZATION_PARTS_RUN_848.run}. An open authorization reads 200 ` +
     "CREATED and a partially captured one 200 PARTIALLY_CAPTURED, each with " +
     "its `capture` and `void` links on both surfaces. Sandbox also offers " +
-    "`reauthorize`, which Studio does not serve, and carries " +
+    "`reauthorize`, which PayPal Emulator does not serve, and carries " +
     "`network_transaction_reference`, `payee` and `processor_response`: " +
     "both recorded as known drift (#791). Measured by hand the same day: " +
     "sandbox keeps those links on a CAPTURED or VOIDED authorization too, " +
@@ -966,7 +966,7 @@ const ELIGIBILITY_PROBE: SandboxComparison = {
     "#699's second review, 50 requests) measured null in every member the " +
     "handler reads, which sandbox reads as absent, an unknown constraint " +
     "value beside each other layer's refusal, which it answers last, a " +
-    "null or scalar body, which Studio's route reads as {} (#707), and " +
+    "null or scalar body, which PayPal Emulator's route reads as {} (#707), and " +
     "include_account_details: true, which changes the answer and the " +
     "refusals. A sixth round (#706, 95 requests) measured that path: its " +
     "answer with and without a country and beside each constraint, every " +
@@ -1013,14 +1013,14 @@ const OAUTH_UNGATED: UngatedValidation = {
 const APPROVE_UNGATED: UngatedValidation = {
   validation: "none",
   why:
-    "Studio's own buyer-approval leg stands in for paypal.com, so there is " +
+    "PayPal Emulator's own buyer-approval leg stands in for paypal.com, so there is " +
     "no PayPal contract to validate against",
 };
 
 const CERTS_UNGATED: UngatedValidation = {
   validation: "none",
   why:
-    "Studio serves the verification certificate as PEM; Webhooks Management " +
+    "PayPal Emulator serves the verification certificate as PEM; Webhooks Management " +
     "publishes no such operation",
 };
 
@@ -1115,7 +1115,7 @@ const ORDERS_PATCH_CURRENCIES =
   "steps send us1, XYZ and INR, so the next credentialed run measures them.";
 
 export const STUDIO_APPROVAL =
-  "Buyer approval is Studio's own checkout, not paypal.com: approve, cancel, " +
+  "Buyer approval is PayPal Emulator's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
   "simulated, and a sandbox personal account's wallet is not.";
 
@@ -1124,7 +1124,7 @@ const NO_CREDENTIAL_CHECK =
   "pair, the app's permissions, its scopes and the account's eligibility.";
 
 export const BALANCES_DERIVED =
-  "Derived from the payments Studio holds, and withheld_balance is always " +
+  "Derived from the payments PayPal Emulator holds, and withheld_balance is always " +
   "zero because no account reserve is invented. The transaction search " +
   "behind it is not served at all.";
 
@@ -1137,7 +1137,7 @@ const DISPUTE_ADJUDICATE =
   "affordance rather than a merchant operation.";
 
 const INVOICE_QR_LOCAL =
-  "The QR code points at local API links: Studio hosts neither PayPal's " +
+  "The QR code points at local API links: PayPal Emulator hosts neither PayPal's " +
   "invoice detail page nor its payer checkout.";
 
 const PAYOUT_NO_MOVEMENT =
@@ -1155,10 +1155,10 @@ const VAULT_NO_INSTRUMENTS =
 
 const SUBSCRIPTION_CLOCK =
   "No PayPal billing clock, funding source or account restriction: renewals, " +
-  "trials and failed payments are Studio's time-travel simulations.";
+  "trials and failed payments are PayPal Emulator's time-travel simulations.";
 
 export const SUBSCRIPTION_APPROVAL =
-  "A create answers APPROVAL_PENDING with an approve link, and only Studio's " +
+  "A create answers APPROVAL_PENDING with an approve link, and only PayPal Emulator's " +
   "own approval page can move it to ACTIVE offline.";
 
 const WEBHOOK_VERIFY_REAL =
@@ -1215,11 +1215,11 @@ const WEBHOOK_CREATE_ANY_EVENT_NAME =
 
 const WEBHOOK_FORGED_TEST_UNKNOWN =
   "A tampered body or invalid signature Test Lab fault test answers 404 " +
-  "though Studio holds it: Studio built it to fail verification and never " +
+  "though PayPal Emulator holds it: PayPal Emulator built it to fail verification and never " +
   "applied it, so PayPal would hold no record of it (#359).";
 
 const WEBHOOK_RESEND_FORWARD_POLICY =
-  "A delivery Studio's forward policy refuses, such as one whose signature " +
+  "A delivery PayPal Emulator's forward policy refuses, such as one whose signature " +
   "failed, is refused 403 STUDIO_FORWARD_BLOCKED, a name PayPal does not " +
   "define: a resend signs the stored body again, validly, so it refuses " +
   "what Retry forward refuses (#359).";
@@ -1266,7 +1266,7 @@ const AUTHORIZATION_CAPTURE_LIMITS =
 const AUTHORIZATION_CAPTURES_IN_MEMORY =
   "An authorization's captures are held in memory beside the order: a " +
   "restart forgets them, and the order then reads as one capture of its " +
-  "whole amount. Studio's own payment row keeps the order's amount, not " +
+  "whole amount. PayPal Emulator's own payment row keeps the order's amount, not " +
   "what was captured (#918).";
 
 const PLAN_PROVIDER_FIELDS =
@@ -1283,7 +1283,7 @@ const PLAN_LIST_PRODUCT_FILTER =
   "no filter, because the response carries no product_id for it either; only " +
   "a row predating the column is in that state, since the seeded sample " +
   "plans all bill for the seeded sample product (#390), so a fresh offline " +
-  "Studio answers the filter for that product with its whole sample catalog.";
+  "PayPal Emulator answers the filter for that product with its whole sample catalog.";
 
 const PREFER_WALLET_MINIMAL =
   "With no Prefer, a capture or authorize keeps payer and each unit's " +
@@ -1389,7 +1389,7 @@ function replayDifferences(
   if (approximated.length === 0) return [];
   return [
     `A PayPal-Request-Id replay answers a ${list(approximated)} PayPal ` +
-      `does not document, so that much of it is Studio's approximation ` +
+      `does not document, so that much of it is PayPal Emulator's approximation ` +
       `(lib/emulator/idempotent-replay.ts).`,
   ];
 }
@@ -1417,7 +1417,7 @@ export const MATRIX_FAMILIES = [
   "Payment Method Tokens v3",
   "Webhooks v1",
   "Transaction Search v1",
-  "Studio's own routes",
+  "PayPal Emulator's own routes",
 ] as const;
 
 export type MatrixFamily = (typeof MATRIX_FAMILIES)[number];
@@ -1441,8 +1441,8 @@ const FAMILIES: ReadonlyArray<{ prefix: string; name: MatrixFamily }> = [
   { prefix: "/v1/notifications/webhooks", name: "Webhooks v1" },
   { prefix: "/v1/notifications/verify-webhook-signature", name: "Webhooks v1" },
   { prefix: "/v1/reporting/balances", name: "Transaction Search v1" },
-  { prefix: "/v1/notifications/certs", name: "Studio's own routes" },
-  { prefix: "/approve", name: "Studio's own routes" },
+  { prefix: "/v1/notifications/certs", name: "PayPal Emulator's own routes" },
+  { prefix: "/approve", name: "PayPal Emulator's own routes" },
 ];
 
 function familyOf(path: string): MatrixFamily {
@@ -1982,7 +1982,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     sandbox: INVOICE_QR_PROBE,
   }),
 
-  // ── OAuth 2.0 and Studio's own routes ──────────────────────────────────
+  // ── OAuth 2.0 and PayPal Emulator's own routes ──────────────────────────────────
   row({
     operation: "POST /v1/oauth2/token",
     ungated: OAUTH_UNGATED,

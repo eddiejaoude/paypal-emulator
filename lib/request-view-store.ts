@@ -93,7 +93,7 @@ export async function saveRequestView(
   if (views.length >= MAX_SAVED_VIEWS) {
     return {
       saved: false,
-      reason: `Studio keeps ${MAX_SAVED_VIEWS} saved views. Delete one to save another.`,
+      reason: `PayPal Emulator keeps ${MAX_SAVED_VIEWS} saved views. Delete one to save another.`,
     };
   }
   const view: RequestView = {

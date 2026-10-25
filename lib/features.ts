@@ -1,5 +1,5 @@
 /**
- * One list of what Studio does, read by both surfaces that enumerate it.
+ * One list of what PayPal Emulator does, read by both surfaces that enumerate it.
  *
  * The landing page renders the entries carrying `landing` (in `landing.order`)
  * as its feature grid; `/docs/features` renders every entry, grouped by
@@ -92,7 +92,7 @@ export const FEATURES: Feature[] = [
   {
     title: "v6 web SDK shim",
     summary:
-      "Swap one script tag and PayPal's v6 web SDK button runs offline: PayPal one-time payments, subscriptions and saving PayPal open Studio's checkout page as the popup and call your onApprove or onCancel, while every other payment method reports ineligible.",
+      "Swap one script tag and PayPal's v6 web SDK button runs offline: PayPal one-time payments, subscriptions and saving PayPal open PayPal Emulator's checkout page as the popup and call your onApprove or onCancel, while every other payment method reports ineligible.",
     href: "/docs/examples/paypal-v6-sample",
     area: "The offline emulator",
   },
@@ -291,27 +291,27 @@ export const FEATURES: Feature[] = [
     landing: {
       order: 4,
       title: "Webhooks without a deploy",
-      desc: "A Cloudflare tunnel auto-registers with PayPal, or poll mode pulls events behind any firewall. Verified deliveries reach your handler, forged ones never do, and an event Studio couldn't check is held for redelivery rather than lost.",
+      desc: "A Cloudflare tunnel auto-registers with PayPal, or poll mode pulls events behind any firewall. Verified deliveries reach your handler, forged ones never do, and an event PayPal Emulator couldn't check is held for redelivery rather than lost.",
     },
   },
   {
     title: "Poll mode",
     summary:
-      "With no tunnel and no inbound connectivity, Studio asks PayPal's webhook-events API for new events on an interval and forwards them identically, deduped durably by event id.",
+      "With no tunnel and no inbound connectivity, PayPal Emulator asks PayPal's webhook-events API for new events on an interval and forwards them identically, deduped durably by event id.",
     href: "/docs/webhooks",
     area: "Webhooks",
   },
   {
     title: "Fail-closed forwarding",
     summary:
-      "A delivery whose signature verification fails is stored with its reason and never forwarded; one Studio could not check at all is held and answered 503, so PayPal redelivers instead of treating it as handled.",
+      "A delivery whose signature verification fails is stored with its reason and never forwarded; one PayPal Emulator could not check at all is held and answered 503, so PayPal redelivers instead of treating it as handled.",
     href: "/docs/webhooks",
     area: "Webhooks",
   },
   {
     title: "Real signature verification",
     summary:
-      "Every emulator delivery is signed the way PayPal signs, SHA256withRSA with a per-install certificate, so PayPal's official Node verification snippet verifies it unchanged, and the emulator's verify endpoint recomputes the signature rather than answering SUCCESS blindly: a tampered payload gets FAILURE. Poll-mode forwards and replayed samples, which PayPal never signed, carry Studio's documented HMAC and verify the same way.",
+      "Every emulator delivery is signed the way PayPal signs, SHA256withRSA with a per-install certificate, so PayPal's official Node verification snippet verifies it unchanged, and the emulator's verify endpoint recomputes the signature rather than answering SUCCESS blindly: a tampered payload gets FAILURE. Poll-mode forwards and replayed samples, which PayPal never signed, carry PayPal Emulator's documented HMAC and verify the same way.",
     href: "/docs/webhooks",
     area: "Webhooks",
     landing: {
@@ -365,7 +365,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Endpoint management",
     summary:
-      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving Studio, and edit which events one is subscribed to in place, which keeps the webhook id every stored delivery refers to.",
+      "Create, inspect, and delete the webhook endpoints registered with your PayPal app without leaving PayPal Emulator, and edit which events one is subscribed to in place, which keeps the webhook id every stored delivery refers to.",
     href: "/dashboard/webhooks",
     area: "Webhooks",
   },
@@ -433,7 +433,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Debugging session export",
     summary:
-      "Any journey, or a single request, delivery or resource, exports as one redacted zip a teammate or PayPal support can open without Studio: the trace, requests and responses, webhook headers and payloads, forwarding attempts, error explanations and your notes, each labeled by source, previewed file by file before it is saved, and never uploaded.",
+      "Any journey, or a single request, delivery or resource, exports as one redacted zip a teammate or PayPal support can open without PayPal Emulator: the trace, requests and responses, webhook headers and payloads, forwarding attempts, error explanations and your notes, each labeled by source, previewed file by file before it is saved, and never uploaded.",
     href: "/docs/journeys",
     area: "Your integration, observed",
   },
@@ -475,7 +475,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Activity feed",
     summary:
-      "Payments, webhook deliveries and subscribers in one newest-first feed: in the sidebar in miniature and in full on its own page, with an unseen count on that one nav row measured from when Studio ingested each row, not from PayPal's own timestamps.",
+      "Payments, webhook deliveries and subscribers in one newest-first feed: in the sidebar in miniature and in full on its own page, with an unseen count on that one nav row measured from when PayPal Emulator ingested each row, not from PayPal's own timestamps.",
     href: "/dashboard/activity",
     area: "Your integration, observed",
   },
@@ -512,7 +512,7 @@ export const FEATURES: Feature[] = [
   {
     title: "API Explorer",
     summary:
-      "Author and send any request in PayPal's published API catalog from inside Studio: the fields are built from the operation's own OpenAPI schema, the call leaves through the recording proxy at whichever API target you are on, and it lands in the request log redacted like every other call.",
+      "Author and send any request in PayPal's published API catalog from inside PayPal Emulator: the fields are built from the operation's own OpenAPI schema, the call leaves through the recording proxy at whichever API target you are on, and it lands in the request log redacted like every other call.",
     href: "/docs/api-explorer",
     area: "Tooling & automation",
   },
@@ -554,14 +554,14 @@ export const FEATURES: Feature[] = [
   {
     title: "Command palette actions",
     summary:
-      "Cmd+K also runs Studio: the relay, sync, mode, order, event, journey, and catalog verbs, each through the Server Action its MCP tool calls, and only where the mode allows.",
+      "Cmd+K also runs PayPal Emulator: the relay, sync, mode, order, event, journey, and catalog verbs, each through the Server Action its MCP tool calls, and only where the mode allows.",
     href: "/docs/command-palette",
     area: "Tooling & automation",
   },
   {
     title: "Built-in docs",
     summary:
-      "MDX documentation shipped with Studio and served locally, covering the emulator's API surface, the webhook contract, and every feature on this page.",
+      "MDX documentation shipped with PayPal Emulator and served locally, covering the emulator's API surface, the webhook contract, and every feature on this page.",
     href: "/docs",
     area: "Tooling & automation",
   },
@@ -591,7 +591,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Payments before PayPal reports them",
     summary:
-      "An order your app captures or authorizes through the recording proxy is on the Payments page straight away, marked as one Studio observed. A create is listed too when your app asked PayPal for the full representation, because the minimal create answer carries no amount and Studio will not invent a currency. PayPal's reporting API can take three hours to publish the payment, and until it does the row is listed but not counted in the Overview figures. The reporting row replaces it when it arrives.",
+      "An order your app captures or authorizes through the recording proxy is on the Payments page straight away, marked as one PayPal Emulator observed. A create is listed too when your app asked PayPal for the full representation, because the minimal create answer carries no amount and PayPal Emulator will not invent a currency. PayPal's reporting API can take three hours to publish the payment, and until it does the row is listed but not counted in the Overview figures. The reporting row replaces it when it arrives.",
     href: "/docs/modes",
     area: "Environments & operations",
   },
@@ -619,7 +619,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Redacted diagnostic bundle",
     summary:
-      "Export an allow-listed JSON snapshot of Studio's version, config presence flags, recent syncs, health checks, API request metadata, and webhook delivery outcomes, previewed in full before it is saved, and never uploaded.",
+      "Export an allow-listed JSON snapshot of PayPal Emulator's version, config presence flags, recent syncs, health checks, API request metadata, and webhook delivery outcomes, previewed in full before it is saved, and never uploaded.",
     href: "/dashboard/settings?tab=maintenance",
     area: "Environments & operations",
   },
@@ -633,7 +633,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Account balances",
     summary:
-      "The Overview shows GET /v1/reporting/balances per currency, with the available and withheld figures PayPal reported; offline the emulator answers from the payments Studio holds.",
+      "The Overview shows GET /v1/reporting/balances per currency, with the available and withheld figures PayPal reported; offline the emulator answers from the payments PayPal Emulator holds.",
     href: "/dashboard",
     area: "Environments & operations",
   },

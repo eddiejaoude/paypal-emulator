@@ -11,7 +11,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 
 interface Props {
   status: CatalogStatus;
-  /** The mode Studio is in — Apply targets it, so the copy names it. */
+  /** The mode PayPal Emulator is in — Apply targets it, so the copy names it. */
   mode: StudioMode;
 }
 
@@ -23,7 +23,7 @@ interface Props {
 export function CatalogApply({ status, mode }: Props) {
   const { run, isPending, error, setError } = useServerAction({
     fallbackError:
-      "Studio could not apply the catalog. Reload the page to see what " +
+      "PayPal Emulator could not apply the catalog. Reload the page to see what " +
       "landed, then apply again.",
   });
   const [done, setDone] = useState<string | null>(null);

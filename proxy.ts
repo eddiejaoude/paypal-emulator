@@ -7,9 +7,9 @@ import { isTunnelRequest } from "@/lib/request-origin";
  * Gate for tunnel traffic, and the live version stamp on dashboard renders.
  *
  * The Cloudflare Quick Tunnel forwards the whole app (cloudflared can't scope
- * to a path), and Studio has no auth — so without this gate the public tunnel
+ * to a path), and PayPal Emulator has no auth — so without this gate the public tunnel
  * URL would expose every page, Server Action, and API route to the internet,
- * with Studio's PayPal credentials behind them.
+ * with PayPal Emulator's PayPal credentials behind them.
  *
  * A request is tunnelled when a Cloudflare edge header is present or its Host
  * is not localhost / 127.0.0.1 / [::1], so:

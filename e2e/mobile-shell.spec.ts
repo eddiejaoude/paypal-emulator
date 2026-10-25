@@ -374,7 +374,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     await expect(
       page.locator('[data-testid="sandbox-switcher"] button[aria-haspopup]'),
     ).toHaveAccessibleName(
-      /Checkout sandbox, not in use, credentials not verified yet\. Studio is using/,
+      /Checkout sandbox, not in use, credentials not verified yet\. PayPal Emulator is using/,
       { timeout: 15_000 },
     );
     await expect(menu).toHaveCount(0);
@@ -515,7 +515,10 @@ test.describe("The setup wizard on a Pixel 7", () => {
     const cont = page.getByRole("button", { name: "Continue" });
     await expect(cont).toHaveAttribute("data-hydrated", "true");
 
-    for (const heading of ["Welcome to PayPal Studio", "Create a PayPal app"]) {
+    for (const heading of [
+      "Welcome to PayPal Emulator",
+      "Create a PayPal app",
+    ]) {
       await expect(page.getByRole("heading", { name: heading })).toBeVisible();
       await expect(offline, heading).toHaveCount(1);
       const a = await offline.boundingBox();

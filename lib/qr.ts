@@ -2,7 +2,7 @@
  * A QR code encoder — byte mode, error correction level M, versions 1 to 15 —
  * and the PNG rendering of one.
  *
- * WHY THIS IS HERE RATHER THAN A DEPENDENCY. Studio needs one QR code: the
+ * WHY THIS IS HERE RATHER THAN A DEPENDENCY. PayPal Emulator needs one QR code: the
  * invoice code PayPal's Invoicing v2 `generate-qr-code` answers with. A QR
  * code that is not scannable is a fabricated artifact — worse than no image —
  * so the code this produces is a real one, encoded to ISO/IEC 18004, and the
@@ -17,7 +17,7 @@
  * bytes), the other three error correction levels, versions past 15, and
  * structured append. Level M is the level a QR generator conventionally
  * defaults to (roughly 15% of codewords recoverable) and version 15 holds 412
- * bytes of payload — a URL an order of magnitude longer than any Studio
+ * bytes of payload — a URL an order of magnitude longer than any PayPal Emulator
  * emits. Anything longer throws rather than silently encoding a truncation.
  *
  * References: ISO/IEC 18004 (the tables and the mask penalty rules below are

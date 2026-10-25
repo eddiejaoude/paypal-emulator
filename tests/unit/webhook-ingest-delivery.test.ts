@@ -14,7 +14,7 @@
  *
  * The claims these tests exist to defend (#345): every attempt PayPal makes
  * and PayPal signed reaches the developer's app, the app's answer is what
- * PayPal is told, and however many attempts arrive, Studio stores the event
+ * PayPal is told, and however many attempts arrive, PayPal Emulator stores the event
  * once and applies it to its own tables once. A transmission id reused on
  * different bytes, a rejected event's redelivery, and a body that is not the
  * stored one never reach the app at all.
@@ -172,7 +172,7 @@ describe("handleDelivery — a delivery off the tunnel", () => {
     try {
       const { res, body } = await deliver({ rawBody, transmissionId });
 
-      // A tunnel caller gets a bare acknowledgement. Studio owes an
+      // A tunnel caller gets a bare acknowledgement. PayPal Emulator owes an
       // unauthenticated sender nothing beyond "your bytes arrived".
       expect(res.status).toBe(200);
       expect(body).toEqual({ received: true });
@@ -248,7 +248,7 @@ describe("handleDelivery — a delivery off the tunnel", () => {
 
   it("answers signature-less junk definitively rather than holding it", async () => {
     // Without this, anyone could post unsigned junk at the tunnel during a
-    // PayPal outage and have Studio answer 503 forever behind a queue it can
+    // PayPal outage and have PayPal Emulator answer 503 forever behind a queue it can
     // never resolve.
     const { eventId, transmissionId } = ids("junk");
     router.on(VERIFY_PATH, { text: "<html>outage</html>" });
@@ -321,7 +321,7 @@ describe("handleDelivery — one event, one forward", () => {
 
   it("relays a verbatim replay of a verified attempt, and stores it once", async () => {
     // Same transmission id, bytes and headers: the signature is genuine, so
-    // PayPal confirms it again and Studio relays it like any redelivery
+    // PayPal confirms it again and PayPal Emulator relays it like any redelivery
     // (SECURITY.md). Storage and processing are what stay once; the
     // handler's de-duplication by event id is what absorbs the replay.
     const { eventId, transmissionId } = ids("replay-verbatim");
@@ -470,7 +470,7 @@ describe("handleDelivery — recovering a held delivery", () => {
     );
 
     // A third attempt (PayPal is at-least-once) reaches the app too, as it
-    // would with no Studio in between, under its own signature. It is not
+    // would with no PayPal Emulator in between, under its own signature. It is not
     // stored again: still one row, with one forward attempt per delivery.
     const third = await deliver({
       rawBody,
@@ -568,7 +568,7 @@ describe("handleDelivery — recovering a held delivery", () => {
       deliver({ rawBody, transmissionId: `${transmissionId}-b` }),
     ]);
 
-    // Exactly one won the promotion, so Studio processes the event once.
+    // Exactly one won the promotion, so PayPal Emulator processes the event once.
     // Both attempts are PayPal's and both verified, so the app sees both, as
     // it would from PayPal directly.
     expect(both.map((r) => r.res.status)).toEqual([200, 200]);
@@ -642,7 +642,7 @@ describe("handleDelivery — what PayPal is told about the handler's answer", ()
       // The forward was awaited, so its attempt is on the row already.
       const stored = await row(transmissionId);
       expect(stored.attempts).toHaveLength(1);
-      // Studio's own record of the event does not depend on the handler.
+      // PayPal Emulator's own record of the event does not depend on the handler.
       expect(stored.verification).toBe("verified");
     },
   );
@@ -886,7 +886,7 @@ describe("handleDelivery — what PayPal is told about the handler's answer", ()
       { trigger: "delivery", id: redelivered },
       { trigger: "retry", id: transmissionId },
     ]);
-    // Three attempts, one of which Studio re-sent: the feed's Retries reads
+    // Three attempts, one of which PayPal Emulator re-sent: the feed's Retries reads
     // 1, not the 2 that counting every attempt after the first would give.
     const { toWebhookEvent } = await openMapping();
     expect(toWebhookEvent(stored).retries).toBe(1);
@@ -1030,7 +1030,7 @@ describe("handleDelivery — a delivery that reached loopback", () => {
     expect(body.blocked).toBe(false);
     expect(body.blockReason).toBe("signature-failed");
     expect(body.overridden).toBe(true);
-    // The relay says on the wire that Studio rejected it, so a handler can
+    // The relay says on the wire that PayPal Emulator rejected it, so a handler can
     // refuse it even if the developer forgot the flag was on.
     expect(
       at(router.to(FORWARD_URL), 0).headers["x-studio-forward-override"],
@@ -1060,7 +1060,7 @@ describe("handleDelivery — a delivery that reached loopback", () => {
 });
 
 /**
- * A Studio-signed emulator delivery whose body was altered after signing —
+ * A PayPal Emulator-signed emulator delivery whose body was altered after signing —
  * the one local delivery the policy refuses by default.
  */
 async function tamperedStudioDelivery(): Promise<{
@@ -1198,7 +1198,7 @@ describe("retryForward", () => {
     );
   });
 
-  it("records a refusal by the app as an attempt, not a Studio error", async () => {
+  it("records a refusal by the app as an attempt, not a PayPal Emulator error", async () => {
     router.on(FORWARD_URL, { status: 422, json: { error: "nope" } });
     const event = await stored({ verification: "verified" });
     const { retryForward } = await openIngest();
@@ -1212,7 +1212,7 @@ describe("retryForward", () => {
   });
 
   it("refuses to re-send a delivery the policy rejected", async () => {
-    // A delivery Studio refused to relay cannot be relayed by clicking retry
+    // A delivery PayPal Emulator refused to relay cannot be relayed by clicking retry
     // either — the receive path and this path obey ONE policy.
     const event = await stored({ verification: "failed" });
     const { retryForward } = await openIngest();
@@ -1259,7 +1259,7 @@ describe("retryForward", () => {
     ).toBe("signature-failed");
   });
 
-  it("answers 404 for an event Studio does not have", async () => {
+  it("answers 404 for an event PayPal Emulator does not have", async () => {
     const { retryForward } = await openIngest();
     const res = await retryForward("tx-never-stored");
     expect(res.status).toBe(404);
@@ -1267,7 +1267,7 @@ describe("retryForward", () => {
     // app/api. `name` is the stable key; `message` is free to be reworded.
     const body = (await res.json()) as PipelineAnswer;
     expect(body.name).toBe("STUDIO_EVENT_NOT_FOUND");
-    // The message names the id, so a 404 tells a typo from a delivery Studio
+    // The message names the id, so a 404 tells a typo from a delivery PayPal Emulator
     // never stored.
     expect(body.message).toContain("tx-never-stored");
   });
@@ -1393,7 +1393,7 @@ describe("reverifyDelivery", () => {
   });
 
   it("keeps it held when the token exchange fails, rather than settling it", async () => {
-    // A token Studio could not get is a Studio-side, temporary problem — it
+    // A token PayPal Emulator could not get is a PayPal Emulator-side, temporary problem — it
     // says nothing about the delivery, so the row must stay held rather than
     // acquire a verdict nobody gave.
     const id = await heldDelivery();
@@ -1407,7 +1407,7 @@ describe("reverifyDelivery", () => {
     expect(router.to(VERIFY_PATH)).toHaveLength(0);
   });
 
-  it("answers 404 for an event Studio does not have", async () => {
+  it("answers 404 for an event PayPal Emulator does not have", async () => {
     const { reverifyDelivery } = await openIngest();
     expect((await reverifyDelivery("tx-never-stored")).status).toBe(404);
   });
@@ -1429,12 +1429,12 @@ describe("reverifyDelivery", () => {
     expect(body.message).toContain("awaiting verification");
   });
 
-  it("refuses when Studio has no credentials to ask with", async () => {
-    // The state this really arises in: an offline Studio, whose feed shows a
+  it("refuses when PayPal Emulator has no credentials to ask with", async () => {
+    // The state this really arises in: an offline PayPal Emulator, whose feed shows a
     // held delivery (a seeded sample, or one stored before the credentials
     // were removed). Re-verification asks PayPal directly, so there is
     // nothing to ask with — and the credential check is also what puts
-    // Studio in offline mode, so the row has to be one offline mode can see.
+    // PayPal Emulator in offline mode, so the row has to be one offline mode can see.
     await clearStoredProfiles();
     const { addEvent } = await openStore();
     const { eventId, transmissionId } = ids("offline-held");
@@ -1462,7 +1462,7 @@ describe("reverifyDelivery", () => {
     expect(router.calls).toHaveLength(0);
   });
 
-  it("refuses when Studio never recorded which endpoint received the delivery", async () => {
+  it("refuses when PayPal Emulator never recorded which endpoint received the delivery", async () => {
     // A newer tunnel's id would answer FAILURE for a perfectly good
     // delivery: better to say we cannot check than to record a verdict that
     // isn't one.
@@ -1794,7 +1794,7 @@ describe("processStored records what processing came to (#876)", () => {
       "no-resource",
     ],
     [
-      "an event type Studio does not act on",
+      "an event type PayPal Emulator does not act on",
       "CHECKOUT.ORDER.APPROVED",
       (eventId: string) => activated(eventId, { id: `ORDER-${eventId}` }),
       "unsupported-event-type",
@@ -1895,7 +1895,7 @@ describe("one processing pass however many attempts reach the handler", () => {
   /**
    * Replace the processing module with one that records every body it is
    * asked to apply, then run `scenario` against the re-imported pipeline.
-   * Studio's financial processing is what must stay once per event while
+   * PayPal Emulator's financial processing is what must stay once per event while
    * PayPal's redeliveries are made visible to the handler (#345).
    */
   async function countingApplications(

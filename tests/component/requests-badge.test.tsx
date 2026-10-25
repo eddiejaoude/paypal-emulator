@@ -1,7 +1,7 @@
 /**
  * The rail's two count badges, drawn by `NavRow` in components/layout/sidebar.
  *
- * The API Requests row is the second badged row Studio has ever had, and
+ * The API Requests row is the second badged row PayPal Emulator has ever had, and
  * adding it is what turned the badge's wording from a constant into a prop:
  * the chip used to say "items since you last opened Activity" and " unseen"
  * no matter which row it sat on, so a requests count would have described

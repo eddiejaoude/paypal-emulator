@@ -3,7 +3,7 @@
  * leave alone, and what counts as money.
  *
  * The bug this pins (#324): `replacePayments` used to run an unscoped
- * `DELETE FROM synced_transactions`, so a payment Studio had observed before
+ * `DELETE FROM synced_transactions`, so a payment PayPal Emulator had observed before
  * PayPal published it was destroyed by the next sync. Transaction Search
  * takes up to three hours, so the replacement row did not exist yet and the
  * developer watched a payment they had just made disappear.
@@ -180,7 +180,7 @@ describe("supersede: the published row replaces the observation", () => {
       ["reporting"],
     );
 
-    // Same payment, so the same moment Studio first saw it. Without this the
+    // Same payment, so the same moment PayPal Emulator first saw it. Without this the
     // Activity badge re-announces it hours later as something new.
     expect(await firstSeenAt("TXN-PUBLISHED")).toBe(before);
   });

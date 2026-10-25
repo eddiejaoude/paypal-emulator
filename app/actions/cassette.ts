@@ -5,7 +5,7 @@
  *
  * Each one is local control over what the proxy does with real credentials and
  * with recorded traffic, so each goes through `assertLocalRequest`: a tunnelled
- * or cross-origin caller must not be able to start a recording, point Studio at
+ * or cross-origin caller must not be able to start a recording, point PayPal Emulator at
  * a cassette, or delete one (#24).
  *
  * The mode gate lives here rather than in the component: record needs a real
@@ -42,14 +42,14 @@ export async function updateCassetteMode(
   const offline = await isOffline();
   if (mode === "record" && offline) {
     return fail(
-      "Recording needs a real target. Switch Studio to Sandbox first: " +
+      "Recording needs a real target. Switch PayPal Emulator to Sandbox first: " +
         "there is nothing to record off the emulator.",
     );
   }
   if (mode === "replay" && !offline) {
     return fail(
       "Replay serves recorded answers instead of calling PayPal, so it only " +
-        "runs offline. Switch Studio to Offline first.",
+        "runs offline. Switch PayPal Emulator to Offline first.",
     );
   }
   const { session } = await setCassetteMode(mode);
