@@ -476,8 +476,11 @@ function applyMember(draft: PatchDraft, member: Json): EmulatorResponse | null {
  * prose and its own order, `event_types` ahead of `url` (#692, measured
  * credentialed on 2026-10-02). An entry whose `name` is a string is not
  * checked against PayPal's catalogue here: sandbox refuses an unknown name
- * `event_types[0].name` "Not a valid event name", and the create route
- * accepts one offline too, pending the options posted on #760.
+ * `event_types[0].name` "Not a valid event name", and this route and the
+ * create both accept one. #760 chose to record that rather than refuse on a
+ * list nobody has measured sandbox against (WEBHOOK_PATCH_ANY_EVENT_NAME and
+ * WEBHOOK_CREATE_ANY_EVENT_NAME in lib/emulator/compatibility-matrix.ts);
+ * #1146 measures the list and owns the refusal.
  */
 function endpointValidation(
   url: unknown,
