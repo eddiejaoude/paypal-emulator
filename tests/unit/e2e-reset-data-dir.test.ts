@@ -231,7 +231,7 @@ const REFUSED: ReadonlyArray<
   ],
   ["the filesystem root", () => "/", /repository root .*, or above it/],
   [
-    "a legacy flat sibling",
+    "a root-level sibling named like a data dir",
     () => ".paypal-emulator-switch",
     /a sibling of .*\.paypal-emulator-e2e/,
   ],

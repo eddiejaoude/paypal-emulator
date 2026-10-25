@@ -1542,8 +1542,9 @@ export async function ensureSchema(db: Client): Promise<void> {
 
   // The activity watermark starts at the moment this file first opens under
   // a build that has the column, so nothing already stored counts as unseen:
-  // an adopted database has no news in it, only history. INSERT OR IGNORE,
-  // so every later open leaves the developer's own mark alone.
+  // a file an earlier release created has no news in it, only history.
+  // INSERT OR IGNORE, so every later open leaves the developer's own mark
+  // alone.
   //
   // A fresh offline install then seeds the sample dataset milliseconds after
   // this, which WOULD count — so the seeder marks itself seen when it
@@ -1554,11 +1555,12 @@ export async function ensureSchema(db: Client): Promise<void> {
     args: [ACTIVITY_SEEN_KEY, nowIso()],
   });
   // The requests watermark is seeded on the same terms and for the same
-  // reason: the 500 recorded exchanges an adopted file may already hold are
-  // history. The sample requests the offline seeder writes need no mark of
-  // their own — the count excludes them by id prefix (lib/api-log-store.ts),
-  // because lib/sample-freshness.ts re-dates them on every staleness check
-  // and they would otherwise re-announce themselves forever.
+  // reason: the 500 recorded exchanges a file an earlier release created may
+  // already hold are history. The sample requests the offline seeder writes
+  // need no mark of their own — the count excludes them by id prefix
+  // (lib/api-log-store.ts), because lib/sample-freshness.ts re-dates them on
+  // every staleness check and they would otherwise re-announce themselves
+  // forever.
   await db.execute({
     sql: `INSERT OR IGNORE INTO paypal_emulator_config (key, value) VALUES (?, ?)`,
     args: [REQUESTS_SEEN_KEY, nowIso()],

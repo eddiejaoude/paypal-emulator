@@ -2,11 +2,12 @@
  * Tests for `npm run clean` (scripts/clean.mjs).
  *
  * The script deletes directories, so what it must NOT delete is the contract
- * that matters: `.paypal-emulator/` holds developer data that cannot be fetched again,
- * `.paypal-emulator-e2e/` (and any legacy flat `.paypal-emulator-*` dir) belongs to the e2e
- * servers, and the repository root carries tracked files whose names start
- * like a target (`coverage-floors.json`). Each case seeds a throwaway root,
- * never the checkout, so a regression cannot reach real data.
+ * that matters: `.paypal-emulator/` holds developer data that cannot be
+ * fetched again, `.paypal-emulator-e2e/` belongs to the e2e servers, any other
+ * `.paypal-emulator-*` dir is not the script's to judge, and the repository
+ * root carries tracked files whose names start like a target
+ * (`coverage-floors.json`). Each case seeds a throwaway root, never the
+ * checkout, so a regression cannot reach real data.
  */
 import {
   existsSync,
@@ -48,7 +49,7 @@ function seed({
 }
 
 describe("npm run clean", () => {
-  it("removes every listed output directory and keeps .paypal-emulator and .paypal-emulator-* data dirs", () => {
+  it("removes every listed output directory and keeps every .paypal-emulator dir", () => {
     const root = seed({
       dirs: [
         ".next",
