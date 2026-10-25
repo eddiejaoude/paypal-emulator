@@ -830,6 +830,75 @@ describe("PATCH /v1/notifications/webhooks/{id}", () => {
     });
   });
 
+  it("boundary, keeps accepting an event name sandbox refuses, on the patch and the create", async () => {
+    // The patch row is MEASURED at sandbox (#692's probe, recorded on #760):
+    // `NOT.A.REAL.EVENT` is 400 VALIDATION_ERROR `event_types[0].name` "Not
+    // a valid event name". The create row is inferred from the patch's. #760
+    // chose to record both as differences rather than refuse on a list
+    // nobody has measured sandbox against: WEBHOOK_PATCH_ANY_EVENT_NAME and
+    // WEBHOOK_CREATE_ANY_EVENT_NAME in lib/emulator/compatibility-matrix.ts.
+    // #1146 owns the refusal. Beside the measured name: a typo of a real
+    // one, and a real PayPal name Studio never emits (it is not in
+    // WEBHOOK_EVENTS), which a refusal on Studio's own list would wrongly
+    // turn away.
+    const names = [
+      "NOT.A.REAL.EVENT",
+      "PAYMENT.CAPTURE.COMPLETE",
+      "CHECKOUT.ORDER.COMPLETED",
+    ];
+    const created = await endpoint();
+
+    const patched = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [
+        {
+          op: "replace",
+          path: "/event_types",
+          value: names.map((name) => ({ name })),
+        },
+      ],
+    );
+    expect(patched.status).toBe(200);
+    expect(patched.body).toMatchObject({
+      event_types: names.map((name) => ({ name })),
+    });
+
+    const url = "https://unknown-names.example.com/hooks";
+    const fresh = await call("POST", ["v1", "notifications", "webhooks"], {
+      url,
+      event_types: names.map((name) => ({ name })),
+    });
+    expect(fresh.status).toBe(201);
+    expect(fresh.body).toMatchObject({
+      event_types: names.map((name) => ({ name })),
+    });
+
+    // Both are stored, not only echoed.
+    const stored = await store.getSyncedWebhookEndpoints();
+    expect(stored.find((row) => row.id === created.id)?.events).toEqual(names);
+    expect(stored.find((row) => row.url === url)?.events).toEqual(names);
+
+    // The edge of the difference: a blank name is still refused on the
+    // patch, as sandbox refuses it, so "any name" stops at a non-blank one.
+    const blank = await call(
+      "PATCH",
+      ["v1", "notifications", "webhooks", created.id],
+      [{ op: "replace", path: "/event_types", value: [{ name: " " }] }],
+    );
+    expect(blank.status).toBe(400);
+    expect(blank.body).toMatchObject({
+      name: "VALIDATION_ERROR",
+      details: [
+        { field: "event_types[0].name", issue: "Not a valid event name" },
+        {
+          field: "event_types[0].name",
+          issue: "Required field cannot be blank",
+        },
+      ],
+    });
+  });
+
   it("boundary, refuses an empty patch with PayPal's own name, and 404s an unknown id", async () => {
     const created = await endpoint();
     // One of two patch routes in the emulator that refuse a no-op, and the
