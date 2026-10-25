@@ -111,7 +111,7 @@ function renderRail() {
   return within(screen.getByRole("complementary"));
 }
 
-const STATUS = /^Not running\. Restart with npm run demo to start both\.$/;
+const STATUS = /^Not running\. Stop PayPal Emulator, then run npm run demo\.$/;
 
 describe("the example store status", () => {
   it("says the store is not running, as the link's description", async () => {

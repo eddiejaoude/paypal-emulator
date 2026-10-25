@@ -522,11 +522,14 @@ function SidebarPanel({
   return (
     <>
       {/* Logo */}
-      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-zinc-800 px-4">
+      {/* gap-2 and the pill's px-1.5 are what fit "PayPal Emulator" on one
+          line in the 224px rail (measured: 5px to spare); at gap-2.5 and
+          px-2 the name wrapped to two lines. */}
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-zinc-800 px-4">
         <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
           <IconPayPalEmulatorMark />
         </div>
-        <span className="text-sm font-semibold tracking-tight text-zinc-50">
+        <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-zinc-50">
           PayPal Emulator
         </span>
         {/* blue-700, not blue-500: white on blue-500 measures 3.76:1, and at
@@ -535,7 +538,7 @@ function SidebarPanel({
             dashboard route, and e2e/a11y.spec.ts fails the whole suite on
             serious findings. blue-700 is 6.83:1, so the pill keeps its bright
             treatment with headroom rather than sitting on the threshold. */}
-        <span className="rounded-full border border-blue-400 bg-blue-700 px-2 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wider text-white shadow-sm shadow-blue-700/30">
+        <span className="shrink-0 rounded-full border border-blue-400 bg-blue-700 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wider text-white shadow-sm shadow-blue-700/30">
           Beta
         </span>
       </div>
@@ -681,9 +684,8 @@ function SidebarPanel({
               id={storeStatusId}
               className="mt-1 px-2 text-[11px] leading-snug text-zinc-400"
             >
-              Not running. Restart with{" "}
-              <code className="font-mono text-zinc-300">npm run demo</code> to
-              start both.
+              Not running. Stop PayPal Emulator, then run{" "}
+              <code className="font-mono text-zinc-300">npm run demo</code>.
             </p>
           )}
         </div>
