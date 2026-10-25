@@ -1,5 +1,6 @@
 {
   "unit": { "lines": 94 },
+  "e2e": { "lines": 80 },
   "total": { "lines": 95, "branches": 87 },
   "lib/**": { "lines": 96, "branches": 89 },
   "app/**": { "lines": 91, "branches": 81 },

@@ -1,9 +1,10 @@
 /**
  * `scripts/coverage-gate.mjs` derives one project floor row per measured source
  * dir per METRIC, so `coverage-floors.json` must hold a `lines` and a
- * `branches` floor for `total` and for every dir in `SOURCE_DIRS` — plus
- * `unit`, which `vitest.config.ts` reads for the fast pre-commit run and which
- * is lines-only on purpose (see below).
+ * `branches` floor for `total` and for every dir in `SOURCE_DIRS`, plus
+ * `unit`, which `vitest.config.ts` reads for the fast pre-commit run, and
+ * `e2e`, which `scripts/coverage-e2e.mjs` reads for the e2e half alone. Both
+ * are lines-only on purpose (see below).
  *
  * A dir added to `SOURCE_DIRS` without a floor (or a floor left behind after a
  * dir is dropped) is only visible after the ~6-minute merged coverage run,
@@ -52,6 +53,11 @@ import {
   enforceUnitFloor,
   parseLcov,
 } from "../../scripts/coverage-common.mjs";
+import {
+  E2E_LCOV,
+  E2E_MARGIN_POINTS,
+  checkE2eFloor,
+} from "../../scripts/coverage-e2e.mjs";
 import { scrubGitEnv } from "../../scripts/git-env.mjs";
 import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 import floors from "../../coverage-floors.json" with { type: "json" };
@@ -65,8 +71,8 @@ const byScope: Record<
 const MERGED_SCOPES = ["total", ...SOURCE_DIRS.map((dir) => `${dir}/**`)];
 
 describe("coverage-floors.json", () => {
-  it("holds exactly the scopes the gate and the unit provider read", () => {
-    const expected = ["unit", ...MERGED_SCOPES];
+  it("holds exactly the scopes the gate and the two per-half floors read", () => {
+    const expected = ["unit", "e2e", ...MERGED_SCOPES];
     expect(Object.keys(floors).toSorted()).toEqual(expected.toSorted());
   });
 
@@ -110,6 +116,13 @@ describe("coverage-floors.json", () => {
     // commit) is on the issue and in CONTRIBUTING; this holds the mechanism.
     expect(byScope.unit?.lines).toBeTypeOf("number");
     expect(Object.keys(byScope.unit ?? {})).toEqual(["lines"]);
+  });
+
+  it("leaves `e2e` on lines alone", () => {
+    // Same mechanism as `unit`: `scripts/coverage-e2e.mjs` reads `e2e.lines`
+    // and nothing else, so a second key would read as gated and not be.
+    expect(byScope.e2e?.lines).toBeTypeOf("number");
+    expect(Object.keys(byScope.e2e ?? {})).toEqual(["lines"]);
   });
 });
 
@@ -178,6 +191,9 @@ type Measured = { lines: Fraction; branches: Fraction };
  */
 const SANDBOX_FLOORS = {
   unit: { lines: 93 },
+  // Above every figure the synthetic report measures, so the gate refusing a
+  // case would be the first sign it had started reading the e2e half's floor.
+  e2e: { lines: 100 },
   total: { lines: 90, branches: 70 },
   "lib/**": { lines: 96, branches: 77 },
   "app/**": { lines: 91, branches: 69 },
@@ -793,6 +809,95 @@ describe("the unit floor (#442)", () => {
       }
     });
   }
+});
+
+/**
+ * The e2e half's own floor (#1007), held in process like the unit one:
+ * `checkE2eFloor` returns its verdict and `main` only prints it and exits, so
+ * the boundary is observable without a coverage run.
+ */
+const E2E_FLOOR = 80;
+
+/** The e2e half's report as `parseLcov` hands it over: `hit` of 10000 lines. */
+const e2eReport = (hit: number) =>
+  parseLcov(
+    `${record("app/a.ts", {
+      lines: { hit, of: 10000 },
+      branches: { hit: 0, of: 0 },
+    })}\n`,
+  );
+
+/** Where the margin rule says the floor may move: this many points clear. */
+const MARGIN_HIT = (E2E_FLOOR + E2E_MARGIN_POINTS) * 100;
+
+describe("the e2e floor (#1007)", () => {
+  it.each<[string, number, boolean, readonly string[], readonly string[]]>([
+    [
+      "passes exactly on the floor",
+      E2E_FLOOR * 100,
+      true,
+      [
+        `\u2713 The e2e half measured 80.00% lines in ${E2E_LCOV}`,
+        "0.00 points clear of its floor of 80% (e2e.lines)",
+      ],
+      ["may be raised"],
+    ],
+    [
+      "refuses one hundredth under the floor, naming the half, the figure and the floor",
+      E2E_FLOOR * 100 - 1,
+      false,
+      [
+        `\u2717 The e2e half measured 79.99% lines in ${E2E_LCOV}`,
+        "under its floor of 80% (e2e.lines in coverage-floors.json) by 0.01 points",
+      ],
+      [],
+    ],
+    [
+      "stays quiet one hundredth short of a whole point above the margin",
+      MARGIN_HIT + 99,
+      true,
+      ["\u2713 The e2e half measured 85.99% lines", "5.99 points clear"],
+      ["may be raised"],
+    ],
+    [
+      "names the raise once the margin leaves room for the next integer",
+      MARGIN_HIT + 100,
+      true,
+      [
+        "\u2191 The e2e half measured 86.00% lines",
+        "the floor may be raised to 81 in coverage-floors.json",
+      ],
+      [],
+    ],
+  ])("%s", (_boundary, hit, pass, printed, absent) => {
+    const verdict = checkE2eFloor(e2eReport(hit), E2E_FLOOR);
+    expect(verdict.pass).toBe(pass);
+    for (const part of printed) expect(verdict.message).toContain(part);
+    for (const part of absent) expect(verdict.message).not.toContain(part);
+    // The last line of `npm run test:e2e:coverage`, and so of the pre-push
+    // gate's e2e step: copy a developer reads.
+    expect(verdict.message).not.toMatch(DASH);
+  });
+
+  it("refuses a report with no line records rather than reading it as 100%", () => {
+    const verdict = checkE2eFloor(parseLcov(""), E2E_FLOOR);
+    expect(verdict.pass).toBe(false);
+    expect(verdict.message).toContain(`${E2E_LCOV} carries no line records`);
+  });
+
+  it("refuses a floors file with no `e2e`.lines rather than skipping the check", () => {
+    const verdict = checkE2eFloor(e2eReport(E2E_FLOOR * 100), undefined);
+    expect(verdict.pass).toBe(false);
+    expect(verdict.message).toContain("has no `e2e`.lines floor");
+  });
+
+  it("is not read by the merged gate, so the 0.25 point ratchet never touches it", () => {
+    // SANDBOX_FLOORS carries an e2e floor of 100, above every figure the
+    // synthetic report measures: a gate that read it would refuse.
+    const run = runGate();
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).not.toContain("| `e2e`");
+  });
 });
 
 describe("the gate's git environment (#243)", () => {

@@ -1417,6 +1417,12 @@ uncovered, so the patch gate fails the author of the component instead.
   and therefore by any run with coverage on, which means `npm run test:unit`.
   Lines only, deliberately: this is the pre-commit inner loop, and the merged
   gate below already holds branches over the same code.
+- `e2e.lines`: the e2e half alone, before the merge, enforced by
+  `scripts/coverage-e2e.mjs` against `coverage/e2e/lcov.info` as the last step
+  of `npm run test:e2e:coverage`. Lines only, like `unit.lines`. It exists so
+  a drop in what the e2e suite reaches fails under its own name, rather than
+  surfacing as a merged scope under its floor with nothing pointing at the
+  e2e half (#976, #1007).
 - `total`, and one entry per scope (`lib/**`, `app/**`, `components/**`) on
   the merged report, each gating **`lines` and `branches`** (enforced by the
   gate). The three scopes exist because a single average hides a whole layer:
@@ -1480,6 +1486,20 @@ after its coverage summary: "bump the floor to 95 in coverage-floors.json
 surfaces read their states and their wording from
 `scripts/coverage-common.mjs` (`floorState`, `FLOOR_NOTES`), so the table and
 the unit line cannot drift into two sentences for one state (#442).
+
+**The e2e floor keeps a 5 point margin instead** (#1007). The 0.25 point
+band does not apply to `e2e.lines`, and the merged gate never reads it. The
+e2e figure moves for honest reasons: a pull request whose new code only unit
+tests reach lowers it with nothing wrong. So the floor sits 5 points under
+the measured e2e figure, rounded down to a whole number
+(`E2E_MARGIN_POINTS` in `scripts/coverage-e2e.mjs`). Two healthy runs
+differed by 0.37 points, and the run that lost an input sat 22.76 points
+under them, so 5 points catches that loss and leaves room for ordinary
+movement. The floor may be raised when the figure sits more than 5 points
+above it, to the greatest integer that still leaves 5 points clear; the e2e
+step prints "the floor may be raised to 81" (or whichever integer) when one
+exists. It is never lowered without a recorded reason: a pull request that
+lowers it states the measured figure and why in its body.
 
 The 0.25 qualification is the gate's own headroom band (see the paragraph
 below), and it is there because an integer floor leaves exactly the fractional

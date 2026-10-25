@@ -635,11 +635,13 @@ export const withUnionedBranches = (lcov, unioned) => {
 };
 
 // ------------------------------------------------------------ floor headroom
-// A passing figure is three states, not one, on both floors this repository
-// enforces. `ok` used to cover everything from "0.00 points clear" to "1.00
-// points clear", and a floor equal to the figure that just set it does not
-// gate its own branch: the patch's own lines join the population on merge, so
-// the deficit lands on whoever pushes (or, for `unit.lines`, commits) next.
+// A passing figure is three states, not one, on both ratcheted floors this
+// repository enforces (the merged gate's and `unit.lines`; `e2e.lines` keeps a
+// wide margin instead, see scripts/coverage-e2e.mjs). `ok` used to cover
+// everything from "0.00 points clear" to "1.00 points clear", and a floor
+// equal to the figure that just set it does not gate its own branch: the
+// patch's own lines join the population on merge, so the deficit lands on
+// whoever pushes (or, for `unit.lines`, commits) next.
 // That is #427, where `lib/**` branches passed at 77.00 against a floor of 77
 // in #423 and the same code measured 76.98 once merged, with `.husky/pre-push`
 // refusing every developer's push.
@@ -696,7 +698,7 @@ export const FLOOR_NOTES = {
  * @param {number} points
  * @returns {number}
  */
-const hundredths = (points) => Math.round(points * 100);
+export const hundredths = (points) => Math.round(points * 100);
 
 /**
  * The greatest integer floor that leaves at least `band` points clear of
