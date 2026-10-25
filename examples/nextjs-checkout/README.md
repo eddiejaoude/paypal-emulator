@@ -53,10 +53,10 @@ The create-order request still uses the deprecated top-level `application_contex
 
 A **payment target** control sits in the bar at the very top of the app, above the storefront and on every page, because it governs every request the demo makes rather than the shop alone. It selects between two targets and nothing else:
 
-| Target                           | Where the demo's outbound calls go                         | Credentials                                                           |
-| -------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| Target                                    | Where the demo's outbound calls go                         | Credentials                                                                             |
+| ----------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | PayPal Emulator recording proxy (default) | `PAYPAL_API_BASE`, which has to be a loopback HTTP address | None. PayPal Emulator answers for the emulator's documented `paypal-emulator-mock` pair |
-| PayPal sandbox                   | `https://api-m.sandbox.paypal.com`                         | Your own sandbox `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`        |
+| PayPal sandbox                            | `https://api-m.sandbox.paypal.com`                         | Your own sandbox `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`                          |
 
 The choice is a session cookie, so it survives navigation, resets when the browser closes, and needs no restart. Any other address is refused with the reason, and production PayPal is not a target at all.
 

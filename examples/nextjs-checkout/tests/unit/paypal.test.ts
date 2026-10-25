@@ -141,7 +141,10 @@ describe("PayPal client boundaries", () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        jsonResponse({ access_token: "paypal-emulator-token", expires_in: 3_600 }),
+        jsonResponse({
+          access_token: "paypal-emulator-token",
+          expires_in: 3_600,
+        }),
       )
       .mockResolvedValueOnce(jsonResponse({ id: "ORDER-1", status: "VOIDED" }))
       .mockResolvedValueOnce(
@@ -191,16 +194,22 @@ describe("PayPal client boundaries", () => {
 
   it("verifies a forwarded delivery through PayPal Emulator and any other against PayPal", () => {
     expect(
-      webhookVerificationTarget(new Headers({ "x-paypal-emulator-forwarded": "1" })),
+      webhookVerificationTarget(
+        new Headers({ "x-paypal-emulator-forwarded": "1" }),
+      ),
     ).toBe("paypalEmulator");
     // PayPal Emulator re-forwards with the same marker, whatever it carries.
     expect(
-      webhookVerificationTarget(new Headers({ "x-paypal-emulator-forwarded": "retry" })),
+      webhookVerificationTarget(
+        new Headers({ "x-paypal-emulator-forwarded": "retry" }),
+      ),
     ).toBe("paypalEmulator");
     expect(webhookVerificationTarget(new Headers())).toBe("sandbox");
     // An empty value is not a PayPal Emulator forward: PayPal delivered it.
     expect(
-      webhookVerificationTarget(new Headers({ "x-paypal-emulator-forwarded": "" })),
+      webhookVerificationTarget(
+        new Headers({ "x-paypal-emulator-forwarded": "" }),
+      ),
     ).toBe("sandbox");
   });
 

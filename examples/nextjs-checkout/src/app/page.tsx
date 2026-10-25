@@ -63,7 +63,10 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="paypal-emulator-story" aria-labelledby="paypal-emulator-story-title">
+      <section
+        className="paypal-emulator-story"
+        aria-labelledby="paypal-emulator-story-title"
+      >
         <div>
           <p className="eyebrow">Behind this checkout</p>
           <h2 id="paypal-emulator-story-title">{copy.storyTitle}</h2>

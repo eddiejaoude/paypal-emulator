@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-test("completes an approved checkout against PayPal Emulator", async ({ page }) => {
+test("completes an approved checkout against PayPal Emulator", async ({
+  page,
+}) => {
   await page.goto("/");
   await expect(
     page.getByText("Active target: PayPal Emulator recording proxy"),
@@ -42,7 +44,9 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
 
   // Keyboard only: the radio group takes arrow keys, the submit button is the
   // next stop once the selection differs, and Enter applies the choice.
-  await page.getByRole("radio", { name: "PayPal Emulator recording proxy" }).focus();
+  await page
+    .getByRole("radio", { name: "PayPal Emulator recording proxy" })
+    .focus();
   await page.keyboard.press("ArrowDown");
   await expect(
     page.getByRole("radio", { name: "PayPal sandbox" }),
@@ -84,7 +88,9 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
   await expect(page).toHaveURL("/");
 
   // Back to PayPal Emulator, and the same browser completes a checkout again.
-  await page.getByRole("radio", { name: "PayPal Emulator recording proxy" }).check();
+  await page
+    .getByRole("radio", { name: "PayPal Emulator recording proxy" })
+    .check();
   await page.getByRole("button", { name: "Switch target" }).click();
   await expect(
     page.getByText("Active target: PayPal Emulator recording proxy"),

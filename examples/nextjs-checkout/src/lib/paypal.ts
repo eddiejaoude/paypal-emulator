@@ -266,7 +266,8 @@ function requestHeaders(
   headers: HeadersInit | undefined,
 ): Headers {
   const merged = new Headers(headers);
-  if (target === "paypalEmulator") merged.set(PAYPAL_EMULATOR_ORIGIN_HEADER, PAYPAL_EMULATOR_ORIGIN);
+  if (target === "paypalEmulator")
+    merged.set(PAYPAL_EMULATOR_ORIGIN_HEADER, PAYPAL_EMULATOR_ORIGIN);
   return merged;
 }
 
@@ -881,7 +882,9 @@ export function webhookSignatureDiagnostics(
  * nothing else; a delivery PayPal made itself can be verified only by PayPal.
  */
 export function webhookVerificationTarget(headers: Headers): CheckoutTarget {
-  return headers.get("x-paypal-emulator-forwarded") ? "paypalEmulator" : "sandbox";
+  return headers.get("x-paypal-emulator-forwarded")
+    ? "paypalEmulator"
+    : "sandbox";
 }
 
 export async function verifyWebhookDelivery(input: {
