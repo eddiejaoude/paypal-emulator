@@ -276,8 +276,12 @@ afterAll(() => {
 
 /**
  * What a run's sandbox is, beyond the passing default. Every field moves the
- * sandbox rather than the gate, because the point of running the script as a
- * subprocess is that each refusal is reached the way a developer reaches it.
+ * sandbox or the gate's environment rather than the gate itself, because the
+ * point of running the script as a subprocess is that each refusal is reached
+ * the way a developer reaches it. `env` and `globalGitConfig` are the
+ * run-side fields: `gateIn` reads them for the gate subprocess. Every other
+ * field shapes the directory `gateSandbox` builds, so a new option belongs to
+ * whichever of the two halves it changes.
  */
 type GateOptions = {
   /** `lib/**` branches, the figure the note-boundary cases move. */
