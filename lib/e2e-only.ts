@@ -7,7 +7,9 @@
  * they render or that "Try again" recovers. These routes are that seam, and
  * they are fenced the same way as the other test-only seams (the PayPal API
  * base, the seeded tunnel webhook id): environment variable only, never on in
- * a production build unless the operator sets it themselves.
+ * a production build unless the operator sets it themselves. The CSP probe
+ * (app/paypal-emulator-csp-probe) is fenced the same way: it renders a stored
+ * payload unescaped, which is only safe to offer a test (#870).
  *
  * Open in development because that is where a developer would reach for it,
  * and in a production build only under PAYPAL_EMULATOR_E2E=1, which the e2e suite sets
