@@ -2950,6 +2950,94 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
   });
 });
 
+// PayPal's ceiling, "Should be less than or equal to 999999999999999.99"
+// (https://developer.paypal.com/api/rest/reference/orders/v2/errors/). The
+// boundary rows are sandbox's answers to the same creates, credentialed on
+// 2026-10-28 (#853). Sandbox answers the ceiling itself, and any USD total
+// above 2000000.00, with TRANSACTION_LIMIT_EXCEEDED for the contract app's
+// account, a separate limit the emulator does not model (#1155).
+describe("POST /v2/checkout/orders — PayPal's ceiling", () => {
+  const TOTAL = "/purchase_units/@reference_id=='default'/amount/value";
+
+  function create(payload: Record<string, unknown>): Promise<EmulatorResponse> {
+    return call("POST", ["v2", "checkout", "orders"], payload);
+  }
+
+  for (const value of ["999999999999999.99", "0.01", "999999999999999.9"]) {
+    it(`passes the ceiling check for amount.value ${value}`, async () => {
+      const res = await create(orderWith({ amount: usd(value) }));
+      expect(res.status).toBe(201);
+    });
+  }
+
+  const OVER: Array<[string, Record<string, unknown>, string[][]]> = [
+    [
+      "amount.value 1000000000000000.00",
+      { amount: usd("1000000000000000.00") },
+      [[TOTAL, "MAX_VALUE_EXCEEDED"]],
+    ],
+    [
+      "amount.value 1000000000000000",
+      { amount: usd("1000000000000000") },
+      [[TOTAL, "MAX_VALUE_EXCEEDED"]],
+    ],
+    [
+      "amount.value 1000000000000000.01",
+      { amount: usd("1000000000000000.01") },
+      [[TOTAL, "MAX_VALUE_EXCEEDED"]],
+    ],
+    [
+      "amount.value 1000000000000000.1",
+      { amount: usd("1000000000000000.1") },
+      [[TOTAL, "MAX_VALUE_EXCEEDED"]],
+    ],
+    [
+      "JPY amount.value 1000000000000000",
+      { amount: { currency_code: "JPY", value: "1000000000000000" } },
+      [[TOTAL, "MAX_VALUE_EXCEEDED"]],
+    ],
+    [
+      "amount.value -1000000000000000.00, the floor alone",
+      { amount: usd("-1000000000000000.00") },
+      [[TOTAL, "CANNOT_BE_ZERO_OR_NEGATIVE"]],
+    ],
+    [
+      "amount.value 1000000000000000.001, the precision alone",
+      { amount: usd("1000000000000000.001") },
+      [[TOTAL, "DECIMAL_PRECISION"]],
+    ],
+  ];
+  for (const [name, unit, expected] of OVER) {
+    it(`answers ${name} with 422, as sandbox does`, async () => {
+      const res = await create(orderWith(unit));
+      expect(res.status).toBe(422);
+      expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+      expect(details(res).map((d) => [d.field, d.issue])).toEqual(expected);
+    });
+  }
+
+  // Sandbox answers this one MAX_VALUE_EXCEEDED alone; the emulator also
+  // names the AMOUNT_MISMATCH it causes, which #913 tracks.
+  it("answers breakdown item_total 1000000000000000.00 with MAX_VALUE_EXCEEDED at that field", async () => {
+    const res = await create(
+      orderWith({
+        amount: {
+          ...usd("10.00"),
+          breakdown: { item_total: usd("1000000000000000.00") },
+        },
+      }),
+    );
+    expect(res.status).toBe(422);
+    expect(details(res)).toContainEqual({
+      field:
+        "/purchase_units/@reference_id=='default'/amount/breakdown/item_total/value",
+      location: "body",
+      issue: "MAX_VALUE_EXCEEDED",
+      description: "Should be less than or equal to 999999999999999.99.",
+    });
+  });
+});
+
 // Every row is sandbox's answer to the same create, credentialed on
 // 2026-10-02 and 2026-10-09 (#811). HUF, JPY and TWD take no decimals
 // (https://developer.paypal.com/api/rest/reference/currency-codes/), and

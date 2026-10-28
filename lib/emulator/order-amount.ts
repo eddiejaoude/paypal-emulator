@@ -85,8 +85,29 @@ const BREAKDOWN_DEDUCTIONS: Record<string, true> = {
   discount: true,
 };
 
-/** Should be less than or equal to 999999999999999.99 (PayPal's ceiling). */
-const MAX_MINOR_UNITS = 99_999_999_999_999_999;
+/**
+ * PayPal's ceiling, 999999999999999.99, written as hundredths. It stays a
+ * digit string because it is above Number.MAX_SAFE_INTEGER: as a number it
+ * rounds to 1e17, and so does every value within a cent above it (#853).
+ */
+const MAX_HUNDREDTHS = "99999999999999999";
+
+/**
+ * True when a money string is above PayPal's ceiling, "Should be less than
+ * or equal to 999999999999999.99". Compared exactly as integers: the digits
+ * with the dot removed, both sides scaled to the value's own places (at
+ * least two), so "1000000000000000.00" is over and "999999999999999.9" is
+ * not. A negative value is never over, and anything that is not a money
+ * string is the 400 rules' to report, so it is never over either.
+ */
+function exceedsCeiling(money: unknown): boolean {
+  const value = asObject(money).value;
+  if (typeof value !== "string" || !MONEY_VALUE.test(value)) return false;
+  const [whole = "", fraction = ""] = value.split(".");
+  const places = Math.max(2, fraction.length);
+  const scaled = BigInt(`${whole}${fraction.padEnd(places, "0")}`);
+  return scaled > BigInt(MAX_HUNDREDTHS + "0".repeat(places - 2));
+}
 
 /**
  * The codes Orders v2 create TAKES, where sandbox's other ISO-4217 codes
@@ -437,14 +458,20 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
   //
   // Past the floor, DECIMALS_NOT_SUPPORTED wins over DECIMAL_PRECISION:
   // sandbox answered JPY "12.345" and USD "12.340" with it alone (#811).
+  //
+  // The ceiling comes last and alone too. Measured credentialed on
+  // 2026-10-28 (#853): the total "1000000000000000.00", "1000000000000000",
+  // "1000000000000000.01", "1000000000000000.1" and JPY "1000000000000000"
+  // each answered MAX_VALUE_EXCEEDED, "-1000000000000000.00"
+  // CANNOT_BE_ZERO_OR_NEGATIVE alone, and "1000000000000000.001"
+  // DECIMAL_PRECISION alone.
   const bounded = (
     field: string,
     money: unknown,
     zeroAllowed: boolean,
   ): void => {
     if (money === undefined || money === null) return;
-    const minor = minorUnits(money);
-    if (minor === null) return;
+    if (minorUnits(money) === null) return;
     const exact = Number(asObject(money).value);
     if (exact < 0 || (!zeroAllowed && exact === 0)) {
       issues.push({
@@ -478,8 +505,7 @@ export function amountIssues(unit: Json, at: string): UnprocessableDetail[] {
           "If the currency supports decimals, only two decimal place " +
           "precision is supported.",
       });
-    }
-    if (Math.abs(minor) > MAX_MINOR_UNITS) {
+    } else if (exceedsCeiling(money)) {
       issues.push({
         field: `${field}/value`,
         location: "body",
