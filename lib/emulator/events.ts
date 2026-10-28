@@ -828,6 +828,30 @@ async function postSignedDelivery(
 }
 
 /**
+ * Write one emulated delivery, or one attempt of it, to the event feed.
+ *
+ * The emulated action already succeeded and the delivery is its side effect,
+ * so a store fault (SQLITE_BUSY while a sync holds the write lock, say) must
+ * not change the caller's answer. It is handled by logging, never dropped:
+ * otherwise a webhook the app may well have received is missing from the
+ * feed with nothing saying why. Ids only, never the body (#869).
+ */
+async function storeDelivery(
+  ids: { eventId: string; eventType: string },
+  write: () => Promise<void>,
+): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    console.warn(
+      "[paypal-emulator] emulated webhook could not be stored",
+      ids,
+      error,
+    );
+  }
+}
+
+/**
  * POST a webhook envelope to the developer's app, record it in PayPal Emulator's event
  * feed (so it shows alongside real tunnel events), and notify connected tabs.
  *
@@ -851,8 +875,9 @@ async function deliverOnce(
     now,
   );
 
+  const ids = { eventId: envelope.id, eventType: envelope.event_type };
   if (stored) {
-    await addAttempt(envelope.id, result.attempt).catch(() => undefined);
+    await storeDelivery(ids, () => addAttempt(envelope.id, result.attempt));
   } else {
     const paypalEmulatorEvent: ReceivedEvent = {
       id: envelope.id,
@@ -871,7 +896,7 @@ async function deliverOnce(
       // PayPal Emulator's tables before delivering it.
       processed: true,
     };
-    await addEvent(paypalEmulatorEvent).catch(() => undefined);
+    await storeDelivery(ids, () => addEvent(paypalEmulatorEvent));
   }
   eventBus.emit(WEBHOOK_RECEIVED);
   emitTransfer({
@@ -1075,7 +1100,10 @@ export async function deliverFaultCase(
     processed: verification !== "failed",
     faultCase: fault,
   };
-  await addEvent(paypalEmulatorEvent).catch(() => undefined);
+  await storeDelivery(
+    { eventId: envelope.id, eventType: envelope.event_type },
+    () => addEvent(paypalEmulatorEvent),
+  );
   eventBus.emit(WEBHOOK_RECEIVED);
   if (result) {
     emitTransfer({
@@ -1111,6 +1139,7 @@ export async function deliverFaultCase(
  */
 export async function resendWebhookDelivery(
   eventId: string,
+  eventType: string,
   rawBody: string,
 ): Promise<DeliveryOutcome | null> {
   const forwardUrl = getForwardUrl();
@@ -1122,7 +1151,9 @@ export async function resendWebhookDelivery(
     rawBody,
     nowIso(),
   );
-  await addAttempt(eventId, result.attempt).catch(() => undefined);
+  await storeDelivery({ eventId, eventType }, () =>
+    addAttempt(eventId, result.attempt),
+  );
   eventBus.emit(WEBHOOK_RECEIVED);
   emitTransfer({
     kind: "webhook",
@@ -1171,7 +1202,10 @@ export async function emitWebhook(
     origin: "local",
     processed: true,
   };
-  await addEvent(paypalEmulatorEvent).catch(() => undefined);
+  await storeDelivery(
+    { eventId: envelope.id, eventType: envelope.event_type },
+    () => addEvent(paypalEmulatorEvent),
+  );
   eventBus.emit(WEBHOOK_RECEIVED);
   emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
   return null;
@@ -1191,5 +1225,15 @@ export function fireWebhook(
   eventType: string,
   resource: EmulatorResource,
 ): void {
-  emitWebhook(eventType, resource).catch(() => undefined);
+  emitWebhook(eventType, resource).catch((error: unknown) => {
+    // Fire-and-forget keeps the API answer independent of the delivery, but
+    // a delivery that never happened still says so in the server log. The
+    // envelope (and so its id) may not exist yet; the resource id says which
+    // change it was for. Ids only, never the body (#869).
+    console.warn(
+      "[paypal-emulator] emulated webhook could not be fired",
+      { eventType, resourceId: resource.id },
+      error,
+    );
+  });
 }

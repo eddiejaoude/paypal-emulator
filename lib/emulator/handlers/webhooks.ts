@@ -772,8 +772,17 @@ export async function handleResendWebhookEvent(
   }
 
   // Fire-and-forget, like the webhooks the money-moving endpoints emit: a
-  // slow handler must never stall the API response.
-  resendWebhookDelivery(event.id, event.rawBody).catch(() => undefined);
+  // slow handler must never stall the API response. A resend that fails
+  // still leaves a log line naming the event, never its body (#869).
+  resendWebhookDelivery(event.id, event.type, event.rawBody).catch(
+    (error: unknown) => {
+      console.warn(
+        "[paypal-emulator] emulated webhook could not be resent",
+        { eventId: event.id, eventType: event.type },
+        error,
+      );
+    },
+  );
   return { status: 202, body: null };
 }
 
