@@ -115,7 +115,10 @@ local counterpart:
 
 ### Fidelity limits on served routes
 
-- The emulator models exactly one purchase unit per order.
+- The emulator models exactly one purchase unit per order. A create with two
+  or more, which sandbox accepts up to ten of, is refused `422` with
+  `PAYPAL_EMULATOR_SINGLE_PURCHASE_UNIT` at `/purchase_units/1`, so no unit
+  is silently dropped from the order's total.
 - IDs are readable and synthetic, such as `ORD-...`, `CAP-...`, and
   `AUTH-...`. They do not reproduce PayPal's generated ID shapes.
 - Account balances are derived from local payments. `withheld_balance` is

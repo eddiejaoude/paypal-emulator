@@ -479,16 +479,6 @@ describe("POST /v2/checkout/orders — request validation", () => {
     expect(details(mixed).map((d) => d.issue)).toEqual([
       "MULTI_CURRENCY_ORDER",
     ]);
-
-    // Across units the same: `USD` in one and `usd` in the next is a 201.
-    const twoUnits = await create({
-      intent: "CAPTURE",
-      purchase_units: [
-        { reference_id: "a", amount: { currency_code: "USD", value: "1.00" } },
-        { reference_id: "b", amount: { currency_code: "usd", value: "1.00" } },
-      ],
-    });
-    expect(twoUnits.status).toBe(201);
   });
 
   type Money = { currency_code: string; value: string };
@@ -2832,7 +2822,7 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
     expect(issues(taxed)).toContain("TAX_TOTAL_REQUIRED");
   });
 
-  it("refuses a second currency anywhere in the order", async () => {
+  it("refuses a second currency anywhere in the unit", async () => {
     const inBreakdown = await create(
       orderWith({
         amount: {
@@ -2843,22 +2833,6 @@ describe("POST /v2/checkout/orders — amount breakdown and items", () => {
     );
     expect(inBreakdown.status).toBe(422);
     expect(issues(inBreakdown)).toContain("MULTI_CURRENCY_ORDER");
-
-    const acrossUnits = await create({
-      intent: "CAPTURE",
-      purchase_units: [
-        { amount: usd("10.00") },
-        {
-          reference_id: "second",
-          amount: { currency_code: "EUR", value: "5.00" },
-        },
-      ],
-    });
-    expect(acrossUnits.status).toBe(422);
-    expect(details(acrossUnits)[0]).toMatchObject({
-      field: "/purchase_units/@reference_id=='second'/amount/currency_code",
-      issue: "MULTI_CURRENCY_ORDER",
-    });
   });
 
   it("refuses money the currency cannot express, and money below zero", async () => {
@@ -3035,6 +3009,117 @@ describe("POST /v2/checkout/orders — PayPal's ceiling", () => {
       issue: "MAX_VALUE_EXCEEDED",
       description: "Should be less than or equal to 999999999999999.99.",
     });
+  });
+});
+
+// Sandbox takes 1 to 10 purchase units, credentialed on 2026-10-28 (#861):
+// two and ten units with distinct reference_ids answered 201 CREATED, and
+// eleven 400 INVALID_ARRAY_MAX_ITEMS at /purchase_units. A PayPal Emulator
+// order holds one, so a second is refused rather than dropped.
+describe("POST /v2/checkout/orders — one purchase unit", () => {
+  const PLAIN_CARD = {
+    number: "4012888888881881",
+    expiry: "2030-01",
+    name: "Ada Lovelace",
+  };
+
+  function create(payload: Record<string, unknown>): Promise<EmulatorResponse> {
+    return call("POST", ["v2", "checkout", "orders"], payload);
+  }
+
+  function unitsOf(
+    count: number,
+    value = "1.00",
+  ): Array<Record<string, unknown>> {
+    return Array.from({ length: count }, (_, index) => ({
+      reference_id: `unit-${index}`,
+      amount: usd(value),
+    }));
+  }
+
+  it("creates an order with one purchase unit", async () => {
+    const res = await create({ intent: "CAPTURE", purchase_units: unitsOf(1) });
+    expect(res.status).toBe(201);
+  });
+
+  for (const count of [2, 10]) {
+    it(`refuses ${count} purchase units with PAYPAL_EMULATOR_SINGLE_PURCHASE_UNIT at /purchase_units/1`, async () => {
+      const res = await create({
+        intent: "CAPTURE",
+        purchase_units: unitsOf(count),
+      });
+      expect(res.status).toBe(422);
+      expect(body(res).name).toBe("UNPROCESSABLE_ENTITY");
+      expect(details(res)).toEqual([
+        {
+          field: "/purchase_units/1",
+          location: "body",
+          issue: "PAYPAL_EMULATOR_SINGLE_PURCHASE_UNIT",
+          description:
+            "PayPal Emulator models one purchase unit per order, and this " +
+            `order sends ${count}. PayPal sandbox accepts up to 10. Send one ` +
+            "purchase unit, or run this order against the sandbox. The " +
+            "compatibility evidence at /docs/compatibility lists this under " +
+            "POST /v2/checkout/orders.",
+        },
+      ]);
+    });
+  }
+
+  it("refuses 11 purchase units with the spec gate's INVALID_ARRAY_MAX_ITEMS, as sandbox does", async () => {
+    const res = await create({
+      intent: "CAPTURE",
+      purchase_units: unitsOf(11),
+    });
+    expect(res.status).toBe(400);
+    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+      ["/purchase_units", "INVALID_ARRAY_MAX_ITEMS"],
+    ]);
+  });
+
+  it("refuses 0 purchase units with the existing at-least-one refusal", async () => {
+    const res = await create({ intent: "CAPTURE", purchase_units: [] });
+    expect(res.status).toBe(400);
+    expect(details(res).map((d) => [d.field, d.issue])).toEqual([
+      ["/purchase_units", "INVALID_ARRAY_MIN_ITEMS"],
+    ]);
+  });
+
+  // A card is charged inside the create call, so a dropped unit would have
+  // stored a COMPLETED row and fired PAYMENT.CAPTURE.COMPLETED here.
+  // Webhooks are fire-and-forget: a one-unit control create is charged
+  // after the refusal, and once ITS webhook lands no stored event carries
+  // the refused order's amount.
+  it("writes no payment row and fires no webhook for 2 purchase units", async () => {
+    const before = await store.countPayments();
+    const refused = await create({
+      intent: "CAPTURE",
+      purchase_units: unitsOf(2, "86.13"),
+      payment_source: { card: PLAIN_CARD },
+    });
+    expect(refused.status).toBe(422);
+    expect(await store.countPayments()).toBe(before);
+
+    const control = await create({
+      intent: "CAPTURE",
+      purchase_units: unitsOf(1, "86.14"),
+      payment_source: { card: PLAIN_CARD },
+    });
+    expect(control.status).toBe(201);
+    const controlId = String(body(control).id);
+    await vi.waitFor(async () => {
+      expect(await webhooks.getEventsForResources([controlId], 10)).not.toEqual(
+        [],
+      );
+    });
+    const events = await webhooks.getEvents(500);
+    const bodies = await webhooks.getEventBodies(events.map((e) => e.id));
+    expect(Object.values(bodies).some((raw) => raw.includes("86.14"))).toBe(
+      true,
+    );
+    expect(Object.values(bodies).some((raw) => raw.includes("86.13"))).toBe(
+      false,
+    );
   });
 });
 
