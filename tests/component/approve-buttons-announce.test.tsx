@@ -3,10 +3,9 @@
  * named (#865).
  *
  * Pressing approve or cancel swaps both buttons for a result card. Without a
- * live region and a focus target, the button that held focus is gone, focus
- * falls to <body>, and a screen reader says nothing. The approve button names
- * what the buyer approves, and a failed approval offers the reload its
- * sentence asks for.
+ * focus target, the button that held focus is gone, focus falls to <body>,
+ * and a screen reader says nothing. The approve button names what the buyer
+ * approves, and a failed approval offers the reload its sentence asks for.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
@@ -36,35 +35,30 @@ const KINDS: {
   approve: string;
   approved: string;
   cancelled: string;
-  subject: string;
 }[] = [
   {
     kind: "order",
     approve: "Approve payment",
     approved: "Order approved",
     cancelled: "Checkout cancelled",
-    subject: "that order",
   },
   {
     kind: "subscription",
     approve: "Approve subscription",
     approved: "Subscription approved",
     cancelled: "Subscription not approved",
-    subject: "that subscription",
   },
   {
     kind: "plan-change",
     approve: "Approve plan change",
     approved: "Plan change approved",
     cancelled: "Plan change not approved",
-    subject: "that plan change",
   },
   {
     kind: "setup-token",
     approve: "Save payment method",
     approved: "Payment method approved",
     cancelled: "Payment method not saved",
-    subject: "that payment method",
   },
 ];
 
@@ -135,22 +129,21 @@ describe("ApproveButtons names the choice and announces its result", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it.each(KINDS)(
-    "boundary failure with no reason ($kind): the fallback sentence names $subject",
-    async ({ kind, approve, subject }) => {
-      approveOrderAction.mockResolvedValueOnce({ success: false });
-      renderButtons(kind);
-      await userEvent.click(screen.getByRole("button", { name: approve }));
+  // The action always sends a sentence on failure (app/actions/approval.ts),
+  // so this pins only the fallback behind `??`: one non-order kind, to show
+  // the sentence names what was approved rather than a hard-coded "order".
+  it("boundary failure with no reason: the fallback sentence names the subscription", async () => {
+    approveOrderAction.mockResolvedValueOnce({ success: false });
+    renderButtons("subscription");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Approve subscription" }),
+    );
 
-      const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toContain(
-        `PayPal Emulator could not approve ${subject}. Reload the page`,
-      );
-      expect(
-        within(alert).getByRole("button", { name: "Reload page" }),
-      ).toBeTruthy();
-    },
-  );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "PayPal Emulator could not approve that subscription. Reload the page",
+    );
+  });
 
   it("boundary redirect: with a returnUrl the page navigates, and no result card renders or takes focus", async () => {
     const returnUrl = "http://localhost:3000/return?token=TOKEN-865&PayerID=X";
