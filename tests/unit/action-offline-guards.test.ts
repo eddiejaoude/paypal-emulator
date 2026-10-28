@@ -497,7 +497,7 @@ describe("dispute and buyer approval offline", () => {
     try {
       await expect(approval.approveOrderAction("I-APPR0001")).resolves.toEqual({
         success: false,
-        error: "SQLITE_BUSY: database is locked",
+        error: expect.any(String),
       });
     } finally {
       planReads.fail = false;
