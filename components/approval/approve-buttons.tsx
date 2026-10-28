@@ -58,7 +58,16 @@ type State = "idle" | "approved" | "cancelled" | "error";
  * Everything that names the thing being approved, per kind (#865). The
  * buttons are verbs for the outcome, so "Approve payment" is only right for
  * an order: a subscription, a plan change and a saved payment method each
- * say what they approve. `subject` is the noun the error sentence uses.
+ * say what they approve.
+ *
+ * `subject` is the noun the fallback error sentence uses. The action's own
+ * refusal (`APPROVAL_REFUSED` in app/actions/approval.ts) has no noun on
+ * purpose: `approveOrderAction` is reached from the interstitial with a
+ * token, and a token does not say what it approves. This component is the
+ * layer where that objection does not hold. It is handed `kind`, and
+ * components/approval/approval-card.tsx mounts it with `subscription` and
+ * `plan-change`, so a hard-coded "that order" was wrong on two of the three
+ * surfaces (#495 review, 4046799964).
  */
 const COPY: Record<
   Kind,
@@ -238,9 +247,12 @@ export function ApproveButtons({
   }
 
   // The two end states are `role="status"`: polite, because the buyer asked
-  // for this and nothing went wrong. The heading inside takes focus (above),
-  // which is what makes a screen reader read it; the region carries it for
-  // one that does not follow focus into a card that just appeared (#865).
+  // for this and nothing went wrong. The role identifies the result card; it
+  // does not announce it. The card mounts already holding its text, and a
+  // region that arrives that way is not reliably read out
+  // (tests/component/journey-saved.test.tsx). Focus moving to the heading
+  // inside (above) is what has a screen reader read the result (#865), so a
+  // change that drops that focus move leaves the result unannounced.
   if (state === "approved") {
     return (
       <div
