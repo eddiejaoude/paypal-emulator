@@ -5,7 +5,6 @@ import {
   chmodSync,
   closeSync,
   existsSync,
-  fstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -336,11 +335,12 @@ function readState(): PayPalEmulatorState {
  * PayPal Emulator that predates this becomes 0600 on its first write without a chmod
  * of its own.
  *
- * Returns the mtime of the bytes THIS call wrote, read off the tmp's own
- * descriptor before the rename. A rename keeps the inode's mtime, so this
- * is what `statSync(file)` reports for as long as our bytes are the ones at
- * that name. Stat'ing `file` after the rename is not the same question: a
- * second writer renaming over it in between answers with ITS mtime (#955).
+ * Returns the mtime of the bytes THIS call wrote, read off the tmp path
+ * after its handle is closed and before the rename. A rename keeps the
+ * inode's mtime, so this is what `statSync(file)` reports for as long as
+ * our bytes are the ones at that name. Stat'ing `file` after the rename is
+ * not the same question: a second writer renaming over it in between
+ * answers with ITS mtime (#955).
  */
 export function writeSecretFileAtomic(file: string, contents: string): number {
   const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
@@ -352,15 +352,19 @@ export function writeSecretFileAtomic(file: string, contents: string): number {
   try {
     const fd = openSync(tmp, "wx", 0o600);
     created = true;
-    let mtimeMs: number;
     try {
       writeFileSync(fd, contents);
-      // After the last write, so it is the final mtime. Neither close nor
-      // the chmod below moves it: chmod changes ctime only.
-      mtimeMs = fstatSync(fd).mtimeMs;
     } finally {
       closeSync(fd);
     }
+    // Stat the tmp by path once its handle is closed, not fstat the open
+    // one: Windows only guarantees the last-write time is current after
+    // the handle that wrote is closed, and a stale value here would key the
+    // cache on a time the renamed file never reports, so every readState
+    // would re-parse. The tmp's name is unique to this call (pid + random
+    // suffix, "wx"), so nothing else can have replaced it. The chmod below
+    // changes ctime only, and the rename keeps the inode's mtime.
+    const { mtimeMs } = statSync(tmp);
     chmodSync(tmp, 0o600);
     renameSync(tmp, file);
     return mtimeMs;
