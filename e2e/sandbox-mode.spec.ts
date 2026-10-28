@@ -54,7 +54,14 @@ import { at } from "@/tests/support/at";
  * @route /api/paypal/[...path]
  */
 
-test.describe.configure({ mode: "serial" });
+// No retries (#952). A serial retry replays the file from its first test,
+// "boots credentialed and never-synced", against the server the failed
+// attempt left behind, and that precondition exists only on a server that
+// has just booted: the data dir is wiped by the webServer command alone
+// (playwright.config.ts, `paypalEmulatorServer`), so once the full sync below
+// has run no later attempt can find it unsynced. A retry here could never
+// pass; it only reported every failure as two more on that first test.
+test.describe.configure({ mode: "serial", retries: 0 });
 
 /** This server's state file — the data source and config, on disk. */
 const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
