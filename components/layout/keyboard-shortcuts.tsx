@@ -31,7 +31,7 @@ import {
  * Mounted once from `app/dashboard/layout.tsx` — one listener for the whole
  * shell rather than one per page — and rendering nothing until `?` is pressed.
  * What each key MEANS lives in `lib/use-key-sequence.ts`; this component only
- * says what Studio does about it.
+ * says what PayPal Emulator does about it.
  */
 
 interface KeySequenceHandlers {
@@ -44,8 +44,8 @@ interface KeySequenceHandlers {
 }
 
 /**
- * Every Studio dialog carries both attributes; matching either means a
- * surface Studio did not write (a native `<dialog>`, say) still blocks the
+ * Every PayPal Emulator dialog carries both attributes; matching either means a
+ * surface PayPal Emulator did not write (a native `<dialog>`, say) still blocks the
  * shortcuts rather than letting them type through it.
  */
 const DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"]';

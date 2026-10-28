@@ -18,7 +18,7 @@
  *   • tokens are minted here and remembered here, so a made-up bearer value
  *     never passes;
  *   • the store is bounded and prunes expired entries — a long-running
- *     Studio that mints a token per request must not grow without limit.
+ *     PayPal Emulator that mints a token per request must not grow without limit.
  */
 
 import {
@@ -34,12 +34,12 @@ export const TOKEN_TTL_SECONDS = 32400;
 const MAX_TOKENS = 500;
 
 const globalForTokens = globalThis as unknown as {
-  __studioEmulatorTokens?: Map<string, number>;
+  __paypalEmulatorEmulatorTokens?: Map<string, number>;
 };
 
 /** token → expiry in epoch ms. On globalThis so dev-server HMR keeps it. */
 function tokenStore(): Map<string, number> {
-  return (globalForTokens.__studioEmulatorTokens ??= new Map());
+  return (globalForTokens.__paypalEmulatorEmulatorTokens ??= new Map());
 }
 
 /**

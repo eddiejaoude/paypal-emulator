@@ -35,7 +35,7 @@ interface PageProps {
  *
  * A definition file that exists but does not parse shows the reason and the
  * file to fix or delete by hand, with no editor: the editor and
- * saveWorkflowDefinition both start from a definition Studio can read. A
+ * saveWorkflowDefinition both start from a definition PayPal Emulator can read. A
  * missing file is a 404.
  */
 export default async function WorkflowPage({
@@ -54,7 +54,7 @@ export default async function WorkflowPage({
         <p className="text-sm text-amber-300">{read.reason}</p>
         <p className="text-sm text-zinc-400">
           Edit or delete <code className="font-mono">workflows/{id}.json</code>{" "}
-          in Studio&apos;s data directory, then reload this page.
+          in PayPal Emulator&apos;s data directory, then reload this page.
         </p>
         <Link
           href="/dashboard/workflows"

@@ -31,7 +31,7 @@ const dataDir = tempDataDir("debug-session-action", {
   noForwardUrl: true,
 });
 
-/* Deferred, not static: tempDataDir() has to point STUDIO_DATA_DIR at this
+/* Deferred, not static: tempDataDir() has to point PAYPAL_EMULATOR_DATA_DIR at this
    file's throwaway copy before any store module reads it, the shape every
    store test in tests/unit uses. */
 const { exportDebugSession } = await import("@/app/actions/debug-session");
@@ -90,7 +90,7 @@ beforeAll(async () => {
     }),
     forwarded: false,
     attempts: [],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     resourceId: CAPTURE_ID,
   });
@@ -118,7 +118,7 @@ async function snapshot(): Promise<string> {
 }
 
 describe("exportDebugSession", () => {
-  it("exports the order's journey without changing Studio or calling out", async () => {
+  it("exports the order's journey without changing PayPal Emulator or calling out", async () => {
     const fetchTrap = vi.fn(async () => {
       throw new Error("the export reached fetch");
     });
@@ -133,7 +133,7 @@ describe("exportDebugSession", () => {
 
     expect(result.error).toBeUndefined();
     const session = result.session;
-    expect(session?.fileName).toMatch(/^paypal-studio-session-.*\.zip$/);
+    expect(session?.fileName).toMatch(/^paypal-emulator-session-.*\.zip$/);
     expect(session?.manifest.records.map((r) => r.key)).toEqual(
       expect.arrayContaining([
         "request:log-create",
@@ -141,7 +141,7 @@ describe("exportDebugSession", () => {
         "webhook:WH-CAPTURE",
       ]),
     );
-    expect(session?.manifest.studio.profile).toBe(TEST_PROFILE_LABEL);
+    expect(session?.manifest.paypalEmulator.profile).toBe(TEST_PROFILE_LABEL);
 
     const zip = Buffer.from(session?.base64 ?? "", "base64").toString("latin1");
     expect(zip).toContain("manifest.json");
@@ -172,7 +172,7 @@ describe("exportDebugSession", () => {
   });
 
   it("refuses a request addressed to anything but this machine", async () => {
-    requestHeaders = { host: "studio.internal.example.com" };
+    requestHeaders = { host: "paypal-emulator.internal.example.com" };
     await expect(
       exportDebugSession({ journeyId: ORDER_ID, notes: "", exclude: [] }),
     ).rejects.toThrow(/localhost/);

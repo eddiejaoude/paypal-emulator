@@ -11,7 +11,7 @@ import { isLocalOrigin } from "@/lib/request-origin";
 import { SDK_SHIM_ID, SDK_SHIM_PARAMS } from "@/lib/sdk-shim/protocol";
 
 /**
- * The two parameters Studio's v6 SDK shim adds when it opens this page as its
+ * The two parameters PayPal Emulator's v6 SDK shim adds when it opens this page as its
  * checkout popup (#620, lib/sdk-shim/protocol.ts).
  */
 type ApprovePageParams = ApprovalReturnParams & {
@@ -38,9 +38,9 @@ type ApprovePageParams = ApprovalReturnParams & {
  * real status. Offline never reaches that branch, so no PayPal call is ever
  * made from the offline server.
  *
- * Opened by Studio's v6 SDK shim, the page also tells the app's window when
+ * Opened by PayPal Emulator's v6 SDK shim, the page also tells the app's window when
  * the buyer has chosen, so the shim can fire onApprove or onCancel. It only
- * ever tells a loopback origin: Studio is a local tool, and the shim's page
+ * ever tells a loopback origin: PayPal Emulator is a local tool, and the shim's page
  * is the developer's app on this machine.
  */
 export default async function ApprovePage({
@@ -76,7 +76,7 @@ export default async function ApprovePage({
               href="/dashboard"
               className="text-zinc-400 underline underline-offset-2 hover:text-zinc-200"
             >
-              Back to Studio
+              Back to PayPal Emulator
             </Link>
           }
         >

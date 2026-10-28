@@ -2,12 +2,12 @@
  * Transaction Search v1 — the balances endpoint.
  * https://developer.paypal.com/docs/api/transaction-search/v1/#balances_get
  *
- * Only `GET /v1/reporting/balances` is emulated, and only because Studio's
+ * Only `GET /v1/reporting/balances` is emulated, and only because PayPal Emulator's
  * Overview shows it: the transaction SEARCH itself is not, because offline
- * there is no reporting pipeline behind it — Studio's payments come from the
+ * there is no reporting pipeline behind it — PayPal Emulator's payments come from the
  * emulator's own Orders v2 captures, not from a report about them.
  *
- * The figures are DERIVED from the payments Studio has stored, not invented:
+ * The figures are DERIVED from the payments PayPal Emulator has stored, not invented:
  * a fixed "$1,234.56" would drift away from the dataset on screen the moment
  * anything was captured or refunded, and a balance that disagrees with the
  * transactions above it teaches the developer to distrust both. So this sums
@@ -15,7 +15,7 @@
  * minus refunds minus PayPal's fees, i.e. what the merchant actually kept.
  *
  * What is deliberately NOT modelled: a withheld balance (PayPal's reserve),
- * which nothing in Studio's data can imply, and which is reported as zero
+ * which nothing in PayPal Emulator's data can imply, and which is reported as zero
  * rather than guessed at.
  */
 
@@ -24,7 +24,7 @@ import { money, type EmulatorResponse } from "@/lib/emulator/wire";
 import { nowIso } from "@/lib/now";
 
 /**
- * The currency a Studio with no payments at all reports a zero balance in.
+ * The currency a PayPal Emulator with no payments at all reports a zero balance in.
  * An empty `balances` array is legal — PayPal's own list allows zero entries
  * — but it renders as "no balances", which reads like a broken call rather
  * than an account that has taken no money yet.

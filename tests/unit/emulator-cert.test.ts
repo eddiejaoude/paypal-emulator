@@ -11,7 +11,7 @@
  * that NOTHING about a by-the-docs handler has to change to verify a local
  * delivery, so nothing about it is adapted here either; only the two things
  * the sample takes from ITS environment are supplied: `WEBHOOK_ID` and
- * `downloadAndCache`. `crc32` is the real package rather than Studio's own
+ * `downloadAndCache`. `crc32` is the real package rather than PayPal Emulator's own
  * implementation, so a bug shared between the two cannot make this pass.
  *
  * Everything else in this file defends the certificate itself: it parses as
@@ -49,7 +49,7 @@ let cert: typeof CertModule;
 let signature: typeof SignatureModule;
 let events: typeof EventsModule;
 
-// Deferred: tempDataDir above points STUDIO_DATA_DIR at the throwaway
+// Deferred: tempDataDir above points PAYPAL_EMULATOR_DATA_DIR at the throwaway
 // directory before these modules first read it, so the keypair lands there
 // and not in the repo. Belt and braces since #285: lib/emulator/cert asks
 // for the data dir per use rather than capturing it at module load.
@@ -175,7 +175,7 @@ describe("PayPal's official Node verification snippet, unmodified", () => {
   });
 });
 
-// ─── Studio's own crc32, against the published check values ─────────────────
+// ─── PayPal Emulator's own crc32, against the published check values ─────────────────
 
 describe("crc32", () => {
   it("matches the standard CRC-32 check values", () => {
@@ -212,7 +212,7 @@ describe("the signing certificate", () => {
     const { certPem, privateKey } = cert.signingMaterial();
     const parsed = new crypto.X509Certificate(certPem);
 
-    expect(parsed.subject).toContain("PayPal Studio Emulator Webhook Signing");
+    expect(parsed.subject).toContain("PayPal Emulator Webhook Signing");
     // Self-signed: it is its own issuer, and its own key verifies it.
     expect(parsed.issuer).toBe(parsed.subject);
     expect(parsed.verify(parsed.publicKey)).toBe(true);
@@ -287,7 +287,7 @@ describe("the signing certificate", () => {
 // only `mode: 0o600`, the pattern lib/state-store.ts's writeState was
 // hardened away from (#171): `mode` applies only when open(2) creates the
 // file, so a leftover tmp at 0644 was reused at 0644 and renamed into place,
-// and two Studios on one data dir wrote into the same tmp. These cases plant
+// and two PayPal Emulator instances on one data dir wrote into the same tmp. These cases plant
 // those conditions and check the outcome on disk.
 
 describe("writing the signing bundle", () => {
@@ -391,7 +391,7 @@ describe("writing the signing bundle", () => {
   });
 
   it("boundary: two generators racing on one data dir each write their own tmp, and the bundle that lands is valid", () => {
-    // Two Studios on one data dir, interleaved at the window that matters:
+    // Two PayPal Emulator instances on one data dir, interleaved at the window that matters:
     // the second runs its whole generation after the first has written its
     // tmp and before it renames it. The spy records each tmp the rename is
     // handed, starts the second generator on the first one, then calls the
@@ -484,7 +484,7 @@ describe("verifyCertDelivery", () => {
         transmissionId: headers["paypal-transmission-id"]!,
         transmissionTime: headers["paypal-transmission-time"]!,
         transmissionSig: headers["paypal-transmission-sig"]!,
-        webhookId: headers["x-studio-webhook-id"]!,
+        webhookId: headers["x-paypal-emulator-webhook-id"]!,
         rawBody,
       }),
     ).toBe(true);
@@ -496,7 +496,7 @@ describe("verifyCertDelivery", () => {
       transmissionId: headers["paypal-transmission-id"]!,
       transmissionTime: headers["paypal-transmission-time"]!,
       transmissionSig: headers["paypal-transmission-sig"]!,
-      webhookId: headers["x-studio-webhook-id"]!,
+      webhookId: headers["x-paypal-emulator-webhook-id"]!,
       rawBody,
     };
     for (const field of [
@@ -518,7 +518,7 @@ describe("verifyCertDelivery", () => {
         transmissionId: headers["paypal-transmission-id"]!,
         transmissionTime: headers["paypal-transmission-time"]!,
         transmissionSig: "not-a-signature",
-        webhookId: headers["x-studio-webhook-id"]!,
+        webhookId: headers["x-paypal-emulator-webhook-id"]!,
         rawBody,
       }),
     ).toBe(false);
@@ -526,12 +526,14 @@ describe("verifyCertDelivery", () => {
 });
 
 describe("buildWebhookHeaders", () => {
-  it("carries PayPal's full header set, plus the webhook id Studio signed as", () => {
+  it("carries PayPal's full header set, plus the webhook id PayPal Emulator signed as", () => {
     const { headers } = delivery();
     expect(headers["paypal-cert-url"]).toBe(cert.certificateUrl());
     expect(headers["paypal-auth-algo"]).toBe(signature.PAYPAL_AUTH_ALGO);
-    expect(headers["x-studio-webhook-id"]).toBe(cert.EMULATOR_WEBHOOK_ID);
-    expect(headers["x-studio-mock"]).toBe("1");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe(
+      cert.EMULATOR_WEBHOOK_ID,
+    );
+    expect(headers["x-paypal-emulator-mock"]).toBe("1");
     expect(headers["content-type"]).toBe("application/json");
   });
 
@@ -544,7 +546,9 @@ describe("buildWebhookHeaders", () => {
       rawBody,
       "WH-MOCK-EP-ABCDEFGHIJ",
     );
-    expect(headers["x-studio-webhook-id"]).toBe("WH-MOCK-EP-ABCDEFGHIJ");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe(
+      "WH-MOCK-EP-ABCDEFGHIJ",
+    );
     expect(
       signature.verifyCertDelivery({
         transmissionId: "WH-MOCK-cert-003",

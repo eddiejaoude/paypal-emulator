@@ -1,6 +1,6 @@
 /**
  * `lib/list-keys` — React keys for the payment timeline and the webhook
- * delivery attempts, the two lists Studio renders from rows with no stored id
+ * delivery attempts, the two lists PayPal Emulator renders from rows with no stored id
  * (#187).
  *
  * Both were keyed by array index. `buildTimeline` sorts by timestamp and a

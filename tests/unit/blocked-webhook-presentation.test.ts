@@ -1,5 +1,5 @@
 /**
- * A delivery Studio REFUSED to forward must never be presented as pending,
+ * A delivery PayPal Emulator REFUSED to forward must never be presented as pending,
  * delivered, or as a handler failure — anywhere.
  *
  * The Webhooks page learned the BLOCKED state first; two other consumers kept
@@ -72,13 +72,13 @@ beforeAll(async () => {
 });
 
 describe("a blocked delivery in the customer timeline", () => {
-  it("is shown as blocked by Studio, not as pending or delivered", async () => {
+  it("is shown as blocked by PayPal Emulator, not as pending or delivered", async () => {
     const { getCustomerTimeline } = await import("@/lib/paypal");
     const { events: timeline } = await getCustomerTimeline(customer);
 
     const entry = timeline.find((e) => e.id === "webhook-WH-TUNNEL-BLOCKED-1");
     expect(entry).toBeDefined();
-    expect(entry?.detail).toMatch(/blocked by studio/i);
+    expect(entry?.detail).toMatch(/blocked by paypal emulator/i);
     expect(entry?.detail).not.toMatch(/pending/i);
     expect(entry?.detail).not.toMatch(/delivered/i);
     // A distinct warning treatment, not the neutral "nothing happened" dot.

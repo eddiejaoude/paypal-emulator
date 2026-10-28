@@ -323,7 +323,7 @@ describe("GET /v1/customer/disputes", () => {
 
 describe("GET /v1/notifications/webhooks-events/{id}", () => {
   it("returns the delivery exactly as it was signed, and 202s a resend", async () => {
-    // Fire an event through the emulator's own path: no STUDIO_FORWARD_URL,
+    // Fire an event through the emulator's own path: no PAYPAL_EMULATOR_FORWARD_URL,
     // so it is recorded rather than delivered.
     const events = await import("@/lib/emulator/events");
     const envelope = events.buildWebhookEnvelope("PAYMENT.CAPTURE.COMPLETED", {
@@ -345,7 +345,7 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
       rawBody,
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       processed: true,
     });
@@ -424,7 +424,7 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
     expect(res.status).toBe(500);
     expect(body(res).name).toBe("INTERNAL_SERVER_ERROR");
     expect(body(res).debug_id).toMatch(/^mock-/);
-    // Says which row, so the malformed body can be found in Studio's feed.
+    // Says which row, so the malformed body can be found in PayPal Emulator's feed.
     expect(String(body(res).message)).toContain("WH-MOCK-MALFORMED");
     expect(String(body(res).message)).toContain("not JSON");
   });
@@ -485,7 +485,7 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
 
   it("still serves a stale timestamp test, which is validly signed", async () => {
     const rawBody = await storedDelivery("WH-MOCK-STALE", {
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       faultCase: "stale-timestamp",
     });
@@ -531,13 +531,13 @@ describe("GET /v1/notifications/webhooks-events/{id}", () => {
       "resend",
     ]);
     expect(res.status).toBe(403);
-    expect(body(res).name).toBe("STUDIO_FORWARD_BLOCKED");
+    expect(body(res).name).toBe("PAYPAL_EMULATOR_FORWARD_BLOCKED");
     expect(body(res).message).toBe(FORWARD_BLOCK_REASONS[reason]);
   });
 
   it("resends a stale timestamp test, which is validly signed", async () => {
     await storedDelivery("WH-MOCK-RS-STALE", {
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       faultCase: "stale-timestamp",
     });

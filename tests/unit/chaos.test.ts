@@ -4,7 +4,7 @@
  *
  * Three properties matter. Clamping, because these values arrive from a
  * number input and from a hand-editable state.json, and an unclamped latency
- * would hang every call in Studio with no way back. Determinism at the
+ * would hang every call in PayPal Emulator with no way back. Determinism at the
  * extremes: 0% must NEVER fire and 100% must ALWAYS fire, whatever the random
  * number generator says, or the settings would be untestable and untrusted.
  * And a round trip through the config store, because chaos that silently

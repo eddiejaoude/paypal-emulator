@@ -1,7 +1,7 @@
 /**
  * The shared money vocabulary (lib/money.ts).
  *
- * lib/money holds the one declaration of what Studio accepts as a currency
+ * lib/money holds the one declaration of what PayPal Emulator accepts as a currency
  * code (#545): the Server Actions, the emulator's 400 rules, the MCP tools,
  * the Transaction Search filters and the catalog all test against its
  * CURRENCY_CODE, so this table is the contract every one of those sites

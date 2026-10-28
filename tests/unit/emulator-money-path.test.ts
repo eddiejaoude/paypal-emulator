@@ -310,7 +310,7 @@ describe("bearer gate", () => {
     ).not.toBeNull();
   });
 
-  it("lets Studio's own in-process callers through — they hold no credentials", async () => {
+  it("lets PayPal Emulator's own in-process callers through — they hold no credentials", async () => {
     // No `headers` option at all: a server action, not an API client.
     const res = await handlers.handleEmulatorRequest(
       "GET",
@@ -2085,7 +2085,7 @@ describe("partial and repeated authorization captures", () => {
     expect(row?.amount).toBe(100);
   });
 
-  it("boundary: no body captures the full authorized amount, final, like Studio's own Capture", async () => {
+  it("boundary: no body captures the full authorized amount, final, like PayPal Emulator's own Capture", async () => {
     for (const payload of [{}, { final_capture: true }]) {
       const [id, authId] = await authorized("100.00");
       const res = await captureAuthorization(authId, payload);
@@ -2612,7 +2612,7 @@ describe("GET /v2/checkout/orders/{id}", () => {
     expect(res.status).toBe(404);
   });
 
-  it("maps Studio's row status onto PayPal's order status", async () => {
+  it("maps PayPal Emulator's row status onto PayPal's order status", async () => {
     async function wireStatus(id: string): Promise<unknown> {
       return body(await call("GET", ["v2", "checkout", "orders", id])).status;
     }
@@ -3351,12 +3351,12 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
           {
             op: "replace",
             path: `${AT}/soft_descriptor`,
-            value: "STUDIO SEAT UPGRADE ORDER 7781",
+            value: "SAMPLE SEAT UPGRADE ORDER 7781",
           },
         ])
       ).status,
     ).toBe(204);
-    expect((await readUnit(id)).soft_descriptor).toBe("STUDIO SEAT UPGRADE OR");
+    expect((await readUnit(id)).soft_descriptor).toBe("SAMPLE SEAT UPGRADE OR");
   });
 
   it("adds then replaces the shipping address, and will not remove it", async () => {
@@ -3781,7 +3781,7 @@ describe("PATCH /v2/checkout/orders/{id}", () => {
     for (const operation of [
       { op: "add", path: `${AT}/amount`, value: usd("1.00") },
       { op: "move", path: `${AT}/items`, from: `${AT}/amount` },
-      { op: "add", path: `${AT}/soft_descriptor`, value: "STUDIO" },
+      { op: "add", path: `${AT}/soft_descriptor`, value: "SAMPLE" },
     ]) {
       const res = await patch(id, [operation]);
       expect(res.status, operation.op).toBe(400);

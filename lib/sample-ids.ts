@@ -1,5 +1,5 @@
 /**
- * Every identifier in Studio's sample dataset, defined once.
+ * Every identifier in PayPal Emulator's sample dataset, defined once.
  *
  * The sample data is one coherent story told by five modules and asserted on
  * by the test suites: `lib/mock.ts` holds the rows, `lib/sample-events.ts` the
@@ -87,7 +87,7 @@ export const SAMPLE_SALES = {
 /**
  * Sample Transaction Search records — PayPal's own `transaction_id`, not an
  * order id, plus the order one of them references through
- * `paypal_reference_id`. Their Studio row keys are DERIVED from these
+ * `paypal_reference_id`. Their PayPal Emulator row keys are DERIVED from these
  * (lib/payment-key.ts), never written by hand.
  */
 export const SAMPLE_TRANSACTIONS = {
@@ -106,7 +106,7 @@ export const SAMPLE_TRANSACTIONS = {
  * integration writes first has to answer it offline.
  */
 export const SAMPLE_PRODUCTS = {
-  studioSaas: "PROD-SAMPLE01",
+  acmeSaas: "PROD-SAMPLE01",
 } as const;
 
 /** Sample billing plans. */
@@ -139,7 +139,7 @@ export const SAMPLE_WEBHOOK_ENDPOINTS = {
  * The id prefix every seeded delivery carries. It is also its
  * `PayPal-Transmission-Id`, which is what lets a replayed sample verify
  * against the emulator's own signing key (lib/emulator/signature.ts), and the
- * marker that tells a sample delivery apart from one Studio really received.
+ * marker that tells a sample delivery apart from one PayPal Emulator really received.
  */
 export const MOCK_EVENT_ID_PREFIX = "MOCK-RCV-";
 

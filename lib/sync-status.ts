@@ -4,7 +4,7 @@
  * state on the server render (#94).
  *
  * One builder, two callers: `app/dashboard/layout.tsx` for the first paint and
- * `GET /api/studio/sync-status` for the refreshes (the 60s tick and every
+ * `GET /api/paypal-emulator/sync-status` for the refreshes (the 60s tick and every
  * `paypal:synced` event). A second computation of "how stale is this data"
  * would be a second source of truth for the chip's colour.
  */
@@ -37,7 +37,7 @@ export interface SyncStatus {
    */
   hasProfiles: boolean;
   /**
-   * The other half: STUDIO_OFFLINE=1, which pins the local emulator whatever
+   * The other half: PAYPAL_EMULATOR_OFFLINE=1, which pins the local emulator whatever
    * is stored.
    *
    * It is in the STATUS because the chip's action is derived from it, and the
@@ -75,13 +75,13 @@ const STALE_MS = 60 * 60 * 1000; // 1 hour  → green below, orange above
 const RED_MS = 24 * 60 * 60 * 1000; // 24 hours → red above
 
 /**
- * The resume due time: DEFAULT_RESUME_SYNC_DUE_MS, or STUDIO_RESUME_SYNC_DUE_MS
+ * The resume due time: DEFAULT_RESUME_SYNC_DUE_MS, or PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS
  * when that is a whole number of milliseconds, 0 or more. A test seam like
- * STUDIO_POLL_INTERVAL_MS: the default is a five minute wait, which no test
+ * PAYPAL_EMULATOR_POLL_INTERVAL_MS: the default is a five minute wait, which no test
  * can afford. Anything else set there is ignored rather than guessed at.
  */
 export function resumeSyncDueMs(): number {
-  const raw = process.env.STUDIO_RESUME_SYNC_DUE_MS?.trim();
+  const raw = process.env.PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS?.trim();
   if (!raw || !/^\d+$/.test(raw)) return DEFAULT_RESUME_SYNC_DUE_MS;
   return Number(raw);
 }
@@ -217,7 +217,7 @@ export async function emptySyncedDataHint(
   const when = fmtDateTimeFull(row.lastSynced);
   const detail =
     type === "transactions"
-      ? " Transaction Search has to be enabled for this sandbox app at developer.paypal.com, and a payment can take up to three hours to appear in PayPal's reporting API. An order your own app captures or authorizes through the recording proxy is listed here straight away, marked as one Studio observed rather than one PayPal has reported, and it stays out of the Overview figures until the reporting row lands. A create is listed too when your app asked PayPal for the full representation: the minimal create answer carries no amount, so an order created that way is listed when you capture or authorize it."
+      ? " Transaction Search has to be enabled for this sandbox app at developer.paypal.com, and a payment can take up to three hours to appear in PayPal's reporting API. An order your own app captures or authorizes through the recording proxy is listed here straight away, marked as one PayPal Emulator observed rather than one PayPal has reported, and it stays out of the Overview figures until the reporting row lands. A create is listed too when your app asked PayPal for the full representation: the minimal create answer carries no amount, so an order created that way is listed when you capture or authorize it."
       : "";
   return `The last sync finished at ${when} and returned nothing.${detail}`;
 }

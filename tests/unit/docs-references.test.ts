@@ -249,7 +249,7 @@ function codeSpans(source: string): Array<{ line: number; text: string }> {
  *
  * The test is the first segment: `lib/db.ts` starts with a real top-level
  * name, `@paypal/paypal-server-sdk` and `image/png` do not, and neither does
- * `.studio/offline.db` — runtime data, gitignored, and never in `ls-files`.
+ * `.paypal-emulator/offline.db` — runtime data, gitignored, and never in `ls-files`.
  * `@/lib/forward` is the TypeScript alias for the same thing.
  */
 function repoPathOf(span: string): string | null {
@@ -634,7 +634,7 @@ const LOOKS_LIKE_LABEL = /^[A-Z][A-Za-z0-9&/'’→…\s-]{0,23}$/;
  * audited for staleness the same way: an excuse the docs have stopped needing
  * is the thing the next excuse gets added beside.
  *
- * Kept deliberately small. A Studio label that does not resolve is drift, and
+ * Kept deliberately small. A PayPal Emulator label that does not resolve is drift, and
  * the fix for that is to say what the button says.
  */
 const LABEL_ALLOWLIST: Record<string, string> = {
@@ -708,7 +708,7 @@ describe("UI labels the docs quote in bold", () => {
     ],
     ["…click the **Sync** button to refresh it.", ["Sync"]],
     // Emphasis, not a control: no cue word, no control noun.
-    ["Studio stores `NULL` and the UI says **Transaction**.", []],
+    ["PayPal Emulator stores `NULL` and the UI says **Transaction**.", []],
     ["| **Offline** (violet) | No credentials |", []],
     // A cued span that is a whole clause is a lead-in, not a label.
     ["Use **the emulator whenever you can, while offline**.", []],
@@ -871,7 +871,7 @@ function bannedDashes(source: string): Array<{ line: number; text: string }> {
 describe("dashes the docs write in prose", () => {
   /** Source, and the lines a reader would find a banned dash on. */
   const CASES: Array<[string, number[]]> = [
-    ["Studio is local \u2014 nothing is deployed.", [1]],
+    ["PayPal Emulator is local \u2014 nothing is deployed.", [1]],
     ["Clamped 2000\u201360000.", [1]],
     ["Clamped 2000 to 60000, a hyphen-joined word is fine.", []],
     // A code span quotes sample bytes; the prose around it is still checked.
@@ -946,7 +946,7 @@ describe("dashes an architecture diagram renders", () => {
       '  "label": "Developer workstation \u2014 loopback only",',
       '  "label": "Public ingress \\u2014 tunnel POST only",',
       '  "note": "5\\u20136 retries",',
-      '  "label": "loopback-only Studio: registered tunnel POST only"',
+      '  "label": "loopback-only PayPal Emulator: registered tunnel POST only"',
       "}",
     ].join("\n");
     expect(jsonDashes(source).map((hit) => hit.line)).toEqual([2, 3, 4]);
@@ -955,7 +955,7 @@ describe("dashes an architecture diagram renders", () => {
   it("no architecture spec carries an em dash or an en dash", () => {
     // A list that matches nothing passes vacuously, so hold the input too.
     expect(ARCHITECTURE_SPECS).toContain(
-      "docs/architecture/paypal-studio-runtime.architecture.json",
+      "docs/architecture/paypal-emulator-runtime.architecture.json",
     );
     const hits = ARCHITECTURE_SPECS.flatMap((file) =>
       jsonDashes(read(file)).map(
@@ -973,8 +973,8 @@ describe("dashes an architecture diagram renders", () => {
 });
 
 /**
- * No doc hands a reader a command that removes Studio's data directory
- * wholesale (#902). README.md's reset advice was `rm -rf .studio`, and that
+ * No doc hands a reader a command that removes PayPal Emulator's data directory
+ * wholesale (#902). README.md's reset advice was `rm -rf .paypal-emulator`, and that
  * directory also holds state.json, which is every stored sandbox credential,
  * plus every environment's database, including subscribers that only ever
  * arrived by webhook and cannot be fetched again. The error boundaries were
@@ -983,17 +983,17 @@ describe("dashes an architecture diagram renders", () => {
  * What a doc names instead is Reset all data in Settings, or one
  * environment's files (`offline.db`, `sandbox.<profileId>.db` and their
  * `-wal` and `-shm` sidecars), so a path INSIDE the directory is fine. So is
- * `.studio-e2e/`, which is the suite's disposable data and a different
- * directory. What counts as the directory: `.studio` itself, its contents
- * (`.studio/*`, `.studio/.`), and `state.json` inside it, alone or in a
- * brace list, because that file IS the credentials. `$STUDIO_DATA_DIR` is
+ * `.paypal-emulator-e2e/`, which is the suite's disposable data and a different
+ * directory. What counts as the directory: `.paypal-emulator` itself, its contents
+ * (`.paypal-emulator/*`, `.paypal-emulator/.`), and `state.json` inside it, alone or in a
+ * brace list, because that file IS the credentials. `$PAYPAL_EMULATOR_DATA_DIR` is
  * the same directory moved, so it counts in every shell spelling, the
- * `${STUDIO_DATA_DIR:-.studio}` default included. Flags are optional and may
+ * `${PAYPAL_EMULATOR_DATA_DIR:-.paypal-emulator}` default included. Flags are optional and may
  * be long (`--recursive`); the operands before the directory may not cross
- * a shell separator, so `rm -rf .next && cd .studio` is not a removal.
+ * a shell separator, so `rm -rf .next && cd .paypal-emulator` is not a removal.
  */
 const DATA_DIR_REMOVAL =
-  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.studio|\$\{?STUDIO_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*{1,2}|\.|state\.json\*?|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
+  /\brm\s+(?:--?[a-zA-Z][a-zA-Z-]*\s+)*(?:(?![;&|])\S+\s+)*?["']?(?:(?:\.\/)?\.paypal-emulator|\$\{?PAYPAL_EMULATOR_DATA_DIR(?::-[^}\s"']*)?\}?)(?:\/(?:\*{1,2}|\.|state\.json\*?|\{[^}\s]*\bstate\.json\b[^}\s]*\}))?\/?["']?(?=$|[\s;&|)`])/;
 
 function dataDirRemovals(
   source: string,
@@ -1008,38 +1008,41 @@ function dataDirRemovals(
 describe("commands that delete the whole data directory", () => {
   it("finds the directory, its contents and state.json, and not one environment's files", () => {
     const CASES: Array<[string, boolean]> = [
-      ["rm -rf .studio", true],
-      ["rm -rf .studio/", true],
-      ["rm -r -f ./.studio && npm run dev", true],
-      ["rm -rf .next .studio", true],
-      ['rm -rf "$STUDIO_DATA_DIR"', true],
-      ["rm -rf ${STUDIO_DATA_DIR}/", true],
-      ['rm -rf "${STUDIO_DATA_DIR:-.studio}"', true],
-      ["rm -rf .studio/*", true],
-      ["rm -rf .studio/**", true],
-      ["rm -rf .studio/.", true],
-      ["rm --recursive --force .studio", true],
-      ["rm .studio/state.json", true],
-      ["rm -f .studio/state.json*", true],
-      ["rm -f .studio/{offline.db,state.json}", true],
-      ["To reset: `rm -rf .studio`, then sync.", true],
+      ["rm -rf .paypal-emulator", true],
+      ["rm -rf .paypal-emulator/", true],
+      ["rm -r -f ./.paypal-emulator && npm run dev", true],
+      ["rm -rf .next .paypal-emulator", true],
+      ['rm -rf "$PAYPAL_EMULATOR_DATA_DIR"', true],
+      ["rm -rf ${PAYPAL_EMULATOR_DATA_DIR}/", true],
+      ['rm -rf "${PAYPAL_EMULATOR_DATA_DIR:-.paypal-emulator}"', true],
+      ["rm -rf .paypal-emulator/*", true],
+      ["rm -rf .paypal-emulator/**", true],
+      ["rm -rf .paypal-emulator/.", true],
+      ["rm --recursive --force .paypal-emulator", true],
+      ["rm .paypal-emulator/state.json", true],
+      ["rm -f .paypal-emulator/state.json*", true],
+      ["rm -f .paypal-emulator/{offline.db,state.json}", true],
+      ["To reset: `rm -rf .paypal-emulator`, then sync.", true],
       [
-        "rm .studio/offline.db .studio/offline.db-wal .studio/offline.db-shm",
+        "rm .paypal-emulator/offline.db .paypal-emulator/offline.db-wal .paypal-emulator/offline.db-shm",
         false,
       ],
-      ["rm -f .studio/sandbox.<profileId>.db*", false],
-      ["rm -f .studio/{offline.db,offline.db-wal,offline.db-shm}", false],
-      ["rm -rf .next && cd .studio", false],
-      ["rm -rf .studio-e2e/offline", false],
-      ["rm -rf .studio-e2e", false],
-      ["Do not delete the whole data directory (`.studio/`).", false],
+      ["rm -f .paypal-emulator/sandbox.<profileId>.db*", false],
+      [
+        "rm -f .paypal-emulator/{offline.db,offline.db-wal,offline.db-shm}",
+        false,
+      ],
+      ["rm -rf .next && cd .paypal-emulator", false],
+      ["rm -rf .paypal-emulator-e2e/offline", false],
+      ["rm -rf .paypal-emulator-e2e", false],
+      ["Do not delete the whole data directory (`.paypal-emulator/`).", false],
     ];
     for (const [source, expected] of CASES) {
       expect(dataDirRemovals(source).length > 0, source).toBe(expected);
     }
   });
 
-  it("no doc tells a reader to delete .studio/ wholesale", () => {
+  it("no doc tells a reader to delete .paypal-emulator/ wholesale", () => {
     const hits = DOC_FILES.flatMap((file) =>
       dataDirRemovals(read(file)).map(
         ({ line, text }) => `${file}:${line}: ${text.trim().slice(0, 100)}`,
@@ -1093,7 +1096,7 @@ describe("the docs index", () => {
  *
  * That literal is the one copy nothing tells you about. The tests that quote
  * the same sentence fail the moment the constant changes; the doc just goes
- * quietly wrong, and a reader matching Studio's error message against the
+ * quietly wrong, and a reader matching PayPal Emulator's error message against the
  * troubleshooting list finds neither. So the copy is checked here instead of
  * composed away: a doc may quote the sentence, but only the sentence the
  * code actually produces.

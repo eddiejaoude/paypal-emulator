@@ -56,7 +56,7 @@ const RELOAD_AND_RETRY = "Reload the page to see what changed, then try again.";
  *
  * `surface` is the verb phrase for what the developer pressed, so the one
  * sentence lands as that surface's own ("process that payout batch" ->
- * "Studio could not process that payout batch."). It is the argument rather
+ * "PayPal Emulator could not process that payout batch."). It is the argument rather
  * than a per-file copy of the helper: every call site shares this wording and
  * differs only in its phrase, which is what stops the sentences drifting
  * apart again as more of them arrive (#431).
@@ -90,10 +90,10 @@ export function thrownMessage(
   // Two audiences: the reader gets one sentence and a next step, the log
   // gets the value that was thrown.
   console.error(
-    `[studio] could not ${surface}: the failure carried no message.`,
+    `[paypal-emulator] could not ${surface}: the failure carried no message.`,
     cause,
   );
-  return `Studio could not ${surface}. ${nextStep}`;
+  return `PayPal Emulator could not ${surface}. ${nextStep}`;
 }
 
 /** {@link thrownMessage}, in the shape every action's failure path returns. */
@@ -113,7 +113,7 @@ export function failThrown(
 export const LOOPBACK_TIMEOUT_MS = UPSTREAM_TIMEOUT_MS + 5_000;
 
 /**
- * The answer a replay or Explorer send gives when it cannot reach Studio's
+ * The answer a replay or Explorer send gives when it cannot reach PayPal Emulator's
  * own recording proxy on loopback (#414). A timeout names the bounded wait;
  * every other failure quotes undici's cause, where `fetch failed` is at least
  * the true reason. The dev server going away IS this case, so the host it
@@ -125,12 +125,12 @@ export function failProxyUnreachable(
 ): { success: false; error: string } {
   if (isTimeout(cause)) {
     return fail(
-      `Studio's own proxy on ${host} did not answer within ` +
+      `PayPal Emulator's own proxy on ${host} did not answer within ` +
         `${LOOPBACK_TIMEOUT_MS / 1000} seconds. ${DEV_SERVER_NEXT_STEP}`,
     );
   }
   return fail(
-    `Studio could not reach its own proxy on ${host}: ` +
+    `PayPal Emulator could not reach its own proxy on ${host}: ` +
       `${cause instanceof Error ? cause.message : "the request could not be sent"}. ` +
       DEV_SERVER_NEXT_STEP,
   );
@@ -172,20 +172,20 @@ export async function failMint(
   // Two audiences: the reader gets one sentence and a next step, the log gets
   // the transport's own words so a timeout and a DNS failure stay apart.
   console.error(
-    `[studio] the token mint for ${surface} got no response.`,
+    `[paypal-emulator] the token mint for ${surface} got no response.`,
     cause,
   );
 
   // Which origin went away is the mode, not the network: offline it is
-  // Studio's own loopback, against sandbox it is PayPal, and each has a
+  // PayPal Emulator's own loopback, against sandbox it is PayPal, and each has a
   // different next step. Both reads are of the mode, so they run together.
   const [offline, base] = await Promise.all([isOffline(), getApiBase()]);
   const host = new URL(base).host;
   return fail(
     offline
-      ? `Studio could not mint a token for ${surface}: its own emulator ` +
+      ? `PayPal Emulator could not mint a token for ${surface}: its own emulator ` +
           `on ${host} did not answer. ${DEV_SERVER_NEXT_STEP}`
-      : `Studio could not mint a token for ${surface}: PayPal did not ` +
+      : `PayPal Emulator could not mint a token for ${surface}: PayPal did not ` +
           `answer on ${host}. Check this machine's connection to PayPal, ` +
           "then send again.",
   );
@@ -193,7 +193,7 @@ export async function failMint(
 
 /**
  * The offline-only gate every emulator-driving action shares. Returns `null`
- * when Studio is offline (proceed), or a `fail()` carrying `refusal` when it is
+ * when PayPal Emulator is offline (proceed), or a `fail()` carrying `refusal` when it is
  * not — so a caller writes `const guard = await requireOffline(MSG); if (guard)
  * return guard;`. The refusal text stays per-feature (an order action explains
  * derived capture ids; a dispute action explains the Resolution Center), which
@@ -241,7 +241,7 @@ export function refuseInSnapshot(
  * answers 403 for the route handlers that share these two rules.
  *
  *   1. The request must have a loopback Host and no Cloudflare edge headers.
- *      Studio's tunnel is a Cloudflare Quick Tunnel over the WHOLE app, so
+ *      PayPal Emulator's tunnel is a Cloudflare Quick Tunnel over the WHOLE app, so
  *      without this every Server Action is reachable from the internet at the
  *      tunnel URL. proxy.ts already 404s those requests, but Next's proxy docs
  *      say to verify inside each Server Function too: the proxy is one gate,

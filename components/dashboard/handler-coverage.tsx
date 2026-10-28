@@ -89,8 +89,8 @@ function StatusDetail({ row }: { row: CoverageRow }) {
     case "blocked":
       return (
         <span className="text-xs text-orange-400/90">
-          {row.blocked}× refused by Studio: signature verification failed, so
-          your handler never saw them
+          {row.blocked}× refused by PayPal Emulator: signature verification
+          failed, so your handler never saw them
         </span>
       );
     case "never":
@@ -163,7 +163,7 @@ export function HandlerCoverage({
     <section>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <SectionLabel>Handler Coverage</SectionLabel>
-        {/* Without a forward target every verdict would be a gap Studio
+        {/* Without a forward target every verdict would be a gap PayPal Emulator
             created itself, so it reports nothing rather than 20 red rows and
             a critical-gap count the developer cannot act on from here. */}
         {hasForwardTarget ? (

@@ -16,9 +16,9 @@
  *      to the forward target. This is the same exclusion getCoverageStats()
  *      applies in SQL, so the rate and the coverage rail are computed over
  *      the same rows.
- *   2. Success = Studio forwarded the delivery AND the handler returned 2xx.
+ *   2. Success = PayPal Emulator forwarded the delivery AND the handler returned 2xx.
  *      Nothing else counts as acceptance.
- *   3. The rate is measured only over deliveries Studio actually OFFERED to
+ *   3. The rate is measured only over deliveries PayPal Emulator actually OFFERED to
  *      the handler. A delivery the forward policy refused, or one that had
  *      nowhere to go, is not evidence about the handler either way.
  *   4. With no real delivery to measure there is no rate: `null`, which every
@@ -44,19 +44,19 @@ export const SAMPLE_LABEL = "sample";
 
 /** What the sample marker means, true of every seeded row whatever happened to it. */
 export const SAMPLE_EXPLANATION =
-  "Seeded sample from Studio's sample data. It never counts toward handler acceptance.";
+  "Seeded sample from PayPal Emulator's sample data. It never counts toward handler acceptance.";
 
 /**
  * What a seeded row's delivery status means while it is untouched (see
  * isUntouchedSample). Replaces the status's general sentence, which claims
- * Studio forwarded the event to an endpoint that answered.
+ * PayPal Emulator forwarded the event to an endpoint that answered.
  */
 export const SAMPLE_ATTEMPT_EXPLANATION =
   "Seeded sample: this forwarding attempt is a fixture. Nothing was sent to your handler.";
 
 /**
  * True for a seeded sample whose every forwarding attempt is one the seeder
- * wrote (lib/sample-events). Those carry no `trigger`; every attempt Studio
+ * wrote (lib/sample-events). Those carry no `trigger`; every attempt PayPal Emulator
  * really sends does, because lib/forward.ts stamps it on the way out. A
  * seeded row can still gain a real attempt: Retry forward re-sends it to the
  * forward target once one is set, and then "nothing was sent" is false.
@@ -69,7 +69,7 @@ export function isUntouchedSample(event: {
 }
 
 /**
- * What the definition needs to know about one delivery. Studio holds
+ * What the definition needs to know about one delivery. PayPal Emulator holds
  * deliveries in two shapes — the stored ReceivedEvent and the UI's
  * WebhookEvent — so both are mapped onto this before being counted.
  */
@@ -78,7 +78,7 @@ export interface DeliveryOutcome {
   id: string;
   /** The handler returned 2xx. */
   accepted: boolean;
-  /** Studio made at least one forward attempt. */
+  /** PayPal Emulator made at least one forward attempt. */
   attempted: boolean;
   /** The forward policy refused to relay it — the handler never saw it. */
   refused: boolean;
@@ -129,7 +129,7 @@ export interface WebhookHealth {
   considered: number;
   /** Seeded sample deliveries skipped — why `considered` can be 0. */
   skippedSeeded: number;
-  /** Real deliveries Studio offered to the handler. */
+  /** Real deliveries PayPal Emulator offered to the handler. */
   attempted: number;
   /** Of those, the ones the handler accepted (2xx). */
   accepted: number;

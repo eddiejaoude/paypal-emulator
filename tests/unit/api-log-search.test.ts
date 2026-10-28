@@ -235,7 +235,7 @@ describe("the free-text search", () => {
     ]);
   });
 
-  it("cannot find a value Studio redacted before storing the call", async () => {
+  it("cannot find a value PayPal Emulator redacted before storing the call", async () => {
     const { addApiLog } = await import("@/lib/api-log-store");
     const { redactForStorage } = await import("@/lib/redact");
     const secret = "4111111111111111";

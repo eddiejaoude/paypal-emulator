@@ -1,7 +1,7 @@
 /**
  * The buyer-approval return classifier (#68).
  *
- * Studio hands PayPal its own /approve route as the return_url/cancel_url. A
+ * PayPal Emulator hands PayPal its own /approve route as the return_url/cancel_url. A
  * real sandbox/live buyer lands back with PayPal's query (subscription_id +
  * ba_token, or token + PayerID); an offline emulator visit carries only a
  * token naming a deterministic emulator id. classifyApprovalReturn maps the

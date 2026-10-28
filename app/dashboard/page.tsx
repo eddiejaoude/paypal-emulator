@@ -170,9 +170,9 @@ function MetricDefinitions({
               once and carrying the link to the rows themselves — the same
               shape as the handler acceptance item below. */}
           <li>
-            Observed payments: orders Studio saw through its proxy, or fetched
-            after a buyer approval, before PayPal&apos;s reporting API published
-            them. They are listed on{" "}
+            Observed payments: orders PayPal Emulator saw through its proxy, or
+            fetched after a buyer approval, before PayPal&apos;s reporting API
+            published them. They are listed on{" "}
             <Link
               href="/dashboard/payments"
               className="text-zinc-300 underline decoration-dotted underline-offset-2"
@@ -204,13 +204,13 @@ function MetricDefinitions({
 /**
  * Rows in each of the two "recent" panels. Passed as the read limit, not
  * sliced off a full-table read: the store's own rule is that nothing loads a
- * whole table to slice it (see app/api/studio/search/route.ts).
+ * whole table to slice it (see app/api/paypal-emulator/search/route.ts).
  */
 const RECENT_ROWS = 5;
 
 /**
  * The account's PayPal balance, per currency. Deliberately not a StatCard:
- * the four above are computed from Studio's stored rows, and this one is an
+ * the four above are computed from PayPal Emulator's stored rows, and this one is an
  * answer from PayPal — including when the answer is "I cannot tell you",
  * which the card prints rather than swallowing into a zero.
  */
@@ -325,7 +325,7 @@ export default async function OverviewPage() {
 
       {/* Account balance — GET /v1/reporting/balances, which is the ONLY
           figure on this page that comes from PayPal rather than from the
-          rows Studio stored: revenue is what Studio has synced, a balance is
+          rows PayPal Emulator stored: revenue is what PayPal Emulator has synced, a balance is
           what the account holds right now. */}
       <BalanceCard balance={balance} />
 
@@ -393,7 +393,7 @@ export default async function OverviewPage() {
         />
       </div>
 
-      {/* Three panels: what was paid, what PayPal sent, and what Studio
+      {/* Three panels: what was paid, what PayPal sent, and what PayPal Emulator
           ingested from either. Three across from xl, two below that, with
           activity wrapping under them. xl's narrowest panel (1280 px) is the
           tightest the payments row ever gets on a desktop, which is why that
@@ -446,7 +446,7 @@ export default async function OverviewPage() {
                     className="grid grid-cols-[minmax(4rem,1fr)_auto_auto] items-center gap-x-3 gap-y-0.5 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
                     title={
                       isPaymentTransaction(payment)
-                        ? `PayPal transaction_id ${payment.transactionId} · Studio row ${payment.id}`
+                        ? `PayPal transaction_id ${payment.transactionId} · PayPal Emulator row ${payment.id}`
                         : payment.id
                     }
                   >

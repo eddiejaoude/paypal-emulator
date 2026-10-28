@@ -2,7 +2,7 @@
  * Orders v2 — create, read, patch, capture and authorize.
  * https://developer.paypal.com/docs/api/orders/v2/
  *
- * The order is Studio's stored payment row: created PENDING, patched while it
+ * The order is PayPal Emulator's stored payment row: created PENDING, patched while it
  * is still CREATED or APPROVED, flipped APPROVED by the buyer-approval leg,
  * and moved by a capture (or an authorize, for AUTHORIZE intent) — with the
  * magic-amount failure scenarios applied at the money-moving step, exactly
@@ -347,7 +347,7 @@ async function resolveVaultedSource(
  *     `CCREJECT-REFUSED` on 2026-10-02, #691), carrying the processor's own
  *     response code. An integration that reads only the order status ships
  *     the goods for a payment that never happened.
- *   • a magic amount ending .19 → `422 INSTRUMENT_DECLINED`, Studio's
+ *   • a magic amount ending .19 → `422 INSTRUMENT_DECLINED`, PayPal Emulator's
  *     deterministic decline (lib/emulator/failures.ts). No capture or
  *     authorization exists. A CAPTURE order's row records the decline; an
  *     AUTHORIZE order stays APPROVED, as handleCreateOrder inserted it, so
@@ -683,7 +683,7 @@ export async function handleGetOrder(id: string): Promise<EmulatorResponse> {
 }
 
 /**
- * The status PayPal reports for an order, from Studio's stored row and the
+ * The status PayPal reports for an order, from PayPal Emulator's stored row and the
  * payment source its create named. The one derivation the create, the read
  * and the capture and authorize refusals share, so an order cannot read
  * PAYER_ACTION_REQUIRED in one answer and CREATED in the next (#838).
@@ -788,7 +788,7 @@ export async function orderReadBody(
     currency: order.currency,
     ...(payerEmail ? { payerEmail } : {}),
     createTime: order.createdAt,
-    // The emulator keeps no per-order change clock — Studio's payment row
+    // The emulator keeps no per-order change clock — PayPal Emulator's payment row
     // has one column for a time and it holds the create — so the read
     // reports "now" for an order that HAS changed. The shape is right and
     // the instant is not; a client must not compare two reads' update
@@ -991,7 +991,7 @@ function resolveTarget(
   if (path === "/intent" || path === "/payer") return { target: path };
 
   const segments = path.slice(1).split("/");
-  // The whole `purchase_units` array is patchable at PayPal, but a Studio
+  // The whole `purchase_units` array is patchable at PayPal, but a PayPal Emulator
   // order IS one purchase unit — there is no second one to add and none to
   // drop — so the array itself is refused and the unit is patched through its
   // own reference_id path instead.
@@ -1000,7 +1000,7 @@ function resolveTarget(
       refusal: unprocessable(
         "NOT_PATCHABLE",
         segments[0] === "purchase_units"
-          ? "Cannot be patched: a Studio order carries exactly one " +
+          ? "Cannot be patched: a PayPal Emulator order carries exactly one " +
               "purchase unit. Patch it through " +
               "/purchase_units/@reference_id=='default'/{field}."
           : "Cannot be patched.",
@@ -1191,7 +1191,7 @@ function applyOperation(
   return null;
 }
 
-/** Studio row statuses that are still PayPal's CREATED or APPROVED. */
+/** PayPal Emulator row statuses that are still PayPal's CREATED or APPROVED. */
 const PATCHABLE_STATUSES: Record<string, true> = {
   PENDING: true,
   APPROVED: true,
@@ -1336,7 +1336,7 @@ function shippingIssues(unit: Json, at: string): UnprocessableDetail[] {
 /**
  * `PATCH /v2/checkout/orders/{id}` — a JSON Patch document against an order
  * the buyer has not paid for yet. `204 No Content` on success, with the
- * patched amount landing in Studio's payment row so the capture, a re-read
+ * patched amount landing in PayPal Emulator's payment row so the capture, a re-read
  * and the PAYMENT.CAPTURE.COMPLETED resource all report the new figure.
  *
  * The request body is an ARRAY, and since #227 the vendored `patch_request`

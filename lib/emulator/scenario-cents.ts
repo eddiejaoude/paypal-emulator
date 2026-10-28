@@ -55,7 +55,7 @@ export const SCENARIO_BY_CENTS: Record<number, FailureScenario> = {
 export const FAILURE_SCENARIO_COUNT = Object.keys(SCENARIO_BY_CENTS).length;
 
 /**
- * What each scenario is called wherever Studio names one: the Test Lab's
+ * What each scenario is called wherever PayPal Emulator names one: the Test Lab's
  * magic amount chips and its Reference table. Keyed by the scenario rather
  * than the cents, so a ninth amount that reuses a scenario needs no copy, and
  * a new scenario fails the type check until it has a name.

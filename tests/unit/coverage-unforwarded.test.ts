@@ -62,7 +62,7 @@ beforeAll(async () => {
 
 const rowFor = (type: string) => report.rows.find((r) => r.type === type);
 
-describe("a type Studio has only seeded samples of", () => {
+describe("a type PayPal Emulator has only seeded samples of", () => {
   it("reads as seen-but-never-delivered, not as never seen", () => {
     const row = rowFor("PAYMENT.CAPTURE.COMPLETED");
 

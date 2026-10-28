@@ -6,11 +6,11 @@
  * It only READS: the journey's evidence through the same resolver the
  * journey page uses (resolveJourneyEvidence), the mode, and the active
  * profile's display name. Nothing here writes a row, a file or a setting, and
- * nothing makes an outbound request, so exporting cannot change Studio or
+ * nothing makes an outbound request, so exporting cannot change PayPal Emulator or
  * PayPal. What crosses to the browser is the preview (every file's full text)
  * and the zip built from those same strings, base64-encoded; the SAVE is
  * client-side, the way the fixture library's and the diagnostic bundle's are,
- * because Studio exposes no file endpoint.
+ * because PayPal Emulator exposes no file endpoint.
  *
  * Gated with `assertLocalRequest` like the diagnostic bundle: the session
  * carries the developer's own recorded traffic, so a tunnelled or
@@ -66,7 +66,7 @@ export async function exportDebugSession(input: {
     journeyId.length > MAX_SEED_ID_LENGTH
   ) {
     return fail(
-      "That journey id is not one Studio can look up, so nothing was exported. Open the journey again and export from its page.",
+      "That journey id is not one PayPal Emulator can look up, so nothing was exported. Open the journey again and export from its page.",
     );
   }
   if (typeof notes !== "string") {
@@ -82,7 +82,7 @@ export async function exportDebugSession(input: {
     )
   ) {
     return fail(
-      "The record selection was not one Studio recognizes, so nothing was exported. Reload the journey and choose the records again.",
+      "The record selection was not one PayPal Emulator recognizes, so nothing was exported. Reload the journey and choose the records again.",
     );
   }
 
@@ -94,7 +94,7 @@ export async function exportDebugSession(input: {
     ]);
     if (!evidence) {
       return fail(
-        "Studio holds no journey or recorded record with that id, so there is nothing to export. Reload the page to see whether it still exists.",
+        "PayPal Emulator holds no journey or recorded record with that id, so there is nothing to export. Reload the page to see whether it still exists.",
       );
     }
     const session = buildDebugSession({

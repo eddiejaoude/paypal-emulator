@@ -21,7 +21,7 @@ import {
 } from "@/lib/emulator/contract-compare";
 import {
   COMPATIBILITY_MATRIX,
-  STUDIO_APPROVAL,
+  PAYPAL_EMULATOR_APPROVAL,
 } from "@/lib/emulator/compatibility-matrix";
 import upstream from "@/lib/emulator/openapi/specs/upstream.json";
 
@@ -157,12 +157,12 @@ describe("fieldChanges", () => {
         {
           status: 200,
           body: {
-            id: "P-STUDIO-1",
+            id: "P-PAYPAL-EMULATOR-1",
             update_time: "2026-10-01T08:00:00+01:00",
-            debug_id: "studio-0001",
+            debug_id: "paypal-emulator-0001",
             links: [
               {
-                href: "http://localhost:2999/api/mock/v1/billing/plans/P-STUDIO-1",
+                href: "http://localhost:2999/api/mock/v1/billing/plans/P-PAYPAL-EMULATOR-1",
                 rel: "self",
               },
             ],
@@ -370,7 +370,7 @@ describe("classification", () => {
     ).changes.find((change) => change.path === "links[rel=approve].href");
     expect(documented).toMatchObject({
       classification: "documented",
-      reason: STUDIO_APPROVAL,
+      reason: PAYPAL_EMULATOR_APPROVAL,
     });
 
     // The same field pointing anywhere else is not that decision.
@@ -474,9 +474,9 @@ describe("refusals", () => {
       "does not serve GET /v1/reporting/transactions",
     ],
     [
-      "a cassette miss, which is Studio's answer",
+      "a cassette miss, which is PayPal Emulator's answer",
       recording("cassette", "GET", ORDER_PATCH, 599, {
-        name: "STUDIO_CASSETTE_MISS",
+        name: "PAYPAL_EMULATOR_CASSETTE_MISS",
       }),
       "unsupported",
       "did not hold",
@@ -497,16 +497,16 @@ describe("refusals", () => {
       "storage limit",
     ],
     [
-      "Studio's own route, which sandbox does not have",
+      "PayPal Emulator's own route, which sandbox does not have",
       recording(
         "sandbox",
         "GET",
-        "/v1/notifications/certs/studio-cert",
+        "/v1/notifications/certs/paypal-emulator-cert",
         200,
         {},
       ),
       "unsupported",
-      "Studio's own route",
+      "PayPal Emulator's own route",
     ],
     [
       "a body that is not JSON",
@@ -543,7 +543,13 @@ describe("refusals", () => {
   it("refuses two different operations", () => {
     const result = compareRecordings(
       order,
-      recording("emulator", "GET", "/v1/billing/plans/P-STUDIO-1", 200, {}),
+      recording(
+        "emulator",
+        "GET",
+        "/v1/billing/plans/P-PAYPAL-EMULATOR-1",
+        200,
+        {},
+      ),
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;

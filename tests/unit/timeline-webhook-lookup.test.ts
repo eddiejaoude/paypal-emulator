@@ -30,7 +30,7 @@ tempDataDir("timeline-webhook-lookup", {
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-// Deferred so tempDataDir() has pointed STUDIO_DATA_DIR at the throwaway
+// Deferred so tempDataDir() has pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway
 // directory before these modules first read it.
 const {
   getCustomer,

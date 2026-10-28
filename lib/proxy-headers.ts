@@ -1,5 +1,5 @@
 /**
- * The request headers Studio's recording proxy forwards to the target.
+ * The request headers PayPal Emulator's recording proxy forwards to the target.
  *
  * One list, in one module, because two surfaces have to agree about it. The
  * proxy (`app/api/paypal/[...path]/route.ts`) forwards these and drops
@@ -25,10 +25,10 @@
  *
  * `paypal-mock-response` is PayPal's negative-testing switch: it names an
  * error for the sandbox to answer with, carries no credential and no
- * customer data, and Studio only ever targets the sandbox or its own emulator
+ * customer data, and PayPal Emulator only ever targets the sandbox or its own emulator
  * (`getApiBase`, lib/env.ts), both of which honour it. Dropping it here made
  * the emulator's own support for the header unreachable through the proxy,
- * which is the one base URL Studio tells an app to use (#351).
+ * which is the one base URL PayPal Emulator tells an app to use (#351).
  * https://developer.paypal.com/tools/sandbox/negative-testing/request-headers/
  *
  * Client-safe: one array of literal strings, no `server-only` import, so the
@@ -50,22 +50,22 @@ export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
  * The RESPONSE header naming the API Requests row a proxied call was recorded
  * as, on every answer the proxy records. A saved workflow (#361) links each
  * step's result to exactly the row its call produced, including a GET that
- * carries no PayPal-Request-Id to match on. Studio's own id, never sent to
- * the target: it names a local row, the way `x-studio-cassette` names a
+ * carries no PayPal-Request-Id to match on. PayPal Emulator's own id, never sent to
+ * the target: it names a local row, the way `x-paypal-emulator-cassette` names a
  * local file. Here rather than in the route for the reason above.
  */
-export const LOG_ID_HEADER = "x-studio-log-id";
+export const LOG_ID_HEADER = "x-paypal-emulator-log-id";
 
 /**
- * The REQUEST header a sender inside Studio names itself with when it calls
+ * The REQUEST header a sender inside PayPal Emulator names itself with when it calls
  * the recording proxy (#1052). The proxy records the value in
- * `api_logs.origin`, the way it records `x-studio-scenario` in
+ * `api_logs.origin`, the way it records `x-paypal-emulator-scenario` in
  * `scenario_id`, and every reader that means "the developer's app" (Health's
  * API counts, the Overview's Connect your app tick, the recurring-errors
  * source) leaves a row that carries one out.
  *
- * Studio's alone: it is not in FORWARD_REQUEST_HEADERS and must never be
- * added there, so PayPal is never told which part of Studio sent a call. A
+ * PayPal Emulator's alone: it is not in FORWARD_REQUEST_HEADERS and must never be
+ * added there, so PayPal is never told which part of PayPal Emulator sent a call. A
  * call with no header, which is every call the developer's app makes and
  * every row recorded before the column existed, stores NULL and is the
  * developer's.
@@ -74,15 +74,15 @@ export const LOG_ID_HEADER = "x-studio-log-id";
  * can do is take the sender's own calls out of the "your app" counts, which
  * is what it is for.
  */
-export const ORIGIN_HEADER = "x-studio-origin";
+export const ORIGIN_HEADER = "x-paypal-emulator-origin";
 
 /**
- * Every sender inside Studio that dials the proxy, and the bundled example
+ * Every sender inside PayPal Emulator that dials the proxy, and the bundled example
  * store (examples/nextjs-checkout), which is not the developer's app either.
  * A value outside this list is not recorded: a stored origin is a claim about
  * who sent the call, and an unknown word claims nothing a reader can name.
  */
-export const STUDIO_ORIGINS = [
+export const PAYPAL_EMULATOR_ORIGINS = [
   "explorer",
   "replay",
   "workflow",
@@ -90,17 +90,17 @@ export const STUDIO_ORIGINS = [
   "example-store",
 ] as const;
 
-export type StudioOrigin = (typeof STUDIO_ORIGINS)[number];
+export type PayPalEmulatorOrigin = (typeof PAYPAL_EMULATOR_ORIGINS)[number];
 
 /**
- * What a stored `api_logs.origin` reads back as: one of STUDIO_ORIGINS, or
+ * What a stored `api_logs.origin` reads back as: one of PAYPAL_EMULATOR_ORIGINS, or
  * `unlisted` for a value this build does not know, which a later build that
  * added a sender wrote into the same data directory. Unlisted is still
- * Studio's: the SQL readers leave every non-NULL origin out of "your app",
+ * PayPal Emulator's: the SQL readers leave every non-NULL origin out of "your app",
  * and the in-memory readers (the error inbox, the request detail) must agree
  * rather than fall back to filing the row as the developer's.
  */
-export type RecordedOrigin = StudioOrigin | "unlisted";
+export type RecordedOrigin = PayPalEmulatorOrigin | "unlisted";
 
 /** How each sender is named wherever a recorded call says who sent it. */
 export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
@@ -109,35 +109,35 @@ export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
   workflow: "Workflow run",
   "test-lab": "Test Lab scenario",
   "example-store": "Example store",
-  unlisted: "Unlisted Studio sender",
+  unlisted: "Unlisted PayPal Emulator sender",
 };
 
 /** The sender a header names, or undefined for none or an unknown word. */
-export function parseStudioOrigin(
+export function parsePayPalEmulatorOrigin(
   value: string | null | undefined,
-): StudioOrigin | undefined {
-  return STUDIO_ORIGINS.find((origin) => origin === value);
+): PayPalEmulatorOrigin | undefined {
+  return PAYPAL_EMULATOR_ORIGINS.find((origin) => origin === value);
 }
 
 /**
  * The sender a stored column names. NULL (any non-string) is the
- * developer's app; any string is Studio's, known or not, exactly as the SQL
+ * developer's app; any string is PayPal Emulator's, known or not, exactly as the SQL
  * readers' `origin IS NULL` draws the line.
  */
 export function parseRecordedOrigin(
   value: unknown,
 ): RecordedOrigin | undefined {
   if (typeof value !== "string") return undefined;
-  return parseStudioOrigin(value) ?? "unlisted";
+  return parsePayPalEmulatorOrigin(value) ?? "unlisted";
 }
 
 /**
- * The header a Studio sender adds to its call through the proxy. Spread
+ * The header a PayPal Emulator sender adds to its call through the proxy. Spread
  * LAST into the request's headers, so no header a draft, a replay's edited
  * lines or a workflow step carried can name a different sender.
  */
-export function studioOriginHeader(
-  origin: StudioOrigin,
-): Record<typeof ORIGIN_HEADER, StudioOrigin> {
+export function paypalEmulatorOriginHeader(
+  origin: PayPalEmulatorOrigin,
+): Record<typeof ORIGIN_HEADER, PayPalEmulatorOrigin> {
   return { [ORIGIN_HEADER]: origin };
 }

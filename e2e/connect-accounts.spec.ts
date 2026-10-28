@@ -133,9 +133,9 @@ test.describe("Connect wizard", () => {
       page.getByText("lib/paypal.ts", { exact: true }),
     ).toBeVisible();
     // The SDK has no base URL, so its offline path is the preload (#308):
-    // the file itself, and the start line that aims it at Studio's proxy.
+    // the file itself, and the start line that aims it at PayPal Emulator's proxy.
     await expect(
-      page.getByText("studio-redirect.mjs", { exact: true }),
+      page.getByText("paypal-emulator-redirect.mjs", { exact: true }),
     ).toBeVisible();
     await expect(
       page
@@ -145,7 +145,9 @@ test.describe("Connect wizard", () => {
           hasText: "npm run dev",
         })
         .last(),
-    ).toContainText("/api/paypal NODE_OPTIONS=--import=./studio-redirect.mjs");
+    ).toContainText(
+      "/api/paypal NODE_OPTIONS=--import=./paypal-emulator-redirect.mjs",
+    );
 
     await flavours.getByRole("tab", { name: "Fetch client (offline)" }).click();
     await expect(
@@ -202,22 +204,22 @@ test.describe("Connect wizard", () => {
       .getByRole("tab", { name: "2. Receive webhooks" })
       .click();
 
-    const block = snippetCard(page, ".env (Studio)");
+    const block = snippetCard(page, ".env (PayPal Emulator)");
     await block.getByRole("button", { name: "Copy" }).click();
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
 
     const clip = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clip).toContain("STUDIO_FORWARD_URL=");
+    expect(clip).toContain("PAYPAL_EMULATOR_FORWARD_URL=");
   });
 
-  test("every tab and step hands out the recording proxy on Studio's own port, and a call made with it is recorded", async ({
+  test("every tab and step hands out the recording proxy on PayPal Emulator's own port, and a call made with it is recorded", async ({
     page,
     context,
     request,
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/dashboard/connect");
-    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // This server is not on 2999: PAYPAL_EMULATOR_MOCK_URL names its own port
     // (playwright.config.ts), the override README documents for that case.
     const port = new URL(page.url()).port;
     expect(port).not.toBe("2999");
@@ -252,7 +254,7 @@ test.describe("Connect wizard", () => {
     shown.push(...(await baseUrlsShown(page)));
 
     // Step 1's block on four tabs, the SDK start line, and step 3's prose and
-    // snippet: one value, the proxy on the port this Studio is served on.
+    // snippet: one value, the proxy on the port this PayPal Emulator is served on.
     expect(shown.length).toBeGreaterThanOrEqual(7);
     expect(new Set(shown).size).toBe(1);
     expect(shown.every(isProxyOnPort), shown.join("\n")).toBe(true);
@@ -262,7 +264,9 @@ test.describe("Connect wizard", () => {
     await expect(step3).toContainText(
       "# PAYPAL_API_BASE=https://api-m.sandbox.paypal.com",
     );
-    await expect(step3).toContainText("Studio does not record calls made this");
+    await expect(step3).toContainText(
+      "PayPal Emulator does not record calls made this",
+    );
 
     // The value a developer copies from step 1, used as they would use it.
     await page
@@ -391,7 +395,7 @@ test.describe("Sandbox Accounts page", () => {
       page.locator('a[href*="developer.paypal.com"]').first(),
     ).toBeVisible();
 
-    // This server has no stored profile, so the page has to say Studio cannot
+    // This server has no stored profile, so the page has to say PayPal Emulator cannot
     // act as the sandbox app the accounts belong to — and where to fix that.
     // "No sandbox credentials" was the pre-profile wording; the notice now
     // points at the header "+", because that is where a sandbox is added and

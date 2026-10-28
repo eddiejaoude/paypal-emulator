@@ -1,6 +1,6 @@
 /**
  * The Test Lab fault cases (#359), end to end through the Server Action: what
- * reaches the developer's handler, what Studio records, and what the response
+ * reaches the developer's handler, what PayPal Emulator records, and what the response
  * console says about it.
  *
  * Asserted at the stubbed handler and against the emulator's real signing
@@ -51,10 +51,10 @@ let sales: typeof SalesModule;
 let wire: typeof WireModule;
 
 // Deferred, as every data-dir test here is: tempDataDir above must point
-// STUDIO_DATA_DIR at the throwaway directory before these modules first read
+// PAYPAL_EMULATOR_DATA_DIR at the throwaway directory before these modules first read
 // it, so the signing key and the database land there and not in the repo.
 beforeAll(async () => {
-  process.env.STUDIO_FORWARD_URL = FORWARD_URL;
+  process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
   sandbox = await import("@/app/actions/sandbox");
   signature = await import("@/lib/emulator/signature");
   store = await import("@/lib/webhook-store");
@@ -64,7 +64,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  delete process.env.STUDIO_FORWARD_URL;
+  delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
 });
 
 afterEach(() => {
@@ -84,14 +84,14 @@ function verifies(headers: Record<string, string>, body: string): boolean {
     transmissionId: headers["paypal-transmission-id"] ?? "",
     transmissionTime: headers["paypal-transmission-time"] ?? "",
     transmissionSig: headers["paypal-transmission-sig"] ?? "",
-    webhookId: headers["x-studio-webhook-id"] ?? "",
+    webhookId: headers["x-paypal-emulator-webhook-id"] ?? "",
     rawBody: body,
   });
 }
 
 async function storedRow(eventId: string | undefined) {
   const row = await store.getEvent(eventId ?? "");
-  if (!row) throw new Error(`Studio stored no row for ${eventId}`);
+  if (!row) throw new Error(`PayPal Emulator stored no row for ${eventId}`);
   return row;
 }
 
@@ -106,9 +106,11 @@ describe("a forged delivery reaches the handler, fails verification, and a refus
       const sent = at(calls, 0);
       // What a by-the-docs handler checks, and it must come out false.
       expect(verifies(sent.headers, sent.body ?? "")).toBe(false);
-      expect(sent.headers["x-studio-signature-verification"]).toBe("failed");
-      expect(sent.headers["x-studio-test-case"]).toBe(mode);
-      expect(sent.headers["x-studio-mock"]).toBe("1");
+      expect(sent.headers["x-paypal-emulator-signature-verification"]).toBe(
+        "failed",
+      );
+      expect(sent.headers["x-paypal-emulator-test-case"]).toBe(mode);
+      expect(sent.headers["x-paypal-emulator-mock"]).toBe("1");
 
       // The handler refused it, which is the pass.
       expect(result.success).toBe(true);
@@ -192,14 +194,14 @@ describe("stale-timestamp", () => {
     // An hour, give or take the time the action itself took.
     expect(age).toBeGreaterThan(59 * 60 * 1000);
     expect(age).toBeLessThanOrEqual(60 * 60 * 1000);
-    expect(sent.headers["x-studio-signature-verification"]).toBe(
-      "studio-signed",
+    expect(sent.headers["x-paypal-emulator-signature-verification"]).toBe(
+      "paypal-emulator-signed",
     );
 
     expect(result.success).toBe(true);
     const row = await storedRow(result.meta?.eventId);
     expect(row.faultCase).toBe("stale-timestamp");
-    expect(row.verification).toBe("studio-signed");
+    expect(row.verification).toBe("paypal-emulator-signed");
     expect(row.forwardBlockReason).toBeNull();
     expect(row.processed).toBe(true);
   });
@@ -282,7 +284,7 @@ describe("fault tests stay out of the handler's record", () => {
     const after = (await store.getCoverageStats()).find(
       (s) => s.type === EVENT,
     );
-    // Seen, because Studio holds it; never counted as a handler outcome.
+    // Seen, because PayPal Emulator holds it; never counted as a handler outcome.
     expect(after?.seen).toBe((before?.seen ?? 0) + 1);
     expect(after?.total ?? 0).toBe(before?.total ?? 0);
     expect(after?.attempted ?? 0).toBe(before?.attempted ?? 0);

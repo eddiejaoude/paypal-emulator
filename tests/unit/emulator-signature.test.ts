@@ -6,7 +6,7 @@
  * Every verifier here is a security gate, so every gate is exercised from
  * both sides: an untampered delivery verifies, and each single-field change —
  * one byte of the body, the transmission id, the timestamp, the signature, a
- * different key — makes it fail. `isStudioTransmissionId` decides whether the
+ * different key — makes it fail. `isPayPalEmulatorTransmissionId` decides whether the
  * HMAC scheme applies at all; a real PayPal id must never be judged by it.
  *
  * The certificate scheme's own end-to-end proof (PayPal's official Node
@@ -19,12 +19,12 @@ import { createHash, createHmac } from "node:crypto";
 import { tempDataDir } from "../support/temp-data-dir";
 import {
   crc32,
-  isStudioTransmissionId,
+  isPayPalEmulatorTransmissionId,
   paypalSignedString,
   POLL_TRANSMISSION_PREFIX,
   signCertDelivery,
   signWebhookDelivery,
-  STUDIO_SIGNING_KEY,
+  PAYPAL_EMULATOR_SIGNING_KEY,
   verifyCertDelivery,
   verifyRawDelivery,
   verifyWebhookDelivery,
@@ -61,7 +61,7 @@ describe("signWebhookDelivery", () => {
     // sig = HMAC-SHA256(key, `${id}|${time}|${sha256hex(rawBody)}`) — pinned
     // here because handlers verifying offline may implement it themselves.
     const bodyHash = createHash("sha256").update(rawBody).digest("hex");
-    const expected = createHmac("sha256", STUDIO_SIGNING_KEY)
+    const expected = createHmac("sha256", PAYPAL_EMULATOR_SIGNING_KEY)
       .update(`${transmissionId}|${transmissionTime}|${bodyHash}`)
       .digest("hex");
     expect(sig).toBe(expected);
@@ -124,7 +124,7 @@ describe("verifyRawDelivery — exact received bytes", () => {
   });
 
   it("fails when the signature was made with a different key", () => {
-    const foreign = createHmac("sha256", "not-the-studio-key")
+    const foreign = createHmac("sha256", "not-the-paypal-emulator-key")
       .update(`${transmissionId}|${transmissionTime}|${rawBody}`)
       .digest("hex");
     expect(
@@ -303,26 +303,36 @@ describe("verifyWebhookDelivery — re-serialised parsed body", () => {
   });
 });
 
-describe("isStudioTransmissionId", () => {
-  it("recognises every id family Studio signs", () => {
-    expect(isStudioTransmissionId(`${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(true);
-    expect(isStudioTransmissionId(`${POLL_TRANSMISSION_PREFIX}1`)).toBe(true);
-    expect(isStudioTransmissionId(`${MOCK_EVENT_ID_PREFIX}001`)).toBe(true);
+describe("isPayPalEmulatorTransmissionId", () => {
+  it("recognises every id family PayPal Emulator signs", () => {
+    expect(isPayPalEmulatorTransmissionId(`${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(
+      true,
+    );
+    expect(isPayPalEmulatorTransmissionId(`${POLL_TRANSMISSION_PREFIX}1`)).toBe(
+      true,
+    );
+    expect(isPayPalEmulatorTransmissionId(`${MOCK_EVENT_ID_PREFIX}001`)).toBe(
+      true,
+    );
   });
 
   it("does not claim a real PayPal transmission id", () => {
     // PayPal ids are UUIDs — a replayed real delivery must not be judged by
     // the offline scheme, whose key is public.
-    expect(isStudioTransmissionId("3a1b2c3d-4e5f-11ee-8c99-0242ac120002")).toBe(
-      false,
-    );
-    expect(isStudioTransmissionId("")).toBe(false);
+    expect(
+      isPayPalEmulatorTransmissionId("3a1b2c3d-4e5f-11ee-8c99-0242ac120002"),
+    ).toBe(false);
+    expect(isPayPalEmulatorTransmissionId("")).toBe(false);
   });
 
-  it("matches on prefix only — a Studio prefix elsewhere in the id is not enough", () => {
-    expect(isStudioTransmissionId(`x${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(false);
+  it("matches on prefix only — a PayPal Emulator prefix elsewhere in the id is not enough", () => {
+    expect(isPayPalEmulatorTransmissionId(`x${MOCK_DELIVERY_ID_PREFIX}1`)).toBe(
+      false,
+    );
     expect(
-      isStudioTransmissionId(MOCK_DELIVERY_ID_PREFIX.toLowerCase() + "1"),
+      isPayPalEmulatorTransmissionId(
+        MOCK_DELIVERY_ID_PREFIX.toLowerCase() + "1",
+      ),
     ).toBe(false);
   });
 });

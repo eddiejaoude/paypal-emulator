@@ -22,7 +22,7 @@ import "server-only";
  *                             Server Action that throws shows the developer a
  *                             Next.js digest, not a reason.
  *
- * Server-only: `isTrackedEventType` reads Studio's subscription catalogue
+ * Server-only: `isTrackedEventType` reads PayPal Emulator's subscription catalogue
  * (lib/webhook-subscriptions.ts), which is itself server-only. Nothing here
  * needs a DOM or a request context, so the unit tests import it directly.
  */
@@ -55,7 +55,7 @@ const MONEY = /^[0-9]{1,13}(\.[0-9]{1,2})?$/;
  * `?`, a `%`, nothing at all, or more than 64 characters of it — the longest
  * id in either family (a webhook's `WH-…-…`) is under 40.
  *
- * Case is not enforced. Every id Studio mints or PayPal returns today is
+ * Case is not enforced. Every id PayPal Emulator mints or PayPal returns today is
  * upper-case, but refusing a lower-case one would invent a rule PayPal does
  * not publish, and the risk this check exists for does not depend on case.
  */
@@ -64,7 +64,7 @@ const PAYPAL_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/;
 /**
  * A PayPal enum value — `PROOF_OF_FULFILLMENT`, `REFUND_WITH_RETURN`.
  * Applied where PayPal publishes a long and growing list (dispute evidence
- * types) that Studio would only get wrong by copying: the shape refuses free
+ * types) that PayPal Emulator would only get wrong by copying: the shape refuses free
  * text and anything path- or JSON-shaped without pinning a vocabulary.
  */
 const ENUM_TOKEN = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -130,7 +130,7 @@ export function isPayPalId(value: unknown, prefix?: string): boolean {
   return prefix === undefined || value.startsWith(prefix);
 }
 
-/** True when `value` is one of the event types Studio subscribes to. */
+/** True when `value` is one of the event types PayPal Emulator subscribes to. */
 export function isTrackedEventType(value: unknown): boolean {
   return typeof value === "string" && TRACKED_EVENT_TYPES.includes(value);
 }

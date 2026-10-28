@@ -96,7 +96,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   revealCredentialProfile: "reads one stored profile from state.json",
   // Leaving, or entering.
   switchToSandbox:
-    "Go back online: points Studio at PayPal's sandbox and syncs nothing",
+    "Go back online: points PayPal Emulator at PayPal's sandbox and syncs nothing",
   loadMockData:
     "leaves for the emulator; it seeds offline.db, never the sandbox file",
   enterSandboxSnapshot: "already in the snapshot, so it changes nothing",
@@ -163,7 +163,7 @@ const gated = exported.filter(({ name }) => !(name in ALLOWED));
 
 /** The refusal's fixed words, from lib/mode-copy.ts snapshotRefusal. */
 const SNAPSHOT_REFUSAL =
-  /^\S.* is off in the sandbox snapshot: Studio is showing your last-synced sandbox data and makes no PayPal calls and no changes to it\. Click Go back online first\.$/;
+  /^\S.* is off in the sandbox snapshot: PayPal Emulator is showing your last-synced sandbox data and makes no PayPal calls and no changes to it\. Click Go back online first\.$/;
 
 /**
  * The sentence a result carries, whichever shape the action answers in:

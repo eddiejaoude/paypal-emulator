@@ -1,6 +1,6 @@
 # Failure simulation
 
-The unhappy path is the hardest part of a PayPal integration, and the part you can least afford to ship untested. Studio makes it deterministic three ways: **magic amounts** pick a failure from an order's cents, **PayPal's own `PayPal-Mock-Response` header** names a failure explicitly, and **chaos settings** break everything at once. All three work offline, with no PayPal account.
+The unhappy path is the hardest part of a PayPal integration, and the part you can least afford to ship untested. PayPal Emulator makes it deterministic three ways: **magic amounts** pick a failure from an order's cents, **PayPal's own `PayPal-Mock-Response` header** names a failure explicitly, and **chaos settings** break everything at once. All three work offline, with no PayPal account.
 
 ## Magic amounts
 
@@ -26,9 +26,9 @@ On the [Test Lab](/dashboard/sandbox) with the local emulator as its target, the
 
 Send a `PayPal-Request-Id` header on POST and PATCH requests (a PayPal best practice) and the emulator honors it like production:
 
-- **Retrying with the same id does not run the call again**: no duplicate order, no duplicate webhook. Replays carry an `x-studio-idempotent-replay: 1` header so you can see it worked.
+- **Retrying with the same id does not run the call again**: no duplicate order, no duplicate webhook. Replays carry an `x-paypal-emulator-idempotent-replay: 1` header so you can see it worked.
 - **The replay shows the resource as it is now**, exactly as PayPal describes it: retry a create after the buyer approved and the replay reads `APPROVED`, not the `CREATED` the first `201` carried.
-- **The status, the body and the window are per operation.** A capture replays `200 OK`, a void replays `204 No Content`, a vault token is remembered for 3 hours and a payout for 30 days. The [emulator page](/docs/emulator#idempotent-replay) carries the table, and says which rows PayPal documents and which are Studio's approximation.
+- **The status, the body and the window are per operation.** A capture replays `200 OK`, a void replays `204 No Content`, a vault token is remembered for 3 hours and a payout for 30 days. The [emulator page](/docs/emulator#idempotent-replay) carries the table, and says which rows PayPal documents and which are PayPal Emulator's approximation.
 - Keys are scoped per method + path, and definitive outcomes (2xx and business 4xx like a `422`) are cached. A replayed refusal is the same refusal: a `422` stays a `422`.
 - **Transient failures are never cached.** Retrying a `.29` capture with the _same_ request id re-executes and succeeds. That is exactly the retry loop production expects: keep the id across network-level retries, re-execute after transient errors.
 
@@ -44,7 +44,7 @@ Together, magic amounts and idempotency let you build (and prove) a fully defens
 
 ## PayPal's negative-testing header
 
-Magic amounts are Studio's invention: useful offline, meaningless against the sandbox. PayPal's sandbox has its own switch (a header naming the error code to simulate), and the emulator honors it, so the same request drives the same failure in both modes.
+Magic amounts are PayPal Emulator's invention: useful offline, meaningless against the sandbox. PayPal's sandbox has its own switch (a header naming the error code to simulate), and the emulator honors it, so the same request drives the same failure in both modes.
 
 ```bash
 curl -X POST $BASE/v2/checkout/orders/$ID/capture \
@@ -56,7 +56,7 @@ curl -X POST $BASE/v2/checkout/orders/$ID/capture \
 - **A code with a magic-amount twin answers identically.** `INSTRUMENT_DECLINED`, `RATE_LIMIT_REACHED` and `INTERNAL_SERVER_ERROR` return byte-for-byte what `.19`, `.29` and `.59` return (bar the `debug_id`), because both triggers read one table in `lib/emulator/failures.ts`. Which codes exist and where PayPal documents them is `lib/emulator/mock-codes.ts`.
 - **The header wins** when a request carries both, because it is the explicit instruction, which is what PayPal's docs say too.
 - **Codes are scoped per endpoint**, exactly as PayPal's error catalog scopes them. `ORDER_ALREADY_CAPTURED` is honored on capture and ignored on authorize, so a request that simulates here also simulates against the sandbox.
-- **A code with no Studio scenario still returns the documented envelope**: `DUPLICATE_INVOICE_ID`, `PAYER_CANNOT_PAY`, `REFUND_AMOUNT_EXCEEDED` and the rest are error _responses_, not state, so nothing has to be modeled to answer one. The order stays capturable afterwards.
+- **A code with no PayPal Emulator scenario still returns the documented envelope**: `DUPLICATE_INVOICE_ID`, `PAYER_CANNOT_PAY`, `REFUND_AMOUNT_EXCEEDED` and the rest are error _responses_, not state, so nothing has to be modeled to answer one. The order stays capturable afterwards.
 - The header is honored on the endpoints PayPal documents it for: Orders v2 create / show / patch / authorize / capture, and Payments v2 authorizations, captures and refunds. Anywhere else it is ignored, as the sandbox ignores it.
 
 A malformed header is ignored rather than refused: a broken test aid must not hide the response you were testing.
@@ -80,28 +80,28 @@ Chaos applies to **every** emulated call, reads included, which no magic amount 
 
 ## Unhappy webhook delivery
 
-PayPal's webhook delivery is at-least-once and unordered. Studio's used to be neither, which made a handler with no de-duplication look exactly like a correct one. The **Delivery** control in the [Test Lab](/dashboard/sandbox) webhook simulator fixes that:
+PayPal's webhook delivery is at-least-once and unordered. PayPal Emulator's used to be neither, which made a handler with no de-duplication look exactly like a correct one. The **Delivery** control in the [Test Lab](/dashboard/sandbox) webhook simulator fixes that:
 
 - **Twice: duplicate delivery.** The same event POSTed twice with the **same `id`**. A handler that is not idempotent processes it twice; the [Webhooks page](/dashboard/webhooks) records both attempts against one event, exactly as it would for a PayPal redelivery.
-- **Two events, delivered in reverse.** Both transitions are applied to Studio's data in the order they happened, then delivered last-first, so your handler sees `PAYMENT.CAPTURE.COMPLETED` before the `PAYMENT.CAPTURE.PENDING` that preceded it.
+- **Two events, delivered in reverse.** Both transitions are applied to PayPal Emulator's data in the order they happened, then delivered last-first, so your handler sees `PAYMENT.CAPTURE.COMPLETED` before the `PAYMENT.CAPTURE.PENDING` that preceded it.
 - **Delayed by N seconds.** The delivery is queued and fires in the background, arriving long after the API call that caused it returned.
 
-Every delivery is signed with Studio's own certificate and recorded in the feed, so an unhappy delivery is verifiable end to end just like a happy one.
+Every delivery is signed with PayPal Emulator's own certificate and recorded in the feed, so an unhappy delivery is verifiable end to end just like a happy one.
 
 ### Fault tests
 
-The same **Delivery** control has a second group, **Fault tests (Studio-generated)**, for the boundaries PayPal's own simulator cannot reach: its events belong to no app or real transaction, cannot be resent, and cannot be checked through the postback endpoint ([PayPal's simulator notes](https://developer.paypal.com/api/rest/webhooks/simulator)). Each one is a single event with a single id, delivered at most once:
+The same **Delivery** control has a second group, **Fault tests (PayPal Emulator-generated)**, for the boundaries PayPal's own simulator cannot reach: its events belong to no app or real transaction, cannot be resent, and cannot be checked through the postback endpoint ([PayPal's simulator notes](https://developer.paypal.com/api/rest/webhooks/simulator)). Each one is a single event with a single id, delivered at most once:
 
-| Fault test            | What Studio does                                                                                                                                                       | What a correct handler does                                                                                                              |
+| Fault test            | What PayPal Emulator does                                                                                                                                              | What a correct handler does                                                                                                              |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| **Dropped**           | Records the event in the feed and sends nothing. Studio's data still moves.                                                                                            | Notices the missing event and reads the resource to recover.                                                                             |
+| **Dropped**           | Records the event in the feed and sends nothing. PayPal Emulator's data still moves.                                                                                   | Notices the missing event and reads the resource to recover.                                                                             |
 | **Receiver timeout**  | Sends it, waits 1, 2 or 3 seconds (never more than the ordinary 5s ceiling), then aborts the request and records what it saw.                                          | Survives being cut off, and handles the same event id again when you press **Retry forward** in the event's drawer on the Webhooks page. |
 | **Stale timestamp**   | Sends a valid signature over a `PAYPAL-TRANSMISSION-TIME` one hour before the delivery.                                                                                | Refuses it if it enforces a freshness window. The signature alone still verifies.                                                        |
 | **Tampered body**     | Signs the event, then raises the amount (25.00 becomes 125.00, or the summary changes when there is no amount) and sends the changed body with the original signature. | Refuses it: the signature does not match the body.                                                                                       |
 | **Invalid signature** | Sends the body untouched with a `PAYPAL-TRANSMISSION-SIG` the signing certificate never made.                                                                          | Refuses it: the signature does not verify.                                                                                               |
 
-Every fault test is labeled as Studio's own test traffic: the request carries `x-studio-test-case: <name>` beside `x-studio-mock: 1`, and the [Webhooks page](/dashboard/webhooks) marks the row with a **test** chip and explains in the drawer what Studio did. Fault tests are left out of the handler acceptance rate and the coverage rail, because a handler doing the right thing with one would otherwise read as failing.
+Every fault test is labeled as PayPal Emulator's own test traffic: the request carries `x-paypal-emulator-test-case: <name>` beside `x-paypal-emulator-mock: 1`, and the [Webhooks page](/dashboard/webhooks) marks the row with a **test** chip and explains in the drawer what PayPal Emulator did. Fault tests are left out of the handler acceptance rate and the coverage rail, because a handler doing the right thing with one would otherwise read as failing.
 
-The two forged cases are the only deliveries Studio sends that its own [forward policy](/docs/webhooks) refuses, and only because a refusal is what they test. They are recorded with the verification that failed (`x-studio-signature-verification: failed` on the wire), are never applied to Studio's data, and the response console reports a handler that **accepts** one as the failure. Every other fault test is signed and forwarded exactly like a normal delivery, and nothing here touches PayPal, the tunnel, or a delivery Studio received from anyone else.
+The two forged cases are the only deliveries PayPal Emulator sends that its own [forward policy](/docs/webhooks) refuses, and only because a refusal is what they test. They are recorded with the verification that failed (`x-paypal-emulator-signature-verification: failed` on the wire), are never applied to PayPal Emulator's data, and the response console reports a handler that **accepts** one as the failure. Every other fault test is signed and forwarded exactly like a normal delivery, and nothing here touches PayPal, the tunnel, or a delivery PayPal Emulator received from anyone else.
 
-A forged case is sent once. **Retry forward** stays disabled for it (unless `STUDIO_FORWARD_UNVERIFIED` is on, which relays it again with its original, failing signature), and the emulator's `POST /v1/notifications/webhooks-events/{id}/resend` refuses it with the same `403 STUDIO_FORWARD_BLOCKED` whatever that setting says, because a resend signs the stored body again and would turn the forgery into a genuine delivery. A handler that checks a delivery by reading the event back gets `404` from `GET /v1/notifications/webhooks-events/{id}` for either forged case, since PayPal keeps no record of an event it did not send. A forged sale is never counted as a subscription payment either: `GET /v1/billing/subscriptions/{id}/transactions` leaves it out.
+A forged case is sent once. **Retry forward** stays disabled for it (unless `PAYPAL_EMULATOR_FORWARD_UNVERIFIED` is on, which relays it again with its original, failing signature), and the emulator's `POST /v1/notifications/webhooks-events/{id}/resend` refuses it with the same `403 PAYPAL_EMULATOR_FORWARD_BLOCKED` whatever that setting says, because a resend signs the stored body again and would turn the forgery into a genuine delivery. A handler that checks a delivery by reading the event back gets `404` from `GET /v1/notifications/webhooks-events/{id}` for either forged case, since PayPal keeps no record of an event it did not send. A forged sale is never counted as a subscription payment either: `GET /v1/billing/subscriptions/{id}/transactions` leaves it out.

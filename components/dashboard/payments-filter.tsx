@@ -36,9 +36,9 @@ const INPUT =
  * Transaction Search filters the next sync sends to PayPal.
  *
  * The two halves are deliberately separated on screen, because they act at
- * different times: `?q=&from=&to=` filter the rows Studio already has (in the
+ * different times: `?q=&from=&to=` filter the rows PayPal Emulator already has (in the
  * URL, so they survive a refresh and deep-link), while status / type /
- * currency are sent to PayPal on the NEXT sync and decide which rows Studio
+ * currency are sent to PayPal on the NEXT sync and decide which rows PayPal Emulator
  * fetches at all. Presenting them as one set of filters would promise that
  * changing a status hides rows now, which it cannot.
  */
@@ -178,7 +178,7 @@ function SyncFilters({
   const [saved, setSaved] = useState<TransactionSearchFilters | null>(null);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not save the sync filters. Reload the page to see which " +
+      "PayPal Emulator could not save the sync filters. Reload the page to see which " +
       "are stored, then save again.",
   });
 
@@ -195,7 +195,7 @@ function SyncFilters({
     setCurrency(initial.currency ?? "");
   }
 
-  // Currencies PayPal could return but Studio has never stored yet — a
+  // Currencies PayPal could return but PayPal Emulator has never stored yet — a
   // filter must be selectable BEFORE the first row in it arrives, or it can
   // never be used to go and fetch one.
   const currencyOptions = [...new Set([...currencies, currency])]
@@ -286,7 +286,7 @@ function SyncFilters({
       </Button>
       <p className="w-full text-[11px] text-zinc-400">
         Sent to PayPal&apos;s Transaction Search on the next sync: they narrow
-        what Studio fetches, not what this table shows. Next sync:{" "}
+        what PayPal Emulator fetches, not what this table shows. Next sync:{" "}
         <span className="font-mono">
           {describeTransactionFilters(saved ?? { status, type, currency })}
         </span>

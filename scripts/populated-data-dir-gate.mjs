@@ -6,25 +6,25 @@
  *   npm run test:unit:populated
  *
  * Why this exists. #285 was the unit suite writing its fixtures into the
- * developer's live database: `lib/state-store.ts` resolved `.studio` into a
+ * developer's live database: `lib/state-store.ts` resolved `.paypal-emulator` into a
  * module-level constant, ESM hoisted the import above the `tempDataDir()`
  * that was supposed to redirect it, and the store then read and WROTE the
  * real directory. It surfaced as one arithmetic failure on one machine —
  * `getSyncRunTotals` counting four runs where the test recorded three — and
  * passed everywhere else, because "everywhere else" was worktrees with no
- * `.studio/` to damage. All five PRs of the #274 stack went green that way.
+ * `.paypal-emulator/` to damage. All five PRs of the #274 stack went green that way.
  *
  * So green depended on whether the developer happened to have local data,
  * which means the gate was answering a different question than the one it
  * claimed. This step asks the real one: it runs the suite in a checkout that
- * HAS a populated `.studio/`, and then proves the directory is byte-identical
+ * HAS a populated `.paypal-emulator/`, and then proves the directory is byte-identical
  * afterwards (#286, scope item 3).
  *
  * The populated directory is seeded into a throwaway worktree of HEAD, never
  * into the repository you are working in. Two reasons, both hard rules rather
- * than tidiness: `.studio/` holds rows PayPal will not hand back (subscribers
+ * than tidiness: `.paypal-emulator/` holds rows PayPal will not hand back (subscribers
  * arrive only from webhook deliveries and cannot be re-fetched), and a
- * developer may have Studio running against it right now. Nothing here writes
+ * developer may have PayPal Emulator running against it right now. Nothing here writes
  * to, reads from, or stats the real one.
  *
  * The seed is deliberately not credentials: one stored profile with synthetic
@@ -61,7 +61,7 @@ const SEEDED_RUNS = [
 
 /**
  * A state file with a stored profile, because a profile is the only thing
- * that puts Studio in a credentialed mode: a test that reads the real state
+ * that puts PayPal Emulator in a credentialed mode: a test that reads the real state
  * file gets a different mode from the one it set up, which is the other half
  * of what #285 could do. The ids are synthetic and belong to no PayPal app.
  */
@@ -180,11 +180,13 @@ async function main() {
     cwd: root,
     encoding: "utf8",
   }).trim();
-  const scratch = mkdtempSync(join(tmpdir(), "studio-populated-gate-"));
+  const scratch = mkdtempSync(
+    join(tmpdir(), "paypal-emulator-populated-gate-"),
+  );
   const tree = join(scratch, "tree");
 
   console.log(
-    `  -> git worktree add ${tree} ${head.slice(0, 7)} (throwaway, never your .studio)`,
+    `  -> git worktree add ${tree} ${head.slice(0, 7)} (throwaway, never your .paypal-emulator)`,
   );
   execFileSync("git", ["worktree", "add", "--detach", "--quiet", tree, head], {
     cwd: root,
@@ -239,26 +241,26 @@ async function main() {
     // than every other pre-push step put together.
     symlinkSync(join(root, "node_modules"), join(tree, "node_modules"), "dir");
 
-    const dataDir = join(tree, ".studio");
+    const dataDir = join(tree, ".paypal-emulator");
     await seed(dataDir);
     const before = fingerprint(dataDir);
     console.log(
       `  -> seeded ${before.size} files into ${relative(scratch, dataDir)} (${SEEDED_RUNS.length} sync_runs rows, one stored profile)`,
     );
 
-    // STUDIO_DATA_DIR is deleted deliberately: an inherited one would point
+    // PAYPAL_EMULATOR_DATA_DIR is deleted deliberately: an inherited one would point
     // the suite somewhere else and this step would prove nothing. Every test
     // file has to redirect it for itself, which is exactly the rule under
     // test.
     const env = { ...process.env };
-    delete env.STUDIO_DATA_DIR;
+    delete env.PAYPAL_EMULATOR_DATA_DIR;
     // The child runs without COVERAGE, so vitest prints its "the floor was
     // NOT checked by this run" notice here on every healthy push. That is
     // true and it is not this step's job: the floor belongs to the unit step
     // above, which measures. Said here so the reader meets the explanation
     // before the notice (raised in review of #305).
     console.log(
-      "  -> npx vitest run (no STUDIO_DATA_DIR inherited; no coverage, the floor is the unit step's)",
+      "  -> npx vitest run (no PAYPAL_EMULATOR_DATA_DIR inherited; no coverage, the floor is the unit step's)",
     );
     let suitePassed = true;
     try {
@@ -289,7 +291,7 @@ async function main() {
           .map((line) => `  ${line}`)
           .join(
             "\n",
-          )}\n\nThat directory stands in for the developer's real .studio, where rows arrive only from webhook deliveries and cannot be re-fetched. See tests/stubs/data-dir-check.ts and issue #286.`,
+          )}\n\nThat directory stands in for the developer's real .paypal-emulator, where rows arrive only from webhook deliveries and cannot be re-fetched. See tests/stubs/data-dir-check.ts and issue #286.`,
       );
     if (!suitePassed)
       console.error(

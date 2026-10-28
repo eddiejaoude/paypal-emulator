@@ -7,7 +7,7 @@
  * this function writes, and nothing pinned the write itself. Same for the
  * subscriber writers behind every BILLING.SUBSCRIPTION.* transition, the
  * plan/product/endpoint writers behind the emulator's catalog endpoints, and
- * `resetAllStudioData`, which must clear every table its database file owns
+ * `resetAllPayPalEmulatorData`, which must clear every table its database file owns
  * or the "Reset all data" button leaves ghosts behind.
  *
  * Real SQLite in a temp dir; the guarantees are about SQL, so they are
@@ -45,7 +45,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await store.resetAllStudioData();
+  await store.resetAllPayPalEmulatorData();
 });
 
 function order(partial: Partial<Order> & Pick<Order, "id">): Order {
@@ -465,7 +465,7 @@ describe("insertProduct / getProductById", () => {
   it("round-trips a product and replaces one inserted again", async () => {
     const product: Product = {
       id: "PROD-INS1",
-      name: "Studio",
+      name: "PayPal Emulator",
       description: "A dev tool",
       type: "SERVICE",
       category: "SOFTWARE",
@@ -474,9 +474,9 @@ describe("insertProduct / getProductById", () => {
     await store.insertProduct(product);
     expect(await store.getProductById("PROD-INS1")).toEqual(product);
 
-    await store.insertProduct({ ...product, name: "Studio Pro" });
+    await store.insertProduct({ ...product, name: "Acme Pro" });
     expect(await store.getSyncedProducts()).toHaveLength(1);
-    expect((await store.getProductById("PROD-INS1"))?.name).toBe("Studio Pro");
+    expect((await store.getProductById("PROD-INS1"))?.name).toBe("Acme Pro");
   });
 
   it("returns null for an unknown product — this is the plan-create gate", async () => {
@@ -948,7 +948,7 @@ describe("ensureSchema rewrites timestamps an older build stored (#862)", () => 
 
 // ─── Reset ───────────────────────────────────────────────────────────────────
 
-describe("resetAllStudioData", () => {
+describe("resetAllPayPalEmulatorData", () => {
   it("clears every table this environment's database owns", async () => {
     const { addEvent, countEvents } = await import("@/lib/webhook-store");
     const { insertDispute, countDisputes } =
@@ -979,7 +979,7 @@ describe("resetAllStudioData", () => {
       rawBody: "{}",
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
     });
     await insertDispute({
       id: "PP-D-RESET",
@@ -995,7 +995,7 @@ describe("resetAllStudioData", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
 
-    await store.resetAllStudioData();
+    await store.resetAllPayPalEmulatorData();
 
     expect(await store.getOrderById("ORD-RESET")).toBeNull();
     expect(await store.getSubscribers()).toEqual([]);
@@ -1011,12 +1011,12 @@ describe("resetAllStudioData", () => {
   });
 
   it("is safe to run against an already-empty database", async () => {
-    await store.resetAllStudioData();
-    await store.resetAllStudioData();
+    await store.resetAllPayPalEmulatorData();
+    await store.resetAllPayPalEmulatorData();
     expect(await store.getSubscribers()).toEqual([]);
   });
 
-  it("deletes a live.db left behind by a Studio that still had live mode", async () => {
+  it("deletes a live.db left behind by a PayPal Emulator that still had live mode", async () => {
     // The file a machine upgrading past #274 is left holding: live is no
     // longer in ALL_ENVS, so no query can empty it and no surface can even
     // report it — a real account's transaction metadata and subscriber
@@ -1029,7 +1029,7 @@ describe("resetAllStudioData", () => {
     for (const path of orphaned) writeFileSync(path, "leftover live rows");
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
 
-    await store.resetAllStudioData();
+    await store.resetAllPayPalEmulatorData();
 
     for (const path of orphaned) expect(existsSync(path)).toBe(false);
     // Announced rather than silent: the developer is told a file they may
@@ -1038,7 +1038,7 @@ describe("resetAllStudioData", () => {
     expect(info).toHaveBeenCalledWith(expect.stringContaining("live.db"));
     info.mockRestore();
 
-    // The environment Studio does have is emptied, not deleted.
+    // The environment PayPal Emulator does have is emptied, not deleted.
     expect(existsSync(join(dataDir, "offline.db"))).toBe(true);
   });
 });

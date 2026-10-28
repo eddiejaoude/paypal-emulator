@@ -58,7 +58,7 @@ export const SCENARIO_KIND_LABEL: Record<ScenarioKind, string> = {
 };
 
 export interface SandboxScenario {
-  /** Studio's id, stored on the recorded request. Never sent to PayPal. */
+  /** PayPal Emulator's id, stored on the recorded request. Never sent to PayPal. */
   id: string;
   kind: ScenarioKind;
   label: string;
@@ -94,11 +94,11 @@ export const MOCK_RESPONSE_HEADER = "PayPal-Mock-Response";
 
 /**
  * The header the Explorer's Server Action names the scenario in, on its
- * loopback hop to the recording proxy. Studio's own: the proxy records it
+ * loopback hop to the recording proxy. PayPal Emulator's own: the proxy records it
  * and forwards only FORWARD_REQUEST_HEADERS (lib/proxy-headers.ts), which
  * this is not, so PayPal never sees it.
  */
-export const SCENARIO_HEADER = "x-studio-scenario";
+export const SCENARIO_HEADER = "x-paypal-emulator-scenario";
 
 /** The Explorer operation PayPal documents its card-testing values on. */
 export const CREATE_ORDER_OPERATION = "POST /v2/checkout/orders";
@@ -269,7 +269,7 @@ const NEGATIVE_TESTING_SCENARIOS: SandboxScenario[] = Object.entries(
     (operation) => MOCK_OPERATION_EXPLORER_ID[operation],
   ),
   // Only the code and status: the emulator's description of a code that
-  // shares a magic amount carries Studio's own "Simulated:" note, which is
+  // shares a magic amount carries PayPal Emulator's own "Simulated:" note, which is
   // not what PayPal's sandbox says. The request is still checked against
   // the published contract first, in both places, so a malformed one earns
   // its real 400 instead.

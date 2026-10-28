@@ -3,8 +3,8 @@
  *
  * Responsibilities:
  *   • build PayPal-shaped resource payloads + webhook envelopes
- *   • deliver them to the developer's app (STUDIO_FORWARD_URL)
- *   • apply the matching lifecycle transition to Studio's SQLite store, so the
+ *   • deliver them to the developer's app (PAYPAL_EMULATOR_FORWARD_URL)
+ *   • apply the matching lifecycle transition to PayPal Emulator's SQLite store, so the
  *     data the developer sees always agrees with the events they receive
  *
  * Keeping all of this in one place means a capture fired from the Sandbox page
@@ -95,7 +95,7 @@ import type { Money } from "@/lib/money";
 // ─── Resource shape ────────────────────────────────────────────────────────────
 
 /**
- * A real resource pulled from Studio's data, used to hydrate a webhook payload
+ * A real resource pulled from PayPal Emulator's data, used to hydrate a webhook payload
  * with actual IDs, amounts, and customer info so the developer's handler can do
  * realistic lookups against records it already stored.
  */
@@ -222,7 +222,7 @@ const DEFAULT_CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Build the PayPal-shaped `resource` for an event type, seeded with a real
- * record from Studio's data when there is one.
+ * record from PayPal Emulator's data when there is one.
  *
  * Every shape comes from lib/emulator/wire.ts — the same builders the REST
  * handlers answer with — so the webhook for a capture and the 201 that
@@ -588,8 +588,8 @@ export function buildResourcePayload(
  * — the checksum is over delivered bytes, not over a re-serialisation.
  *
  * `webhookId` is the endpoint the delivery is signed as. A listener supplies
- * it from its own configuration, so `x-studio-webhook-id` states it too:
- * Studio's non-PayPal marker headers are how the emulator says things PayPal
+ * it from its own configuration, so `x-paypal-emulator-webhook-id` states it too:
+ * PayPal Emulator's non-PayPal marker headers are how the emulator says things PayPal
  * has no header for, and it saves the developer looking the id up. Reading it
  * back is safe — the id is inside the signature, so changing the header only
  * makes verification fail.
@@ -612,8 +612,8 @@ export function buildWebhookHeaders(
       rawBody,
     }),
     "paypal-transmission-time": time,
-    "x-studio-webhook-id": webhookId,
-    "x-studio-mock": "1",
+    "x-paypal-emulator-webhook-id": webhookId,
+    "x-paypal-emulator-mock": "1",
   };
 }
 
@@ -652,14 +652,14 @@ export function buildWebhookEnvelope(
     resourceType,
     resource: payload,
     createTime: nowIso(),
-    summary: `${eventType}: mock event from PayPal Studio`,
+    summary: `${eventType}: mock event from PayPal Emulator`,
   });
 }
 
 // ─── Lifecycle transitions ──────────────────────────────────────────────────────
 
 /**
- * Mutate Studio's stored data to match the event being fired, so the dashboard
+ * Mutate PayPal Emulator's stored data to match the event being fired, so the dashboard
  * and the developer's app stay consistent with the webhook stream.
  *
  * Best-effort: a missing resource (e.g. firing a one-off event with no matching
@@ -792,8 +792,8 @@ export interface DeliveryOutcome {
  *
  * Shared client and shared header builder: same 5s ceiling as the tunnel
  * proxy — a hung handler must never stall the caller (the Sandbox action, or
- * an emulator API response) — and the same Studio markers, so a handler can
- * branch on x-studio-forwarded / x-studio-signature-verification identically
+ * an emulator API response) — and the same PayPal Emulator markers, so a handler can
+ * branch on x-paypal-emulator-forwarded / x-paypal-emulator-signature-verification identically
  * whichever of the three paths delivered the event. buildForwardHeaders
  * passes content-type, the paypal-* headers and the webhook id through, so
  * the emulator's own marker is re-stated here.
@@ -815,8 +815,8 @@ async function postSignedDelivery(
     buildForwardHeaders(
       headers,
       {
-        "x-studio-signature-verification": "studio-signed",
-        "x-studio-mock": "1",
+        "x-paypal-emulator-signature-verification": "paypal-emulator-signed",
+        "x-paypal-emulator-mock": "1",
       },
       // The emulator signed this one itself and states the id it signed as
       // in `headers` above, so there is no stored id to prefer over it.
@@ -828,7 +828,7 @@ async function postSignedDelivery(
 }
 
 /**
- * POST a webhook envelope to the developer's app, record it in Studio's event
+ * POST a webhook envelope to the developer's app, record it in PayPal Emulator's event
  * feed (so it shows alongside real tunnel events), and notify connected tabs.
  *
  * `stored` says the feed already has this event id, which is what a duplicate
@@ -854,7 +854,7 @@ async function deliverOnce(
   if (stored) {
     await addAttempt(envelope.id, result.attempt).catch(() => undefined);
   } else {
-    const studioEvent: ReceivedEvent = {
+    const paypalEmulatorEvent: ReceivedEvent = {
       id: envelope.id,
       type: envelope.event_type,
       receivedAt: now,
@@ -862,16 +862,16 @@ async function deliverOnce(
       rawBody,
       forwarded: result.ok,
       attempts: [result.attempt],
-      // Studio built and signed this delivery with its own offline key, and
+      // PayPal Emulator built and signed this delivery with its own offline key, and
       // it never left the machine — the forward policy allows it (a local,
-      // Studio-signed delivery). See lib/webhook-policy.ts.
-      verification: "studio-signed",
+      // PayPal Emulator-signed delivery). See lib/webhook-policy.ts.
+      verification: "paypal-emulator-signed",
       origin: "local",
       // The action that fired this event applied the matching transition to
-      // Studio's tables before delivering it.
+      // PayPal Emulator's tables before delivering it.
       processed: true,
     };
-    await addEvent(studioEvent).catch(() => undefined);
+    await addEvent(paypalEmulatorEvent).catch(() => undefined);
   }
   eventBus.emit(WEBHOOK_RECEIVED);
   emitTransfer({
@@ -934,7 +934,7 @@ export async function deliverWebhookBatch(
 export interface FaultDeliveryOutcome extends DeliveryOutcome {
   /** Whether an HTTP request was made at all. False for `dropped`. */
   attempted: boolean;
-  /** True when Studio stopped waiting at the deadline. */
+  /** True when PayPal Emulator stopped waiting at the deadline. */
   timedOut: boolean;
   /** The deadline the request had, in seconds. */
   timeoutSeconds: number;
@@ -975,9 +975,9 @@ function tamperedBody(envelope: WebhookEnvelope): string {
 }
 
 /**
- * Deliver ONE event as a Studio-generated fault case (FaultCase in
+ * Deliver ONE event as a PayPal Emulator-generated fault case (FaultCase in
  * lib/webhook-policy.ts, #359), and record it in the feed with the fault
- * case named, so it reads as Studio's own test traffic.
+ * case named, so it reads as PayPal Emulator's own test traffic.
  *
  * Every case goes through the same signing and forwarding code as an
  * ordinary delivery, changed in exactly one place:
@@ -1029,7 +1029,7 @@ export async function deliverFaultCase(
     fault === "tampered-body" ? tamperedBody(envelope) : signedBody;
   const verification: EventVerification = FAULT_CASES[fault].testsRefusal
     ? "failed"
-    : "studio-signed";
+    : "paypal-emulator-signed";
   const decision = decideFaultForward(fault, verification);
   const timeoutSeconds =
     fault === "receiver-timeout"
@@ -1043,12 +1043,12 @@ export async function deliverFaultCase(
           buildForwardHeaders(
             headers,
             {
-              // Studio's verdict, stated as honestly as on any other path: a
+              // PayPal Emulator's verdict, stated as honestly as on any other path: a
               // handler that trusts this header refuses the forged cases too.
-              "x-studio-signature-verification": verification,
-              "x-studio-mock": "1",
-              // Labels the traffic as Studio's own test, never PayPal's.
-              "x-studio-test-case": fault,
+              "x-paypal-emulator-signature-verification": verification,
+              "x-paypal-emulator-mock": "1",
+              // Labels the traffic as PayPal Emulator's own test, never PayPal's.
+              "x-paypal-emulator-test-case": fault,
             },
             null,
           ),
@@ -1057,7 +1057,7 @@ export async function deliverFaultCase(
         )
       : null;
 
-  const studioEvent: ReceivedEvent = {
+  const paypalEmulatorEvent: ReceivedEvent = {
     id: envelope.id,
     type: envelope.event_type,
     receivedAt: now,
@@ -1075,7 +1075,7 @@ export async function deliverFaultCase(
     processed: verification !== "failed",
     faultCase: fault,
   };
-  await addEvent(studioEvent).catch(() => undefined);
+  await addEvent(paypalEmulatorEvent).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
   if (result) {
     emitTransfer({
@@ -1107,7 +1107,7 @@ export async function deliverFaultCase(
  * appended to the existing row rather than inserted as a second event:
  * PayPal's resend is a redelivery, which is precisely what makes it worth
  * pointing a handler's de-duplication at. Returns null when no
- * STUDIO_FORWARD_URL is configured — there is nowhere to deliver.
+ * PAYPAL_EMULATOR_FORWARD_URL is configured — there is nowhere to deliver.
  */
 export async function resendWebhookDelivery(
   eventId: string,
@@ -1141,8 +1141,8 @@ export async function resendWebhookDelivery(
 }
 
 /**
- * Fire a webhook envelope: deliver to STUDIO_FORWARD_URL when one is
- * configured, otherwise just record it in Studio's event feed (status
+ * Fire a webhook envelope: deliver to PAYPAL_EMULATOR_FORWARD_URL when one is
+ * configured, otherwise just record it in PayPal Emulator's event feed (status
  * PENDING — "received but not forwarded"). The feed is the record of what
  * happened; delivery is best-effort on top.
  */
@@ -1159,7 +1159,7 @@ export async function emitWebhook(
 
   const now = nowIso();
   const rawBody = JSON.stringify(envelope);
-  const studioEvent: ReceivedEvent = {
+  const paypalEmulatorEvent: ReceivedEvent = {
     id: envelope.id,
     type: envelope.event_type,
     receivedAt: now,
@@ -1167,11 +1167,11 @@ export async function emitWebhook(
     rawBody,
     forwarded: false,
     attempts: [],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     processed: true,
   };
-  await addEvent(studioEvent).catch(() => undefined);
+  await addEvent(paypalEmulatorEvent).catch(() => undefined);
   eventBus.emit(WEBHOOK_RECEIVED);
   emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
   return null;
@@ -1185,7 +1185,7 @@ export async function emitWebhook(
  * asynchronously — so a slow handler never stalls the developer's API call,
  * and integrations can't accidentally depend on webhook-before-response
  * ordering that production won't give them. The event is recorded in
- * Studio's feed even when no STUDIO_FORWARD_URL is configured.
+ * PayPal Emulator's feed even when no PAYPAL_EMULATOR_FORWARD_URL is configured.
  */
 export function fireWebhook(
   eventType: string,

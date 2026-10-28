@@ -4,7 +4,7 @@
  * Saved API workflows (#361): create, edit, delete, add a recorded or
  * Explorer request as a step, and run, resume or retry a run.
  *
- * Every step is sent through Studio's own recording proxy on loopback, the
+ * Every step is sent through PayPal Emulator's own recording proxy on loopback, the
  * way the replay and the Explorer send (app/actions/requests.ts,
  * app/actions/explorer.ts): the proxy holds the header allow-list and the
  * redaction, it forwards only to the emulator or the PayPal sandbox, and it
@@ -45,7 +45,7 @@ import {
 } from "@/lib/explorer/request";
 import { nowIso } from "@/lib/now";
 import { getPayPalToken } from "@/lib/paypal-api";
-import { studioOriginHeader } from "@/lib/proxy-headers";
+import { paypalEmulatorOriginHeader } from "@/lib/proxy-headers";
 import { MASK } from "@/lib/redact";
 import { isReplayableMethod, normaliseReplayPath } from "@/lib/replay";
 import { sleep } from "@/lib/sleep";
@@ -99,7 +99,7 @@ const SURFACE = "workflow runner";
 const RUN_ID = /^wr-[0-9a-f]{12}$/;
 
 /**
- * The row ids Studio writes: `req-<ms>-<base36>` (the proxy's `record`), and
+ * The row ids PayPal Emulator writes: `req-<ms>-<base36>` (the proxy's `record`), and
  * `MOCK-REQ-<n>` for the offline sample session (lib/sample-requests.ts),
  * which is what API Requests shows a developer first.
  */
@@ -153,7 +153,7 @@ function refresh(workflowId?: string): void {
 function saveNew(definition: WorkflowDefinition): WorkflowActionResult {
   if (countWorkflows() >= MAX_WORKFLOWS) {
     return fail(
-      `Studio keeps at most ${MAX_WORKFLOWS} workflows. Delete one you no ` +
+      `PayPal Emulator keeps at most ${MAX_WORKFLOWS} workflows. Delete one you no ` +
         "longer need, then try again.",
     );
   }
@@ -171,7 +171,7 @@ function saveNew(definition: WorkflowDefinition): WorkflowActionResult {
 
 /**
  * Create a workflow: an empty one to fill in, the checkout example, or one
- * imported from a definition another Studio exported.
+ * imported from a definition another PayPal Emulator exported.
  */
 export async function createWorkflow(
   input:
@@ -307,7 +307,7 @@ async function stepFromRecorded(logId: unknown): Promise<StepSource> {
   if (typeof logId !== "string" || !LOG_ID.test(logId)) {
     return {
       ok: false,
-      error: "That recorded request id is not one Studio writes.",
+      error: "That recorded request id is not one PayPal Emulator writes.",
     };
   }
   const entry = await getApiLogById(logId);
@@ -517,14 +517,14 @@ export async function addStepToWorkflow(input: {
 export type RunActionResult = ActionResult<{ runId?: string }>;
 
 /**
- * The runner's ports, wired to this Studio. The bearer token is minted once
+ * The runner's ports, wired to this PayPal Emulator. The bearer token is minted once
  * here, the way the replay and the Explorer mint theirs, and never enters
  * the run record: it is added to each outgoing request and nowhere else.
  */
-async function studioPorts(): Promise<RunnerPorts> {
+async function paypalEmulatorPorts(): Promise<RunnerPorts> {
   const token = await getPayPalToken();
   // Loopback, and validated as such by assertLocalRequest: the proxy of this
-  // Studio, whatever port it runs on.
+  // PayPal Emulator, whatever port it runs on.
   const host = (await headers()).get("host");
   return {
     async send(request) {
@@ -532,12 +532,12 @@ async function studioPorts(): Promise<RunnerPorts> {
       try {
         const res = await fetch(`http://${host}/api/paypal${request.path}`, {
           method: request.method,
-          // A workflow run is Studio's call, never the developer's app's, so
+          // A workflow run is PayPal Emulator's call, never the developer's app's, so
           // it stays out of "your app" on Health and the Overview (#1052).
           headers: {
             ...request.headers,
             authorization: `Bearer ${token}`,
-            ...studioOriginHeader("workflow"),
+            ...paypalEmulatorOriginHeader("workflow"),
           },
           ...(request.body === undefined ? {} : { body: request.body }),
           cache: "no-store",
@@ -586,7 +586,7 @@ async function studioPorts(): Promise<RunnerPorts> {
  * Advance a run and store it. A throw from the runner (a store that could not
  * answer mid-run) is recorded ON the run as its failure. The runner saves
  * through its `save` port before each call goes out and after each step, but
- * a Studio that stops mid-advance cannot record an outcome, so the run is
+ * a PayPal Emulator that stops mid-advance cannot record an outcome, so the run is
  * saved with the instant past which that advance cannot still be going, and
  * a read after it settles the run as failed on the step in flight
  * (settleStaleRun) rather than leaving it running forever.
@@ -601,13 +601,13 @@ async function advanceAndSave(
     await advanceRun(run, ports);
   } catch (err) {
     const message = thrownMessage(SURFACE, err);
-    console.error(`[studio] workflow run ${run.id} stopped.`, err);
+    console.error(`[paypal-emulator] workflow run ${run.id} stopped.`, err);
     run.status = "failed";
     run.firstFailure ??= {
       index: run.nextStep,
       stepName:
         run.definition.steps[run.nextStep]?.name ?? `Step ${run.nextStep + 1}`,
-      check: "Studio",
+      check: "PayPal Emulator",
       observed: message,
     };
     run.updatedAt = nowIso();
@@ -644,7 +644,7 @@ export async function runWorkflow(
 
   let ports: RunnerPorts;
   try {
-    ports = await studioPorts();
+    ports = await paypalEmulatorPorts();
   } catch (err) {
     return await failMint("the workflow run", err);
   }
@@ -688,7 +688,7 @@ async function transition(
 
   let ports: RunnerPorts;
   try {
-    ports = await studioPorts();
+    ports = await paypalEmulatorPorts();
   } catch (err) {
     return await failMint("the workflow run", err);
   }

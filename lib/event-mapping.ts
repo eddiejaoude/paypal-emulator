@@ -87,10 +87,10 @@ export function extractEventRefs(rawBody: string): EventRefs {
 }
 
 /**
- * How many attempts were Studio's Retry forward re-sending the delivery.
+ * How many attempts were PayPal Emulator's Retry forward re-sending the delivery.
  *
  * A PayPal redelivery is not counted: since #345 it reaches the handler as
- * another delivery, and calling it a retry would say Studio re-sent
+ * another delivery, and calling it a retry would say PayPal Emulator re-sent
  * something it did not. An attempt recorded before attempts carried a
  * trigger is counted the way it always was, every one after the first.
  */
@@ -142,7 +142,7 @@ export function toWebhookEventSummary(
     verification: e.verification ?? "unverified",
     blockReason: e.forwardBlockReason ?? null,
     origin: e.origin ?? "unknown",
-    // `?? false` would erase the third state: an event stored before Studio
+    // `?? false` would erase the third state: an event stored before PayPal Emulator
     // tracked processing is UNKNOWN, not "not applied".
     processed: e.processed ?? null,
     processedReason: e.processedReason ?? null,

@@ -22,9 +22,9 @@ import {
  * through the link its count carries.
  */
 
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
-/** Studio's documented offline scheme, reimplemented the way a user would. */
+/** PayPal Emulator's documented offline scheme, reimplemented the way a user would. */
 function sign(id: string, time: string, rawBody: string): string {
   const bodyHash = createHash("sha256").update(rawBody).digest("hex");
   return createHmac("sha256", SIGNING_KEY)

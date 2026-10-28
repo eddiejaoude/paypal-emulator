@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Every delivery attempt Studio made for one event, oldest first as stored:
+ * Every delivery attempt PayPal Emulator made for one event, oldest first as stored:
  * status, latency, target, error, and what sent it (a delivery and the
- * PayPal transmission id it carried, or Studio's Retry forward), so a
+ * PayPal transmission id it carried, or PayPal Emulator's Retry forward), so a
  * PayPal redelivery is told apart from the original and from a retry.
  * Presentational — the drawer fetches the event that owns them.
  *
@@ -111,7 +111,7 @@ export function AttemptTimeline({
                 data-testid="attempt-source"
               >
                 {a.trigger === "retry"
-                  ? "Retry forward from Studio"
+                  ? "Retry forward from PayPal Emulator"
                   : "Delivery"}
                 {a.transmissionId && (
                   <>
@@ -148,8 +148,8 @@ export function AttemptTimeline({
               <span className="font-mono text-xs text-zinc-400">…</span>
             </div>
             <p className="mt-0.5 text-xs text-zinc-400">
-              Studio is forwarding the delivery now; the attempt lands here when
-              your endpoint answers.
+              PayPal Emulator is forwarding the delivery now; the attempt lands
+              here when your endpoint answers.
             </p>
           </div>
         </div>

@@ -1,6 +1,6 @@
 /**
- * Orders v2 response → Studio payment row. The one mapper for every Orders v2
- * answer Studio ever sees, whichever way it saw it.
+ * Orders v2 response → PayPal Emulator payment row. The one mapper for every Orders v2
+ * answer PayPal Emulator ever sees, whichever way it saw it.
  *
  * Three callers, three ways of meeting the same resource: the buyer-approval
  * return fetches an order by id (lib/approval-sync.ts), the recording proxy
@@ -11,7 +11,7 @@
  * database: nothing here reads the environment or writes anything.
  *
  * A capture event is the fourth way in (lib/webhook-processing.ts): PayPal
- * telling Studio a capture happened. It is mapped here too, by
+ * telling PayPal Emulator a capture happened. It is mapped here too, by
  * {@link orderFromCapture}, so the order row it confirms is built by the
  * same rules as the one the proxy or the approval return would have written.
  *
@@ -60,7 +60,7 @@ export function captureFee(
 }
 
 /**
- * The fields Studio maps out of an Orders v2 order, typed only that far.
+ * The fields PayPal Emulator maps out of an Orders v2 order, typed only that far.
  *
  * Deliberately wider than `PayPalOrderDetail` in lib/paypal-api.ts (which a
  * GET by id returns, and which is assignable to this): a create, capture or
@@ -91,8 +91,8 @@ export interface OrderWireResponse {
 }
 
 /**
- * Map an Orders v2 wire status to the row status Studio stores. CREATED is a
- * created-but-unapproved order, which Studio's payments model calls PENDING
+ * Map an Orders v2 wire status to the row status PayPal Emulator stores. CREATED is a
+ * created-but-unapproved order, which PayPal Emulator's payments model calls PENDING
  * (its own label, matching the emulator's writer); APPROVED / COMPLETED /
  * VOIDED are already PaymentStatus values.
  */
@@ -130,7 +130,7 @@ export function payerName(name?: {
 
 /**
  * Map an Orders v2 order — fetched, created, captured or authorized — into
- * Studio's Order row, or null when the answer reports no usable money.
+ * PayPal Emulator's Order row, or null when the answer reports no usable money.
  *
  * A missing amount is a refusal to guess a currency, not a failure. Money
  * never travels without its ISO 4217 code, so an order that reports neither
@@ -207,7 +207,7 @@ export interface CaptureWireResource {
 }
 
 /**
- * A capture's status as a payment row status, or null for one Studio does
+ * A capture's status as a payment row status, or null for one PayPal Emulator does
  * not model (PayPal's `FAILED`): a status that is not stored is not guessed.
  * https://developer.paypal.com/docs/api/payments/v2/#definition-capture_status
  */
@@ -237,10 +237,10 @@ export function captureOrderId(resource: CaptureWireResource): string | null {
 
 /**
  * The order row a capture event describes, or null when the event does not
- * carry what a row needs (a status Studio models, and money with its
+ * carry what a row needs (a status PayPal Emulator models, and money with its
  * currency).
  *
- * With `stored`, the order Studio already holds, the event CONFIRMS it: its
+ * With `stored`, the order PayPal Emulator already holds, the event CONFIRMS it: its
  * status and PayPal's fee are the event's, and everything the capture does
  * not know (the order's total, the payer, when the order was created, its
  * intent) stays as stored. Without it the row is written from the capture

@@ -1,12 +1,12 @@
-# Contributing to PayPal Studio
+# Contributing to PayPal Emulator
 
-Thanks for wanting to help! Studio is a local developer dashboard + PayPal
+Thanks for wanting to help! PayPal Emulator is a local developer dashboard + PayPal
 API emulator; the bar for changes is that they keep the zero-setup offline
 promise intact and never make the emulator lie about how real PayPal behaves.
 
 ## Getting started
 
-Studio needs **Node.js 24 (the Active LTS line) and npm 11**. `.nvmrc` pins
+PayPal Emulator needs **Node.js 24 (the Active LTS line) and npm 11**. `.nvmrc` pins
 the exact version the pre-push gate and CI run, so `nvm use` (or `fnm use`)
 gives you the same runtime and the same bundled npm as every check below. The
 gate refuses to start on any other Node major ("Run `nvm use`: the gate runs
@@ -17,10 +17,10 @@ stops with `EBADENGINE` instead of warning: Node 20 went end-of-life in March
 
 The repository is private, so cloning needs a GitHub account the maintainer
 has given access to; without access the clone fails at authentication. Over
-SSH, `git@github.com:eddiejaoude/paypal-dev-studio.git` works the same way.
+SSH, `git@github.com:eddiejaoude/paypal-emulator.git` works the same way.
 
 ```bash
-git clone https://github.com/eddiejaoude/paypal-dev-studio.git studio && cd studio
+git clone https://github.com/eddiejaoude/paypal-emulator.git paypal-emulator && cd paypal-emulator
 nvm use                  # or: fnm use. Selects the version in .nvmrc; `nvm install` first if it is missing
 brew install gitleaks    # required: both git hooks scan for secrets with it
 npm install              # must not change package-lock.json
@@ -45,9 +45,9 @@ No PayPal account is needed for most development: offline mode seeds a full
 sample dataset and serves the emulator at `/api/mock`.
 
 A first run with an empty data directory lands on the setup wizard rather than
-the dashboard, because Studio holds no credentials until you give it some.
+the dashboard, because PayPal Emulator holds no credentials until you give it some.
 Click **Start offline instead** to get the sample dataset, or export
-`STUDIO_OFFLINE=1` to pin offline and skip the wizard for good. That is also
+`PAYPAL_EMULATOR_OFFLINE=1` to pin offline and skip the wizard for good. That is also
 what the test servers and CI do.
 
 ## Before you open a PR
@@ -65,9 +65,9 @@ npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
 npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
-npm run test:unit:populated                   # the same suite in a throwaway worktree whose .studio/ has data in it
+npm run test:unit:populated                   # the same suite in a throwaway worktree whose .paypal-emulator/ has data in it
 npm run build             # next build
-npm run audit:prod        # advisories in Studio's and examples/nextjs-checkout's production dependencies (scripts/audit-gate.mjs)
+npm run audit:prod        # advisories in PayPal Emulator's and examples/nextjs-checkout's production dependencies (scripts/audit-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
 git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 npm run coverage:merge                        # both raw dumps → coverage/merged
@@ -121,10 +121,10 @@ The gates leave output behind: `.next/`, `coverage/`, `.coverage/`,
 `playwright-report/`, `test-results/` and the unit suite's `.tmp-*` scratch
 directories. `npm run clean` (`scripts/clean.mjs`) deletes exactly those
 directories at the repository root, prints each one it removed, and exits 0
-when there was nothing to remove. It never touches `.studio/` (your developer
-data) or `.studio-e2e/` (the e2e suite's disposable data, one child per test
+when there was nothing to remove. It never touches `.paypal-emulator/` (your developer
+data) or `.paypal-emulator-e2e/` (the e2e suite's disposable data, one child per test
 server), which is why it exists rather than `git clean -fdX`: that also
-deletes `.studio/`, including `state.json` with your sandbox credentials, and
+deletes `.paypal-emulator/`, including `state.json` with your sandbox credentials, and
 `.env.local`. Do not run it
 while the unit suite is running, because the catalog tests keep their scratch
 files in those `.tmp-*` directories.
@@ -286,7 +286,7 @@ machine, which is the push.
 
 ### Secret scanning
 
-Studio handles sandbox client secrets, and request and response bodies get
+PayPal Emulator handles sandbox client secrets, and request and response bodies get
 pasted into fixtures, tests and docs, so both hooks run
 [gitleaks](https://github.com/gitleaks/gitleaks) with the repository's
 `.gitleaks.toml` (#834). GitHub secret scanning and push protection are not
@@ -324,7 +324,7 @@ A hit is a decision, never a line to delete:
   rotation is the fix and removal is cleanup. Tell the maintainer as
   [SECURITY.md](./SECURITY.md) describes.
 - **A test value that only looks like one** gets a documented placeholder
-  instead: `studio-mock` (what the emulator accepts and the docs use),
+  instead: `paypal-emulator-mock` (what the emulator accepts and the docs use),
   `<sandbox secret>` in prose, `$PAYPAL_CLIENT_SECRET` or
   `{{PAYPAL_CLIENT_SECRET}}` for a reference, or an empty value. A test that
   needs a credential's shape builds it at run time
@@ -353,7 +353,7 @@ per branch, and so does anyone with more than one branch checked out. Every
 worktree of a clone shares **one config and one object store**: a config
 change made from any of them, such as `core.bare` or `core.hooksPath`, lands
 in all of them at once. What each one keeps to itself is its working tree: it
-needs its own `npm install`, it has its own `.studio/`, and its `npm run dev`
+needs its own `npm install`, it has its own `.paypal-emulator/`, and its `npm run dev`
 wants port 2999 like every other worktree's, so run one at a time.
 `E2E_PORT` moves the e2e suite's port window off another run's.
 
@@ -392,12 +392,12 @@ git worktree prune                # drops registrations whose directory is alrea
 ```
 
 `git worktree remove` deletes ignored files with the directory and does not
-ask, so copy anything you want out of its `.studio/` first, including
+ask, so copy anything you want out of its `.paypal-emulator/` first, including
 `state.json`, which holds that worktree's sandbox credentials. A worktree whose
 branch is merged is not evidence of live work: nothing removes one when its
 pull request merges, so a stale one looks exactly like a busy one. Check the
 pull request's state
-(`gh pr list -R eddiejaoude/paypal-dev-studio --head <branch> --state merged`),
+(`gh pr list -R eddiejaoude/paypal-emulator --head <branch> --state merged`),
 not `git branch --merged`: a pull request squash merged straight to `main`
 never shows as merged to git, and one that went through an integration
 branch shows only when that integration branch reached `main` with a merge
@@ -420,7 +420,7 @@ about that pin, by two different checks, and keeping them apart is the point:
   README to its template (`readmeOf`).
 - **The pin matches upstream.** `npm run paypal:drift` resolves
   PayPal's `main` to an immutable SHA and compares the git blob id of the ten
-  documents Studio consumes against `lib/emulator/openapi/specs/upstream.json`.
+  documents PayPal Emulator consumes against `lib/emulator/openapi/specs/upstream.json`.
   It reads, it names what moved, and it never writes a tracked file: its only
   write is the untracked cache below. Exit 0 is current, 1 is
   drift with every changed document named, and 2 is "upstream could not be
@@ -446,8 +446,8 @@ manual dispatch, and on schedule only once the repository variable
 back:
 
 ```bash
-gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-dev-studio
-gh workflow run openapi-drift.yml -R eddiejaoude/paypal-dev-studio   # or run it now
+gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled -R eddiejaoude/paypal-emulator
+gh workflow run openapi-drift.yml -R eddiejaoude/paypal-emulator   # or run it now
 ```
 
 When drift is real, the refresh is a reviewed change, because a newly
@@ -469,7 +469,7 @@ The **TypeScript SDK** tab of **Show code** generates calls to
 `lib/sdk-code/paypal-server-sdk.json`, which `scripts/vendor-paypal-sdk.mjs`
 writes from one release of the SDK. `SDK_VERSION` names that release and
 `SDK_INTEGRITY` is its npm `dist.integrity`, checked against the downloaded
-tarball before anything is parsed. The SDK is not a dependency of Studio, so
+tarball before anything is parsed. The SDK is not a dependency of PayPal Emulator, so
 nothing tells you a new release shipped: a bump starts from
 `npm view @paypal/paypal-server-sdk version`. What a developer sees of this
 is described in "The request as code" in `app/docs/api-explorer/page.mdx`.
@@ -584,8 +584,8 @@ Playwright's `webServer` list is global, so `playwright.config.ts` picks it
 from the command line (`e2e/support/server-selection.ts`, #539). A spec file
 belongs to the project whose `testMatch` claims it, that project needs the
 server on its `baseURL` port, and a server brings whatever its own
-environment dials: the fake PayPal behind `STUDIO_PAYPAL_API_BASE`, the
-forward sink behind `STUDIO_FORWARD_URL`. `--project` alone, a test filter
+environment dials: the fake PayPal behind `PAYPAL_EMULATOR_PAYPAL_API_BASE`, the
+forward sink behind `PAYPAL_EMULATOR_FORWARD_URL`. `--project` alone, a test filter
 alone, or both all narrow it, and the run says what it picked before the
 first test:
 
@@ -620,8 +620,8 @@ rather than by the spec:
 - the viewport is the project's device viewport (1280x720 on the desktop
   projects), and the video is recorded at that size;
 - the color scheme is dark and motion is reduced in the browser; the
-  timezone is UTC in the browser and on every Studio server;
-- the clock is frozen at `EVIDENCE_NOW` on every Studio server (through
+  timezone is UTC in the browser and on every PayPal Emulator server;
+- the clock is frozen at `EVIDENCE_NOW` on every PayPal Emulator server (through
   `e2e/support/frozen-clock.cjs`) and fixed at the same instant in the
   browser (through the coverage fixture every spec imports). The `visual`
   server and spec keep the pins their baselines were taken under.
@@ -630,7 +630,7 @@ A frozen clock gives every write the same timestamp, so a test whose claim is
 about order in time ("an item ingested after the feed was seen is unseen")
 cannot hold under it, however correct the product is. Such a test calls
 `advanceEvidenceClock(page, ms)` from `e2e/support/pr-evidence.ts` between
-the two writes: in evidence mode it moves the page's Studio server forward by
+the two writes: in evidence mode it moves the page's PayPal Emulator server forward by
 `ms` (and only forward) and pins the browser to the same new instant; in a
 normal run it does nothing, because both clocks are real (#990).
 
@@ -791,7 +791,7 @@ because a red test feels like proof.
 ## PayPal sandbox contract suite
 
 `npm run test:contract` is a fourth, **opt-in** layer: it runs the same
-contracts against **PayPal's sandbox** and against Studio's emulator and
+contracts against **PayPal's sandbox** and against the local emulator and
 diffs the two answers, so the emulator's fidelity is measured against the real
 API instead of against our reading of the docs.
 
@@ -821,7 +821,7 @@ side and the diff.
    and switch to **Sandbox**.
 2. Create a **new sandbox business account** and a **new REST app** on it,
    used for nothing else. The suite creates resources; a throwaway app keeps
-   that residue away from the account you demo Studio with. The app must
+   that residue away from the account you demo PayPal Emulator with. The app must
    accept a card `payment_source`: the Orders v2 scenario captures and refunds
    an order paid with a card (see "The money path" below), and an app that
    refuses the card stops that scenario at its card step. **Invoicing** is
@@ -897,16 +897,16 @@ identifiers are a different matter: neither gate masks `merchant_id` or
   local proxy and accepts nothing but a sandbox host: anything else throws in
   configuration resolution, **before any request is made**
   (`tests/unit/contract-config.test.ts` proves it with `fetch` stubbed to
-  fail). Nothing about that is special to the suite: Studio itself refuses to
+  fail). Nothing about that is special to the suite: PayPal Emulator itself refuses to
   boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or
-  `STUDIO_ALLOW_LIVE` set to anything at all), so a shell that could aim the
-  suite at live could not have started Studio either.
+  `PAYPAL_EMULATOR_ALLOW_LIVE` set to anything at all), so a shell that could aim the
+  suite at live could not have started PayPal Emulator either.
 - A sandbox client id and a live one are indistinguishable by inspection:
   both are opaque 80-character strings, so the **host** is the guard.
   Credentials from the live tab of the developer dashboard, sent to the
   sandbox host, earn a 401 and move nothing.
 - **Credentials are never printed.** Everything the suite prints goes through
-  `tests/contract/support/redact.ts`, which composes Studio's two existing
+  `tests/contract/support/redact.ts`, which composes PayPal Emulator's two existing
   gates: `lib/redact.ts` (credentials, by key) and `lib/scrub.ts` (secrets and
   payer identity, by shape). `tests/unit/contract-redaction.test.ts` plants
   real-shaped tokens, card numbers, emails and addresses and asserts none of
@@ -920,7 +920,7 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 - **Local state is guarded, not trusted.** The runner loads the same policy
   the offline suites do: `tests/setup.ts` plus the anchored guard aliases in
   `vitest.contract.config.ts`. A contract file that reaches the developer's
-  real `.studio` is refused by name, rather than reading the credential
+  real `.paypal-emulator` is refused by name, rather than reading the credential
   profiles `state.json` holds in plaintext (#304). The suite's own
   `tempDataDir("contract", …)` used to be the only thing keeping it away, and
   a convention is not a guard.
@@ -932,7 +932,7 @@ identifiers are a different matter: neither gate masks `merchant_id` or
 
 ### What a run leaves in the sandbox account
 
-Every resource is named `studio-contract-<runid>-…` and every
+Every resource is named `emulator-contract-<runid>-…` and every
 `PayPal-Request-Id` carries the same run id.
 
 | Resource          | Cleanup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -964,7 +964,7 @@ reading.
   the suite contracts endpoint CRUD, the event-type catalog,
   `simulate-event` and `verify-webhook-signature` (a fabricated signature must
   answer `FAILURE`), and registers a deliberately unreachable
-  `https://example.com/studio-contract/<runid>`.
+  `https://example.com/emulator-contract/<runid>`.
 
 ### The money path
 
@@ -1061,8 +1061,8 @@ a page added under `app/` is audited whether or not anything links to it. Each
 route runs as its own test named after the route, so a failure says which page
 broke. Routes in `AUDITED_ELSEWHERE` in `e2e/a11y.spec.ts` are skipped by that
 loop because the loop cannot open them as shipped (`/approve` needs an order
-to exist; the two `studio-throw` routes 404 unless the server sets
-`STUDIO_E2E`), and each entry says where the route is audited instead.
+to exist; the two `paypal-emulator-throw` routes 404 unless the server sets
+`PAYPAL_EMULATOR_E2E`), and each entry says where the route is audited instead.
 Dynamic routes (a segment such as `[id]`) are not in the list at all:
 dedicated tests in the same spec open them on seeded sample records,
 following a row where that is how a user arrives. The spec also audits the
@@ -1088,7 +1088,7 @@ Playwright's auto-waiting `toHaveTitle` instead (#508).
 `e2e/visual.spec.ts` (project `visual`) screenshots the surfaces that are
 supposed to hold still: the landing page, the dashboard overview, the payments
 table, the webhook drawer, the docs, the Test Lab, the empty journeys history
-and the journey source chooser. Its Studio server runs with a **frozen clock**
+and the journey source chooser. Its PayPal Emulator server runs with a **frozen clock**
 (`e2e/support/frozen-clock.cjs`), so the seeded dataset renders identical
 pixels on every run. Masking a timestamp cannot do that, because a masked
 cell still resizes its column and everything to its right moves with it.
@@ -1123,7 +1123,7 @@ both halves are needed because the payments table is a client component
 - `timezoneId: "UTC"` in the project's `use`, for the browser. This is the
   half that decides the pixels, because the hydration re-render is what a
   screenshot catches.
-- `TZ: "UTC"` in that project's `webServer` env, beside `STUDIO_FROZEN_NOW`,
+- `TZ: "UTC"` in that project's `webServer` env, beside `PAYPAL_EMULATOR_FROZEN_NOW`,
   for the server. Measured with it removed and the browser still on UTC: the
   HTML says `03:23 PM` where the DOM ends up saying `02:23 PM`, and the page
   throws React error #418, a text hydration mismatch that no screenshot can
@@ -1133,7 +1133,7 @@ Both are asserted rather than only set, for the reason `reducedMotion` already
 is: no type can prove what Playwright and Next delivered. The test reads the
 browser's `Intl.DateTimeFormat().resolvedOptions().timeZone`, and then checks
 the served HTML against the UTC render of the newest instant in
-`.studio-e2e/visual/offline.db` rather than against the page's own DOM: the DOM
+`.paypal-emulator-e2e/visual/offline.db` rather than against the page's own DOM: the DOM
 and the HTML are the same bytes before hydration, so comparing them to each
 other can pass on a read that is simply early, while the store cannot agree
 with both timezones at once. The darwin set was regenerated under the pins,
@@ -1210,7 +1210,7 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
   | docker run -i --rm --platform linux/amd64 --ipc=host \
       -v "$OUT":/out "mcr.microsoft.com/playwright:v$PW" bash -c '
     mkdir /work && tar -C /work -xf - && cd /work &&
-    ! find . \( -name ".env*" -o -name ".studio*" -o -name "*.key" -o -name node_modules -o \
+    ! find . \( -name ".env*" -o -name ".paypal-emulator*" -o -name "*.key" -o -name node_modules -o \
       \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \) \) -print | grep . &&
     ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc &&
     { command -v lsof >/dev/null ||
@@ -1244,7 +1244,7 @@ others, and why the container gets a copy rather than the working tree itself.
   while `tar` recurses into the directory, so a tree with submodules needs a
   second thought here. There is no `.gitmodules` today.
 - **What the gate proves, in its own terms**: that nothing in the copy is named
-  `.env*`, `.studio*` or `*.key`, that no `.npmrc` is in it other than the two
+  `.env*`, `.paypal-emulator*` or `*.key`, that no `.npmrc` is in it other than the two
   tracked ones, that neither of those two carries a credential key, and that
   no directory in it is called `node_modules`. That is the
   `! find ... | grep .` line and the `! grep -lE` line after it, and they run
@@ -1269,10 +1269,10 @@ others, and why the container gets a copy rather than the working tree itself.
   set is why the **precondition** is that `git status --short` is empty, or
   that you know what is in it.
 - **Why those names in particular.** `.gitignore` covers `.env*` (with
-  `!.env.example` negated back), `.studio/`, `.studio-*/` and `node_modules`,
+  `!.env.example` negated back), `.paypal-emulator/`, `.paypal-emulator-e2e/` and `node_modules`,
   and each of those has already bitten: this tree has a second application
   under `examples/nextjs-checkout` with its own `.env.local` holding a live
-  `PAYPAL_CLIENT_SECRET` on any machine that has run the demo, `.studio/` is
+  `PAYPAL_CLIENT_SECRET` on any machine that has run the demo, `.paypal-emulator/` is
   where the wizard stores sandbox profiles, and `next build` loads `.env.local`
   at build time, so a `NEXT_PUBLIC_*` value in one maintainer's file would be
   inlined into the bundle that renders everyone's baselines. Seeded and
@@ -1367,7 +1367,7 @@ Before it generates anything, that script checks that both halves arrived
 whole, and exits 1 naming what is missing instead of reporting over what is
 left (#1007):
 
-- every Studio server in `e2e/support/data-dirs.mjs` left a dump written by
+- every PayPal Emulator server in `e2e/support/data-dirs.mjs` left a dump written by
   `next start` itself in `.coverage/e2e-v8/<server>`. The directory is not
   enough: the reset helper, the wait-for-build step and the npx wrapper write
   three dumps into it whatever happens to the server, and a server Playwright
@@ -1592,7 +1592,7 @@ problem as `file:line: message`:
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
-examples are checked as Studio's own routes; other ports (like the reader's
+examples are checked as PayPal Emulator's own routes; other ports (like the reader's
 `http://localhost:3000/api/webhooks/paypal` handler) and all external URLs are
 left alone on purpose.
 
@@ -1602,7 +1602,7 @@ inverse of `docs-references.test.ts` below: that test reads the paths a doc
 writes in backticks, and a tree is the one place paths are written without
 them, which is exactly how the README's structure drifted far enough to need
 regenerating (#181). A fence counts as a tree when it opens with a bare root
-row (`studio/`), which is what keeps the state machines under `/docs` (drawn
+row (`paypal-emulator/`), which is what keeps the state machines under `/docs` (drawn
 with the same box characters) out of it; a tree rooted anywhere else needs
 an `ALLOWLIST.tree` entry naming that root, and says so when it fails.
 
@@ -1627,15 +1627,15 @@ fenced block is a command a reader would paste, and fails.
 
 Exceptions live in the `ALLOWLIST` object at the top of the script and each
 one carries a `why`: platform-provided variables (`GITHUB_*`, `NODE_ENV`) are
-not Studio settings, and the `<your-repo-url>` fallback the landing page
+not PayPal Emulator settings, and the `<your-repo-url>` fallback the landing page
 renders is product copy. Adding an entry is a normal review conversation;
 silently skipping a file is not. When an exception stops matching anything,
 the script says so as a `! stale allowlist` warning, so delete the entry.
 
 ### Architecture diagram citations
 
-`docs/architecture/paypal-studio-runtime.architecture.json` is the source of
-the runtime diagram, `docs/architecture/paypal-studio-runtime-architecture.html`,
+`docs/architecture/paypal-emulator-runtime.architecture.json` is the source of
+the runtime diagram, `docs/architecture/paypal-emulator-runtime-architecture.html`,
 which the archify diagram skill renders (`<archify>` below is wherever that
 skill is installed). Each component can cite up to
 three `sources`: a repo-relative `path`, a `line` and optional `end_line`, and
@@ -1645,7 +1645,7 @@ so every citation also names a string the range must contain, and
 the string has moved to.
 
 The match strings live in the sibling
-`docs/architecture/paypal-studio-runtime.citations.json`, keyed by component
+`docs/architecture/paypal-emulator-runtime.citations.json`, keyed by component
 id and then by
 source label, not in the spec itself: archify's schema rejects any field it
 does not define on a source, so a `match` field there would stop the diagram
@@ -1670,8 +1670,8 @@ To add or move a citation:
 
 ```bash
 node <archify>/bin/archify.mjs deliver architecture \
-  docs/architecture/paypal-studio-runtime.architecture.json \
-  docs/architecture/paypal-studio-runtime-architecture.html \
+  docs/architecture/paypal-emulator-runtime.architecture.json \
+  docs/architecture/paypal-emulator-runtime-architecture.html \
   --quality showcase --repo-root .
 npm run check:docs
 ```
@@ -1710,8 +1710,8 @@ surface:
 - no doc, issue templates included, uses an em dash or an en dash outside
   code, and no architecture spec uses one at all;
 - no doc gives an `rm` command that deletes the whole data directory, its
-  contents or its `state.json` (`.studio/`, `.studio/*`, `$STUDIO_DATA_DIR`
-  or `${STUDIO_DATA_DIR:-.studio}`), because that file holds every stored
+  contents or its `state.json` (`.paypal-emulator/`, `.paypal-emulator/*`, `$PAYPAL_EMULATOR_DATA_DIR`
+  or `${PAYPAL_EMULATOR_DATA_DIR:-.paypal-emulator}`), because that file holds every stored
   sandbox credential (#902). Name **Reset all data** in Settings, or one
   environment's database files, instead.
 
@@ -1733,11 +1733,11 @@ on purpose: the point is to catch the copy, not the code.
   else's logs or fixtures. **That test is the rule, not the list below**:
   the list has been found incomplete twice, so check with
   `git grep -niP mock` rather than trusting it. Contracts as of #186: the
-  `/api/mock` route path; `STUDIO_MOCK_URL`; the `dataSource` value `"mock"`
-  in `.studio/state.json` (it cannot live in a database, because it decides which
+  `/api/mock` route path; `PAYPAL_EMULATOR_MOCK_URL`; the `dataSource` value `"mock"`
+  in `.paypal-emulator/state.json` (it cannot live in a database, because it decides which
   database to open, see `lib/state-store.ts`); the `mock_load` sync kind
   (`sync_runs.kind`); PayPal's own `PayPal-Mock-Response` header; the
-  `x-studio-mock: 1` forward marker a handler branches on; the `mock-`
+  `x-paypal-emulator-mock: 1` forward marker a handler branches on; the `mock-`
   prefixed `debug_id` the emulator mints (`lib/emulator/wire.ts`), which is
   how a developer tells our error from PayPal's in a log; the `MOCK-RCV-`,
   `MOCK-REQ-` and `WH-MOCK-` id prefixes (`lib/sample-ids.ts`,
@@ -1745,7 +1745,7 @@ on purpose: the point is to catch the copy, not the code.
   fabricates, all of which end up in fixtures; the `MOCKPAYER123` PayerID an
   app receives on approve; and the `fire_mock_webhook` MCP tool name.
 
-  `studio-mock` is the one that looks like a contract and is not. The token
+  `paypal-emulator-mock` is the one that looks like a contract and is not. The token
   handler accepts any non-empty id/secret pair
   (`lib/emulator/handlers/oauth.ts`), so nothing enforces the name; it is a
   suggested value in the Connect wizard's snippet, `README.md` and
@@ -1767,7 +1767,7 @@ on purpose: the point is to catch the copy, not the code.
 - **Tests double as docs.** New features need e2e coverage, and it must never
   need real credentials or a PayPal account: every credentialed server is
   pointed at a loopback fake (`e2e/support/fake-paypal.mjs`), and every server
-  has its own throwaway data directory, a child of `.studio-e2e/` named in
+  has its own throwaway data directory, a child of `.paypal-emulator-e2e/` named in
   `e2e/support/data-dirs.mjs`. Nothing in the suite leaves the machine. The
   `switch` server was the last exception, and it now gets the 401 it used to
   get from `api-m.sandbox.paypal.com` from a fake of its own, started in
@@ -1777,16 +1777,8 @@ on purpose: the point is to catch the copy, not the code.
   helper (`e2e/support/reset-data-dir.mjs`) refuses to wipe any directory not
   listed there, and a spec that reads the server's files imports the path
   from the same module rather than typing it. Never put test data under
-  `.studio/`: that is the developer's own data, and the reset helper refuses
-  it by name. A machine that ran the suite before #830 also carries stale,
-  disposable e2e data that no reset touches now: the flat `.studio-*`
-  directories at the root (`.studio-switch/`, `.studio-visual/`, …), and the
-  old offline server's data sitting directly in `.studio-e2e/`: every entry
-  there that is not one of the twelve children, such as `offline.db` and its
-  `-wal`/`-shm` files, `state.json`, `paypal.catalog.generated.ts`,
-  `paypal.catalog.lock.json` and `cassettes/`. The reset refuses the root
-  itself by design, so nothing wipes them. Delete them once no
-  test server is running; nothing migrates them.
+  `.paypal-emulator/`: that is the developer's own data, and the reset helper refuses
+  it by name.
   `tests/unit/e2e-server-isolation.test.ts` refuses a server whose
   paths leave its child, and the run fails if `git status` moved while the
   suite ran. A new
@@ -1798,7 +1790,7 @@ on purpose: the point is to catch the copy, not the code.
 
 ## Releases
 
-Studio is released from the default branch; there are no LTS branches, and
+PayPal Emulator is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
 tagging `main` once the whole pre-push gate (the eleven steps under

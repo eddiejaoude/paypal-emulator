@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   eventBus,
   REFRESH_UI,
-  STUDIO_TRANSFER,
+  PAYPAL_EMULATOR_TRANSFER,
   WEBHOOK_RECEIVED,
 } from "@/lib/event-bus";
 import { setMcpEnabled } from "@/lib/mcp/enabled";
@@ -17,11 +17,11 @@ import { tempDataDir } from "../support/temp-data-dir";
  * way (#858, #944).
  *
  * proxy.ts answers a tunneled request with an empty 404 before any route
- * runs, and for the read-only routes under app/api/studio, the emulator, the
+ * runs, and for the read-only routes under app/api/paypal-emulator, the emulator, the
  * recording proxy and the SDK shim that used to be the only gate: a matcher
  * added to the proxy, or a regression in it, would have published the search
  * index (payer emails, order and transaction ids), the activity feed and the
- * live stream at the tunnel URL, and let anyone spend Studio's sandbox token
+ * live stream at the tunnel URL, and let anyone spend PayPal Emulator's sandbox token
  * through the recording proxy. So each handler now runs the Host gate itself
  * (`forbiddenTunnel`, or `forbiddenLocalControl` where it also checks Origin),
  * the route-handler half of what tests/unit/server-action-local-gate.test.ts
@@ -46,7 +46,7 @@ tempDataDir("route-handler-local-gate", {
 
 // Nothing in this file may leave the machine. The health route probes the
 // emulator over HTTP (lib/paypal getHealthChecks), which offline means the
-// default http://localhost:2999, the developer's own Studio. A refused fetch
+// default http://localhost:2999, the developer's own PayPal Emulator. A refused fetch
 // is a failed probe, which the route still summarizes with a 200.
 vi.stubGlobal(
   "fetch",
@@ -115,7 +115,7 @@ function isRouteHandler(value: unknown): value is RouteHandler {
 }
 
 interface Exported {
-  /** `GET /api/studio/search`: what NOT_HOST_GATED and PARAMS key on. */
+  /** `GET /api/paypal-emulator/search`: what NOT_HOST_GATED and PARAMS key on. */
   key: string;
   path: string;
   verb: Verb;
@@ -172,7 +172,7 @@ async function outcome(
   return { status: res.status, name: body.name };
 }
 
-const REFUSED = { status: 403, name: "STUDIO_FORBIDDEN_HOST" };
+const REFUSED = { status: 403, name: "PAYPAL_EMULATOR_FORBIDDEN_HOST" };
 
 /** A Quick Tunnel host name, as cloudflared forwards it. */
 const TUNNELED = { host: "friendly-turtle-runs.trycloudflare.com" };
@@ -185,14 +185,14 @@ const EDGE_HEADER = {
 
 /** The handlers #858 named, which must never move to NOT_HOST_GATED. */
 const ISSUE_858_HANDLERS = [
-  "GET /api/studio/search",
-  "GET /api/studio/activity",
-  "POST /api/studio/activity/seen",
-  "POST /api/studio/requests/seen",
-  "GET /api/studio/health",
-  "GET /api/studio/stream",
-  "GET /api/studio/sync-status",
-  "GET /api/studio/workflows",
+  "GET /api/paypal-emulator/search",
+  "GET /api/paypal-emulator/activity",
+  "POST /api/paypal-emulator/activity/seen",
+  "POST /api/paypal-emulator/requests/seen",
+  "GET /api/paypal-emulator/health",
+  "GET /api/paypal-emulator/stream",
+  "GET /api/paypal-emulator/sync-status",
+  "GET /api/paypal-emulator/workflows",
   "GET /api/health/forward-target",
 ];
 
@@ -220,7 +220,7 @@ const PROXY_TARGET_UNREACHABLE: LoopbackCase = {
 /**
  * The handlers #944 put on the gate, every verb each one exports, which must
  * never move to NOT_HOST_GATED: the emulator, the recording proxy (which
- * spends Studio's sandbox token) and the v6 SDK shim. Each with one loopback
+ * spends PayPal Emulator's sandbox token) and the v6 SDK shim. Each with one loopback
  * request whose status only the handler past its gate can give, so a gate
  * that refused a loopback request fails here. The per-route tests
  * (emulator-*, proxy-route, sdk-shim-routes) hold the full answers.
@@ -245,7 +245,7 @@ const ISSUE_944_LOOPBACK: Readonly<Record<string, LoopbackCase>> = {
     url: "/api/sdk-shim/v6/1/approval",
     params: { revision: "1" },
     status: 400,
-    why: "STUDIO_MISSING_TOKEN: the request names no token",
+    why: "PAYPAL_EMULATOR_MISSING_TOKEN: the request names no token",
   },
   "OPTIONS /api/sdk-shim/v6/[revision]/approval": {
     url: "/api/sdk-shim/v6/1/approval",
@@ -257,7 +257,7 @@ const ISSUE_944_LOOPBACK: Readonly<Record<string, LoopbackCase>> = {
     url: "/api/sdk-shim/v6/1/core",
     params: { revision: "1" },
     status: 200,
-    why: "the shim script, served while Studio is offline",
+    why: "the shim script, served while PayPal Emulator is offline",
   },
 };
 
@@ -274,7 +274,7 @@ function streamListeners(): number {
   return (
     eventBus.listenerCount(WEBHOOK_RECEIVED) +
     eventBus.listenerCount(REFRESH_UI) +
-    eventBus.listenerCount(STUDIO_TRANSFER)
+    eventBus.listenerCount(PAYPAL_EMULATOR_TRANSFER)
   );
 }
 
@@ -289,8 +289,8 @@ describe("the route handler enumeration", () => {
     // An enumeration that stopped finding routes or verbs would make every
     // case below vacuous, so a plain, a nested and a dynamic route are pinned.
     const keys = gated.map(({ key }) => key);
-    expect(keys).toContain("GET /api/studio/search");
-    expect(keys).toContain("POST /api/studio/activity/seen");
+    expect(keys).toContain("GET /api/paypal-emulator/search");
+    expect(keys).toContain("POST /api/paypal-emulator/activity/seen");
     expect(keys).toContain("GET /api/catalog/[action]");
     expect(gated.length).toBeGreaterThanOrEqual(12);
   });
@@ -337,10 +337,10 @@ describe.each(gated)("$key", (entry) => {
   });
 });
 
-describe("GET /api/studio/stream", () => {
+describe("GET /api/paypal-emulator/stream", () => {
   it("refuses before it registers a bus listener", async () => {
     const before = streamListeners();
-    const stream = handlerFor("GET /api/studio/stream");
+    const stream = handlerFor("GET /api/paypal-emulator/stream");
 
     const res = await call(stream, offMachineRequest(stream, TUNNELED));
 

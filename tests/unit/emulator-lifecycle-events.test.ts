@@ -11,7 +11,7 @@
  *      a v1 sale carrying `billing_agreement_id`, a dispute keyed by
  *      `dispute_id` with the capture in
  *      `disputed_transactions[].seller_transaction_id`.
- *   2. STATE. Firing an event moves Studio's own rows. The interesting cases
+ *   2. STATE. Firing an event moves PayPal Emulator's own rows. The interesting cases
  *      are the ones that deliberately DON'T move: a refund event must not
  *      stomp a partial-refund total, and a failed subscription payment must
  *      not suspend on its own.
@@ -26,7 +26,7 @@ import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WireModule from "@/lib/emulator/wire";
 import type { Order, Subscriber } from "@/types";
 import { at } from "../support/at";
-import { eventBus, STUDIO_TRANSFER } from "@/lib/event-bus";
+import { eventBus, PAYPAL_EMULATOR_TRANSFER } from "@/lib/event-bus";
 
 tempDataDir("lifecycle", {
   environment: "offline",
@@ -501,7 +501,7 @@ describe("buildResourcePayload — disputes", () => {
     );
     expect(resourceType).toBe("dispute");
     // PayPal's dispute is keyed by dispute_id and has no `id` field at all.
-    // The emulator used to add one so Studio's feed could read a resource id;
+    // The emulator used to add one so PayPal Emulator's feed could read a resource id;
     // the feed now reads dispute_id (lib/event-mapping.ts) like a real
     // integration must.
     expect(payload.id).toBeUndefined();
@@ -884,8 +884,8 @@ describe("applyLifecycleTransition — subscriptions", () => {
 
 // ─── emitWebhook without a forward target ────────────────────────────────────
 
-describe("emitWebhook with no STUDIO_FORWARD_URL", () => {
-  it("records the delivery in Studio's feed and reports no outcome", async () => {
+describe("emitWebhook with no PAYPAL_EMULATOR_FORWARD_URL", () => {
+  it("records the delivery in PayPal Emulator's feed and reports no outcome", async () => {
     const { countEvents, getEvents } = await import("@/lib/webhook-store");
     const before = await countEvents();
 
@@ -905,7 +905,7 @@ describe("emitWebhook with no STUDIO_FORWARD_URL", () => {
     );
     expect(recorded).toMatchObject({
       forwarded: false,
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       processed: true,
     });
@@ -917,14 +917,14 @@ describe("emitWebhook with no STUDIO_FORWARD_URL", () => {
   ] as const)(
     "emits an outbound %s transfer from the forward result",
     async (status, outcome) => {
-      process.env.STUDIO_FORWARD_URL = "http://localhost:3100/webhook";
+      process.env.PAYPAL_EMULATOR_FORWARD_URL = "http://localhost:3100/webhook";
       vi.stubGlobal(
         "fetch",
         vi.fn(async () => new Response(null, { status })),
       );
       const transfers: unknown[] = [];
       const onTransfer = (event: unknown) => transfers.push(event);
-      eventBus.on(STUDIO_TRANSFER, onTransfer);
+      eventBus.on(PAYPAL_EMULATOR_TRANSFER, onTransfer);
 
       try {
         const envelope = events.buildWebhookEnvelope(
@@ -937,7 +937,7 @@ describe("emitWebhook with no STUDIO_FORWARD_URL", () => {
           },
         );
         await events.deliverWebhookToApp(
-          process.env.STUDIO_FORWARD_URL,
+          process.env.PAYPAL_EMULATOR_FORWARD_URL,
           envelope,
         );
 
@@ -947,8 +947,8 @@ describe("emitWebhook with no STUDIO_FORWARD_URL", () => {
           outcome,
         });
       } finally {
-        eventBus.off(STUDIO_TRANSFER, onTransfer);
-        delete process.env.STUDIO_FORWARD_URL;
+        eventBus.off(PAYPAL_EMULATOR_TRANSFER, onTransfer);
+        delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
       }
     },
   );

@@ -31,7 +31,7 @@ const REASONS = [
 
 /**
  * "The buyer disputes a payment" — pick a captured order and a reason;
- * Studio opens the dispute and fires CUSTOMER.DISPUTE.CREATED at your
+ * PayPal Emulator opens the dispute and fires CUSTOMER.DISPUTE.CREATED at your
  * handler, exactly like the .79 magic amount does automatically.
  */
 export function SimulateDisputeForm({ orders }: Props) {
@@ -41,7 +41,7 @@ export function SimulateDisputeForm({ orders }: Props) {
   const [reason, setReason] = useState<string>(REASONS[0].value);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not open that dispute. Check the Disputes page for a " +
+      "PayPal Emulator could not open that dispute. Check the Disputes page for a " +
       "new row, then simulate again.",
   });
 

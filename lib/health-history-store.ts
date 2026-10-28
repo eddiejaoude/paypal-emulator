@@ -71,7 +71,7 @@ export async function recordHealthSamples(
     );
   } catch (error) {
     console.warn(
-      `[studio] Could not record ${samples.length} health ` +
+      `[paypal-emulator] Could not record ${samples.length} health ` +
         `${samples.length === 1 ? "sample" : "samples"}; the Health page ` +
         "history is short by them.",
       error,
@@ -114,7 +114,7 @@ export async function getHealthHistory(
     handler: { current: {}, previous: {} },
   };
   for (const row of result.rows) {
-    // A metric this build does not know (a newer Studio wrote the file) is
+    // A metric this build does not know (a newer PayPal Emulator wrote the file) is
     // skipped rather than given a slot of its own.
     const metric = METRICS.find((known) => known === String(row.metric));
     if (!metric) continue;

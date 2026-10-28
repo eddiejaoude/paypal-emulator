@@ -430,7 +430,7 @@ describe("showsLegacyPaymentsV1Chip", () => {
  */
 describe("errorBodyMessage", () => {
   const REFUSAL =
-    "Studio's emulator refused that action and gave no reason. Reload the " +
+    "The local emulator refused that action and gave no reason. Reload the " +
     "page, then try again.";
 
   it("happy path: the detail's description wins over the envelope message", () => {
@@ -529,7 +529,7 @@ describe("linksSandboxStatus (#1033)", () => {
     ["sandbox", 200, "a success"],
     ["sandbox", Number.NaN, "a status that is not a number"],
     ["emulator", 500, "the emulator's own 5xx (a .59 amount)"],
-    ["emulator", 0, "a stopped Studio"],
+    ["emulator", 0, "a stopped PayPal Emulator"],
     ["cassette", 503, "a replayed recording"],
     ["", 503, "no target recorded"],
   ])("boundary: no link for a %s call answered %d: %s", (target, status) => {

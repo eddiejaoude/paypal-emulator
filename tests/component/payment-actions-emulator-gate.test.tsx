@@ -180,7 +180,7 @@ describe("an order row while PayPal's sandbox is the target", () => {
   });
 
   it("still says a pending order is waiting for its buyer", () => {
-    // The buyer approves at PayPal, not in Studio, so this row's answer is
+    // The buyer approves at PayPal, not in PayPal Emulator, so this row's answer is
     // about the buyer rather than about the emulator.
     renderActions("PENDING", false);
 
@@ -232,7 +232,7 @@ describe("the same order rows against the local emulator", () => {
 });
 
 /**
- * The Remove control (#339). The row it belongs to is one Studio owns
+ * The Remove control (#339). The row it belongs to is one PayPal Emulator owns
  * outright: an observation PayPal may never report. Which rows offer it, and
  * that it cannot fire on one press, are the contract here; what the delete
  * itself refuses is pinned server-side in
@@ -420,7 +420,7 @@ async function settled(trigger: string): Promise<void> {
  * first child, a span against a Button.
  *
  * The two questions do not have the same answer. Void's is Keep, the safe
- * half, which is where Studio's other confirmations land
+ * half, which is where PayPal Emulator's other confirmations land
  * (settings-reset.tsx, settings-credentials.tsx). Refund's is the amount
  * input: it opens pre-filled with the remaining balance, and reading or
  * changing that number is the whole reason the question carries a field.

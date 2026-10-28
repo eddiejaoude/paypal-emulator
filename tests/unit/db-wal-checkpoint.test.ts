@@ -1,9 +1,9 @@
 /**
  * The `-wal` sidecar and the database file it belongs to (#868).
  *
- * Every Studio database runs in WAL mode, and SQLite folds a WAL back into
+ * Every PayPal Emulator database runs in WAL mode, and SQLite folds a WAL back into
  * its file only at the 1000-page auto-checkpoint or when the last connection
- * closes. Studio is stopped with Ctrl-C, which closed nothing, so a profile's
+ * closes. PayPal Emulator is stopped with Ctrl-C, which closed nothing, so a profile's
  * rows sat in `sandbox.<id>.db-wal` beside a 4 KB `.db` file: a copy or
  * backup of the `.db` alone was an empty database.
  *
@@ -60,7 +60,7 @@ afterAll(() => {
   for (const client of opened) client.close();
 });
 
-/** A connection that is not Studio's: the earlier process, or an outside reader. */
+/** A connection that is not PayPal Emulator's: the earlier process, or an outside reader. */
 function rawClient(file: string): Client {
   const client = createClient({ url: `file:${file}` });
   opened.push(client);

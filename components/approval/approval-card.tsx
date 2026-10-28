@@ -1,4 +1,4 @@
-import { isOffline, isStudioApprovalPage } from "@/lib/env";
+import { isOffline, isPayPalEmulatorApprovalPage } from "@/lib/env";
 import {
   getOrderById,
   getSubscriberById,
@@ -33,7 +33,7 @@ export async function ApprovalCard({
 }: {
   token?: string;
   /**
-   * The app window's origin when Studio's v6 SDK shim opened this page as its
+   * The app window's origin when PayPal Emulator's v6 SDK shim opened this page as its
    * checkout popup (#620); app/approve/page.tsx has already checked it.
    */
   shimOpenerOrigin?: string;
@@ -46,8 +46,8 @@ export async function ApprovalCard({
           Offline checkout unavailable
         </SectionLabel>
         <p className="mt-2 text-sm text-zinc-300">
-          Studio is showing real PayPal data, so the offline checkout is
-          disabled. Real orders are approved by a sandbox buyer at PayPal.
+          PayPal Emulator is showing real PayPal data, so the offline checkout
+          is disabled. Real orders are approved by a sandbox buyer at PayPal.
         </p>
       </>
     );
@@ -186,8 +186,12 @@ export async function ApprovalCard({
               kind="plan-change"
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
-              returnsToStudio={isStudioApprovalPage(subContext.returnUrl)}
-              cancelsToStudio={isStudioApprovalPage(subContext.cancelUrl)}
+              returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+                subContext.returnUrl,
+              )}
+              cancelsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+                subContext.cancelUrl,
+              )}
               shimOpenerOrigin={shimOpenerOrigin}
             />
           </div>
@@ -228,8 +232,12 @@ export async function ApprovalCard({
               kind="subscription"
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
-              returnsToStudio={isStudioApprovalPage(subContext.returnUrl)}
-              cancelsToStudio={isStudioApprovalPage(subContext.cancelUrl)}
+              returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+                subContext.returnUrl,
+              )}
+              cancelsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+                subContext.cancelUrl,
+              )}
               shimOpenerOrigin={shimOpenerOrigin}
             />
           ) : (
@@ -297,8 +305,12 @@ export async function ApprovalCard({
             token={order.id}
             cancelUrl={context.cancelUrl}
             hasReturnUrl={!!context.returnUrl}
-            returnsToStudio={isStudioApprovalPage(context.returnUrl)}
-            cancelsToStudio={isStudioApprovalPage(context.cancelUrl)}
+            returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+              context.returnUrl,
+            )}
+            cancelsToPayPalEmulator={isPayPalEmulatorApprovalPage(
+              context.cancelUrl,
+            )}
             shimOpenerOrigin={shimOpenerOrigin}
           />
         ) : (

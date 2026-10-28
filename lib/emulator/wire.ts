@@ -17,7 +17,10 @@
  */
 
 import { getMockPublicUrl } from "@/lib/env";
-import { roundMinorUnits, type Money as StudioMoney } from "@/lib/money";
+import {
+  roundMinorUnits,
+  type Money as PayPalEmulatorMoney,
+} from "@/lib/money";
 import {
   canPatchSubscription,
   canSubscriptionAction,
@@ -307,7 +310,7 @@ export interface LegacyDetail {
  * `name`, then reads `details[].field` and the prose beside it, never an
  * issue code, because sandbox sends none.
  *
- * The MESSAGE is the caller's. The no-change one is Studio's, written before
+ * The MESSAGE is the caller's. The no-change one is PayPal Emulator's, written before
  * sandbox's ("No change in webhook") was recorded, and says what to do next;
  * the other two are sandbox's, verbatim.
  */
@@ -454,7 +457,7 @@ export function serverError(reason?: string): EmulatorResponse {
 //
 // Real PayPal copies these out of the account behind the credentials: the
 // payee on every purchase unit, the invoicer on every invoice, the payee a
-// plan is billed to. Offline there is no account, so Studio has ONE stand-in
+// plan is billed to. Offline there is no account, so PayPal Emulator has ONE stand-in
 // merchant, stated here rather than in each builder — an integration that
 // reads `purchase_units[0].payee.merchant_id` offline must find the same
 // value on every read, exactly as a real account id is stable.
@@ -463,7 +466,7 @@ export function serverError(reason?: string): EmulatorResponse {
 export const MERCHANT_EMAIL = "merchant@business.example.com";
 
 /** The account's display name, as an invoice's `invoicer` carries it. */
-export const MERCHANT_BUSINESS_NAME = "PayPal Studio Merchant";
+export const MERCHANT_BUSINESS_NAME = "PayPal Emulator Merchant";
 
 /**
  * The merchant's PayPal account id. Thirteen characters of PayPal's own
@@ -1042,7 +1045,7 @@ export function buildRefund(input: RefundInput): Record<string, unknown> {
 // ─── Orders v2 ───────────────────────────────────────────────────────────────
 
 /**
- * PayPal's order statuses, minus SAVED, which Studio never reaches.
+ * PayPal's order statuses, minus SAVED, which PayPal Emulator never reaches.
  * PAYER_ACTION_REQUIRED is an order the buyer still has to act on at its
  * `payer-action` link: a card parked on a 3D Secure challenge, or an order
  * that named `payment_source.paypal` without a `vault_id`, which is PayPal's
@@ -1261,7 +1264,7 @@ export function buildOrder(input: OrderInput): Record<string, unknown> {
   if (status === "PAYER_ACTION_REQUIRED") {
     // The link the buyer follows to act: at real PayPal, its 3D Secure page
     // for a card or its checkout for a wallet; offline, the approval page
-    // Studio serves, which completes the same leg.
+    // PayPal Emulator serves, which completes the same leg.
     links.push(
       selfLink(
         `${getMockPublicUrl()}/approve?token=${id}`,
@@ -1545,12 +1548,12 @@ export interface SubscriptionInput {
   status: string;
   email: string;
   /**
-   * The price per cycle, or null for a subscription Studio stores with no
+   * The price per cycle, or null for a subscription PayPal Emulator stores with no
    * stated price (#881): its `last_payment`, `outstanding_balance` and
    * `shipping_amount` are then left out, because each would need a currency
    * nothing named.
    */
-  price: StudioMoney | null;
+  price: PayPalEmulatorMoney | null;
   createTime: string;
   updateTime?: string;
   /** When the status last changed; defaults to update_time, like PayPal. */
@@ -1900,7 +1903,7 @@ export function buildPlan(input: PlanInput): Record<string, unknown> {
     status,
     ...(description === undefined ? {} : { description }),
     // LICENSED (access sold per subscriber, no quantity) is PayPal's default
-    // and the only usage type Studio's plan model has — a create that asks
+    // and the only usage type PayPal Emulator's plan model has — a create that asks
     // for QUANTITY-based billing is not honoured offline, and a `quantity`
     // on the subscription would be refused, which is what
     // `quantity_supported: false` tells a client.
@@ -2087,7 +2090,7 @@ export function buildDisputeMessage(
 
 /**
  * A document attached to evidence or a message. PayPal returns the file's
- * name and size; Studio stores exactly that and never the bytes.
+ * name and size; PayPal Emulator stores exactly that and never the bytes.
  * https://developer.paypal.com/docs/api/customer-disputes/v1/#definition-document
  */
 function documentWire(doc: {
@@ -2271,7 +2274,7 @@ function disputeLinks(input: DisputeInput): Link[] {
     if (!input.offerPending) links.push(action("make-offer"));
     links.push(action("escalate"));
   }
-  // The buyer's side of an outstanding offer, which Studio simulates.
+  // The buyer's side of an outstanding offer, which PayPal Emulator simulates.
   if (input.offerPending) links.push(action("accept-offer"));
 
   return links;
@@ -2283,7 +2286,7 @@ function disputeLinks(input: DisputeInput): Link[] {
  *
  * Field set: https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_get
  * The dispute is keyed by `dispute_id` — there is no `id` field on PayPal's
- * dispute, and the emulator used to add one so Studio's own event feed could
+ * dispute, and the emulator used to add one so PayPal Emulator's own event feed could
  * find a resource id. That crutch is gone; the feed reads `dispute_id`
  * (lib/event-mapping.ts), exactly as a real integration must.
  *
@@ -2326,7 +2329,7 @@ export function buildDispute(input: DisputeInput): Record<string, unknown> {
     dispute_amount: money(amount, currency),
     dispute_life_cycle_stage: lifeCycleStage,
     // The buyer filed with PayPal rather than with their card issuer; an
-    // EXTERNAL dispute is a bank chargeback, which Studio does not simulate.
+    // EXTERNAL dispute is a bank chargeback, which PayPal Emulator does not simulate.
     dispute_channel: "INTERNAL",
     ...(status === "WAITING_FOR_SELLER_RESPONSE"
       ? { seller_response_due_date: due }
@@ -2356,7 +2359,7 @@ export function buildDispute(input: DisputeInput): Record<string, unknown> {
 /**
  * What PayPal says each event an endpoint is subscribed to means, keyed by
  * the name — the `description` its Webhooks v1 responses decorate
- * `event_types[]` with, and what Studio's UI would otherwise have to invent.
+ * `event_types[]` with, and what PayPal Emulator's UI would otherwise have to invent.
  *
  * Every sentence is PayPal's, copied from the Trigger column of
  * https://developer.paypal.com/api/rest/webhooks/event-names/ — punctuation
@@ -2374,7 +2377,7 @@ export function buildDispute(input: DisputeInput): Record<string, unknown> {
  * the only one published for them.
  *
  * A name PayPal publishes no sentence for is deliberately ABSENT rather than
- * described by Studio — see CHECKOUT.PAYMENT-APPROVAL.REVERSED below.
+ * described by PayPal Emulator — see CHECKOUT.PAYMENT-APPROVAL.REVERSED below.
  * `tests/unit/emulator-wire.test.ts` holds this map to every name in
  * `WEBHOOK_EVENTS`, so a new event type cannot be added without a decision.
  */
@@ -2394,7 +2397,7 @@ export const WEBHOOK_EVENT_DESCRIPTIONS: Partial<
   // the buyer approved the order but before you captured the payment. Refer
   // to Handle uncaptured payments…"), not the one-sentence trigger every
   // other row carries, and a catalogue description cannot be a doc
-  // cross-reference. Trimming it here would be Studio inventing PayPal's
+  // cross-reference. Trimming it here would be PayPal Emulator inventing PayPal's
   // wording, which is the drift this table exists to avoid.
   "PAYMENT.AUTHORIZATION.CREATED":
     "A payment authorization is created, approved, executed, or a future payment authorization is created.",
@@ -2455,7 +2458,7 @@ export interface WebhookEndpointInput {
  * https://developer.paypal.com/docs/api/webhooks/v1/#webhooks_get
  *
  * No `create_time`: PayPal does not report when an endpoint was registered,
- * so neither does this. Studio still stores its own (the Webhooks page shows
+ * so neither does this. PayPal Emulator still stores its own (the Webhooks page shows
  * it), which is exactly why it must not be put on the wire — an integration
  * reading `create_time` offline would find nothing there in sandbox.
  */
@@ -3164,7 +3167,7 @@ export function buildVaultSetupToken(
   const links: Link[] = [];
   if (input.status === "PAYER_ACTION_REQUIRED") {
     // Real PayPal sends the buyer to paypal.com; offline the approval page
-    // Studio serves is the same leg, reached by the same rel.
+    // PayPal Emulator serves is the same leg, reached by the same rel.
     links.push(selfLink(`${base}/approve?token=${input.id}`, "approve", "GET"));
   } else {
     links.push(

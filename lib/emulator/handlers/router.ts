@@ -177,7 +177,7 @@ export interface EmulatorRequestOptions {
   wantsHtml?: boolean;
   /**
    * The request's headers, when it arrived over HTTP. That is what the auth
-   * gate reads. Studio's own in-process callers, which are the server
+   * gate reads. PayPal Emulator's own in-process callers, which are the server
    * actions, pass none: they are not API clients holding credentials, they
    * run inside the emulator's own process. Test Lab's scripted scenarios
    * used to be in that list and no longer are: they go through the recording
@@ -192,7 +192,7 @@ export interface EmulatorRequestOptions {
    * The METADATA of the files a multipart request carried — PayPal's
    * dispute evidence and message endpoints are multipart, with the JSON in
    * an `input` part and one part per document. The bytes are read for their
-   * length and dropped; Studio stores no uploads (see readBody in
+   * length and dropped; PayPal Emulator stores no uploads (see readBody in
    * app/api/mock/[...path]/route.ts).
    */
   documents?: DisputeDocument[];
@@ -246,7 +246,7 @@ export async function handleEmulatorRequest(
   // `return=representation`, and otherwise the minimal one PayPal defaults
   // to (lib/emulator/prefer.ts). Only an HTTP request carries the header; an
   // in-process caller passes none and gets the full body, though none of
-  // Studio's in-process callers reaches a Prefer operation today (see the
+  // PayPal Emulator's in-process callers reaches a Prefer operation today (see the
   // header of lib/emulator/prefer.ts).
   // A header sandbox refuses is refused before the body is read, which is
   // where sandbox refuses it (measured, #847), so this precedes the spec gate.

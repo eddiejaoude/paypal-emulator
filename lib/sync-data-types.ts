@@ -40,7 +40,7 @@ export interface SyncTypeFailure {
 
 /**
  * Who started a sync run: a person or an agent asking for one (`manual`), or
- * Studio on its own (`auto`) — a tab returning to view, a relay that just
+ * PayPal Emulator on its own (`auto`) — a tab returning to view, a relay that just
  * started, the offline seed healing an empty store. Recorded on every run so
  * Sync History does not read scheduled activity as the developer pressing
  * Sync over and over (#334).
@@ -58,7 +58,7 @@ export const SYNC_TRIGGER_LABEL: Record<SyncTrigger, string> = {
 /**
  * The types a tab returning to view refreshes on its own when they are due.
  *
- * Only these two, because only these two can change without Studio hearing
+ * Only these two, because only these two can change without PayPal Emulator hearing
  * about it AND come back fresh from a sync (#334):
  *
  *   transactions      no: PayPal publishes to Transaction Search on up to a
@@ -66,7 +66,7 @@ export const SYNC_TRIGGER_LABEL: Record<SyncTrigger, string> = {
  *                     a verified capture event confirms the payment instead.
  *   webhook_events    no: in poll mode the count is itself a PayPal call a
  *                     PayPal poll would cause, and it stores no rows.
- *   plans             yes: Studio subscribes to no BILLING.PLAN.* event.
+ *   plans             yes: PayPal Emulator subscribes to no BILLING.PLAN.* event.
  *   webhook_endpoints yes: PayPal publishes no event for an endpoint change.
  */
 export const RESUME_SYNC_TYPES = [
@@ -80,8 +80,8 @@ export type ResumeSyncType = (typeof RESUME_SYNC_TYPES)[number];
  * How old a resume type's last sync may get before a returning tab refreshes
  * it. Five minutes: long enough that switching between tabs does not call
  * PayPal each time, short enough that the chip never ages these two types to
- * amber (one hour, lib/sync-status.ts) while someone is looking at Studio.
- * STUDIO_RESUME_SYNC_DUE_MS overrides it, which is how a test proves the
+ * amber (one hour, lib/sync-status.ts) while someone is looking at PayPal Emulator.
+ * PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS overrides it, which is how a test proves the
  * behavior without a five minute wait.
  */
 export const DEFAULT_RESUME_SYNC_DUE_MS = 5 * 60 * 1000;
@@ -94,7 +94,7 @@ export const DEFAULT_RESUME_SYNC_DUE_MS = 5 * 60 * 1000;
  *
  * A type that has NEVER synced is not due. Keeping data fresh is this
  * feature; fetching it for the first time is the developer's call (the
- * Sync button, or the first sync a switch to the sandbox runs), so Studio
+ * Sync button, or the first sync a switch to the sandbox runs), so PayPal Emulator
  * does not start calling PayPal on its own the moment a profile is saved.
  */
 export function dueResumeTypes(

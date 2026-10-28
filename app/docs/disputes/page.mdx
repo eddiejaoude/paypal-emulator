@@ -1,6 +1,6 @@
 # Disputes
 
-Buyers dispute payments; your integration has to notice, respond, and cope with the outcome. Studio models the Customer Disputes v1 API offline. Real disputes are opened by buyers and managed in PayPal's Resolution Center, so everything here is a simulation with production's shapes and consequences.
+Buyers dispute payments; your integration has to notice, respond, and cope with the outcome. PayPal Emulator models the Customer Disputes v1 API offline. Real disputes are opened by buyers and managed in PayPal's Resolution Center, so everything here is a simulation with production's shapes and consequences.
 
 ## How disputes come to exist
 
@@ -33,7 +33,7 @@ Messages and offers are `INQUIRY`-only, and evidence is accepted only while the 
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/customer/disputes`      | List, with the documented filters: `dispute_state` (comma-separated), `disputed_transaction_id`, `update_time_after`/`_before`, `page_size` (default 10, max 50) and `next_page_token`; the `next` link is only present while another page exists |
 | `GET /v1/customer/disputes/{id}` | Detail: status, state, stage, response due date, messages, evidence, offer history; unknown ids `404`                                                                                                                                             |
-| `POST …/{id}/provide-evidence`   | **multipart/form-data**: an `input` part with `{"evidences":[…]}` plus one part per document. Studio records each document's name and size and **stores no file contents**; a body over 10 MB is refused `413`                                    |
+| `POST …/{id}/provide-evidence`   | **multipart/form-data**: an `input` part with `{"evidences":[…]}` plus one part per document. PayPal Emulator records each document's name and size and **stores no file contents**; a body over 10 MB is refused `413`                           |
 | `POST …/{id}/send-message`       | `{ "message": "…" }`, inquiry only                                                                                                                                                                                                                |
 | `POST …/{id}/make-offer`         | `{ "note", "offer_type", "offer_amount" }`. `offer_type` is `REFUND`, `REFUND_WITH_RETURN`, `REFUND_WITH_REPLACEMENT` or `REPLACEMENT_WITHOUT_REFUND` (which takes no amount). An amount above the disputed amount is `422`                       |
 | `POST …/{id}/accept-offer`       | The buyer's side, simulated: PayPal refunds the offered amount and the dispute resolves buyer-favor                                                                                                                                               |

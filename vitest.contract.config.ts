@@ -58,8 +58,8 @@ export default defineConfig({
     fileParallelism: false,
     maxWorkers: 1,
     // The same process-wide policy the offline projects run under
-    // (tests/setup.ts): the quarantined `STUDIO_DATA_DIR`, the node:fs guard
-    // over the repository's real `.studio`, and the child-process guard.
+    // (tests/setup.ts): the quarantined `PAYPAL_EMULATOR_DATA_DIR`, the node:fs guard
+    // over the repository's real `.paypal-emulator`, and the child-process guard.
     //
     // This runner needs it MORE than they do, not less: it is the only suite
     // that carries real sandbox credentials, and `state.json` in the real
@@ -94,7 +94,7 @@ export default defineConfig({
         replacement: resolve(__dirname, "tests/stubs/env-flags-guard.ts"),
       },
       // server-only throws outside a React Server context; the emulator
-      // surface is Studio's own route, loaded here in plain Node.
+      // surface is PayPal Emulator's own route, loaded here in plain Node.
       {
         find: "server-only",
         replacement: resolve(__dirname, "tests/stubs/server-only.ts"),

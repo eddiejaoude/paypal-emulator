@@ -10,7 +10,7 @@
  * id inside the body, and it has to be the DATABASE that enforces it. A
  * look-before-insert is two statements, and two concurrent redeliveries can
  * both read "not seen" before either writes — both stored, both processed,
- * and Studio's own tables changed twice for one payment.
+ * and PayPal Emulator's own tables changed twice for one payment.
  *
  * `addEventIfNew` is the single gate: every caller (the receive route, the
  * poller) processes only when it returns true. Tunnel redeliveries of a
@@ -56,7 +56,7 @@ function delivery(opts: {
       "paypal-auth-algo": "SHA256withRSA",
       "paypal-cert-url":
         opts.certUrl ??
-        // The sandbox cert host, because that is the only PayPal Studio
+        // The sandbox cert host, because that is the only PayPal Emulator
         // talks to — and the live spelling is a string the tree no longer
         // holds anywhere (tests/unit/no-live-host.test.ts, #274). Which
         // host it is makes no difference to the dedupe under test; the
@@ -76,7 +76,7 @@ function delivery(opts: {
   };
 }
 
-// lib/db.ts and lib/webhook-store.ts read STUDIO_DATA_DIR / PAYPAL_ENVIRONMENT
+// lib/db.ts and lib/webhook-store.ts read PAYPAL_EMULATOR_DATA_DIR / PAYPAL_ENVIRONMENT
 // at import time, so they are imported inside each test rather than at the top
 // (a static import is hoisted above the assignments above and would open the
 // developer's real database) — the same pattern as the sibling harnesses.
@@ -184,10 +184,10 @@ describe("bounded storage for tunnel deliveries", () => {
   const spared: Array<[string, EventVerification, DeliveryOrigin]> = [
     ["keep-verified", "verified", "tunnel"],
     ["keep-pending", "verification-pending", "tunnel"],
-    ["keep-studio-signed", "studio-signed", "tunnel"],
+    ["keep-paypal-emulator-signed", "paypal-emulator-signed", "tunnel"],
     ["keep-polled", "polled", "local"],
     // Unverified, but it arrived on loopback — inside the trust boundary,
-    // and not something an internet sender can flood Studio with.
+    // and not something an internet sender can flood PayPal Emulator with.
     ["keep-local-unverified", "unverified", "local"],
   ];
 

@@ -12,7 +12,7 @@
  *     `payer` nor `update_time`;
  *   • a capture before the buyer acts is `422 ORDER_NOT_APPROVED`.
  *
- * Offline the buyer's leg is Studio's approval page, so the rest is pinned
+ * Offline the buyer's leg is PayPal Emulator's approval page, so the rest is pinned
  * here: the page sends the buyer back to `experience_context.return_url`,
  * and the capture then succeeds. The boundaries are the orders this must
  * NOT change: no `payment_source` stays CREATED with `approve`, and the
@@ -164,7 +164,7 @@ describe("a create that names payment_source.paypal", () => {
     expect(body(created).payment_source).toEqual({ paypal: {} });
   });
 
-  it("approves on the Studio page, redirects to experience_context.return_url, then captures", async () => {
+  it("approves on the PayPal Emulator page, redirects to experience_context.return_url, then captures", async () => {
     const created = await walletOrder({
       return_url: RETURN_URL,
       cancel_url: CANCEL_URL,

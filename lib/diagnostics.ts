@@ -2,7 +2,7 @@ import "server-only";
 
 /**
  * The redacted diagnostic bundle — what a developer can hand to a maintainer
- * (or paste in an issue) to explain what Studio was doing, without handing
+ * (or paste in an issue) to explain what PayPal Emulator was doing, without handing
  * over their credentials or their buyers' personal data.
  *
  * Two rules make that claim checkable:
@@ -50,17 +50,17 @@ import { scrub } from "@/lib/scrub";
 /**
  * Bundle format revision. Bump when a field's meaning changes.
  *
- * 2: `studio.environment` (the literal PAYPAL_ENVIRONMENT) gave way to
- * `studio.offlinePinned` + `studio.profileCount`. Credentials moved into
+ * 2: `paypal-emulator.environment` (the literal PAYPAL_ENVIRONMENT) gave way to
+ * `paypal-emulator.offlinePinned` + `paypal-emulator.profileCount`. Credentials moved into
  * stored profiles, so "which environment was declared" stopped being a
  * question the process could answer, and "is offline pinned, and how many
  * sandboxes are saved" is what actually explains the mode a reader is
  * looking at.
  *
  * 3: `config.PAYPAL_CLIENT_ID` / `config.PAYPAL_CLIENT_SECRET` are gone.
- * Studio reads no credential from the process environment at all now, so
+ * PayPal Emulator reads no credential from the process environment at all now, so
  * those flags answered a question about the bundle's own reader rather than
- * about Studio — and a reader who saw `true` would reasonably conclude the
+ * about PayPal Emulator — and a reader who saw `true` would reasonably conclude the
  * variable was in play.
  */
 export const BUNDLE_SCHEMA_VERSION = 3;
@@ -81,12 +81,12 @@ export const WEBHOOK_DELIVERY_LIMIT = 50;
 export const FORWARD_ATTEMPT_LIMIT = 10;
 
 /**
- * Every environment variable Studio reads, in one list. The bundle reports
+ * Every environment variable PayPal Emulator reads, in one list. The bundle reports
  * PRESENCE only — `true`/`false`, never a character of the value — so this
  * list can name a secret without the bundle carrying one.
  *
  * PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET are deliberately absent: nothing
- * in Studio reads them (credentials are stored profiles — see
+ * in PayPal Emulator reads them (credentials are stored profiles — see
  * lib/credential-profiles.ts), so a flag for them would describe the
  * developer's shell, not this process. PAYPAL_ENVIRONMENT stays because
  * assertNoLiveIntent in lib/env-flags.ts is still its reader: a non-live
@@ -97,18 +97,18 @@ export const FORWARD_ATTEMPT_LIMIT = 10;
  */
 export const DIAGNOSTIC_ENV_VARS = [
   "PAYPAL_ENVIRONMENT",
-  "STUDIO_OFFLINE",
+  "PAYPAL_EMULATOR_OFFLINE",
   "PAYPAL_API_BASE",
-  "STUDIO_FORWARD_URL",
-  "STUDIO_FORWARD_UNVERIFIED",
-  "STUDIO_MOCK_URL",
-  "STUDIO_PAYPAL_API_BASE",
-  "STUDIO_TUNNEL_WEBHOOK_ID",
-  "STUDIO_POLL_INTERVAL_MS",
-  "STUDIO_RESUME_SYNC_DUE_MS",
-  "STUDIO_DATA_DIR",
-  "STUDIO_CATALOG_FILE",
-  "STUDIO_CATALOG_LOCKFILE",
+  "PAYPAL_EMULATOR_FORWARD_URL",
+  "PAYPAL_EMULATOR_FORWARD_UNVERIFIED",
+  "PAYPAL_EMULATOR_MOCK_URL",
+  "PAYPAL_EMULATOR_PAYPAL_API_BASE",
+  "PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID",
+  "PAYPAL_EMULATOR_POLL_INTERVAL_MS",
+  "PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS",
+  "PAYPAL_EMULATOR_DATA_DIR",
+  "PAYPAL_EMULATOR_CATALOG_FILE",
+  "PAYPAL_EMULATOR_CATALOG_LOCKFILE",
   "NODE_ENV",
 ] as const;
 
@@ -142,10 +142,10 @@ const SYNC_COUNT_KEYS = [
 
 // ─── Shape ───────────────────────────────────────────────────────────────────
 
-export interface BundleStudio {
+export interface BundlePayPalEmulator {
   version: string;
   mode: string;
-  /** True when STUDIO_OFFLINE=1 pinned offline mode for this process. */
+  /** True when PAYPAL_EMULATOR_OFFLINE=1 pinned offline mode for this process. */
   offlinePinned: boolean;
   /** How many sandbox profiles are stored. Never a label, never a secret. */
   profileCount: number;
@@ -200,7 +200,7 @@ export interface BundleWebhookDelivery {
 export interface DiagnosticBundle {
   schemaVersion: number;
   generatedAt: string;
-  studio: BundleStudio;
+  paypalEmulator: BundlePayPalEmulator;
   /** Presence flags only — one per DIAGNOSTIC_ENV_VARS entry. */
   config: Record<string, boolean>;
   syncRuns: BundleSyncRun[];
@@ -270,7 +270,7 @@ export function redactBundle(sources: DiagnosticSources): DiagnosticBundle {
   return {
     schemaVersion: BUNDLE_SCHEMA_VERSION,
     generatedAt: scrub(sources.generatedAt),
-    studio: {
+    paypalEmulator: {
       version: scrub(sources.version),
       mode: scrub(sources.mode),
       offlinePinned: sources.offlinePinned === true,

@@ -243,7 +243,7 @@ describe("live endpoints", () => {
     );
   });
 
-  it("still runs when Studio itself is pointed at sandbox", () => {
+  it("still runs when PayPal Emulator itself is pointed at sandbox", () => {
     const config = resolveContractConfig({
       ...CREDENTIALS,
       PAYPAL_ENVIRONMENT: "sandbox",
@@ -254,7 +254,7 @@ describe("live endpoints", () => {
 
 describe("loadContractConfig", () => {
   it("reads the credentials file from the repo root", () => {
-    const root = mkdtempSync(join(tmpdir(), "studio-contract-config-"));
+    const root = mkdtempSync(join(tmpdir(), "emulator-contract-config-"));
     try {
       writeFileSync(
         join(root, CONTRACT_ENV_FILE),
@@ -271,7 +271,7 @@ describe("loadContractConfig", () => {
   });
 
   it("skips when the file does not exist", () => {
-    const root = mkdtempSync(join(tmpdir(), "studio-contract-config-"));
+    const root = mkdtempSync(join(tmpdir(), "emulator-contract-config-"));
     try {
       expect(loadContractConfig(root, {}).ready).toBe(false);
     } finally {
@@ -385,7 +385,7 @@ describe("the required gate", () => {
     vi.stubEnv(CLIENT_SECRET_VAR, "");
     vi.stubEnv(API_BASE_VAR, "");
     vi.stubEnv("PAYPAL_ENVIRONMENT", "");
-    const root = mkdtempSync(join(tmpdir(), "studio-contract-config-"));
+    const root = mkdtempSync(join(tmpdir(), "emulator-contract-config-"));
     try {
       writeFileSync(
         join(root, CONTRACT_ENV_FILE),

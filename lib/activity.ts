@@ -6,7 +6,7 @@
  *   • app/dashboard/layout.tsx      — server render for first paint
  *   • app/dashboard/page.tsx        — the Overview's compact panel
  *   • app/dashboard/activity/page   — the full feed, grouped (#984)
- *   • app/api/studio/activity/route — client re-fetch after a sync / mock load
+ *   • app/api/paypal-emulator/activity/route — client re-fetch after a sync / mock load
  *
  * Keeping the shaping logic here (rather than copy-pasted in each consumer)
  * means the feed can never drift between the server-rendered version, the
@@ -129,7 +129,7 @@ async function readActivityEntries(limit: number): Promise<ActivityEntry[]> {
           e.status === "BLOCKED" ? `blocked · ${e.resourceId}` : e.resourceId,
         title:
           e.status === "BLOCKED"
-            ? "Studio refused to forward this delivery: its signature did not verify. It was never sent to your app."
+            ? "PayPal Emulator refused to forward this delivery: its signature did not verify. It was never sent to your app."
             : undefined,
         href: "/dashboard/webhooks",
         timestamp: e.timestamp,

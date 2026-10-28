@@ -693,7 +693,7 @@ describe("buildProduct", () => {
       "product",
       buildProduct({
         id: "PROD-1",
-        name: "Studio Pro",
+        name: "Acme Pro",
         description: "A thing",
         type: "SERVICE",
         category: "SOFTWARE",
@@ -843,7 +843,7 @@ describe("buildWebhookEndpoint", () => {
   const href = `${BASE}/v1/notifications/webhooks/WH-MOCK-EP-1`;
 
   it("carries the documented field set — no create_time, and three links", () => {
-    // PayPal reports no `create_time` for an endpoint. Studio stores its own
+    // PayPal reports no `create_time` for an endpoint. PayPal Emulator stores its own
     // for the Webhooks page, which is exactly why it must not be on the wire.
     const endpoint = pin("webhook-endpoint", buildWebhookEndpoint(input));
     expect(endpoint).toEqual({
@@ -880,7 +880,7 @@ describe("buildWebhookEndpoint", () => {
     // `*` is a subscription to everything, not an event name, and
     // CHECKOUT.PAYMENT-APPROVAL.REVERSED is the one name in WEBHOOK_EVENTS
     // whose published text is guidance rather than a trigger sentence.
-    // Studio does not write PayPal's prose for it.
+    // PayPal Emulator does not write PayPal's prose for it.
     const types = buildWebhookEndpoint({
       ...input,
       events: ["*", WEBHOOK_EVENTS.PAYMENT_APPROVAL_REVERSED],
@@ -891,8 +891,8 @@ describe("buildWebhookEndpoint", () => {
     ]);
   });
 
-  it("describes every event type Studio knows, or says why not", () => {
-    // The map is PayPal's wording, not Studio's, so a name added to
+  it("describes every event type PayPal Emulator knows, or says why not", () => {
+    // The map is PayPal's wording, not PayPal Emulator's, so a name added to
     // WEBHOOK_EVENTS must come with a decision: the published sentence, or a
     // documented absence. This is the gate that forces one.
     const undescribed = Object.values(WEBHOOK_EVENTS).filter(
@@ -1181,7 +1181,7 @@ describe("buildEventEnvelope", () => {
       resourceType: "capture",
       resource: { id: "CAP-1" },
       createTime: NOW,
-      summary: "PAYMENT.CAPTURE.COMPLETED: mock event from PayPal Studio",
+      summary: "PAYMENT.CAPTURE.COMPLETED: mock event from PayPal Emulator",
     });
     expect(Object.keys(envelope).sort()).toEqual([
       "create_time",

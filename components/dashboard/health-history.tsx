@@ -4,7 +4,7 @@
  * the calls or deliveries behind it.
  *
  * Kept apart from the readiness checks above it on the page on purpose. A
- * check that passes says Studio is set up; nothing here can be inferred from
+ * check that passes says PayPal Emulator is set up; nothing here can be inferred from
  * one, and nothing here changes one. The arithmetic and every threshold live
  * in lib/health-history.ts; this file only says them out loud.
  */
@@ -234,11 +234,11 @@ export function HealthHistorySection({ history }: { history: HealthHistory }) {
             Integration behavior
           </SectionLabel>
           <p className="mt-1 max-w-3xl text-sm text-zinc-400">
-            What your integration actually did through Studio, compared with{" "}
-            {labels.previous}. The checks above say whether the setup is ready;
-            a passing credential check is not evidence that calls succeed.
-            Counted for this environment only: the emulator and each sandbox
-            profile keep separate histories.
+            What your integration actually did through PayPal Emulator, compared
+            with {labels.previous}. The checks above say whether the setup is
+            ready; a passing credential check is not evidence that calls
+            succeed. Counted for this environment only: the emulator and each
+            sandbox profile keep separate histories.
           </p>
         </div>
         <nav aria-label="Time window" className="flex flex-shrink-0 gap-2">
@@ -300,8 +300,8 @@ export function HealthHistorySection({ history }: { history: HealthHistory }) {
             </div>
             <p className="text-xs text-zinc-400">
               The round trip to PayPal or the emulator as the proxy timed it,
-              without Studio&apos;s own recording. Percentiles are estimated
-              from a latency histogram.
+              without PayPal Emulator&apos;s own recording. Percentiles are
+              estimated from a latency histogram.
             </p>
           </div>
           {api.total > 0 && (
@@ -317,7 +317,7 @@ export function HealthHistorySection({ history }: { history: HealthHistory }) {
         <MetricCard
           id="health-handler"
           title="Your webhook handler"
-          description="How your handler answered each forward attempt Studio made to it. A non-2xx answer here is your app's, not a PayPal API failure."
+          description="How your handler answered each forward attempt PayPal Emulator made to it. A non-2xx answer here is your app's, not a PayPal API failure."
         >
           <RateLine
             label="Accepted (2xx)"
@@ -385,13 +385,13 @@ export function HealthHistorySection({ history }: { history: HealthHistory }) {
 
       <p className="text-xs text-zinc-400">
         Counts are kept in {HEALTH_BUCKET_MS / 60_000}-minute buckets for{" "}
-        {HEALTH_RETENTION_DAYS} days, then deleted. Seeded sample data,
-        Studio&apos;s own connection test and calls Studio sends itself (the API
-        Explorer, a replay, a workflow run, a Test Lab scenario or the example
-        store) are never counted. A count links to the calls or deliveries
-        Studio still holds. The request log keeps only the newest calls, and
-        only the newest failed or unverified tunnel deliveries are kept, so an
-        older count can list fewer than it counted.
+        {HEALTH_RETENTION_DAYS} days, then deleted. Seeded sample data, PayPal
+        Emulator&apos;s own connection test and calls PayPal Emulator sends
+        itself (the API Explorer, a replay, a workflow run, a Test Lab scenario
+        or the example store) are never counted. A count links to the calls or
+        deliveries PayPal Emulator still holds. The request log keeps only the
+        newest calls, and only the newest failed or unverified tunnel deliveries
+        are kept, so an older count can list fewer than it counted.
       </p>
     </section>
   );

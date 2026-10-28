@@ -41,9 +41,9 @@ export default async function RecurringErrorsPage() {
           grouped apart.
         </p>
         <p className="mt-1 text-sm text-zinc-400">
-          Guidance comes from Studio&apos;s error catalog. A response Studio
-          does not recognize stays unknown and gets no advice. Credentials are
-          never shown: the log stores them redacted.
+          Guidance comes from PayPal Emulator&apos;s error catalog. A response
+          PayPal Emulator does not recognize stays unknown and gets no advice.
+          Credentials are never shown: the log stores them redacted.
         </p>
       </div>
 

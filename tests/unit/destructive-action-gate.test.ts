@@ -38,7 +38,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 // ─── The work each action guards ─────────────────────────────────────────────
 
-const resetAllStudioData = vi.fn(async () => {});
+const resetAllPayPalEmulatorData = vi.fn(async () => {});
 /**
  * The scoped delete behind `removeObservedPayment`, and the lookup in front
  * of it. Both are mocked here for the same reason the wipe is: this file's
@@ -48,7 +48,7 @@ const resetAllStudioData = vi.fn(async () => {});
 const forgetObservedPayment = vi.fn(async (_rowKey: string) => true);
 let storedPayment: { id: string; source: string } | null = null;
 vi.mock("@/lib/sync-store", () => ({
-  resetAllStudioData: () => resetAllStudioData(),
+  resetAllPayPalEmulatorData: () => resetAllPayPalEmulatorData(),
   forgetObservedPayment: (rowKey: string) => forgetObservedPayment(rowKey),
   getPaymentById: async () => storedPayment,
 }));
@@ -161,7 +161,7 @@ describe("resetAllData", () => {
   it("wipes the store, then reloads the samples, for this machine's own request", async () => {
     const { resetAllData } = await import("@/app/actions/reset");
     await expect(resetAllData()).resolves.toEqual({ success: true });
-    expect(resetAllStudioData).toHaveBeenCalledTimes(1);
+    expect(resetAllPayPalEmulatorData).toHaveBeenCalledTimes(1);
     // The reseed is part of the action, not of the next page load: a render
     // that lands on the emptied store answers from the pre-sync fallback,
     // which is how a wrong dashboard became a screenshot baseline (#274).
@@ -174,7 +174,7 @@ describe("resetAllData", () => {
       requestHeaders = { host };
       await expect(resetAllData()).rejects.toThrow(/localhost/);
     }
-    expect(resetAllStudioData).not.toHaveBeenCalled();
+    expect(resetAllPayPalEmulatorData).not.toHaveBeenCalled();
     expect(ensureOfflineSeed).not.toHaveBeenCalled();
   });
 });
@@ -245,12 +245,12 @@ describe("removeObservedPayment", () => {
     expect(result.error).toMatch(/Reload the page/);
   });
 
-  it("reports a payment Studio does not hold", async () => {
+  it("reports a payment PayPal Emulator does not hold", async () => {
     storedPayment = null;
     const { removeObservedPayment } = await import("@/app/actions/reset");
 
     const result = await removeObservedPayment("ORD-GONE-9");
-    expect(result.error).toMatch(/not in Studio's store/);
+    expect(result.error).toMatch(/not in PayPal Emulator's store/);
     expect(forgetObservedPayment).not.toHaveBeenCalled();
   });
 });

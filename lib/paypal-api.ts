@@ -112,7 +112,7 @@ interface TokenCacheEntry {
   /** When this process minted it (epoch ms). */
   mintedAt: number;
   /**
-   * When PayPal said the token itself expires (epoch ms, without Studio's
+   * When PayPal said the token itself expires (epoch ms, without PayPal Emulator's
    * margin), or null when it reported no lifetime. PayPal hands the same
    * token back to every exchange for the pair until then, which is why a
    * feature enabled on the app does not reach a token already issued.
@@ -127,14 +127,14 @@ interface TokenCacheEntry {
 }
 
 const globalForToken = globalThis as unknown as {
-  __studioTokenCache?: Map<string, TokenCacheEntry>;
+  __paypalEmulatorTokenCache?: Map<string, TokenCacheEntry>;
   /**
    * The exchange in flight for each cache key, so every caller that finds
    * no usable token while one is being minted waits for that one instead of
    * starting its own: a burst of webhook verifications on a cold or refused
    * token costs PayPal one token call per pair, not one per delivery.
    */
-  __studioTokenExchanges?: Map<string, Promise<string>>;
+  __paypalEmulatorTokenExchanges?: Map<string, Promise<string>>;
 };
 
 /** Refresh this long before the reported expiry, to absorb clock skew. */
@@ -147,8 +147,8 @@ const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
  * pair's token: see `refreshPayPalToken`.
  */
 export function clearPayPalToken(): void {
-  delete globalForToken.__studioTokenCache;
-  delete globalForToken.__studioTokenExchanges;
+  delete globalForToken.__paypalEmulatorTokenCache;
+  delete globalForToken.__paypalEmulatorTokenExchanges;
 }
 
 /**
@@ -174,7 +174,8 @@ export function clearPayPalToken(): void {
 export async function refreshPayPalToken(
   staleToken: string,
 ): Promise<string | null> {
-  for (const entry of globalForToken.__studioTokenCache?.values() ?? []) {
+  for (const entry of globalForToken.__paypalEmulatorTokenCache?.values() ??
+    []) {
     if (entry.token === staleToken) {
       entry.expiresAt = 0;
       return entry.exchange();
@@ -191,8 +192,8 @@ export async function refreshPayPalToken(
  * credential test, which performs its own exchange and must send the same
  * pair offline rather than a second invented one.
  */
-export const OFFLINE_CLIENT_ID = "studio-offline-client";
-export const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
+export const OFFLINE_CLIENT_ID = "paypal-emulator-offline-client";
+export const OFFLINE_CLIENT_SECRET = "paypal-emulator-offline-secret";
 
 /**
  * Exchange client credentials for a bearer token, caching it until shortly
@@ -200,7 +201,7 @@ export const OFFLINE_CLIENT_SECRET = "studio-offline-secret";
  *
  * Offline this goes through the emulator's own token endpoint rather than
  * returning a fake string: the emulator refuses every other call without a
- * token it minted, and Studio has to live under the same rule it hands the
+ * token it minted, and PayPal Emulator has to live under the same rule it hands the
  * developer — a dashboard that could skip the exchange would be free to let
  * the exchange rot. The cache keys on the API base, so the offline token and
  * a sandbox one never stand in for each other.
@@ -285,11 +286,12 @@ async function exchangeToken(
 ): Promise<string> {
   const apiBase = baseUrl ?? (await getApiBase());
   const cacheKey = tokenCacheKey(apiBase, clientId, secret);
-  const tokens = (globalForToken.__studioTokenCache ??= new Map());
+  const tokens = (globalForToken.__paypalEmulatorTokenCache ??= new Map());
   const cached = tokens.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) return cached.token;
 
-  const exchanges = (globalForToken.__studioTokenExchanges ??= new Map());
+  const exchanges = (globalForToken.__paypalEmulatorTokenExchanges ??=
+    new Map());
   const pending = exchanges.get(cacheKey);
   if (pending) return pending;
 
@@ -369,7 +371,7 @@ async function mintToken(
       const profile = `"${label ?? "the offline emulator"}"`;
       throw new Error(
         `PayPal refused the credentials in ${profile} (401), so nothing was ` +
-          "read from or sent to that sandbox. Studio only accepts the pair " +
+          "read from or sent to that sandbox. PayPal Emulator only accepts the pair " +
           "from the Sandbox tab of your PayPal app, not the Live tab. Add the " +
           `sandbox again ${ADD_SANDBOX_HINT}. ` +
           logRefusal(err, `PayPal refused the credentials in ${profile}`),
@@ -386,14 +388,14 @@ type ReportingRead = "transactions" | "balances";
 
 /**
  * Drop the cached token PayPal just refused a reporting read for, and say
- * what Studio knew about it: the scopes it was granted, when it was minted,
+ * what PayPal Emulator knew about it: the scopes it was granted, when it was minted,
  * and when PayPal said it expires. Null when no exchange in this process
  * issued it (a profile activation cleared the cache since).
  *
  * Only that pair's entry: every other profile's token stays cached, the
  * same per-pair rule `refreshPayPalToken` keeps for a 401 (#837). Dropping
  * it is what makes the NEXT call exchange again instead of serving a token
- * Studio already knows PayPal refuses, for the rest of its nine hours.
+ * PayPal Emulator already knows PayPal refuses, for the rest of its nine hours.
  *
  * `token` is the one the caller was handed, so an entry that REPLACED it
  * matches too: after a 401 the HTTP client re-authenticates and replays
@@ -405,7 +407,8 @@ function dropRefusedReportingToken(token: string): {
   mintedAt: number;
   paypalExpiresAt: number | null;
 } | null {
-  for (const entry of globalForToken.__studioTokenCache?.values() ?? []) {
+  for (const entry of globalForToken.__paypalEmulatorTokenCache?.values() ??
+    []) {
     if (entry.token !== token && entry.replaced !== token) continue;
     entry.expiresAt = 0;
     if (!entry.scopes.includes(REPORTING_SCOPE)) entry.reportingRefused = true;
@@ -430,7 +433,7 @@ function dropRefusedReportingToken(token: string): {
  * was wrong for hours. With the scope the feature is on, and the wait is
  * PayPal's own: "It takes a maximum of three hours for executed
  * transactions to appear" (paypal-rest-api-specifications,
- * openapi/reporting_transactions_v1.json). A token Studio did not mint
+ * openapi/reporting_transactions_v1.json). A token PayPal Emulator did not mint
  * names both. PayPal's answer goes to the terminal under the reference the
  * last sentence names, never into the copy (#826).
  */
@@ -446,8 +449,8 @@ function reportingRefusal(
       : "PayPal refused the balances read for this app (403)";
   const lost =
     read === "transactions"
-      ? "so Studio could not read its transactions."
-      : "so Studio could not read its balances.";
+      ? "so PayPal Emulator could not read its transactions."
+      : "so PayPal Emulator could not read its balances.";
   const feature =
     'the "Transaction Search" feature on your app at developer.paypal.com → ' +
     "Apps & Credentials";
@@ -459,14 +462,14 @@ function reportingRefusal(
   let detail: string;
   if (refused === null) {
     detail =
-      `Either ${feature} is off, or it was turned on after Studio's token ` +
+      `Either ${feature} is off, or it was turned on after PayPal Emulator's token ` +
       "was minted: PayPal hands the same token back, without the new " +
       "scope, until it expires, up to nine hours after it was issued. Turn " +
       "the feature on if it is off, then try again. Once the scope is " +
       `granted, PayPal can take up to three hours to publish ${published}.`;
   } else if (refused.scopes.includes(REPORTING_SCOPE)) {
     detail =
-      "The token Studio used carries the reporting scope, so Transaction " +
+      "The token PayPal Emulator used carries the reporting scope, so Transaction " +
       `Search is on for this app. PayPal can take up to three hours to ` +
       `publish ${published} after the feature is turned on, so try again ` +
       "later.";
@@ -477,9 +480,9 @@ function reportingRefusal(
         ? ""
         : ` at ${fmtIsoLondon(new Date(refused.paypalExpiresAt).toISOString())}`;
     detail =
-      `The token Studio used, minted ${minted} (Europe/London), does not ` +
+      `The token PayPal Emulator used, minted ${minted} (Europe/London), does not ` +
       `carry the reporting scope: either ${feature} is off, or it was ` +
-      "turned on after that token was minted. Studio has dropped the token, " +
+      "turned on after that token was minted. PayPal Emulator has dropped the token, " +
       "but PayPal hands the same one back to every new request until it " +
       `expires${expires}, up to nine hours after it was issued. Turn the ` +
       `feature on if it is off, then press "${MINT_TOKEN_ACTION}" in the ` +
@@ -503,7 +506,10 @@ export async function activeReportingScopeRefused(): Promise<boolean> {
     active.clientId,
     active.secret,
   );
-  return globalForToken.__studioTokenCache?.get(key)?.reportingRefused === true;
+  return (
+    globalForToken.__paypalEmulatorTokenCache?.get(key)?.reportingRefused ===
+    true
+  );
 }
 
 /** What `endActivePayPalToken` did, for the caller to record and report. */
@@ -538,13 +544,13 @@ export interface TokenTermination {
 
 /** Why `endActivePayPalToken` refuses offline. */
 export const TOKEN_TERMINATE_OFFLINE_MESSAGE =
-  `Studio is on the ${MODE_LABEL.offline.toLowerCase()}, which keeps no ` +
+  `PayPal Emulator is on the ${MODE_LABEL.offline.toLowerCase()}, which keeps no ` +
   `PayPal token to end. Set the ${MODE_CONTROL_LABEL} to ` +
   `${MODE_LABEL.sandbox} first.`;
 
 /**
  * End the token PayPal is handing the ACTIVE sandbox app, then mint a new
- * one, so a feature enabled on the app since reaches Studio now rather than
+ * one, so a feature enabled on the app since reaches PayPal Emulator now rather than
  * when the old token expires (#1024).
  *
  * `POST /v1/oauth2/token/terminate`, Basic auth with the app's own pair and
@@ -608,10 +614,10 @@ export async function endActivePayPalToken(): Promise<TokenTermination> {
   };
   if (error) return { ...termination, scopes: null, mintError: null };
 
-  // PayPal ended it, so Studio's copy is dead too: drop it and mint the
+  // PayPal ended it, so PayPal Emulator's copy is dead too: drop it and mint the
   // replacement now, so the answer can say whether it carries the scope.
   const key = tokenCacheKey(apiBase, active.clientId, active.secret);
-  const ended = globalForToken.__studioTokenCache?.get(key);
+  const ended = globalForToken.__paypalEmulatorTokenCache?.get(key);
   if (ended) ended.expiresAt = 0;
   // A failure here must not lose the terminate: the caller still records it
   // and says the old token was ended.
@@ -624,14 +630,15 @@ export async function endActivePayPalToken(): Promise<TokenTermination> {
       mintError: err instanceof Error ? err : new Error(String(err)),
     };
   }
-  const scopes = globalForToken.__studioTokenCache?.get(key)?.scopes ?? [];
+  const scopes =
+    globalForToken.__paypalEmulatorTokenCache?.get(key)?.scopes ?? [];
   return { ...termination, scopes, mintError: null };
 }
 
 // ─── Transaction Search ───────────────────────────────────────────────────────
 
 /**
- * One `transaction_details` entry, typed only as far as Studio maps it. The
+ * One `transaction_details` entry, typed only as far as PayPal Emulator maps it. The
  * real record carries more (balances, subject, tracking ids, …); the whole
  * record still counts — it feeds the row's `sourceFingerprint`, so two rows
  * differing only in an unmapped field are never mistaken for repeats.
@@ -645,7 +652,7 @@ interface PayPalTransactionDetail {
      * "Express Checkout payment", T0107 "Payment fee", T1106 "Payment
      * reversal", T1107 "Payment refund", and so on. Two rows sharing a
      * transaction_id are told apart by this first of all, so it is part of
-     * Studio's row key.
+     * PayPal Emulator's row key.
      */
     transaction_event_code?: string;
     transaction_status: string;
@@ -660,7 +667,7 @@ interface PayPalTransactionDetail {
     transaction_initiation_date: string;
     /**
      * PayPal: "when the transaction was LAST CHANGED". Mutable by definition,
-     * so Studio stores it but never keys on it.
+     * so PayPal Emulator stores it but never keys on it.
      */
     transaction_updated_date?: string;
   };
@@ -689,7 +696,7 @@ export const MAX_TRANSACTION_SEARCH_DAYS = 31;
  *
  * PayPal states outright that "A transaction ID is not unique in the
  * reporting system" and that a response can list two rows with the same one —
- * each classified by its own `transaction_event_code` — so Studio keys rows
+ * each classified by its own `transaction_event_code` — so PayPal Emulator keys rows
  * itself. withRowKeys() is
  * handed the WHOLE response, across every page, because its reconciliation
  * (drop exact repeats, then number rows that still share an identity) has to
@@ -699,7 +706,7 @@ export const MAX_TRANSACTION_SEARCH_DAYS = 31;
  * server-side, which returns ONLY balance-affecting rows — and PayPal's own
  * example of one transaction id covering several rows is "one balance
  * affecting while the other is non-balance affecting", so the default hides
- * exactly the rows Studio's row keys exist for. With `N`, a fee (T0107) or a
+ * exactly the rows PayPal Emulator's row keys exist for. With `N`, a fee (T0107) or a
  * hold arrives as its own reporting row beside the payment it belongs to.
  *
  * `days` is clamped to MAX_TRANSACTION_SEARCH_DAYS: a wider range is a 400
@@ -708,7 +715,7 @@ export const MAX_TRANSACTION_SEARCH_DAYS = 31;
  *
  * `filters` are PayPal's own three narrowing parameters — transaction_status,
  * transaction_type and transaction_currency (lib/transaction-filters.ts).
- * They are applied by PayPal, not by Studio: a row they exclude is never
+ * They are applied by PayPal, not by PayPal Emulator: a row they exclude is never
  * fetched, never stored, and never counted. Each one is omitted when unset,
  * because PayPal treats an EMPTY parameter as a value and answers 400.
  *
@@ -805,7 +812,7 @@ export async function fetchPayPalTransactions(
         fee: Number.isFinite(fee) ? fee : undefined,
         // Kept verbatim, as a pair: the id alone says nothing without the
         // type that tells you whether it points at an order, another
-        // transaction, a subscription, or a pre-approved payment. Studio
+        // transaction, a subscription, or a pre-approved payment. PayPal Emulator
         // never upgrades one into an "order id" unless the type says ODR.
         paypalReferenceId: info.paypal_reference_id,
         paypalReferenceType: info.paypal_reference_id_type,
@@ -856,7 +863,7 @@ interface PayPalBalanceDetail {
 }
 
 /**
- * The balances Studio shows, one entry per currency the account holds.
+ * The balances PayPal Emulator shows, one entry per currency the account holds.
  * Amounts stay STRINGS all the way to the screen: PayPal reports money as a
  * decimal string, and parsing "1234.56" into a float to print it again is how
  * a dashboard invents a rounding error the account does not have.
@@ -891,7 +898,7 @@ export interface AccountBalances {
  * one FIRST (the Overview renders before anyone presses Sync).
  *
  * Offline this resolves to the emulator, which answers from the payments
- * Studio has stored (lib/emulator/handlers/reporting.ts).
+ * PayPal Emulator has stored (lib/emulator/handlers/reporting.ts).
  */
 export async function fetchPayPalBalances(
   token: string,
@@ -1394,7 +1401,7 @@ export interface PlanTerms {
  * One plan's name and recurring price as PayPal holds it now
  * (GET /v1/billing/plans/{id}), or null when PayPal has no such plan.
  *
- * For a subscription priced by a plan Studio has not synced. Unlike the list
+ * For a subscription priced by a plan PayPal Emulator has not synced. Unlike the list
  * mappers above, nothing is defaulted: `price` is the REGULAR cycle's fixed
  * price when PayPal states one, and null when it does not, never 0 USD.
  */
@@ -1551,7 +1558,7 @@ export async function updatePayPalWebhookEndpoint(
 
 /**
  * Delete a registered webhook endpoint from the PayPal app.
- * Called from the Studio webhooks page to clean up orphaned tunnel endpoints.
+ * Called from the PayPal Emulator webhooks page to clean up orphaned tunnel endpoints.
  */
 export async function deletePayPalWebhookEndpoint(
   token: string,
@@ -1611,7 +1618,7 @@ export async function createPayPalOrder(
 
 /**
  * One Orders v2 order fetched by id (GET /v2/checkout/orders/{id}) — the
- * fields Studio maps into a payment row, typed only that far. Returned raw
+ * fields PayPal Emulator maps into a payment row, typed only that far. Returned raw
  * (not as a domain Order) so the caller owns the mapping, exactly like the
  * subscription read below.
  */
@@ -1687,10 +1694,10 @@ export async function authorizePayPalOrder(
  * Capture a previously-created authorization.
  *
  * Sends `final_capture: true`. The field defaults to false, which leaves the
- * authorization open for further captures — and Studio's sandbox presents
+ * authorization open for further captures — and PayPal Emulator's sandbox presents
  * this as the one act that moves the money, so an authorization still sitting
  * there afterwards (holding the buyer's funds until it expires) contradicts
- * what the UI just said. Partial captures are a multi-call flow Studio does
+ * what the UI just said. Partial captures are a multi-call flow PayPal Emulator does
  * not model; a developer who needs one calls PayPal directly.
  */
 export async function captureAuthorizationById(
@@ -1719,7 +1726,7 @@ export async function voidAuthorizationById(
 
 /**
  * Refund a capture by its capture id. Offline the emulator resolves CAP-X
- * back to its order; online the Transaction Search ids Studio syncs ARE the
+ * back to its order; online the Transaction Search ids PayPal Emulator syncs ARE the
  * capture ids, so they pass straight through.
  */
 export async function refundCaptureById(
@@ -1759,7 +1766,7 @@ interface PayPalSubscriptionResponse {
 }
 
 /**
- * One Subscriptions v1 subscription fetched by id — the fields Studio mirrors
+ * One Subscriptions v1 subscription fetched by id — the fields PayPal Emulator mirrors
  * into a subscriber row, typed only that far (mapping is the caller's, like
  * the order read above and lib/webhook-processing.ts).
  */
@@ -1881,7 +1888,7 @@ export async function revisePayPalSubscription(
 export function suspendPayPalSubscription(
   token: string,
   subscriptionId: string,
-  reason = "Suspended from PayPal Studio",
+  reason = "Suspended from PayPal Emulator",
 ): Promise<void> {
   return postSubscriptionAction(token, subscriptionId, "suspend", reason);
 }
@@ -1889,7 +1896,7 @@ export function suspendPayPalSubscription(
 export function cancelPayPalSubscription(
   token: string,
   subscriptionId: string,
-  reason = "Cancelled from PayPal Studio",
+  reason = "Cancelled from PayPal Emulator",
 ): Promise<void> {
   return postSubscriptionAction(token, subscriptionId, "cancel", reason);
 }
@@ -1897,7 +1904,7 @@ export function cancelPayPalSubscription(
 export function activatePayPalSubscription(
   token: string,
   subscriptionId: string,
-  reason = "Reactivated from PayPal Studio",
+  reason = "Reactivated from PayPal Emulator",
 ): Promise<void> {
   return postSubscriptionAction(token, subscriptionId, "activate", reason);
 }
@@ -2001,7 +2008,7 @@ export async function simulatePayPalWebhook(
  *                       answer — but it is a verdict on the request, not on
  *                       the signature, so callers settle it as unverified,
  *                       never as failed.
- *   UNAVAILABLE       — PayPal did not answer, or answered something Studio
+ *   UNAVAILABLE       — PayPal did not answer, or answered something PayPal Emulator
  *                       cannot read: network error, timeout, token failure,
  *                       auth/config trouble (401/403/404), rate limit,
  *                       outage, unexpected `verification_status`. Says nothing
@@ -2018,9 +2025,9 @@ const REJECTED_STATUSES = new Set([400, 422]);
  * Ask PayPal whether a received webhook delivery is genuine, via
  * POST /v1/notifications/verify-webhook-signature.
  *
- * `webhookId` must be the id of the endpoint PayPal delivered to — for Studio
+ * `webhookId` must be the id of the endpoint PayPal delivered to — for PayPal Emulator
  * that's the tunnel's auto-registered webhook. The four-way return keeps
- * "PayPal says no" apart from "Studio could not ask" — the whole basis of the
+ * "PayPal says no" apart from "PayPal Emulator could not ask" — the whole basis of the
  * recoverable pending state (lib/webhook-policy.ts) — and apart from "PayPal
  * refused to be asked", which must NOT become pending: junk signature values
  * draw a 400 every time, and holding them would let any internet sender grow
@@ -2088,13 +2095,13 @@ export async function verifyPayPalWebhookSignature(
     }
     // Transport, auth or API error — no verdict was received. (401/403/404
     // stay here on purpose: an expired token or a misconfigured base is
-    // Studio-side and temporary, so the delivery stays recoverable.)
+    // PayPal Emulator-side and temporary, so the delivery stays recoverable.)
     return "UNAVAILABLE";
   }
 
   if (data?.verification_status === "SUCCESS") return "SUCCESS";
   if (data?.verification_status === "FAILURE") return "FAILURE";
-  // A 200 whose body Studio cannot read — non-JSON, an unexpected shape, or
+  // A 200 whose body PayPal Emulator cannot read — non-JSON, an unexpected shape, or
   // the JSON literal `null` — is not a verdict either.
   return "UNAVAILABLE";
 }
@@ -2247,7 +2254,7 @@ export async function fetchPayPalWebhookEventsRaw(
 
 /**
  * Fetch recent webhook events from /v1/notifications/webhooks-events.
- * These are PayPal-side delivery records, distinct from Studio's received events.
+ * These are PayPal-side delivery records, distinct from PayPal Emulator's received events.
  */
 export async function fetchPayPalWebhookEvents(
   token: string,

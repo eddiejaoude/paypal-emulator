@@ -5,12 +5,12 @@
  *
  * Four policies, all installed before each test file is evaluated:
  *
- * 1. The inherited `STUDIO_DATA_DIR` is replaced by a quarantine directory.
- *    A module alias can refuse a data dir Studio resolves in THIS process,
+ * 1. The inherited `PAYPAL_EMULATOR_DATA_DIR` is replaced by a quarantine directory.
+ *    A module alias can refuse a data dir PayPal Emulator resolves in THIS process,
  *    but nothing in-process can see what a child does: several unit files
  *    launch `node scripts/*.mjs`, `git` and the pre-push hook, and a child
  *    inherits the environment. With no variable set it would resolve the
- *    developer's real `.studio` and write there, invisibly. The same reset
+ *    developer's real `.paypal-emulator` and write there, invisibly. The same reset
  *    also stops a file that never calls `tempDataDir()` from inheriting the
  *    directory the PREVIOUS file in the worker set, which used to make the
  *    guard's answer depend on file order.
@@ -20,9 +20,9 @@
  * 3. The child-process launchers are patched, for the one case the
  *    quarantine cannot reach: an environment a test builds from scratch
  *    rather than inherits.
- * 4. An inherited `PORT` is removed. Studio derives its own origin, its
+ * 4. An inherited `PORT` is removed. PayPal Emulator derives its own origin, its
  *    emulator URLs and its tunnel target from the port Next is bound to
- *    (lib/env.ts `getStudioPort`), so a `PORT` left in the developer's shell
+ *    (lib/env.ts `getPayPalEmulatorPort`), so a `PORT` left in the developer's shell
  *    would move every expected `localhost:2999` in the suite and fail files
  *    that never mention a port (#1037). A test that needs one stubs it.
  *
@@ -41,10 +41,10 @@ import {
   refuseRealDataPath,
 } from "./stubs/data-dir-check";
 
-process.env.STUDIO_DATA_DIR = QUARANTINE_DATA_DIR;
+process.env.PAYPAL_EMULATOR_DATA_DIR = QUARANTINE_DATA_DIR;
 delete process.env.PORT;
 
-const INSTALLED = Symbol.for("studio.test-filesystem-guard");
+const INSTALLED = Symbol.for("paypal-emulator.test-filesystem-guard");
 
 /** Argument positions containing paths for callback, sync and stream APIs. */
 const filesystemMethods = {
@@ -215,7 +215,7 @@ function guardFilesystemMethods(
  * A child that simply inherits this process's environment is already safe:
  * the quarantine above means the variable is never absent. One built from
  * scratch is the remaining way to hand a child the developer's real
- * `.studio`, and tests/support/git-sandbox.ts exists to build exactly that
+ * `.paypal-emulator`, and tests/support/git-sandbox.ts exists to build exactly that
  * kind of curated environment.
  */
 const childProcessLaunchers = [
@@ -263,7 +263,7 @@ function guardChildProcessEnvironments(): void {
       apply(method, thisArg, args) {
         const env = curatedEnvironment(args);
         if (env !== null) {
-          const reason = refuseChildDataDir(env.STUDIO_DATA_DIR);
+          const reason = refuseChildDataDir(env.PAYPAL_EMULATOR_DATA_DIR);
           if (reason !== null) {
             throw refusal(
               `Refusing to launch ${name} with a hand-built environment`,

@@ -18,14 +18,14 @@ import type { ReactNode } from "react";
  *   (components/layout/env-toggle.tsx) and the Connect wizard already paint
  *   the sandbox, and the one the docs name for it (app/docs/modes/page.mdx:
  *   "PayPal sandbox (green)", simulated money, never real money). The Test
- *   Lab's amber was the wrong one: amber is Studio's warning hue, the one the
+ *   Lab's amber was the wrong one: amber is PayPal Emulator's warning hue, the one the
  *   rail's `sandbox ?` badge wears for a profile nobody has verified, and the
  *   one the API target and the strip above every page wear while the sandbox
  *   snapshot is open (#665), so the Test Lab printed "no real money moves" in
  *   the colour that means "check this" a few hundred pixels from badges that
  *   do mean it.
  * - `live` is fuchsia, a family no outcome, method or other environment uses,
- *   so real money can never be mistaken for any of them. Studio refuses to
+ *   so real money can never be mistaken for any of them. PayPal Emulator refuses to
  *   start against live PayPal (`liveIntentDeclared` in lib/env-flags.ts), so
  *   no screen renders it today; it is here so the first live target gets its
  *   own colour rather than the emulator fallback below, which would call real

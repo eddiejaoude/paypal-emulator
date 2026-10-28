@@ -11,7 +11,7 @@
  * app to the list. The wizard's first save is the one place that flip is
  * earned (#274).
  *
- * Focus is handled the way every other Studio dialog handles it, through the
+ * Focus is handled the way every other PayPal Emulator dialog handles it, through the
  * two shared primitives in lib/focus-trap: move focus in on open, keep Tab
  * inside, pin the page behind, hand focus back on close. Hand-rolled copies of
  * that cycle are exactly what drifted before (#172), so this adds no third
@@ -35,7 +35,7 @@ export function SandboxSheet({
   /** Escape, the backdrop, ✕ and Cancel all land here. */
   onClose: () => void;
   /**
-   * PayPal accepted a pair and Studio stored it, with the name the developer
+   * PayPal accepted a pair and PayPal Emulator stored it, with the name the developer
    * typed. The LABEL travels out because a save from here also ACTIVATES the
    * profile, and offline that changes nothing the dashboard can show — the
    * switcher answers with the same receipt a switch offline gets, and it has
@@ -123,14 +123,14 @@ export function SandboxSheet({
             {/* Both halves of what a save does, because only one of them was
                 ever stated: PayPal is contacted (whichever API target is set),
                 and the app is SELECTED — which is not the same as being
-                switched to. A developer told the app "becomes the one Studio
+                switched to. A developer told the app "becomes the one PayPal Emulator
                 authenticates as" had every reason to expect the dashboard to
                 move, and offline it does not. */}
             <p className="mt-0.5 text-xs text-zinc-400">
-              PayPal has to accept the pair before Studio keeps it. That check
-              runs even while the local emulator is the API target. The app you
-              add is then selected, but Studio stays on whatever API target it
-              is on. Nothing restarts.
+              PayPal has to accept the pair before PayPal Emulator keeps it.
+              That check runs even while the local emulator is the API target.
+              The app you add is then selected, but PayPal Emulator stays on
+              whatever API target it is on. Nothing restarts.
             </p>
           </div>
           <Button

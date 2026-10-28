@@ -3,21 +3,21 @@
  * PayPal (#274).
  *
  * This file is the replacement for the live gates Phase 1 deleted — the Test
- * Lab write gate, live mode's refusal of STUDIO_FORWARD_UNVERIFIED, and the
+ * Lab write gate, live mode's refusal of PAYPAL_EMULATOR_FORWARD_UNVERIFIED, and the
  * `liveWritesEnabled` / `assertLiveMutationAllowed` cases. Every one of those
  * asked the same question: given a process pointed at live PayPal, what does
- * Studio disable? There is no such process any more, so the only questions
+ * PayPal Emulator disable? There is no such process any more, so the only questions
  * left are whether it starts at all and where its credentialed calls go.
  *
  * The trap the first half exists for: a `=== "true"` reading of
- * STUDIO_ALLOW_LIVE makes `STUDIO_ALLOW_LIVE=false` a silent carrier of live
- * intent — the operator wrote the variable down, Studio read it as "no live
+ * PAYPAL_EMULATOR_ALLOW_LIVE makes `PAYPAL_EMULATOR_ALLOW_LIVE=false` a silent carrier of live
+ * intent — the operator wrote the variable down, PayPal Emulator read it as "no live
  * writes" and started anyway. The refusal keys on the variable being SET,
  * whatever it says, and `"false"` and `"0"` are pinned below because those
  * are the two values a truthiness check gets wrong.
  *
  * The second half is the other end of the same claim. `getApiBase()` has one
- * remaining seam, STUDIO_PAYPAL_API_BASE, and it is loopback-only: no value
+ * remaining seam, PAYPAL_EMULATOR_PAYPAL_API_BASE, and it is loopback-only: no value
  * it can take moves a credentialed call off this machine, and no value at all
  * puts it on a PayPal host other than the sandbox.
  */
@@ -32,7 +32,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 
 /**
  * The data dir has to be redirected before lib/env and lib/state-store load,
- * so it happens at module scope like every other file that opens Studio's
+ * so it happens at module scope like every other file that opens PayPal Emulator's
  * state. Credentials and a sandbox environment are what make the second half
  * non-offline — an offline process answers with the emulator's URL and never
  * reaches the branch under test.
@@ -45,15 +45,15 @@ tempDataDir("live-boot-refusal", {
 
 /**
  * `undefined` DELETES the variable rather than setting it empty — an empty
- * STUDIO_ALLOW_LIVE is itself live intent, so "unset" is the only way to
+ * PAYPAL_EMULATOR_ALLOW_LIVE is itself live intent, so "unset" is the only way to
  * express the absence of it.
  */
 function env(vars: {
   PAYPAL_ENVIRONMENT?: string;
-  STUDIO_ALLOW_LIVE?: string;
+  PAYPAL_EMULATOR_ALLOW_LIVE?: string;
 }): void {
   vi.stubEnv("PAYPAL_ENVIRONMENT", vars.PAYPAL_ENVIRONMENT);
-  vi.stubEnv("STUDIO_ALLOW_LIVE", vars.STUDIO_ALLOW_LIVE);
+  vi.stubEnv("PAYPAL_EMULATOR_ALLOW_LIVE", vars.PAYPAL_EMULATOR_ALLOW_LIVE);
 }
 
 afterEach(() => {
@@ -79,18 +79,18 @@ describe("liveIntentDeclared", () => {
   );
 
   it.each(["true", "1", "yes", "false", "0", ""])(
-    "names STUDIO_ALLOW_LIVE when it is set to %o",
+    "names PAYPAL_EMULATOR_ALLOW_LIVE when it is set to %o",
     (value) => {
-      env({ PAYPAL_ENVIRONMENT: "sandbox", STUDIO_ALLOW_LIVE: value });
+      env({ PAYPAL_ENVIRONMENT: "sandbox", PAYPAL_EMULATOR_ALLOW_LIVE: value });
       // No value, not even "false", is reported as the absence of intent: the
-      // variable exists nowhere else in Studio, so writing it down at all is
+      // variable exists nowhere else in PayPal Emulator, so writing it down at all is
       // a request for the mode that no longer exists.
-      expect(liveIntentDeclared()).toBe("STUDIO_ALLOW_LIVE");
+      expect(liveIntentDeclared()).toBe("PAYPAL_EMULATOR_ALLOW_LIVE");
     },
   );
 
   it("reports PAYPAL_ENVIRONMENT when both are set", () => {
-    env({ PAYPAL_ENVIRONMENT: "live", STUDIO_ALLOW_LIVE: "true" });
+    env({ PAYPAL_ENVIRONMENT: "live", PAYPAL_EMULATOR_ALLOW_LIVE: "true" });
     // One variable is named, and it is the one that decided the refusal —
     // the message tells the operator which line to delete first.
     expect(liveIntentDeclared()).toBe("PAYPAL_ENVIRONMENT=live");
@@ -125,22 +125,22 @@ describe("assertNoLiveIntent", () => {
   );
 
   it.each(["true", "1", "false", "0", ""])(
-    "refuses STUDIO_ALLOW_LIVE=%o",
+    "refuses PAYPAL_EMULATOR_ALLOW_LIVE=%o",
     (value) => {
-      env({ PAYPAL_ENVIRONMENT: "sandbox", STUDIO_ALLOW_LIVE: value });
+      env({ PAYPAL_ENVIRONMENT: "sandbox", PAYPAL_EMULATOR_ALLOW_LIVE: value });
       expect(() => assertNoLiveIntent()).toThrow(
-        `Refusing to start: STUDIO_ALLOW_LIVE is set. ${LIVE_REFUSAL_MESSAGE}`,
+        `Refusing to start: PAYPAL_EMULATOR_ALLOW_LIVE is set. ${LIVE_REFUSAL_MESSAGE}`,
       );
     },
   );
 
   it("names only the variable that decided it", () => {
-    env({ STUDIO_ALLOW_LIVE: "false" });
-    // The value is deliberately absent from the message: STUDIO_ALLOW_LIVE
+    env({ PAYPAL_EMULATOR_ALLOW_LIVE: "false" });
+    // The value is deliberately absent from the message: PAYPAL_EMULATOR_ALLOW_LIVE
     // has no accepted value, so quoting "false" back would read as a
     // complaint about the value rather than about the line.
     const message = thrownMessage();
-    expect(message).toContain("STUDIO_ALLOW_LIVE is set");
+    expect(message).toContain("PAYPAL_EMULATOR_ALLOW_LIVE is set");
     expect(message).not.toContain("false");
     expect(message).not.toContain("PAYPAL_ENVIRONMENT");
   });
@@ -148,7 +148,7 @@ describe("assertNoLiveIntent", () => {
   it("quotes the refusal message verbatim, whichever variable declared it", () => {
     for (const vars of [
       { PAYPAL_ENVIRONMENT: "live" },
-      { STUDIO_ALLOW_LIVE: "false" },
+      { PAYPAL_EMULATOR_ALLOW_LIVE: "false" },
     ]) {
       env(vars);
       // Docs and the boot log quote this sentence; a paraphrase in either
@@ -188,7 +188,7 @@ describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
   /**
    * An install can carry `PAYPAL_ENVIRONMENT=offline` in `.env.local` and
    * mean it, but nothing maps that variable to a mode any more:
-   * `pinnedOfflineByEnv()` is false because the only pin is STUDIO_OFFLINE,
+   * `pinnedOfflineByEnv()` is false because the only pin is PAYPAL_EMULATOR_OFFLINE,
    * so with a sandbox profile stored the first dashboard load runs a real
    * token exchange against PayPal — the exact opposite of what the operator
    * wrote down. Sandbox money, so not dangerous; silently inverting an
@@ -196,7 +196,7 @@ describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
    * and this is the one place that already reads the variable.
    */
   it.each(["offline", "sandbox"])(
-    "warns that PAYPAL_ENVIRONMENT=%s is ignored, and points at STUDIO_OFFLINE",
+    "warns that PAYPAL_ENVIRONMENT=%s is ignored, and points at PAYPAL_EMULATOR_OFFLINE",
     async (value) => {
       env({ PAYPAL_ENVIRONMENT: value });
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -207,9 +207,9 @@ describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
       expect(assertFresh).not.toThrow();
 
       expect(warn).toHaveBeenCalledWith(
-        `[studio] PAYPAL_ENVIRONMENT=${value} is no longer read: Studio runs ` +
+        `[paypal-emulator] PAYPAL_ENVIRONMENT=${value} is no longer read: PayPal Emulator runs ` +
           "against the PayPal sandbox or fully offline. Pin offline with " +
-          "STUDIO_OFFLINE=1 instead.",
+          "PAYPAL_EMULATOR_OFFLINE=1 instead.",
       );
     },
   );
@@ -254,9 +254,9 @@ describe("a PAYPAL_ENVIRONMENT that is no longer read", () => {
 });
 
 describe("LIVE_REFUSAL_MESSAGE", () => {
-  it("says what Studio does run against, and what to do about it", () => {
+  it("says what PayPal Emulator does run against, and what to do about it", () => {
     // The refusal is the only place an operator learns that live is not a
-    // mode Studio has, so it names both modes it does have and the fix.
+    // mode PayPal Emulator has, so it names both modes it does have and the fix.
     expect(LIVE_REFUSAL_MESSAGE).toContain("never targets PayPal live");
     expect(LIVE_REFUSAL_MESSAGE).toContain("PayPal sandbox");
     expect(LIVE_REFUSAL_MESSAGE).toContain("offline");
@@ -264,7 +264,7 @@ describe("LIVE_REFUSAL_MESSAGE", () => {
   });
 
   it("offers no opt-in", () => {
-    // No STUDIO_ALLOW_LIVE=..., no "set X to continue": there is nothing to
+    // No PAYPAL_EMULATOR_ALLOW_LIVE=..., no "set X to continue": there is nothing to
     // set, and a message that hints otherwise invites the next attempt.
     expect(LIVE_REFUSAL_MESSAGE).not.toMatch(/=\s*(true|1)/);
   });
@@ -303,7 +303,7 @@ describe("getApiBase", () => {
    */
   async function loadEnv(apiBase?: string) {
     vi.resetModules();
-    vi.stubEnv("STUDIO_PAYPAL_API_BASE", apiBase);
+    vi.stubEnv("PAYPAL_EMULATOR_PAYPAL_API_BASE", apiBase);
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     return import("@/lib/env");
   }
@@ -330,7 +330,7 @@ describe("getApiBase", () => {
     expect(await env.getApiBase()).toBe(SANDBOX);
     expect(env.getApiBaseOverride()).toBeNull();
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("Ignoring STUDIO_PAYPAL_API_BASE"),
+      expect.stringContaining("Ignoring PAYPAL_EMULATOR_PAYPAL_API_BASE"),
     );
   });
 
@@ -341,7 +341,7 @@ describe("getApiBase", () => {
     // Announced, because a credentialed process talking to a stand-in must
     // not be able to look like one talking to PayPal.
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("STUDIO_PAYPAL_API_BASE"),
+      expect.stringContaining("PAYPAL_EMULATOR_PAYPAL_API_BASE"),
     );
   });
 
@@ -364,9 +364,9 @@ describe("getApiBase", () => {
   );
 
   it("resolves the emulator, never a PayPal host, when pinned offline", async () => {
-    // STUDIO_OFFLINE=1 is the pin now; PAYPAL_ENVIRONMENT=offline does
+    // PAYPAL_EMULATOR_OFFLINE=1 is the pin now; PAYPAL_ENVIRONMENT=offline does
     // nothing, which is why the stub below is the one that has to work.
-    vi.stubEnv("STUDIO_OFFLINE", "1");
+    vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", "1");
     const env = await loadEnv();
     const { hostname } = new URL(await env.getApiBase());
     expect(["127.0.0.1", "localhost", "[::1]"]).toContain(hostname);

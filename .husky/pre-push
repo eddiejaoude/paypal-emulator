@@ -452,14 +452,14 @@ run no_focused_e2e_tests
 
 run npm run test:unit -- --allowOnly=false
 
-# The unit suite again, in a throwaway worktree of HEAD whose `.studio/` HAS
+# The unit suite again, in a throwaway worktree of HEAD whose `.paypal-emulator/` HAS
 # data in it — the case #285 broke and the case no worktree exercised, since
 # green depended on whether the developer happened to have local data. Step 6
 # above answers "does the suite pass here?", which on a machine with no
-# `.studio/` is a different question. This one also proves the seeded
+# `.paypal-emulator/` is a different question. This one also proves the seeded
 # directory is byte-identical afterwards, which catches a write no in-process
 # guard can see (a child process, a native database handle). It never reads,
-# writes or stats your real `.studio` — see scripts/populated-data-dir-gate.mjs.
+# writes or stats your real `.paypal-emulator` — see scripts/populated-data-dir-gate.mjs.
 run npm run test:unit:populated
 run npm run build
 run npm run audit:prod

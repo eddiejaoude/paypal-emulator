@@ -12,7 +12,7 @@ const NOOP = () => {};
 /**
  * Schedule a one-shot callback that is cancelled when the component unmounts.
  *
- * Studio's transient confirmations ("Saved ✓", "Reset complete", the retry
+ * PayPal Emulator's transient confirmations ("Saved ✓", "Reset complete", the retry
  * banner) all revert themselves a few seconds later with a `setTimeout` that
  * calls `setState`. Written inline, none of them survived the user navigating
  * away mid-toast: the timer kept running and fired against an unmounted tree.

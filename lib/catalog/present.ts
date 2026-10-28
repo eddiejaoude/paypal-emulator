@@ -14,7 +14,7 @@
  * its Apply button (a Client Component) and the unit tests all share it.
  */
 
-import type { StudioMode } from "@/lib/env";
+import type { PayPalEmulatorMode } from "@/lib/env";
 import {
   hasPendingWork,
   type CatalogDiff,
@@ -24,17 +24,17 @@ import {
 import { CatalogError } from "@/lib/catalog/errors";
 
 /**
- * What Apply reconciles, in words. Offline it's Studio's own emulator and
+ * What Apply reconciles, in words. Offline it's the local emulator and
  * nothing leaves the machine; in sandbox it's the developer's real PayPal
  * sandbox account — the button and the status banner both have to say which,
  * because "in sync" means nothing without naming what with.
  */
-export function catalogTargetLabel(mode: StudioMode): string {
+export function catalogTargetLabel(mode: PayPalEmulatorMode): string {
   return mode === "offline" ? "the offline emulator" : "your PayPal sandbox";
 }
 
 /** The Apply button's own label — short, and still names the target. */
-export function catalogApplyLabel(mode: StudioMode): string {
+export function catalogApplyLabel(mode: PayPalEmulatorMode): string {
   return mode === "offline" ? "Apply to offline emulator" : "Apply to sandbox";
 }
 

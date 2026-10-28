@@ -354,7 +354,7 @@ describe("the test scenario a call was sent under (#351)", () => {
     expand("ORD-8");
 
     expect(
-      screen.getByText(/which this version of Studio no longer lists/),
+      screen.getByText(/which this version of PayPal Emulator no longer lists/),
     ).toBeTruthy();
     expect(
       screen.queryByRole("link", { name: /Open the scenario/ }),

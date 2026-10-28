@@ -1,6 +1,6 @@
 /**
  * Pure mapping from PayPal Transaction Search status codes to the status of a
- * Studio PaymentTransaction. Kept dependency-free so it is unit-testable and
+ * PayPal Emulator PaymentTransaction. Kept dependency-free so it is unit-testable and
  * can't drift from what the sync writes.
  *
  * Transaction Search's documented codes:

@@ -4,7 +4,7 @@
  * 1. transaction_id as the primary key. PayPal's Transaction Search
  *    reference states outright: "A transaction ID is not unique in the
  *    reporting system. The response can list two transactions with the same
- *    ID." Each row is classified by its own `transaction_event_code`. Studio
+ *    ID." Each row is classified by its own `transaction_event_code`. PayPal Emulator
  *    used to key on transaction_id anyway, so any two rows sharing one
  *    silently replaced each other — reporting data vanished and totals were
  *    wrong.
@@ -251,7 +251,7 @@ describe("a row whose status advances between syncs", () => {
     );
   });
 
-  it("keeps the same Studio row key across the update", () => {
+  it("keeps the same PayPal Emulator row key across the update", () => {
     expect(SETTLED.id).toBe(PENDING.id);
   });
 
@@ -486,7 +486,7 @@ describe("upgrading a post-split, pre-row-key database", () => {
   const LEGACY_DB = join(dir, "offline.db");
 
   beforeAll(async () => {
-    // The shape Studio shipped between the Order/PaymentTransaction split and
+    // The shape PayPal Emulator shipped between the Order/PaymentTransaction split and
     // the row-key change: `kind` present, `intent` nullable, but `id` (i.e.
     // PayPal's transaction_id) still the primary key.
     const legacy = createClient({ url: `file:${LEGACY_DB}` });
@@ -592,7 +592,7 @@ describe("upgrading a post-split, pre-row-key database", () => {
 
 describe("the sandbox database file", () => {
   it("is the one these tests wrote to", async () => {
-    // Guards the fixture itself: a mis-set STUDIO_DATA_DIR would make every
+    // Guards the fixture itself: a mis-set PAYPAL_EMULATOR_DATA_DIR would make every
     // assertion above pass against a database nobody upgraded.
     const { existsSync } = await import("node:fs");
     expect(existsSync(SANDBOX_DB)).toBe(true);

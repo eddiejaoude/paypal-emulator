@@ -1,15 +1,15 @@
 import "server-only";
 
 /**
- * Credential profiles — the ONLY way Studio holds a PayPal sandbox app.
+ * Credential profiles — the ONLY way PayPal Emulator holds a PayPal sandbox app.
  *
  * `.env.local` used to be the default profile, and the presence of
- * PAYPAL_CLIENT_ID in the process env used to be what decided whether Studio
+ * PAYPAL_CLIENT_ID in the process env used to be what decided whether PayPal Emulator
  * could go online at all. Both are gone, and gone completely: no code path
  * reads a PayPal credential from the environment, so a pair left in
  * `.env.local` changes nothing and a developer editing that file is editing
- * something Studio does not consult. A sandbox is added in the first-run
- * wizard, the header switcher's "+", or Settings → Sandbox profiles; Studio
+ * something PayPal Emulator does not consult. A sandbox is added in the first-run
+ * wizard, the header switcher's "+", or Settings → Sandbox profiles; PayPal Emulator
  * proves the pair against PayPal's sandbox token endpoint before it is
  * stored (app/actions/credentials.ts); a restart is never part of getting
  * connected. The old split — "a profile changes WHICH app you are, but only
@@ -22,10 +22,10 @@ import "server-only";
  * lib/state-store.ts, which owns the persisted shape and the parser) rather
  * than in `.env.local`:
  *
- *   • `.env.local` is the developer's file. Studio writing to it — reordering
+ *   • `.env.local` is the developer's file. PayPal Emulator writing to it — reordering
  *     it, dropping a comment, clobbering an edit made while the server ran —
  *     is not a trade a dev tool gets to make.
- *   • The data dir is already where Studio's own state lives, is already
+ *   • The data dir is already where PayPal Emulator's own state lives, is already
  *     gitignored, and is already wiped by "Reset all data".
  *
  * {@link CredentialProfileSummary} is what the UI receives, and it carries
@@ -71,7 +71,7 @@ export const NO_SANDBOX_CREDENTIALS_MESSAGE = `No sandbox credentials: add a san
  * PayPal app look identical — so the message names that before anything else.
  */
 export const SANDBOX_ONLY_REFUSAL_MESSAGE =
-  "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.";
+  "Those credentials were refused by PayPal's sandbox. PayPal Emulator is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.";
 
 /** What the UI is given: enough to choose a profile, never enough to be one. */
 export interface CredentialProfileSummary {
@@ -204,7 +204,7 @@ export async function listProfileSummaries(): Promise<
  * A developer's own sandbox app is a value they are entitled to read back:
  * PayPal's dashboard shows the client id outright and the secret behind a
  * reveal, and a dev tool that stores the pair and then refuses to show it
- * sends them to another tab to copy what Studio already has.
+ * sends them to another tab to copy what PayPal Emulator already has.
  *
  * `null` for an id nothing answers, so a profile deleted in another tab reads
  * as gone rather than as an empty pair the UI would happily copy.

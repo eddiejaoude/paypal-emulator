@@ -12,7 +12,7 @@ import { nowIso } from "@/lib/now";
  * so a watermark there would measure offline rows against a mark set in
  * sandbox. Per-environment counting falls out of the file layout for free.
  *
- * The count is over INGEST time — `first_seen_at`, written once when Studio
+ * The count is over INGEST time — `first_seen_at`, written once when PayPal Emulator
  * stores a row — and never over `created_at`/`received_at`, which are
  * PayPal's clock: a sync of a month of history is dated in the past and
  * would count zero, and the sample re-base moves the seeded set forward
@@ -41,7 +41,7 @@ const INGESTED_AT: Record<string, string> = {
 export async function getActivitySeenAt(): Promise<string | null> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT value FROM studio_config WHERE key = ? LIMIT 1`,
+    sql: `SELECT value FROM paypal_emulator_config WHERE key = ? LIMIT 1`,
     args: [ACTIVITY_SEEN_KEY],
   });
   const value = result.rows[0]?.value;
@@ -60,7 +60,7 @@ export async function getActivitySeenAt(): Promise<string | null> {
 export async function markActivitySeen(at: string = nowIso()): Promise<void> {
   const db = await getDb();
   await db.execute({
-    sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)
+    sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
           ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)`,
     args: [ACTIVITY_SEEN_KEY, at],
   });

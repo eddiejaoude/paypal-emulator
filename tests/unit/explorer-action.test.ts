@@ -19,7 +19,7 @@
  *    carries a card number.
  *
  * A non-2xx answer is a SUCCESS: an HTTP status is the thing the page exists
- * to show. `success: false` means Studio refused to send or could not.
+ * to show. `success: false` means PayPal Emulator refused to send or could not.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
@@ -165,7 +165,7 @@ describe("loadExplorerOperation", () => {
   });
 
   it("refuses a cross-origin call rather than answering it", async () => {
-    requestHeaders.host = "studio.example.com";
+    requestHeaders.host = "paypal-emulator.example.com";
     await expect(
       explorer.loadExplorerOperation("POST /v2/checkout/orders"),
     ).rejects.toThrow();
@@ -176,7 +176,7 @@ describe("sendExplorerRequest", () => {
   it("sends a conforming draft through the loopback proxy and reports the answer", async () => {
     const result = await explorer.sendExplorerRequest(
       draft("POST /v2/checkout/orders", {
-        headers: { "PayPal-Request-Id": "studio-fixed-1" },
+        headers: { "PayPal-Request-Id": "paypal-emulator-fixed-1" },
         body: JSON.stringify({
           intent: "CAPTURE",
           purchase_units: [
@@ -190,7 +190,7 @@ describe("sendExplorerRequest", () => {
       success: true,
       status: 201,
       target: "emulator",
-      requestId: "studio-fixed-1",
+      requestId: "paypal-emulator-fixed-1",
     });
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
     expect(sent().url).toBe(
@@ -233,7 +233,7 @@ describe("sendExplorerRequest", () => {
     await expect(pending).resolves.toEqual({
       success: false,
       error:
-        `Studio's own proxy on ${LOCAL_HOST} did not answer within 35 ` +
+        `PayPal Emulator's own proxy on ${LOCAL_HOST} did not answer within 35 ` +
         "seconds. Check that the dev server is still running and send again.",
     });
     expect(AbortSignal.timeout).toHaveBeenCalledWith(35_000);
@@ -277,7 +277,9 @@ describe("sendExplorerRequest", () => {
     );
     // The scenario travels on the loopback hop only; the recording proxy
     // stores it and forwards neither it nor anything it does not allow.
-    expect(headerOf("x-studio-scenario")).toBe("mock-INSTRUMENT_DECLINED");
+    expect(headerOf("x-paypal-emulator-scenario")).toBe(
+      "mock-INSTRUMENT_DECLINED",
+    );
     expect(headerOf("PayPal-Mock-Response")).toBe(
       '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
     );
@@ -328,7 +330,7 @@ describe("sendExplorerRequest", () => {
       declineDraft("CCREJECT-IF"),
     );
     expect(kept.success).toBe(true);
-    expect(headerOf("x-studio-scenario")).toBe("decline-CCREJECT-IF");
+    expect(headerOf("x-paypal-emulator-scenario")).toBe("decline-CCREJECT-IF");
   });
 
   it("refuses a draft that breaks the published contract, before sending", async () => {
@@ -544,7 +546,7 @@ describe("sendExplorerRequest", () => {
   });
 
   // undici says `fetch failed` and nothing else. The hop that failed is
-  // loopback to Studio's own proxy, so the answer names the host it tried and
+  // loopback to PayPal Emulator's own proxy, so the answer names the host it tried and
   // the one thing the developer can do about it.
   it("says what to do when it cannot reach its own proxy", async () => {
     fetchMock.mockImplementation(async (input: string) => {
@@ -562,15 +564,15 @@ describe("sendExplorerRequest", () => {
     expect(result).toEqual({
       success: false,
       error:
-        `Studio could not reach its own proxy on ${LOCAL_HOST}: fetch ` +
+        `PayPal Emulator could not reach its own proxy on ${LOCAL_HOST}: fetch ` +
         "failed. Check that the dev server is still running and send again.",
     });
   });
 
-  // The mint runs BEFORE the proxy hop, and offline it dials Studio's own
+  // The mint runs BEFORE the proxy hop, and offline it dials PayPal Emulator's own
   // loopback (lib/env.ts:88-90), so a stopped dev server fails here and the
   // developer used to read undici's `fetch failed` wrapped in an internal
-  // about an OAuth path (#414). What is pinned is Studio's sentence.
+  // about an OAuth path (#414). What is pinned is PayPal Emulator's sentence.
   it("says what to check when its own emulator does not answer the mint", async () => {
     // Fake timers keep this off ~900ms of real retry backoff, and the dropped
     // cause is silenced and asserted (the log gets the detail); afterEach
@@ -589,7 +591,7 @@ describe("sendExplorerRequest", () => {
     expect(result).toEqual({
       success: false,
       error:
-        "Studio could not mint a token for the request: its own emulator " +
+        "PayPal Emulator could not mint a token for the request: its own emulator " +
         `on ${LOCAL_HOST} did not answer. Check that the dev server is ` +
         "still running and send again.",
     });
@@ -619,7 +621,7 @@ describe("sendExplorerRequest", () => {
   });
 
   it("refuses a cross-origin call rather than sending it", async () => {
-    requestHeaders.host = "studio.example.com";
+    requestHeaders.host = "paypal-emulator.example.com";
     await expect(
       explorer.sendExplorerRequest(draft("POST /v2/checkout/orders")),
     ).rejects.toThrow();

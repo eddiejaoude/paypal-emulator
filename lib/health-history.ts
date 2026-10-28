@@ -2,10 +2,10 @@
  * Integration health over time (#353): the vocabulary, the arithmetic and the
  * links, with no storage in it.
  *
- * The Health page's readiness checks say whether Studio is CONFIGURED to work
+ * The Health page's readiness checks say whether PayPal Emulator is CONFIGURED to work
  * right now. This module describes what the integration DID: the calls the
  * developer's app made through the recording proxy, and the webhook
- * deliveries Studio received and relayed. The two are kept apart on purpose,
+ * deliveries PayPal Emulator received and relayed. The two are kept apart on purpose,
  * because a valid credential is not evidence that captures succeed.
  *
  * What is counted, and when (lib/health-history-store.ts writes it):
@@ -13,11 +13,11 @@
  *   api             one per call the recording proxy recorded, classed as
  *                   success or as the failure class the recurring-error inbox
  *                   would file it under (callOutcome in lib/error-groups.ts).
- *                   Studio's own connection test, the seeded sample
- *                   requests and every call a sender inside Studio made
+ *                   PayPal Emulator's own connection test, the seeded sample
+ *                   requests and every call a sender inside PayPal Emulator made
  *                   through the proxy (the API Explorer, a replay, a
  *                   workflow run, a Test Lab scenario, the example store:
- *                   `x-studio-origin`, #1052) never count: none of them is
+ *                   `x-paypal-emulator-origin`, #1052) never count: none of them is
  *                   the developer's app. The proxy records no sample for an
  *                   origin-stamped call (the `if (!origin)` guard in
  *                   app/api/paypal/[...path]/route.ts), and healthMemberIds
@@ -25,12 +25,12 @@
  *                   calls behind a count.
  *   api-latency     the target round trip the proxy already measured
  *                   (app/api/paypal/[...path]/route.ts), for the calls `api`
- *                   counts that the target answered. Studio's own SQLite
- *                   writes are outside that clock, and calls Studio
+ *                   counts that the target answered. PayPal Emulator's own SQLite
+ *                   writes are outside that clock, and calls PayPal Emulator
  *                   answered itself (a cassette, a refusal, a poll-mode
  *                   signature check) have no round trip and add no sample.
  *   verification    one per real webhook delivery, when its verdict settles,
- *                   in the bucket of the moment Studio received it.
+ *                   in the bucket of the moment PayPal Emulator received it.
  *   forward-policy  the same deliveries again: allowed to forward, or refused
  *                   by the default forward policy (lib/webhook-policy.ts).
  *   handler         one per forward attempt to the developer's handler, by
@@ -42,7 +42,7 @@
  * Storage is bounded by time, not by traffic: counts live in fixed buckets
  * of HEALTH_BUCKET_MS and anything older than HEALTH_RETENTION_MS is deleted
  * on the next write. That is the difference from the request log, whose
- * newest-500 cap makes its time span shrink as traffic grows. Each Studio
+ * newest-500 cap makes its time span shrink as traffic grows. Each PayPal Emulator
  * environment has its own database file (lib/db.ts), so the emulator and
  * every sandbox profile keep separate histories without a column saying so.
  *
@@ -153,7 +153,7 @@ export const API_OUTCOME_LABELS: Record<ApiOutcome, string> = {
 /** Every settled verdict. A held delivery has none yet and is not counted. */
 export const VERIFICATION_OUTCOMES = [
   "verified",
-  "studio-signed",
+  "paypal-emulator-signed",
   "polled",
   "failed",
   "unverified",
@@ -165,7 +165,7 @@ export type VerificationOutcome = (typeof VERIFICATION_OUTCOMES)[number];
 
 export const VERIFICATION_LABELS: Record<VerificationOutcome, string> = {
   verified: "Verified by PayPal",
-  "studio-signed": "Signed by Studio's emulator",
+  "paypal-emulator-signed": "Signed by the local emulator",
   polled: "Fetched by polling",
   failed: "Signature failed",
   unverified: "Could not be verified",
@@ -174,7 +174,7 @@ export const VERIFICATION_LABELS: Record<VerificationOutcome, string> = {
 /** The verdicts that make a delivery trustworthy (lib/webhook-policy.ts). */
 const TRUSTED: Record<VerificationOutcome, boolean> = {
   verified: true,
-  "studio-signed": true,
+  "paypal-emulator-signed": true,
   polled: true,
   failed: false,
   unverified: false,
@@ -543,7 +543,7 @@ export function healthFilterHref(filter: HealthFilter): string {
   return `${path}?${new URLSearchParams(healthFilterParams(filter)).toString()}`;
 }
 
-/** An instant exactly as Studio writes it, or null. */
+/** An instant exactly as PayPal Emulator writes it, or null. */
 function isoInstant(value: string | undefined): string | null {
   if (!value) return null;
   const ms = Date.parse(value);

@@ -1,5 +1,5 @@
 /**
- * Studio's one syntax highlighter: dependency-free token scanning for the
+ * PayPal Emulator's one syntax highlighter: dependency-free token scanning for the
  * three code dialects the UI shows.
  *
  * There are three scanners because there are three dialects, not because
@@ -11,7 +11,7 @@
  * literals, block comments, class and type names, a shell dialect that
  * knows a command from its arguments, an HTML one for the v6 SDK shim's
  * script tag swap, and a Python one for the Python SDK's host override on
- * the HTTP flavor (#1031). `tokenizeJson` reads the bodies Studio
+ * the HTTP flavor (#1031). `tokenizeJson` reads the bodies PayPal Emulator
  * shows a developer — an API response, a webhook payload, the diagnostic
  * bundle — where the object key is the thing worth a colour of its own, and
  * where the input is regularly not JSON at all.
@@ -78,7 +78,7 @@ export const TOKEN_CLASS: Record<TokenType, string> = {
   key: "text-sky-300",
   fn: "text-blue-400",
   // zinc-400, not zinc-500: `punct` used to reach the catalog editor alone
-  // and now paints the structure of every payload Studio shows, at text-xs.
+  // and now paints the structure of every payload PayPal Emulator shows, at text-xs.
   // zinc-500 measures 4.12:1 on zinc-950 and 3.67:1 on zinc-900, both under
   // the 4.5:1 body text has to clear, and a JSON colon is not decoration —
   // it is what tells a key from a value. zinc-400 measures 7.56:1 and
@@ -395,7 +395,7 @@ function tokenizeShell(code: string): Token[] {
 
     // `VAR=value`, wherever it appears: the name is coloured, the value is
     // not, and an environment prefix leaves the command slot open for the
-    // command it prefixes (`STUDIO_OFFLINE=1 npm run dev`).
+    // command it prefixes (`PAYPAL_EMULATOR_OFFLINE=1 npm run dev`).
     const name = SHELL_ASSIGN_RE.exec(word)?.[0];
     if (name !== undefined) {
       tokens.push({ text: name, type: "type" });
@@ -433,7 +433,7 @@ const TS_GROUPS = [
 ] as const;
 
 /**
- * The HTML a page changes to load Studio's v6 SDK shim (#620): comments and
+ * The HTML a page changes to load PayPal Emulator's v6 SDK shim (#620): comments and
  * quoted attribute values, everything else plain. Tag and attribute names
  * stay plain because the snippet family has no token for them, and a value
  * is a string only right after its `=`, so an apostrophe in text between
@@ -494,7 +494,7 @@ function startsJsonToken(c: string): boolean {
 }
 
 /**
- * Tokenize a JSON body — every payload Studio shows a developer: the
+ * Tokenize a JSON body — every payload PayPal Emulator shows a developer: the
  * Explorer's request and response, the API Requests inspector, a webhook
  * event, the diagnostic bundle.
  *

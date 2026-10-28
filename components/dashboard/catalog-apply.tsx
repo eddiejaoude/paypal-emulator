@@ -4,15 +4,15 @@ import { useState } from "react";
 import { applyCatalogAction } from "@/app/actions/catalog";
 import { catalogApplyLabel, catalogTargetLabel } from "@/lib/catalog/present";
 import type { CatalogStatus } from "@/lib/catalog/view";
-import type { StudioMode } from "@/lib/env";
+import type { PayPalEmulatorMode } from "@/lib/env";
 import { Button } from "@/components/ui/button";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { useHydrated } from "@/lib/use-hydrated";
 
 interface Props {
   status: CatalogStatus;
-  /** The mode Studio is in — Apply targets it, so the copy names it. */
-  mode: StudioMode;
+  /** The mode PayPal Emulator is in — Apply targets it, so the copy names it. */
+  mode: PayPalEmulatorMode;
 }
 
 /**
@@ -23,7 +23,7 @@ interface Props {
 export function CatalogApply({ status, mode }: Props) {
   const { run, isPending, error, setError } = useServerAction({
     fallbackError:
-      "Studio could not apply the catalog. Reload the page to see what " +
+      "PayPal Emulator could not apply the catalog. Reload the page to see what " +
       "landed, then apply again.",
   });
   const [done, setDone] = useState<string | null>(null);

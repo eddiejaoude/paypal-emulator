@@ -18,7 +18,7 @@ import {
   FORWARD_REQUEST_HEADERS,
   LOG_ID_HEADER,
   ORIGIN_HEADER,
-  parseStudioOrigin,
+  parsePayPalEmulatorOrigin,
 } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
@@ -70,7 +70,7 @@ import {
  * Cassette mode adds record/replay on top of that recording (lib/cassette.ts):
  * recording a sandbox session writes every exchange to a file, and replaying it
  * offline answers from that file — a miss falls through to the emulator, or is
- * refused with a 599 STUDIO_CASSETTE_MISS when strict replay is on.
+ * refused with a 599 PAYPAL_EMULATOR_CASSETTE_MISS when strict replay is on.
  *
  * Local-only like everything else: the tunnel host gate 404s this route, and
  * a request carrying a non-loopback `Origin` is refused — that Origin means a
@@ -96,14 +96,14 @@ const PASSTHROUGH_RESPONSE_HEADERS = [
   "content-type",
   "paypal-debug-id",
   "retry-after",
-  "x-studio-idempotent-replay",
+  "x-paypal-emulator-idempotent-replay",
 ];
 
 /**
  * The Orders v2 calls whose answer IS an order: create, capture, authorize.
  * Matched against the normalized path (no leading slash, no query), so
  * `v2/checkout/orders` and `v2/checkout/orders/5O190127TN364715T/capture`
- * both hit and a GET-by-id or a patch does not — a read tells Studio nothing
+ * both hit and a GET-by-id or a patch does not — a read tells PayPal Emulator nothing
  * it was not already told when the order was written.
  */
 const ORDER_WRITE_PATH =
@@ -137,14 +137,14 @@ function truncate(text: string, max: number): string {
 function noteUnreadableCassettes(headers: Record<string, string>): void {
   const unreadable = unreadableCassettes();
   if (unreadable.length === 0) return;
-  headers["x-studio-cassette-unreadable"] = unreadable.join(", ");
+  headers["x-paypal-emulator-cassette-unreadable"] = unreadable.join(", ");
 }
 
 function setCassetteHeader(
   headers: Record<string, string>,
   value: CassetteHeaderValue,
 ): void {
-  headers["x-studio-cassette"] = value;
+  headers["x-paypal-emulator-cassette"] = value;
 }
 
 /** The interesting request headers, with credential values redacted. */
@@ -234,7 +234,7 @@ function extractDebugId(
 }
 
 async function handle(req: Request): Promise<Response> {
-  // Only this machine may spend Studio's sandbox token through the proxy: a
+  // Only this machine may spend PayPal Emulator's sandbox token through the proxy: a
   // non-loopback Host or a Cloudflare edge header is refused here and not
   // only in proxy.ts, so a regression there cannot publish it at the tunnel
   // URL (#944). And a browser page the developer visited must not be able to
@@ -251,7 +251,7 @@ async function handle(req: Request): Promise<Response> {
   if (sandboxSnapshotActive()) {
     return NextResponse.json(
       {
-        name: "STUDIO_SANDBOX_SNAPSHOT",
+        name: "PAYPAL_EMULATOR_SANDBOX_SNAPSHOT",
         message: snapshotRefusal("The recording proxy"),
       },
       { status: 409 },
@@ -269,7 +269,7 @@ async function handle(req: Request): Promise<Response> {
    * The recording session that is open right now, resolved ONCE per proxied
    * request and stamped onto every row `record()` writes below (#444).
    *
-   * Studio's own id, and Studio's alone: it is not in
+   * PayPal Emulator's own id, and PayPal Emulator's alone: it is not in
    * FORWARD_REQUEST_HEADERS and must never be added there. PayPal is never
    * told which local recording a developer happens to be making.
    *
@@ -285,8 +285,8 @@ async function handle(req: Request): Promise<Response> {
   const logId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   /**
    * The API Explorer test scenario this call was sent under (#351), from
-   * Studio's own `x-studio-scenario` header. Like the session id it is
-   * Studio's alone: not in FORWARD_REQUEST_HEADERS, so PayPal never sees it.
+   * PayPal Emulator's own `x-paypal-emulator-scenario` header. Like the session id it is
+   * PayPal Emulator's alone: not in FORWARD_REQUEST_HEADERS, so PayPal never sees it.
    *
    * Recorded only when it names a scenario that applies to THIS method and
    * path. The header can arrive from any local caller, and a row labelled
@@ -299,13 +299,13 @@ async function handle(req: Request): Promise<Response> {
       ? scenario.id
       : undefined;
   /**
-   * Which sender inside Studio made this call, from `x-studio-origin`
+   * Which sender inside PayPal Emulator made this call, from `x-paypal-emulator-origin`
    * (#1052): the API Explorer, a replay, a workflow run, a Test Lab scenario
    * or the example store. Absent for the developer's app, which sends no such
-   * header. Studio's alone like the two stamps above, and a value outside
-   * STUDIO_ORIGINS is not recorded.
+   * header. PayPal Emulator's alone like the two stamps above, and a value outside
+   * PAYPAL_EMULATOR_ORIGINS is not recorded.
    */
-  const origin = parseStudioOrigin(req.headers.get(ORIGIN_HEADER));
+  const origin = parsePayPalEmulatorOrigin(req.headers.get(ORIGIN_HEADER));
 
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";
@@ -319,12 +319,12 @@ async function handle(req: Request): Promise<Response> {
     durationMs: number;
     responseBody: string;
     debugId?: string;
-    /** Overrides the request's target — the poll-verify answer is Studio's. */
+    /** Overrides the request's target — the poll-verify answer is PayPal Emulator's. */
     target?: string;
     /**
      * The target's own round trip, set only where the proxy made one and got
      * an answer. It is the latency the health history's percentiles read
-     * (#353); a call Studio answered itself has no round trip to report.
+     * (#353); a call PayPal Emulator answered itself has no round trip to report.
      */
     targetMs?: number;
   }): Promise<void> => {
@@ -370,8 +370,8 @@ async function handle(req: Request): Promise<Response> {
       // whether it went to the sandbox or, offline, to the emulator behind
       // /api/mock. The emulator route deliberately does not record — direct
       // calls to it skip the log by design (app/docs/api-proxy/page.mdx) and
-      // Studio's own sync traffic dials it — so a write there would double
-      // every proxied offline call and log Studio's own calls as the
+      // PayPal Emulator's own sync traffic dials it — so a write there would double
+      // every proxied offline call and log PayPal Emulator's own calls as the
       // developer's.
       requestId: req.headers.get("paypal-request-id")?.trim() || undefined,
       // The recording this call belongs to, resolved above. Spread rather
@@ -387,7 +387,7 @@ async function handle(req: Request): Promise<Response> {
       createdAt,
     }).catch(() => undefined);
     // The health history counts what the developer's app did through the
-    // proxy (#353), so a call Studio sent itself adds no sample, the same
+    // proxy (#353), so a call PayPal Emulator sent itself adds no sample, the same
     // way its credential test never does (#1052). The row above is still
     // written: the call happened and the log is where it is inspected.
     if (!origin) {
@@ -403,7 +403,7 @@ async function handle(req: Request): Promise<Response> {
       );
     }
 
-    // An order Studio watched pass through on its way back to the developer's
+    // An order PayPal Emulator watched pass through on its way back to the developer's
     // app is real, and Transaction Search will not report it for hours yet —
     // so it is stored as an OBSERVATION (types/index.ts, PaymentSource)
     // rather than as ledger money, and superseded once the reporting row
@@ -439,9 +439,9 @@ async function handle(req: Request): Promise<Response> {
           // the docs promise a row, the API log shows the call, and nothing
           // says where the row went.
           console.warn(
-            `[studio] could not record observed order ${order.id} from ` +
+            `[paypal-emulator] could not record observed order ${order.id} from ` +
               `${req.method} ${pathWithQuery}. If this names a missing ` +
-              `column, restart Studio: the schema is applied once per ` +
+              `column, restart PayPal Emulator: the schema is applied once per ` +
               `process.`,
             error,
           );
@@ -507,7 +507,7 @@ async function handle(req: Request): Promise<Response> {
     const message = `Request body exceeds the proxy's ${MAX_REQUEST_BODY_BYTES}-byte limit`;
     requestLogBody = "<request body over the proxy limit, not stored>";
     const responseBody = JSON.stringify({
-      name: "STUDIO_PAYLOAD_TOO_LARGE",
+      name: "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
       message,
     });
     await record({ status: 413, durationMs: 0, responseBody });
@@ -522,11 +522,11 @@ async function handle(req: Request): Promise<Response> {
   );
 
   // Poll-mode verification: PayPal never delivered a polled event, so PayPal
-  // cannot verify it — but Studio signed the forward, so Studio can. When a
-  // verify-webhook-signature call carries a STUDIO-POLL- transmission id,
+  // cannot verify it — but PayPal Emulator signed the forward, so PayPal Emulator can. When a
+  // verify-webhook-signature call carries a PAYPAL-EMULATOR-POLL- transmission id,
   // answer it locally (real HMAC check — tampering still FAILs) instead of
   // forwarding a doomed request to PayPal. Every other verification passes
-  // through untouched. The x-studio-verified-by header makes this explicit.
+  // through untouched. The x-paypal-emulator-verified-by header makes this explicit.
   if (
     req.method === "POST" &&
     path === "v1/notifications/verify-webhook-signature"
@@ -555,14 +555,14 @@ async function handle(req: Request): Promise<Response> {
         status: 200,
         durationMs: 0,
         responseBody,
-        // Verified by Studio's signing contract, not by the mode's target
+        // Verified by PayPal Emulator's signing contract, not by the mode's target
         target: "emulator",
       });
       return new NextResponse(responseBody, {
         status: 200,
         headers: {
           "content-type": "application/json",
-          "x-studio-verified-by": "studio-poll-signature",
+          "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
           [LOG_ID_HEADER]: logId,
         },
       });
@@ -645,7 +645,7 @@ async function handle(req: Request): Promise<Response> {
   }
 
   // The clock starts and stops around the forward and nothing else, so the
-  // figure the Requests page shows is the target's own round trip. Studio's
+  // figure the Requests page shows is the target's own round trip. PayPal Emulator's
   // writes (the API log row, and the observed order above) happen inside
   // `record` after the stop and are deliberately NOT in it: a developer
   // reads this number to judge PayPal, and folding local SQLite writes into
@@ -664,9 +664,9 @@ async function handle(req: Request): Promise<Response> {
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       // Same fence as the PayPal client (lib/paypal-http.ts): a redirect is a
       // FAILURE, not a hop. targetUrl is built from getApiBase(), so a
-      // loopback STUDIO_PAYPAL_API_BASE stand-in answering 307 could send the
+      // loopback PAYPAL_EMULATOR_PAYPAL_API_BASE stand-in answering 307 could send the
       // developer's request — and the Requests-page row that claims to
-      // describe it — to a host Studio was never pointed at. Undici drops the
+      // describe it — to a host PayPal Emulator was never pointed at. Undici drops the
       // caller's Authorization cross-origin, so the hop would arrive
       // unauthenticated; refusing it is both safer and honest about where the
       // call went.
@@ -696,8 +696,8 @@ async function handle(req: Request): Promise<Response> {
     return NextResponse.json(
       {
         name: refusedRedirect
-          ? "STUDIO_PROXY_REDIRECT_REFUSED"
-          : "STUDIO_PROXY_ERROR",
+          ? "PAYPAL_EMULATOR_PROXY_REDIRECT_REFUSED"
+          : "PAYPAL_EMULATOR_PROXY_ERROR",
         message,
       },
       { status: 502, headers: { [LOG_ID_HEADER]: logId } },
@@ -745,13 +745,13 @@ async function handle(req: Request): Promise<Response> {
         const message =
           error instanceof Error
             ? error.message
-            : "Studio could not record the cassette exchange.";
+            : "PayPal Emulator could not record the cassette exchange.";
         const cause =
           error instanceof Error && "cause" in error ? error.cause : error;
-        console.error(`[studio] ${message}`, cause);
+        console.error(`[paypal-emulator] ${message}`, cause);
         return "error-recording" as const;
       }
-      const message = `[studio] ${error.message}`;
+      const message = `[paypal-emulator] ${error.message}`;
       if ("cause" in error) console.warn(message, error.cause);
       else console.warn(message);
       return "error-malformed" as const;

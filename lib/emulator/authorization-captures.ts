@@ -6,7 +6,7 @@
  * amount sent, keeps the authorization open while `final_capture` is false,
  * and allows further captures until a final one, a void, or the sum of every
  * capture reaching its overage limit. Each capture is its own resource with
- * its own id, amount and refunds, so the one order row Studio keeps cannot
+ * its own id, amount and refunds, so the one order row PayPal Emulator keeps cannot
  * hold them; this ledger does, beside it, the way lib/emulator/payment-source.ts
  * keeps the card an order was created with.
  *
@@ -47,11 +47,11 @@ export interface AuthorizationLedger {
 const MAX_ENTRIES = 500;
 
 const globalForLedgers = globalThis as unknown as {
-  __studioAuthorizationCaptures?: Map<string, AuthorizationLedger>;
+  __paypalEmulatorAuthorizationCaptures?: Map<string, AuthorizationLedger>;
 };
 
 function store(): Map<string, AuthorizationLedger> {
-  return (globalForLedgers.__studioAuthorizationCaptures ??= new Map());
+  return (globalForLedgers.__paypalEmulatorAuthorizationCaptures ??= new Map());
 }
 
 function remember(orderId: string, ledger: AuthorizationLedger): void {

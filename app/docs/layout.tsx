@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { DocsNav, DocsNavDisclosure } from "@/components/docs/docs-nav";
-import { IconStudioMark } from "@/components/ui/icons";
+import { IconPayPalEmulatorMark } from "@/components/ui/icons";
 
 /**
  * Documentation shell — its own minimal chrome, separate from the
@@ -76,9 +76,9 @@ function DocsBrand({
       className={`flex h-14 items-center gap-2 border-b border-zinc-800 ${className}`}
     >
       <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-900 text-zinc-300">
-        <IconStudioMark />
+        <IconPayPalEmulatorMark />
       </span>
-      <span className="font-semibold text-zinc-100">PayPal Studio</span>
+      <span className="font-semibold text-zinc-100">PayPal Emulator</span>
       <span className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
         Docs
       </span>

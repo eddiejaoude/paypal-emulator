@@ -2,7 +2,7 @@
 
 /**
  * One plan in the form: the product it belongs to, its billing interval, a
- * price per currency and an optional trial. Removing it only stops Studio
+ * price per currency and an optional trial. Removing it only stops PayPal Emulator
  * managing it — an existing PayPal plan is never deleted.
  */
 

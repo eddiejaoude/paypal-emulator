@@ -1,21 +1,21 @@
 /**
  * The headless run endpoint (#352), against a real temporary data directory
- * and a fetch that stands in for Studio's own recording proxy, as
+ * and a fetch that stands in for PayPal Emulator's own recording proxy, as
  * workflow-action.test.ts drives the Run button's Server Action.
  *
- * @route /api/studio/workflows/run
+ * @route /api/paypal-emulator/workflows/run
  *
  * What a caller of the endpoint observes: a saved workflow runs through the
  * same Server Action the Run button calls and answers a bounded result; a
  * workflow that needs a buyer is refused before anything is sent; a body,
  * id or workflow it cannot run is refused with a reason; and nothing in the
- * answer carries the token Studio minted.
+ * answer carries the token PayPal Emulator minted.
  */
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import type * as RunRoute from "@/app/api/studio/workflows/run/route";
+import type * as RunRoute from "@/app/api/paypal-emulator/workflows/run/route";
 import type * as WorkflowStore from "@/lib/workflow-store";
 import { clearPayPalToken } from "@/lib/paypal-api";
 import {
@@ -78,7 +78,7 @@ function post(
   headers: Record<string, string> = {},
 ): Promise<Response> {
   return route.POST(
-    new Request("http://localhost:2999/api/studio/workflows/run", {
+    new Request("http://localhost:2999/api/paypal-emulator/workflows/run", {
       method: "POST",
       headers: { host: "localhost:2999", ...headers },
       body,
@@ -95,14 +95,17 @@ beforeEach(async () => {
     }
     return Response.json(
       { products: [] },
-      { status: listStatus, headers: { "x-studio-log-id": "req-1-abc" } },
+      {
+        status: listStatus,
+        headers: { "x-paypal-emulator-log-id": "req-1-abc" },
+      },
     );
   });
   vi.stubGlobal("fetch", fetchMock);
-  // Imported after tempDataDir has pointed STUDIO_DATA_DIR at this file's
+  // Imported after tempDataDir has pointed PAYPAL_EMULATOR_DATA_DIR at this file's
   // directory and fetch is stubbed, as workflow-action.test.ts does: a
   // static import would load the stores first (#285).
-  route = await import("@/app/api/studio/workflows/run/route");
+  route = await import("@/app/api/paypal-emulator/workflows/run/route");
   store = await import("@/lib/workflow-store");
 });
 
@@ -138,7 +141,7 @@ describe("running a saved workflow headlessly", () => {
       "http://127.0.0.1:2999/api/paypal/v1/catalogs/products?page_size=2",
     ]);
     // The run is stored the way an interactive one is, so it is on the
-    // run page of the Studio that ran it.
+    // run page of the PayPal Emulator that ran it.
     expect(await store.getRun(result.runId)).toMatchObject({
       status: "passed",
     });
@@ -168,7 +171,7 @@ describe("running a saved workflow headlessly", () => {
     const res = await post(JSON.stringify({ workflowId: id }));
     expect(res.status).toBe(422);
     expect(await res.json()).toEqual({
-      name: "STUDIO_WORKFLOW_NOT_HEADLESS",
+      name: "PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS",
       message: expect.stringMatching(/^Step 2 \(Buyer approves\) waits/),
     });
     expect(proxyCalls()).toEqual([]);
@@ -180,7 +183,7 @@ describe("running a saved workflow headlessly", () => {
     const res = await post(JSON.stringify({ workflowId: id }));
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
-      name: "STUDIO_WORKFLOW_NOT_RUN",
+      name: "PAYPAL_EMULATOR_WORKFLOW_NOT_RUN",
       message: expect.stringMatching(/no steps yet/),
     });
   });
@@ -196,7 +199,9 @@ describe("what it refuses", () => {
   ])("refuses %s with a 400", async (_, body) => {
     const res = await post(body);
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ name: "STUDIO_BAD_REQUEST" });
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_BAD_REQUEST",
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -204,7 +209,7 @@ describe("what it refuses", () => {
     const res = await post(JSON.stringify({ workflowId: "wf-0000000000ff" }));
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({
-      name: "STUDIO_WORKFLOW_NOT_FOUND",
+      name: "PAYPAL_EMULATOR_WORKFLOW_NOT_FOUND",
       message: "No saved workflow has the id wf-0000000000ff.",
     });
   });

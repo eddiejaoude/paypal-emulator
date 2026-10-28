@@ -14,7 +14,7 @@ import { LEAVE_SNAPSHOT_ACTION, SNAPSHOT_LABEL } from "@/lib/mode-copy";
  * dashboard page shows while it is on.
  *
  * It is `switchToSandbox`, the same switch the sidebar uses, so leaving
- * points Studio back at PayPal's sandbox and syncs nothing: the rows on
+ * points PayPal Emulator back at PayPal's sandbox and syncs nothing: the rows on
  * screen stay exactly as they were until the developer clicks Sync. The
  * action revalidates the dashboard layout, which is what takes this strip
  * away; `paypal:synced` is the nudge every mode switch sends so the header
@@ -23,7 +23,7 @@ import { LEAVE_SNAPSHOT_ACTION, SNAPSHOT_LABEL } from "@/lib/mode-copy";
 export function LeaveSnapshotButton() {
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      `Studio could not leave the ${SNAPSHOT_LABEL.toLowerCase()}. Reload ` +
+      `PayPal Emulator could not leave the ${SNAPSHOT_LABEL.toLowerCase()}. Reload ` +
       `the page to see where it is pointed, then try again.`,
   });
 

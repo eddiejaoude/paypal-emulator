@@ -1,6 +1,6 @@
 /**
  * `components/layout/header/sandbox-switcher` — the header control that says
- * which sandbox app Studio is authenticated as and changes it (#274 phase 4).
+ * which sandbox app PayPal Emulator is authenticated as and changes it (#274 phase 4).
  *
  * The contract worth defending here is the part a screen-reader or keyboard
  * user meets, which no server-side test can see: the menu roles, which row is
@@ -410,7 +410,7 @@ describe("SandboxSwitcher", () => {
 
     expect(actions.saveCredentialProfile).toHaveBeenCalledTimes(1);
     // A profile added from the header ACTIVATES; it does not decide for the
-    // developer whether Studio is reading offline or sandbox data.
+    // developer whether PayPal Emulator is reading offline or sandbox data.
     expect(actions.saveCredentialProfile.mock.calls[0]![0]).toMatchObject({
       label: "Third sandbox",
       activateAsDataSource: false,
@@ -807,7 +807,7 @@ describe("SandboxSwitcher", () => {
         ),
       );
       expect(receipt.textContent).toBe(
-        "Saved for PayPal sandbox mode. Studio is still using the local " +
+        "Saved for PayPal sandbox mode. PayPal Emulator is still using the local " +
           "emulator; it will authenticate as “Checkout sandbox” the next time " +
           "it reaches PayPal.",
       );
@@ -825,7 +825,7 @@ describe("SandboxSwitcher", () => {
       // controls are the strings that DISCRIMINATE: the unpinned note sends
       // the developer to them, this one must not.
       const panel = within(screen.getByTestId("sandbox-menu"));
-      expect(panel.getByText(/STUDIO_OFFLINE=1/)).not.toBeNull();
+      expect(panel.getByText(/PAYPAL_EMULATOR_OFFLINE=1/)).not.toBeNull();
       expect(panel.queryByText(/Switch to PayPal sandbox & sync/)).toBeNull();
       expect(panel.queryByText(/API target control in the sidebar/)).toBeNull();
 
@@ -833,23 +833,23 @@ describe("SandboxSwitcher", () => {
 
       const receipt = await waitFor(() =>
         within(screen.getByRole("status", { name: SUCCESS_REGION })).getByText(
-          /once STUDIO_OFFLINE=1 is removed/,
+          /once PAYPAL_EMULATOR_OFFLINE=1 is removed/,
         ),
       );
       expect(receipt.textContent).toBe(
-        "Saved. Studio will authenticate as “Checkout sandbox” once " +
-          "STUDIO_OFFLINE=1 is removed. It is still using the local emulator.",
+        "Saved. PayPal Emulator will authenticate as “Checkout sandbox” once " +
+          "PAYPAL_EMULATOR_OFFLINE=1 is removed. It is still using the local emulator.",
       );
     });
 
     it("says the mode in the chip's accessible name, not only in the panel", () => {
       renderSwitcher(ALL, { offline: true });
 
-      // A screen-reader user was told which app Studio is authenticated as
+      // A screen-reader user was told which app PayPal Emulator is authenticated as
       // and never that nothing it does reaches PayPal.
       expect(face().getAttribute("aria-label")).toBe(
         "Sandbox app: Marketplace sandbox, not in use, credentials verified " +
-          "with PayPal. Studio is using the local emulator, and this choice " +
+          "with PayPal. PayPal Emulator is using the local emulator, and this choice " +
           "is saved for PayPal sandbox mode. Choose a sandbox app.",
       );
     });
@@ -892,7 +892,7 @@ describe("SandboxSwitcher", () => {
         ),
       );
       expect(receipt.textContent).toBe(
-        "Saved for PayPal sandbox mode. Studio is still using the local " +
+        "Saved for PayPal sandbox mode. PayPal Emulator is still using the local " +
           "emulator; it will authenticate as “Third sandbox” the next time it " +
           "reaches PayPal.",
       );

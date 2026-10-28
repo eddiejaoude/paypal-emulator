@@ -6,7 +6,7 @@ import type { AxeResults, Result as Violation } from "axe-core";
 /**
  * The axe audit every route in e2e/a11y.spec.ts runs through (#73 §2.8).
  *
- * Studio carries an `accessibility` label and hand-written evidence — one
+ * PayPal Emulator carries an `accessibility` label and hand-written evidence — one
  * canvas-composited contrast measurement, a scattering of `aria-pressed` /
  * `role=dialog` assertions — and nothing automated behind it. This fixture is
  * the automated half: WCAG 2 A/AA plus axe's best-practice rules over the
@@ -204,7 +204,7 @@ export async function expectNoSeriousA11yViolations(
  *
  * A workaround for an axe-core defect, measured on 4.13.0, the latest release
  * when this was written. axe files each node in a grid per scroll region,
- * clipped to its `overflow: hidden` ancestors (in Studio, the viewport-tall
+ * clipped to its `overflow: hidden` ancestors (in PayPal Emulator, the viewport-tall
  * <body>), then locates a scroll region nested in another by the inner
  * region's UNCLIPPED midpoint (getRectStack in axe-core's axe.js). When that
  * midpoint is below the clipped grid, color-contrast throws "Element midpoint
@@ -213,7 +213,7 @@ export async function expectNoSeriousA11yViolations(
  * payload <pre> ran from y=614 to y=1832 inside the scrolling drawer body,
  * and 12 of the 13 seeded deliveries threw; the catalog diff's code block
  * inside the scrolling <main> threw the same way.
- * A ten-line page with nothing from Studio reproduces it, and it passes with
+ * A ten-line page with nothing from PayPal Emulator reproduces it, and it passes with
  * <body> not clipped. Upstream: the same assertion was fixed for text rects
  * in dequelabs/axe-core#4253, and dequelabs/axe-core#4799 (open) is the
  * scroll-region grid placement it rests on; neither covers this path.

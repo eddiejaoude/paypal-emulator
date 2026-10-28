@@ -98,7 +98,7 @@ const FEED_LINK = {
  * answer said no.
  */
 const EMULATOR_REFUSED =
-  "Studio's emulator refused that subscription action and gave no reason. " +
+  "The local emulator refused that subscription action and gave no reason. " +
   "Reload the page to see the subscription's status, then try again.";
 
 /**
@@ -114,17 +114,17 @@ const LIFECYCLE: Record<
   suspend: {
     status: "SUSPENDED",
     event: WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED,
-    reason: "Suspended from PayPal Studio",
+    reason: "Suspended from PayPal Emulator",
   },
   cancel: {
     status: "CANCELLED",
     event: WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED,
-    reason: "Cancelled from PayPal Studio",
+    reason: "Cancelled from PayPal Emulator",
   },
   activate: {
     status: "ACTIVE",
     event: WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
-    reason: "Reactivated from PayPal Studio",
+    reason: "Reactivated from PayPal Emulator",
   },
 };
 
@@ -174,7 +174,7 @@ export type ReviseSubscriberResult = SubscriberActionResult & {
 /**
  * Request a plan change (revise). Real semantics in both modes: the plan
  * does NOT change yet — the returned approveUrl is where the buyer consents
- * (offline: Studio's approval page; online: real PayPal).
+ * (offline: PayPal Emulator's approval page; online: real PayPal).
  */
 export async function reviseSubscriber(
   subscriptionId: string,
@@ -227,7 +227,7 @@ export async function approveSubscriber(
   if (frozen) return frozen;
   if (!(await isOffline())) {
     return fail(
-      "Buyer approval happens at PayPal when Studio is online. Open the subscription's approve link instead.",
+      "Buyer approval happens at PayPal when PayPal Emulator is online. Open the subscription's approve link instead.",
     );
   }
   try {
@@ -312,11 +312,11 @@ const NOT_BILLING_YET = "Only ACTIVE subscriptions bill";
 
 /**
  * The refusal for a billing simulation on a subscription whose price nothing
- * stated (#881): a charge needs an amount and a currency, and Studio will not
+ * stated (#881): a charge needs an amount and a currency, and PayPal Emulator will not
  * pick either for it.
  */
 const PRICE_UNKNOWN =
-  "Studio does not know this subscription's price, so it cannot simulate a charge for it. Its price is set once an event states one.";
+  "PayPal Emulator does not know this subscription's price, so it cannot simulate a charge for it. Its price is set once an event states one.";
 
 /** Advance an ISO date by one plan billing interval (defaults to a month). */
 async function advanceByPlanInterval(

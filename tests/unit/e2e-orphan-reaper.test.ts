@@ -229,7 +229,7 @@ describe("what the reaper may kill", () => {
       "a cloudflared publishing port 3699",
     ]);
 
-    // The developer's own tunnel: lib/tunnel.ts publishes the port Studio is
+    // The developer's own tunnel: lib/tunnel.ts publishes the port PayPal Emulator is
     // bound to, 2999 under `npm run dev`. It must survive, and the run must
     // stop instead.
     const developers = classifyHolders(

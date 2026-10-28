@@ -1,0 +1,370 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "PayPal Emulator Runtime",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/eddiejaoude/paypal-emulator",
+      "revision": "d472a12fb1c5bc01c7e0074a17b9bf42cb6e6997"
+    },
+    "viewBox": [1600, 680]
+  },
+  "components": [
+    {
+      "id": "paypal-sandbox",
+      "type": "external",
+      "label": "PayPal Sandbox",
+      "pos": [20, 300],
+      "size": [145, 66],
+      "sources": [
+        {
+          "path": "lib/env.ts",
+          "line": 226,
+          "label": "Sandbox API base"
+        },
+        {
+          "path": "README.md",
+          "line": 302,
+          "end_line": 321,
+          "label": "Webhook modes"
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-tunnel",
+      "type": "cloud",
+      "label": "Cloudflare Quick Tunnel",
+      "pos": [245, 300],
+      "size": [155, 66],
+      "sources": [
+        {
+          "path": "lib/tunnel.ts",
+          "line": 1,
+          "end_line": 29,
+          "label": "Tunnel lifecycle"
+        },
+        {
+          "path": "lib/tunnel.ts",
+          "line": 48,
+          "end_line": 61,
+          "label": "Loopback target"
+        }
+      ]
+    },
+    {
+      "id": "webhook-route",
+      "type": "backend",
+      "label": "Webhook Ingress",
+      "tag": "1 MB cap",
+      "pos": [475, 300],
+      "size": [155, 70],
+      "sources": [
+        {
+          "path": "app/api/webhooks/paypal/route.ts",
+          "line": 53,
+          "end_line": 87,
+          "label": "Origin and profile routing"
+        },
+        {
+          "path": "lib/webhook-ingest.ts",
+          "line": 108,
+          "end_line": 125,
+          "label": "Public body limit"
+        }
+      ]
+    },
+    {
+      "id": "verification-policy",
+      "type": "security",
+      "label": "Verification + Policy",
+      "tag": "Verify within 5s",
+      "pos": [715, 300],
+      "size": [165, 70],
+      "sources": [
+        {
+          "path": "lib/webhook-ingest.ts",
+          "line": 186,
+          "end_line": 271,
+          "label": "Origin-specific verification"
+        },
+        {
+          "path": "lib/webhook-ingest.ts",
+          "line": 792,
+          "end_line": 833,
+          "label": "Verification and decision"
+        }
+      ]
+    },
+    {
+      "id": "local-store",
+      "type": "database",
+      "label": "Local Durable State",
+      "tag": "Store before forward",
+      "pos": [945, 300],
+      "size": [165, 70],
+      "sources": [
+        {
+          "path": "lib/db.ts",
+          "line": 18,
+          "end_line": 38,
+          "label": "Per-environment SQLite"
+        },
+        {
+          "path": "lib/state-store.ts",
+          "line": 18,
+          "end_line": 31,
+          "label": "Shared state file"
+        },
+        {
+          "path": "lib/webhook-ingest.ts",
+          "line": 856,
+          "end_line": 879,
+          "label": "Persist-first delivery"
+        }
+      ]
+    },
+    {
+      "id": "forwarder",
+      "type": "backend",
+      "label": "Async Forwarder",
+      "tag": "5s timeout",
+      "pos": [1180, 300],
+      "size": [150, 70],
+      "sources": [
+        {
+          "path": "lib/webhook-ingest.ts",
+          "line": 355,
+          "end_line": 404,
+          "label": "Queued forwarding"
+        },
+        {
+          "path": "lib/forward.ts",
+          "line": 84,
+          "end_line": 139,
+          "label": "Forward request"
+        }
+      ]
+    },
+    {
+      "id": "developer-app",
+      "type": "external",
+      "label": "Developer App",
+      "pos": [1405, 300],
+      "size": [130, 66],
+      "sources": [
+        {
+          "path": "lib/env.ts",
+          "line": 373,
+          "end_line": 375,
+          "label": "Forward target"
+        },
+        {
+          "path": "README.md",
+          "line": 233,
+          "end_line": 236,
+          "label": "Handler configuration"
+        }
+      ]
+    },
+    {
+      "id": "poll-relay",
+      "type": "backend",
+      "label": "Poll Relay",
+      "tag": "Durable watermark",
+      "pos": [720, 105],
+      "size": [155, 70],
+      "sources": [
+        {
+          "path": "lib/poller.ts",
+          "line": 1,
+          "end_line": 45,
+          "label": "Polling and dedupe"
+        },
+        {
+          "path": "lib/poller.ts",
+          "line": 226,
+          "end_line": 253,
+          "label": "Poll startup"
+        }
+      ]
+    },
+    {
+      "id": "paypal-emulator-ui",
+      "type": "frontend",
+      "label": "PayPal Emulator Dashboard",
+      "pos": [945, 105],
+      "size": [165, 70],
+      "sources": [
+        {
+          "path": "app/api/paypal-emulator/stream/route.ts",
+          "line": 14,
+          "end_line": 24,
+          "label": "SSE refresh contract"
+        },
+        {
+          "path": "app/dashboard/page.tsx",
+          "line": 272,
+          "label": "Dashboard entry"
+        }
+      ]
+    },
+    {
+      "id": "offline-emulator",
+      "type": "backend",
+      "label": "Offline Emulator",
+      "tag": "No internet",
+      "pos": [475, 500],
+      "size": [155, 70],
+      "sources": [
+        {
+          "path": "lib/env.ts",
+          "line": 61,
+          "end_line": 89,
+          "label": "Offline mode"
+        },
+        {
+          "path": "README.md",
+          "line": 26,
+          "end_line": 43,
+          "label": "Emulator runtime"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Developer workstation: loopback-only PayPal Emulator and local app",
+      "wraps": [
+        "webhook-route",
+        "verification-policy",
+        "local-store",
+        "forwarder",
+        "developer-app",
+        "poll-relay",
+        "paypal-emulator-ui",
+        "offline-emulator"
+      ],
+      "pad": 24
+    },
+    {
+      "kind": "security-group",
+      "label": "Public ingress trust boundary: registered tunnel POST only",
+      "wraps": ["webhook-route", "verification-policy"],
+      "pad": 14
+    }
+  ],
+  "connections": [
+    {
+      "id": "paypal-to-tunnel",
+      "from": "paypal-sandbox",
+      "to": "cloudflare-tunnel",
+      "label": "signed HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "tunnel-to-ingress",
+      "from": "cloudflare-tunnel",
+      "to": "webhook-route",
+      "label": "public POST",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ingress-to-verification",
+      "from": "webhook-route",
+      "to": "verification-policy",
+      "label": "raw delivery",
+      "variant": "emphasis"
+    },
+    {
+      "id": "verification-to-store",
+      "from": "verification-policy",
+      "to": "local-store",
+      "label": "verdict",
+      "variant": "emphasis"
+    },
+    {
+      "id": "store-to-forwarder",
+      "from": "local-store",
+      "to": "forwarder",
+      "label": "approved",
+      "variant": "emphasis"
+    },
+    {
+      "id": "forwarder-to-app",
+      "from": "forwarder",
+      "to": "developer-app",
+      "label": "async POST",
+      "variant": "emphasis"
+    },
+    {
+      "id": "paypal-to-poller",
+      "from": "paypal-sandbox",
+      "to": "poll-relay",
+      "label": "authenticated polling",
+      "fromSide": "top",
+      "toSide": "left",
+      "via": [
+        [92.5, 230],
+        [696, 230],
+        [696, 140]
+      ],
+      "variant": "dashed"
+    },
+    {
+      "id": "poller-to-policy",
+      "from": "poll-relay",
+      "to": "verification-policy",
+      "label": "provenance-trusted event",
+      "labelDy": 24,
+      "fromSide": "bottom",
+      "toSide": "top",
+      "variant": "dashed"
+    },
+    {
+      "id": "emulator-to-ingress",
+      "from": "offline-emulator",
+      "to": "webhook-route",
+      "label": "locally signed delivery",
+      "variant": "dashed"
+    },
+    {
+      "id": "store-to-ui",
+      "from": "local-store",
+      "to": "paypal-emulator-ui",
+      "label": "queries + SSE refresh",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Runtime modes",
+      "items": [
+        "Sandbox mode targets https://api-m.sandbox.paypal.com; offline mode targets /api/mock on loopback.",
+        "There is no live mode: production intent is rejected before app requests are served.",
+        "The recording proxy at /api/paypal keeps one client base URL and redacts stored request/response logs."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Trust and forwarding",
+      "items": [
+        "PayPal Emulator binds to 127.0.0.1 and has no authentication; it must not be exposed directly.",
+        "The Quick Tunnel exposes only webhook POST ingress; local management routes remain host-gated.",
+        "Tunnel deliveries are forwarded only after PayPal verification; unavailable verification is held and answered 503 for redelivery."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "State and delivery semantics",
+      "items": [
+        "Each sandbox profile has its own SQLite file; offline data is isolated in offline.db.",
+        "Events are durably deduplicated and stored before asynchronous forwarding to PAYPAL_EMULATOR_FORWARD_URL.",
+        "Browser tabs receive SSE invalidations, then refresh server-rendered views from persisted state."
+      ]
+    }
+  ]
+}

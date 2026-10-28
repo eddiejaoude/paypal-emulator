@@ -1,7 +1,7 @@
 import { IconExternal } from "@/components/ui/icons";
 
 /**
- * What PayPal's own webhook simulator cannot do, and what Studio does instead
+ * What PayPal's own webhook simulator cannot do, and what PayPal Emulator does instead
  * (#1026). One component for the two first surfaces that say it, the landing
  * hero and the setup wizard's Welcome step, so they cannot drift apart.
  * README.md's intro carries the same two sentences by hand, because Markdown
@@ -15,7 +15,7 @@ import { IconExternal } from "@/components/ui/icons";
  * self-verified with the webhook id `WEBHOOK_ID`, so a bare "cannot be
  * verified" would overstate it.
  *
- * Studio's half is what already ships: emulator deliveries are signed
+ * PayPal Emulator's half is what already ships: emulator deliveries are signed
  * SHA256withRSA, the emulator's own verify-webhook-signature recomputes the
  * signature rather than answering SUCCESS (README, "Webhook signature
  * verification: real, even offline"), and the webhook drawer's Retry forward
@@ -48,9 +48,9 @@ export function SandboxLimits({
       </a>{" "}
       only posts to a listener it can reach on HTTPS port 443, and its events
       cannot be resent, and cannot be verified through PayPal&apos;s
-      verify-webhook-signature endpoint. Studio delivers signed events to your
-      app on localhost, verifies them on its own copy of that endpoint, and
-      resends them.
+      verify-webhook-signature endpoint. PayPal Emulator delivers signed events
+      to your app on localhost, verifies them on its own copy of that endpoint,
+      and resends them.
     </p>
   );
 }

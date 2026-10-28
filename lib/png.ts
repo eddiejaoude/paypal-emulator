@@ -1,7 +1,7 @@
 /**
  * A minimal PNG writer: 8-bit greyscale, no interlacing, one IDAT.
  *
- * Studio needs exactly one image at runtime — the invoice QR code the
+ * PayPal Emulator needs exactly one image at runtime — the invoice QR code the
  * Invoicing v2 emulator answers `generate-qr-code` with — and a QR code is
  * two colours on a square grid. That is the smallest possible PNG subset, and
  * writing it here costs less than an image dependency: the deflate and the

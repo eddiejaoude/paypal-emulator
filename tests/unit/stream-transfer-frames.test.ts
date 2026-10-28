@@ -1,5 +1,5 @@
 /**
- * The typed half of GET /api/studio/stream (#523), beside the generic frame
+ * The typed half of GET /api/paypal-emulator/stream (#523), beside the generic frame
  * contract tests/unit/stream-listener-cleanup.test.ts already pins.
  *
  * Three rules worth a wire each:
@@ -9,7 +9,7 @@
  *                       row changes, so the route cannot infer direction.
  *   REFRESH_UI        → "data: webhook" ONLY. The generic frame carries no
  *                       kind or direction.
- *   STUDIO_TRANSFER   → "event: transfer" ONLY. The producer supplies the
+ *   PAYPAL_EMULATOR_TRANSFER   → "event: transfer" ONLY. The producer supplies the
  *                       complete, truthful movement and outcome.
  *
  * Plus the same listener-leak property for the third subscription.
@@ -19,15 +19,15 @@ import { describe, expect, it } from "vitest";
 import {
   eventBus,
   REFRESH_UI,
-  STUDIO_TRANSFER,
+  PAYPAL_EMULATOR_TRANSFER,
   WEBHOOK_RECEIVED,
 } from "@/lib/event-bus";
-import { GET } from "@/app/api/studio/stream/route";
+import { GET } from "@/app/api/paypal-emulator/stream/route";
 import { loopbackRequest } from "../support/loopback-request";
 
 /** Connect and hand back a decoded frame reader plus the closer. */
 async function connect() {
-  const res = await GET(loopbackRequest("/api/studio/stream"));
+  const res = await GET(loopbackRequest("/api/paypal-emulator/stream"));
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   const frame = async () => decoder.decode((await reader.read()).value);
@@ -43,7 +43,7 @@ describe("typed transfer frames", () => {
     eventBus.emit(WEBHOOK_RECEIVED);
     expect(await frame()).toBe("data: webhook\n\n");
 
-    eventBus.emit(STUDIO_TRANSFER, {
+    eventBus.emit(PAYPAL_EMULATOR_TRANSFER, {
       kind: "webhook",
       direction: "outbound",
       outcome: "failed",
@@ -65,7 +65,7 @@ describe("typed transfer frames", () => {
     // If REFRESH_UI had produced a typed frame, it would be waiting in the
     // reader right now — so the next frame after a typed emit must be THAT
     // emit, byte for byte.
-    eventBus.emit(STUDIO_TRANSFER, {
+    eventBus.emit(PAYPAL_EMULATOR_TRANSFER, {
       kind: "sync",
       direction: "inbound",
       outcome: "ok",
@@ -77,11 +77,11 @@ describe("typed transfer frames", () => {
     await close();
   });
 
-  it("forwards a STUDIO_TRANSFER payload verbatim and refreshes nothing", async () => {
+  it("forwards a PAYPAL_EMULATOR_TRANSFER payload verbatim and refreshes nothing", async () => {
     const { frame, close } = await connect();
     await frame();
 
-    eventBus.emit(STUDIO_TRANSFER, {
+    eventBus.emit(PAYPAL_EMULATOR_TRANSFER, {
       kind: "api-request",
       direction: "outbound",
       outcome: "failed",
@@ -100,9 +100,9 @@ describe("typed transfer frames", () => {
   });
 
   it("releases the transfer listener when the tab goes away", async () => {
-    const before = eventBus.listenerCount(STUDIO_TRANSFER);
+    const before = eventBus.listenerCount(PAYPAL_EMULATOR_TRANSFER);
     const { close } = await connect();
     await close();
-    expect(eventBus.listenerCount(STUDIO_TRANSFER)).toBe(before);
+    expect(eventBus.listenerCount(PAYPAL_EMULATOR_TRANSFER)).toBe(before);
   });
 });

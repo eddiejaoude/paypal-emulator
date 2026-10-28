@@ -1,5 +1,5 @@
 /**
- * The MCP tool catalogue — one entry per Studio capability an agent can drive.
+ * The MCP tool catalogue — one entry per PayPal Emulator capability an agent can drive.
  *
  * Every handler is a thin wrapper over the SAME functions the dashboard uses:
  * reads go through lib/paypal (the local mirror + sample fallback), and
@@ -13,11 +13,11 @@
  * the route lean; the heavy modules load only when a tool is actually called.
  * An eslint rule (eslint.config.mjs) enforces the lazy convention.
  *
- * Failures surface honestly: Studio's actions resolve with {success:false} on
+ * Failures surface honestly: PayPal Emulator's actions resolve with {success:false} on
  * error, so every mutating handler routes the result through `unwrap` (or the
  * tunnel/poller equivalents) to turn a failed action into an isError result.
  *
- * Safety: nothing here can escalate Studio into sandbox it isn't already
+ * Safety: nothing here can escalate PayPal Emulator into sandbox it isn't already
  * configured for. `set_mode`/`sync` need a stored sandbox profile, and both
  * are refused server-side without one (app/actions/sync.ts) with the same
  * message a browser gets.
@@ -111,7 +111,7 @@ function idTool(
  * (#495 review, 4046799932).
  */
 const EMULATOR_REFUSED =
-  "Studio's emulator refused to create that invoice and gave no reason. " +
+  "The local emulator refused to create that invoice and gave no reason. " +
   "Check the amount and the recipient, then call again.";
 
 /**
@@ -145,7 +145,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "get_status",
     description:
-      "Studio's current mode (offline/sandbox), whether it is showing the " +
+      "PayPal Emulator's current mode (offline/sandbox), whether it is showing the " +
       "sandbox snapshot (the active sandbox app's last-synced data with every " +
       "PayPal call and every write refused), which sandbox profile it is " +
       "authenticating as, the webhook forward URL, and whether the tunnel or " +
@@ -196,19 +196,19 @@ export const TOOLS: McpTool[] = [
   {
     name: "list_payments",
     description:
-      "List payments from Studio's local mirror, newest first. Each row is " +
+      "List payments from PayPal Emulator's local mirror, newest first. Each row is " +
       'tagged `kind`: "order" is an Orders v2 resource and carries a real ' +
       '`intent`; "transaction" is a Transaction Search reporting record, ' +
       "which has NO intent (its link to another PayPal resource, when PayPal " +
       "reports one, is paypalReferenceId + paypalReferenceType). " +
-      "PROVENANCE: `source` records where Studio got the row. `reporting` " +
+      "PROVENANCE: `source` records where PayPal Emulator got the row. `reporting` " +
       "is PayPal's own Transaction Search, and `emulator` is the offline " +
       "emulator standing in for it; `proxy` and `orders_api` are payments " +
-      "Studio observed itself, ahead of PayPal publishing them. Only the " +
+      "PayPal Emulator observed itself, ahead of PayPal publishing them. Only the " +
       "first two are counted in the revenue and payment totals the other " +
       "tools report, so an observed row shows up here but not in " +
       "`get_dashboard_stats`. " +
-      "IDS: `id` is STUDIO's row key. It addresses one row in this mirror " +
+      "IDS: `id` is PAYPAL EMULATOR's row key. It addresses one row in this mirror " +
       "and is not a PayPal id, so never send it to a PayPal API. A " +
       "transaction's PayPal id is `transactionId` (PayPal's transaction_id, " +
       "not necessarily a capture id); an order's PayPal id is its `id`. " +
@@ -233,7 +233,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "list_subscriptions",
     description:
-      "List subscribers from Studio's local store. On sandbox, a subscriber " +
+      "List subscribers from PayPal Emulator's local store. On sandbox, a subscriber " +
       "only appears after its BILLING.SUBSCRIPTION.* webhook has been received " +
       "(PayPal has no list-all endpoint). Start the tunnel or poller to catch them. " +
       "`status` is one of PayPal's documented subscription statuses " +
@@ -241,7 +241,7 @@ export const TOOLS: McpTool[] = [
       "UNKNOWN when PayPal reported a status this build does not document. " +
       "UNKNOWN is never a stand-in for one of the six. " +
       "`price` is `{ amount, currency }`, or null when nothing PayPal sent " +
-      "states it (no payment yet, and no plan price Studio could read). " +
+      "states it (no payment yet, and no plan price PayPal Emulator could read). " +
       "Null is not zero: leave it out of any total.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
@@ -251,7 +251,7 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "list_plans",
-    description: "List billing plans from Studio's local mirror.",
+    description: "List billing plans from PayPal Emulator's local mirror.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
       const { listPlans } = await import("@/lib/paypal");
@@ -261,14 +261,14 @@ export const TOOLS: McpTool[] = [
   {
     name: "list_webhook_events",
     description:
-      "List webhook events Studio has received (via tunnel/poller), newest " +
+      "List webhook events PayPal Emulator has received (via tunnel/poller), newest " +
       "first: what your handler was actually delivered. Each event carries " +
       "four independent states: `status` (DELIVERED / FAILED / BLOCKED: " +
-      "Studio refused to forward it / PENDING: no forward target), " +
-      "`verification` (verified | studio-signed | polled | failed | " +
+      "PayPal Emulator refused to forward it / PENDING: no forward target), " +
+      "`verification` (verified | paypal-emulator-signed | polled | failed | " +
       "verification-pending | unverified), `origin` (tunnel | local | " +
       "unknown), and `processed` (true, false, or null when the event " +
-      "predates Studio tracking it: null means unknown, not 'no'). A false " +
+      "predates PayPal Emulator tracking it: null means unknown, not 'no'). A false " +
       "`processed` may carry `processedReason` (body-not-json | no-resource " +
       "| no-subscription-id | no-price | unsupported-event-type | failed; failed " +
       "means the server log has the error under the event id).",
@@ -292,7 +292,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "get_health",
     description:
-      "Run Studio's integration health checks against the current mode " +
+      "Run PayPal Emulator's integration health checks against the current mode " +
       "(sandbox profile, API reachability, webhook endpoints, forward target).",
     inputSchema: NO_ARGS,
     handler: async () => {
@@ -316,7 +316,7 @@ export const TOOLS: McpTool[] = [
     name: "get_diagnostics",
     description:
       "The redacted diagnostic bundle, the same object the Settings page " +
-      "previews and exports: Studio's version and mode, presence flags for " +
+      "previews and exports: PayPal Emulator's version and mode, presence flags for " +
       "every environment variable it reads (never a value), the last 20 sync " +
       "runs, the health checks, 50 API requests (method/path/status/duration/" +
       "debugId) and 50 webhook deliveries (verification/origin/forward " +
@@ -333,10 +333,10 @@ export const TOOLS: McpTool[] = [
   {
     name: "sync",
     description:
-      "Pull real PayPal data into Studio's local mirror so reads reflect real " +
-      "sandbox state. If Studio is parked offline but a sandbox profile is " +
+      "Pull real PayPal data into PayPal Emulator's local mirror so reads reflect real " +
+      "sandbox state. If PayPal Emulator is parked offline but a sandbox profile is " +
       "stored, this LEAVES offline mode and calls the real PayPal API. Pass " +
-      "exitOffline:true to confirm. With STUDIO_OFFLINE=1 it just reseeds the " +
+      "exitOffline:true to confirm. With PAYPAL_EMULATOR_OFFLINE=1 it just reseeds the " +
       "sample data; with no stored sandbox profile it refuses. Omit `type` " +
       "to sync everything, or pass one of " +
       "transactions | plans | webhook_endpoints | webhook_events. A full sync " +
@@ -356,7 +356,7 @@ export const TOOLS: McpTool[] = [
         type: "boolean",
         description:
           "Confirm leaving offline mode to hit real PayPal (required when " +
-          "Studio is parked offline with a sandbox profile stored).",
+          "PayPal Emulator is parked offline with a sandbox profile stored).",
       },
     }),
     handler: async (args) => {
@@ -366,7 +366,7 @@ export const TOOLS: McpTool[] = [
         await import("@/lib/state-store");
 
       // Refuse a surprise exit from offline-by-choice: a sandbox profile is
-      // stored, offline is a choice rather than an operator pin, Studio is
+      // stored, offline is a choice rather than an operator pin, PayPal Emulator is
       // parked on the sample data, and the agent didn't opt in. With no
       // profile there is nothing to exit TO, so the action's own refusal
       // (the shared add-a-sandbox message) is the honest answer instead of
@@ -377,7 +377,7 @@ export const TOOLS: McpTool[] = [
         (await getDataSource()) === "mock";
       if (offlineByChoice && args.exitOffline !== true) {
         throw new Error(
-          "Studio is parked in offline mode. Syncing will leave offline and " +
+          "PayPal Emulator is parked in offline mode. Syncing will leave offline and " +
             "call the real PayPal API. Pass exitOffline:true to confirm.",
         );
       }
@@ -392,10 +392,10 @@ export const TOOLS: McpTool[] = [
   {
     name: "set_mode",
     description:
-      "Switch Studio between 'offline' (built-in emulator + samples) and " +
+      "Switch PayPal Emulator between 'offline' (built-in emulator + samples) and " +
       "'sandbox' (a stored sandbox profile's credentials). Non-destructive. " +
       "Switching to sandbox needs at least one saved sandbox profile: " +
-      "without one it refuses and tells you to add a sandbox. Studio has no " +
+      "without one it refuses and tells you to add a sandbox. PayPal Emulator has no " +
       "production mode.",
     inputSchema: object(
       {
@@ -438,7 +438,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "start_polling",
     description:
-      "Start poll-mode webhook relay (no tunnel): Studio pulls new events from " +
+      "Start poll-mode webhook relay (no tunnel): PayPal Emulator pulls new events from " +
       "PayPal every few seconds and forwards them. Stops the tunnel if running.",
     inputSchema: NO_ARGS,
     handler: async () =>
@@ -528,9 +528,9 @@ export const TOOLS: McpTool[] = [
   {
     name: "refund_order",
     description:
-      "Offline only. Refunds a captured payment in Studio's emulator, fully " +
+      "Offline only. Refunds a captured payment in the local emulator, fully " +
       "or (with `amount`) partially. Pass the Orders v2 id of an order " +
-      "already in Studio's store. The capture id is derived from the order " +
+      "already in PayPal Emulator's store. The capture id is derived from the order " +
       "id by the emulator, so this never runs against real PayPal; refund a " +
       "real payment from your PayPal account. A Transaction Search reporting " +
       "row is refused too: it has no order lifecycle to advance, and its " +
@@ -653,8 +653,8 @@ export const TOOLS: McpTool[] = [
   {
     name: "fire_mock_webhook",
     description:
-      "Deliver a Studio-signed webhook event straight to the forward target " +
-      "(set in Studio's Settings, or by STUDIO_FORWARD_URL): no tunnel, no " +
+      "Deliver a PayPal Emulator-signed webhook event straight to the forward target " +
+      "(set in PayPal Emulator's Settings, or by PAYPAL_EMULATOR_FORWARD_URL): no tunnel, no " +
       "PayPal account. Works offline. Needs a forward target set.",
     inputSchema: object(
       {
@@ -675,11 +675,11 @@ export const TOOLS: McpTool[] = [
   {
     name: "list_invoices",
     description:
-      "List invoices from Studio's emulated Invoicing v2 store, newest " +
+      "List invoices from PayPal Emulator's emulated Invoicing v2 store, newest " +
       "first. Each row carries its PayPal `id` (INV2-…), the merchant-facing " +
       "`number`, the `status` (DRAFT | SENT | PARTIALLY_PAID | PAID | " +
       "CANCELLED), the total, and how much has been paid. Read " +
-      "`amount - paidAmount` for what is still owed. Offline only: Studio " +
+      "`amount - paidAmount` for what is still owed. Offline only: PayPal Emulator " +
       "does not mirror PayPal's Invoicing API.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
@@ -724,7 +724,7 @@ export const TOOLS: McpTool[] = [
       // current, and outside the emulator that is the sandbox app's own file.
       // The snapshot's refusal (#292) first, because it names the one way
       // out of that state; then the actions' offline-only refusal (#668),
-      // because Studio's sync does not mirror PayPal's Invoicing API and an
+      // because PayPal Emulator's sync does not mirror PayPal's Invoicing API and an
       // emulator draft in that file is an invoice PayPal never held.
       const { sandboxSnapshotActive } = await import("@/lib/state-store");
       if (sandboxSnapshotActive()) {

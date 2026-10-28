@@ -5,7 +5,7 @@ import { CatalogEditor } from "@/components/dashboard/catalog";
 import { fmtCurrency } from "@/lib/format";
 import { catalogTargetLabel } from "@/lib/catalog/present";
 import { LEAVE_SNAPSHOT_ACTION, SNAPSHOT_LABEL } from "@/lib/mode-copy";
-import type { StudioMode } from "@/lib/env";
+import type { PayPalEmulatorMode } from "@/lib/env";
 import type { NormalizedPlan } from "@/lib/catalog/schema";
 import type { Change } from "@/lib/catalog/diff";
 
@@ -34,7 +34,7 @@ function StatusBanner({
 }: {
   status: string;
   counts?: { create: number; update: number; blocked: number };
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
 }) {
   const target = catalogTargetLabel(mode);
   // The fallback is a value, not a second lookup, so an unknown status still
@@ -66,12 +66,12 @@ function StatusBanner({
       text: `Couldn't read what ${target} currently has.`,
     },
     // Not the same sentence as `error`: nothing was read because the path
-    // Studio was given is not usable, so naming the environment would point
+    // PayPal Emulator was given is not usable, so naming the environment would point
     // the developer at the wrong thing (#371). The card below carries the
     // refusal itself, which names the variable.
     misconfigured: {
       cls: "border-red-900/60 bg-red-950/30 text-red-400",
-      text: "Studio cannot use the catalog file it was pointed at.",
+      text: "PayPal Emulator cannot use the catalog file it was pointed at.",
     },
     // The sandbox snapshot (#292): an expected state, not a failure. The
     // catalog below is the file; what waits is the comparison with PayPal

@@ -23,7 +23,7 @@ import { Card } from "@/components/ui/card";
 
 export const metadata: Metadata = { title: navLabel("sandbox") };
 
-// The event types the simulator can fire, taken straight from Studio's event
+// The event types the simulator can fire, taken straight from PayPal Emulator's event
 // catalogue so the picker and the Handler Coverage report can never disagree
 // about what "Simulate one from the Test Lab" is offered for. Wrapped in an
 // object because the client component takes an `events` option list.
@@ -187,7 +187,7 @@ function SandboxReference({ target }: { target: TestLabTarget }) {
           run again: no duplicate order, no duplicate webhook. The replay
           answers with the resource as it stands now, and carries{" "}
           <code className="font-mono text-zinc-400">
-            x-studio-idempotent-replay: 1
+            x-paypal-emulator-idempotent-replay: 1
           </code>
           . Transient failures (the 429/500 rows above) are never cached, so
           retrying them with the same id re-executes: exactly the retry loop a
@@ -331,9 +331,9 @@ export default async function SandboxPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Test Lab</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Fire API calls and simulate webhook events without leaving Studio,
-          against the offline emulator or PayPal&apos;s sandbox. Sandbox buyer
-          and business logins live on the{" "}
+          Fire API calls and simulate webhook events without leaving PayPal
+          Emulator, against the offline emulator or PayPal&apos;s sandbox.
+          Sandbox buyer and business logins live on the{" "}
           <Link
             href="/dashboard/accounts"
             className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"

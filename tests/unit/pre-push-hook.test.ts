@@ -170,7 +170,7 @@ interface Outcome {
 
 // ─────────────────────────────────────────────────────── sandbox: stubs & repos
 
-const sandbox = mkdtempSync(join(tmpdir(), "studio-pre-push-"));
+const sandbox = mkdtempSync(join(tmpdir(), "paypal-emulator-pre-push-"));
 const stubDir = join(sandbox, "bin");
 const logDir = join(sandbox, "log");
 const repoDir = join(sandbox, "repo");
@@ -477,7 +477,7 @@ function headLine(): string {
  * the hook's coverage step fetches is the scratch clone's own, which points at
  * the local template.
  */
-const GIT_ARGS = ["origin", "file:///nonexistent/paypal-dev-studio.git"];
+const GIT_ARGS = ["origin", "file:///nonexistent/paypal-emulator.git"];
 
 interface Preamble {
   name: string;

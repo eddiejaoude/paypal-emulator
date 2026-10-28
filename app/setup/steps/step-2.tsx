@@ -9,7 +9,7 @@ import { CredentialProfileForm } from "@/components/dashboard/credential-profile
  *
  * `activateAsDataSource` is set here and nowhere else: the very first sandbox
  * a developer adds is the one they want to be looking at, so saving it also
- * flips Studio out of "never chosen" and into sandbox. A profile added later
+ * flips PayPal Emulator out of "never chosen" and into sandbox. A profile added later
  * from Settings only becomes active — by then the offline/sandbox choice is
  * theirs to make explicitly.
  */
@@ -36,12 +36,12 @@ export function Step2({
         <p className="mt-2 text-sm text-zinc-400">
           From your app page in the Developer Dashboard, open the{" "}
           <span className="font-medium text-zinc-300">Sandbox</span> tab and
-          copy the Client ID and Client Secret. Studio checks them against
-          PayPal&apos;s sandbox before it saves anything.
+          copy the Client ID and Client Secret. PayPal Emulator checks them
+          against PayPal&apos;s sandbox before it saves anything.
         </p>
       </div>
 
-      {/* Environment — Studio is sandbox-only, so this is a statement, not a
+      {/* Environment — PayPal Emulator is sandbox-only, so this is a statement, not a
           choice. It stays on screen because the commonest way to fail this
           step is to copy from the Live tab. */}
       <div>
@@ -51,7 +51,7 @@ export function Step2({
         <div className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-200">
           Sandbox
           <span className="ml-auto text-xs font-normal text-zinc-400">
-            Studio never targets live
+            PayPal Emulator never targets live
           </span>
         </div>
       </div>

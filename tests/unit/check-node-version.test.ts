@@ -96,7 +96,7 @@ describe("check-node-version: the running major against .nvmrc", () => {
  * which a plain `resolve(argv[1])` main-guard skipped main() and exited 0.
  */
 describe("check-node-version: the CLI exits as the hook needs", () => {
-  const root = mkdtempSync(join(tmpdir(), "studio-node-pin-"));
+  const root = mkdtempSync(join(tmpdir(), "paypal-emulator-node-pin-"));
   const script = join(root, "scripts", "check-node-version.mjs");
   mkdirSync(join(root, "scripts"));
   copyFileSync(

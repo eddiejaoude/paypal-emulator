@@ -4,7 +4,7 @@ import "server-only";
  * Handler coverage report — which webhook event types has the developer's
  * handler actually proven it can process?
  *
- * Studio already records every event it emits or receives, plus every
+ * PayPal Emulator already records every event it emits or receives, plus every
  * forward attempt and its HTTP status. This module folds that into a
  * per-type verdict against the catalogue of events a payments integration
  * must handle. "Covered" means the forward target returned 2xx at least
@@ -25,7 +25,7 @@ export type CoverageStatus =
   /** Events of this type are on file, but none was ever offered to a handler. */
   | "unforwarded"
   /**
-   * Every delivery of this type was refused by Studio's forward policy —
+   * Every delivery of this type was refused by PayPal Emulator's forward policy —
    * they failed signature verification, so the handler never saw them. Not a
    * handler problem, and never counted as one.
    */
@@ -44,7 +44,7 @@ export interface CoverageRow {
   seen: number;
   accepted: number;
   attempted: number;
-  /** Deliveries Studio refused to forward (failed/unverified signature). */
+  /** Deliveries PayPal Emulator refused to forward (failed/unverified signature). */
   blocked: number;
   lastAcceptedAt: string | null;
   /** True when the Sandbox simulator can fire this type directly. */
@@ -72,7 +72,7 @@ export type TrackedEvent = {
 } & (
   | { simulatable: true }
   /**
-   * Studio cannot fire this type: PayPal (or its clock) decides when it
+   * PayPal Emulator cannot fire this type: PayPal (or its clock) decides when it
    * happens. The hint says how it really arrives, so a row that can never
    * leave "Never seen" explains itself instead of looking broken.
    */
@@ -341,7 +341,7 @@ export function coverageChipLabel(type: string): string {
  *     (`accepted`/`attempted`/`blocked`), because seeded samples carry
  *     outcomes baked into lib/sample-events and would otherwise let a
  *     fixture mark a type covered. Same exclusion as lib/webhook-health.
- *   • Has Studio ever HELD an event of this type? — judged on `seen`, which
+ *   • Has PayPal Emulator ever HELD an event of this type? — judged on `seen`, which
  *     counts seeded samples too. Receipt has no handler in it: a payload on
  *     file is a payload on file. Judging this on real events alone made
  *     "unforwarded" unreachable in the state that needs it most — offline
@@ -349,8 +349,8 @@ export function coverageChipLabel(type: string): string {
  *     so every row read "Never seen" and pointed at a simulator that also
  *     needs a forward target (#30).
  *
- * So "unforwarded" means: Studio holds events of this type and never managed
- * to offer one to a handler. With no STUDIO_FORWARD_URL the panel replaces
+ * So "unforwarded" means: PayPal Emulator holds events of this type and never managed
+ * to offer one to a handler. With no PAYPAL_EMULATOR_FORWARD_URL the panel replaces
  * the rows with a single zero-state, so a reader only meets this verdict
  * when a forward target exists and these particular events predate it.
  */
@@ -411,7 +411,8 @@ export async function getCoverageReport(): Promise<CoverageReport> {
     .filter((s) => !trackedTypes.has(s.type))
     .map((s) => ({
       type: s.type,
-      description: "Observed event type outside Studio's tracked catalog",
+      description:
+        "Observed event type outside PayPal Emulator's tracked catalog",
       critical: false,
       simulatable: false,
       hint: null,

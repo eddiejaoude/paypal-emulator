@@ -2,12 +2,12 @@
  * The factory reset's sweep of unreachable database files (#274 phase 3), and
  * the one state it must refuse to act in.
  *
- * "Orphaned" is not something Studio may INFER from an empty profile list.
+ * "Orphaned" is not something PayPal Emulator may INFER from an empty profile list.
  * `readCredentialProfiles()` is the read-only parser, and it answers "no
  * profiles" for three quite different situations: a hand-broken
  * `credential_profiles` value, a `state.json` that was moved aside as
  * unreadable, and a data dir that has no `state.json` at all (a restored
- * backup, a STUDIO_DATA_DIR pointed somewhere new). Deriving orphanhood from
+ * backup, a PAYPAL_EMULATOR_DATA_DIR pointed somewhere new). Deriving orphanhood from
  * that answer made ONE stray character in state.json turn "Reset all data"
  * into "delete every sandbox account's subscribers" — rows that arrive only
  * by webhook, that PayPal has no API to hand back, and that the confirm strip
@@ -99,7 +99,7 @@ beforeEach(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
-describe("a profile list Studio cannot parse", () => {
+describe("a profile list PayPal Emulator cannot parse", () => {
   beforeEach(async () => {
     const { CREDENTIAL_PROFILES_KEY, setConfig } = await openStore();
     // The reviewer's input, character for character: one stray brace is
@@ -155,7 +155,7 @@ describe("a profile list Studio cannot parse", () => {
   });
 });
 
-describe("a profile list with ONE entry Studio cannot read", () => {
+describe("a profile list with ONE entry PayPal Emulator cannot read", () => {
   beforeEach(async () => {
     const { CREDENTIAL_PROFILES_KEY, setConfig } = await openStore();
     // A mid-rotation hand edit: the second profile's secret was blanked and
@@ -177,7 +177,7 @@ describe("a profile list with ONE entry Studio cannot read", () => {
 
     const removed = await removeOrphanedEnvDbs();
 
-    // The whole point: an entry Studio cannot READ is not a profile that
+    // The whole point: an entry PayPal Emulator cannot READ is not a profile that
     // does not EXIST. Classifying its file as orphaned deleted an account's
     // subscribers over one blanked field, which is the same fail-open the
     // unparseable-text gate was written for, one level down.
@@ -257,14 +257,14 @@ describe("a state.json recreated with no profiles in it", () => {
   // The refusal is narrow on purpose: it is about sandbox files whose owner
   // is unknown, so a data dir with zero profiles and NO sandbox files still
   // sweeps `live.db`. That case is asserted end to end by
-  // sync-store-writers.test.ts ("deletes a live.db left behind by a Studio
+  // sync-store-writers.test.ts ("deletes a live.db left behind by a PayPal Emulator
   // that still had live mode"), which runs in a dir with neither — asserting
   // it here would mean unlinking the files this file's other tests read back.
 });
 
 describe("a data directory with no state.json", () => {
   beforeEach(() => {
-    // A restored backup, or STUDIO_DATA_DIR moved: the files are here and
+    // A restored backup, or PAYPAL_EMULATOR_DATA_DIR moved: the files are here and
     // nothing says whose they are. Missing is the one unreadable state that
     // does NOT get preserved aside, so it reaches the sweep as an empty list.
     rmSync(join(dir, "state.json"), { force: true });
@@ -283,7 +283,7 @@ describe("a data directory with no state.json", () => {
   });
 });
 
-describe("a profile list Studio can read", () => {
+describe("a profile list PayPal Emulator can read", () => {
   it("deletes the file of a deleted profile, sidecars included, and keeps the stored ones", async () => {
     const { removeOrphanedEnvDbs } = await openDb();
     const deleted = join(dir, sandboxDbFile(DELETED_ID));

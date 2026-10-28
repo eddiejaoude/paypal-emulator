@@ -14,7 +14,7 @@ import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
  * Offline webhook signature verification — both schemes, over HTTP, against a
- * running Studio.
+ * running PayPal Emulator.
  *
  * The emulator's verify-webhook-signature endpoint does real work, and
  * emulator deliveries now carry PayPal's own certificate signature. This spec
@@ -25,9 +25,9 @@ import { SAMPLE_EVENTS } from "@/lib/sample-ids";
  * tampering is caught either way.
  */
 
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
-/** This project's Studio server writes here (see e2e/support/data-dirs.mjs). */
+/** This project's PayPal Emulator server writes here (see e2e/support/data-dirs.mjs). */
 const DATA_DIR = E2E_DATA_DIRS.offline;
 
 function sign(
@@ -155,7 +155,7 @@ test.describe("Offline webhook signature verification", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(
-      dialog.getByText(/signed with Studio.s offline key/),
+      dialog.getByText(/signed with PayPal Emulator.s offline key/),
     ).toBeVisible();
   });
 });
@@ -211,7 +211,7 @@ async function emulatorDelivery(needle: string): Promise<StoredDelivery> {
 /**
  * PayPal's self-verification method, written from the docs: fetch the
  * certificate the delivery names, rebuild the signed string, check the
- * signature. No Studio code involved — `crc32` is PayPal's own dependency and
+ * signature. No PayPal Emulator code involved — `crc32` is PayPal's own dependency and
  * the certificate arrives over HTTP.
  */
 async function verifyLikePayPal(
@@ -243,7 +243,7 @@ function certIdOf(certPem: string): string {
 
 test.describe("Certificate-based verification — PayPal's own method", () => {
   test.beforeAll(async ({ request }) => {
-    // Offline Studio seeds on the first dashboard render, and that seed
+    // Offline PayPal Emulator seeds on the first dashboard render, and that seed
     // resets the event store — so get it over with before firing anything.
     expect((await request.get("/dashboard")).ok()).toBe(true);
   });
@@ -264,7 +264,7 @@ test.describe("Certificate-based verification — PayPal's own method", () => {
     expect(res.headers()["content-type"]).toContain("x-pem-file");
 
     const pem = await res.text();
-    expect(new X509Certificate(pem).subject).toContain("PayPal Studio");
+    expect(new X509Certificate(pem).subject).toContain("PayPal Emulator");
     // The id in the URL is this certificate's own fingerprint.
     expect(certUrl.endsWith(certIdOf(pem))).toBe(true);
   });
@@ -287,7 +287,7 @@ test.describe("Certificate-based verification — PayPal's own method", () => {
   }) => {
     const orderId = await capturedOrder(request);
     const delivery = await emulatorDelivery(orderId);
-    const webhookId = delivery.headers["x-studio-webhook-id"]!;
+    const webhookId = delivery.headers["x-paypal-emulator-webhook-id"]!;
     expect(delivery.headers["paypal-auth-algo"]).toBe("SHA256withRSA");
 
     expect(await verifyLikePayPal(request, delivery, webhookId)).toBe(true);
@@ -321,7 +321,7 @@ test.describe("Certificate-based verification — PayPal's own method", () => {
       transmission_id: delivery.headers["paypal-transmission-id"],
       transmission_sig: delivery.headers["paypal-transmission-sig"],
       transmission_time: delivery.headers["paypal-transmission-time"],
-      webhook_id: delivery.headers["x-studio-webhook-id"],
+      webhook_id: delivery.headers["x-paypal-emulator-webhook-id"],
       webhook_event: JSON.parse(delivery.rawBody) as unknown,
     };
 

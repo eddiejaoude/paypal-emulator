@@ -69,10 +69,10 @@ const STRIP_LANDMARK = "Data source";
  *                  to switch to
  *   no-profiles  — the local emulator and nowhere else to go: nudge at the
  *                  header "+"
- *   pinned       — STUDIO_OFFLINE=1: no route out from the UI. Its own state
+ *   pinned       — PAYPAL_EMULATOR_OFFLINE=1: no route out from the UI. Its own state
  *                  because every other emulator strip closes by naming a
  *                  switch control, and under the pin all of them refuse
- *   never-synced — Studio is ALREADY on PayPal's sandbox, and nothing has
+ *   never-synced — PayPal Emulator is ALREADY on PayPal's sandbox, and nothing has
  *                  been pulled into that profile's database yet
  *   snapshot     — the sandbox snapshot (#292): this profile's last-synced
  *                  rows with no network. Its own strip, and never dismissed
@@ -157,9 +157,9 @@ function DataSourceAlert({
           ) : (
             "Nothing synced is stored for this sandbox app."
           )}{" "}
-          Studio is showing this sandbox app&apos;s last-synced data and makes
-          no PayPal calls. Actions that call PayPal or change data are off until
-          you click{" "}
+          PayPal Emulator is showing this sandbox app&apos;s last-synced data
+          and makes no PayPal calls. Actions that call PayPal or change data are
+          off until you click{" "}
           <span className="font-mono text-amber-100">
             {LEAVE_SNAPSHOT_ACTION}
           </span>
@@ -171,7 +171,7 @@ function DataSourceAlert({
   }
 
   // The three emulator states share one strip: with no stored sandbox app
-  // there is nothing for Studio to authenticate as, so the mode resolver
+  // there is nothing for PayPal Emulator to authenticate as, so the mode resolver
   // parks it on the emulator regardless of what the data source says, and
   // the pin parks it there regardless of everything. Only the closing
   // sentence differs — where to go next, or why there is nowhere.
@@ -200,10 +200,10 @@ function DataSourceAlert({
           />
         </svg>
         <p className="text-xs text-violet-300/90">
-          <span className="font-semibold">{MODE_LABEL.offline}.</span> Studio is
-          answering every PayPal call from its built-in emulator, and the
-          dashboard is showing that emulator&apos;s sample data. Point your app
-          at it from{" "}
+          <span className="font-semibold">{MODE_LABEL.offline}.</span> PayPal
+          Emulator is answering every PayPal call from its built-in emulator,
+          and the dashboard is showing that emulator&apos;s sample data. Point
+          your app at it from{" "}
           <Link
             href="/dashboard/connect"
             className="underline underline-offset-2 transition-colors hover:text-violet-200"
@@ -291,7 +291,7 @@ function DataSourceAlert({
           strokeLinejoin="round"
         />
       </svg>
-      {/* NOT "viewing sample data": Studio is already on PayPal's sandbox, and
+      {/* NOT "viewing sample data": PayPal Emulator is already on PayPal's sandbox, and
           samples are the emulator's dataset. They used to render here, which
           is what this strip apologised for; lib/paypal.ts now serves the
           store on this target whether or not it has rows.
@@ -337,8 +337,8 @@ export const dynamic = "force-dynamic";
  */
 export const metadata: Metadata = {
   title: {
-    default: "Dashboard · PayPal Studio",
-    template: "%s · PayPal Studio",
+    default: "Dashboard · PayPal Emulator",
+    template: "%s · PayPal Emulator",
   },
 };
 
@@ -433,14 +433,14 @@ export default async function DashboardLayout({
     : forcedOfflineEnv
       ? OFFLINE_PIN_HINT
       : snapshot
-        ? `Studio makes no PayPal calls in the ${SNAPSHOT_LABEL.toLowerCase()}. Click ${LEAVE_SNAPSHOT_ACTION} above the page to switch.`
+        ? `PayPal Emulator makes no PayPal calls in the ${SNAPSHOT_LABEL.toLowerCase()}. Click ${LEAVE_SNAPSHOT_ACTION} above the page to switch.`
         : `No sandbox app is stored, so there is nowhere to switch to. Add one ${ADD_SANDBOX_HINT}.`;
 
   // The header's sync chip renders the sync status, and the data-source alert
   // below reads the same meta — one DB read, not one per consumer. The
   // activity feed is built server-side so the sidebar shows current data on
   // first paint and after a revalidate; the client re-fetches the same
-  // builder via /api/studio/activity on every `paypal:synced` event.
+  // builder via /api/paypal-emulator/activity on every `paypal:synced` event.
   //
   // Eight INDEPENDENT reads, so they run together (#24): sequenced, the
   // layout paid the sum of them on every navigation and every refresh, and
@@ -483,7 +483,7 @@ export default async function DashboardLayout({
 
   // What the rail's credential badge says. A fraction of two environment
   // variables used to answer this; with credentials in profiles the only
-  // question worth a badge is whether the app Studio authenticates as has
+  // question worth a badge is whether the app PayPal Emulator authenticates as has
   // ever exchanged a token successfully — and, just as importantly, whether
   // it was asked and REFUSED.
   //
@@ -632,7 +632,7 @@ export default async function DashboardLayout({
               liveVersion={liveVersion}
             />
             {/* Above the data-source strip, and on the dashboard as well as
-                the wizard: STUDIO_OFFLINE=1 stands the first-run gate down,
+                the wizard: PAYPAL_EMULATOR_OFFLINE=1 stands the first-run gate down,
                 and "Start offline instead" lands here, so a developer whose
                 state.json was preserved aside can reach this shell without
                 ever seeing the wizard that would have told them. */}

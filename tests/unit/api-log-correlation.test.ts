@@ -167,7 +167,7 @@ describe("the PayPal-Request-Id a call carried", () => {
 describe("one call by its own row id", () => {
   it("answers exactly that call, and nothing once it is gone or paged past", async () => {
     // The link a workflow run gives each step (#361): the proxy names the
-    // row in x-studio-log-id, and a GET step carries no request id to match.
+    // row in x-paypal-emulator-log-id, and a GET step carries no request id to match.
     const { addApiLog, getApiLogPage } = await import("@/lib/api-log-store");
     await addApiLog(recorded({ id: "REQ-THE-ONE" }));
     await addApiLog(recorded({ id: "REQ-ANOTHER" }));
@@ -705,7 +705,7 @@ describe("a data directory written before this build", () => {
     // Move the watermark past it, which is what a later row then a re-date
     // produces.
     await reDated.execute({
-      sql: `INSERT INTO studio_config (key, value) VALUES (?, ?)
+      sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       args: ["api_log_links_read_to", "2026-09-09T00:00:00.000Z"],
     });

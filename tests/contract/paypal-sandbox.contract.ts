@@ -1,6 +1,6 @@
 /**
  * The credentialed run: every contract in tests/contract/support/scenarios.ts
- * against PayPal's sandbox AND against Studio's emulator, then the diff.
+ * against PayPal's sandbox AND against the local emulator, then the diff.
  *
  * One vitest test per step, in order, so a failure names the call rather than
  * the scenario. Each test does three things:
@@ -44,7 +44,7 @@ import {
 import { CONTRACT_SCENARIOS } from "./support/scenarios";
 import type { ContractClient, ContractExchange } from "./support/exchange";
 
-// The emulator surface is Studio itself, so it must run against a throwaway
+// The emulator surface is PayPal Emulator itself, so it must run against a throwaway
 // database, in offline mode, with no forward target. This call is early
 // enough: nothing imported above reads the data directory, and the route
 // arrives through EmulatorClient.create() in beforeAll. Belt and braces since

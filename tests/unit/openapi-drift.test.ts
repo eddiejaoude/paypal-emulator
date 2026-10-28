@@ -166,7 +166,7 @@ describe("compare: changed, gone, and the documents that are not ours", () => {
   // The constraint that makes this a check on the emulator rather than on
   // upstream's commit log: a docs-only or unrelated-API commit must not
   // report drift.
-  it("ignores upstream documents Studio does not consume", () => {
+  it("ignores upstream documents PayPal Emulator does not consume", () => {
     const result = compare(PINNED, {
       "openapi/a.json": "a".repeat(40),
       "openapi/b.json": "b".repeat(40),
@@ -491,7 +491,7 @@ describe("run: the three answers a freshness check can give", () => {
  * about to be overwritten by a run that learned nothing.
  */
 describe("the stamp: how old the last real answer was", () => {
-  const dir = mkdtempSync(join(tmpdir(), "studio-openapi-drift-"));
+  const dir = mkdtempSync(join(tmpdir(), "paypal-emulator-openapi-drift-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   let stamps = 0;

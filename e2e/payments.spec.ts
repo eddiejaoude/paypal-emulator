@@ -122,7 +122,7 @@ test.describe("Payments", () => {
     const actions = row.getByRole("cell").last();
     await expect(actions).toHaveText(/^no actions/);
     await expect(actions).toHaveAccessibleName(
-      /^no actions\s?\. A Transaction Search reporting row\. Studio drives the Orders v2 lifecycle only/,
+      /^no actions\s?\. A Transaction Search reporting row\. PayPal Emulator drives the Orders v2 lifecycle only/,
     );
     // A sighted keyboard user reaches the reason too: Tab from the row's
     // last link lands on the word, and focus shows the reason as a tooltip,
@@ -160,11 +160,11 @@ test.describe("Payments", () => {
     await expect(page.getByText(/captured/i)).toHaveCount(0);
   });
 
-  test("separates Studio's row key from PayPal's transaction id", async ({
+  test("separates PayPal Emulator's row key from PayPal's transaction id", async ({
     page,
   }) => {
     // PayPal documents that a transaction ID is not unique in the reporting
-    // system, so it cannot address one row. Studio keys rows itself; the UI
+    // system, so it cannot address one row. PayPal Emulator keys rows itself; the UI
     // must never blur the two together.
     await page.goto(`/dashboard/payments?q=${SAMPLE_TRANSACTIONS.completed}`);
 
@@ -196,9 +196,9 @@ test.describe("Payments", () => {
 
     // Both ids are on the page, each behind a label naming whose it is.
     await expect(page.getByText("PayPal transaction ID")).toBeVisible();
-    // exact: the copy control beside it is named "Copy Studio row key".
+    // exact: the copy control beside it is named "Copy PayPal Emulator row key".
     await expect(
-      page.getByText("Studio row key", { exact: true }),
+      page.getByText("PayPal Emulator row key", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText(rowKey, { exact: true })).toBeVisible();
 
@@ -206,7 +206,7 @@ test.describe("Payments", () => {
     // identifies exactly one row.
     await page.goto(`/dashboard/payments/${SAMPLE_TRANSACTIONS.completed}`);
     await expect(
-      page.getByText("Studio row key", { exact: true }),
+      page.getByText("PayPal Emulator row key", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText(rowKey, { exact: true })).toBeVisible();
   });

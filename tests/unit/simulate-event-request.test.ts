@@ -1,9 +1,9 @@
 /**
- * What Studio sends to /v1/notifications/simulate-event, and what it shows
+ * What PayPal Emulator sends to /v1/notifications/simulate-event, and what it shows
  * back.
  *
  * The simulate_event schema takes webhook_id, url, event_type and
- * resource_version — nothing else. Studio used to add resource_type, a field
+ * resource_version — nothing else. PayPal Emulator used to add resource_type, a field
  * PayPal does not define, and then threw PayPal's 202 body away in favour of
  * a canned sentence, so the Test Lab could not show what PayPal was
  * actually about to deliver.
@@ -27,7 +27,7 @@ import { simulateEventBody, simulatePayPalWebhook } from "@/lib/paypal-api";
 import { WEBHOOK_EVENTS } from "@/types";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// Studio's PayPal client asks state.json whether the sandbox snapshot
+// PayPal Emulator's PayPal client asks state.json whether the sandbox snapshot
 // is on (#292) before every request, so it needs a data dir to ask.
 tempDataDir("simulate-event-request");
 

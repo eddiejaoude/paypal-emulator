@@ -5,14 +5,14 @@
  *
  * Four surfaces an integration touches offline:
  *   • endpoints — register, list and delete them programmatically. Offline
- *     DELIVERY still goes to STUDIO_FORWARD_URL; registered endpoints are
- *     stored and listable, matching how Studio's own UI manages them.
+ *     DELIVERY still goes to PAYPAL_EMULATOR_FORWARD_URL; registered endpoints are
+ *     stored and listable, matching how PayPal Emulator's own UI manages them.
  *   • events — read a delivery back and ask for it again (`self` and
  *     `resend`, the two links every delivery carries).
  *   • certs — the certificate `PAYPAL-CERT-URL` points at, so a handler can
  *     verify a delivery ITSELF, with no API call, exactly as PayPal's own
  *     Node sample does.
- *   • verify-webhook-signature — real work, not a stub: Studio signs every
+ *   • verify-webhook-signature — real work, not a stub: PayPal Emulator signs every
  *     delivery, so an untampered one verifies and any modification fails.
  */
 
@@ -180,7 +180,7 @@ const PATCH_OPERATIONS: Record<string, true> = {
 };
 
 /**
- * Studio's own sentence for both no-change answers, an empty array and a
+ * PayPal Emulator's own sentence for both no-change answers, an empty array and a
  * patch whose result equals what is stored. Sandbox says "No change in
  * webhook" (#613, #692); `legacyRefusal` in lib/emulator/wire.ts says why
  * the message here is the one that names the next step.
@@ -673,7 +673,7 @@ export async function handleDeleteWebhookEndpoint(
 
 /**
  * `GET /v1/notifications/webhooks-events/{id}` — the delivery as PayPal
- * stored it. Studio keeps the exact body it signed, so this returns the
+ * stored it. PayPal Emulator keeps the exact body it signed, so this returns the
  * envelope byte-for-byte rather than rebuilding it.
  * https://developer.paypal.com/docs/api/webhooks/v1/#event_get
  */
@@ -689,14 +689,14 @@ export async function handleGetWebhookEvent(
   if (!event) return notFound(`Webhook event ${id} not found`);
 
   // The two forged fault tests (#359), tampered body and invalid signature,
-  // are events PayPal never sent: Studio built them on this machine to be
+  // are events PayPal never sent: PayPal Emulator built them on this machine to be
   // refused, applied neither to its own data, and stored them unprocessed.
   // Serving one here would tell a handler that re-reads the event to check it
   // that the forgery is genuine. Not found is the honest answer: PayPal holds
   // no record of it.
   if (event.faultCase && FAULT_CASES[event.faultCase].testsRefusal) {
     return notFound(
-      `Webhook event ${id} not found. It is a Studio-generated ` +
+      `Webhook event ${id} not found. It is a PayPal Emulator-generated ` +
         `${FAULT_CASES[event.faultCase].label} test, built to fail ` +
         "signature verification, so PayPal holds no record of it.",
     );
@@ -711,7 +711,7 @@ export async function handleGetWebhookEvent(
   // wrong with the call. PayPal holds a resource it cannot serialise, which
   // is a server fault and is exactly what its INTERNAL_SERVER_ERROR means.
   // Nor `parseJson(rawBody, {})`: answering 200 with an empty envelope would
-  // report a delivery Studio DOES hold as one carrying nothing, which is a
+  // report a delivery PayPal Emulator DOES hold as one carrying nothing, which is a
   // lie an integration cannot debug.
   try {
     const envelope: unknown = JSON.parse(event.rawBody);
@@ -719,7 +719,7 @@ export async function handleGetWebhookEvent(
   } catch {
     return serverError(
       `Webhook event ${id} is stored with a body that is not JSON, so it ` +
-        "cannot be served as an event envelope. Studio keeps a malformed " +
+        "cannot be served as an event envelope. PayPal Emulator keeps a malformed " +
         "delivery exactly as it arrived. Read the raw body on the Webhooks " +
         "page.",
     );
@@ -728,7 +728,7 @@ export async function handleGetWebhookEvent(
 
 /**
  * `POST /v1/notifications/webhooks-events/{id}/resend` — re-deliver a stored
- * event to STUDIO_FORWARD_URL and record the attempt against it. 202
+ * event to PAYPAL_EMULATOR_FORWARD_URL and record the attempt against it. 202
  * Accepted with no body, exactly like production: the delivery is
  * asynchronous, so the caller polls the event rather than reading a result
  * here.
@@ -744,7 +744,7 @@ export async function handleResendWebhookEvent(
   // (retryForward in lib/webhook-ingest.ts). This route re-signs the stored
   // body VALIDLY, so without it a delivery whose signature failed, a
   // tampered-body fault test included, would go out as a genuine
-  // studio-signed delivery of bytes Studio never applied. The development
+  // paypal-emulator-signed delivery of bytes PayPal Emulator never applied. The development
   // bypass is deliberately not consulted: it relays a refused delivery with
   // its ORIGINAL headers, and a resend would have to forge new ones.
   const decision = decideForward({
@@ -752,18 +752,18 @@ export async function handleResendWebhookEvent(
     origin: event.origin ?? "unknown",
   });
   if (!decision.forward) {
-    // Studio's own refusal, under the name and status the retry route uses
-    // (403 STUDIO_FORWARD_BLOCKED), because PayPal has no error for this: it
+    // PayPal Emulator's own refusal, under the name and status the retry route uses
+    // (403 PAYPAL_EMULATOR_FORWARD_BLOCKED), because PayPal has no error for this: it
     // never holds a forged event to refuse. Laid out like this family's
     // legacy v1 envelope (legacyRefusal), minus the information_link, which
     // would point into PayPal's docs for a name PayPal does not define.
     return {
       status: 403,
       body: {
-        name: "STUDIO_FORWARD_BLOCKED",
+        name: "PAYPAL_EMULATOR_FORWARD_BLOCKED",
         message: decision.blockReason
           ? FORWARD_BLOCK_REASONS[decision.blockReason]
-          : "Studio will not forward this delivery.",
+          : "PayPal Emulator will not forward this delivery.",
         debug_id: debugId(),
         details: [],
         links: [],
@@ -863,7 +863,7 @@ export function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
   // `transmission_id|transmission_time|webhook_id|crc32(body)`, the string
   // the delivery was really signed with — so webhook_id is CHECKED here, not
   // merely required. Anything else (a poll-mode forward, a replayed sample)
-  // is judged against Studio's offline HMAC, which does not cover the
+  // is judged against PayPal Emulator's offline HMAC, which does not cover the
   // webhook id: those forwards belong to no registered endpoint.
   //
   // Either way this endpoint does real work: an untampered delivery verifies

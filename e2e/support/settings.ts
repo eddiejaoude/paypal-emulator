@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS_TAB: SettingsTabId = "sandbox";
 
 /**
  * The Settings URL showing `tab`, as a path — so a spec driving a second
- * Studio can prefix its origin (`${REPLAY_URL}${settingsUrl("testing")}`).
+ * PayPal Emulator can prefix its origin (`${REPLAY_URL}${settingsUrl("testing")}`).
  */
 export function settingsUrl(tab: SettingsTabId): string {
   return `/dashboard/settings?tab=${tab}`;
@@ -45,7 +45,7 @@ export function settingsUrl(tab: SettingsTabId): string {
  * `chaosEnabled` (lib/chaos.ts) ignores `retryAfterSeconds`, so it cannot
  * keep chaos on. Shared by e2e/settings.spec.ts and e2e/settings-tabs.spec.ts.
  *
- * Idempotent on purpose. Chaos is stored by the Studio, which outlives the
+ * Idempotent on purpose. Chaos is stored by the PayPal Emulator, which outlives the
  * test and is shared with the rest of the suite, and a test that timed out
  * can fail its own cleanup on a page already torn down. So a retry can start
  * with chaos already at the values it wants, and an unconditional click on

@@ -34,7 +34,7 @@ export function InvoiceActions({ invoiceId, status }: Props) {
   const toast = useToast();
   const { run: runAction, isPending } = useServerAction({
     fallbackError:
-      "Studio could not update that invoice. Reload the page to see the " +
+      "PayPal Emulator could not update that invoice. Reload the page to see the " +
       "invoice's status, then try again.",
   });
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -115,7 +115,7 @@ export function InvoiceActions({ invoiceId, status }: Props) {
         {confirmingCancel ? (
           <>
             <span id={cancelQuestionId} className="text-[11px] text-red-400">
-              Cancel this invoice? It cannot be undone from Studio.
+              Cancel this invoice? It cannot be undone from PayPal Emulator.
             </span>
             <Button
               ref={keepRef}

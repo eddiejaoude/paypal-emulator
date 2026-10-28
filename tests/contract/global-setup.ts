@@ -121,7 +121,7 @@ function announce(config: ReadyContractConfig): void {
         ? `  ${REQUIRED_VAR}=${REQUIRED_ON}: a skip is a failure on this run.\n`
         : "") +
       "  Creates products, plans, subscriptions and webhook endpoints named " +
-      "studio-contract-*.\n" +
+      "emulator-contract-*.\n" +
       "  Webhooks are deleted and plans deactivated afterwards; products " +
       "cannot be deleted through the API.\n",
   );

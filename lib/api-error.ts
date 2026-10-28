@@ -13,7 +13,7 @@ import { NextResponse } from "next/server";
  * to parse whether it was refused at the gate or inside the handler.
  */
 export interface ApiError {
-  /** `STUDIO_`-prefixed, SCREAMING_SNAKE, stable across wording changes. */
+  /** `PAYPAL_EMULATOR_`-prefixed, SCREAMING_SNAKE, stable across wording changes. */
   name: string;
   /** One or two sentences, addressed to the developer reading the UI. */
   message: string;

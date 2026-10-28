@@ -3,7 +3,7 @@
  *
  * `npm run test:contract` is the one suite that carries real PayPal sandbox
  * credentials, so it is the one whose reach into local state is least
- * recoverable: `state.json` in the repository's real `.studio` holds
+ * recoverable: `state.json` in the repository's real `.paypal-emulator` holds
  * credential profiles in plaintext, and `readState()` renames a file it
  * cannot parse aside. Until #304 this runner had none of the guards the
  * offline projects got from #285 and #286. The suite was pointed somewhere
@@ -41,7 +41,7 @@ import { join, resolve } from "node:path";
 import { dataDir } from "@/lib/env-flags";
 
 /** The one directory no test may touch, whatever this machine holds in it. */
-const REAL_DATA_DIR = resolve(process.cwd(), ".studio");
+const REAL_DATA_DIR = resolve(process.cwd(), ".paypal-emulator");
 
 /** This file, as the refusal names it. */
 const THIS_FILE = "data-dir-guards.contract.ts";
@@ -66,7 +66,7 @@ describe("the contract runner's data directory guards", () => {
   it("refuses a read under the repository's real data directory", () => {
     // tests/setup.ts, reached through `setupFiles`: the process-wide
     // filesystem guard. Lexical and ahead of disk, so it holds on a machine
-    // that has no `.studio` at all.
+    // that has no `.paypal-emulator` at all.
     const target = join(REAL_DATA_DIR, "state.json");
 
     const message = refusalFrom(() => openSync(target, "r"));
@@ -79,7 +79,7 @@ describe("the contract runner's data directory guards", () => {
 
   it("refuses a database open outside the data directory in force", () => {
     // tests/stubs/libsql-guard.ts, reached through the anchored
-    // `@libsql/client` alias. `tests/setup.ts` re-points STUDIO_DATA_DIR at
+    // `@libsql/client` alias. `tests/setup.ts` re-points PAYPAL_EMULATOR_DATA_DIR at
     // the quarantine before every file, so the directory in force here is
     // always the quarantine, whichever order the runner loads its two files
     // in, and the refusal is always the quarantine one.
@@ -87,7 +87,7 @@ describe("the contract runner's data directory guards", () => {
     // The parent directory is deliberately absent: see the header.
     const target = join(
       tmpdir(),
-      "studio-contract-guard-must-not-exist",
+      "emulator-contract-guard-must-not-exist",
       "must-not-open.db",
     );
 
@@ -104,15 +104,15 @@ describe("the contract runner's data directory guards", () => {
     // `@/lib/env-flags` alias. This is the half the open-side guard cannot
     // see: a `state.json` read opens no database, and it is the half that
     // renamed a developer's credential file aside in #285.
-    const original = process.env.STUDIO_DATA_DIR;
+    const original = process.env.PAYPAL_EMULATOR_DATA_DIR;
 
     let message: string;
     try {
-      process.env.STUDIO_DATA_DIR = REAL_DATA_DIR;
+      process.env.PAYPAL_EMULATOR_DATA_DIR = REAL_DATA_DIR;
       message = refusalFrom(() => dataDir());
     } finally {
-      if (original === undefined) delete process.env.STUDIO_DATA_DIR;
-      else process.env.STUDIO_DATA_DIR = original;
+      if (original === undefined) delete process.env.PAYPAL_EMULATOR_DATA_DIR;
+      else process.env.PAYPAL_EMULATOR_DATA_DIR = original;
     }
 
     expect(message).toContain(REAL_DATA_DIR);

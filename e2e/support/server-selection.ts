@@ -22,8 +22,8 @@ import type { PlaywrightTestConfig } from "@playwright/test";
  *     names those ports in the config's CROSS_SERVER_SPECS, the one
  *     hand-kept table, which tests/unit/e2e-server-selection.test.ts checks
  *     against every spec's imports from ./ports;
- *   • a server needs every server its own environment points at (a Studio's
- *     STUDIO_PAYPAL_API_BASE fake, its STUDIO_FORWARD_URL sink), so a
+ *   • a server needs every server its own environment points at (a PayPal Emulator's
+ *     PAYPAL_EMULATOR_PAYPAL_API_BASE fake, its PAYPAL_EMULATOR_FORWARD_URL sink), so a
  *     dependency follows from the env that creates it.
  *
  * The failure mode is always "too many servers", never too few: anything this

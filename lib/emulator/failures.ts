@@ -34,7 +34,7 @@ export type { ErrorScenario, FailureScenario };
 /**
  * Failure simulation — two triggers, one set of answers.
  *
- * ── Magic amounts (Studio's own) ─────────────────────────────────────────────
+ * ── Magic amounts (PayPal Emulator's own) ─────────────────────────────────────────────
  *
  * The hardest part of a PayPal integration is the unhappy path, and the
  * happy-path-only emulator made it untestable offline. Stripe-style "magic
@@ -65,7 +65,7 @@ export type { ErrorScenario, FailureScenario };
  *
  * ── PayPal-Mock-Response (PayPal's own) ──────────────────────────────────────
  *
- * Magic amounts are Studio-only, so a decline proven offline had to be
+ * Magic amounts are PayPal Emulator-only, so a decline proven offline had to be
  * re-proven by hand against the sandbox. PayPal's sandbox has its own
  * negative-testing switch — a request header naming the error to simulate:
  *
@@ -124,7 +124,7 @@ export function scenarioFailure(scenario: ErrorScenario): EmulatorResponse {
 // and a restart simply re-arms them. globalThis keeps the set across dev HMR.
 
 const globalForTransient = globalThis as unknown as {
-  __studioTransientFailures?: Set<string>;
+  __paypalEmulatorTransientFailures?: Set<string>;
 };
 
 /**
@@ -132,7 +132,8 @@ const globalForTransient = globalThis as unknown as {
  * (fail this attempt); every later call returns false (let the retry pass).
  */
 export function shouldFailOnce(key: string): boolean {
-  const seen = (globalForTransient.__studioTransientFailures ??= new Set());
+  const seen = (globalForTransient.__paypalEmulatorTransientFailures ??=
+    new Set());
   if (seen.has(key)) return false;
   seen.add(key);
   return true;

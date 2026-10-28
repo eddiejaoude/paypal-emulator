@@ -2,33 +2,33 @@
 
 ## Supported versions
 
-Studio is a rolling-release developer tool: only the latest release on the
+PayPal Emulator is a rolling-release developer tool: only the latest release on the
 default branch receives security fixes. There are no maintained LTS branches,
 so update to the newest version to pick up fixes.
 
 ## Threat model
 
-PayPal Studio is a **developer tool that runs on your machine**. There is no
-hosted service behind it: no Studio account, no backend, no telemetry. What it
+PayPal Emulator is a **developer tool that runs on your machine**. There is no
+hosted service behind it: no PayPal Emulator account, no backend, no telemetry. What it
 does and does not send anywhere is scoped by mode; see "What leaves your
 machine, by mode" below. Understanding both helps you judge what matters:
 
-- **Studio has no authentication.** It is designed to run on `localhost` only
+- **PayPal Emulator has no authentication.** It is designed to run on `localhost` only
   and must never be deployed to a public host. Anyone who can reach the
   dashboard can read your synced PayPal data and fire API calls with your
   credentials. The `dev`/`start` scripts therefore bind to `127.0.0.1`, and
   if you rebind to another interface, everyone on that network gets that
   access.
-- **Studio cannot be pointed at live PayPal.** There is no live mode to turn
+- **PayPal Emulator cannot be pointed at live PayPal.** There is no live mode to turn
   on: `getApiBase()` resolves to the built-in emulator or to
   `https://api-m.sandbox.paypal.com`, and its only override,
-  `STUDIO_PAYPAL_API_BASE`, is accepted for a loopback address alone.
+  `PAYPAL_EMULATOR_PAYPAL_API_BASE`, is accepted for a loopback address alone.
   Declaring live intent is treated as a configuration error rather than
   quietly downgraded to sandbox: `PAYPAL_ENVIRONMENT=live` (any casing, any
   surrounding whitespace: `LIVE` and a quoted `" live "` are the same
-  declaration), or `STUDIO_ALLOW_LIVE` set to any value at all (`false`
+  declaration), or `PAYPAL_EMULATOR_ALLOW_LIVE` set to any value at all (`false`
   included), fails the process with
-  `Refusing to start: PAYPAL_ENVIRONMENT=live is set. Studio never targets PayPal live: it runs against the PayPal sandbox or fully offline. Remove the variable and restart.`
+  `Refusing to start: PAYPAL_ENVIRONMENT=live is set. PayPal Emulator never targets PayPal live: it runs against the PayPal sandbox or fully offline. Remove the variable and restart.`
   Under `npm run dev` that happens while the server starts. Under
   `next start` Next runs the instrumentation hook on the first request
   instead, so such a process prints its ready banner and then dies on that
@@ -45,10 +45,10 @@ machine, by mode" below. Understanding both helps you judge what matters:
   `scripts/postinstall.cjs` (which npm runs last) deletes any binary it
   cannot match to a verified install of the pinned release. Everything except
   the tunnel works without the binary.
-- **Credentials stay on your machine, in plaintext, at mode 0600.** Studio's
+- **Credentials stay on your machine, in plaintext, at mode 0600.** PayPal Emulator's
   PayPal credentials live in sandbox profiles, and a profile's client id and
-  secret are written **unencrypted** to Studio's data directory
-  (`.studio/state.json`), which is gitignored and created with mode 0600 by a
+  secret are written **unencrypted** to PayPal Emulator's data directory
+  (`.paypal-emulator/state.json`), which is gitignored and created with mode 0600 by a
   write-then-rename, so only your account can read it. That mode is a POSIX
   guarantee: on Windows neither the write mode nor `chmod` sets an ACL, so the
   file inherits the data directory's ACL instead; keep the checkout under your
@@ -65,17 +65,17 @@ machine, by mode" below. Understanding both helps you judge what matters:
   loopback gate the destructive ones take, and the panel hides itself again
   after a minute. Nothing is logged on that path, and no page's initial
   payload carries a credential. Deleting
-  the profile removes it. Studio never writes to your `.env.local`, and reads
+  the profile removes it. PayPal Emulator never writes to your `.env.local`, and reads
   no credential from the process environment at all: a `PAYPAL_CLIENT_ID` /
   `PAYPAL_CLIENT_SECRET` pair left in that file is ignored outright, so a
-  stored profile is the only credential Studio ever has.
+  stored profile is the only credential PayPal Emulator ever has.
 - **A profile must authenticate against PayPal's sandbox before it can be
   saved.** Adding a sandbox runs a real `POST /v1/oauth2/token` against
   `api-m.sandbox.paypal.com` (never the current mode's base, which offline is
-  Studio's own emulator and would accept anything), and nothing is persisted
+  the local emulator and would accept anything), and nothing is persisted
   unless PayPal issues a token. Live credentials earn `invalid_client` there,
   so they are refused with a sandbox-only message rather than stored and left
-  to fail later. Every profile Studio holds is therefore a pair PayPal itself
+  to fail later. Every profile PayPal Emulator holds is therefore a pair PayPal itself
   has accepted at least once: nothing else can put one in the list, not an
   environment variable, not a file you edit.
 - **Recorded traffic is redacted before it is stored.** Everything the
@@ -99,7 +99,7 @@ machine, by mode" below. Understanding both helps you judge what matters:
   secret in a recorded exchange and assert neither survives into either
   export.
 - **The diagnostic bundle is allow-listed, and you approve it before it
-  exists as a file.** Settings → **Diagnostic bundle** exports Studio's
+  exists as a file.** Settings → **Diagnostic bundle** exports PayPal Emulator's
   version and mode, a `true`/`false` presence flag per environment variable
   (never a character of a value), the last 20 sync runs, the health-check
   results, 50 API requests (method, path, status, duration, PayPal
@@ -118,23 +118,23 @@ machine, by mode" below. Understanding both helps you judge what matters:
   a debug log, and read the preview before you paste it into a public issue.
 - **Poll mode exposes nothing.** The tunnel-free relay (polling PayPal's
   webhook-events API) makes outbound requests only: no public URL, no
-  inbound surface at all. Polled forwards are signed with Studio's
+  inbound surface at all. Polled forwards are signed with PayPal Emulator's
   documented offline HMAC key (not a secret; it provides tamper-detection
   mechanics for local testing, no production security), and the proxy
   answers verification for them locally, clearly marked
-  `x-studio-verified-by: studio-poll-signature`.
+  `x-paypal-emulator-verified-by: paypal-emulator-poll-signature`.
 - **The Cloudflare tunnel exposes exactly one route.** When you enable the
   tunnel, the host gate (`proxy.ts`) rejects every tunnel-origin request
   except `POST /api/webhooks/paypal` with an empty 404. It is not the only
   gate for most of the app. Every mutating Server Action refuses a
   non-loopback Host or a Cloudflare edge header on its own by rejecting the
   call (`assertLocalRequest`). The dashboard's data routes under
-  `/api/studio`, the forward-target probe, the catalog endpoint, the
+  `/api/paypal-emulator`, the forward-target probe, the catalog endpoint, the
   emulator (`/api/mock`), the recording proxy (`/api/paypal`), the v6 SDK
   shim, MCP (while it is enabled; disabled, it answers a bare 404 first) and
   the webhook route's retry and re-verify verbs answer the same request with
-  a 403 (`STUDIO_FORBIDDEN_HOST`). So a regression in `proxy.ts` would not
-  publish them, and would not let a tunneled request spend Studio's sandbox
+  a 403 (`PAYPAL_EMULATOR_FORBIDDEN_HOST`). So a regression in `proxy.ts` would not
+  publish them, and would not let a tunneled request spend PayPal Emulator's sandbox
   token through the recording proxy (#944).
   `tests/unit/route-handler-local-gate.test.ts` calls every route handler
   that way and names, with the reason, the ones that still rely on
@@ -146,33 +146,33 @@ machine, by mode" below. Understanding both helps you judge what matters:
   never trusted as local (#936). The webhook route fails closed: deliveries
   are refused while no
   webhook is registered, a replayed delivery is never stored or processed
-  twice, bodies are size-capped, and Studio only acts on events whose
+  twice, bodies are size-capped, and PayPal Emulator only acts on events whose
   signature PayPal verified. A replay is not always dropped, though: a
   verbatim copy of a verified attempt (same
   transmission id, bytes and headers) verifies again, because its signature
   is genuine, and is relayed to your handler like any PayPal redelivery.
-  Studio does not depend on the transmission id being fresh, so your
+  PayPal Emulator does not depend on the transmission id being fresh, so your
   handler's own de-duplication by event id is what absorbs it, exactly as it
   must in production.
-- **Studio does not relay what it cannot authenticate.** A delivery whose
+- **PayPal Emulator does not relay what it cannot authenticate.** A delivery whose
   signature verification returns `FAILURE`, and any tunnel-origin delivery
-  Studio could not verify at all, is stored and shown in the Webhooks page
+  PayPal Emulator could not verify at all, is stored and shown in the Webhooks page
   with its rejection reason, and is **never forwarded to
-  `STUDIO_FORWARD_URL`**. Studio stands between the internet and your app;
+  `PAYPAL_EMULATOR_FORWARD_URL`**. PayPal Emulator stands between the internet and your app;
   passing a forged payload on with a "we could not check this" header would
-  make Studio the attacker's delivery mechanism. "Received", "verified",
+  make PayPal Emulator the attacker's delivery mechanism. "Received", "verified",
   "forwarded" and "processed" are tracked independently, so a refused
   delivery is never reported as delivered. The rules live in one pure module
   (`lib/webhook-policy.ts`) and are unit-tested state by state. The one
-  exception is Studio's own: the Test Lab's tampered body and invalid
-  signature fault tests, which Studio builds itself on this machine for your
-  handler, sends once, labels `x-studio-test-case`, and never applies. The
+  exception is PayPal Emulator's own: the Test Lab's tampered body and invalid
+  signature fault tests, which PayPal Emulator builds itself on this machine for your
+  handler, sends once, labels `x-paypal-emulator-test-case`, and never applies. The
   emulator's resend route refuses them, and **Retry forward** stays disabled
-  for them unless `STUDIO_FORWARD_UNVERIFIED` is on. A forged delivery Studio
+  for them unless `PAYPAL_EMULATOR_FORWARD_UNVERIFIED` is on. A forged delivery PayPal Emulator
   received from anyone else is still never forwarded.
 - **The forward target can be set from Settings, and only to this machine.**
   Settings → Webhooks & sync → Forward target stores it in
-  `.studio/state.json` through a Server Action behind `assertLocalRequest`
+  `.paypal-emulator/state.json` through a Server Action behind `assertLocalRequest`
   (a loopback `Host`, no Cloudflare edge headers, and a loopback `Origin`
   whenever one is sent), so neither the tunnel nor a page on the internet can
   redirect deliveries. The value has to be an `http://` or `https://` URL
@@ -180,13 +180,13 @@ machine, by mode" below. Understanding both helps you judge what matters:
   (`localhost`, `127.0.0.1`, `[::1]`). It is checked when it is saved and
   again every time it is read, because a delivery can carry payer details and
   a browser session must not be able to send them off the machine. A LAN or
-  container host stays possible only through `STUDIO_FORWARD_URL`, which only
+  container host stays possible only through `PAYPAL_EMULATOR_FORWARD_URL`, which only
   whoever starts the process can set: it takes precedence over the stored
   value, and while it is set the Settings field is locked and the Server
   Action refuses to store anything.
 - **A signature that could not be CHECKED is not a signature that failed.**
   When PayPal cannot be reached (network error, token failure, outage,
-  unreadable answer), Studio stores the delivery as `verification-pending`,
+  unreadable answer), PayPal Emulator stores the delivery as `verification-pending`,
   forwards nothing, and answers the tunnel with a retryable **503** instead of
   a 2xx, so PayPal redelivers rather than treating a legitimate event as
   handled. Only a delivery carrying the complete set of `paypal-transmission-*`
@@ -231,43 +231,43 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   relayed only after its own signature verifies.
 - **Stored tunnel deliveries are capped.** The tunnel is internet-reachable,
   so an unauthenticated sender could otherwise grow the event table until the
-  disk is full. Studio keeps at most 5000 deliveries that arrived through the
+  disk is full. PayPal Emulator keeps at most 5000 deliveries that arrived through the
   tunnel AND never reached a trustworthy verdict (`failed` or `unverified`),
   dropping the oldest first as new ones arrive. Deliveries that are
-  `verified`, `studio-signed` or `polled` are never pruned, nor is one still
+  `verified`, `paypal-emulator-signed` or `polled` are never pruned, nor is one still
   held as `verification-pending` (a legitimate event awaiting an answer must
   not be evicted by a flood), and neither is anything that arrived on
   loopback. The same bound `api_logs` has, for the same reason.
 - **The one bypass is development-only and loud.**
-  `STUDIO_FORWARD_UNVERIFIED=true` forwards failed/unverified deliveries so
+  `PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true` forwards failed/unverified deliveries so
   you can exercise your handler's own rejection path. It is an environment
   variable (only whoever starts the process can set it, never a browser
   session); every relayed reject is logged and carries
-  `x-studio-forward-override`, and while it is on the header chip, the
+  `x-paypal-emulator-forward-override`, and while it is on the header chip, the
   Webhooks page and the health check all say so.
-- **Studio's local signing material is public by design, and never trusted
+- **PayPal Emulator's local signing material is public by design, and never trusted
   off the internet.** Two schemes sign local deliveries, and neither is a
   secret: the documented HMAC key (`lib/emulator/signature.ts`) is published,
   and the emulator's webhook signing certificate
   (`lib/emulator/cert.ts`) is served to anyone who asks; that is what makes a
   handler's own verification code testable offline. Both give
-  tamper-detection mechanics for local testing and nothing more, so Studio
+  tamper-detection mechanics for local testing and nothing more, so PayPal Emulator
   checks them ONLY for deliveries that arrived on loopback (the emulator, the
   simulator, poll-mode forwards). A tunnel delivery signed with either proves
   nothing and is treated as unverified.
 - **The emulator's signing key stays on the machine that made it.** It is an
   RSA-2048 keypair generated on first use into the data dir
-  (`.studio/webhook-signing.pem`, created mode `0600` by a write-then-rename,
-  and `.studio/` is gitignored, as is every `*.pem`), one per install, never
+  (`.paypal-emulator/webhook-signing.pem`, created mode `0600` by a write-then-rename,
+  and `.paypal-emulator/` is gitignored, as is every `*.pem`), one per install, never
   transmitted and never in the repository. It signs fake events for one
   developer, so its compromise means nothing beyond that machine; what it
   must be is STABLE, since a handler caches the certificate. Only the public
   half ever leaves, as the PEM certificate `PAYPAL-CERT-URL` names.
-- **A web page you visit cannot drive Studio.** CORS is not the mechanism:
+- **A web page you visit cannot drive PayPal Emulator.** CORS is not the mechanism:
   it decides whether a page may READ a response, never whether it may SEND
   the request, so a cross-origin `fetch(url, { method: "POST", mode:
 "no-cors", body })` arrives and executes regardless of the response
-  headers. Studio therefore refuses any request carrying a **non-loopback
+  headers. PayPal Emulator therefore refuses any request carrying a **non-loopback
   `Origin`** with a 403, on every unauthenticated POST surface: the emulator
   (`/api/mock`), the recording proxy (`/api/paypal`), the webhook route
   (`/api/webhooks/paypal`, including its retry and re-verify methods), and
@@ -276,14 +276,14 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   controls both) does not pass. Real API clients (PayPal's SDKs, curl, the
   catalog CLI, PayPal's webhook sender) send no `Origin` at all and keep
   working, and a non-loopback `Origin` is never classified as a local
-  delivery, so a drive-by POST cannot reach `STUDIO_FORWARD_URL`. Emulator
+  delivery, so a drive-by POST cannot reach `PAYPAL_EMULATOR_FORWARD_URL`. Emulator
   mutations that carry a body must also declare
   `Content-Type: application/json`, which a browser cannot send cross-origin
-  without a preflight that Studio's CORS-header-free answer fails.
+  without a preflight that PayPal Emulator's CORS-header-free answer fails.
 - **The emulator (`/api/mock`) is server-to-server only.** Beyond the Origin
   gate above, it is unreachable through the tunnel.
 - **One read-only endpoint answers cross-origin reads, and only to loopback
-  pages.** Studio's v6 web SDK shim runs on the developer's own page, a
+  pages.** PayPal Emulator's v6 web SDK shim runs on the developer's own page, a
   different port, and asks `/api/sdk-shim/v6/<revision>/approval?token=<id>`
   whether the buyer approved. That route echoes a loopback `Origin` in
   `Access-Control-Allow-Origin` (never `*`, with `Vary: Origin`), refuses any
@@ -294,7 +294,7 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   outcome: the shim reads that from this endpoint. The shim script itself
   (`/api/sdk-shim/v6/<revision>/core`) carries no data.
 - **Local data lives in the data directory**: one SQLite file per
-  environment: `.studio/offline.db`, plus one `.studio/sandbox.<profileId>.db`
+  environment: `.paypal-emulator/offline.db`, plus one `.paypal-emulator/sandbox.<profileId>.db`
   for every stored sandbox profile. This is the case in every mode; there is
   no external database and nothing is synced to a cloud. Treat the files like
   any other local dev data: after a sync, or as soon as your app sends an
@@ -303,12 +303,12 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
   profile keeps its file unless you tick **Also delete its data**, and
   re-adding the same name later mints a NEW profile id, so a kept file is
   never handed to a different PayPal account: it stays at
-  `.studio/sandbox.<profileId>.db` under the old id until you delete it or
+  `.paypal-emulator/sandbox.<profileId>.db` under the old id until you delete it or
   rename it yourself. **Reset all data** deletes the current environment's
   file plus the files of profiles that no longer exist, and its confirmation
   names each one before you click. There are two exceptions, and in both it
   deletes no sandbox file at all, says which case it is in the confirmation,
-  and repeats it in the server log: a `state.json` Studio cannot read (it
+  and repeats it in the server log: a `state.json` PayPal Emulator cannot read (it
   then cannot tell an orphaned sandbox file from a live one), and a
   `state.json` that stores no profiles while sandbox database files are
   sitting next to it. The second is the state a recreated state.json leaves
@@ -326,7 +326,7 @@ unconditionally true of the local emulator, and only of _working_ with it:
 | **Local emulator** | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal; see the exception below                                                                                                                             |
 | **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token. **Mint a new token** in the sync menu also sends the current token to `/v1/oauth2/token/terminate` to end it; API Requests records that call with the token masked |
 | **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                         |
-| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `STUDIO_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                                 |
+| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `PAYPAL_EMULATOR_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                        |
 
 The exception, stated because a table that hid it would be the wrong kind of
 precise: **saving a sandbox app exchanges the pair for a real token against
@@ -345,26 +345,26 @@ Two environment variables exist so the security path itself can be tested:
 without them, no test can reach the case where PayPal answers `SUCCESS`,
 `FAILURE`, or nothing at all. Both are deliberately fenced:
 
-- `STUDIO_PAYPAL_API_BASE` points Studio's PayPal client at a local stand-in.
+- `PAYPAL_EMULATOR_PAYPAL_API_BASE` points PayPal Emulator's PayPal client at a local stand-in.
   It is accepted **only for a loopback address**, so it cannot redirect
   credentialed calls to another host. Nor can the stand-in redirect them
   itself: both fetches that dial the configured base, the PayPal client
   (`lib/paypal-http.ts`) and the recording proxy
   (`app/api/paypal/[...path]/route.ts`), refuse a 3xx instead of following it,
   and report it as a refused redirect rather than as a network failure.
-- `STUDIO_TUNNEL_WEBHOOK_ID` seeds the registered-webhook id the receive route
+- `PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID` seeds the registered-webhook id the receive route
   verifies against, which normally only exists after a real tunnel
   registration. It only names an endpoint id; every signature is still
   checked against whatever the API base answers.
 
 Both are environment variables: a browser session, or anything that reaches
-Studio's unauthenticated UI, can never set them. Neither skips verification;
+PayPal Emulator's unauthenticated UI, can never set them. Neither skips verification;
 they only decide who is asked.
 
 ## Secret scanning
 
 **GitHub secret scanning and push protection are not enabled on this
-repository.** Checked on 2026-10-08: `gh api repos/eddiejaoude/paypal-dev-studio`
+repository.** Checked on 2026-10-08: `gh api repos/eddiejaoude/paypal-emulator`
 reports a private repository with `"security_and_analysis": null`, and the
 secret scanning alerts endpoint answers `404 Secret scanning is disabled on
 this repository.` GitHub documents secret scanning for a private repository as
@@ -397,10 +397,10 @@ not just deleted, because the history keeps it. How to handle a hit is in
 
 ## Reporting a vulnerability
 
-If you find a way to defeat any of the above (reach Studio's pages or
+If you find a way to defeat any of the above (reach PayPal Emulator's pages or
 actions through the tunnel, extract credentials, make a forged webhook mutate
 data as verified, or get an unverified delivery forwarded to
-`STUDIO_FORWARD_URL` with the bypass off), please report it privately rather
+`PAYPAL_EMULATOR_FORWARD_URL` with the bypass off), please report it privately rather
 than opening a public issue:
 
 - Use GitHub's **"Report a vulnerability"** (Security → Advisories) on this
@@ -414,7 +414,7 @@ otherwise.
 ## Out of scope
 
 - Anything requiring an attacker who already has code execution or shell
-  access on your machine (they can read `.studio/state.json` directly, and
+  access on your machine (they can read `.paypal-emulator/state.json` directly, and
   0600 does not stop your own account).
 - Denial of service against your own local instance.
 - Vulnerabilities in PayPal's own APIs or in cloudflared itself (report

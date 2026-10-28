@@ -1,5 +1,5 @@
 /**
- * The tunnel's PayPal registration follows the profile Studio authenticates
+ * The tunnel's PayPal registration follows the profile PayPal Emulator authenticates
  * as (#274 phase 3), whichever action moved it.
  *
  * A webhook endpoint lives inside ONE PayPal app, and only that app's token
@@ -10,7 +10,7 @@
  * `saveCredentialProfile` is the case that was missed: adding an app through
  * the form ACTIVATES it, but only the switch and the delete carried the
  * release/claim pair. Left behind, the endpoint stays registered under the
- * previous app, so PayPal keeps delivering to it while Studio verifies those
+ * previous app, so PayPal keeps delivering to it while PayPal Emulator verifies those
  * deliveries with the NEW profile's token against a `webhook_id` that app
  * cannot see. Every delivery is then recorded unverified and never forwarded,
  * the new profile receives nothing at all, and deleting the old profile later
@@ -112,7 +112,7 @@ vi.mock("@/lib/tunnel-webhook", () => ({
   },
 }));
 
-// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before these modules
+// Deferred so tempDataDir() above sets PAYPAL_EMULATOR_DATA_DIR before these modules
 // first read it. Belt and braces since #285: the dir is resolved per use.
 const {
   getRegisteredTunnelWebhook,
@@ -178,7 +178,7 @@ describe("adding a profile through the form", () => {
 
     // The delete was issued while the OLD app could still authorise it, and
     // the create once the NEW one was active. Either half on the wrong side
-    // of the activation is a registration PayPal will not let Studio remove.
+    // of the activation is a registration PayPal will not let PayPal Emulator remove.
     expect(hoisted.calls).toEqual([
       {
         half: "release",
@@ -234,7 +234,7 @@ describe("switching and deleting", () => {
     // Nothing was activated, so there is nothing for the registration to
     // follow. Releasing and re-claiming for a change that did not happen
     // spends a fresh webhook id against the app's cap of ten and a second or
-    // two in which PayPal delivers to an endpoint Studio has just forgotten
+    // two in which PayPal delivers to an endpoint PayPal Emulator has just forgotten
     // — for a tab that merely posted an id a delete had already removed.
     expect(hoisted.calls).toEqual([]);
     expect(getRegisteredTunnelWebhook()).toEqual({
@@ -268,7 +268,7 @@ describe("switching and deleting", () => {
 
     // Tearing down and re-creating the active app's endpoint for an unrelated
     // delete costs a new webhook id and a window in which PayPal delivers to
-    // an endpoint Studio has already forgotten. Nothing about this delete
+    // an endpoint PayPal Emulator has already forgotten. Nothing about this delete
     // touches the registration, so nothing is done to it.
     expect(hoisted.calls).toEqual([]);
     expect(getRegisteredTunnelWebhook()).toEqual({

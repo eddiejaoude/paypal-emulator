@@ -41,7 +41,7 @@ function detail(over: {
   value?: string;
   initiated?: string;
   updated?: string;
-  /** Fills `transaction_subject`, a field Studio does NOT map. */
+  /** Fills `transaction_subject`, a field PayPal Emulator does NOT map. */
   subject?: string;
 }) {
   return {
@@ -117,9 +117,9 @@ describe("fetchPayPalTransactions row keys", () => {
     ]);
   });
 
-  it("keeps two rows that differ only in a field Studio does not map", async () => {
+  it("keeps two rows that differ only in a field PayPal Emulator does not map", async () => {
     const { fetchPayPalTransactions } = await apiPromise;
-    // Identical in every field Studio maps — id, event code, status, amount,
+    // Identical in every field PayPal Emulator maps — id, event code, status, amount,
     // dates, payer — but distinct at source. Judging repeats on the mapped
     // subset would silently merge them; the source fingerprint keeps them
     // apart.

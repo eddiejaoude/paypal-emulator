@@ -42,7 +42,7 @@ import {
   SANDBOX_APP_LABEL,
   SNAPSHOT_LABEL,
   VERIFIED_MEANING,
-  type StudioMode,
+  type PayPalEmulatorMode,
 } from "@/lib/mode-copy";
 import {
   IconAccounts,
@@ -68,7 +68,7 @@ import {
   IconChevron,
   IconExternal,
   IconPayments,
-  IconStudioMark,
+  IconPayPalEmulatorMark,
   IconSubscriptions,
   IconWebhooks,
 } from "@/components/ui/icons";
@@ -225,29 +225,29 @@ export type CredentialState = ProfileVerification | "none";
 function credentialTitle(
   state: CredentialState,
   label: string | null,
-  mode: StudioMode,
+  mode: PayPalEmulatorMode,
   /** False when the API target is locked, so no remedy may name a switch. */
   switchable: boolean,
   /** The sandbox snapshot (#292): the sandbox's rows, and no calls at all. */
   snapshot: boolean,
 ): string {
   if (state === "none") {
-    return `No ${SANDBOX_APP_LABEL.toLowerCase()} stored. Studio answers every PayPal call from the built-in emulator; add one ${ADD_SANDBOX_HINT}.`;
+    return `No ${SANDBOX_APP_LABEL.toLowerCase()} stored. PayPal Emulator answers every PayPal call from the built-in emulator; add one ${ADD_SANDBOX_HINT}.`;
   }
   const named = label ? `"${label}"` : "the selected sandbox app";
   // The snapshot shows this app's rows and authenticates as nobody, and the
   // credential test is one of the calls it refuses, so the remedy is leaving.
   if (snapshot) {
-    return `The ${SNAPSHOT_LABEL.toLowerCase()} is showing ${named}, ${VERIFICATION_PRESENTATION[state].word}. Studio makes no PayPal calls in the snapshot, so it is not authenticating as it right now. Click ${LEAVE_SNAPSHOT_ACTION}, then run Test credentials in Settings.`;
+    return `The ${SNAPSHOT_LABEL.toLowerCase()} is showing ${named}, ${VERIFICATION_PRESENTATION[state].word}. PayPal Emulator makes no PayPal calls in the snapshot, so it is not authenticating as it right now. Click ${LEAVE_SNAPSHOT_ACTION}, then run Test credentials in Settings.`;
   }
   // The badge answers a different question in each mode: on the sandbox it is
-  // who Studio authenticates as, on the emulator it is only what is saved for
-  // later — the emulator answers Studio's own calls with a placeholder pair
+  // who PayPal Emulator authenticates as, on the emulator it is only what is saved for
+  // later — the emulator answers PayPal Emulator's own calls with a placeholder pair
   // and nothing leaves the machine.
   const subject =
     mode === "sandbox"
       ? `Authenticating as ${named}`
-      : `${named} is selected for ${MODE_LABEL.sandbox} mode. Studio is using the ${MODE_LABEL.offline.toLowerCase()}, so it is not authenticating as it right now`;
+      : `${named} is selected for ${MODE_LABEL.sandbox} mode. PayPal Emulator is using the ${MODE_LABEL.offline.toLowerCase()}, so it is not authenticating as it right now`;
   // What to DO about it. "Run Test credentials" is only true on the sandbox:
   // offline `testCredentials()` exchanges the EMULATOR's placeholder pair
   // (app/actions/credentials.ts), so it can neither prove nor disprove the
@@ -270,7 +270,7 @@ function credentialTitle(
 }
 
 interface SidebarProps {
-  environment?: StudioMode;
+  environment?: PayPalEmulatorMode;
   credentialState?: CredentialState;
   /** The active profile's name, for the badge's tooltip. */
   activeProfileLabel?: string | null;
@@ -522,12 +522,15 @@ function SidebarPanel({
   return (
     <>
       {/* Logo */}
-      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-zinc-800 px-4">
+      {/* gap-2 and the pill's px-1.5 are what fit "PayPal Emulator" on one
+          line in the 224px rail (measured: 5px to spare); at gap-2.5 and
+          px-2 the name wrapped to two lines. */}
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-zinc-800 px-4">
         <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
-          <IconStudioMark />
+          <IconPayPalEmulatorMark />
         </div>
-        <span className="text-sm font-semibold tracking-tight text-zinc-50">
-          PayPal Studio
+        <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-zinc-50">
+          PayPal Emulator
         </span>
         {/* blue-700, not blue-500: white on blue-500 measures 3.76:1, and at
             10px bold this pill is SMALL text, which WCAG AA holds to 4.5:1 —
@@ -535,7 +538,7 @@ function SidebarPanel({
             dashboard route, and e2e/a11y.spec.ts fails the whole suite on
             serious findings. blue-700 is 6.83:1, so the pill keeps its bright
             treatment with headroom rather than sitting on the threshold. */}
-        <span className="rounded-full border border-blue-400 bg-blue-700 px-2 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wider text-white shadow-sm shadow-blue-700/30">
+        <span className="shrink-0 rounded-full border border-blue-400 bg-blue-700 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wider text-white shadow-sm shadow-blue-700/30">
           Beta
         </span>
       </div>
@@ -641,7 +644,7 @@ function SidebarPanel({
       <div className="shrink-0 space-y-2 border-t border-zinc-800 px-3 py-3">
         {/* API target — flips Local emulator ⇄ PayPal sandbox, or a locked
             badge (plus the reason, on screen) when the target is pinned: no
-            stored sandbox app, or STUDIO_OFFLINE=1. This is the MODE switch;
+            stored sandbox app, or PAYPAL_EMULATOR_OFFLINE=1. This is the MODE switch;
             the header chip beside the search box picks which sandbox app
             authenticates, which is a different question. */}
         <EnvToggle
@@ -681,9 +684,8 @@ function SidebarPanel({
               id={storeStatusId}
               className="mt-1 px-2 text-[11px] leading-snug text-zinc-400"
             >
-              Not running. Stop Studio, then run{" "}
-              <code className="font-mono text-zinc-300">npm run demo</code> to
-              start both.
+              Not running. Stop PayPal Emulator, then run{" "}
+              <code className="font-mono text-zinc-300">npm run demo</code>.
             </p>
           )}
         </div>
@@ -700,10 +702,10 @@ function SidebarPanel({
         </Link>
 
         {/* Settings link with credential status badge. The badge answers one
-            question — could Studio authenticate as the sandbox app it says it
+            question — could PayPal Emulator authenticate as the sandbox app it says it
             is — which is why "stored but never verified" is amber rather than
             green: a profile written into state.json outside the add flow has
-            never been exchanged for a token by Studio, and why a refused pair
+            never been exchanged for a token by PayPal Emulator, and why a refused pair
             is red rather than amber: it was asked and it cannot serve a call.
             No sandbox app at all is a supported state, so it stays neutral.
             Label and colours come from the header chip's own table so the two

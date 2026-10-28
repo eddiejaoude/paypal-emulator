@@ -51,7 +51,7 @@ import { useServerAction } from "@/components/ui/use-server-action";
 import { cn } from "@/lib/cn";
 
 /**
- * The guided recording session for issue #444: Studio watching its own proxy
+ * The guided recording session for issue #444: PayPal Emulator watching its own proxy
  * and checking each step off from the evidence it recorded.
  *
  * Every fact on this page is a projection of recorded evidence.
@@ -90,20 +90,20 @@ import { cn } from "@/lib/cn";
 
 /** What a failed session control says, in the house error voice. */
 const START_FAILED =
-  "Studio could not start the recording. Nothing is being recorded yet, so " +
-  "no evidence was lost. Check that Studio is still running, then start " +
+  "PayPal Emulator could not start the recording. Nothing is being recorded yet, so " +
+  "no evidence was lost. Check that PayPal Emulator is still running, then start " +
   "recording again.";
 
 const SAVE_FAILED =
-  "Studio could not save this journey. The recording is still open and still " +
+  "PayPal Emulator could not save this journey. The recording is still open and still " +
   "collecting evidence, so nothing was lost. Save it again.";
 
 const DISCARD_FAILED =
-  "Studio could not discard this recording. It is still open and still " +
+  "PayPal Emulator could not discard this recording. It is still open and still " +
   "collecting evidence. Try discarding it again, or save it instead.";
 
 const FOCUS_FAILED =
-  "Studio could not record that choice. This recording still follows the " +
+  "PayPal Emulator could not record that choice. This recording still follows the " +
   "checkout it started with, and the other checkout is untouched. Choose " +
   "again.";
 
@@ -119,7 +119,7 @@ const FOCUS_FAILED =
  * page that is working and has recorded nothing.
  */
 const NO_GUIDE =
-  "Studio cannot show the checkout guide for this recording, because the " +
+  "PayPal Emulator cannot show the checkout guide for this recording, because the " +
   "recording has no checkout at its root. Nothing was lost: the session is " +
   "still open and every call is still being recorded. Open the journeys " +
   "list to read what it has recorded so far.";
@@ -225,7 +225,7 @@ function SourceChooser({
     <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-4">
       <fieldset>
         <legend className="text-sm font-semibold text-zinc-100">
-          What should Studio watch?
+          What should PayPal Emulator watch?
         </legend>
         <p className="mt-1 text-xs text-zinc-400">
           Only the first option proves your own checkout UI. The other two are
@@ -304,8 +304,8 @@ function SourceChooser({
             against rather than describing the setting in the abstract. */}
         <p className="text-xs text-zinc-400">
           {mode === "offline"
-            ? "Studio will record against the local emulator, which can complete every step including approval and its generated webhook."
-            : "Studio will record against the PayPal sandbox, where delivery is asynchronous: the guide keeps a missing step visible instead of inventing it."}
+            ? "PayPal Emulator will record against the local emulator, which can complete every step including approval and its generated webhook."
+            : "PayPal Emulator will record against the PayPal sandbox, where delivery is asynchronous: the guide keeps a missing step visible instead of inventing it."}
         </p>
         <div className="flex items-center gap-2">
           <ButtonLink href="/dashboard/journeys" variant="ghost" size="md">
@@ -335,7 +335,7 @@ export function JourneyRecording({
   /** The open session, or null when there is none and a source is chosen. */
   journey: Journey | null;
   sources: readonly Source[];
-  /** Studio's current API target, for the chooser: a journey carries its own. */
+  /** PayPal Emulator's current API target, for the chooser: a journey carries its own. */
   mode: JourneyMode;
   /** The source the chooser opens on, resolved from ?source= on the server by
       the record page rather than read from useSearchParams here: the route is
@@ -445,9 +445,9 @@ export function JourneyRecording({
       <>
         <JourneyPageHeader title="Record a journey" />
         <p className="mt-3 max-w-3xl text-[13px] leading-5 text-zinc-400">
-          A live recording session: Studio watches its own activity and checks
-          each step off from the evidence it recorded, so the guide never asks
-          you to confirm what it cannot see.
+          A live recording session: PayPal Emulator watches its own activity and
+          checks each step off from the evidence it recorded, so the guide never
+          asks you to confirm what it cannot see.
         </p>
         <div className="mt-4">
           <SourceChooser
@@ -621,8 +621,8 @@ export function JourneyRecording({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p className="min-w-0">
             A second create order request arrived and does not name this
-            recording&apos;s order, so Studio keeps following this checkout.
-            Neither checkout borrows evidence from the other.
+            recording&apos;s order, so PayPal Emulator keeps following this
+            checkout. Neither checkout borrows evidence from the other.
           </p>
           <span className="flex shrink-0 flex-wrap items-center gap-2">
             <Button
@@ -752,8 +752,8 @@ export function JourneyRecording({
             selectedIndex={focusIndex}
             selectedKinds={selectedKinds}
             onSelect={selectTraceRow}
-            caption={`${source.recordedFrom} through Studio's proxy. Matched on explicit recorded values only.`}
-            emptyLabel={`Nothing recorded yet. ${source.firstRequest} through Studio's proxy starts this trace.`}
+            caption={`${source.recordedFrom} through PayPal Emulator's proxy. Matched on explicit recorded values only.`}
+            emptyLabel={`Nothing recorded yet. ${source.firstRequest} through PayPal Emulator's proxy starts this trace.`}
             resources={journey.resources}
             onSelectResource={selectTraceRow}
             stageClassName="flex-1 min-h-0"

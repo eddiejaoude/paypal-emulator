@@ -15,7 +15,7 @@ import {
 /**
  * A diff row's code has to stay readable, whichever half of the diff it is.
  *
- * The rows are the one place in Studio where syntax colours are painted over
+ * The rows are the one place in PayPal Emulator where syntax colours are painted over
  * something other than the plain page: a `del` row tints itself red and an
  * `add` row green, both translucent, so every token's real backdrop is a
  * composite. `del` rows also used to dim their text to 70%, which put four

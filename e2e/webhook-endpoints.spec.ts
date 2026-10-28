@@ -4,7 +4,7 @@ import { at } from "@/tests/support/at";
 
 /**
  * Webhook endpoint management — the emulator's Webhooks v1 CRUD surface,
- * Studio's inline create form, and editing a registered endpoint's
+ * PayPal Emulator's inline create form, and editing a registered endpoint's
  * subscription in place (#49).
  *
  * @action createWebhookEndpoint
@@ -60,7 +60,7 @@ test.describe("Webhook endpoint management", () => {
     expect(bad.status()).toBe(400);
   });
 
-  test("Studio's New endpoint form registers and lists the endpoint", async ({
+  test("PayPal Emulator's New endpoint form registers and lists the endpoint", async ({
     page,
   }) => {
     await page.goto("/dashboard/webhooks");

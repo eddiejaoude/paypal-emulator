@@ -26,11 +26,11 @@ import { at } from "@/tests/support/at";
  * `syncAll`'s SUCCESS path (the exit from mock mode — rows written and the
  * data source flipped to "real"), `syncDataType`, the sync chip's error
  * banner, the three sandbox mutations no spec invoked, the refusals that
- * only exist when Studio is NOT offline, and payment provenance end to end
+ * only exist when PayPal Emulator is NOT offline, and payment provenance end to end
  * (#331): an order the recording proxy observed hours before PayPal's
  * reporting API published it, and the same order once it did.
  *
- * The whole file is serial: it walks one Studio through never-synced →
+ * The whole file is serial: it walks one PayPal Emulator through never-synced →
  * synced → back to samples → sandbox again, and each step is the next one's
  * precondition.
  *
@@ -59,7 +59,7 @@ test.describe.configure({ mode: "serial" });
 /** This server's state file — the data source and config, on disk. */
 const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
 
-interface StudioState {
+interface PayPalEmulatorState {
   dataSource: "mock" | "real" | null;
   config: Record<string, string>;
 }
@@ -77,7 +77,7 @@ interface SyncStatus {
 }
 
 async function syncStatus(request: APIRequestContext): Promise<SyncStatus> {
-  const res = await request.get("/api/studio/sync-status");
+  const res = await request.get("/api/paypal-emulator/sync-status");
   expect(res.status()).toBe(200);
   return (await res.json()) as SyncStatus;
 }
@@ -127,7 +127,7 @@ test.beforeAll(async ({ request }) => {
   await fakeMode(request, "SUCCESS");
 });
 
-// The fake is shared with the cassette project's Studio, so the orders this
+// The fake is shared with the cassette project's PayPal Emulator, so the orders this
 // file asks Transaction Search to report are put back afterwards rather than
 // left standing for whatever runs next.
 test.afterAll(async ({ request }) => {
@@ -186,7 +186,9 @@ test.describe("Sandbox mode", () => {
 
     // 1. The data source flipped — this is the exit from mock mode, recorded
     //    where every store reads it from.
-    const state = JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+    const state = JSON.parse(
+      readFileSync(STATE_FILE, "utf8"),
+    ) as PayPalEmulatorState;
     expect(state.dataSource).toBe("real");
 
     // 2. Rows were written, and counted per type. Both Transaction Search
@@ -394,7 +396,7 @@ test.describe("Sandbox mode", () => {
     await expect(page.getByText("APPROVAL_PENDING").first()).toBeVisible();
 
     // The buyer is a real sandbox account on paypal.com, so approval stays
-    // PayPal's link in a new tab rather than Studio's emulator overlay.
+    // PayPal's link in a new tab rather than the local emulator overlay.
     await expect(page.getByText(/Have your sandbox buyer/)).toBeVisible();
     const approve = page.getByRole("link", { name: "approve it" });
     await expect(approve).toHaveAttribute("target", "_blank");
@@ -536,7 +538,7 @@ test.describe("Sandbox mode", () => {
     await expect(page.getByTestId("console-target")).toHaveText(
       MODE_LABEL.sandbox,
     );
-    // Every control that writes is enabled: there is no target Studio can
+    // Every control that writes is enabled: there is no target PayPal Emulator can
     // reach that it may not write to.
     await expect(
       page.getByRole("button", {
@@ -569,7 +571,7 @@ test.describe("Sandbox mode", () => {
     request,
   }) => {
     // The first variant step 3 hands out is the recording proxy, unchanged
-    // from step 1, because the proxy follows Studio's API target: this
+    // from step 1, because the proxy follows PayPal Emulator's API target: this
     // server is on the sandbox, so a call through it reaches the fake PayPal
     // and is recorded on the way (#1016).
     await page.goto("/dashboard/connect");
@@ -705,7 +707,9 @@ test.describe("Sandbox mode", () => {
     // This server has no forward target, and the refusal has to say where
     // to set one rather than reporting a delivery that never left.
     await expect(
-      page.getByText(/No forward target is set, so Studio has nowhere/),
+      page.getByText(
+        /No forward target is set, so PayPal Emulator has nowhere/,
+      ),
     ).toBeVisible();
     await page.getByRole("button", { name: "Send mock event" }).click();
     await expect(
@@ -721,7 +725,7 @@ test.describe("Sandbox mode", () => {
     // of offering an Approve button that would drive the emulator.
     await page.goto("/approve?token=ORD-NOT-OFFLINE");
     await expect(
-      page.getByText(/Studio is showing real PayPal data/),
+      page.getByText(/PayPal Emulator is showing real PayPal data/),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Approve payment" }),
@@ -804,12 +808,12 @@ test.describe("Sandbox mode", () => {
     await page.goto(settingsUrl("sandbox"));
     const panel = page.getByTestId("test-credentials");
 
-    // A real exchange against the API base Studio is pointed at: what PayPal
+    // A real exchange against the API base PayPal Emulator is pointed at: what PayPal
     // granted, not what the cache remembers. The card names the PROFILE the
     // pair came from — this server's seeded "E2E sandbox"
     // (e2e/support/reset-data-dir.mjs). It used to read ".env.local", the
     // implicit profile the environment pair got; that profile is gone, so a
-    // card still saying so would be naming a credential source Studio no
+    // card still saying so would be naming a credential source PayPal Emulator no
     // longer has.
     await panel.getByRole("button", { name: "Test credentials" }).click();
     await expect(
@@ -830,7 +834,7 @@ test.describe("Sandbox mode", () => {
     // which is what a production app's credentials earn against the sandbox
     // host. The card must say so in words — that mistake is the commonest
     // cause of this exact 401, and it is the only way live credentials can
-    // reach Studio at all.
+    // reach PayPal Emulator at all.
     await fakeMode(request, "BAD_CREDENTIALS");
     try {
       await page.reload();
@@ -872,7 +876,7 @@ test.describe("Sandbox mode", () => {
   }) => {
     test.slow();
     // The pass first, then the same page as PayPal's answer changes (#1023).
-    // The fake's 60-second token is shorter than Studio's five-minute expiry
+    // The fake's 60-second token is shorter than PayPal Emulator's five-minute expiry
     // margin, so nothing here is ever served from the token cache; the
     // warm-cache case is tests/unit/health-api-auth.test.ts's.
     await page.goto("/dashboard/health");
@@ -887,7 +891,7 @@ test.describe("Sandbox mode", () => {
       await page.reload();
       await expect(
         page.getByText(
-          /^PayPal answered the token request on .+ with 500, an error on its side, so Studio could not check the credentials in "E2E sandbox"\./,
+          /^PayPal answered the token request on .+ with 500, an error on its side, so PayPal Emulator could not check the credentials in "E2E sandbox"\./,
         ),
       ).toBeVisible({ timeout: 30_000 });
       await expect(
@@ -904,7 +908,7 @@ test.describe("Sandbox mode", () => {
       await page.reload();
       await expect(
         page.getByText(
-          'PayPal refused the credentials in "E2E sandbox" (401), so Studio cannot read from or send to that sandbox with them.',
+          'PayPal refused the credentials in "E2E sandbox" (401), so PayPal Emulator cannot read from or send to that sandbox with them.',
         ),
       ).toBeVisible({ timeout: 30_000 });
       const fix = page.getByRole("link", { name: "Open sandbox profiles" });
@@ -1138,7 +1142,7 @@ test.describe("Sandbox mode", () => {
    * Provenance, end to end (#323, #331).
    *
    * This is the only server where the whole arc is reachable: the proxy only
-   * observes an order when Studio is NOT offline, and a sync only succeeds
+   * observes an order when PayPal Emulator is NOT offline, and a sync only succeeds
    * where PayPal answers. The two tests are one story in order — an order
    * seen ahead of PayPal, then the same order published by PayPal — and each
    * is the next one's precondition, which this file is serial for.
@@ -1149,8 +1153,8 @@ test.describe("Sandbox mode", () => {
   }) => {
     const countedBefore = await statFigure(page, "Completed Payments");
 
-    // The developer's own app, pointed at Studio's recording proxy instead of
-    // straight at PayPal. Studio reads the order out of the answer it is
+    // The developer's own app, pointed at PayPal Emulator's recording proxy instead of
+    // straight at PayPal. PayPal Emulator reads the order out of the answer it is
     // already forwarding: no second PayPal call, and no sync.
     const created = await request.post("/api/paypal/v2/checkout/orders", {
       headers: PROXY_HEADERS,
@@ -1177,7 +1181,7 @@ test.describe("Sandbox mode", () => {
     const row = page.getByRole("row", { name: `Payment ${observedOrderId}` });
     await expect(row).toBeVisible();
     await expect(row).toContainText(/42\.00/);
-    // The row says how Studio came to have it. A hue on its own would say
+    // The row says how PayPal Emulator came to have it. A hue on its own would say
     // nothing to most of the people who need to read this.
     await expect(row).toContainText("proxied");
 
@@ -1192,7 +1196,7 @@ test.describe("Sandbox mode", () => {
     ).toHaveCount(0);
     await expect(row).toContainText("emulator only");
 
-    // The label describes Studio's controls, not whether the sandbox order
+    // The label describes PayPal Emulator's controls, not whether the sandbox order
     // is real. Its full explanation is reachable by hover and keyboard, and
     // the open tooltip remains valid for an automated accessibility scan.
     const emulatorOnly = row
@@ -1286,7 +1290,7 @@ test.describe("Sandbox mode", () => {
     const detailStops = await tabStops(
       page,
       main,
-      main.getByRole("button", { name: "Copy Studio row key" }),
+      main.getByRole("button", { name: "Copy PayPal Emulator row key" }),
     );
     expect(detailStops).not.toContain("");
     expect(detailStops).not.toContain("unknown");
@@ -1466,7 +1470,7 @@ test.describe("Sandbox mode", () => {
 
     await page.goto("/dashboard/payments");
     // The observation is gone rather than sitting beside its own reporting
-    // row: one payment, one row, whichever way Studio heard about it.
+    // row: one payment, one row, whichever way PayPal Emulator heard about it.
     await expect(
       page.getByRole("row", { name: `Payment ${observedOrderId}` }),
     ).toHaveCount(0);
@@ -1489,7 +1493,7 @@ test.describe("Sandbox mode", () => {
     page,
     request,
   }) => {
-    // The third state in the arc (#339): a payment Studio observed that no
+    // The third state in the arc (#339): a payment PayPal Emulator observed that no
     // sync of THIS profile can ever supersede, because Transaction Search
     // is never going to report it. The proxy relays the developer's own
     // bearer, so an order belonging to another sandbox app lands here the
@@ -1639,7 +1643,7 @@ test.describe("Sandbox mode", () => {
     );
     const afterMock = JSON.parse(
       readFileSync(STATE_FILE, "utf8"),
-    ) as StudioState;
+    ) as PayPalEmulatorState;
     expect(afterMock.dataSource).toBe("mock");
     // The window survived the mode change — it is shared settings, not
     // per-environment data.

@@ -98,7 +98,7 @@ async function createPlan(
 ): Promise<string> {
   const product = await call("POST", ["v1", "catalogs", "products"], {
     type: "SERVICE",
-    name: "Studio Test Product",
+    name: "PayPal Emulator Test Product",
     category: "SOFTWARE",
   });
   expect(product.status).toBe(201);
@@ -1048,7 +1048,7 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
   const ADDRESS = {
     name: { full_name: "Test Subscriber" },
     address: {
-      address_line_1: "1 Studio Way",
+      address_line_1: "1 PayPal Emulator Way",
       admin_area_2: "London",
       postal_code: "EC1A 1AA",
       country_code: "GB",
@@ -1319,7 +1319,7 @@ describe("PATCH /v1/billing/subscriptions/{id}", () => {
         {
           op: "add",
           path: "/subscriber/shipping_address",
-          value: { address: { address_line_1: "1 Studio Way" } },
+          value: { address: { address_line_1: "1 PayPal Emulator Way" } },
         },
         "INVALID_PARAMETER_VALUE",
       ],
@@ -1651,7 +1651,7 @@ describe("POST /v1/billing/plans", () => {
     });
   });
 
-  it("mints its own id, honouring only Studio's reserved offline namespace", async () => {
+  it("mints its own id, honouring only PayPal Emulator's reserved offline namespace", async () => {
     const product = await call("POST", ["v1", "catalogs", "products"], {
       type: "SERVICE",
       id: "PROD-OFFLINE-CATALOG",
@@ -1670,7 +1670,7 @@ describe("POST /v1/billing/plans", () => {
       },
     ];
 
-    // catalog-as-code's P-OFFLINE-… id is Studio's own reserved namespace and
+    // catalog-as-code's P-OFFLINE-… id is PayPal Emulator's own reserved namespace and
     // is honoured, so an offline catalog survives a database reset.
     const reserved = await call("POST", ["v1", "billing", "plans"], {
       id: "P-OFFLINE-PRO-MONTHLY",
@@ -3332,11 +3332,11 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
    * A delivery signed exactly as the emulator produces one: PayPal's
    * certificate scheme, so `webhook_id` is part of the signed string and the
    * caller has to present the id the delivery was signed as (the emulator
-   * states it in `x-studio-webhook-id`).
+   * states it in `x-paypal-emulator-webhook-id`).
    */
   function signedDelivery(payload: Record<string, unknown>) {
     const rawBody = JSON.stringify(payload);
-    const transmissionId = "STUDIO-VERIFY-1";
+    const transmissionId = "PAYPAL-EMULATOR-VERIFY-1";
     const transmissionTime = new Date().toISOString();
     const headers = events.buildWebhookHeaders(
       transmissionId,
@@ -3349,14 +3349,14 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
       transmission_id: transmissionId,
       transmission_sig: headers["paypal-transmission-sig"],
       transmission_time: transmissionTime,
-      webhook_id: headers["x-studio-webhook-id"],
+      webhook_id: headers["x-paypal-emulator-webhook-id"],
       webhook_event: payload,
     };
   }
 
   const event = { id: "EVT-1", event_type: "PAYMENT.CAPTURE.COMPLETED" };
 
-  it("verifies an untampered Studio-signed delivery", async () => {
+  it("verifies an untampered PayPal Emulator-signed delivery", async () => {
     const res = await call(
       "POST",
       ["v1", "notifications", "verify-webhook-signature"],
@@ -3373,7 +3373,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
         ...base,
         webhook_event: { ...event, event_type: "PAYMENT.SALE.DENIED" },
       },
-      { ...base, transmission_id: "STUDIO-VERIFY-2" },
+      { ...base, transmission_id: "PAYPAL-EMULATOR-VERIFY-2" },
       { ...base, transmission_time: new Date(0).toISOString() },
       { ...base, transmission_sig: "AAAA" },
       // The certificate scheme signs the webhook id, so a delivery meant for
@@ -3412,7 +3412,7 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
   it("agrees with the signer it shares a key with", async () => {
     const transmissionTime = new Date().toISOString();
     const transmissionSig = signature.signWebhookDelivery(
-      "STUDIO-AGREE-1",
+      "PAYPAL-EMULATOR-AGREE-1",
       transmissionTime,
       JSON.stringify(event),
     );
@@ -3422,10 +3422,10 @@ describe("POST /v1/notifications/verify-webhook-signature", () => {
       {
         auth_algo: "SHA256withRSA",
         cert_url: "https://api.sandbox.paypal.com/cert.pem",
-        transmission_id: "STUDIO-AGREE-1",
+        transmission_id: "PAYPAL-EMULATOR-AGREE-1",
         transmission_sig: transmissionSig,
         transmission_time: transmissionTime,
-        webhook_id: "WH-STUDIO",
+        webhook_id: "WH-PAYPAL-EMULATOR",
         webhook_event: event,
       },
     );

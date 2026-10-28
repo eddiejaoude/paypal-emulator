@@ -12,7 +12,7 @@ import { preservedStateFile } from "@/lib/state-store";
  * in the terminal running `next dev`: on screen, a preserved file and the
  * original data-loss bug looked identical — a first-run wizard with the
  * developer's sandbox apparently gone. This is the sentence that separates
- * "Studio ate my credentials" from "Studio told me where they went".
+ * "PayPal Emulator ate my credentials" from "PayPal Emulator told me where they went".
  *
  * A Server Component because the fact lives in the store's module state, and
  * both surfaces that mount it (the first-run wizard's layout and the
@@ -55,10 +55,10 @@ export function PreservedStateNotice() {
         <span className="font-semibold">
           Your state.json could not be read.
         </span>{" "}
-        Studio preserved it as{" "}
+        PayPal Emulator preserved it as{" "}
         {/* The full path is in the server console; here it would wrap over two
             lines, so the title carries it for the developer whose data dir is
-            not the default .studio (subscriber-actions.tsx precedent). */}
+            not the default .paypal-emulator (subscriber-actions.tsx precedent). */}
         <span className="font-mono text-amber-200" title={preserved}>
           {basename(preserved)}
         </span>{" "}

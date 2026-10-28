@@ -10,7 +10,7 @@ name: OpenAPI drift
 # allowance resets, with no code change and no pull request:
 #
 #   gh variable set OPENAPI_DRIFT_SCHEDULE --body enabled \
-#     -R eddiejaoude/paypal-dev-studio
+#     -R eddiejaoude/paypal-emulator
 #
 # and off again with `gh variable delete OPENAPI_DRIFT_SCHEDULE`. A scheduled
 # run while it is unset resolves the `if` to false and skips the job, so it

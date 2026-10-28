@@ -7,15 +7,15 @@ import { at } from "@/tests/support/at";
 /**
  * The development-only bypass, switched on for real.
  *
- * This spec runs against a Studio server started with
- * STUDIO_FORWARD_UNVERIFIED=true (see playwright.config.ts). It proves two
+ * This spec runs against a PayPal Emulator server started with
+ * PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true (see playwright.config.ts). It proves two
  * things that only matter together: the escape hatch works, and it is
  * impossible to leave running unnoticed — every surface says so, and the
  * forwarded request itself carries a marker the handler can refuse on.
  */
 
 const ROUTE = "/api/webhooks/paypal";
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
 function sign(id: string, time: string, rawBody: string): string {
   const bodyHash = createHash("sha256").update(rawBody).digest("hex");
@@ -75,7 +75,7 @@ function expectSinkDeliveries(request: APIRequestContext, id: string) {
 }
 
 /**
- * Offline Studio seeds its sample dataset on the first dashboard render, and
+ * Offline PayPal Emulator seeds its sample dataset on the first dashboard render, and
  * that seed RESETS the event store. Touch the dashboard once before any
  * delivery so the seed is done — otherwise a delivery stored before it would
  * be wiped, and this suite would be testing the seeder, not the policy.
@@ -85,7 +85,7 @@ test.beforeAll(async ({ request }) => {
   expect(res.ok()).toBe(true);
 });
 
-test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
+test.describe("PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass", () => {
   test("forwards a delivery that failed verification, marked as an override", async ({
     request,
   }) => {
@@ -107,11 +107,11 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
 
     await expectSinkDeliveries(request, id).toBe(1);
     const delivered = await sinkDeliveries(request, id);
-    expect(at(delivered, 0).headers["x-studio-signature-verification"]).toBe(
-      "failed",
-    );
+    expect(
+      at(delivered, 0).headers["x-paypal-emulator-signature-verification"],
+    ).toBe("failed");
     // The handler can still refuse it on its own terms.
-    expect(at(delivered, 0).headers["x-studio-forward-override"]).toBe(
+    expect(at(delivered, 0).headers["x-paypal-emulator-forward-override"]).toBe(
       "signature-failed",
     );
   });
@@ -130,7 +130,7 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
       "Forwarded despite failing verification",
     );
     await expect(
-      dialog.getByText(/STUDIO_FORWARD_UNVERIFIED=true/),
+      dialog.getByText(/PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true/),
     ).toBeVisible();
     await page.keyboard.press("Escape");
   });
@@ -141,7 +141,9 @@ test.describe("STUDIO_FORWARD_UNVERIFIED bypass", () => {
     await page.goto("/dashboard/webhooks");
     const banner = page.getByTestId("unverified-forward-banner");
     await expect(banner).toBeVisible();
-    await expect(banner).toContainText("STUDIO_FORWARD_UNVERIFIED=true");
+    await expect(banner).toContainText(
+      "PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true",
+    );
 
     // The header chip polls on mount — it must warn on every page, not just
     // this one.

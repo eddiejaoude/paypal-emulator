@@ -7,8 +7,8 @@
  * the next sync) would observe:
  *
  *   - when the state is on at all: only with a profile to show and no
- *     STUDIO_OFFLINE pin, and always on that profile's own file;
- *   - the network fence in Studio's PayPal client, which refuses before a
+ *     PAYPAL_EMULATOR_OFFLINE pin, and always on that profile's own file;
+ *   - the network fence in PayPal Emulator's PayPal client, which refuses before a
  *     request exists;
  *   - Health, which runs only the checks that need no PayPal call and sends
  *     a sync it suggests through Go back online first;
@@ -77,7 +77,7 @@ async function sandboxPaymentIds(): Promise<string[]> {
 const fetchSpy = vi.spyOn(globalThis, "fetch");
 
 afterEach(async () => {
-  delete process.env.STUDIO_OFFLINE;
+  delete process.env.PAYPAL_EMULATOR_OFFLINE;
   fetchSpy.mockClear();
 });
 
@@ -95,11 +95,11 @@ describe("when the snapshot is on", () => {
     expect(resolveDbEnv()).toEqual(SANDBOX);
   });
 
-  it("is off under STUDIO_OFFLINE=1, which pins the emulator whatever is stored", async () => {
+  it("is off under PAYPAL_EMULATOR_OFFLINE=1, which pins the emulator whatever is stored", async () => {
     const { sandboxSnapshotActive, resolveDbEnv } =
       await import("@/lib/state-store");
     await setSource("snapshot");
-    process.env.STUDIO_OFFLINE = "1";
+    process.env.PAYPAL_EMULATOR_OFFLINE = "1";
     expect(sandboxSnapshotActive()).toBe(false);
     expect(resolveDbEnv()).toBe("offline");
   });
@@ -181,7 +181,7 @@ describe("the snapshot's file", () => {
     const { withDbEnv } = await import("@/lib/db");
     const store = await import("@/lib/sync-store");
     // "The last sync": one reporting row and a stamped sync_meta, written
-    // while Studio was on the sandbox.
+    // while PayPal Emulator was on the sandbox.
     await setSource("real");
     await withDbEnv(SANDBOX, async () => {
       await store.replacePayments([SYNCED], "reporting", ["reporting"]);
@@ -217,7 +217,7 @@ describe("the snapshot's file", () => {
     );
     expect(created.status).toBe(409);
     expect(await created.json()).toMatchObject({
-      name: "STUDIO_EMULATOR_DISABLED",
+      name: "PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED",
       message: expect.stringMatching(
         /^The local emulator is off in the sandbox snapshot/,
       ),
@@ -236,7 +236,9 @@ describe("the snapshot's file", () => {
       }),
     );
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ name: "STUDIO_SANDBOX_SNAPSHOT" });
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_SANDBOX_SNAPSHOT",
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
     const { withDbEnv } = await import("@/lib/db");
     const { getApiLogs } = await import("@/lib/api-log-store");

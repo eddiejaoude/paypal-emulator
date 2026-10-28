@@ -11,7 +11,7 @@ import { E2E_CATALOG_FILE, E2E_DATA_DIRS } from "./support/data-dirs.mjs";
  * The assertion is the FILE, not the code preview: the preview and the save
  * both come from catalogToCode, so asserting the preview would only prove
  * codegen agrees with itself. Save writes to the throwaway
- * STUDIO_CATALOG_FILE (playwright.config.ts), and the file is restored
+ * PAYPAL_EMULATOR_CATALOG_FILE (playwright.config.ts), and the file is restored
  * afterwards because the catalog specs that follow diff against the canonical
  * catalog.
  *
@@ -43,14 +43,14 @@ test.describe("Catalog editor fields", () => {
     await expect(save).toBeDisabled();
 
     // ── Product: name, description, type, category ────────────────────────
-    await page.getByLabel("studio-pro product name").fill("Studio Pro Edited");
+    await page.getByLabel("acme-pro product name").fill("Acme Pro Edited");
     await page
-      .getByLabel("studio-pro product description")
+      .getByLabel("acme-pro product description")
       .fill("Edited by the field round-trip spec.");
-    await page.getByLabel("studio-pro product type").selectOption("DIGITAL");
+    await page.getByLabel("acme-pro product type").selectOption("DIGITAL");
     // Lower-cased on purpose: the field upper-cases as you type, and the file
     // must carry what PayPal accepts, not what was typed.
-    await page.getByLabel("studio-pro product category").fill("digital_media");
+    await page.getByLabel("acme-pro product category").fill("digital_media");
 
     // ── Plan: name, description, interval unit + count ────────────────────
     await page.getByLabel("pro-monthly name").fill("Pro — Edited");
@@ -85,7 +85,7 @@ test.describe("Catalog editor fields", () => {
 
     const written = readFileSync(CATALOG_FILE, "utf8");
     // Product
-    expect(written).toContain('name: "Studio Pro Edited"');
+    expect(written).toContain('name: "Acme Pro Edited"');
     expect(written).toContain(
       'description: "Edited by the field round-trip spec."',
     );
@@ -107,8 +107,8 @@ test.describe("Catalog editor fields", () => {
     // The page now reads the file it just wrote — the editor's starting point
     // is the saved catalog, not the build-time one.
     await page.goto("/dashboard/catalog");
-    await expect(page.getByLabel("studio-pro product name")).toHaveValue(
-      "Studio Pro Edited",
+    await expect(page.getByLabel("acme-pro product name")).toHaveValue(
+      "Acme Pro Edited",
     );
     await expect(page.getByLabel("pro-monthly USD price")).toHaveValue("23.5");
   });
@@ -121,7 +121,7 @@ test.describe("Catalog editor fields", () => {
     // A product with plans pointing at it cannot be removed — the button says
     // why rather than silently writing a dangling reference.
     const removeProduct = page.getByRole("button", {
-      name: "Remove product studio-pro",
+      name: "Remove product acme-pro",
     });
     await expect(removeProduct).toBeDisabled();
     await expect(removeProduct).toHaveAttribute(
@@ -144,7 +144,7 @@ test.describe("Catalog editor fields", () => {
     await expect(page.getByText(/Saved to paypal\.catalog\.ts/)).toBeVisible();
 
     const written = readFileSync(CATALOG_FILE, "utf8");
-    expect(written).not.toContain("studio-pro");
+    expect(written).not.toContain("acme-pro");
     expect(written).not.toContain("pro-monthly");
     expect(written).not.toContain("pro-annual");
     // Still a valid catalog module, just an empty one.

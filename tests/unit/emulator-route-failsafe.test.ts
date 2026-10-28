@@ -41,7 +41,7 @@ let route: typeof RouteModule;
 let token: string;
 
 // Imported here, not at the top, so the route arrives after tempDataDir has
-// pointed STUDIO_DATA_DIR at the throwaway directory. Belt and braces since
+// pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway directory. Belt and braces since
 // #285: lib/db resolves its file path per use, not at module load.
 beforeAll(async () => {
   route = await import("@/app/api/mock/[...path]/route");
@@ -71,12 +71,12 @@ describe("a handler that throws", () => {
       };
       expect(failure.name).toBe("INTERNAL_SERVER_ERROR");
       expect(failure.debug_id).toMatch(/^mock-/);
-      expect(failure.message).toContain("Studio bug");
+      expect(failure.message).toContain("PayPal Emulator bug");
 
       // The stack goes to the server log under the same debug id the caller
       // was handed, which is what makes a bug report actionable.
       const logged = warn.mock.calls.find((args) =>
-        String(args[0]).startsWith("[studio] emulator handler threw"),
+        String(args[0]).startsWith("[paypal-emulator] emulator handler threw"),
       );
       expect(logged).toBeDefined();
       expect(String(logged?.[0])).toContain(`GET /${PATH}`);

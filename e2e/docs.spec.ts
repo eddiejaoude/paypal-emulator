@@ -9,7 +9,7 @@ import { appPageRoutes } from "./support/routes";
  */
 
 const PAGES: Array<[string, string]> = [
-  ["/docs", "PayPal Studio"],
+  ["/docs", "PayPal Emulator"],
   ["/docs/features", "Every feature"],
   ["/docs/modes", "Modes"],
   ["/docs/keyboard", "Keyboard shortcuts"],
@@ -43,7 +43,7 @@ test.describe("Docs", () => {
   test("the first Tab is a skip link into main", async ({ page }) => {
     await page.goto("/docs");
     await expect(
-      page.getByRole("heading", { level: 1, name: "PayPal Studio" }),
+      page.getByRole("heading", { level: 1, name: "PayPal Emulator" }),
     ).toBeVisible();
 
     await page.keyboard.press("Tab");
@@ -62,8 +62,8 @@ test.describe("Docs", () => {
   // The docs index is one of the two screens a cloned-and-running developer
   // reads first, so it carries the trademark line too (#1026). Once: it is a
   // callout under the intro, not page chrome repeated on every docs page.
-  // No "open-source" in it while #899 decides whether Studio may say that.
-  test("the docs index says once that Studio is not affiliated with PayPal", async ({
+  // No "open-source" in it while #899 decides whether PayPal Emulator may say that.
+  test("the docs index says once that PayPal Emulator is not affiliated with PayPal", async ({
     page,
   }) => {
     await page.goto("/docs");
@@ -97,7 +97,9 @@ test.describe("Docs", () => {
     await expect(
       page.getByRole("cell", { name: "Instrument declined" }),
     ).toBeVisible();
-    await expect(page.getByText("x-studio-idempotent-replay: 1")).toBeVisible();
+    await expect(
+      page.getByText("x-paypal-emulator-idempotent-replay: 1"),
+    ).toBeVisible();
   });
 
   // The nav labels where to start (#1028): the quick start is the docs index,
@@ -303,7 +305,7 @@ test.describe("Docs", () => {
     // The command is wider than the block, so this is also the guard that
     // what is copied is the snippet and not the part of it on screen.
     expect(clip).toBe(
-      "STUDIO_OFFLINE=1 STUDIO_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev\n",
+      "PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2998/api/webhooks/paypal npm run dev\n",
     );
     // The header row names the fence's language beside the chip; it labels
     // the snippet and is not part of it.

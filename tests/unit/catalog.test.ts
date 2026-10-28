@@ -30,18 +30,18 @@ const resolveOffline = (planKey: string, currency: string) =>
 
 const SAMPLE = defineCatalog({
   products: {
-    "studio-pro": { name: "Studio Pro", type: "SERVICE", category: "SOFTWARE" },
+    "acme-pro": { name: "Acme Pro", type: "SERVICE", category: "SOFTWARE" },
   },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Pro monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 20, EUR: 19 },
       trial: { days: 14, price: 0 },
     },
     "pro-annual": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Pro annual",
       interval: { unit: "YEAR", count: 1 },
       prices: { USD: 200 },
@@ -51,7 +51,7 @@ const SAMPLE = defineCatalog({
 
 describe("ids", () => {
   it("derives a stable, uppercase product id from a key", () => {
-    expect(productIdForKey("studio-pro")).toBe("STUDIO_PRO");
+    expect(productIdForKey("acme-pro")).toBe("ACME_PRO");
   });
 
   it("rejects a product key that maps to fewer than 6 chars", () => {
@@ -87,17 +87,17 @@ describe("normalizeCatalog", () => {
     const n = normalizeCatalog(SAMPLE);
     const monthlyUsd = n.plans.find((p) => p.key === "pro-monthly@USD")!;
     expect(monthlyUsd.trial).toEqual({ days: 14, price: 0 });
-    expect(monthlyUsd.productId).toBe("STUDIO_PRO");
-    expect(at(n.products, 0).id).toBe("STUDIO_PRO");
+    expect(monthlyUsd.productId).toBe("ACME_PRO");
+    expect(at(n.products, 0).id).toBe("ACME_PRO");
   });
 
   it("rejects a non-ISO currency code", () => {
     expect(() =>
       normalizeCatalog({
-        products: { "studio-pro": { name: "P" } },
+        products: { "acme-pro": { name: "P" } },
         plans: {
           x: {
-            product: "studio-pro",
+            product: "acme-pro",
             name: "X",
             interval: { unit: "MONTH" },
             prices: { dollars: 5 },
@@ -110,10 +110,10 @@ describe("normalizeCatalog", () => {
   it("rejects a negative price", () => {
     expect(() =>
       normalizeCatalog({
-        products: { "studio-pro": { name: "P" } },
+        products: { "acme-pro": { name: "P" } },
         plans: {
           x: {
-            product: "studio-pro",
+            product: "acme-pro",
             name: "X",
             interval: { unit: "MONTH" },
             prices: { USD: -1 },
@@ -126,10 +126,10 @@ describe("normalizeCatalog", () => {
   it("rejects an unknown interval unit (runtime JSON, not just types)", () => {
     expect(() =>
       normalizeCatalog({
-        products: { "studio-pro": { name: "P" } },
+        products: { "acme-pro": { name: "P" } },
         plans: {
           x: {
-            product: "studio-pro",
+            product: "acme-pro",
             name: "X",
             interval: { unit: "FORTNIGHT" as never },
             prices: { USD: 5 },
@@ -142,13 +142,13 @@ describe("normalizeCatalog", () => {
   it("rejects an unknown product type and a malformed category", () => {
     expect(() =>
       normalizeCatalog({
-        products: { "studio-pro": { name: "P", type: "BANANA" as never } },
+        products: { "acme-pro": { name: "P", type: "BANANA" as never } },
         plans: {},
       }),
     ).toThrow(/type/);
     expect(() =>
       normalizeCatalog({
-        products: { "studio-pro": { name: "P", category: "soft ware" } },
+        products: { "acme-pro": { name: "P", category: "soft ware" } },
         plans: {},
       }),
     ).toThrow(/category/);
@@ -157,10 +157,10 @@ describe("normalizeCatalog", () => {
   it("rejects non-positive trial days", () => {
     expect(() =>
       normalizeCatalog({
-        products: { "studio-pro": { name: "P" } },
+        products: { "acme-pro": { name: "P" } },
         plans: {
           x: {
-            product: "studio-pro",
+            product: "acme-pro",
             name: "X",
             interval: { unit: "MONTH" },
             prices: { USD: 5 },
@@ -175,8 +175,8 @@ describe("normalizeCatalog", () => {
     expect(() =>
       normalizeCatalog({
         products: {
-          "studio-pro": { name: "A" },
-          studio_pro: { name: "B" },
+          "acme-pro": { name: "A" },
+          acme_pro: { name: "B" },
         },
         plans: {},
       }),
@@ -198,10 +198,10 @@ describe("normalizeCatalog price decimals", () => {
     trial?: { days: number; price?: number },
   ) {
     return {
-      products: { "studio-pro": { name: "P" } },
+      products: { "acme-pro": { name: "P" } },
       plans: {
         team: {
-          product: "studio-pro",
+          product: "acme-pro",
           name: "Team",
           interval: { unit: "MONTH" as const },
           prices: { [currency]: price },
@@ -282,10 +282,10 @@ describe("normalizeCatalog price decimals", () => {
     // USD and still refused for the JPY copy of the same plan.
     expect(() =>
       normalizeCatalog({
-        products: { "studio-pro": { name: "P" } },
+        products: { "acme-pro": { name: "P" } },
         plans: {
           team: {
-            product: "studio-pro",
+            product: "acme-pro",
             name: "Team",
             interval: { unit: "MONTH" },
             prices: { USD: 20, JPY: 3000 },
@@ -314,7 +314,7 @@ describe("defineCatalog validation", () => {
   it("rejects a plan referencing an unknown product", () => {
     expect(() =>
       defineCatalog({
-        products: { "studio-pro": { name: "P" } },
+        products: { "acme-pro": { name: "P" } },
         plans: {
           x: {
             product: "ghost",
@@ -330,10 +330,10 @@ describe("defineCatalog validation", () => {
   it("rejects a plan with no prices", () => {
     expect(() =>
       defineCatalog({
-        products: { "studio-pro": { name: "P" } },
+        products: { "acme-pro": { name: "P" } },
         plans: {
           x: {
-            product: "studio-pro",
+            product: "acme-pro",
             name: "X",
             interval: { unit: "MONTH" },
             prices: {},
@@ -393,7 +393,7 @@ describe("diffCatalog", () => {
 
   it("is a no-op when the environment already matches", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: [
         livePlanFor("pro-monthly", "USD"),
         livePlanFor("pro-monthly", "EUR"),
@@ -408,7 +408,7 @@ describe("diffCatalog", () => {
 
   it("detects an in-place price change as a mutable update", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: [
         livePlanFor("pro-monthly", "USD", { price: 25 }), // was changed to 25
         livePlanFor("pro-monthly", "EUR"),
@@ -426,7 +426,7 @@ describe("diffCatalog", () => {
 
   it("detects a renamed plan as a PATCHable update, not a no-op", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: inSyncPlans({ name: "Pro (old name)" }),
     };
     const diff = diffCatalog(desired, live, resolveOffline);
@@ -444,7 +444,7 @@ describe("diffCatalog", () => {
     const descOnly = diffCatalog(
       desired,
       {
-        products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+        products: [{ id: "ACME_PRO", name: "Acme Pro" }],
         plans: inSyncPlans({ description: "stale copy" }),
       },
       resolveOffline,
@@ -456,7 +456,7 @@ describe("diffCatalog", () => {
     const both = diffCatalog(
       desired,
       {
-        products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+        products: [{ id: "ACME_PRO", name: "Acme Pro" }],
         plans: inSyncPlans({ name: "Old", description: "stale copy" }),
       },
       resolveOffline,
@@ -472,7 +472,7 @@ describe("diffCatalog", () => {
     // fetchCatalogPlans omits the field when PayPal sends none; "unknown"
     // must never read as "the developer cleared it".
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: inSyncPlans().map(({ description: _drop, ...rest }) => rest),
     };
     const diff = diffCatalog(desired, live, resolveOffline);
@@ -481,7 +481,7 @@ describe("diffCatalog", () => {
 
   it("treats a live plan that isn't ACTIVE as drift, with an activate action", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: inSyncPlans({ status: "INACTIVE" }),
     };
     const diff = diffCatalog(desired, live, resolveOffline);
@@ -497,7 +497,7 @@ describe("diffCatalog", () => {
 
   it("reactivates AND repairs a plan that is inactive, renamed and repriced", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: inSyncPlans({ status: "CREATED", name: "Old", price: 25 }),
     };
     const diff = diffCatalog(desired, live, resolveOffline);
@@ -517,7 +517,7 @@ describe("diffCatalog", () => {
 
   it("blocks a plan pointed at a different product — a move needs a new plan", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: inSyncPlans({ productId: "LEGACY_PRO" }),
     };
     const diff = diffCatalog(desired, live, resolveOffline);
@@ -526,7 +526,7 @@ describe("diffCatalog", () => {
       (c) => c.kind === "plan-immutable-block",
     )!;
     expect(blocked.key).toBe("pro-monthly@USD");
-    expect(blocked.reason).toBe("product LEGACY_PRO → STUDIO_PRO");
+    expect(blocked.reason).toBe("product LEGACY_PRO → ACME_PRO");
     expect(blocked.detail).toMatch(/new plan/);
     // The move blocks INSTEAD of being applied — no update is emitted for it.
     expect(
@@ -538,7 +538,7 @@ describe("diffCatalog", () => {
 
   it("doesn't invent a product move when the API omits product_id", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: inSyncPlans().map(({ productId: _drop, ...rest }) => rest),
     };
     const diff = diffCatalog(desired, live, resolveOffline);
@@ -548,7 +548,7 @@ describe("diffCatalog", () => {
 
   it("blocks an immutable interval change instead of recreating", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: [
         livePlanFor("pro-monthly", "USD"),
         livePlanFor("pro-monthly", "EUR"),
@@ -566,7 +566,7 @@ describe("diffCatalog", () => {
 
   it("blocks an immutable trial change", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: [
         livePlanFor("pro-monthly", "USD", { trial: { days: 30, price: 0 } }),
         livePlanFor("pro-monthly", "EUR"),
@@ -584,7 +584,7 @@ describe("diffCatalog", () => {
 
   it("flags a catalog-minted plan that the catalog no longer describes", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: [
         livePlanFor("pro-monthly", "USD"),
         livePlanFor("pro-monthly", "EUR"),
@@ -603,7 +603,7 @@ describe("diffCatalog", () => {
 
   it("ignores unmanaged (non-catalog) plans in the environment", () => {
     const live: LiveState = {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: [
         livePlanFor("pro-monthly", "USD"),
         livePlanFor("pro-monthly", "EUR"),
@@ -633,17 +633,17 @@ describe("diffCatalog", () => {
  */
 describe("diffCatalog price comparison in minor units", () => {
   const desired = normalizeCatalog({
-    products: { "studio-pro": { name: "Studio Pro" } },
+    products: { "acme-pro": { name: "Acme Pro" } },
     plans: {
       team: {
-        product: "studio-pro",
+        product: "acme-pro",
         name: "Team",
         interval: { unit: "MONTH" },
         prices: { USD: 19.99 },
         trial: { days: 7, price: 4.99 },
       },
       "team-yen": {
-        product: "studio-pro",
+        product: "acme-pro",
         name: "Team yen",
         interval: { unit: "MONTH" },
         prices: { JPY: 1000 },
@@ -661,10 +661,10 @@ describe("diffCatalog price comparison in minor units", () => {
       status: "ACTIVE",
       interval: "MONTH" as const,
       intervalCount: 1,
-      productId: "STUDIO_PRO",
+      productId: "ACME_PRO",
     };
     return {
-      products: [{ id: "STUDIO_PRO", name: "Studio Pro" }],
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: [
         {
           ...base,
@@ -713,10 +713,10 @@ describe("diffCatalog price comparison in minor units", () => {
     // used read that as a different price and blocked the plan as needing a
     // revise. Minor units make it 30 cents either way.
     const trialDesired = normalizeCatalog({
-      products: { "studio-pro": { name: "Studio Pro" } },
+      products: { "acme-pro": { name: "Acme Pro" } },
       plans: {
         team: {
-          product: "studio-pro",
+          product: "acme-pro",
           name: "Team",
           interval: { unit: "MONTH" },
           prices: { USD: 19.99 },

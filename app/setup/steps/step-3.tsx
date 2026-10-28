@@ -63,9 +63,9 @@ export function Step3({
           You&apos;re connected
         </StepHeading>
         <p className="mt-2 text-sm text-zinc-400">
-          Studio is pointed at PayPal&apos;s sandbox. There is nothing to
-          restart: the credentials live in Studio&apos;s data directory, not in
-          a file the dev server reads at boot.
+          PayPal Emulator is pointed at PayPal&apos;s sandbox. There is nothing
+          to restart: the credentials live in PayPal Emulator&apos;s data
+          directory, not in a file the dev server reads at boot.
         </p>
       </div>
 
@@ -101,11 +101,11 @@ export function Step3({
           </li>
           <li>
             Add another sandbox app any time {ADD_SANDBOX_HINT}. That stores and
-            selects it; it does not change where Studio sends requests.
+            selects it; it does not change where PayPal Emulator sends requests.
           </li>
           {/* PayPal gives every developer two sandbox accounts, a personal
               one for buying and a business one for selling, and approving as
-              the business one fails on PayPal's side with nothing in Studio
+              the business one fails on PayPal's side with nothing in PayPal Emulator
               to say why (#1029). */}
           <li>
             Approve orders and subscriptions by logging in as the personal

@@ -4,7 +4,7 @@ import "server-only";
  * Per-order purchase-unit detail — everything `PATCH /v2/checkout/orders/{id}`
  * can change that is not money.
  *
- * The order's amount and currency live in Studio's payment row (they drive the
+ * The order's amount and currency live in PayPal Emulator's payment row (they drive the
  * dashboard, the capture and the webhook resource, so they have to survive a
  * restart). The rest of the purchase unit — its description, custom_id,
  * invoice_id, soft_descriptor, payee, shipping and items, plus the amount's
@@ -43,11 +43,11 @@ export const SOFT_DESCRIPTOR_REFLECTED = 22;
 const MAX_ENTRIES = 500;
 
 const globalForUnits = globalThis as unknown as {
-  __studioPurchaseUnits?: Map<string, PurchaseUnitDetail>;
+  __paypalEmulatorPurchaseUnits?: Map<string, PurchaseUnitDetail>;
 };
 
 function store(): Map<string, PurchaseUnitDetail> {
-  return (globalForUnits.__studioPurchaseUnits ??= new Map());
+  return (globalForUnits.__paypalEmulatorPurchaseUnits ??= new Map());
 }
 
 /** The stored detail for an order, or an empty unit when it has none. */

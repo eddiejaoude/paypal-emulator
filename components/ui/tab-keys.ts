@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 
 /**
- * The keyboard layer every `role="tablist"` in Studio wears — lifted out of
+ * The keyboard layer every `role="tablist"` in PayPal Emulator wears — lifted out of
  * connect-wizard.tsx when the Settings page (#274) became the third tablist
  * to need it. One implementation, so the bindings cannot drift apart: Home
  * and End were added here for the Settings tabs and the wizard's two groups

@@ -9,7 +9,7 @@
  * "nothing happened" — the opposite of what happened.
  *
  * The seam is `fetch`, because the hook's whole job is to turn one
- * `/api/studio/activity` answer into the items and the count together. The
+ * `/api/paypal-emulator/activity` answer into the items and the count together. The
  * events are dispatched on `window` for real, since that is how the header's
  * SSE listener and the Activity page reach this hook: it subscribes to
  * `paypal:synced` and `paypal:activity-seen` and to nothing else, and it
@@ -30,7 +30,7 @@ import {
 import { ActivityFeed, useActivity } from "@/components/layout/activity-feed";
 import type { ActivityItem } from "@/types";
 
-/** One feed row, as /api/studio/activity returns it. */
+/** One feed row, as /api/paypal-emulator/activity returns it. */
 function item(over: Partial<ActivityItem> = {}): ActivityItem {
   return {
     id: "evt-1",
@@ -63,7 +63,7 @@ function Rail({ items, unseen }: { items: ActivityItem[]; unseen: number }) {
   );
 }
 
-/** An answer from /api/studio/activity. */
+/** An answer from /api/paypal-emulator/activity. */
 function feedResponse(items: ActivityItem[], unseen: number): Response {
   return new Response(JSON.stringify({ items, unseen, unseenRequests: 0 }), {
     status: 200,
@@ -101,7 +101,7 @@ describe("the feed's three states", () => {
   });
 
   it("says the feed is unavailable when the store cannot be read", async () => {
-    // The route answers 500 { name: "STUDIO_STORE_UNAVAILABLE" }. The
+    // The route answers 500 { name: "PAYPAL_EMULATOR_STORE_UNAVAILABLE" }. The
     // distinction being defended: unavailable is NOT empty.
     fetchMock.mockResolvedValue(new Response("{}", { status: 500 }));
     render(<Rail items={[]} unseen={0} />);
@@ -155,7 +155,7 @@ describe("the live refresh", () => {
       screen.getByRole("link", { name: /CHECKOUT\.ORDER\.APPROVED/ }),
     ).toBeTruthy();
     expect(screen.queryByText(/PAYMENT\.CAPTURE\.COMPLETED/)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledWith("/api/studio/activity", {
+    expect(fetchMock).toHaveBeenCalledWith("/api/paypal-emulator/activity", {
       cache: "no-store",
     });
   });

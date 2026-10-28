@@ -1,5 +1,5 @@
 /**
- * The contract between Studio's v6 web SDK shim (#620) and the two Studio
+ * The contract between PayPal Emulator's v6 web SDK shim (#620) and the two PayPal Emulator
  * surfaces it talks to: the approve page it opens as the checkout popup, and
  * the approval endpoint it reads the outcome from.
  *
@@ -29,7 +29,7 @@ export const SDK_SHIM_APPROVAL_PATH = `${SDK_SHIM_BASE}/approval`;
  * Sent with every shim response, so a bug report that includes response
  * headers can never be read as one about PayPal's SDK.
  */
-export const SDK_SHIM_HEADER = "x-studio-sdk-shim";
+export const SDK_SHIM_HEADER = "x-paypal-emulator-sdk-shim";
 
 /** The header's value: the PayPal SDK major the shim imitates, then its revision. */
 export const SDK_SHIM_ID = `v6/${SDK_SHIM_REVISION}`;
@@ -41,8 +41,8 @@ export const SDK_SHIM_ID = `v6/${SDK_SHIM_REVISION}`;
  * else.
  */
 export const SDK_SHIM_PARAMS = {
-  shim: "studio_sdk_shim",
-  openerOrigin: "studio_opener_origin",
+  shim: "paypal_emulator_sdk_shim",
+  openerOrigin: "paypal_emulator_opener_origin",
 } as const;
 
 /**
@@ -51,7 +51,7 @@ export const SDK_SHIM_PARAMS = {
  * reads what that choice was from the approval endpoint, so a message can
  * never be what makes onApprove fire.
  */
-export const SDK_SHIM_MESSAGE_SOURCE = "paypal-studio-sdk-shim";
+export const SDK_SHIM_MESSAGE_SOURCE = "paypal-emulator-sdk-shim";
 
 /** The message the approve page posts: `{ source, token }`. */
 export interface SdkShimMessage {
@@ -62,8 +62,8 @@ export interface SdkShimMessage {
 /**
  * What the approval endpoint answers for a token: which resource it is and
  * whether the buyer approved it. `approved` is decided on the server so the
- * shim carries no copy of Studio's status vocabulary. The status itself is
- * left out on purpose: Studio's store holds a fresh order as PENDING while
+ * shim carries no copy of PayPal Emulator's status vocabulary. The status itself is
+ * left out on purpose: PayPal Emulator's store holds a fresh order as PENDING while
  * the Orders API presents it as CREATED, and a developer's page should not
  * see a status its own GET of the order never shows.
  */

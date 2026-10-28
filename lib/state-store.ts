@@ -27,7 +27,7 @@ import { dataDir, pinnedOfflineByEnv } from "@/lib/env-flags";
  *   2. Settings like the sync window are shared across offline / sandbox — a
  *      developer sets "14 days" once, not once per environment.
  *
- * It's a tiny JSON file (.studio/state.json). Reads/writes are synchronous so a
+ * It's a tiny JSON file (.paypal-emulator/state.json). Reads/writes are synchronous so a
  * setConfig never interleaves with a concurrent one across an await boundary.
  * The functions stay async to preserve their previous (DB-backed) signatures.
  */
@@ -46,15 +46,15 @@ const PRESERVED_PREFIX = `${STATE_FILE_NAME}.corrupt-`;
 // This was `const DATA_DIR = dataDir()`, and that froze the answer at the
 // instant the first static import chain reached this module. ESM hoists
 // imports above every statement, so a unit test whose FIRST line redirected
-// STUDIO_DATA_DIR was already too late if anything it imported reached this
+// PAYPAL_EMULATOR_DATA_DIR was already too late if anything it imported reached this
 // file — and the whole suite then read, and WROTE, the developer's real
-// .studio: unrecoverable webhook-only rows, deleted by tests that DELETE
+// .paypal-emulator: unrecoverable webhook-only rows, deleted by tests that DELETE
 // (#285). The import that armed it was three modules away and added for an
 // unrelated reason, which is the point: nothing must capture a data-dir path
 // at module scope again, here or in lib/db.ts.
 //
 // Memoised because readState() runs on every getDb() call, i.e. every query,
-// and keyed on BOTH inputs dataDir() reads: a changed STUDIO_DATA_DIR has to
+// and keyed on BOTH inputs dataDir() reads: a changed PAYPAL_EMULATOR_DATA_DIR has to
 // MISS, or this is the frozen constant again with extra steps. The two
 // fields are compared as they are read rather than folded into one string —
 // same answer, no allocation per call: 213ns against the 1.09µs statSync
@@ -68,7 +68,7 @@ let pathCache: {
 
 function paths(): { dir: string; file: string } {
   const cwd = process.cwd();
-  const env = process.env.STUDIO_DATA_DIR;
+  const env = process.env.PAYPAL_EMULATOR_DATA_DIR;
   if (pathCache && pathCache.cwd === cwd && pathCache.env === env) {
     return pathCache;
   }
@@ -107,7 +107,7 @@ export type DbEnv = "offline" | { sandbox: string };
  */
 export type DataSource = "mock" | "real" | "snapshot";
 
-interface StudioState {
+interface PayPalEmulatorState {
   dataSource: DataSource | null;
   /** Shared key/value settings (sync_days, owned tunnel webhook ids, …). */
   config: Record<string, string>;
@@ -123,9 +123,13 @@ interface StudioState {
 // the millisecond, and an mtime-only key would then serve one directory's
 // state for the other's — the frozen-path bug (#285) rebuilt inside the
 // cache.
-let cache: { file: string; mtimeMs: number; state: StudioState } | null = null;
+let cache: {
+  file: string;
+  mtimeMs: number;
+  state: PayPalEmulatorState;
+} | null = null;
 
-function copyOf(state: StudioState): StudioState {
+function copyOf(state: PayPalEmulatorState): PayPalEmulatorState {
   return { dataSource: state.dataSource, config: { ...state.config } };
 }
 
@@ -142,7 +146,7 @@ let unmovableStateReported = false;
  * The rename is announced on the server console; the developer is looking at
  * a BROWSER, which shows them a first-run wizard and nothing else. This is
  * what components/layout/preserved-state-notice.tsx renders, so that the two
- * readings of that screen — "Studio ate my credentials" and "Studio told me
+ * readings of that screen — "PayPal Emulator ate my credentials" and "PayPal Emulator told me
  * where they went" — cannot be confused.
  *
  * Read off the DIRECTORY rather than remembered in a module variable, which
@@ -207,21 +211,21 @@ function preserveUnreadableState(reason: string): void {
     if (unmovableStateReported) return;
     unmovableStateReported = true;
     console.error(
-      `[studio] ${file} could not be read as JSON: ${reason}. Moving it ` +
+      `[paypal-emulator] ${file} could not be read as JSON: ${reason}. Moving it ` +
         `aside failed too (${err instanceof Error ? err.message : String(err)}), ` +
-        "so Studio is starting from an empty state and the next write may " +
+        "so PayPal Emulator is starting from an empty state and the next write may " +
         "replace it. Copy the file somewhere safe before using the dashboard.",
     );
     return;
   }
   console.error(
-    `[studio] ${file} could not be read as JSON: ${reason}. It has been ` +
-      `preserved as ${preserved} and Studio is starting from an empty state. ` +
+    `[paypal-emulator] ${file} could not be read as JSON: ${reason}. It has been ` +
+      `preserved as ${preserved} and PayPal Emulator is starting from an empty state. ` +
       "Fix the JSON and rename it back to keep your sandbox profiles.",
   );
 }
 
-function readState(): StudioState {
+function readState(): PayPalEmulatorState {
   const file = paths().file;
   let raw: string;
   let mtimeMs: number;
@@ -261,11 +265,11 @@ function readState(): StudioState {
     // app/error.tsx renders the message. Unreadable bytes we HAVE seen are a
     // different answer, below: those are corruption, and they go aside.
     throw new Error(
-      `Studio could not read ${file}: ` +
+      `PayPal Emulator could not read ${file}: ` +
         `${err instanceof Error ? err.message : String(err)}. The file has ` +
         "not been changed, so your sandbox profiles are still in it. Fix " +
         "what is blocking the read (file permissions, or too many open " +
-        "files) and reload. Studio will not start from an empty state here, " +
+        "files) and reload. PayPal Emulator will not start from an empty state here, " +
         "because the first thing it writes would replace the file.",
       { cause: err },
     );
@@ -286,9 +290,9 @@ function readState(): StudioState {
     return { dataSource: null, config: {} };
   }
 
-  const shape = parsed as Partial<StudioState>;
+  const shape = parsed as Partial<PayPalEmulatorState>;
   const ds = shape.dataSource;
-  const state: StudioState = {
+  const state: PayPalEmulatorState = {
     dataSource: ds === "mock" || ds === "real" || ds === "snapshot" ? ds : null,
     config:
       shape.config && typeof shape.config === "object"
@@ -305,13 +309,13 @@ function readState(): StudioState {
  * under that name, and never half-written there. Write-then-rename, so a
  * crash mid-write can't leave a truncated file in place.
  *
- * Shared by everything Studio writes that is a secret on disk: state.json,
+ * Shared by everything PayPal Emulator writes that is a secret on disk: state.json,
  * which holds credential-profile secrets in plain text
  * (lib/credential-profiles.ts), and the emulator's signing key
  * (lib/emulator/cert.ts). Both used to write through a fixed tmp name with
  * only `mode: 0o600`, and three details close the holes that left:
  *
- *   Unique tmp name. A fixed name (`state.json.tmp`) let two Studios sharing
+ *   Unique tmp name. A fixed name (`state.json.tmp`) let two PayPal Emulator instances sharing
  *   a data dir — two `next dev` on one checkout — truncate each other's
  *   half-written file and rename the fragment into place.
  *
@@ -328,7 +332,7 @@ function readState(): StudioState {
  *   umask.
  *
  * The rename replaces the old inode outright, so a file left at 0644 by a
- * Studio that predates this becomes 0600 on its first write without a chmod
+ * PayPal Emulator that predates this becomes 0600 on its first write without a chmod
  * of its own.
  */
 export function writeSecretFileAtomic(file: string, contents: string): void {
@@ -356,7 +360,7 @@ export function writeSecretFileAtomic(file: string, contents: string): void {
   }
 }
 
-function writeState(state: StudioState): void {
+function writeState(state: PayPalEmulatorState): void {
   const { dir, file } = paths();
   mkdirSync(dir, { recursive: true });
   // A torn state.json reads as corrupt: readState sets it aside as
@@ -373,7 +377,7 @@ function writeState(state: StudioState): void {
 // imports it too — so this file must not import lib/env.ts (that would be a
 // cycle).
 //
-// The "can Studio go online at all?" half of that decision USED to be a
+// The "can PayPal Emulator go online at all?" half of that decision USED to be a
 // synchronous process.env read in lib/env-flags (hasCredentials()). It moved
 // up here when credentials became stored profiles: the answer now lives in
 // state.json, env-flags may not import this module (this module imports IT,
@@ -384,12 +388,13 @@ function writeState(state: StudioState): void {
 
 /**
  * The environment (hence database file) a given data source maps to.
- * Extracted so mode resolution and legacy-file adoption share one mapping.
+ * Mode resolution (`resolveDbEnv`) reads it, and `sandboxSnapshotActive`
+ * below answers from the same inputs, so the two cannot disagree.
  *
  * Offline with no stored profiles is not a preference, it is the only thing
- * Studio can do: there is nothing to authenticate as. Keeping that rule here
+ * PayPal Emulator can do: there is nothing to authenticate as. Keeping that rule here
  * rather than in the callers is what stops a sandbox database file being
- * opened for a Studio that can never fill it.
+ * opened for a PayPal Emulator that can never fill it.
  *
  * The sandbox answer names the ACTIVE PROFILE, so it is the one place that
  * decides which of several sandbox files is the current one. Reading it from
@@ -415,7 +420,7 @@ export function resolveDbEnv(): DbEnv {
 }
 
 /**
- * True while Studio is showing the sandbox snapshot (#292): the active
+ * True while PayPal Emulator is showing the sandbox snapshot (#292): the active
  * profile's last-synced data, with no PayPal call and no write to that file.
  *
  * Answered from the same three inputs as `envForDataSource`, so the snapshot
@@ -466,7 +471,7 @@ export async function setConfig(key: string, value: string): Promise<void> {
 
 /**
  * The state-store key holding the forward target set from Settings (#1015).
- * Cleared by storing "", the way a removed active profile is. STUDIO_FORWARD_URL
+ * Cleared by storing "", the way a removed active profile is. PAYPAL_EMULATOR_FORWARD_URL
  * outranks it whenever that is set: `forwardUrlSetting` (lib/env.ts) is the
  * one place that chooses between the two.
  */
@@ -487,7 +492,7 @@ export function storedForwardUrlSync(): string {
 //
 // Adding, deleting, masking and resolving profiles is lib/credential-profiles.ts's
 // business. What lives HERE is the persisted SHAPE, the one parser, and the
-// three synchronous questions the rest of Studio asks about it.
+// three synchronous questions the rest of PayPal Emulator asks about it.
 //
 // It has to be this way round. Two modules read these keys, and only one of
 // them may do the importing: lib/credential-profiles.ts imports this file, so
@@ -548,7 +553,7 @@ function storedText(value: unknown): string | null {
  * lib/db.ts derives `sandbox.<id>.db` from it. Generated ids are already
  * slugs (`profileId` in lib/credential-profiles.ts), so this only ever bites
  * a hand-edited state.json — where an id of `../../evil` or a leading dot
- * would point Studio's SQLite client outside the data directory, and an id
+ * would point PayPal Emulator's SQLite client outside the data directory, and an id
  * carrying a separator would silently create a file nothing can enumerate.
  * An entry that cannot name a file is not a profile.
  *
@@ -566,10 +571,10 @@ export const PROFILE_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
  *
  * An entry without BOTH a client id and a secret is dropped rather than
  * repaired: it cannot authenticate, and counting it would tell the first-run
- * gate Studio is configured when it is not.
+ * gate PayPal Emulator is configured when it is not.
  *
  * The five fields after `createdAt` arrived with Phase 2, so every profile
- * written by an older Studio is missing them. They are normalised here rather
+ * written by an older PayPal Emulator is missing them. They are normalised here rather
  * than trusted from the JSON — a `lastTestOk` that reads `undefined` renders
  * as neither "tested" nor "failed", and `notes` as `undefined` breaks the
  * `notes ?? ""` the form fills itself from.
@@ -627,7 +632,7 @@ let profilesUnreadable = false;
 // read as a profile (`normaliseProfile` returned null). Deliberately NOT the
 // same flag as `profilesUnreadable`: the entries that did parse are usable,
 // so reads and writes carry on with them. What must not carry on is anything
-// that reads an id's ABSENCE as permission to destroy — a profile Studio
+// that reads an id's ABSENCE as permission to destroy — a profile PayPal Emulator
 // cannot read is not a profile that does not exist, and one blanked
 // `"secret": ""` in a hand edit was enough to have the next reset classify
 // that profile's `sandbox.<id>.db` as orphaned and unlink it.
@@ -672,7 +677,7 @@ function collidingIds(
  * than as the profiles it lists: acting on it would open one database file
  * through two clients (see `collidingIds`). Unreadable is the right state for
  * it — the read-only questions fall back to offline, and every writer refuses
- * instead of serialising a list Studio cannot act on.
+ * instead of serialising a list PayPal Emulator cannot act on.
  *
  * A SINGLE unreadable entry among good ones is different again: the good ones
  * are still profiles, so they are returned, but the fact that something was
@@ -710,10 +715,10 @@ function parsedProfiles(): readonly CredentialProfile[] {
     if (idCollisionReported !== raw) {
       idCollisionReported = raw;
       console.error(
-        `[studio] ${paths().file} lists two sandbox profiles whose ids differ ` +
+        `[paypal-emulator] ${paths().file} lists two sandbox profiles whose ids differ ` +
           `only by case ("${collision[0]}" and "${collision[1]}"). On a ` +
           "case-insensitive filesystem both name one sandbox database file, " +
-          "so two connections would overwrite each other's rows. Studio is " +
+          "so two connections would overwrite each other's rows. PayPal Emulator is " +
           "treating the list as unreadable. Rename one id in state.json to " +
           "fix it.",
       );
@@ -725,10 +730,10 @@ function parsedProfiles(): readonly CredentialProfile[] {
   // read the broken entry rather than on every database call.
   if (profilesDropped) {
     console.error(
-      `[studio] ${paths().file} lists ${normalised.length} sandbox profiles ` +
+      `[paypal-emulator] ${paths().file} lists ${normalised.length} sandbox profiles ` +
         `but ${normalised.length - profiles.length} of them could not be ` +
-        "read. An entry needs an id Studio can name a file with, a client " +
-        "id and a secret. Studio is carrying on with the " +
+        "read. An entry needs an id PayPal Emulator can name a file with, a client " +
+        "id and a secret. PayPal Emulator is carrying on with the " +
         `${profiles.length} it could read, and will not delete any sandbox ` +
         "database file until the rest are fixed or removed: a profile it " +
         "cannot read is not a profile that does not exist.",
@@ -795,7 +800,7 @@ export function readCredentialProfilesForWrite(): CredentialProfile[] {
  *     so its file looked exactly like the file of a profile the developer had
  *     deleted. A blanked `"secret": ""` mid-rotation is all it takes.
  *   • `existsSync(paths().file)` — a data dir with no state.json at all
- *     (STUDIO_DATA_DIR pointed at a restored or foreign directory) parses to
+ *     (PAYPAL_EMULATOR_DATA_DIR pointed at a restored or foreign directory) parses to
  *     the empty state with nothing malformed about it, and the database files
  *     sitting next to it are exactly the ones that must not be swept.
  *
@@ -815,7 +820,7 @@ export function profileListAuthoritative(): boolean {
  * A selection naming a profile that has since been deleted falls back to the
  * FIRST stored profile rather than to nothing. A dangling id used to resolve
  * to `.env.local`, and that fallback is gone — without this, deleting the
- * active profile while another remained would leave Studio unable to
+ * active profile while another remained would leave PayPal Emulator unable to
  * authenticate despite having a perfectly good credential on disk.
  */
 export function activeProfileIdSync(): string | null {
@@ -864,9 +869,9 @@ export function firstRunUnanswered(): boolean {
   return readState().dataSource === null;
 }
 
-// ─── Studio-owned tunnel webhooks ─────────────────────────────────────────────
+// ─── PayPal Emulator-owned tunnel webhooks ─────────────────────────────────────────────
 //
-// The PayPal webhook endpoints Studio itself registered for its Quick Tunnel,
+// The PayPal webhook endpoints PayPal Emulator itself registered for its Quick Tunnel,
 // persisted so cleanup across restarts can prove ownership.
 // Cleanup must NEVER key off the URL shape (*.trycloudflare.com) alone —
 // teammates and other tools use Quick Tunnels against the same PayPal app,
@@ -878,16 +883,16 @@ export function firstRunUnanswered(): boolean {
 // several profiles, a sweep that judged every owned id against the endpoint
 // list of whichever app happens to be active would find another app's
 // endpoint missing, conclude PayPal had forgotten it, and drop the only
-// record that it is Studio's to delete — leaking it against that app's
+// record that it is PayPal Emulator's to delete — leaking it against that app's
 // ten-webhook cap forever.
 
-const TUNNEL_WEBHOOKS_KEY = "studio_tunnel_webhook_ids";
+const TUNNEL_WEBHOOKS_KEY = "paypal_emulator_tunnel_webhook_ids";
 
-/** One endpoint Studio registered, and the profile whose app holds it. */
+/** One endpoint PayPal Emulator registered, and the profile whose app holds it. */
 export interface OwnedTunnelWebhook {
   id: string;
   /**
-   * null for an entry written before per-profile databases, when Studio had
+   * null for an entry written before per-profile databases, when PayPal Emulator had
    * one credential pair and the owner was never in question.
    */
   profileId: string | null;
@@ -932,24 +937,4 @@ export async function removeOwnedTunnelWebhook(id: string): Promise<void> {
     TUNNEL_WEBHOOKS_KEY,
     JSON.stringify(owned.filter((entry) => entry.id !== id)),
   );
-}
-
-// ─── Legacy adoption ───────────────────────────────────────────────────────
-
-/**
- * Seed the state file from a legacy events.db's studio_config rows during
- * migration. Carries the data source and every shared setting across, dropping
- * only the moved data_source key from the generic config bag.
- */
-export function adoptLegacyState(
-  dataSource: DataSource | null,
-  legacyConfig: Record<string, string>,
-): void {
-  const state = readState();
-  if (dataSource) state.dataSource = dataSource;
-  for (const [k, v] of Object.entries(legacyConfig)) {
-    if (k === "data_source") continue;
-    state.config[k] = v;
-  }
-  writeState(state);
 }

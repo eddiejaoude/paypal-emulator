@@ -12,7 +12,7 @@ import { MAX_WORKFLOW_NAME } from "@/lib/workflow";
 import { DefinitionErrors } from "@/components/dashboard/workflows/definition-errors";
 
 const FALLBACK =
-  "Studio could not create the workflow. Reload the page to see whether it " +
+  "PayPal Emulator could not create the workflow. Reload the page to see whether it " +
   "was saved, then try again.";
 
 /**

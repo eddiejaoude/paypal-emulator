@@ -82,12 +82,12 @@ export function AbsentIcon() {
  *
  * `waiting-later` is the one distinction the review asked for: at 2 of 6,
  * steps 3 to 6 all carried the same blue clock, so the eye had four
- * identical chips and no cue for the one Studio is listening for. Later steps
+ * identical chips and no cue for the one PayPal Emulator is listening for. Later steps
  * keep the icon and the word and lose the colour, which keeps the four
  * honesty states four.
  *
  * Dashed means nothing was recorded. Amber means there is something to do
- * about it, blue means Studio is still listening, red means it finished badly,
+ * about it, blue means PayPal Emulator is still listening, red means it finished badly,
  * green appears only as a small icon. The icon and the word always travel
  * together, so no meaning rides on colour alone.
  */

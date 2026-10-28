@@ -30,7 +30,7 @@ const CREATE: JourneyEvent = {
   durationMs: 84,
   from: "app",
   to: "paypal",
-  viaStudio: true,
+  viaPayPalEmulator: true,
   title: "Create order",
   request: { method: "POST", path: "/v2/checkout/orders" },
   status: "201",
@@ -48,11 +48,11 @@ const WEBHOOK: JourneyEvent = {
   id: "delivery-1",
   at: 2400,
   from: "paypal",
-  to: "studio",
+  to: "paypalEmulator",
   title: "Webhook received",
   detail: "PAYMENT.CAPTURE.COMPLETED",
   outcome: "success",
-  summary: "PayPal delivered the capture webhook to Studio.",
+  summary: "PayPal delivered the capture webhook to PayPal Emulator.",
   evidenceLabel: "Webhook payload",
   requestEvidence: { event_type: "PAYMENT.CAPTURE.COMPLETED" },
   experience: "success",
@@ -61,7 +61,7 @@ const WEBHOOK: JourneyEvent = {
       kind: "Webhook",
       from: "Received",
       to: "Forwarded",
-      voice: "studio",
+      voice: "paypalEmulator",
       tone: "green",
     },
   ],
@@ -71,7 +71,7 @@ const WEBHOOK: JourneyEvent = {
 const ABSENT: JourneyEvent = {
   id: "handler-missing",
   at: 2400,
-  from: "studio",
+  from: "paypalEmulator",
   to: "app",
   title: "Application handler",
   outcome: "missing",
@@ -83,7 +83,7 @@ const ABSENT: JourneyEvent = {
     {
       kind: "Handler",
       to: "Not configured",
-      voice: "studio",
+      voice: "paypalEmulator",
       tone: "amber",
       absent: true,
     },
@@ -214,7 +214,7 @@ describe("the trace's table equivalent (#356)", () => {
     await user.click(toggle());
 
     const created = screen.getByRole("row", { name: /^Create order,/ });
-    // The whole path, the hop through Studio, the status with its label and
+    // The whole path, the hop through PayPal Emulator, the status with its label and
     // round trip, and the state the call left behind.
     expect(
       within(created)
@@ -222,7 +222,7 @@ describe("the trace's table equivalent (#356)", () => {
         .map((cell) => cell.textContent),
     ).toEqual([
       "Your app",
-      "PayPal, via Studio",
+      "PayPal, via PayPal Emulator",
       "0 ms",
       "POST /v2/checkout/orders",
       "201 CREATED 84 ms",

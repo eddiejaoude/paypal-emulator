@@ -22,8 +22,8 @@ import { at } from "@/tests/support/at";
  *            the forward sink, and the feed opens it by id; "tunnel"
  *            reports the unavailable relay.
  *
- * Runs on the "forward" project: an offline Studio with the sample dataset
- * that also has a STUDIO_FORWARD_URL, so a fired webhook is actually
+ * Runs on the "forward" project: an offline PayPal Emulator with the sample dataset
+ * that also has a PAYPAL_EMULATOR_FORWARD_URL, so a fired webhook is actually
  * delivered and recorded in the feed — the only place "it appears in the
  * feed" is provable end to end, the same reason webhook-resend.spec rides
  * this server.
@@ -63,9 +63,9 @@ async function openPalette(page: Page) {
  * press Enter.
  *
  * "Wait for an option" is not enough. The palette lists no Actions until
- * /api/studio/sync-status has answered (actionItems returns [] while the
+ * /api/paypal-emulator/sync-status has answered (actionItems returns [] while the
  * mode is null, components/layout/command-palette.tsx), and Records come
- * from /api/studio/search on a fetch of their own. When the index answers
+ * from /api/paypal-emulator/search on a fetch of their own. When the index answers
  * first and a stored record matches the query, that record is the first
  * option and Enter opens it instead of running the action (#486). Once the
  * mode is known, Actions render above Records, so the first option cannot
@@ -154,7 +154,7 @@ function paletteAction(page: Page, command: string): Promise<Response> {
 
 /**
  * The ids of every `eventType` delivery the forward sink has received, read
- * from each envelope's own `id`: the id Studio stores the delivery under and
+ * from each envelope's own `id`: the id PayPal Emulator stores the delivery under and
  * the one `/dashboard/webhooks?event=` opens (lib/emulator/events.ts,
  * deliverOnce). The sink's inbox is never reset and never paged, so a set
  * difference across one action names exactly the deliveries that action
@@ -222,7 +222,7 @@ test.describe("Command palette", () => {
     // to now, so their keys — and the query that would find them — differ
     // between this fetch and the palette's own moments later.
     const index = (await (
-      await request.get("/api/studio/search")
+      await request.get("/api/paypal-emulator/search")
     ).json()) as Array<{
       type: string;
       id: string;
@@ -286,7 +286,7 @@ test.describe("Command palette", () => {
     expect(delivered).toHaveLength(1);
     const id = at(delivered, 0);
 
-    // And Studio's feed holds it: the payload drawer the feed opens for that
+    // And PayPal Emulator's feed holds it: the payload drawer the feed opens for that
     // id, the same deep link a ⌘K event result uses. Named by the loaded
     // event's type, because an id the store does not have still opens a
     // drawer, labelled "Webhook event details", that says it could not load.
@@ -318,7 +318,7 @@ test.describe("Command palette", () => {
     page,
   }) => {
     const mode = Promise.withResolvers<void>();
-    await page.route("**/api/studio/sync-status", async (route) => {
+    await page.route("**/api/paypal-emulator/sync-status", async (route) => {
       await mode.promise;
       await route.continue();
     });

@@ -24,12 +24,12 @@
  * the port is bound first in each.
  *
  * Four jobs. First the refusals, which share one `catch` because both end the
- * process: live intent, because Studio targets PayPal's sandbox or its own
+ * process: live intent, because PayPal Emulator targets PayPal's sandbox or its own
  * offline emulator and nothing else, so a process started with the variables
  * that used to select production must not run — reading them as "sandbox"
  * would leave a developer believing a gate is watching that no longer exists,
  * and a console warning is indistinguishable from being ignored; then the
- * data directory, because a STUDIO_DATA_DIR that is set but blank is refused
+ * data directory, because a PAYPAL_EMULATOR_DATA_DIR that is set but blank is refused
  * (#368) and the boot is where a developer can still read why.
  *
  * Then the database shutdown hook (`registerDbShutdown` in lib/db.ts), so a
@@ -69,14 +69,14 @@
  * forward target and the MCP endpoint, so a developer or a coding agent that
  * only reads the terminal can wire an app without opening Connect. It comes
  * last so a refused boot never prints it (the refusal stays the last word)
- * and so it follows the seed. Its URLs come from the port Studio is bound
- * to (lib/env.ts `getStudioPort`, unless STUDIO_MOCK_URL overrides it), and
+ * and so it follows the seed. Its URLs come from the port PayPal Emulator is bound
+ * to (lib/env.ts `getPayPalEmulatorPort`, unless PAYPAL_EMULATOR_MOCK_URL overrides it), and
  * they are right under both commands because Next writes that port in the
  * `listening` handler before it prepares and runs this hook (#1037, the
- * ordering is argued once beside `getStudioPort`). Under `next start` it
+ * ordering is argued once beside `getPayPalEmulatorPort`). Under `next start` it
  * prints on the first request, after `✓ Ready`, which is later still. It is
  * information, so a failure to build it is logged and the boot carries on.
- * Silent on CI runners and on the e2e server that sets STUDIO_E2E=1.
+ * Silent on CI runners and on the e2e server that sets PAYPAL_EMULATOR_E2E=1.
  *
  * The refusal's message is printed and the process exited rather than left to
  * the thrown error alone: Next wraps a register() rejection in its own
@@ -102,7 +102,7 @@ export async function register(): Promise<void> {
     const { assertNoLiveIntent, dataDir } = await import("@/lib/env-flags");
     try {
       assertNoLiveIntent();
-      // Resolved, not used: `dataDir()` refuses a STUDIO_DATA_DIR that is set
+      // Resolved, not used: `dataDir()` refuses a PAYPAL_EMULATOR_DATA_DIR that is set
       // but blank (#368), and this is where that refusal belongs. Left to its
       // first real caller it would surface as whatever that caller was doing
       // — a SQLite open, a state read inside a render — with the variable's
@@ -110,7 +110,9 @@ export async function register(): Promise<void> {
       // place the live-intent refusal is, and it costs one `path.resolve`.
       dataDir();
     } catch (err) {
-      console.error(`[studio] ${err instanceof Error ? err.message : err}`);
+      console.error(
+        `[paypal-emulator] ${err instanceof Error ? err.message : err}`,
+      );
       // Reached before any route handler, page, Server Action or proxy.ts
       // runs, because all of them are behind the same prepare() this hook is
       // part of. Exiting is the refusal.
@@ -132,7 +134,7 @@ export async function register(): Promise<void> {
     // emptiness probe.
     //
     // A failure is logged, not fatal. The dataset is a showcase; refusing to
-    // boot over it would turn "your samples are missing" into "Studio does
+    // boot over it would turn "your samples are missing" into "PayPal Emulator does
     // not start", and the layout's own call still seeds on the next render.
     //
     // Dynamic for the second time and for the same reason as the one above: a
@@ -144,8 +146,8 @@ export async function register(): Promise<void> {
       await ensureOfflineSeed();
     } catch (err) {
       console.error(
-        `[studio] Could not load the offline sample data at startup: ` +
-          `${err instanceof Error ? err.message : err}. Studio will retry on ` +
+        `[paypal-emulator] Could not load the offline sample data at startup: ` +
+          `${err instanceof Error ? err.message : err}. PayPal Emulator will retry on ` +
           `the next dashboard load.`,
       );
     }
@@ -161,7 +163,7 @@ export async function register(): Promise<void> {
       await printStartupWiring();
     } catch (err) {
       console.error(
-        `[studio] Could not print Studio's wiring at startup: ` +
+        `[paypal-emulator] Could not print PayPal Emulator's wiring at startup: ` +
           `${err instanceof Error ? err.message : err}. The same values are ` +
           `on the dashboard's Connect page.`,
       );

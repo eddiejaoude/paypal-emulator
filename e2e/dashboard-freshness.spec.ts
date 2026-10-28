@@ -11,7 +11,7 @@ import type { SyncStatus } from "@/lib/sync-status";
  * Two ways in, and this server is the one that has both: credentials, a
  * PayPal on loopback that answers syncs AND verify-webhook-signature, and a
  * registered tunnel webhook (playwright.config.ts, project "tunnel"). Its
- * STUDIO_RESUME_SYNC_DUE_MS is two seconds, so "overdue" is reachable
+ * PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS is two seconds, so "overdue" is reachable
  * without the default five minute wait.
  *
  *   • A verified PAYMENT.CAPTURE.COMPLETED puts the payment on the Payments
@@ -89,7 +89,7 @@ async function lastSynced(
   type: string,
 ): Promise<string | null> {
   const status = (await (
-    await request.get("/api/studio/sync-status")
+    await request.get("/api/paypal-emulator/sync-status")
   ).json()) as SyncStatus;
   return status.meta.find((m) => m.dataType === type)?.lastSynced ?? null;
 }

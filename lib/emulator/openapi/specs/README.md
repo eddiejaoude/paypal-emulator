@@ -80,7 +80,7 @@ gate only has to know whether there is a schema to walk.
 
 - **Parameter `pattern` and length**, on path and query alike. Orders v2
   declares `id: ^[A-Z0-9]+$` and Disputes declares
-  `disputed_transaction_id: ^[0-9A-Z_]+$`; Studio's ids are `ORD-4KJ2M9`
+  `disputed_transaction_id: ^[0-9A-Z_]+$`; PayPal Emulator's ids are `ORD-4KJ2M9`
   and `CAP-8F3K2P`: readable, with a dash, on purpose
   (`lib/sample-ids.ts`). Enforcing the patterns would refuse the emulator's
   own ids and teach nobody anything: PayPal's real ids satisfy PayPal's own
@@ -132,9 +132,9 @@ gate only has to know whether there is a schema to walk.
   `^[a-zA-Z0-9]*$`, for the reason parameter patterns go: the emulator's
   own capture ids are `CAP-8F3K2P`, and a document that refuses the id the
   emulator just minted would make tracking unreachable. Sandbox does enforce
-  it: `capture_id: "CAP-STUDIO-1"` is `INVALID_REQUEST /capture_id
+  it: `capture_id: "CAP-PAYPAL-EMULATOR-1"` is `INVALID_REQUEST /capture_id
 INVALID_PARAMETER_SYNTAX` there (PR #259). So this is a deliberate
-  divergence in favor of Studio's readable ids, not an oversight. Presence
+  divergence in favor of PayPal Emulator's readable ids, not an oversight. Presence
   and blank values stay with `lib/emulator/handlers/tracking.ts`.
 - **`qr_config.width`, `qr_config.height` and `item.quantity`, every
   keyword.** On the two dimensions the document is stricter than the API

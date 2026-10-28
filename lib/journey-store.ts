@@ -225,7 +225,7 @@ export async function listJourneyRows(
 /**
  * The sources the saved journeys were recorded from, each named once: the
  * first-session card's "Record a journey" row (#1027). An example-store or
- * Test Lab journey proves Studio and PayPal, not the developer's UI, so the
+ * Test Lab journey proves PayPal Emulator and PayPal, not the developer's UI, so the
  * card has to tell those apart from one recorded from the application rather
  * than ask "is there any saved journey".
  *
@@ -482,7 +482,7 @@ export async function saveRecording(id: string): Promise<void> {
  * Stop recording and keep nothing.
  *
  * The recorded calls themselves stay on the API Requests page — they are the
- * developer's own traffic, and Studio did record them — but no journey claims
+ * developer's own traffic, and PayPal Emulator did record them — but no journey claims
  * them, so the 500-row cap treats them like any other call
  * (lib/api-log-store.ts).
  */
@@ -679,7 +679,7 @@ export async function resolveJourneyEvidence(
  * The way into a journey from the records a developer is already reading: an
  * API request row, a payment, a webhook delivery (#447 task 9). It claims
  * nothing a session would claim, so its source is `unknown`, and its guide is
- * five steps rather than six: Studio was not listening, and a step cannot be
+ * five steps rather than six: PayPal Emulator was not listening, and a step cannot be
  * checked off from something that did not happen.
  *
  * A seed is whatever a developer was looking at when they pressed Inspect,
@@ -722,7 +722,7 @@ export async function journeyEvidenceForResource(
      order once only: not to itself, and not back to an order already
      followed, so the hop cannot loop. A hop that leads nowhere (the order
      has no evidence of its own, or is itself a delivery) falls through to
-     the delivery alone rather than 404-ing a delivery Studio does hold. */
+     the delivery alone rather than 404-ing a delivery PayPal Emulator does hold. */
   if (seedPage.logs.length === 0 && delivery) {
     const orderFromDelivery = delivery.relatedOrderId?.trim();
     if (

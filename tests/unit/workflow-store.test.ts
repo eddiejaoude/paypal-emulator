@@ -82,7 +82,7 @@ describe("workflow definitions on disk", () => {
     const file = JSON.parse(
       readFileSync(join(dir, "workflows", "wf-aaaaaaaaaaaa.json"), "utf8"),
     ) as Record<string, unknown>;
-    expect(file.format).toBe("paypal-studio-workflow");
+    expect(file.format).toBe("paypal-emulator-workflow");
     expect(store.countWorkflows()).toBe(2);
   });
 
@@ -93,7 +93,7 @@ describe("workflow definitions on disk", () => {
     writeFileSync(
       join(workflows, "wf-dddddddddddd.json"),
       JSON.stringify({
-        format: "paypal-studio-workflow",
+        format: "paypal-emulator-workflow",
         version: 1,
         name: "x",
         steps: "no",
@@ -119,7 +119,7 @@ describe("workflow definitions on disk", () => {
   });
 
   it("lists for the Add to workflow picker only what adding to would accept", async () => {
-    // A definition is readable or not depending on the event types Studio
+    // A definition is readable or not depending on the event types PayPal Emulator
     // tracks, so the picker's route must parse with them, the way
     // addStepToWorkflow does, or it offers a workflow adding to refuses.
     const text = JSON.stringify({
@@ -135,9 +135,9 @@ describe("workflow definitions on disk", () => {
 
     // Deferred like the store above: the route reaches lib/db, which must
     // first read the temporary data dir.
-    const { GET } = await import("@/app/api/studio/workflows/route");
+    const { GET } = await import("@/app/api/paypal-emulator/workflows/route");
     const choices = (await GET(
-      loopbackRequest("/api/studio/workflows"),
+      loopbackRequest("/api/paypal-emulator/workflows"),
     ).json()) as Array<{ id: string; name: string }>;
     expect(choices.map((c) => c.id)).not.toContain("wf-eeeeeeeeeeee");
     expect(choices.length).toBeGreaterThan(0);
@@ -233,7 +233,7 @@ describe("workflow runs", () => {
     expect((await store.getRun(live.id))?.status).toBe("running");
     expect(await store.getRun(left.id)).toMatchObject({
       status: "failed",
-      firstFailure: { check: "Studio" },
+      firstFailure: { check: "PayPal Emulator" },
     });
     expect(
       (await store.listRuns("wf-cccccccccccc")).map((r) => [r.id, r.status]),

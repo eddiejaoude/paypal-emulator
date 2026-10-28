@@ -27,13 +27,13 @@ import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form
  *
  *   1. the gate fires
  *   2. every step before the sandbox offers "Start offline instead", and
- *      every step says Studio is not affiliated with PayPal (#1026)
+ *      every step says PayPal Emulator is not affiliated with PayPal (#1026)
  *   3. the gate is dashboard-only: the emulator, the proxy, the webhook
  *      receiver and the MCP endpoint all still answer mid-onboarding
  *   4. a pair PayPal refuses persists NOTHING and the gate still fires
  *   5. "Start offline instead" lands on a POPULATED offline dashboard
  *   6. …and "Reload samples" actually reseeds in that state, which no other
- *      server in the suite can prove: they all pin STUDIO_OFFLINE=1
+ *      server in the suite can prove: they all pin PAYPAL_EMULATOR_OFFLINE=1
  *   7. …and the gate does not fire again, because a choice is on record
  *   8. a pair PayPal accepts reaches the success screen with its app_id,
  *      and that screen no longer offers to undo it by going offline
@@ -62,7 +62,7 @@ const STATE_FILE = `${E2E_DATA_DIRS.setup}/state.json`;
 const CLIENT_ID = `AeSetupClientId${"0".repeat(60)}7890`;
 const SECRET = `ESetupSecret${"0".repeat(63)}1234`;
 
-interface StudioState {
+interface PayPalEmulatorState {
   dataSource: "mock" | "real" | null;
   config: Record<string, string>;
 }
@@ -77,9 +77,9 @@ interface StudioState {
  * environment; nothing can put one there now, so an ENOENT here means the
  * state file came back, not that the wizard is broken.
  */
-function state(): StudioState {
+function state(): PayPalEmulatorState {
   try {
-    return JSON.parse(readFileSync(STATE_FILE, "utf8")) as StudioState;
+    return JSON.parse(readFileSync(STATE_FILE, "utf8")) as PayPalEmulatorState;
   } catch {
     return { dataSource: null, config: {} };
   }
@@ -161,7 +161,7 @@ test.describe.configure({ mode: "serial" });
 
 test.describe("First-run onboarding", () => {
   test("a fresh clone is sent to the wizard", async ({ page }) => {
-    // Zero profiles + no data source + no STUDIO_OFFLINE. There is no
+    // Zero profiles + no data source + no PAYPAL_EMULATOR_OFFLINE. There is no
     // dashboard worth rendering, so the layout redirects.
     expect(storedProfiles()).toEqual([]);
     expect(state().dataSource).toBeNull();
@@ -170,7 +170,7 @@ test.describe("First-run onboarding", () => {
 
     await expect(page).toHaveURL(/\/setup$/);
     await expect(
-      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+      page.getByRole("heading", { name: "Welcome to PayPal Emulator" }),
     ).toBeVisible();
     // The escape is offered, and it is a Button because it has to RECORD the
     // choice: a plain link to /dashboard would bounce straight back here.
@@ -195,7 +195,7 @@ test.describe("First-run onboarding", () => {
 
     await page.goto("/setup");
     await expect(
-      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+      page.getByRole("heading", { name: "Welcome to PayPal Emulator" }),
     ).toBeVisible();
     await expect(offline).toHaveCount(1);
     await expectBesideContinue(offline, cont);
@@ -223,7 +223,7 @@ test.describe("First-run onboarding", () => {
     expect(state().dataSource).toBeNull();
   });
 
-  test("the Welcome step names the simulator's limits, and every step says Studio is not affiliated with PayPal", async ({
+  test("the Welcome step names the simulator's limits, and every step says PayPal Emulator is not affiliated with PayPal", async ({
     page,
   }) => {
     // #1026: the wizard is the first screen a cloned-and-running developer
@@ -235,7 +235,7 @@ test.describe("First-run onboarding", () => {
 
     await page.goto("/setup");
     await expect(
-      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+      page.getByRole("heading", { name: "Welcome to PayPal Emulator" }),
     ).toBeVisible();
     await expect(
       page.getByText("only posts to a listener it can reach on HTTPS port 443"),
@@ -277,7 +277,7 @@ test.describe("First-run onboarding", () => {
     request,
   }) => {
     // The gate lives in the dashboard layout, NOT in middleware, precisely so
-    // an app already pointed at Studio does not stop working because the
+    // an app already pointed at PayPal Emulator does not stop working because the
     // dashboard has not been set up yet. Moving it up a layer would turn every
     // assertion below into a 307 to /setup.
     const token = await mintToken(request);
@@ -325,7 +325,7 @@ test.describe("First-run onboarding", () => {
     expect(mcp.status()).toBe(404);
     expect(mcp.headers().location).toBeUndefined();
 
-    // None of that counted as setting Studio up.
+    // None of that counted as setting PayPal Emulator up.
     expect(storedProfiles()).toEqual([]);
     expect(state().dataSource).toBeNull();
   });
@@ -342,7 +342,7 @@ test.describe("First-run onboarding", () => {
     await form.getByRole("button", { name: "Add sandbox app" }).click();
 
     const refusal =
-      "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.";
+      "Those credentials were refused by PayPal's sandbox. PayPal Emulator is sandbox-only. Check you copied them from the Sandbox tab of your PayPal app, not Live.";
     await expect(form.getByRole("alert")).toHaveText(refusal, {
       timeout: 30_000,
     });
@@ -358,7 +358,7 @@ test.describe("First-run onboarding", () => {
     await expect(
       page.getByRole("heading", { name: "You're connected" }),
     ).toHaveCount(0);
-    // And the gate is still armed, because nothing about Studio changed.
+    // And the gate is still armed, because nothing about PayPal Emulator changed.
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/setup$/);
   });
@@ -415,7 +415,7 @@ test.describe("First-run onboarding", () => {
     // reseed used to refuse in: a data source on record, ZERO profiles, and
     // nothing pinning offline.
     //
-    // Every other offline server in the suite runs STUDIO_OFFLINE=1, so
+    // Every other offline server in the suite runs PAYPAL_EMULATOR_OFFLINE=1, so
     // e2e/sync-indicator.spec.ts only ever exercised the PINNED branch of
     // syncAll() and could not see this. The chip derived "Reload samples"
     // from `!hasProfiles` alone while the click called syncAll(), which
@@ -557,7 +557,7 @@ test.describe("First-run onboarding", () => {
     await expect(page.getByTestId("verified-card")).toContainText("Yes");
     await expect(page.locator("aside").getByText("sandbox ✓")).toBeVisible();
 
-    // Now the pair is revoked or rotated at PayPal. Nothing about Studio's
+    // Now the pair is revoked or rotated at PayPal. Nothing about PayPal Emulator's
     // stored copy changes — the next exchange just 401s.
     await fakeMode(request, "BAD_CREDENTIALS");
 
@@ -679,7 +679,7 @@ test.describe("Setup wizard accessibility", () => {
     ).toHaveAttribute("data-hydrated", "true");
 
     await expect(
-      page.getByRole("heading", { name: "Welcome to PayPal Studio" }),
+      page.getByRole("heading", { name: "Welcome to PayPal Emulator" }),
     ).not.toBeFocused();
     expect(
       await page.evaluate(() => document.activeElement === document.body),

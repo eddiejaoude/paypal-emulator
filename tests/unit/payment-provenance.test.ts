@@ -3,7 +3,7 @@
  * leave alone, and what counts as money.
  *
  * The bug this pins (#324): `replacePayments` used to run an unscoped
- * `DELETE FROM synced_transactions`, so a payment Studio had observed before
+ * `DELETE FROM synced_transactions`, so a payment PayPal Emulator had observed before
  * PayPal published it was destroyed by the next sync. Transaction Search
  * takes up to three hours, so the replacement row did not exist yet and the
  * developer watched a payment they had just made disappear.
@@ -30,14 +30,14 @@ tempDataDir("payment-provenance", {
 
 let store: typeof SyncStoreModule;
 
-// The harness sets STUDIO_DATA_DIR before the store may resolve a file, so
+// The harness sets PAYPAL_EMULATOR_DATA_DIR before the store may resolve a file, so
 // this import is genuinely load-order dependent.
 beforeAll(async () => {
   store = await import("@/lib/sync-store");
 });
 
 beforeEach(async () => {
-  await store.resetAllStudioData();
+  await store.resetAllPayPalEmulatorData();
 });
 
 const ORDER_ID = SAMPLE_ORDERS.readyToCapture;
@@ -180,7 +180,7 @@ describe("supersede: the published row replaces the observation", () => {
       ["reporting"],
     );
 
-    // Same payment, so the same moment Studio first saw it. Without this the
+    // Same payment, so the same moment PayPal Emulator first saw it. Without this the
     // Activity badge re-announces it hours later as something new.
     expect(await firstSeenAt("TXN-PUBLISHED")).toBe(before);
   });
@@ -369,7 +369,7 @@ describe("forgetting an observation PayPal will never report", () => {
   // The case (#339): an abandoned checkout, or an order observed while
   // another sandbox profile was selected. No reporting row can ever name
   // either, so nothing supersedes them and the only delete that reached
-  // them was resetAllStudioData, which empties the whole environment.
+  // them was resetAllPayPalEmulatorData, which empties the whole environment.
   it("removes a proxied order and leaves the reported rows alone", async () => {
     await store.insertPayment(order({ id: ORDER_ID }), "proxy");
     await store.replacePayments([reportingRow({ id: "TXN-1" })], "reporting", [

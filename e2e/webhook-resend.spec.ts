@@ -27,9 +27,9 @@ import { at } from "@/tests/support/at";
  */
 
 const ROUTE = "/api/webhooks/paypal";
-const SIGNING_KEY = "paypal-studio-offline-signing-key";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
-/** Studio's documented offline scheme, reimplemented the way a user would. */
+/** PayPal Emulator's documented offline scheme, reimplemented the way a user would. */
 function sign(
   transmissionId: string,
   transmissionTime: string,
@@ -63,7 +63,7 @@ async function deliveriesFor(
   );
 }
 
-/** Store a Studio-signed capture delivery under `id`, which passes the policy. */
+/** Store a PayPal Emulator-signed capture delivery under `id`, which passes the policy. */
 async function storeDelivery(
   request: APIRequestContext,
   id: string,
@@ -92,7 +92,7 @@ async function storeDelivery(
   expect(res.status()).toBe(200);
 }
 
-// Offline Studio seeds its sample dataset on the first dashboard render, and
+// Offline PayPal Emulator seeds its sample dataset on the first dashboard render, and
 // that seed RESETS the event store — so touch the dashboard before storing
 // anything of our own.
 test.beforeAll(async ({ request }) => {
@@ -108,7 +108,7 @@ test.describe("Retry forward", () => {
     const id = `WH-RESEND-${Date.now()}`;
     await storeDelivery(request, id);
 
-    // The delivery itself is forwarded on receipt (Studio-signed passes the
+    // The delivery itself is forwarded on receipt (PayPal Emulator-signed passes the
     // policy). That is the baseline the retry has to move by exactly one.
     await expect
       .poll(async () => (await deliveriesFor(request, id)).length, {
@@ -311,15 +311,15 @@ test.describe("Webhook simulator", () => {
 /**
  * Unhappy delivery (#40). PayPal is at-least-once and unordered, so a handler
  * has to survive a duplicate and a reordering — and until now nothing in
- * Studio could produce either, which made "my handler is idempotent" an
+ * PayPal Emulator could produce either, which made "my handler is idempotent" an
  * untested claim.
  *
  * Asserted at the SINK, because the whole point is what the developer's app
  * receives; the Webhooks feed is then checked for the attempts, because that
  * is where the developer looks afterwards.
  *
- * This spec, not webhooks.spec.ts: the chromium project's Studio runs with no
- * STUDIO_FORWARD_URL, so there is nowhere for a delivery to go — the
+ * This spec, not webhooks.spec.ts: the chromium project's PayPal Emulator runs with no
+ * PAYPAL_EMULATOR_FORWARD_URL, so there is nowhere for a delivery to go — the
  * simulator refuses before it starts. Only the "forward" server has a target.
  */
 test.describe("Unhappy delivery", () => {
@@ -439,9 +439,9 @@ test.describe("Unhappy delivery", () => {
 });
 
 /**
- * Fault tests (#359): the deliveries Studio gets wrong on purpose. Asserted at
+ * Fault tests (#359): the deliveries PayPal Emulator gets wrong on purpose. Asserted at
  * the sink for the same reason as the unhappy modes above, then in the feed,
- * where every one must read as Studio's own test traffic.
+ * where every one must read as PayPal Emulator's own test traffic.
  */
 test.describe("Fault tests", () => {
   // These tests run axe, and the drawer's rows fade in (#549): audited
@@ -458,7 +458,7 @@ test.describe("Fault tests", () => {
   }) => {
     const tampered = async () =>
       (await inbox(request)).filter(
-        (d) => d.headers["x-studio-test-case"] === "tampered-body",
+        (d) => d.headers["x-paypal-emulator-test-case"] === "tampered-body",
       );
     const before = (await tampered()).length;
 
@@ -489,8 +489,10 @@ test.describe("Fault tests", () => {
       .poll(async () => (await tampered()).length, { timeout: 10_000 })
       .toBe(before + 1);
     const sent = (await tampered()).at(-1);
-    expect(sent?.headers["x-studio-signature-verification"]).toBe("failed");
-    expect(sent?.headers["x-studio-mock"]).toBe("1");
+    expect(sent?.headers["x-paypal-emulator-signature-verification"]).toBe(
+      "failed",
+    );
+    expect(sent?.headers["x-paypal-emulator-mock"]).toBe("1");
 
     const envelope: unknown = JSON.parse(sent?.body ?? "{}");
     const id =
@@ -504,7 +506,7 @@ test.describe("Fault tests", () => {
     await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByTestId("fault-case")).toContainText(
-      "Studio-generated test: tampered body",
+      "PayPal Emulator-generated test: tampered body",
     );
     await expect(dialog.getByTestId("forward-rejection")).toContainText(
       "Sent despite failing verification",
@@ -552,7 +554,7 @@ test.describe("Fault tests", () => {
     await page.getByText("test: dropped").first().click();
     await expect(
       page.getByRole("dialog").getByTestId("fault-case"),
-    ).toContainText("Studio-generated test: dropped");
+    ).toContainText("PayPal Emulator-generated test: dropped");
   });
 });
 

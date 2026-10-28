@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * demo: Studio and the bundled checkout demo, started together (#1030).
+ * demo: PayPal Emulator and the bundled checkout demo, started together (#1030).
  *
  *   npm run demo
  *
@@ -9,7 +9,7 @@
  *
  *   1. `npm ci` in examples/nextjs-checkout, only when its node_modules is
  *      missing, so a second run starts at once.
- *   2. Studio's `npm run dev`, with STUDIO_OFFLINE=1 and STUDIO_FORWARD_URL
+ *   2. PayPal Emulator's `npm run dev`, with PAYPAL_EMULATOR_OFFLINE=1 and PAYPAL_EMULATOR_FORWARD_URL
  *      aimed at the storefront's webhook handler.
  *   3. The storefront's `npm run dev`, in its own directory.
  *
@@ -19,12 +19,12 @@
  * other too, and then the exit code is that child's, so a port already in use
  * ends the run non-zero with the child's own error above it.
  *
- * STUDIO_OFFLINE=1 is pinned on purpose (the decision on #1030): the command
+ * PAYPAL_EMULATOR_OFFLINE=1 is pinned on purpose (the decision on #1030): the command
  * promises the offline loop README, the docs page and e2e/docs.spec.ts
  * already describe, and pinning makes that independent of whatever sandbox
  * profiles the developer has stored. With it, the first-run wizard never
  * blocks the dashboard (firstRunUnanswered, lib/state-store.ts) and orders are
- * approved on Studio's local buyer page.
+ * approved on PayPal Emulator's local buyer page.
  *
  * The demo stays an independent project (#320): this only runs its own npm
  * scripts in its own directory. Nothing is linked, imported or installed
@@ -47,7 +47,7 @@ import { fileURLToPath } from "node:url";
  * home, EXAMPLE_STORE_URL in lib/journey-model.ts, which the sidebar link and
  * its probe dial and which this script cannot import: the three move together.
  */
-const STUDIO_ORIGIN = "http://127.0.0.1:2999";
+const PAYPAL_EMULATOR_ORIGIN = "http://127.0.0.1:2999";
 const STORE_ORIGIN = "http://127.0.0.1:2998";
 /** The handler path, not the site root: see DEMO.md "Before you present". */
 const STORE_WEBHOOK_URL = `${STORE_ORIGIN}/api/webhooks/paypal`;
@@ -71,14 +71,14 @@ const isWindows = process.platform === "win32";
 export function demoChildren(root, env) {
   return [
     {
-      name: "studio",
+      name: "paypal-emulator",
       command: "npm",
       args: ["run", "dev"],
       cwd: root,
       env: {
         ...env,
-        STUDIO_OFFLINE: "1",
-        STUDIO_FORWARD_URL: STORE_WEBHOOK_URL,
+        PAYPAL_EMULATOR_OFFLINE: "1",
+        PAYPAL_EMULATOR_FORWARD_URL: STORE_WEBHOOK_URL,
       },
     },
     {
@@ -269,18 +269,18 @@ function announceWhenReady(done, out) {
   });
   const poll = async () => {
     if (finished) return;
-    const [studio, store] = await Promise.all([
-      answers(STUDIO_ORIGIN),
+    const [paypalEmulator, store] = await Promise.all([
+      answers(PAYPAL_EMULATOR_ORIGIN),
       answers(STORE_ORIGIN),
     ]);
     if (finished) return;
-    if (studio && store) {
+    if (paypalEmulator && store) {
       out.write(
         [
           "",
-          "Studio and the checkout demo are running:",
-          `  Studio:         ${STUDIO_ORIGIN}/dashboard`,
-          `  Checkout demo:  ${STORE_ORIGIN}`,
+          "PayPal Emulator and the checkout demo are running:",
+          `  PayPal Emulator: ${PAYPAL_EMULATOR_ORIGIN}/dashboard`,
+          `  Checkout demo:   ${STORE_ORIGIN}`,
           "Press Ctrl+C to stop both, and again to stop them at once.",
           "",
         ].join("\n") + "\n",

@@ -9,7 +9,7 @@
  * the export builders that run in the browser could not reach it — and a
  * second masking implementation beside this one is exactly how a credential
  * escapes. `redactForStorage` is idempotent, so running it again on the way
- * OUT of Studio (an export leaving the machine) costs nothing and cannot
+ * OUT of PayPal Emulator (an export leaving the machine) costs nothing and cannot
  * disagree with what was stored.
  */
 

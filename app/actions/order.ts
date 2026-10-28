@@ -8,7 +8,7 @@
  * orders: the capture/authorization ids they act on are derived from the
  * order id by the emulator (`captureIdFor` / `authorizationIdFor`) rather
  * than read back from PayPal. Handing a `CAP-`/`AUTH-` id to real PayPal
- * would target the wrong resource, so every action refuses unless Studio is
+ * would target the wrong resource, so every action refuses unless PayPal Emulator is
  * offline — enforced once, in `requireOrder`. Nothing here mirrors online
  * state locally; offline the emulator updates the row itself and fires the
  * matching webhook.
@@ -65,7 +65,7 @@ export type OrderActionResult = ActionResult<{
    * the payment it captured, and the confirmation is where that click
    * belongs. Safe to hand out unconditionally here: every action in this
    * file is offline-gated by requireOrder, so the row is always one of
-   * Studio's own and the page always resolves.
+   * PayPal Emulator's own and the page always resolves.
    */
   href?: string;
   /** Link text for {@link OrderActionResult.href}. */
@@ -81,7 +81,7 @@ function paymentLink(orderId: string): { href: string; hrefLabel: string } {
 }
 
 const OFFLINE_ONLY =
-  "Order actions are offline-only: they drive Studio's emulator, whose " +
+  "Order actions are offline-only: they drive the local emulator, whose " +
   "capture and authorization ids are derived from the order id and mean " +
   "nothing to real PayPal. Manage real payments from your PayPal account.";
 
@@ -117,7 +117,7 @@ async function requireOrder(
     return {
       error:
         `${id} is a Transaction Search reporting row, not an Orders v2 order. ` +
-        `Its id is a transaction_id (not necessarily a capture id), so Studio ` +
+        `Its id is a transaction_id (not necessarily a capture id), so PayPal Emulator ` +
         `won't call order or capture endpoints with it. Manage the underlying ` +
         `payment from your PayPal account.`,
     };

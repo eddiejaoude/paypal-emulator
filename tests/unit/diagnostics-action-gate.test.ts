@@ -57,7 +57,7 @@ describe("getDiagnosticBundle", () => {
   it("refuses a request addressed to anything but this machine", async () => {
     const { getDiagnosticBundle } = await import("@/app/actions/diagnostics");
     for (const host of [
-      "studio.internal.example.com",
+      "paypal-emulator.internal.example.com",
       "localhost.evil.example.com",
       "10.0.0.4:2999",
     ]) {

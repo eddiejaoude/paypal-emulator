@@ -39,7 +39,7 @@ function withQuery(url: string, params: Record<string, string>): string {
  * body carrying neither `details[0].description` nor `message` (#431).
  */
 const APPROVAL_REFUSED =
-  "Studio's emulator refused that approval and gave no reason. Reload the " +
+  "The local emulator refused that approval and gave no reason. Reload the " +
   "page to see whether it was already approved, then try again.";
 
 export async function approveOrderAction(
@@ -49,7 +49,7 @@ export async function approveOrderAction(
   const frozen = refuseInSnapshot("Approving an order");
   if (frozen) return frozen;
   const guard = await requireOffline(
-    "The emulator is disabled while Studio shows real PayPal data.",
+    "The emulator is disabled while PayPal Emulator shows real PayPal data.",
   );
   if (guard) return guard;
 
@@ -65,7 +65,7 @@ export async function approveOrderAction(
 
   // Deliberately NO revalidatePath: it would re-render this page server-side
   // and replace the client success panel with the "already approved" state
-  // mid-interaction. Studio's dashboard pages are force-dynamic, so they
+  // mid-interaction. PayPal Emulator's dashboard pages are force-dynamic, so they
   // show the new status on the next navigation regardless — matching the
   // script-path approve, which doesn't revalidate either.
 

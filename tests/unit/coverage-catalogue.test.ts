@@ -1,5 +1,5 @@
 /**
- * Studio's event catalogue must name only events PayPal actually sends.
+ * PayPal Emulator's event catalogue must name only events PayPal actually sends.
  *
  * The names are typed as string constants, so nothing in the app can catch an
  * invented or retired one: a webhook that never arrives looks exactly like a
@@ -11,7 +11,7 @@
  * The guard is fixtures/paypal-event-names.txt: a checked-in copy of
  * https://developer.paypal.com/api/rest/webhooks/event-names.md, grouped by
  * the doc's sections, with the tables the doc marks deprecated flagged. Every
- * name Studio uses must appear in a section that is still current.
+ * name PayPal Emulator uses must appear in a section that is still current.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";

@@ -45,10 +45,10 @@ import {
 } from "@/lib/proxy-headers";
 
 /**
- * The id prefix of the rows Studio's own credential calls record
+ * The id prefix of the rows PayPal Emulator's own credential calls record
  * (lib/credential-exchange.ts, for the Test credentials button and the
  * save-time proof, and app/actions/credentials.ts `mintNewToken`, for the
- * token terminate call; Health's check records nothing). Studio's row key,
+ * token terminate call; Health's check records nothing). PayPal Emulator's row key,
  * never PayPal's id: it is read here for the same reason
  * MOCK_REQUEST_ID_PREFIX is read by the store, to say which writer produced
  * the row.
@@ -57,7 +57,7 @@ export const CONNECTION_TEST_LOG_ID_PREFIX = "test-";
 
 /**
  * Who made a recorded call, where the row says so. `proxy` is the
- * developer's own traffic; a sender inside Studio that went through the
+ * developer's own traffic; a sender inside PayPal Emulator that went through the
  * proxy is named by the origin it recorded (#1052), an unlisted one
  * included, so its failures never share a group with the app's.
  */
@@ -65,10 +65,10 @@ export type RequestSource =
   "proxy" | "connection-test" | "sample" | RecordedOrigin;
 
 export const REQUEST_SOURCE_LABELS: Record<RequestSource, string> = {
-  // Studio's own senders reach the recording proxy too, so this label says
+  // PayPal Emulator's own senders reach the recording proxy too, so this label says
   // whose traffic it is rather than which route recorded it.
   proxy: "Your app (recording proxy)",
-  "connection-test": "Studio connection test",
+  "connection-test": "PayPal Emulator connection test",
   sample: "Sample data",
   ...RECORDED_ORIGIN_LABELS,
 };
@@ -76,11 +76,11 @@ export const REQUEST_SOURCE_LABELS: Record<RequestSource, string> = {
 /**
  * The kind of failure, in the order the inbox explains them. Not a status
  * bucket: a 404 that carries RATE_LIMIT_REACHED is rate limiting, and a
- * STUDIO_ name is Studio refusing the call whatever status it chose.
+ * PAYPAL_EMULATOR_ name is PayPal Emulator refusing the call whatever status it chose.
  */
 export const FAILURE_CLASSES = [
   "network",
-  "studio-refusal",
+  "paypal-emulator-refusal",
   "authentication",
   "validation",
   "not-found",
@@ -93,7 +93,7 @@ export type FailureClass = (typeof FAILURE_CLASSES)[number];
 
 export const FAILURE_CLASS_LABELS: Record<FailureClass, string> = {
   network: "Network failure",
-  "studio-refusal": "Studio refusal",
+  "paypal-emulator-refusal": "PayPal Emulator refusal",
   authentication: "Authentication",
   validation: "Validation",
   "not-found": "Not found",
@@ -103,11 +103,11 @@ export const FAILURE_CLASS_LABELS: Record<FailureClass, string> = {
 };
 
 /**
- * The prefix of every refusal Studio answers itself (lib/api-error.ts: "every
- * endpoint under app/api answers a refusal with" a `STUDIO_` name), including
+ * The prefix of every refusal PayPal Emulator answers itself (lib/api-error.ts: "every
+ * endpoint under app/api answers a refusal with" a `PAYPAL_EMULATOR_` name), including
  * the proxy's own 413 and a strict cassette miss.
  */
-const STUDIO_ERROR_PREFIX = "STUDIO_";
+const PAYPAL_EMULATOR_ERROR_PREFIX = "PAYPAL_EMULATOR_";
 
 /**
  * The identifiers that mean the credentials, the token or the app's
@@ -134,7 +134,7 @@ export interface InboxCall {
   status: number;
   target: string;
   debugId?: string;
-  /** The sender inside Studio that made the call, when one did (#1052). */
+  /** The sender inside PayPal Emulator that made the call, when one did (#1052). */
   origin?: RecordedOrigin;
   createdAt: string;
   /** The stored response. Only read for a failed call; empty otherwise. */
@@ -200,8 +200,8 @@ function requestSource(call: Pick<InboxCall, "id" | "origin">): RequestSource {
 
 function failureClass(status: number, identifiers: string[]): FailureClass {
   if (status === 0) return "network";
-  if (identifiers.some((id) => id.startsWith(STUDIO_ERROR_PREFIX))) {
-    return "studio-refusal";
+  if (identifiers.some((id) => id.startsWith(PAYPAL_EMULATOR_ERROR_PREFIX))) {
+    return "paypal-emulator-refusal";
   }
   if (
     status === 401 ||
@@ -279,7 +279,7 @@ export function errorGroupOutcome(
   if (group.status === 0) return "no response";
   return group.identifiers.length > 0
     ? `HTTP ${group.status} ${group.identifiers.join(", ")}`
-    : `HTTP ${group.status} with an error shape Studio does not recognize`;
+    : `HTTP ${group.status} with an error shape PayPal Emulator does not recognize`;
 }
 
 function parseBody(text: string): unknown {

@@ -40,7 +40,7 @@ export default function RootError({
           tabIndex={-1}
           className="text-base font-semibold text-red-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
         >
-          Studio hit an unexpected error
+          PayPal Emulator hit an unexpected error
         </h1>
         {/* The digest line, why it is conditional, and why the box wraps:
             app/dashboard/error.tsx. */}
@@ -56,20 +56,21 @@ export default function RootError({
           </Button>
         </div>
         {/* zinc-400, not zinc-500: #71717b on this card is 3.67:1 at 12px,
-            which axe rates serious and which the rest of Studio already
+            which axe rates serious and which the rest of PayPal Emulator already
             avoids — secondary text is zinc-400 everywhere else, asserted
             for AA in e2e/dashboard.spec.ts. Found the day the audit stopped
             deriving its routes from the navigation and started seeing the
             two error boundaries.
 
-            The narrowest fix first, never "delete .studio/" (#845): see
+            The narrowest fix first, never "delete .paypal-emulator/" (#845): see
             app/dashboard/error.tsx. Settings is not enough on its own here:
             this boundary also catches the dashboard layout's own database
             reads, and Settings mounts that layout, so a locked or corrupt
             file sends the link straight back to this screen. The file-level
             step comes next, shared with app/global-error.tsx. */}
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-          Still failing? Stop Studio and restart it. If the page still fails,{" "}
+          Still failing? Stop PayPal Emulator and restart it. If the page still
+          fails,{" "}
           <Link
             href="/dashboard/settings?tab=maintenance#danger-zone"
             className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"

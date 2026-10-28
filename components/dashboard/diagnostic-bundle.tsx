@@ -34,7 +34,7 @@ export function DiagnosticBundleSection() {
       setJson(JSON.stringify(bundle, null, 2));
       // Colons and dots are not portable in a filename on every OS.
       setFilename(
-        `paypal-studio-diagnostics-${bundle.generatedAt.replace(/[:.]/g, "-")}.json`,
+        `paypal-emulator-diagnostics-${bundle.generatedAt.replace(/[:.]/g, "-")}.json`,
       );
       setState("ready");
     } catch (err) {

@@ -3,7 +3,7 @@
  * both read, so the offline / data-dir logic the two "must agree" on lives in
  * exactly ONE place instead of being copied between them.
  *
- * It used to answer "does Studio have credentials?" too. It cannot any more:
+ * It used to answer "does PayPal Emulator have credentials?" too. It cannot any more:
  * credentials are stored profiles in the state file, so the question is a
  * state read, and this leaf may not import lib/state-store — state-store
  * imports THIS module for `dataDir()`, so the dependency only runs one way.
@@ -13,7 +13,7 @@
  * at all.
  *
  * PAYPAL_ENVIRONMENT is likewise no longer an input: offline is pinned by
- * STUDIO_OFFLINE=1 and the target is always the sandbox. The variable is only
+ * PAYPAL_EMULATOR_OFFLINE=1 and the target is always the sandbox. The variable is only
  * still READ in the refusal below — a process started with
  * `PAYPAL_ENVIRONMENT=live` must still be refused, because reading a declared
  * live intent as "sandbox" is how a developer ends up trusting a gate that no
@@ -53,10 +53,10 @@
 import { resolve } from "node:path";
 
 /**
- * The directory every piece of Studio's local state lives in — the
+ * The directory every piece of PayPal Emulator's local state lives in — the
  * per-environment SQLite files and the shared state.json.
  *
- * STUDIO_DATA_DIR overrides it: the e2e suite points it at a throwaway
+ * PAYPAL_EMULATOR_DATA_DIR overrides it: the e2e suite points it at a throwaway
  * directory so tests never touch the developer's data. The override goes
  * through `resolvePathOverride` below, which is the same rule the two catalog
  * variables get — resolved rather than joined, so an absolute value is
@@ -65,7 +65,7 @@ import { resolve } from "node:path";
  * `resolve`, not `join`, was already the rule here: `join(cwd, "/tmp/x")`
  * yields `<cwd>/tmp/x`, which silently wrote into the repo and forced every
  * unit test to pass its temp directory through `relative()` first. What #368
- * changed is the blank half: `STUDIO_DATA_DIR="   "` resolved to `<cwd>/   `
+ * changed is the blank half: `PAYPAL_EMULATOR_DATA_DIR="   "` resolved to `<cwd>/   `
  * and `mkdirSync` created it (lib/state-store.ts, lib/db.ts), so every
  * database, the state file and the offline signing key went into a directory
  * named after whitespace and nothing said so.
@@ -77,16 +77,16 @@ import { resolve } from "node:path";
  */
 export function dataDir(): string {
   return resolvePathOverride(
-    "STUDIO_DATA_DIR",
-    process.env.STUDIO_DATA_DIR,
-    ".studio",
+    "PAYPAL_EMULATOR_DATA_DIR",
+    process.env.PAYPAL_EMULATOR_DATA_DIR,
+    ".paypal-emulator",
   );
 }
 
 /**
  * Resolve a path an environment variable may override: the one rule all three
- * of Studio's path variables get, STUDIO_DATA_DIR, STUDIO_CATALOG_FILE and
- * STUDIO_CATALOG_LOCKFILE.
+ * of PayPal Emulator's path variables get, PAYPAL_EMULATOR_DATA_DIR, PAYPAL_EMULATOR_CATALOG_FILE and
+ * PAYPAL_EMULATOR_CATALOG_LOCKFILE.
  *
  * Two behaviours, both of them lessons:
  *
@@ -98,12 +98,12 @@ export function dataDir(): string {
  *     one more file to clean up (#255).
  *
  *   • A variable that IS set but holds nothing but whitespace is REFUSED,
- *     rather than turned into a filename. `STUDIO_CATALOG_LOCKFILE="   "`
+ *     rather than turned into a filename. `PAYPAL_EMULATOR_CATALOG_LOCKFILE="   "`
  *     wrote a file literally named three spaces into the repo root, and the
  *     empty-string case was worse: it resolved to the directory itself, whose
  *     EISDIR the lockfile read swallowed, so the failure surfaced only after
  *     a product and a plan had already been created at PayPal (#255).
- *     `STUDIO_CATALOG_FILE=` with nothing after the `=` is the input that
+ *     `PAYPAL_EMULATOR_CATALOG_FILE=` with nothing after the `=` is the input that
  *     produced the second of those, and `="   "` the first, so both are
  *     things a developer types rather than hypotheticals.
  *
@@ -113,7 +113,7 @@ export function dataDir(): string {
  * would take both catalog variables out of that audit.
  *
  * `""` IS a blank value here, and that is the decision #368 asked for.
- * `dataDir()` used to read `process.env.STUDIO_DATA_DIR || ".studio"`, so an
+ * `dataDir()` used to read `process.env.PAYPAL_EMULATOR_DATA_DIR || ".paypal-emulator"`, so an
  * empty value meant the default and only whitespace misbehaved. One rule for
  * the three variables is worth more than that convenience: a variable a
  * developer took the trouble to write is a variable they meant, "unset" is
@@ -143,18 +143,18 @@ export function resolvePathOverride(
  * Offline is pinned by the environment. Replaces `PAYPAL_ENVIRONMENT=offline`:
  * that variable also used to select live, and a single value of it deciding
  * both "which account" and "run detached from PayPal" is what made the old
- * mode resolution hard to reason about. STUDIO_OFFLINE=1 says only the one
+ * mode resolution hard to reason about. PAYPAL_EMULATOR_OFFLINE=1 says only the one
  * thing.
  *
  * Exactly "1" — not "true", not any non-empty value. A flag that accepts
- * `STUDIO_OFFLINE=false` as "yes, offline" is a trap, and the e2e suite and
+ * `PAYPAL_EMULATOR_OFFLINE=false` as "yes, offline" is a trap, and the e2e suite and
  * the README both quote the single documented form.
  *
  * Synchronous and consults nothing: lib/state-store.ts calls it while
  * deciding which database file to open, before any await is possible.
  */
 export function pinnedOfflineByEnv(): boolean {
-  return process.env.STUDIO_OFFLINE === "1";
+  return process.env.PAYPAL_EMULATOR_OFFLINE === "1";
 }
 
 /**
@@ -162,7 +162,7 @@ export function pinnedOfflineByEnv(): boolean {
  * verbatim, so it is a constant rather than an inline string.
  */
 export const LIVE_REFUSAL_MESSAGE =
-  "Studio never targets PayPal live: it runs against the PayPal sandbox or " +
+  "PayPal Emulator never targets PayPal live: it runs against the PayPal sandbox or " +
   "fully offline. Remove the variable and restart.";
 
 /**
@@ -172,9 +172,9 @@ export const LIVE_REFUSAL_MESSAGE =
  * PAYPAL_ENVIRONMENT wins when both are present: it is the variable that
  * would have chosen the account, so it is the one worth naming.
  *
- * STUDIO_ALLOW_LIVE counts however it is set — including `false`, including
+ * PAYPAL_EMULATOR_ALLOW_LIVE counts however it is set — including `false`, including
  * empty. It only ever existed to unlock live writes, so a process still
- * carrying it was configured against an environment Studio no longer has;
+ * carrying it was configured against an environment PayPal Emulator no longer has;
  * quietly resolving that process to sandbox is exactly how a developer ends
  * up believing a live gate is still watching one that is gone.
  *
@@ -186,14 +186,15 @@ export const LIVE_REFUSAL_MESSAGE =
  * Settings called it "not a recognised value". That is the silent downgrade
  * to sandbox this whole refusal exists to prevent, and the contract suite
  * already normalises the same way (tests/contract/support/config.ts), so an
- * unnormalised compare here made Studio's two refusals disagree about the
+ * unnormalised compare here made PayPal Emulator's two refusals disagree about the
  * same variable.
  */
 export function liveIntentDeclared(): string | null {
   if ((process.env.PAYPAL_ENVIRONMENT ?? "").trim().toLowerCase() === "live") {
     return "PAYPAL_ENVIRONMENT=live";
   }
-  if (process.env.STUDIO_ALLOW_LIVE !== undefined) return "STUDIO_ALLOW_LIVE";
+  if (process.env.PAYPAL_EMULATOR_ALLOW_LIVE !== undefined)
+    return "PAYPAL_EMULATOR_ALLOW_LIVE";
   return null;
 }
 
@@ -213,8 +214,8 @@ let warnedIgnoredEnvironment = false;
  * A NON-live PAYPAL_ENVIRONMENT only warns, and this is the one place that
  * can: it is the last reader of the variable, and boot is the only moment the
  * operator is looking. `PAYPAL_ENVIRONMENT=offline` used to resolve offline
- * even with a credential pair present; that pair is inert now — Studio takes
- * credentials from stored profiles only — the pin is `STUDIO_OFFLINE=1`
+ * even with a credential pair present; that pair is inert now — PayPal Emulator takes
+ * credentials from stored profiles only — the pin is `PAYPAL_EMULATOR_OFFLINE=1`
  * alone, and so a stored sandbox makes the first dashboard load run a real
  * token exchange, the opposite of what the operator wrote down. Silently
  * ignoring a variable that used to choose the target is not a thing a tool
@@ -227,9 +228,9 @@ export function assertNoLiveIntent(): void {
     if (environment && !warnedIgnoredEnvironment) {
       warnedIgnoredEnvironment = true;
       console.warn(
-        `[studio] PAYPAL_ENVIRONMENT=${environment} is no longer read: ` +
-          "Studio runs against the PayPal sandbox or fully offline. Pin " +
-          "offline with STUDIO_OFFLINE=1 instead.",
+        `[paypal-emulator] PAYPAL_ENVIRONMENT=${environment} is no longer read: ` +
+          "PayPal Emulator runs against the PayPal sandbox or fully offline. Pin " +
+          "offline with PAYPAL_EMULATOR_OFFLINE=1 instead.",
       );
     }
     return;

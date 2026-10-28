@@ -133,9 +133,9 @@ export function RequestPreview({ build }: { build: BuildResult }) {
             {headerLines}
           </pre>
           <p className="mt-1 text-xs text-zinc-400">
-            Studio mints the bearer token for every call, so the value above is
-            a mask and no credential is in your browser. Content-Type is set
-            when there is a body.
+            PayPal Emulator mints the bearer token for every call, so the value
+            above is a mask and no credential is in your browser. Content-Type
+            is set when there is a body.
           </p>
         </div>
 

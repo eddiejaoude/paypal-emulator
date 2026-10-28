@@ -15,13 +15,13 @@ import { useEffect } from "react";
  */
 export const SEEN_SURFACES = {
   activity: {
-    endpoint: "/api/studio/activity/seen",
+    endpoint: "/api/paypal-emulator/activity/seen",
     // Unchanged on purpose: the rail, the Activity page and
     // e2e/activity.spec.ts have all keyed on this exact name since #146.
     event: "paypal:activity-seen",
   },
   requests: {
-    endpoint: "/api/studio/requests/seen",
+    endpoint: "/api/paypal-emulator/requests/seen",
     event: "paypal:requests-seen",
   },
 } as const;

@@ -3,7 +3,7 @@
 import {
   forgetObservedPayment,
   getPaymentById,
-  resetAllStudioData,
+  resetAllPayPalEmulatorData,
 } from "@/lib/sync-store";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import {
@@ -17,7 +17,7 @@ import { isPayPalId } from "@/lib/action-input";
 import { OBSERVED_PAYMENT_SOURCES, type PaymentSource } from "@/types";
 
 /**
- * Server Action — factory-resets Studio's local store (synced data,
+ * Server Action — factory-resets PayPal Emulator's local store (synced data,
  * subscribers, webhook events, sync history, and saved settings) in one
  * transaction, matching the "delete everything" promise the Settings danger
  * zone makes.
@@ -50,9 +50,9 @@ import { OBSERVED_PAYMENT_SOURCES, type PaymentSource } from "@/types";
  */
 export async function resetAllData(): Promise<ActionResult> {
   await assertLocalRequest("data reset");
-  const frozen = refuseInSnapshot("Resetting Studio's data");
+  const frozen = refuseInSnapshot("Resetting PayPal Emulator's data");
   if (frozen) return frozen;
-  await resetAllStudioData();
+  await resetAllPayPalEmulatorData();
   await ensureOfflineSeed();
   refreshDashboard({ broadcast: true });
   return { success: true };
@@ -66,11 +66,11 @@ export async function resetAllData(): Promise<ActionResult> {
 const LEDGER_OWNER: Record<"reporting" | "emulator", string> = {
   reporting:
     "PayPal reported this payment, so it is part of your account's ledger " +
-    "and Studio does not own the row: every sync replaces the reported set. " +
+    "and PayPal Emulator does not own the row: every sync replaces the reported set. " +
     "To clear reported rows, use Settings, Maintenance, Danger zone, Reset " +
     "all data.",
   emulator:
-    "Studio's own emulator created this payment, so the offline dataset " +
+    "The local emulator created this payment, so the offline dataset " +
     "owns the row. Reload the samples to rebuild that dataset from scratch.",
 };
 
@@ -79,7 +79,7 @@ const NOT_A_PAYMENT_ID =
   "underscores. Open the payment from the Payments table and try again.";
 
 /**
- * Server Action: forget one observation, a payment Studio recorded before
+ * Server Action: forget one observation, a payment PayPal Emulator recorded before
  * PayPal reported it and that PayPal is never going to report (#339).
  *
  * Two normal cases produce such a row. An abandoned checkout, where the
@@ -117,7 +117,7 @@ export async function removeObservedPayment(
   const payment = await getPaymentById(paymentId);
   if (!payment) {
     return fail(
-      `Payment ${paymentId} is not in Studio's store. It may already have ` +
+      `Payment ${paymentId} is not in PayPal Emulator's store. It may already have ` +
         `been removed, or replaced by PayPal's own record of it.`,
     );
   }

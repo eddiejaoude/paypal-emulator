@@ -6,7 +6,7 @@
  * Two promises the issue makes are pinned here because only the action can
  * break them: the terminate call is recorded with the bearer token MASKED
  * (it travels in the request body, where the header masking never looks),
- * and it never runs while Studio is on the local emulator.
+ * and it never runs while PayPal Emulator is on the local emulator.
  *
  * `fetch` is the seam, as in credential-test-verification.test.ts; the
  * token cache and the terminate logic are the real ones
@@ -187,7 +187,7 @@ describe("mintNewToken", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(
-      /^PayPal ended the old token for "[^"]+", but Studio could not mint a new one\. The next sync asks PayPal for one again/,
+      /^PayPal ended the old token for "[^"]+", but PayPal Emulator could not mint a new one\. The next sync asks PayPal for one again/,
     );
     expect(result.error).not.toContain("INTERNAL_SERVER_ERROR");
     expect(result.error).toMatch(/under reference [0-9a-f]{8}\.$/);

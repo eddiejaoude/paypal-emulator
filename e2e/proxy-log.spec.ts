@@ -27,7 +27,7 @@ import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
  * @action saveRequestViewAction
  * @action deleteRequestViewAction
  * @route /api/paypal/[...path]
- * @route /api/studio/requests/seen
+ * @route /api/paypal-emulator/requests/seen
  */
 
 /** A well-formed Basic header for the token exchange — offline the pair is not
@@ -88,7 +88,7 @@ test.describe("Recording API proxy", () => {
       headers: { ...(await authed(request)), "PayPal-Request-Id": requestId },
       data,
     });
-    expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
+    expect(replay.headers()["x-paypal-emulator-idempotent-replay"]).toBe("1");
     expect(((await replay.json()) as { id: string }).id).toBe(original.id);
   });
 
@@ -177,7 +177,7 @@ test.describe("Recording API proxy", () => {
 
     expect(res.status()).toBe(413);
     expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_PAYLOAD_TOO_LARGE",
+      "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
     );
 
     // Refused, but still recorded — the Requests page is where a developer
@@ -369,11 +369,11 @@ test.describe("Recording API proxy", () => {
     ).toHaveAttribute("href", "/dashboard/requests/errors");
   });
 
-  test("the setup callout shows the one-URL config on Studio's own port", async ({
+  test("the setup callout shows the one-URL config on PayPal Emulator's own port", async ({
     page,
   }) => {
     await page.goto("/dashboard/requests");
-    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // This server is not on 2999: PAYPAL_EMULATOR_MOCK_URL names its own port
     // (playwright.config.ts), and the callout is composed from it by
     // getProxyBaseUrl (lib/env.ts) rather than written as a literal (#1020).
     const port = new URL(page.url()).port;
@@ -973,7 +973,7 @@ test.describe("Edit and resend", () => {
       .first();
     await row.getByRole("button", { name: /Expand request POST/ }).click();
 
-    // Its credential is a Basic pair Studio never stored, so there is nothing
+    // Its credential is a Basic pair PayPal Emulator never stored, so there is nothing
     // to replay it with — said on the row rather than failing on send.
     await expect(page.getByText("Not replayable")).toBeVisible();
   });
@@ -1035,7 +1035,7 @@ test.describe("Exports", () => {
     const download = await downloading;
 
     expect(download.suggestedFilename()).toMatch(
-      /^paypal-studio-requests-[\d-]+T[\d-]+Z\.har$/,
+      /^paypal-emulator-requests-[\d-]+T[\d-]+Z\.har$/,
     );
     const saved = readFileSync(await download.path(), "utf8");
     const har = JSON.parse(saved) as {
@@ -1056,7 +1056,7 @@ test.describe("Exports", () => {
     };
 
     expect(har.log.version).toBe("1.2");
-    expect(har.log.creator.name).toBe("PayPal Studio");
+    expect(har.log.creator.name).toBe("PayPal Emulator");
     // The order created above, found by its own amount: other specs record
     // POSTs to the same path (including a magic-cent 429), so the path alone
     // does not identify an entry.
@@ -1100,7 +1100,7 @@ test.describe("Exports", () => {
     const download = await downloading;
 
     expect(download.suggestedFilename()).toMatch(
-      /^paypal-studio-requests-[\d-]+T[\d-]+Z\.postman_collection\.json$/,
+      /^paypal-emulator-requests-[\d-]+T[\d-]+Z\.postman_collection\.json$/,
     );
     const saved = readFileSync(await download.path(), "utf8");
     const collection = JSON.parse(saved) as {
@@ -1133,7 +1133,7 @@ test.describe("Exports", () => {
 test.describe("The API Requests badge", () => {
   /** The rail's requests count, read where the rail reads it. */
   async function unseenRequests(request: APIRequestContext): Promise<number> {
-    const res = await request.get("/api/studio/activity");
+    const res = await request.get("/api/paypal-emulator/activity");
     expect(res.status()).toBe(200);
     const feed = (await res.json()) as { unseenRequests: number };
     return feed.unseenRequests;
@@ -1157,7 +1157,7 @@ test.describe("The API Requests badge", () => {
       .toBeGreaterThan(before);
 
     // Opening the page marks it seen; this is the request that page makes.
-    const seen = await request.post("/api/studio/requests/seen", {
+    const seen = await request.post("/api/paypal-emulator/requests/seen", {
       headers: { origin: baseURL as string },
     });
     expect(seen.status()).toBe(200);
@@ -1175,12 +1175,12 @@ test.describe("The API Requests badge", () => {
     const before = await unseenRequests(request);
     expect(before).toBeGreaterThan(0);
 
-    const res = await request.post("/api/studio/requests/seen", {
+    const res = await request.post("/api/paypal-emulator/requests/seen", {
       headers: { origin: "http://drive-by.example.com" },
     });
     expect(res.status()).toBe(403);
     const refusal = (await res.json()) as { name: string };
-    expect(refusal.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(refusal.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
     // A 403 that still cleared the badge would be the bug, not the status.
     expect(await unseenRequests(request)).toBe(before);
   });

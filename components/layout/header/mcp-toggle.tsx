@@ -46,7 +46,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
   // copied command carries the real host:port (127.0.0.1:2999 in dev).
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const endpoint = `${origin}${MCP_PATH}`;
-  const connectCmd = `claude mcp add --transport http studio ${endpoint}`;
+  const connectCmd = `claude mcp add --transport http paypal-emulator ${endpoint}`;
 
   function flip(next: boolean) {
     startTransition(async () => {
@@ -71,7 +71,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
         title={
           enabled
             ? "MCP endpoint is enabled: click for the connect command"
-            : "Expose Studio's tools to an AI agent over MCP"
+            : "Expose PayPal Emulator's tools to an AI agent over MCP"
         }
         className={cn(
           "toolbar-chip font-medium disabled:opacity-70",
@@ -139,7 +139,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
           <div className="mt-3 rounded border border-zinc-800 bg-zinc-950 px-3 py-2">
             <p className="text-xs text-zinc-400">
               Local only. The agent drives the same tools as this dashboard, in
-              whatever mode Studio is in.
+              whatever mode PayPal Emulator is in.
             </p>
           </div>
 

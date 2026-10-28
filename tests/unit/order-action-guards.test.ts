@@ -73,7 +73,7 @@ beforeAll(async () => {
   await store.insertPayment(
     {
       kind: "transaction",
-      // Studio's row key, then PayPal's transaction_id — the guard must refuse
+      // PayPal Emulator's row key, then PayPal's transaction_id — the guard must refuse
       // the row whichever of the two the caller reached it by.
       id: "1TX00000GUARD0001~T0006~deadbeefdeadbeef",
       transactionId: "1TX00000GUARD0001",
@@ -198,8 +198,8 @@ describe("order actions refuse an amount they cannot send", () => {
 describe("order actions refuse outside offline mode", () => {
   beforeAll(async () => {
     // A stored profile with the offline pin lifted is exactly what puts
-    // Studio in sandbox mode (lib/state-store.ts envForDataSource).
-    delete process.env.STUDIO_OFFLINE;
+    // PayPal Emulator in sandbox mode (lib/state-store.ts envForDataSource).
+    delete process.env.PAYPAL_EMULATOR_OFFLINE;
     await restoreStoredProfile();
     // Seed the same order into the now-active profile's database, so a
     // missing mode gate would sail past requireOrder and reach fetch rather
@@ -223,7 +223,7 @@ describe("order actions refuse outside offline mode", () => {
 
   afterAll(async () => {
     await clearStoredProfiles();
-    process.env.STUDIO_OFFLINE = "1";
+    process.env.PAYPAL_EMULATOR_OFFLINE = "1";
   });
 
   it.each(ACTIONS)("%s refuses in sandbox mode", async (_name, call) => {

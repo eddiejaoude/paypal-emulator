@@ -79,7 +79,7 @@ const MAX_OPTIONS_SHOWN = 12;
  * Nothing can collide with it: of the 2,296 enum members in the eleven
  * catalog documents, not one contains a colon.
  */
-const NOT_SENT = "studio:not-sent";
+const NOT_SENT = "paypal-emulator:not-sent";
 
 /**
  * What `focusAfterAdd` will hand focus to once the new field has rendered.
@@ -172,8 +172,8 @@ function Chevron({ open }: { open: boolean }) {
 function Unsupported({ name, reason }: { name: string; reason: string }) {
   return (
     <p className="rounded border border-amber-900/60 bg-amber-950/20 px-3 py-2 text-xs text-amber-300">
-      Studio cannot draw <span className="font-mono">{name}</span> as a form
-      control: {reason}. Edit it on the JSON tab instead.
+      PayPal Emulator cannot draw <span className="font-mono">{name}</span> as a
+      form control: {reason}. Edit it on the JSON tab instead.
     </p>
   );
 }

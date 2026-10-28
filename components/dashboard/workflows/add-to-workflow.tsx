@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { addStepToWorkflow, type AddStepResult } from "@/app/actions/workflow";
-import type { WorkflowChoice } from "@/app/api/studio/workflows/route";
+import type { WorkflowChoice } from "@/app/api/paypal-emulator/workflows/route";
 import type { ExplorerDraft } from "@/lib/explorer/request";
 import { MAX_WORKFLOW_NAME } from "@/lib/workflow";
 
@@ -23,7 +23,7 @@ const NEW = "new";
  *
  * The saved workflows are read when the form mounts, which is when a row's
  * or the Explorer's "Add to workflow" is opened, rather than by every render
- * of the page around it (GET /api/studio/workflows says why).
+ * of the page around it (GET /api/paypal-emulator/workflows says why).
  */
 export function AddToWorkflow({
   source,
@@ -46,12 +46,12 @@ export function AddToWorkflow({
   const [added, setAdded] = useState<AddStepResult | null>(null);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not add the step. Open the workflow to see whether it was added, then try again.",
+      "PayPal Emulator could not add the step. Open the workflow to see whether it was added, then try again.",
   });
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/studio/workflows")
+    fetch("/api/paypal-emulator/workflows")
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return (await res.json()) as WorkflowChoice[];
@@ -61,7 +61,10 @@ export function AddToWorkflow({
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        console.error("[studio] could not list the saved workflows.", err);
+        console.error(
+          "[paypal-emulator] could not list the saved workflows.",
+          err,
+        );
         setWorkflows([]);
         setListFailed(true);
       });
@@ -134,8 +137,8 @@ export function AddToWorkflow({
       </div>
       {listFailed && (
         <InlineError role="alert">
-          Studio could not list your saved workflows, so only a new workflow is
-          offered. Reload the page to list them again.
+          PayPal Emulator could not list your saved workflows, so only a new
+          workflow is offered. Reload the page to list them again.
         </InlineError>
       )}
       {error && <InlineError role="alert">{error}</InlineError>}
@@ -144,7 +147,7 @@ export function AddToWorkflow({
           <>
             Added as step {added.stepNumber}.{" "}
             {added.masked &&
-              "The recorded body held values Studio masked: replace them before running. "}
+              "The recorded body held values PayPal Emulator masked: replace them before running. "}
             Replace ids from this call with variables such as{" "}
             <code className="font-mono">{"{{order_id}}"}</code> in the
             definition.{" "}

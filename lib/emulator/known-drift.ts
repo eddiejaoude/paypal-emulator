@@ -152,7 +152,7 @@ const AUTHORIZATION_READ_DRIFT: readonly KnownDrift[] = [
     sandbox: "only sandbox: reauthorize POST",
     emulator: "only emulator: (nothing extra)",
     note:
-      "Deliberate: Studio does not serve " +
+      "Deliberate: PayPal Emulator does not serve " +
       "`POST /v2/payments/authorizations/{id}/reauthorize` (listed as " +
       "not served on /docs/emulator), and `buildAuthorization` in " +
       "lib/emulator/wire.ts offers only links to calls the emulator " +

@@ -87,7 +87,7 @@ being validated: the pre-dispatch gate checks that list less a slice's
   `requestBody.kind: "unsupported"` with the media types named, so the
   operation stays in the picker and says why it cannot be sent from here.
 - **Security schemes.** Every operation in these documents is OAuth 2, and
-  Studio mints the token itself: nothing in the Explorer asks a developer for
+  PayPal Emulator mints the token itself: nothing in the Explorer asks a developer for
   a credential, so there is nothing to render.
 
 ## The one rewrite
@@ -97,7 +97,7 @@ value, PayPal's live REST authority is replaced by the sandbox one. Webhooks
 Management v1 publishes a verify-webhook-signature example whose
 `resource.links` name the live host, and an example is exactly what gets
 copied: `tests/unit/no-live-host.test.ts` exists because a host nobody dials
-is still a host the next reader pastes. Studio has no live target, so the
+is still a host the next reader pastes. PayPal Emulator has no live target, so the
 string has no business in the tree.
 
 Nothing else is rewritten, and the generator proves it: after a catalog file

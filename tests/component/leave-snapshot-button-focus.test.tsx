@@ -79,7 +79,10 @@ describe("leave snapshot focus at settle (#577)", () => {
     const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
     elsewhere.focus();
 
-    pending.resolve({ success: false, error: "Studio could not switch." });
+    pending.resolve({
+      success: false,
+      error: "PayPal Emulator could not switch.",
+    });
 
     await screen.findByRole("alert");
     // Same settled commit as above: flush the restore effect first (#743).

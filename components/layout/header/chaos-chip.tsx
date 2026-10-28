@@ -6,7 +6,7 @@ import { chaosEnabled, chaosSummary, type ChaosSettings } from "@/lib/chaos";
  * The header's chaos warning: shown ONLY while the emulator is deliberately
  * being made to fail (lib/chaos.ts).
  *
- * Chaos is the one Studio setting that makes correct code look broken, and it
+ * Chaos is the one PayPal Emulator setting that makes correct code look broken, and it
  * outlives the tab that set it — a 30% error rate configured on Monday is
  * still there on Tuesday, turning every capture into a mystery. So while it
  * is on, every dashboard page says so, in amber, next to the other status

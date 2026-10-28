@@ -1,6 +1,6 @@
 /**
  * What both send paths answer when the MINT gets no response and the origin
- * that did not answer is PayPal's rather than Studio's own (#414).
+ * that did not answer is PayPal's rather than PayPal Emulator's own (#414).
  *
  * The offline half of that decision is pinned beside each action
  * (tests/unit/replay-action.test.ts, tests/unit/explorer-action.test.ts).
@@ -24,7 +24,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 // The loopback host the actions read out of `headers()`, and the one
-// `assertLocalRequest` accepts. It is Studio's own origin, deliberately
+// `assertLocalRequest` accepts. It is PayPal Emulator's own origin, deliberately
 // unrelated to the PayPal host the mint dials in this mode.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
@@ -88,7 +88,7 @@ describe("a mint that PayPal does not answer", () => {
     expect(result).toEqual({
       success: false,
       error:
-        "Studio could not mint a token for the replay: PayPal did not " +
+        "PayPal Emulator could not mint a token for the replay: PayPal did not " +
         `answer on ${PAYPAL_HOST}. Check this machine's connection to ` +
         "PayPal, then send again.",
     });
@@ -105,7 +105,7 @@ describe("a mint that PayPal does not answer", () => {
     await vi.runAllTimersAsync();
     const result = await pending;
     expect(result.error).toBe(
-      "Studio could not mint a token for the request: PayPal did not " +
+      "PayPal Emulator could not mint a token for the request: PayPal did not " +
         `answer on ${PAYPAL_HOST}. Check this machine's connection to ` +
         "PayPal, then send again.",
     );

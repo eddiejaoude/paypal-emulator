@@ -18,7 +18,7 @@ tempDataDir("subscriber-page", { environment: "offline", credentials: false });
 let paypal: typeof PaypalModule;
 let store: typeof SyncStoreModule;
 
-// Deferred so STUDIO_DATA_DIR is set before the store first reads it, the
+// Deferred so PAYPAL_EMULATOR_DATA_DIR is set before the store first reads it, the
 // pattern every store test here follows (tests/support/temp-data-dir.ts).
 beforeAll(async () => {
   store = await import("@/lib/sync-store");
@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await store.resetAllStudioData();
+  await store.resetAllPayPalEmulatorData();
 });
 
 function subscriber(id: string, createdAt: string): Subscriber {

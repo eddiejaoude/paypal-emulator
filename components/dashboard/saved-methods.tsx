@@ -24,7 +24,7 @@ export function DeleteSavedMethod({
   const toast = useToast();
   const { run, isPending } = useServerAction({
     fallbackError:
-      "Studio could not forget that payment method. Reload the page to see " +
+      "PayPal Emulator could not forget that payment method. Reload the page to see " +
       "whether it went, then try again.",
   });
 

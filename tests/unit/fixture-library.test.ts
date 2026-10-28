@@ -12,7 +12,7 @@
  *     generated helper re-stringifies the archived envelope, so that
  *     round trip has to be byte-exact or every signature check in the
  *     developer's suite would fail.
- *   • SEEDED — the ids inside a fixture are Studio's sample ids, so a
+ *   • SEEDED — the ids inside a fixture are PayPal Emulator's sample ids, so a
  *     handler's lookups resolve against rows the dashboard shows.
  *   • CLEAN — no bearer token, client secret or card number anywhere in the
  *     archive.
@@ -119,7 +119,7 @@ describe("the library covers the tracked catalogue", () => {
   });
 });
 
-describe("fixtures are seeded from Studio's own data", () => {
+describe("fixtures are seeded from PayPal Emulator's own data", () => {
   function resourceOf(type: string): Record<string, unknown> {
     const found = fixtures.find((f) => f.type === type);
     if (!found) throw new Error(`no fixture for ${type}`);
@@ -186,7 +186,7 @@ describe("fixtures are deliverable", () => {
       const signed = [
         fixture.headers["paypal-transmission-id"],
         fixture.headers["paypal-transmission-time"],
-        fixture.headers["x-studio-webhook-id"],
+        fixture.headers["x-paypal-emulator-webhook-id"],
         crc32.unsigned(fixture.rawBody),
       ].join("|");
       const ok = createVerify("sha256")
@@ -208,7 +208,7 @@ describe("fixtures are deliverable", () => {
   it("round-trips the archived envelope back to the signed bytes", () => {
     // The archive stores the envelope pretty-printed and the helper
     // re-stringifies it; if that were not byte-exact, every signature check
-    // in the developer's suite would fail on a fixture Studio calls valid.
+    // in the developer's suite would fail on a fixture PayPal Emulator calls valid.
     for (const fixture of fixtures) {
       const archived = JSON.stringify(
         { type: fixture.type, headers: fixture.headers, event: fixture.event },
@@ -267,7 +267,7 @@ describe("the archive", () => {
       .map((e) => e.text)
       .join("\n");
     // Nothing token-shaped: the emulator mints A21AA-OFFLINE-… bearers and
-    // Studio's own signing HMAC never travels in a delivery.
+    // PayPal Emulator's own signing HMAC never travels in a delivery.
     expect(all).not.toMatch(/A21AA/);
     expect(all).not.toMatch(/"access_token"/);
     expect(all).not.toMatch(/client_secret/);
@@ -281,7 +281,7 @@ describe("the archive", () => {
   it("is a readable zip: every entry recoverable from the central directory", async () => {
     const archive = await library.buildFixtureLibraryArchive();
     expect(archive.fileName).toMatch(
-      /^paypal-studio-fixtures-[\d-]+T[\d-]+Z\.zip$/,
+      /^paypal-emulator-fixtures-[\d-]+T[\d-]+Z\.zip$/,
     );
     expect(archive.types).toEqual(fixtures.map((f) => f.type));
 

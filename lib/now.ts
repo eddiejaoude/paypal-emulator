@@ -1,5 +1,5 @@
 /**
- * The current instant, in the only format Studio ever stores or sends.
+ * The current instant, in the only format PayPal Emulator ever stores or sends.
  *
  * Every timestamp on the wire and in SQLite is an ISO-8601 string in UTC, so
  * minting one is written down once rather than as `new Date().toISOString()`

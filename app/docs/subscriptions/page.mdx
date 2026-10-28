@@ -1,10 +1,10 @@
 # Subscriptions
 
-Studio models the Subscriptions v1 API (there is no v2, a real-API quirk the emulator preserves) and the webhook-driven reality around it: PayPal has **no list-subscribers endpoint**, so Studio's subscriber table is built the way production systems build theirs: from `BILLING.SUBSCRIPTION.*` webhook events as they arrive.
+PayPal Emulator models the Subscriptions v1 API (there is no v2, a real-API quirk the emulator preserves) and the webhook-driven reality around it: PayPal has **no list-subscribers endpoint**, so PayPal Emulator's subscriber table is built the way production systems build theirs: from `BILLING.SUBSCRIPTION.*` webhook events as they arrive.
 
 ## Statuses
 
-Studio carries [every status Subscriptions v1 documents](https://developer.paypal.com/api/subscriptions/v1/#subscriptions_get), and only those, plus an explicit `UNKNOWN` for anything else:
+PayPal Emulator carries [every status Subscriptions v1 documents](https://developer.paypal.com/api/subscriptions/v1/#subscriptions_get), and only those, plus an explicit `UNKNOWN` for anything else:
 
 | Status             | What it means                                                          | Actions it allows                   |
 | ------------------ | ---------------------------------------------------------------------- | ----------------------------------- |
@@ -16,7 +16,7 @@ Studio carries [every status Subscriptions v1 documents](https://developer.paypa
 | `EXPIRED`          | The term ran out; terminal                                             | none                                |
 | `UNKNOWN`          | PayPal reported a status this build does not document                  | none (the raw value is logged once) |
 
-`UNKNOWN` is deliberate: a status Studio cannot read gets its own badge and no buttons, rather than being quietly filled in with a status that _looks_ ordinary. Every boundary (webhook resource, API response and stored row) parses through the one validator in `lib/subscription-status.ts`, so the three can never disagree. (Studio used to carry a `PENDING` status of its own invention, used as the read fallback; it was never a PayPal status and is gone.)
+`UNKNOWN` is deliberate: a status PayPal Emulator cannot read gets its own badge and no buttons, rather than being quietly filled in with a status that _looks_ ordinary. Every boundary (webhook resource, API response and stored row) parses through the one validator in `lib/subscription-status.ts`, so the three can never disagree. (PayPal Emulator used to carry a `PENDING` status of its own invention, used as the read fallback; it was never a PayPal status and is gone.)
 
 ## Emulator endpoints
 
@@ -51,7 +51,7 @@ Plans can carry a TRIAL billing cycle: one seeded plan has a 14-day free trial, 
 
 ## The renewal quirk every handler gets wrong
 
-Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` (a v1 _sale_ resource) with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. Studio's emulator, seeds, and scripted scenarios all reproduce this faithfully.
+Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` (a v1 _sale_ resource) with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. The local emulator, seeds, and scripted scenarios all reproduce this faithfully.
 
 ## Dunning: the outstanding balance
 
@@ -71,7 +71,7 @@ Neither is an API call here. PayPal's sale-refund endpoint is the deprecated v1 
 
 ## Why a subscription is suspended, not just that it is
 
-`reason` is required on suspend and cancel, and it is not thrown away: Studio stores it, reports it as the subscription's `status_change_note`, delivers it in the webhook, and shows it under the status on the subscriber row. Reactivating with no reason clears it, rather than leaving a stale note to explain a status it no longer describes.
+`reason` is required on suspend and cancel, and it is not thrown away: PayPal Emulator stores it, reports it as the subscription's `status_change_note`, delivers it in the webhook, and shows it under the status on the subscriber row. Reactivating with no reason clears it, rather than leaving a stale note to explain a status it no longer describes.
 
 ## Time-travel (offline)
 
@@ -86,7 +86,7 @@ Real subscriptions live on real time; offline, every `ACTIVE` subscriber carries
 
 `APPROVAL_PENDING` subscribers get an **Approve** button (the buyer approval simulation) plus Cancel subscription. `APPROVED` ones (a future `start_time`) get **Start billing**, which reaches the start date and fires `BILLING.SUBSCRIPTION.ACTIVATED`.
 
-A subscriber's **Amount** reads **Unknown** when PayPal has not stated its price: there is no payment for it on its current plan yet (a trial, or a first cycle), and its plan states no fixed price Studio could read (a plan Studio has not synced and PayPal did not answer for, or a tiered plan). Studio stores the subscription anyway, so the approval is never lost, but it never fills in 0.00 of a guessed currency, and no total adds it. The next payment PayPal reports (`last_payment` on a subscription event, or a `PAYMENT.SALE.COMPLETED` renewal) sets the price. Until then **Renew now**, **Renew ×3**, **End trial** and **Fail payment** refuse that row, because each one is a charge and Studio will not choose its amount.
+A subscriber's **Amount** reads **Unknown** when PayPal has not stated its price: there is no payment for it on its current plan yet (a trial, or a first cycle), and its plan states no fixed price PayPal Emulator could read (a plan PayPal Emulator has not synced and PayPal did not answer for, or a tiered plan). PayPal Emulator stores the subscription anyway, so the approval is never lost, but it never fills in 0.00 of a guessed currency, and no total adds it. The next payment PayPal reports (`last_payment` on a subscription event, or a `PAYMENT.SALE.COMPLETED` renewal) sets the price. Until then **Renew now**, **Renew ×3**, **End trial** and **Fail payment** refuse that row, because each one is a charge and PayPal Emulator will not choose its amount.
 
 ## Lifecycle actions from the table
 

@@ -1,16 +1,16 @@
 /**
- * The STUDIO_MOCK_URL loopback fence (lib/env.ts), and the bound port beneath
+ * The PAYPAL_EMULATOR_MOCK_URL loopback fence (lib/env.ts), and the bound port beneath
  * it (#1037).
  *
- * STUDIO_MOCK_URL is where Studio's own PayPal client points in offline mode,
+ * PAYPAL_EMULATOR_MOCK_URL is where PayPal Emulator's own PayPal client points in offline mode,
  * and its origin is the one the recording proxy URL is built on: the
  * PAYPAL_API_BASE that Connect and the target card on Test Lab, API Explorer
  * and Workflows hand the developer to paste into their app (#1016, #1044). A
  * non-loopback value would redirect both off this machine, so it gets the same
- * fence STUDIO_PAYPAL_API_BASE has: ignored with a warning, and Studio's own
+ * fence PAYPAL_EMULATOR_PAYPAL_API_BASE has: ignored with a warning, and PayPal Emulator's own
  * address used instead.
  *
- * "Studio's own address" is the port Next is bound to, which `next dev` and
+ * "PayPal Emulator's own address" is the port Next is bound to, which `next dev` and
  * `next start` write to `process.env.PORT` once listening, and 2999 when
  * nothing has (#1037). Every case stubs PORT itself, so a value exported in
  * the developer's shell cannot decide one.
@@ -30,7 +30,7 @@ const DEFAULT_PROXY = "http://localhost:2999/api/paypal";
  */
 async function loadEnv(mockUrl?: string, port?: string) {
   vi.resetModules();
-  vi.stubEnv("STUDIO_MOCK_URL", mockUrl);
+  vi.stubEnv("PAYPAL_EMULATOR_MOCK_URL", mockUrl);
   vi.stubEnv("PORT", port);
   return import("@/lib/env");
 }
@@ -46,7 +46,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("STUDIO_MOCK_URL", () => {
+describe("PAYPAL_EMULATOR_MOCK_URL", () => {
   it("defaults to loopback when unset", async () => {
     const env = await loadEnv();
     expect(env.getMockBaseUrl()).toBe(DEFAULT_INTERNAL);
@@ -63,7 +63,7 @@ describe("STUDIO_MOCK_URL", () => {
     const env = await loadEnv(url);
     expect(env.getMockBaseUrl()).toBe(url);
     expect(env.getMockPublicUrl()).toBe(url);
-    // The proxy keeps the override's port, so a Studio served off 2999 never
+    // The proxy keeps the override's port, so a PayPal Emulator served off 2999 never
     // hands out a base URL on a port nothing answers.
     expect(env.getProxyBaseUrl()).toBe(proxy);
     expect(warn).not.toHaveBeenCalled();
@@ -82,12 +82,12 @@ describe("STUDIO_MOCK_URL", () => {
     expect(env.getMockPublicUrl()).toBe(DEFAULT_PUBLIC);
     expect(env.getProxyBaseUrl()).toBe(DEFAULT_PROXY);
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("Ignoring STUDIO_MOCK_URL"),
+      expect.stringContaining("Ignoring PAYPAL_EMULATOR_MOCK_URL"),
     );
   });
 });
 
-describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
+describe("the bound port beneath PAYPAL_EMULATOR_MOCK_URL (#1037)", () => {
   type Row = {
     mockUrl: string | undefined;
     port: string | undefined;
@@ -97,9 +97,9 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
     warns: string | null;
   };
 
-  // The precedence table: a loopback STUDIO_MOCK_URL wins, then the port Next
+  // The precedence table: a loopback PAYPAL_EMULATOR_MOCK_URL wins, then the port Next
   // is bound to, then 2999. A PORT that is not a port in 1..65535 is fenced
-  // like a non-loopback STUDIO_MOCK_URL: ignored, loudly, for 2999.
+  // like a non-loopback PAYPAL_EMULATOR_MOCK_URL: ignored, loudly, for 2999.
   it.each<[string, Row]>([
     [
       "PORT unset falls back to 2999",
@@ -142,7 +142,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
       },
     ],
     [
-      "a loopback STUDIO_MOCK_URL wins over PORT",
+      "a loopback PAYPAL_EMULATOR_MOCK_URL wins over PORT",
       {
         mockUrl: "http://127.0.0.1:4100/api/mock",
         port: "4000",
@@ -152,17 +152,17 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
       },
     ],
     [
-      "a non-loopback STUDIO_MOCK_URL is ignored, with a warning, for PORT",
+      "a non-loopback PAYPAL_EMULATOR_MOCK_URL is ignored, with a warning, for PORT",
       {
         mockUrl: "https://evil.example/api/mock",
         port: "4000",
         origin: "http://localhost:4000",
         internal: "http://127.0.0.1:4000/api/mock",
-        warns: "Ignoring STUDIO_MOCK_URL",
+        warns: "Ignoring PAYPAL_EMULATOR_MOCK_URL",
       },
     ],
     [
-      "an empty STUDIO_MOCK_URL is no override, so PORT decides",
+      "an empty PAYPAL_EMULATOR_MOCK_URL is no override, so PORT decides",
       {
         mockUrl: "",
         port: "4000",
@@ -212,7 +212,7 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
     ]),
   ])("%s", async (_, { mockUrl, port, origin, internal, warns }) => {
     const env = await loadEnv(mockUrl, port);
-    expect(env.getStudioOrigin()).toBe(origin);
+    expect(env.getPayPalEmulatorOrigin()).toBe(origin);
     expect(env.getProxyBaseUrl()).toBe(`${origin}/api/paypal`);
     expect(env.getMockBaseUrl()).toBe(internal);
     expect(env.getApprovalReturnUrls().returnUrl).toBe(`${origin}/approve`);
@@ -233,16 +233,20 @@ describe("the bound port beneath STUDIO_MOCK_URL (#1037)", () => {
   // call rather than frozen by whichever value was there when env.ts loaded.
   it("follows PORT set after the module loaded", async () => {
     const env = await loadEnv();
-    expect(env.getStudioOrigin()).toBe("http://localhost:2999");
+    expect(env.getPayPalEmulatorOrigin()).toBe("http://localhost:2999");
     vi.stubEnv("PORT", "4000");
-    expect(env.getStudioOrigin()).toBe("http://localhost:4000");
-    expect(env.getStudioPort()).toBe("4000");
+    expect(env.getPayPalEmulatorOrigin()).toBe("http://localhost:4000");
+    expect(env.getPayPalEmulatorPort()).toBe("4000");
   });
 });
 
-describe("isStudioApprovalPage (#1022)", () => {
+describe("isPayPalEmulatorApprovalPage (#1022)", () => {
   it.each([
-    ["the return leg Studio hands out", "http://localhost:2999/approve", true],
+    [
+      "the return leg PayPal Emulator hands out",
+      "http://localhost:2999/approve",
+      true,
+    ],
     [
       "with the PayerID query",
       "http://localhost:2999/approve?token=I-1&PayerID=P",
@@ -251,31 +255,31 @@ describe("isStudioApprovalPage (#1022)", () => {
     ["the cancel leg", "http://localhost:2999/approve?cancelled=1", true],
     ["an app on another loopback port", "http://localhost:3000/approve", false],
     ["another host for the same port", "http://127.0.0.1:2999/approve", false],
-    ["another Studio path", "http://localhost:2999/approved", false],
+    ["another PayPal Emulator path", "http://localhost:2999/approved", false],
     ["an unparseable stored url", "not a url", false],
     ["no url at all", undefined, false],
   ])("%s", async (_, url, expected) => {
     const env = await loadEnv();
-    expect(env.isStudioApprovalPage(url)).toBe(expected);
+    expect(env.isPayPalEmulatorApprovalPage(url)).toBe(expected);
   });
 
-  it("follows STUDIO_MOCK_URL's origin, as the return leg does", async () => {
+  it("follows PAYPAL_EMULATOR_MOCK_URL's origin, as the return leg does", async () => {
     const env = await loadEnv("http://127.0.0.1:4100/api/mock");
-    expect(env.isStudioApprovalPage("http://127.0.0.1:4100/approve")).toBe(
-      true,
-    );
-    expect(env.isStudioApprovalPage("http://localhost:2999/approve")).toBe(
-      false,
-    );
+    expect(
+      env.isPayPalEmulatorApprovalPage("http://127.0.0.1:4100/approve"),
+    ).toBe(true);
+    expect(
+      env.isPayPalEmulatorApprovalPage("http://localhost:2999/approve"),
+    ).toBe(false);
   });
 
   it("follows the bound port, as the return leg does", async () => {
     const env = await loadEnv(undefined, "4000");
-    expect(env.isStudioApprovalPage("http://localhost:4000/approve")).toBe(
-      true,
-    );
-    expect(env.isStudioApprovalPage("http://localhost:2999/approve")).toBe(
-      false,
-    );
+    expect(
+      env.isPayPalEmulatorApprovalPage("http://localhost:4000/approve"),
+    ).toBe(true);
+    expect(
+      env.isPayPalEmulatorApprovalPage("http://localhost:2999/approve"),
+    ).toBe(false);
   });
 });

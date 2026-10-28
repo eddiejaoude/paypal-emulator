@@ -6,7 +6,7 @@
  * Split out of `lib/emulator/failures.ts` for the reason
  * `scenario-cents.ts` is: `failures.ts` is `server-only`, and the API
  * Explorer's test scenarios (lib/sandbox-scenarios.ts) offer these codes in
- * the browser. Both read THIS table, so a code Studio offers on an endpoint
+ * the browser. Both read THIS table, so a code PayPal Emulator offers on an endpoint
  * is exactly a code the emulator honours there, and a code the emulator
  * stops honouring stops being offered.
  *
@@ -19,7 +19,7 @@
 import type { ErrorScenario } from "@/lib/emulator/scenario-cents";
 
 /**
- * PayPal's own wording for a declined instrument, plus how Studio produced
+ * PayPal's own wording for a declined instrument, plus how PayPal Emulator produced
  * it. Both triggers quote it, so a handler branching on the text sees the
  * same string whichever one fired.
  */

@@ -16,8 +16,8 @@ import { SEEDED_PROFILE_ID } from "./support/seeded-profile.mjs";
  * and the working tree's copy is never created (#238).
  *
  * #234 stopped the suite rewriting the developer's committed
- * paypal.catalog.lock.json by giving every Studio server a
- * STUDIO_CATALOG_LOCKFILE inside the throwaway dir it wipes on boot. Three
+ * paypal.catalog.lock.json by giving every PayPal Emulator server a
+ * PAYPAL_EMULATOR_CATALOG_LOCKFILE inside the throwaway dir it wipes on boot. Three
  * checks watched that, and all three were negative: the config sets the
  * variable (tests/unit/e2e-server-isolation.test.ts), lib/catalog honours it
  * (tests/unit/catalog-lockfile.test.ts), and the working tree does not move
@@ -28,12 +28,12 @@ import { SEEDED_PROFILE_ID } from "./support/seeded-profile.mjs";
  *
  * It is reachable now, and this is the positive observation — both halves in
  * one test, because either alone is half the claim: the file exists in
- * .studio-e2e/sandbox with the ids this apply was handed, AND
+ * .paypal-emulator-e2e/sandbox with the ids this apply was handed, AND
  * <cwd>/paypal.catalog.lock.json does not exist.
  *
  * The clean-tree reporter cannot stand in for this. It diffs `git status`, and
- * every .studio* dir is gitignored — a server writing the developer's REAL
- * .studio/ is invisible to it. Which is also why the structural unit test
+ * every .paypal-emulator* dir is gitignored — a server writing the developer's REAL
+ * .paypal-emulator/ is invisible to it. Which is also why the structural unit test
  * exists, and why this spec asserts a path rather than a tree.
  *
  * Runs on the credentialed "sandbox" server: offline derives its plan ids
@@ -55,7 +55,7 @@ test.describe.configure({ mode: "serial" });
 const REPO_ROOT = join(__dirname, "..");
 
 /**
- * Where STUDIO_CATALOG_LOCKFILE points this server: its own throwaway dir,
+ * Where PAYPAL_EMULATOR_CATALOG_LOCKFILE points this server: its own throwaway dir,
  * as a reader would type it relative to the repo root.
  */
 const ISOLATED = `${E2E_DATA_DIRS.sandbox}/${E2E_CATALOG_LOCKFILE}`;
@@ -85,7 +85,7 @@ interface ApplyResponse {
  * Both candidate paths and whether each is on disk, keyed by the path as a
  * reader would type it. One assertion over BOTH is what makes a failure
  * self-describing: "the data dir has none and the working tree has one" is a
- * sentence only an unset STUDIO_CATALOG_LOCKFILE can produce, where either
+ * sentence only an unset PAYPAL_EMULATOR_CATALOG_LOCKFILE can produce, where either
  * half alone reads just as well as "the apply did nothing".
  */
 function placement(): Record<string, boolean> {
@@ -112,7 +112,7 @@ async function apply(request: APIRequestContext): Promise<ApplyResponse> {
 let savedState: string | null = null;
 
 test.beforeAll(() => {
-  // A sandbox apply needs a non-offline Studio, and this server's data source
+  // A sandbox apply needs a non-offline PayPal Emulator, and this server's data source
   // is walked through "mock" and back by sandbox-mode.spec.ts. Forced to
   // "real" here and restored afterwards, so this file is order-independent —
   // the same thing approval-real-return.spec.ts does on this server.

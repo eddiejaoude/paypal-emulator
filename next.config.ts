@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 import createMDX from "@next/mdx";
 
 /**
- * Studio renders internet-supplied strings — webhook bodies, and the headers
+ * PayPal Emulator renders internet-supplied strings — webhook bodies, and the headers
  * a delivery arrived with — on an unauthenticated loopback origin. A CSP is
  * the backstop that keeps a stored payload from ever executing, and costs
  * nothing to carry.
@@ -35,9 +35,9 @@ const CONTENT_SECURITY_POLICY = [
 
 const nextConfig: NextConfig = {
   // The dev-only route indicator sits bottom-LEFT by default, on top of the
-  // sidebar footer — where Studio's Settings link lives, so in `next dev` the
+  // sidebar footer — where PayPal Emulator's Settings link lives, so in `next dev` the
   // indicator swallowed clicks meant for it (#104). Bottom-right is empty
-  // page area on every Studio route.
+  // page area on every PayPal Emulator route.
   devIndicators: { position: "bottom-right" },
   // Client chunks ship without source maps by default, so browser V8 coverage
   // can't be remapped to .tsx. Under COVERAGE=1 emit them so
@@ -73,7 +73,7 @@ const nextConfig: NextConfig = {
           // Webhook bodies and fixture downloads are served as text/JSON;
           // never let a browser sniff one into something executable.
           { key: "X-Content-Type-Options", value: "nosniff" },
-          // Studio's URLs carry event and order ids. Nothing off-origin needs
+          // PayPal Emulator's URLs carry event and order ids. Nothing off-origin needs
           // to know which one the developer was looking at.
           { key: "Referrer-Policy", value: "no-referrer" },
         ],

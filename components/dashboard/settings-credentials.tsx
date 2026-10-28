@@ -197,7 +197,7 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
   const [result, setResult] = useState<TestCredentialsResult | null>(null);
   const { run, isPending } = useServerAction({
     fallbackError:
-      "Studio could not test those credentials. Nothing about the sandbox " +
+      "PayPal Emulator could not test those credentials. Nothing about the sandbox " +
       "changed: try the test again.",
   });
 
@@ -304,9 +304,9 @@ function ProfileSwitcher({
         <div>
           <p className="text-xs font-medium text-zinc-300">Sandbox profiles</p>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Every sandbox app Studio can authenticate as. Secrets are stored in
-            Studio&apos;s own data directory, and PayPal has to accept a set of
-            credentials before Studio keeps them.
+            Every sandbox app PayPal Emulator can authenticate as. Secrets are
+            stored in PayPal Emulator&apos;s own data directory, and PayPal has
+            to accept a set of credentials before PayPal Emulator keeps them.
           </p>
         </div>
         {!adding && (
@@ -367,7 +367,7 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
     // One hook for both of this row's actions, so the sentence covers the
     // switch and the delete rather than naming one of them.
     fallbackError:
-      "Studio could not change that sandbox. Reload the page to see the " +
+      "PayPal Emulator could not change that sandbox. Reload the page to see the " +
       "stored sandboxes, then try again.",
   });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -435,8 +435,8 @@ function ProfileRow({ profile }: { profile: CredentialProfileSummary }) {
           {/* role=alert so the prompt is spoken when it appears; without it
               the strip is silent and only the buttons change. */}
           <p className="text-xs font-medium text-red-300" role="alert">
-            Delete {profile.label}? Studio forgets its client id and secret, and
-            stops being able to authenticate as that app.
+            Delete {profile.label}? PayPal Emulator forgets its client id and
+            secret, and stops being able to authenticate as that app.
           </p>
           {/* Default OFF, and it has to stay that way. Everything a sandbox
               file holds can be synced again except its subscribers: PayPal
@@ -485,7 +485,7 @@ const REVEAL_TIMEOUT_MS = 60_000;
 /**
  * The stored pair, on request, with a copy chip on each half.
  *
- * Studio holds the credentials a developer pasted in and every other surface
+ * PayPal Emulator holds the credentials a developer pasted in and every other surface
  * shows the mask, so the value they need for their own `.env` was the one
  * thing they had to go back to PayPal's dashboard for. This is the one place
  * that hands it back, and it works the way that dashboard does: nothing is
@@ -508,7 +508,7 @@ function CredentialReveal({ profile }: { profile: CredentialProfileSummary }) {
   } | null>(null);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not read those credentials. Nothing was revealed: try " +
+      "PayPal Emulator could not read those credentials. Nothing was revealed: try " +
       "showing them again.",
   });
 

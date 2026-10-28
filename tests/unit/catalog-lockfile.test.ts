@@ -1,6 +1,6 @@
 /**
  * The id lockfile — read/write round-trip and the pure get/set helpers.
- * Points STUDIO_CATALOG_LOCKFILE at a throwaway path.
+ * Points PAYPAL_EMULATOR_CATALOG_LOCKFILE at a throwaway path.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { rmSync, writeFileSync, mkdirSync } from "node:fs";
@@ -22,11 +22,11 @@ import { tempDataDir } from "../support/temp-data-dir";
 // `state.json.corrupt-<stamp>`, so a green run could leave their plaintext
 // profiles under a name nothing looks for (#285). Zero profiles is also what
 // the assertions below assume: with one, the flat ids get adopted into that
-// profile's slot, so a developer's own `.studio` decided the behaviour.
+// profile's slot, so a developer's own `.paypal-emulator` decided the behaviour.
 tempDataDir("catalog-lockfile", { environment: null, credentials: false });
 
 const DIR = ".tmp-lockfile-unit";
-process.env.STUDIO_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;
+process.env.PAYPAL_EMULATOR_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;
 
 beforeAll(() => rmSync(DIR, { recursive: true, force: true }));
 afterAll(() => rmSync(DIR, { recursive: true, force: true }));

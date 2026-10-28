@@ -78,14 +78,14 @@ const coverageEnabled = process.env.COVERAGE === "1";
  * this message exists to serve applies to the message itself.
  */
 const realm = globalThis as {
-  __studioUnitFloorArmed?: boolean;
-  __studioUnitFloorChecked?: boolean;
+  __paypalEmulatorUnitFloorArmed?: boolean;
+  __paypalEmulatorUnitFloorChecked?: boolean;
 };
 
-if (!realm.__studioUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
-  realm.__studioUnitFloorArmed = true;
+if (!realm.__paypalEmulatorUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
+  realm.__paypalEmulatorUnitFloorArmed = true;
   process.on("exit", (code) => {
-    if (code !== 0 || realm.__studioUnitFloorChecked) return;
+    if (code !== 0 || realm.__paypalEmulatorUnitFloorChecked) return;
     console.warn(
       `\n[vitest] No coverage was generated, so the ${floors.unit.lines}% unit line floor ` +
         "was NOT checked by this run, and this run did not touch coverage/unit.\n" +
@@ -99,7 +99,7 @@ if (!realm.__studioUnitFloorArmed && !process.env.VITEST_WORKER_ID) {
 // files are injected at 0% once, in the merged report (see scripts/coverage-common.mjs)
 // — doing it here would corrupt the cross-suite merge.
 const coverageReportOptions: CoverageReportOptions = {
-  name: "Studio unit coverage",
+  name: "PayPal Emulator unit coverage",
   outputDir: "coverage/unit",
   // Raw V8 for the cross-suite merge, lcov for the gate, text-summary for humans.
   reports: [
@@ -118,7 +118,7 @@ const coverageReportOptions: CoverageReportOptions = {
     // Reaching here means a report was written and the floor is about to be
     // compared, which is what the exit notice above asks about. Set before the
     // comparison so a FAILING floor still counts as a floor that ran.
-    realm.__studioUnitFloorChecked = true;
+    realm.__paypalEmulatorUnitFloorChecked = true;
     // Read the lcov we just wrote so the unit floor uses the exact same
     // line metric as the merged gate (coverage-gate.mjs) — monocart's own
     // summary counts physical V8 lines, which don't match lcov DA lines.
@@ -183,7 +183,7 @@ export default defineConfig({
     alias: [
       // Every database open through a public entrypoint that can reach a
       // local file, checked against the temp data dir the test file asked
-      // for. The suite used to reach the developer's real .studio whenever a
+      // for. The suite used to reach the developer's real .paypal-emulator whenever a
       // static import froze the path (#285). `/sqlite3` is in the list
       // because it is the entrypoint `.` and `/node` delegate a `file:` url
       // to: it opens the database through libSQL's native handle, which no

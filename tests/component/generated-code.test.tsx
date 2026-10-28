@@ -6,7 +6,7 @@
  * as the call plus the one client setup it imports, with the package and
  * version beside them; a request it cannot send says why and hands over the
  * cURL command in the same place; and the two views are a keyboard-operable
- * tablist like every other in Studio.
+ * tablist like every other in PayPal Emulator.
  */
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";

@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: navLabel("accounts") };
 //
 // PayPal has no public REST endpoint for listing sandbox test accounts —
 // they are managed in the Developer Dashboard (developer.paypal.com →
-// Testing Tools → Sandbox Accounts). Studio used to call an undocumented
+// Testing Tools → Sandbox Accounts). PayPal Emulator used to call an undocumented
 // /v1/customer/sandbox/accounts endpoint and render its failures as an empty
 // account list; this page now says the honest thing and links to the portal.
 
@@ -44,7 +44,7 @@ export default async function AccountsPage() {
       </div>
 
       {/* The accounts below belong to a sandbox app. With no stored sandbox
-          Studio cannot act as that app, so the page says so rather than
+          PayPal Emulator cannot act as that app, so the page says so rather than
           reading as a list the developer can already drive from here. */}
       {!credentialsOk && (
         <div className="flex items-start gap-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-5 py-4">
@@ -53,7 +53,7 @@ export default async function AccountsPage() {
             <p className="text-sm font-medium text-amber-300">No sandbox yet</p>
             <p className="mt-0.5 text-xs text-amber-500">
               Sandbox accounts belong to a sandbox app. Add a sandbox{" "}
-              {ADD_SANDBOX_HINT} so Studio can act as that app.
+              {ADD_SANDBOX_HINT} so PayPal Emulator can act as that app.
             </p>
           </div>
         </div>
@@ -144,8 +144,8 @@ export default async function AccountsPage() {
       <section>
         <SectionLabel className="mb-3">Test cards</SectionLabel>
         <p className="mb-3 text-xs text-zinc-400">
-          Studio&apos;s emulator answers these numbers the way sandbox does, so
-          a card integration is testable offline: pass one as{" "}
+          The local emulator answers these numbers the way sandbox does, so a
+          card integration is testable offline: pass one as{" "}
           <code className="font-mono text-[10px]">payment_source.card</code> in
           your own create-order call, or pick it from{" "}
           <Link href="/dashboard/explorer?op=POST%20%2Fv2%2Fcheckout%2Forders">

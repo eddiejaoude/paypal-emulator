@@ -17,15 +17,17 @@ import { act, render, screen } from "@testing-library/react";
 
 import { RecordingChip } from "@/components/layout/header/recording-chip";
 import {
-  STUDIO_TRANSFER_EVENT,
-  type StudioTransferEvent,
-} from "@/lib/studio-stream";
+  PAYPAL_EMULATOR_TRANSFER_EVENT,
+  type PayPalEmulatorTransferEvent,
+} from "@/lib/paypal-emulator-stream";
 
 const OPEN = { id: "journey-1", startedAt: new Date().toISOString() };
 
-function transfer(detail: StudioTransferEvent) {
+function transfer(detail: PayPalEmulatorTransferEvent) {
   act(() => {
-    window.dispatchEvent(new CustomEvent(STUDIO_TRANSFER_EVENT, { detail }));
+    window.dispatchEvent(
+      new CustomEvent(PAYPAL_EMULATOR_TRANSFER_EVENT, { detail }),
+    );
   });
 }
 
@@ -70,14 +72,14 @@ describe("RecordingChip", () => {
     expect(chip.hasAttribute("data-flashing")).toBe(false);
   });
 
-  it("ignores a studio:transfer with no usable detail", () => {
+  it("ignores a paypal-emulator:transfer with no usable detail", () => {
     render(<RecordingChip recording={OPEN} />);
     const chip = screen.getByTestId("recording-chip");
 
     act(() => {
-      window.dispatchEvent(new CustomEvent(STUDIO_TRANSFER_EVENT));
+      window.dispatchEvent(new CustomEvent(PAYPAL_EMULATOR_TRANSFER_EVENT));
       window.dispatchEvent(
-        new CustomEvent(STUDIO_TRANSFER_EVENT, { detail: "webhook" }),
+        new CustomEvent(PAYPAL_EMULATOR_TRANSFER_EVENT, { detail: "webhook" }),
       );
     });
     expect(chip.hasAttribute("data-flashing")).toBe(false);

@@ -11,14 +11,14 @@
 # A hit is a decision, never a line to delete. A real credential is rotated
 # first (deleting it leaves it in the history) and only then removed. A test
 # value that only looks like one becomes a documented placeholder
-# (`studio-mock`, `<sandbox secret>`, `$PAYPAL_CLIENT_SECRET`: see
+# (`paypal-emulator-mock`, `<sandbox secret>`, `$PAYPAL_CLIENT_SECRET`: see
 # CONTRIBUTING.md) or, when the test needs that shape, an allowlist entry
 # below with its reason in `description`. Every entry is scoped to one rule,
 # to the files named in it (never a directory or a glob), and where the value
 # has a shape, to that shape too, so the same rule still fires on those files
 # for anything else.
 
-title = "PayPal Dev Studio"
+title = "PayPal Dev PayPal Emulator"
 
 [extend]
 useDefault = true

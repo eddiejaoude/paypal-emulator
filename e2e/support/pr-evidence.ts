@@ -22,7 +22,7 @@ export const PR_EVIDENCE = process.env.PW_PR_EVIDENCE === "1";
 
 /**
  * The one instant both halves of an evidence render START at: every
- * Studio server's `Date` (through e2e/support/frozen-clock.cjs) and the
+ * PayPal Emulator server's `Date` (through e2e/support/frozen-clock.cjs) and the
  * browser's (page.clock.setFixedTime in the coverage fixture). A test that
  * needs time to pass moves both forward together with advanceEvidenceClock
  * below, so the two still agree afterwards, just no longer on this instant.
@@ -43,13 +43,13 @@ export const EVIDENCE_NOW = "2026-06-16T14:23:45.000Z";
 export const EVIDENCE_VIEWPORT = { width: 1280, height: 720 };
 
 /**
- * The SERVER half of the pins, merged into every Studio server's environment
+ * The SERVER half of the pins, merged into every PayPal Emulator server's environment
  * in evidence mode. A server whose own `env` sets one of these keeps its own
  * value: the visual server's frozen clock is its baselines' contract.
  */
 export const EVIDENCE_SERVER_ENV: Readonly<Record<string, string>> = {
   NODE_OPTIONS: "--require ./e2e/support/frozen-clock.cjs",
-  STUDIO_FROZEN_NOW: EVIDENCE_NOW,
+  PAYPAL_EMULATOR_FROZEN_NOW: EVIDENCE_NOW,
   TZ: "UTC",
 };
 
@@ -96,7 +96,7 @@ export const FROZEN_CLOCK_ADVANCE_PATH = "/__frozen-clock/advance";
 
 /**
  * Let `ms` pass on both halves of the evidence clock (#990): first the
- * page's Studio server, through the hook in e2e/support/frozen-clock.cjs,
+ * page's PayPal Emulator server, through the hook in e2e/support/frozen-clock.cjs,
  * then the browser, pinned to the instant the server answers with so the
  * two still agree on what time it is.
  *

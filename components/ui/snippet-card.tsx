@@ -6,7 +6,7 @@ import { tokenizeSnippet, type SnippetLang } from "@/lib/highlight";
  * A hand-written snippet a developer is meant to copy: the file it belongs in
  * as a label, a copy button, and the code highlighted below.
  *
- * Distinct from {@link CodeBlock}, which shows a file Studio itself generated
+ * Distinct from {@link CodeBlock}, which shows a file PayPal Emulator itself generated
  * and can render it as a diff. The two used to share a name and a highlighter
  * (#188); what they actually share is the token vocabulary, which is now
  * `Highlighted`.

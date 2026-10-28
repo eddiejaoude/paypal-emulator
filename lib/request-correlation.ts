@@ -18,7 +18,7 @@
  *     transaction ids it returned and to nothing else.
  *   • The `up` link on a refund is not followed. lib/event-mapping.ts does
  *     derive an order id from an emulator capture id there (ORD-X ⇄ CAP-X),
- *     which is sound for Studio's own webhooks and is still id parsing. Ids
+ *     which is sound for PayPal Emulator's own webhooks and is still id parsing. Ids
  *     are opaque here: a kind comes from WHERE the id was found, never from
  *     what it looks like.
  *   • The cross-model ids the #356 families hand out are left alone for the
@@ -55,7 +55,7 @@ export const RESOURCE_KINDS = [
   /** A Transaction Search row. Never an order, see the header. */
   "transaction",
   /**
-   * The three #356 added, because Studio serves all three of these APIs
+   * The three #356 added, because PayPal Emulator serves all three of these APIs
    * (lib/emulator/handlers/invoicing.ts, payouts.ts and disputes.ts) and a
    * call to any of them used to store no link at all: a developer could
    * create an invoice, send a payout or open a dispute and the data map had
@@ -218,7 +218,7 @@ export function resourceRefKey(kind: ResourceKind, id: string): string {
  * reads out.
  */
 export const NO_TIMELINE_FOR_ID =
-  "Studio has no single stored record for this id, so there is no timeline " +
+  "PayPal Emulator has no single stored record for this id, so there is no timeline " +
   "to open.";
 
 export const NO_TIMELINE_SHORT = "No single stored record, so no timeline.";
@@ -264,7 +264,7 @@ const COLLECTIONS = {
   subscriptions: { prefix: "v1/billing/subscriptions", kind: "subscription" },
   transactions: { prefix: "v1/reporting/transactions", kind: "transaction" },
   // Invoicing v2, Payouts v1 and Customer Disputes v1: the prefixes PayPal
-  // publishes in the documents Studio vendors, and the ones the emulator
+  // publishes in the documents PayPal Emulator vendors, and the ones the emulator
   // routes on (lib/emulator/openapi/specs/invoicing_v2.json,
   // payments_payouts_batch_v1.json and customer_disputes_v1.json, matched in
   // lib/emulator/handlers/router.ts).
@@ -353,7 +353,7 @@ export function endpointTemplate(path: string): string {
  * answer as a transaction
  * (https://developer.paypal.com/docs/api/subscriptions/v1/#subscriptions_capture),
  * so its id is filed as one and not as the subscription in the path, which
- * gets its own link from there. Studio's emulator answers 202 with no body,
+ * gets its own link from there. The local emulator answers 202 with no body,
  * so this only bites against the sandbox, which is exactly the case a
  * developer would then not be able to explain (found in review).
  */
@@ -484,7 +484,7 @@ export function extractResourceRefs(input: {
   //     pages would put one browse call on twenty resources' timelines.
 
   // Customer Disputes v1 publishes no `id` at all: the dispute is
-  // `dispute_id`, which is also the field Studio's event feed reads
+  // `dispute_id`, which is also the field PayPal Emulator's event feed reads
   // (lib/event-mapping.ts). `disputed_transactions[].seller_transaction_id`
   // is left alone as a cross-model id, see the header.
   //

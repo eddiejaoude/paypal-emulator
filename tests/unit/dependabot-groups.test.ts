@@ -11,7 +11,7 @@
  * manifests it watches is asked which groups claim it, with the same rules
  * dependabot-core applies: one, always, whatever the order or the scoring.
  *
- * The second half is the pins themselves. Studio and the checkout demo both
+ * The second half is the pins themselves. PayPal Emulator and the checkout demo both
  * pin `react` and `react-dom` exact, to one version. A grouped PR that moves
  * only one of the four, or swaps a pin for a range, fails the pre-push gate
  * here instead of shipping two Reacts.
@@ -173,7 +173,7 @@ describe("dependabot-groups: .github/dependabot.yml", () => {
   const { directories, groups } = npmUpdate();
 
   // #833: one entry, so the groups and their exclusions cover the demo too.
-  it("watches Studio and the checkout demo from one npm entry", () => {
+  it("watches PayPal Emulator and the checkout demo from one npm entry", () => {
     expect(directories).toEqual(["/", DEMO_DIR]);
   });
 
@@ -256,7 +256,7 @@ describe("dependabot-groups: an exact version", () => {
   });
 });
 
-describe("dependabot-groups: react pins in Studio and the checkout demo", () => {
+describe("dependabot-groups: react pins in PayPal Emulator and the checkout demo", () => {
   const pins = (["/", DEMO_DIR] as const).flatMap((directory) =>
     dependencies(directory)
       .filter((dep) => dep.name === "react" || dep.name === "react-dom")
@@ -273,11 +273,11 @@ describe("dependabot-groups: react pins in Studio and the checkout demo", () => 
   });
 
   it("pins all four exact, to one version", () => {
-    const studioReact = pins.find((pin) => pin.key === "/ react")?.spec;
-    expect(studioReact).toBeDefined();
+    const paypalEmulatorReact = pins.find((pin) => pin.key === "/ react")?.spec;
+    expect(paypalEmulatorReact).toBeDefined();
     expect(pins.filter((pin) => !isExactVersion(pin.spec))).toEqual([]);
     expect(Object.fromEntries(pins.map((pin) => [pin.key, pin.spec]))).toEqual(
-      Object.fromEntries(pins.map((pin) => [pin.key, studioReact])),
+      Object.fromEntries(pins.map((pin) => [pin.key, paypalEmulatorReact])),
     );
   });
 });

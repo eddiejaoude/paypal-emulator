@@ -7,8 +7,8 @@
  * artifact. Both must be safe to read.
  *
  * There is no new masking rule here, deliberately — a second implementation
- * beside Studio's own is exactly how a credential escapes (lib/redact.ts says
- * so, and it is right). This module only COMPOSES the two gates Studio
+ * beside PayPal Emulator's own is exactly how a credential escapes (lib/redact.ts says
+ * so, and it is right). This module only COMPOSES the two gates PayPal Emulator
  * already ships, in the order they were designed to run:
  *
  *   1. `redactForStorage` (lib/redact.ts) — by KEY, on a JSON body, with the

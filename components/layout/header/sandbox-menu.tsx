@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The list of sandbox apps Studio can authenticate as, and the "+" that adds
+ * The list of sandbox apps PayPal Emulator can authenticate as, and the "+" that adds
  * another. Everything a developer needs to answer "am I about to switch to the
  * right app" is on the row: the label they chose, the masked client id and
  * `app_id` PayPal reported, whether the pair has ever earned a token and when,
@@ -249,7 +249,7 @@ export function SandboxMenu({
         //
         // How much of a container's description is spoken varies by screen
         // reader, which is why the chip's own accessible name carries the mode
-        // as well ("Studio is offline", sandbox-switcher.tsx) rather than this
+        // as well ("PayPal Emulator is offline", sandbox-switcher.tsx) rather than this
         // being the only place it is said.
         aria-describedby={describedBy}
         onKeyDown={onKeyDown}
@@ -340,7 +340,7 @@ export function SandboxMenu({
                         // app authenticates nothing until the API target
                         // moves. The word has to be true in both modes,
                         // because the menu renders identically in both.
-                        title={`Selected. Studio authenticates as this app in ${MODE_LABEL.sandbox} mode.`}
+                        title={`Selected. PayPal Emulator authenticates as this app in ${MODE_LABEL.sandbox} mode.`}
                         className="flex-shrink-0 rounded border border-zinc-600 bg-zinc-700 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100"
                       >
                         selected

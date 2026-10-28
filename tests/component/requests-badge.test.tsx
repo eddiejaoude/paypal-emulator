@@ -1,7 +1,7 @@
 /**
  * The rail's two count badges, drawn by `NavRow` in components/layout/sidebar.
  *
- * The API Requests row is the second badged row Studio has ever had, and
+ * The API Requests row is the second badged row PayPal Emulator has ever had, and
  * adding it is what turned the badge's wording from a constant into a prop:
  * the chip used to say "items since you last opened Activity" and " unseen"
  * no matter which row it sat on, so a requests count would have described
@@ -53,7 +53,7 @@ function rail(
   liveFeed = { unseen: 0, unseenRequests: 0 },
 ) {
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
-    if (String(input) === "/api/studio/health") {
+    if (String(input) === "/api/paypal-emulator/health") {
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -87,7 +87,7 @@ function rail(
   );
 }
 
-/** An answer from /api/studio/activity, which carries both counts. */
+/** An answer from /api/paypal-emulator/activity, which carries both counts. */
 function feedResponse(unseen: number, unseenRequests: number): Response {
   return new Response(JSON.stringify({ items: [], unseen, unseenRequests }), {
     status: 200,
@@ -174,7 +174,7 @@ describe("the API Requests badge", () => {
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "API Requests" })).toBeTruthy(),
     );
-    expect(fetchMock).toHaveBeenCalledWith("/api/studio/activity", {
+    expect(fetchMock).toHaveBeenCalledWith("/api/paypal-emulator/activity", {
       cache: "no-store",
     });
   });
@@ -198,7 +198,7 @@ describe("the API Requests badge", () => {
     ).toBeTruthy();
     expect(
       fetchMock.mock.calls.filter(
-        ([input]) => String(input) === "/api/studio/activity",
+        ([input]) => String(input) === "/api/paypal-emulator/activity",
       ),
     ).toHaveLength(1);
   });
@@ -232,9 +232,12 @@ describe("marking the API Requests page seen", () => {
     render(<SeenMarker surface="requests" />);
 
     await waitFor(() => expect(seen).toHaveBeenCalledTimes(1));
-    expect(fetchMock).toHaveBeenCalledWith("/api/studio/requests/seen", {
-      method: "POST",
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/paypal-emulator/requests/seen",
+      {
+        method: "POST",
+      },
+    );
     window.removeEventListener("paypal:requests-seen", seen);
   });
 

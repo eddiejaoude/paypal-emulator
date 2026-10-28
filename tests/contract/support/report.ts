@@ -70,11 +70,11 @@ const MAX_RECORD_CHARS = 8_000;
  * one module instance each is an assumption, not a guarantee.
  */
 const stash = globalThis as typeof globalThis & {
-  __studioContractRunErrors?: string[];
+  __paypalEmulatorContractRunErrors?: string[];
 };
 
 export function recordContractRunError(message: string): void {
-  (stash.__studioContractRunErrors ??= []).push(message);
+  (stash.__paypalEmulatorContractRunErrors ??= []).push(message);
 }
 
 /** One contract file's tally, as the reporter counted it. */
@@ -337,7 +337,7 @@ export default class ContractReportReporter implements Reporter {
       records,
       failures,
       runErrors: [
-        ...(stash.__studioContractRunErrors ?? []),
+        ...(stash.__paypalEmulatorContractRunErrors ?? []),
         ...unhandledErrors.map((error) => error.message),
       ],
     });

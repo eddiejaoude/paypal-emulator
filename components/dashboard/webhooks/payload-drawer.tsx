@@ -33,11 +33,11 @@ export type ResendState = "idle" | "pending" | "success" | "error";
 
 /**
  * Why Retry forward is off for a forged fault test that WAS sent, once, on
- * purpose (decideFaultForward). The ordinary refusal says Studio will not
+ * purpose (decideFaultForward). The ordinary refusal says PayPal Emulator will not
  * send it, which the drawer's own fault panel contradicts for this row.
  */
 const SENT_FAULT_REFUSAL =
-  "Retry is disabled: this test was sent once, and Studio does not resend a delivery whose signature failed.";
+  "Retry is disabled: this test was sent once, and PayPal Emulator does not resend a delivery whose signature failed.";
 
 export function EventDrawer({
   eventId,
@@ -46,7 +46,7 @@ export function EventDrawer({
 }: {
   eventId: string;
   onClose: () => void;
-  /** True when STUDIO_FORWARD_UNVERIFIED=true is in force on the server. */
+  /** True when PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true is in force on the server. */
   overrideActive: boolean;
 }) {
   const router = useRouter();
@@ -176,13 +176,13 @@ export function EventDrawer({
         const data = (await res.json()) as { message?: string };
         setResendError(
           data.message ||
-            "Studio could not retry this webhook event. Check the event and forward target, then retry the forward.",
+            "PayPal Emulator could not retry this webhook event. Check the event and forward target, then retry the forward.",
         );
         setResendState("error");
       }
     } catch {
       setResendError(
-        `Studio could not retry this webhook event. ${DEV_SERVER_NEXT_STEP}`,
+        `PayPal Emulator could not retry this webhook event. ${DEV_SERVER_NEXT_STEP}`,
       );
       setResendState("error");
     }
@@ -195,7 +195,7 @@ export function EventDrawer({
   /**
    * Ask PayPal about a held delivery again. This is deliberately NOT the
    * retry button: re-sending a payload whose signature is unknown cannot
-   * establish the signature, and Studio must never let a manual forward stand
+   * establish the signature, and PayPal Emulator must never let a manual forward stand
    * in for verification.
    */
   async function reverify() {
@@ -245,7 +245,7 @@ export function EventDrawer({
       setReverifyState("error");
       setReverifyOutcome({
         tone: "error",
-        text: `Studio could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
+        text: `PayPal Emulator could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
       });
     }
     void load();
@@ -260,10 +260,10 @@ export function EventDrawer({
   const sentFaultTest = !!event?.faultCase && event.status !== "BLOCKED";
   const refusedTitle = sentFaultTest
     ? SENT_FAULT_REFUSAL
-    : "Studio refused to forward this delivery because it failed signature verification. Retrying cannot change that.";
+    : "PayPal Emulator refused to forward this delivery because it failed signature verification. Retrying cannot change that.";
   const refusedFooter = sentFaultTest
     ? SENT_FAULT_REFUSAL
-    : "Retry is disabled: this delivery failed signature verification, so Studio will not send it to your app.";
+    : "Retry is disabled: this delivery failed signature verification, so PayPal Emulator will not send it to your app.";
   // Both footer buttons say "not now" with aria-disabled plus the guard at the
   // top of resend() and reverify(), never the native `disabled`. A browser
   // moves focus off a control that turns disabled while focused, to the

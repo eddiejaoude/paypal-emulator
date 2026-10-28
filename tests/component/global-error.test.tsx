@@ -8,7 +8,7 @@
  * swaps it in when the document shell itself fails, so the e2e suite never
  * runs a line of it.
  *
- * What is asserted here is what a developer staring at a crashed Studio needs
+ * What is asserted here is what a developer staring at a crashed PayPal Emulator needs
  * and what Next's contract for the file requires (see
  * node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/error.md):
  * the failure is named, its digest is shown so it can be matched against the
@@ -42,8 +42,8 @@ function focusControl(): HTMLButtonElement {
 }
 
 describe.each([
-  ["root", RootError, "Studio hit an unexpected error"],
-  ["dashboard", DashboardError, "Studio could not load this page"],
+  ["root", RootError, "PayPal Emulator hit an unexpected error"],
+  ["dashboard", DashboardError, "PayPal Emulator could not load this page"],
 ])("%s error boundary", (_, Boundary, headingName) => {
   it("announces the failure in its one h1 and takes focus from an existing control", () => {
     const control = focusControl();
@@ -97,8 +97,8 @@ describe.each([
 });
 
 /**
- * The advice every boundary ends with (#845). It used to read "Stop Studio,
- * delete `.studio/`, and restart", and that directory holds state.json, so
+ * The advice every boundary ends with (#845). It used to read "Stop PayPal Emulator,
+ * delete `.paypal-emulator/`, and restart", and that directory holds state.json, so
  * following it deleted every stored sandbox credential along with every
  * environment's database, without a word on screen saying so.
  */
@@ -125,7 +125,7 @@ describe.each([
     renderIt();
     const text = screen.getByRole("alert").textContent ?? "";
 
-    expect(text).not.toMatch(/delete .*\.studio\/?,/i);
+    expect(text).not.toMatch(/delete .*\.paypal-emulator\/?,/i);
     // Every boundary mentions deleting data, so every one has to say what
     // goes with the directory. Asserted as a pair so a boundary that stops
     // mentioning deletion stops needing the warning, not the other way round.
@@ -141,7 +141,7 @@ describe.each([
  * boundary also catches the dashboard layout's own database reads, and
  * Settings mounts that layout; global-error replaced the root layout itself.
  * It names the files, the sidecars that must go with them (a WAL left behind
- * still holds rows), and the directory they live in, `STUDIO_DATA_DIR`
+ * still holds rows), and the directory they live in, `PAYPAL_EMULATOR_DATA_DIR`
  * included (lib/db.ts, envDbFile).
  */
 describe.each([
@@ -161,7 +161,7 @@ describe.each([
     const text = screen.getByRole("alert").textContent ?? "";
 
     expect(text).toContain(
-      "delete only the current environment's database files from Studio's data directory (.studio/ by default, or the directory STUDIO_DATA_DIR points at)",
+      "delete only the current environment's database files from PayPal Emulator's data directory (.paypal-emulator/ by default, or the directory PAYPAL_EMULATOR_DATA_DIR points at)",
     );
     expect(text).toContain("offline.db for the local emulator");
     expect(text).toContain("sandbox.<profile id>.db for a sandbox app");
@@ -188,7 +188,7 @@ describe("GlobalError", () => {
 
     const heading = screen.getByRole("heading", {
       level: 1,
-      name: "Studio could not render at all",
+      name: "PayPal Emulator could not render at all",
     });
     expect(screen.getByRole("alert").contains(heading)).toBe(true);
     expect(document.activeElement).toBe(heading);
@@ -200,7 +200,9 @@ describe("GlobalError", () => {
     renderBoundary(crash("Cannot read events.db", "9f2c1b7de4"));
 
     expect(
-      screen.getByRole("heading", { name: "Studio could not render at all" }),
+      screen.getByRole("heading", {
+        name: "PayPal Emulator could not render at all",
+      }),
     ).toBeTruthy();
     // A boundary that swallows the message leaves the developer with nothing:
     // this document has no chrome, no logs on screen, and no way back.
@@ -255,7 +257,7 @@ describe("GlobalError", () => {
     expect(document.body.style.background).toBe("rgb(9, 9, 11)");
     // The <title> is a React element, not a `metadata` export — a Client
     // Component cannot have one.
-    expect(document.title).toBe("Studio crashed");
+    expect(document.title).toBe("PayPal Emulator crashed");
   });
 
   it("paints every line of text at 4.5:1 or more against the card or page it sits on", () => {

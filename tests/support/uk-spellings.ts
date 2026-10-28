@@ -6,7 +6,7 @@
  * (tests/unit/copy-spelling.test.ts, #689, #744).
  * One list, so the two cannot drift into two conventions.
  *
- * The spelling classes, as the pairs that reach Studio's copy: `-our` for
+ * The spelling classes, as the pairs that reach PayPal Emulator's copy: `-our` for
  * `-or`, `-ise`/`-isation` for `-ize`/`-ization`, `-ce` for `-se`, `-ogue`
  * for `-og`, `grey` for `gray`, and the `-l`/`-ll` pairs (`fulfil` for
  * `fulfill`, `labelled` for `labeled`). A word list rather than a pattern,
@@ -80,7 +80,7 @@ export interface UkSpelling {
 }
 
 /**
- * PayPal's own values that spell a listed word the UK way, so Studio must
+ * PayPal's own values that spell a listed word the UK way, so PayPal Emulator must
  * keep them: they are what the API sends and what an integration switches
  * on. The dispute reason `UNAUTHORISED` is the one standalone word. The
  * outcomes `RESOLVED_BUYER_FAVOUR` and `RESOLVED_SELLER_FAVOUR` need no entry,

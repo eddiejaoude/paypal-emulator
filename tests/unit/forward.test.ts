@@ -4,7 +4,7 @@
  * One implementation of "POST this body to the developer's app with a 5s
  * ceiling and record what happened" serves the tunnel route, the retry
  * endpoint and the emulator. What is pinned here: the PayPal signature
- * headers cross unchanged (so the app can verify for itself), Studio's marker
+ * headers cross unchanged (so the app can verify for itself), PayPal Emulator's marker
  * is always present, a non-2xx is a recorded refusal (not an exception), the
  * 5s ceiling fires and is classified as a timeout, and a network error is
  * recorded as an attempt with its message.
@@ -75,11 +75,13 @@ describe("buildForwardHeaders", () => {
     expect(headers["content-type"]).toBe("application/json; charset=utf-8");
   });
 
-  it("always adds Studio's forwarded marker", () => {
-    expect(buildForwardHeaders(source, {}, null)["x-studio-forwarded"]).toBe(
-      "1",
-    );
-    expect(buildForwardHeaders({}, {}, null)["x-studio-forwarded"]).toBe("1");
+  it("always adds PayPal Emulator's forwarded marker", () => {
+    expect(
+      buildForwardHeaders(source, {}, null)["x-paypal-emulator-forwarded"],
+    ).toBe("1");
+    expect(
+      buildForwardHeaders({}, {}, null)["x-paypal-emulator-forwarded"],
+    ).toBe("1");
   });
 
   it("forwards ONLY the allowlisted headers — hop-by-hop and sender headers stay behind", () => {
@@ -92,7 +94,7 @@ describe("buildForwardHeaders", () => {
         "paypal-transmission-id",
         "paypal-transmission-sig",
         "paypal-transmission-time",
-        "x-studio-forwarded",
+        "x-paypal-emulator-forwarded",
       ].sort(),
     );
     expect(headers).not.toHaveProperty("host");
@@ -116,49 +118,51 @@ describe("buildForwardHeaders", () => {
     const headers = buildForwardHeaders(
       source,
       {
-        "x-studio-verification": "studio-signed",
-        "x-studio-forwarded": "retry",
+        "x-paypal-emulator-verification": "paypal-emulator-signed",
+        "x-paypal-emulator-forwarded": "retry",
       },
       null,
     );
-    expect(headers["x-studio-verification"]).toBe("studio-signed");
-    expect(headers["x-studio-forwarded"]).toBe("retry");
+    expect(headers["x-paypal-emulator-verification"]).toBe(
+      "paypal-emulator-signed",
+    );
+    expect(headers["x-paypal-emulator-forwarded"]).toBe("retry");
     expect(source).toEqual(before);
   });
 
   it("states the stored webhook id a real PayPal delivery cannot carry", () => {
     const headers = buildForwardHeaders(source, {}, "WH-STORED");
-    expect(headers["x-studio-webhook-id"]).toBe("WH-STORED");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe("WH-STORED");
   });
 
   it("prefers the stored webhook id over a source header claiming another", () => {
-    // They can only disagree when a sender invented the header: Studio
+    // They can only disagree when a sender invented the header: PayPal Emulator
     // verified against the stored id, so that is what the signature covers.
     const headers = buildForwardHeaders(
-      { ...source, "x-studio-webhook-id": "WH-CLAIMED" },
+      { ...source, "x-paypal-emulator-webhook-id": "WH-CLAIMED" },
       {},
       "WH-STORED",
     );
-    expect(headers["x-studio-webhook-id"]).toBe("WH-STORED");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe("WH-STORED");
   });
 
   it("keeps the source webhook id when nothing was stored, as the emulator sends", () => {
     const headers = buildForwardHeaders(
       {
         ...source,
-        "x-studio-webhook-id": "WH-MOCK-EP-EMULATOR",
+        "x-paypal-emulator-webhook-id": "WH-MOCK-EP-EMULATOR",
       },
       {},
       null,
     );
-    expect(headers["x-studio-webhook-id"]).toBe("WH-MOCK-EP-EMULATOR");
+    expect(headers["x-paypal-emulator-webhook-id"]).toBe("WH-MOCK-EP-EMULATOR");
   });
 
   it("omits the webhook id when neither source states one", () => {
     // A legacy row has no stored id. Inventing one would only produce a
     // signature failure at the receiver, so the header stays absent.
     expect(buildForwardHeaders(source, {}, null)).not.toHaveProperty(
-      "x-studio-webhook-id",
+      "x-paypal-emulator-webhook-id",
     );
   });
 });
@@ -304,7 +308,7 @@ describe("forwardToApp", () => {
   });
 
   it("does not call a transport error a timeout because its text says abort", async () => {
-    // Only Studio's own deadline is a timeout. A connection the app aborted
+    // Only PayPal Emulator's own deadline is a timeout. A connection the app aborted
     // is the app's answer, and must read as the transport error it was.
     recordFetch(() => {
       throw new Error("socket connection aborted by peer");
@@ -341,7 +345,7 @@ describe("receiverTimeoutSeconds", () => {
 
 /**
  * The unhappy-delivery sequencer. PayPal is at-least-once and unordered, and
- * Studio's simulator was neither — so this is what makes an idempotency bug
+ * PayPal Emulator's simulator was neither — so this is what makes an idempotency bug
  * reproducible offline instead of visible only in production (#40).
  */
 describe("deliveryOrder", () => {

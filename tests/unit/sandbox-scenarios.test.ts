@@ -274,11 +274,11 @@ describe("applyScenario", () => {
     const body = { intent: "AUTHORIZE" };
     const mocked = applyScenario(scenario("mock-INSTRUMENT_DECLINED"), {
       body,
-      headers: { "PayPal-Request-Id": "studio-1" },
+      headers: { "PayPal-Request-Id": "paypal-emulator-1" },
     });
     expect(mocked.body).toBe(body);
     expect(mocked.headers).toEqual({
-      "PayPal-Request-Id": "studio-1",
+      "PayPal-Request-Id": "paypal-emulator-1",
       [MOCK_RESPONSE_HEADER]:
         '{"mock_application_codes":"INSTRUMENT_DECLINED"}',
     });
@@ -289,10 +289,10 @@ describe("applyScenario", () => {
       body: seeded,
       headers: {
         "paypal-mock-response": '{"mock_application_codes":"PAYMENT_DENIED"}',
-        "PayPal-Request-Id": "studio-1",
+        "PayPal-Request-Id": "paypal-emulator-1",
       },
     });
-    expect(card.headers).toEqual({ "PayPal-Request-Id": "studio-1" });
+    expect(card.headers).toEqual({ "PayPal-Request-Id": "paypal-emulator-1" });
   });
 });
 
@@ -323,7 +323,7 @@ describe("changedScenarioValues", () => {
             card: { ...card, billing_address: { country_code: "US" } },
           },
         },
-        headers: { "PayPal-Request-Id": "studio-1" },
+        headers: { "PayPal-Request-Id": "paypal-emulator-1" },
       }),
     ).toEqual([]);
     expect(

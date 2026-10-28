@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: navLabel("workflows") };
 
 /**
  * Workflows (#361): the developer's own saved PayPal sequences, next to the
- * fixed Journeys Studio ships.
+ * fixed Journeys PayPal Emulator ships.
  *
  * The list is every definition on disk, which every mode shares, beside the
  * newest run of each in THIS mode: a run belongs to the environment it ran
@@ -40,8 +40,8 @@ export default async function WorkflowsPage() {
           Save a PayPal lifecycle once and run it again: ordered requests,
           values carried from one answer into the next request, assertions on
           every answer, and a pause for buyer approval. Every step goes through
-          Studio&apos;s recording proxy, so it lands on API Requests, and a run
-          never reaches live PayPal.
+          PayPal Emulator&apos;s recording proxy, so it lands on API Requests,
+          and a run never reaches live PayPal.
         </p>
       </div>
 
@@ -147,7 +147,7 @@ export default async function WorkflowsPage() {
             id="unreadable-workflows"
             className="text-sm font-semibold text-amber-300"
           >
-            Files Studio could not read as workflows
+            Files PayPal Emulator could not read as workflows
           </h2>
           <ul className="mt-2 space-y-1 text-xs text-amber-200">
             {unreadable.map((file) => (

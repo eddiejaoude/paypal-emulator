@@ -2,8 +2,8 @@
  * Real-PayPal approval sync — the read a buyer-approval return triggers.
  *
  * After a real PayPal buyer approves a subscription or order on paypal.com
- * they are redirected to Studio's /approve route (see lib/approval-return.ts).
- * The resource does not yet exist in Studio's mirror — no webhook may have
+ * they are redirected to PayPal Emulator's /approve route (see lib/approval-return.ts).
+ * The resource does not yet exist in PayPal Emulator's mirror — no webhook may have
  * arrived, and there is no list-all-subscribers API — so the page fetches the
  * single resource and upserts it, so the dashboard shows the real status right
  * away. A subscription is priced by lib/subscription-mapping.ts, the rules the
@@ -32,7 +32,7 @@ import {
 import type { Order, Subscriber } from "@/types";
 import { nowIso } from "@/lib/now";
 
-/** Map a fetched subscription into Studio's Subscriber row. */
+/** Map a fetched subscription into PayPal Emulator's Subscriber row. */
 async function subscriberFromDetail(
   detail: PayPalSubscriptionDetail,
   token: string,
@@ -49,7 +49,7 @@ async function subscriberFromDetail(
     plan = await resolvePlan(planId, async () => token);
   } catch (err) {
     console.warn(
-      `[studio] Could not read plan ${planId} from PayPal for subscription ${detail.id}, so it is stored without the plan's price: ${err instanceof Error ? err.message : String(err)}`,
+      `[paypal-emulator] Could not read plan ${planId} from PayPal for subscription ${detail.id}, so it is stored without the plan's price: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
   const price = subscriptionPrice(

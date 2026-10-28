@@ -12,9 +12,9 @@
  *   fresh clone → wizard → "Start offline instead" → open the sync chip →
  *   Reload samples → red "No sandbox credentials" banner, nothing reseeded.
  *
- * That state is `dataSource: "mock"`, ZERO profiles, and no STUDIO_OFFLINE —
+ * That state is `dataSource: "mock"`, ZERO profiles, and no PAYPAL_EMULATOR_OFFLINE —
  * which is why the e2e suite never caught it: every offline server there runs
- * STUDIO_OFFLINE=1 and so only ever took the pin branch. This file pins the
+ * PAYPAL_EMULATOR_OFFLINE=1 and so only ever took the pin branch. This file pins the
  * state directly, and `e2e/setup.spec.ts` drives the button on the one server
  * that boots this way.
  *
@@ -27,7 +27,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// Exactly the offline-by-choice state: no STUDIO_OFFLINE (`environment: null`)
+// Exactly the offline-by-choice state: no PAYPAL_EMULATOR_OFFLINE (`environment: null`)
 // and no stored profile. The data source is chosen in `beforeAll`, the way
 // "Start offline instead" chooses it.
 tempDataDir("reload-samples", {
@@ -44,7 +44,7 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
-// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before these modules
+// Deferred so tempDataDir() above sets PAYPAL_EMULATOR_DATA_DIR before these modules
 // first read it. Belt and braces since #285: the dir is resolved per use.
 const { hasStoredCredentials, setDataSource } =
   await import("@/lib/state-store");
@@ -69,12 +69,12 @@ beforeAll(async () => {
 });
 
 describe("reloadSamples in the offline-by-choice state", () => {
-  it("reseeds with zero profiles and no STUDIO_OFFLINE", async () => {
+  it("reseeds with zero profiles and no PAYPAL_EMULATOR_OFFLINE", async () => {
     // The triple that used to produce a refusal under a "Reload samples"
     // label. Asserted rather than described, because the whole defect was
     // that this state is not the pinned-offline one.
     expect(hasStoredCredentials()).toBe(false);
-    expect(process.env.STUDIO_OFFLINE).toBeUndefined();
+    expect(process.env.PAYPAL_EMULATOR_OFFLINE).toBeUndefined();
     expect(await isOffline()).toBe(true);
 
     const result = await reloadSamples();

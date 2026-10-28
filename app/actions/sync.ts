@@ -1,7 +1,7 @@
 "use server";
 
 /**
- * Sync Server Actions — pull real PayPal data into Studio's local SQLite store.
+ * Sync Server Actions — pull real PayPal data into PayPal Emulator's local SQLite store.
  *
  * Called directly from client components (Next.js 14+ Server Actions).
  * revalidatePath() ensures server components re-render with fresh data after sync.
@@ -146,7 +146,7 @@ export type SyncResult = ActionResult<{
 
 /**
  * What a returning tab's check did: the types it synced, which is empty when
- * nothing was due or Studio refused to call PayPal on its own. A failed type
+ * nothing was due or PayPal Emulator refused to call PayPal on its own. A failed type
  * is reported the way a full sync reports one.
  */
 export type ResumeSyncResult = ActionResult<{
@@ -167,7 +167,7 @@ async function getSyncDays(): Promise<number> {
 }
 
 /**
- * The trigger a caller passed, as one of the two Studio records. A Server
+ * The trigger a caller passed, as one of the two PayPal Emulator records. A Server
  * Action's arguments cross the network, so a stale bundle or a hand-made POST
  * can send anything; what cannot be read is recorded as `manual`, the
  * trigger every run had before the column existed.
@@ -302,7 +302,10 @@ async function compareStoredProfile(
     ) => {
       failures.push({
         resource,
-        error: safeProfileError(reason, `Studio could not check ${resource}.`),
+        error: safeProfileError(
+          reason,
+          `PayPal Emulator could not check ${resource}.`,
+        ),
       });
     };
     const transactions = settled[0];
@@ -356,7 +359,10 @@ async function compareStoredProfile(
       success: false,
       profileId,
       checkedAt,
-      error: safeProfileError(error, "Studio could not check this sandbox."),
+      error: safeProfileError(
+        error,
+        "PayPal Emulator could not check this sandbox.",
+      ),
     };
   }
 }
@@ -387,7 +393,10 @@ async function syncStoredProfile(
           outcomes.push({
             ok: false,
             type,
-            error: safeProfileError(error, `Studio could not sync ${type}.`),
+            error: safeProfileError(
+              error,
+              `PayPal Emulator could not sync ${type}.`,
+            ),
           });
         }
       }
@@ -437,7 +446,7 @@ async function syncStoredProfile(
     } catch (error) {
       const message = safeProfileError(
         error,
-        "Studio could not sync this sandbox.",
+        "PayPal Emulator could not sync this sandbox.",
       );
       await addSyncRun({
         ...run,
@@ -727,12 +736,12 @@ declare global {
   // On globalThis for the same reason as the poller's state (lib/poller.ts):
   // this module is loaded by the Server Action layer AND by the MCP route,
   // and a guard held in module scope would be one guard per copy.
-  var __studioSyncsInFlight: Map<string, InFlightSync> | undefined;
+  var __paypalEmulatorSyncsInFlight: Map<string, InFlightSync> | undefined;
 }
 
 function syncsInFlight(): Map<string, InFlightSync> {
-  globalThis.__studioSyncsInFlight ??= new Map();
-  return globalThis.__studioSyncsInFlight;
+  globalThis.__paypalEmulatorSyncsInFlight ??= new Map();
+  return globalThis.__paypalEmulatorSyncsInFlight;
 }
 
 /**
@@ -801,7 +810,7 @@ function syncProfileId(): string {
  * Offline there is no PayPal to register with, so a tunnel started (or
  * respawned) there holds nothing, and flipping only the data source left it
  * up and registered nowhere: sandbox events never arrived and no error said
- * why. Going online is that profile's app becoming the one Studio talks to,
+ * why. Going online is that profile's app becoming the one PayPal Emulator talks to,
  * so the flip runs as its activation through the handover every profile
  * change uses. With a tunnel up and nothing registered it claims the URL
  * under the profile, adopting an owned endpoint already there; one still
@@ -826,7 +835,7 @@ async function goOnline(profileId: string): Promise<void> {
  * re-renders when anything changed (refreshAfterRun).
  *
  * `trigger` says who asked, and lands on the run in Sync History: `manual`
- * for a person or an agent, `auto` when Studio decided to (see
+ * for a person or an agent, `auto` when PayPal Emulator decided to (see
  * lib/sync-data-types.ts).
  */
 export async function syncAll(trigger: SyncTrigger): Promise<SyncResult> {
@@ -837,9 +846,9 @@ export async function syncAll(trigger: SyncTrigger): Promise<SyncResult> {
 
   // Two questions, two answers. Collapsing them is what broke each in turn.
   //
-  // The operator pinned offline (STUDIO_OFFLINE=1), so there is no real
+  // The operator pinned offline (PAYPAL_EMULATOR_OFFLINE=1), so there is no real
   // account to reach whatever is stored: "sync" here can only mean refreshing
-  // the samples, and webhook deliveries Studio received are left alone (see
+  // the samples, and webhook deliveries PayPal Emulator received are left alone (see
   // seedOfflineData).
   if (pinnedOfflineByEnv()) {
     await seedOfflineData(recorded);
@@ -1139,8 +1148,8 @@ const RESUME_TARGET_MOVED =
   "automatic sync waited for another run.";
 
 /**
- * Whether Studio has no business calling PayPal on its own right now: the
- * emulator is answering (by choice or by STUDIO_OFFLINE=1), no sandbox
+ * Whether PayPal Emulator has no business calling PayPal on its own right now: the
+ * emulator is answering (by choice or by PAYPAL_EMULATOR_OFFLINE=1), no sandbox
  * profile is stored, or the sandbox snapshot (#292) refuses every sync.
  */
 async function resumeRefused(): Promise<boolean> {
@@ -1169,13 +1178,13 @@ async function resumeRefused(): Promise<boolean> {
  * before each type, because the wait for the previous one may have been a
  * join on a full sync that refreshed this type too.
  *
- * It refuses, quietly and without a PayPal call, in every case where Studio
+ * It refuses, quietly and without a PayPal call, in every case where PayPal Emulator
  * has no business calling PayPal on its own: the emulator is answering
- * (offline by choice or by STUDIO_OFFLINE=1) or no sandbox profile is
+ * (offline by choice or by PAYPAL_EMULATOR_OFFLINE=1) or no sandbox profile is
  * stored. Those are checked again once the guard lets each type start, and
  * a type whose sandbox app is no longer the active one stops the resume.
  * Nothing here flips the data source, since an automatic call must
- * never be the thing that moves Studio off the emulator. The sandbox
+ * never be the thing that moves PayPal Emulator off the emulator. The sandbox
  * snapshot (#292) refuses it out loud, as it refuses every sync, though the
  * chip does not ask there.
  */
@@ -1213,7 +1222,7 @@ export async function syncDueOnResume(): Promise<ResumeSyncResult> {
       // a Use on another app, or a switch to the emulator, in that window
       // would write that app's (or the samples') answer into this app's file
       // and stamp it fresh. The status the tab acted on belongs to an app
-      // Studio is no longer pointed at, so nothing more runs.
+      // PayPal Emulator is no longer pointed at, so nothing more runs.
       if (syncProfileId() !== profileId || (await resumeRefused())) {
         return fail(RESUME_TARGET_MOVED);
       }
@@ -1244,19 +1253,19 @@ export async function syncDueOnResume(): Promise<ResumeSyncResult> {
  * Reseed the offline sample dataset. This is what the header's "Reload
  * samples" button calls.
  *
- * It has to work with ZERO profiles and no STUDIO_OFFLINE, because that is
+ * It has to work with ZERO profiles and no PAYPAL_EMULATOR_OFFLINE, because that is
  * exactly the state the wizard's "Start offline instead" produces, and it is
  * the state the button is labelled for. `syncAll()` cannot serve it: that
  * action reseeds only under the environment pin and refuses without a stored
  * profile, so a developer who chose offline pressed a button reading "Reload
  * samples" and got a red "No sandbox credentials" banner while nothing
  * reseeded. The e2e suite could not see it either — every offline test server
- * pins STUDIO_OFFLINE=1, which exercises the one branch that did reseed.
+ * pins PAYPAL_EMULATOR_OFFLINE=1, which exercises the one branch that did reseed.
  *
  * So neither the pin nor the profile list is consulted here. The resolved
  * MODE is, and it is the only guard: `seedOfflineData()` writes through
  * whichever database the current data source names and records "mock" only
- * afterwards, so running it while Studio is pointed at the sandbox would pour
+ * afterwards, so running it while PayPal Emulator is pointed at the sandbox would pour
  * sample rows into the active profile's database (`sandbox.<profileId>.db`).
  */
 export async function reloadSamples(): Promise<ActionResult> {
@@ -1265,7 +1274,7 @@ export async function reloadSamples(): Promise<ActionResult> {
   if (frozen) return frozen;
   if (!(await isOffline())) {
     return fail(
-      `Studio is pointed at PayPal's sandbox, so reseeding here would pour ` +
+      `PayPal Emulator is pointed at PayPal's sandbox, so reseeding here would pour ` +
         `sample rows into the active sandbox app's database. Switch to the ` +
         `${MODE_LABEL.offline.toLowerCase()} with ${MODE_CONTROL_LABEL} in ` +
         `the sidebar first.`,
@@ -1306,7 +1315,7 @@ export async function loadMockData(): Promise<void> {
  *
  * Refuses when there is no stored sandbox profile, and separately when the
  * operator pinned offline: those used to share one message, which told a
- * developer running with STUDIO_OFFLINE=1 to add credentials they already
+ * developer running with PAYPAL_EMULATOR_OFFLINE=1 to add credentials they already
  * had. Each refusal now names the thing that actually has to change.
  *
  * It is also how the sandbox snapshot is left (#292): "Go back online" is
@@ -1314,7 +1323,7 @@ export async function loadMockData(): Promise<void> {
  * nothing. The next sync is the developer's move.
  *
  * It does move the tunnel's PayPal registration, though, like every way out
- * of offline (`goOnline`, #818). Here it runs even when Studio is already
+ * of offline (`goOnline`, #818). Here it runs even when PayPal Emulator is already
  * online: pressing "Go back online" with a tunnel up and no webhook is a
  * request to try again, and the switch still succeeds when PayPal refuses.
  */
@@ -1342,7 +1351,7 @@ export async function switchToSandbox(): Promise<SyncResult> {
  * webhook registered there and the poller asks it for events every few
  * seconds, and stopping either one is the developer's call, not a side
  * effect of this one. Refused with nothing synced too, because a snapshot of
- * nothing would read as "this app has no data" rather than "Studio never
+ * nothing would read as "this app has no data" rather than "PayPal Emulator never
  * fetched it". Both checks name what to do first.
  */
 export async function enterSandboxSnapshot(): Promise<ActionResult> {
@@ -1361,7 +1370,7 @@ export async function enterSandboxSnapshot(): Promise<ActionResult> {
   }
   if (getPollerState().active) {
     return fail(
-      `Studio is polling PayPal for webhook events. Stop polling in the ` +
+      `PayPal Emulator is polling PayPal for webhook events. Stop polling in the ` +
         `header first, then open the ${SNAPSHOT_LABEL.toLowerCase()}.`,
     );
   }

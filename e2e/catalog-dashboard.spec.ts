@@ -103,7 +103,7 @@ test.describe("Catalog dashboard", () => {
     await expect(page.getByText(/Currently in offline/)).toBeVisible();
     // The applied plan id and product show up as real data.
     await expect(page.getByText(MONTHLY_USD).first()).toBeVisible();
-    await expect(page.getByText("STUDIO_PRO").first()).toBeVisible();
+    await expect(page.getByText("ACME_PRO").first()).toBeVisible();
     // Managed (our catalog) vs unmanaged (seeded) rows are both surfaced.
     await expect(page.getByText("in catalog").first()).toBeVisible();
     await expect(page.getByText("unmanaged").first()).toBeVisible();
@@ -127,7 +127,7 @@ test.describe("Catalog dashboard", () => {
     await expect(page.getByText("23", { exact: true })).toBeVisible(); // added
     await expect(page.getByText("20", { exact: true })).toBeVisible(); // removed
 
-    // Save persists it (to the throwaway STUDIO_CATALOG_FILE in e2e). Apply
+    // Save persists it (to the throwaway PAYPAL_EMULATOR_CATALOG_FILE in e2e). Apply
     // and the page READ that file too, so the edit is now the live catalog.
     await expect(saveBtn).toBeEnabled();
     await saveBtn.click();

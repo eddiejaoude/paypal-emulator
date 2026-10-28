@@ -87,7 +87,7 @@ function unbillablePrice(value: unknown): boolean {
 }
 
 /**
- * A declared billing cycle as Studio stores it: the caller's own object,
+ * A declared billing cycle as PayPal Emulator stores it: the caller's own object,
  * minus the pricing scheme's read-only fields, with its fixed price written
  * in the plan's own currency and rounded to the cent.
  *
@@ -129,7 +129,7 @@ function storedCycle(cycle: Json, currency: string): Json {
  * A stored plan in Subscriptions v1's wire shape, cycles included.
  *
  * The cycles are the ones the create declared, kept verbatim, so a read
- * answers the billing terms the caller sent (issue #370). A plan Studio
+ * answers the billing terms the caller sent (issue #370). A plan PayPal Emulator
  * synced or seeded declared none, and those are rebuilt from the flattened
  * price, interval and trial the store keeps — the only terms there are.
  *
@@ -189,7 +189,7 @@ export async function handleListPlans(
   // A plan has no product id only when its row predates the column: the
   // emulator's own create refuses a body without one, and the seeded sample
   // plans all bill for the seeded sample product (lib/mock.ts mockProducts,
-  // #390), so a fresh offline Studio answers this filter with its sample
+  // #390), so a fresh offline PayPal Emulator answers this filter with its sample
   // catalog instead of an empty list. Such a legacy row matches no filter,
   // which is the honest answer rather than a miss: planWire leaves PayPal's
   // own product_id absent for it, so matching it would hand the caller a
@@ -399,7 +399,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
   // (https://developer.paypal.com/docs/api/subscriptions/v1/#plans_create),
   // so an emulator that honoured any caller-supplied id taught an integration
   // to expect its own id back and then watched sandbox hand it a different
-  // one. The one exception is Studio's OWN reserved namespace: catalog-as-code
+  // one. The one exception is PayPal Emulator's OWN reserved namespace: catalog-as-code
   // derives P-OFFLINE-… ids (lib/catalog/ids.ts) precisely so an offline
   // catalog is reproducible across a database reset. Nothing an integration
   // would send can land in that namespace. `id` is the one undeclared field
@@ -689,7 +689,7 @@ export async function handlePatchPlan(
         "INVALID_PATCH_PATH",
         `Path "${String(op.path)}" is not patchable on a plan. PayPal ` +
           "accepts /name and /description (plus payment_preferences and taxes, " +
-          "which Studio's emulator does not model).",
+          "which the local emulator does not model).",
       );
     }
   }
@@ -802,7 +802,7 @@ export async function handleGetProduct(id: string): Promise<EmulatorResponse> {
  * is NOT among them — a product's name is fixed at create — and an emulator
  * that accepted one would teach a rename sandbox refuses.
  *
- * Studio's product model holds the description and the category, so those two
+ * PayPal Emulator's product model holds the description and the category, so those two
  * are applied; the two URL fields are refused with a message that says why,
  * rather than accepted and dropped. 204 No Content, as PayPal answers.
  */
@@ -864,7 +864,7 @@ export async function handlePatchProduct(
         "FIELD_NOT_PATCHABLE",
         asString(op.path) || "path",
         `Field cannot be patched: PayPal accepts /description, /category, ` +
-          `/image_url and /home_url on a product, and Studio's catalog ` +
+          `/image_url and /home_url on a product, and PayPal Emulator's catalog ` +
           `models the first two (got "${asString(op.path) || String(op.path)}"). ` +
           `A product's name and type are fixed at create.`,
         op.path,

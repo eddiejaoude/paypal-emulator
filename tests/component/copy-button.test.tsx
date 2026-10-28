@@ -2,7 +2,7 @@
  * `components/ui/copy-button` — the two paths a real browser takes that the
  * happy path never does.
  *
- * Studio is routinely opened on `http://<lan-ip>:2999` (a phone testing a
+ * PayPal Emulator is routinely opened on `http://<lan-ip>:2999` (a phone testing a
  * checkout, a VM), and an insecure origin has no `navigator.clipboard` at
  * all: the whole object is missing, so the button falls back to a selected
  * throwaway textarea plus `execCommand("copy")`. When that is refused too,

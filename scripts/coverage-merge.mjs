@@ -64,7 +64,7 @@ if (empty.length > 0) {
 }
 
 const report = new CoverageReport({
-  name: "Studio merged coverage",
+  name: "PayPal Emulator merged coverage",
   baseDir: process.cwd(),
   outputDir: OUTPUT_DIR,
   // The two raw dirs written by the unit provider and coverage-e2e.mjs.

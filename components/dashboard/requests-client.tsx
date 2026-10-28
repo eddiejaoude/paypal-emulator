@@ -272,20 +272,20 @@ function Correlation({
                 <span className="font-mono text-zinc-300">
                   {log.scenarioId}
                 </span>
-                , which this version of Studio no longer lists.
+                , which this version of PayPal Emulator no longer lists.
               </>
             )}
           </p>
         )}
-        {/* Who sent it, when it was Studio (#1052): the reason this row is
+        {/* Who sent it, when it was PayPal Emulator (#1052): the reason this row is
             missing from Health's API card and does not tick the Overview's
             Connect your app step. A sender this build does not know is
-            still Studio's, and says so the way an unlisted scenario does. */}
+            still PayPal Emulator's, and says so the way an unlisted scenario does. */}
         {log.origin && (
           <p className="text-zinc-400">
             {log.origin === "unlisted"
-              ? "Sent by a part of Studio this version does not list"
-              : `Sent by Studio (${RECORDED_ORIGIN_LABELS[log.origin]})`}
+              ? "Sent by a part of PayPal Emulator this version does not list"
+              : `Sent by PayPal Emulator (${RECORDED_ORIGIN_LABELS[log.origin]})`}
             , not by your app, so Health and the Overview&apos;s first session
             card do not count it.
           </p>
@@ -382,7 +382,7 @@ function Correlation({
  * forwarded headers, body — and everything is editable, because the point is
  * to change one thing and see what that does. The Authorization header is
  * absent on purpose: the log holds a mask, and the action mints a real token
- * for the replay the same way Studio mints its own.
+ * for the replay the same way PayPal Emulator mints its own.
  *
  * The resend goes through the proxy, so it is recorded too: the answer shows
  * here, and the replay itself appears as a new row above.
@@ -401,7 +401,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
   } | null>(null);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not replay that request. Check the log above for a new " +
+      "PayPal Emulator could not replay that request. Check the log above for a new " +
       "row, then send it again.",
   });
 
@@ -424,9 +424,9 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
     >
       <SectionLabel as="p">Replay</SectionLabel>
       <p className="mt-1 text-xs text-zinc-400">
-        Edit anything and resend through the proxy. Studio mints the bearer
-        token (the recorded one was never stored) and records the replay as a
-        new request.
+        Edit anything and resend through the proxy. PayPal Emulator mints the
+        bearer token (the recorded one was never stored) and records the replay
+        as a new request.
       </p>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-[8rem_1fr]">
@@ -530,7 +530,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
  * Both files are built here, in the browser, from rows the page already
  * holds — no round trip, no endpoint, and the same client-side blob download
  * the diagnostic bundle uses. Credentials cannot travel: the builders put
- * every body back through Studio's redaction and rewrite the Authorization
+ * every body back through PayPal Emulator's redaction and rewrite the Authorization
  * header (lib/har.ts, lib/postman.ts).
  */
 function ExportToolbar({
@@ -582,7 +582,7 @@ function ExportToolbar({
             `${JSON.stringify(
               buildPostmanCollection(chosen, {
                 origin: proxyOrigin(),
-                name: `PayPal Studio: ${chosen.length} recorded requests`,
+                name: `PayPal Emulator: ${chosen.length} recorded requests`,
               }),
               null,
               2,
@@ -615,12 +615,12 @@ export function RequestsClient({
   total,
 }: {
   logs: ApiLogEntry[];
-  /** Studio's version, stamped into the HAR's `creator` block. */
+  /** PayPal Emulator's version, stamped into the HAR's `creator` block. */
   version: string;
   /** The explicit resource ids each shown row named, keyed by log id. */
   resourceRefs: Record<string, ResourceRef[]>;
   /**
-   * Studio's row key for each (kind, id) pair above that addresses one
+   * PayPal Emulator's row key for each (kind, id) pair above that addresses one
    * stored payment, keyed by resourceRefKey(). A pair that is absent has no
    * single record to open, and the panel says so instead of linking: the id
    * itself is not a URL, since one string can be an order id AND a reporting
@@ -788,7 +788,7 @@ export function RequestsClient({
                   colSpan={8}
                   // The count outlives the rows: the history keeps fourteen
                   // days, this log the newest calls only (#353).
-                  message="No retained call matches this count. Studio keeps only the newest recorded calls, so these have been pruned from the log."
+                  message="No retained call matches this count. PayPal Emulator keeps only the newest recorded calls, so these have been pruned from the log."
                   hint={
                     <ButtonLink
                       href="/dashboard/health"
@@ -821,15 +821,15 @@ export function RequestsClient({
                   colSpan={8}
                   // Every filter is ANDed, so the way out of an empty answer
                   // is always fewer or wider filters. The search runs over
-                  // every call Studio keeps, so an older call being gone is
+                  // every call PayPal Emulator keeps, so an older call being gone is
                   // the one other reason worth naming.
                   message="No recorded calls match every active filter."
                   hint={
                     <>
                       Remove a filter above, pick a longer time window, or
-                      search for part of an id instead of all of it. Studio
-                      keeps the newest 500 calls, so an older one is no longer
-                      here to find.{" "}
+                      search for part of an id instead of all of it. PayPal
+                      Emulator keeps the newest 500 calls, so an older one is no
+                      longer here to find.{" "}
                       <ButtonLink
                         href={REQUESTS_PATH}
                         variant="link"
@@ -1013,7 +1013,7 @@ export function RequestsClient({
                                   {isTokenExchange(log.path) ? (
                                     <span
                                       className="text-xs text-zinc-400"
-                                      title="PayPal's token calls authenticate with a Basic pair Studio never stores, and the token a terminate ends is masked in the log, so neither can be replayed from it."
+                                      title="PayPal's token calls authenticate with a Basic pair PayPal Emulator never stores, and the token a terminate ends is masked in the log, so neither can be replayed from it."
                                     >
                                       Not replayable
                                     </span>

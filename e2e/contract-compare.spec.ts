@@ -9,7 +9,7 @@ import { MODE_LABEL } from "@/lib/mode-copy";
  * recorded against the sandbox, a call to the same operation recorded
  * offline, and the page that holds the two side by side.
  *
- * Rides the "switch" server, the one credentialed Studio whose API target can
+ * Rides the "switch" server, the one credentialed PayPal Emulator whose API target can
  * be flipped: the sandbox half needs a stored profile, the emulator half needs
  * offline, and the comparison exists precisely because those are two files.
  * The sandbox half is this server's fake PayPal, which answers an order read

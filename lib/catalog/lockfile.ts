@@ -6,14 +6,14 @@
  * records the PayPal-assigned ids apply captured, keyed by logical plan and
  * then by the sandbox profile whose app assigned them, so the runtime
  * resolver and drift detection can map "pro-monthly@USD" to the right P-… for
- * the account Studio is currently authenticating as (see `sandboxSlot`).
+ * the account PayPal Emulator is currently authenticating as (see `sandboxSlot`).
  *
  * Offline is deliberately absent — offline ids are deterministic (lib/catalog/
  * ids), so there is nothing to record and nothing to drift on a reset.
  * Products are absent too: their ids are set explicitly on create, so they're
  * the same everywhere and derivable from the key.
  *
- * The path is overridable via STUDIO_CATALOG_LOCKFILE: relative to the
+ * The path is overridable via PAYPAL_EMULATOR_CATALOG_LOCKFILE: relative to the
  * working directory, or absolute, and a blank value is refused rather than
  * treated as a filename (`resolvePathOverride`). That is how every test
  * server keeps its own.
@@ -73,10 +73,10 @@ export function emptyLockfile(): Lockfile {
 
 /**
  * Where the lockfile sits: beside the catalog in the repo root, unless
- * STUDIO_CATALOG_LOCKFILE moves it.
+ * PAYPAL_EMULATOR_CATALOG_LOCKFILE moves it.
  *
  * Every e2e server IS given that variable, pointed inside its own throwaway
- * data dir — playwright.config.ts's `studioServer()` derives it from the same
+ * data dir — playwright.config.ts's `paypalEmulatorServer()` derives it from the same
  * dir it wipes on boot, so a 13th server cannot forget it, and the run is
  * failed if `git status` moves at all. Until #229 this sentence was a claim
  * about a variable nobody set: an apply during a test run wrote the working
@@ -91,8 +91,8 @@ export function emptyLockfile(): Lockfile {
  */
 export function lockfilePath(): string {
   return resolvePathOverride(
-    "STUDIO_CATALOG_LOCKFILE",
-    process.env.STUDIO_CATALOG_LOCKFILE,
+    "PAYPAL_EMULATOR_CATALOG_LOCKFILE",
+    process.env.PAYPAL_EMULATOR_CATALOG_LOCKFILE,
     "paypal.catalog.lock.json",
   );
 }
@@ -114,7 +114,7 @@ export async function readLockfile(): Promise<Lockfile> {
   // ABOVE the try: a refused override (see `lockfilePath`) is a configuration
   // fault the caller must see, and the handler below exists to turn a missing
   // file into an empty lockfile. Inside, the two were indistinguishable, and
-  // that is how a blank STUDIO_CATALOG_LOCKFILE reached the first PayPal
+  // that is how a blank PAYPAL_EMULATOR_CATALOG_LOCKFILE reached the first PayPal
   // create before anything complained (#255).
   const path = lockfilePath();
   let text: string;
@@ -143,7 +143,7 @@ export async function readLockfile(): Promise<Lockfile> {
  * Copy unattributed ids into the sole stored profile's slot. See above.
  *
  * When the owner IS a guess (zero or several stored profiles, or a list
- * Studio cannot trust), the flat ids are kept and left unread, and that is
+ * PayPal Emulator cannot trust), the flat ids are kept and left unread, and that is
  * said out loud. Silence made the upgrade invisible: the developer's recorded
  * plan ids look lost, and the first apply under either profile re-creates
  * every plan in whichever app those ids belonged to. Plans cannot be deleted
@@ -189,9 +189,9 @@ function reportUnadoptedLegacySlot(lock: Lockfile, profileCount: number): void {
   if (unadoptedReported === signature) return;
   unadoptedReported = signature;
   console.warn(
-    `[studio] ${lockfilePath()} records plan ids under the unattributed ` +
+    `[paypal-emulator] ${lockfilePath()} records plan ids under the unattributed ` +
       `"${LEGACY_SANDBOX_SLOT}" slot (${signature}), written before ids were ` +
-      "keyed per sandbox profile. Studio cannot say which PayPal app " +
+      "keyed per sandbox profile. PayPal Emulator cannot say which PayPal app " +
       "assigned them: " +
       (profileCount === 0
         ? "no sandbox profile is stored"

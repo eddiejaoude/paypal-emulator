@@ -55,16 +55,16 @@ writeFileSync(files.pkg, JSON.stringify(pkg, null, 2) + "\n");
 
 // README — the Quick setup clone line
 const readme = readFileSync(files.readme, "utf8");
-const cloneLine = /git clone \S+ paypal-studio/;
+const cloneLine = /git clone \S+ paypal-emulator/;
 if (!cloneLine.test(readme)) {
   console.error(
-    "README.md: could not find the `git clone … paypal-studio` line.",
+    "README.md: could not find the `git clone … paypal-emulator` line.",
   );
   process.exit(1);
 }
 writeFileSync(
   files.readme,
-  readme.replace(cloneLine, `git clone ${url}.git paypal-studio`),
+  readme.replace(cloneLine, `git clone ${url}.git paypal-emulator`),
 );
 
 // Issue template — the private security-report link

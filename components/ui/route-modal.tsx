@@ -12,7 +12,7 @@ import {
  * True inside a RouteModal: the content is an intercepted route drawn over
  * the page the reader came from, not a page of its own. A control that
  * would hard-navigate to the URL the overlay already shows (the approval
- * card following a return_url that is Studio's own /approve) reads it and
+ * card following a return_url that is PayPal Emulator's own /approve) reads it and
  * stays put instead, since leaving would take the page beneath with it
  * (#1022).
  */

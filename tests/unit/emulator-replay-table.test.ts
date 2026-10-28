@@ -87,7 +87,7 @@ describe("the replay table's bijection with the router", () => {
       (route) =>
         replayRuleFor(route.method, route.segments) === DEFAULT_REPLAY_RULE,
     ).map((route) => `${route.method} /${route.segments.join("/")}`);
-    // A route with no row still replays — it just replays on Studio's default
+    // A route with no row still replays — it just replays on PayPal Emulator's default
     // rather than on a decision somebody wrote down.
     expect(missing).toEqual([]);
   });
@@ -309,7 +309,7 @@ describe("the docs, held to the table", () => {
     expect(
       new Set(rows.map((row) => row.retentionMs.value)).size,
     ).toBeGreaterThan(2);
-    // The 3-hour vault window is the one that is SHORTER than Studio's
+    // The 3-hour vault window is the one that is SHORTER than PayPal Emulator's
     // default, so a page that dropped it would hide the surprising case.
     expect(rows.map((row) => row.retentionMs.value)).toContain(
       3 * 60 * 60 * 1000,

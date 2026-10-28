@@ -4,11 +4,11 @@ import { authed, capturedOrder } from "./support/api";
 
 /**
  * The host gate (proxy.ts), the webhook route's fail-closed rule, and the
- * Origin gate on Studio's unauthenticated POST surfaces — the layers that
+ * Origin gate on PayPal Emulator's unauthenticated POST surfaces — the layers that
  * keep the public tunnel, and any web page the developer happens to visit,
- * from driving Studio.
+ * from driving PayPal Emulator.
  *
- * @route /api/studio/activity/seen
+ * @route /api/paypal-emulator/activity/seen
  */
 
 const TUNNEL_HOST = "e2e-test.trycloudflare.com";
@@ -23,7 +23,7 @@ const ORDER_BODY = {
 
 /** The activity badge's count, read where the rail reads it. */
 async function unseen(request: APIRequestContext): Promise<number> {
-  const res = await request.get("/api/studio/activity");
+  const res = await request.get("/api/paypal-emulator/activity");
   expect(res.status()).toBe(200);
   const feed = (await res.json()) as { unseen: number };
   return feed.unseen;
@@ -86,7 +86,7 @@ test.describe("Tunnel host gate", () => {
     request,
   }) => {
     // The proxy allows POST /api/webhooks/paypal through — the route itself
-    // must fail closed when Studio never registered a tunnel webhook.
+    // must fail closed when PayPal Emulator never registered a tunnel webhook.
     const res = await request.post("/api/webhooks/paypal", {
       headers: {
         host: TUNNEL_HOST,
@@ -107,7 +107,7 @@ test.describe("Tunnel host gate", () => {
  * CORS gates whether a page may READ a response, not whether it may SEND the
  * request: a cross-origin `fetch(url, { method: "POST", mode: "no-cors" })`
  * arrives and executes. These are the routes that would otherwise let a
- * drive-by page create orders, fire Studio-signed webhooks, push payloads at
+ * drive-by page create orders, fire PayPal Emulator-signed webhooks, push payloads at
  * the developer's own handler, and clear the activity badge they had not
  * looked at yet.
  */
@@ -121,7 +121,7 @@ test.describe("Cross-origin drive-by guard", () => {
     });
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
   });
 
   test("the recording proxy refuses a POST carrying a non-loopback Origin", async ({
@@ -133,7 +133,7 @@ test.describe("Cross-origin drive-by guard", () => {
     });
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
   });
 
   test("the webhook route refuses a delivery carrying a non-loopback Origin", async ({
@@ -152,7 +152,7 @@ test.describe("Cross-origin drive-by guard", () => {
   test("the webhook retry and re-verify methods refuse it too", async ({
     request,
   }) => {
-    // A retry re-sends a stored payload to STUDIO_FORWARD_URL, so it is the
+    // A retry re-sends a stored payload to PAYPAL_EMULATOR_FORWARD_URL, so it is the
     // most valuable of the three to a drive-by page.
     for (const method of ["put", "patch"] as const) {
       const res = await request[method]("/api/webhooks/paypal", {
@@ -166,7 +166,7 @@ test.describe("Cross-origin drive-by guard", () => {
   test("a server-side client sending no Origin still works", async ({
     request,
   }) => {
-    // PayPal's SDKs, curl and Studio's own client send no Origin — the gate
+    // PayPal's SDKs, curl and PayPal Emulator's own client send no Origin — the gate
     // must cost them nothing.
     const emulator = await request.post("/api/mock/v2/checkout/orders", {
       headers: await authed(request),
@@ -187,7 +187,7 @@ test.describe("Cross-origin drive-by guard", () => {
     expect(delivery.status()).toBe(200);
   });
 
-  test("Studio's own dashboard origin still works", async ({
+  test("PayPal Emulator's own dashboard origin still works", async ({
     request,
     baseURL,
   }) => {
@@ -231,7 +231,7 @@ test.describe("Cross-origin drive-by guard", () => {
     });
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
   });
 
   test("the activity watermark refuses a POST carrying a non-loopback Origin", async ({
@@ -243,26 +243,26 @@ test.describe("Cross-origin drive-by guard", () => {
     const before = await settledUnseen(request);
     expect(before).toBeGreaterThan(0);
 
-    const res = await request.post("/api/studio/activity/seen", {
+    const res = await request.post("/api/paypal-emulator/activity/seen", {
       headers: { origin: DRIVE_BY_ORIGIN },
     });
     expect(res.status()).toBe(403);
     const body = (await res.json()) as { name: string };
-    expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
 
     // The refusal has to be the whole of it: a drive-by page that got a 403
     // and still cleared the badge would be the bug, not the status code.
     expect(await unseen(request)).toBe(before);
   });
 
-  test("Studio's own page still clears the activity watermark", async ({
+  test("PayPal Emulator's own page still clears the activity watermark", async ({
     request,
     baseURL,
   }) => {
     await capturedOrder(request);
     expect(await settledUnseen(request)).toBeGreaterThan(0);
 
-    const res = await request.post("/api/studio/activity/seen", {
+    const res = await request.post("/api/paypal-emulator/activity/seen", {
       headers: { origin: baseURL as string },
     });
     expect(res.status()).toBe(200);

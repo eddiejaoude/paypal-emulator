@@ -98,7 +98,7 @@ function pageParam(value: string | string[] | undefined): number {
  *                    it (issue #283 item 14);
  *   ?requestId=<id>  the calls that carried one PayPal-Request-Id, which is
  *                    an attempt and its retries;
- *   ?log=<id>        one recorded call by Studio's own row id, which is how
+ *   ?log=<id>        one recorded call by PayPal Emulator's own row id, which is how
  *                    a workflow run links each step to its call (#361).
  *
  * The other two name a set that is resolved to primary keys first:
@@ -153,7 +153,7 @@ export default async function RequestsPage({
   // page 1 and two on page 2, and offered a timeline link on the page where
   // the second kind did not appear (found in review). Usually one. Two means
   // the id is an Orders v2 id AND a Transaction Search transaction id, which
-  // PayPal allows and Studio keeps apart: the header then names both and
+  // PayPal allows and PayPal Emulator keeps apart: the header then names both and
   // offers no timeline link, because there are two timelines and picking one
   // would be the merge issues #283 and #356 forbid. Empty when nothing
   // matched, which is the only honest answer then.
@@ -226,8 +226,8 @@ export default async function RequestsPage({
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">API Requests</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Every call your app makes through Studio&apos;s recording proxy:
-          currently forwarding to{" "}
+          Every call your app makes through PayPal Emulator&apos;s recording
+          proxy: currently forwarding to{" "}
           <span
             className={
               mode === "offline"
@@ -240,17 +240,18 @@ export default async function RequestsPage({
           .
         </p>
         {/* What the Duration column is, where it is read. The clock in the
-            proxy route wraps the forward and nothing else, so Studio's own
+            proxy route wraps the forward and nothing else, so PayPal Emulator's own
             writes are outside it: that is the right figure for judging
             PayPal, and a number whose scope is unstated is one a developer
             cannot use (#339). Zero is its own answer, and a real one: a
             cassette replay, a strict-replay miss, a refused body and a poll
-            relay's own signature check are all answered by Studio with no
+            relay's own signature check are all answered by PayPal Emulator with no
             call to make. */}
         <p className="mt-1 text-sm text-zinc-400">
-          Duration is the round trip to that target, and zero when Studio
-          answered the call itself: a cassette, a refusal, or a signature it
-          verified on its own. Studio&apos;s own recording is not counted in it.
+          Duration is the round trip to that target, and zero when PayPal
+          Emulator answered the call itself: a cassette, a refusal, or a
+          signature it verified on its own. PayPal Emulator&apos;s own recording
+          is not counted in it.
         </p>
         {!filtered && (
           <p className="mt-1 text-sm text-zinc-400">
@@ -369,9 +370,9 @@ export default async function RequestsPage({
                 ) : lookup === "health" && health ? (
                   <>
                     {healthCountLabel(health)}: {callCount(total, idOnly)},
-                    newest first. Studio keeps the newest {ERROR_INBOX_WINDOW}{" "}
-                    calls, so the Health page can count more than are listed
-                    here.
+                    newest first. PayPal Emulator keeps the newest{" "}
+                    {ERROR_INBOX_WINDOW} calls, so the Health page can count
+                    more than are listed here.
                   </>
                 ) : group ? (
                   <>
@@ -383,7 +384,7 @@ export default async function RequestsPage({
                     {callCount(total, idOnly)}, newest first.
                   </>
                 ) : (
-                  "This error group has no calls in the newest recorded requests. It aged out of the retained window, or the link is from another Studio."
+                  "This error group has no calls in the newest recorded requests. It aged out of the retained window, or the link is from another PayPal Emulator."
                 )}
               </p>
             </div>

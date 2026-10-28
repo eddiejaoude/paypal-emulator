@@ -1,45 +1,45 @@
 # Recorded journeys
 
-A recorded journey is one checkout, from the call your application made to the webhook your handler answered. Studio watches its own [recording proxy](/docs/api-proxy), correlates what it recorded, and checks six steps off that evidence. Every settled step names the recorded call, delivery, or resource state behind it, and a step with no record behind it stays unsettled rather than assumed.
+A recorded journey is one checkout, from the call your application made to the webhook your handler answered. PayPal Emulator watches its own [recording proxy](/docs/api-proxy), correlates what it recorded, and checks six steps off that evidence. Every settled step names the recorded call, delivery, or resource state behind it, and a step with no record behind it stays unsettled rather than assumed.
 
 The Journeys index keeps three different learning tools separate:
 
-- **Your recordings** are immutable evidence saved from Studio's proxy. They can come from your application, the bundled example store, or Test Lab, and every row states its source and coverage.
-- **Illustrative examples** are deterministic synthetic references shipped with Studio. They never enter the journey database, never affect recording counts, and never claim to be application, emulator, or PayPal sandbox evidence.
+- **Your recordings** are immutable evidence saved from PayPal Emulator's proxy. They can come from your application, the bundled example store, or Test Lab, and every row states its source and coverage.
+- **Illustrative examples** are deterministic synthetic references shipped with PayPal Emulator. They never enter the journey database, never affect recording counts, and never claim to be application, emulator, or PayPal sandbox evidence.
 - **[Test Lab scripted scenarios](/docs/scenarios)** make local emulator calls and create real local evidence to inspect. They do not exercise your checkout UI and do not validate PayPal sandbox behavior.
 
 `/dashboard/journeys` lists saved recordings separately from the three illustrative examples. `/dashboard/journeys/record` guides a session while it is open. A saved recording reads back at `/dashboard/journeys/[id]`, while an illustrative reference uses the collision-free `/dashboard/journeys/examples/[id]` namespace.
 
-You can also [inspect a journey you did not record](#inspect-a-journey-you-did-not-record) on demand from any id Studio already has records for.
+You can also [inspect a journey you did not record](#inspect-a-journey-you-did-not-record) on demand from any id PayPal Emulator already has records for.
 
-The Overview's **First session** card points a new install here. It has four rows, each a link with a tick Studio derives from what it already stores: **Connect your app** ticks on a call from your app through the proxy (the seeded sample requests, **Test credentials**, [calls Studio sends itself](/docs/api-proxy#calls-studio-sends-itself) such as an API Explorer send, and calls captured by an example store or Test Lab recording do not count), **Record a journey** ticks on a saved journey recorded from your application (example store and Test Lab recordings are named instead, because they prove Studio and PayPal, not your UI), **Forward webhooks to your handler** ticks on a forward target, and **Add a sandbox app** ticks on a stored sandbox app. **Hide this card** hides it for good, across restarts and sandbox apps.
+The Overview's **First session** card points a new install here. It has four rows, each a link with a tick PayPal Emulator derives from what it already stores: **Connect your app** ticks on a call from your app through the proxy (the seeded sample requests, **Test credentials**, [calls PayPal Emulator sends itself](/docs/api-proxy#calls-paypal-emulator-sends-itself) such as an API Explorer send, and calls captured by an example store or Test Lab recording do not count), **Record a journey** ticks on a saved journey recorded from your application (example store and Test Lab recordings are named instead, because they prove PayPal Emulator and PayPal, not your UI), **Forward webhooks to your handler** ticks on a forward target, and **Add a sandbox app** ticks on a stored sandbox app. **Hide this card** hides it for good, across restarts and sandbox apps.
 
 ## Record one
 
-1. Open Journeys in the dashboard sidebar and press **Record a journey**. The chooser asks what Studio should watch: your own application, the bundled example store, or a Test Lab scenario.
-2. Press **Start recording**. Studio opens one session and stamps its id on every call the proxy records from that moment. A second start from another tab joins the open session instead of opening a rival one, because the proxy can stamp only one id and two half-recordings tell you nothing.
-3. Point your application at Studio's proxy, then restart it:
+1. Open Journeys in the dashboard sidebar and press **Record a journey**. The chooser asks what PayPal Emulator should watch: your own application, the bundled example store, or a Test Lab scenario.
+2. Press **Start recording**. PayPal Emulator opens one session and stamps its id on every call the proxy records from that moment. A second start from another tab joins the open session instead of opening a rival one, because the proxy can stamp only one id and two half-recordings tell you nothing.
+3. Point your application at PayPal Emulator's proxy, then restart it:
 
    ```bash
    # .env.local in YOUR application
    PAYPAL_API_BASE=http://localhost:2999/api/paypal
    ```
 
-   Next.js reads `.env.local` at boot, so a server that is already running keeps the old base URL. A call that reaches `api-m.sandbox.paypal.com` directly never touches Studio, and no journey can hold it.
+   Next.js reads `.env.local` at boot, so a server that is already running keeps the old base URL. A call that reaches `api-m.sandbox.paypal.com` directly never touches PayPal Emulator, and no journey can hold it.
 
 4. Check out. A step flips when its evidence arrives: the proxy says it recorded a call, the page re-reads from the server, and nothing in the browser decides a step.
 5. Press **Save journey** to keep the journey, or **Discard recording** to keep nothing.
 
 ## What each step needs before it can check itself
 
-| Step                                        | What settles it                                                                                                                                                                                                                               |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Studio is listening                      | The session itself. Its evidence is the recording id, the proxy base URL, and the target the proxy forwards to.                                                                                                                               |
-| 2. Order created through Studio             | A create order request recorded on the proxy, with the order id read from the response body. One round trip proves the call came through Studio, that it was a real Orders v2 create, and which order id every later step is matched against. |
-| 3. Buyer approved                           | A `CHECKOUT.ORDER.APPROVED` delivery naming the order, or PayPal's own status for that order, or a later capture request for it that PayPal accepted. In that order of precedence, and never from how long the order has been sitting there.  |
-| 4. Capture completed or failed              | The capture request carrying that order id, with the capture id and status from the response. A capture PayPal refused settles the step as a failure carrying the issue name, the debug id, and the fact that no money moved.                 |
-| 5. Webhook received and verified            | A stored delivery whose payload names the order or the capture, together with its signature verdict. Delivery and verdict are one step because an event Studio could not authenticate is never forwarded.                                     |
-| 6. Application handler accepted or rejected | The forwarding attempts recorded against that delivery: the target, the status, how long it took, and every attempt. This is your code's own verdict, so a 500 in your handler does not read as a PayPal problem.                             |
+| Step                                        | What settles it                                                                                                                                                                                                                                        |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1. PayPal Emulator is listening             | The session itself. Its evidence is the recording id, the proxy base URL, and the target the proxy forwards to.                                                                                                                                        |
+| 2. Order created through PayPal Emulator    | A create order request recorded on the proxy, with the order id read from the response body. One round trip proves the call came through PayPal Emulator, that it was a real Orders v2 create, and which order id every later step is matched against. |
+| 3. Buyer approved                           | A `CHECKOUT.ORDER.APPROVED` delivery naming the order, or PayPal's own status for that order, or a later capture request for it that PayPal accepted. In that order of precedence, and never from how long the order has been sitting there.           |
+| 4. Capture completed or failed              | The capture request carrying that order id, with the capture id and status from the response. A capture PayPal refused settles the step as a failure carrying the issue name, the debug id, and the fact that no money moved.                          |
+| 5. Webhook received and verified            | A stored delivery whose payload names the order or the capture, together with its signature verdict. Delivery and verdict are one step because an event PayPal Emulator could not authenticate is never forwarded.                                     |
+| 6. Application handler accepted or rejected | The forwarding attempts recorded against that delivery: the target, the status, how long it took, and every attempt. This is your code's own verdict, so a 500 in your handler does not read as a PayPal problem.                                      |
 
 Correlation is explicit or absent. A call belongs to a journey because the proxy stamped the session id on it and because the call names this journey's order in its request path or its response body; a delivery belongs because its payload names that order or its capture. Nothing is matched on an amount, a timestamp, proximity, or the shape of an id, so a step that looks settled always has a record you can open.
 
@@ -47,9 +47,9 @@ Correlation is explicit or absent. A call belongs to a journey because the proxy
 
 Four states carry an unsettled step, and they are not synonyms:
 
-- **Waiting** means the evidence is still due. Webhook delivery is asynchronous and can take minutes, so a long wait is still a wait: that it has been a while is not evidence. No timer on the page can change a step, and Studio offers to save the journey rather than invent a verdict.
+- **Waiting** means the evidence is still due. Webhook delivery is asynchronous and can take minutes, so a long wait is still a wait: that it has been a while is not evidence. No timer on the page can change a step, and PayPal Emulator offers to save the journey rather than invent a verdict.
 - **Failed** means the evidence arrived and says the step did not pass. That is a finished step with a reason in it, and it carries the recorded response that says so.
-- **Not configured** means Studio cannot observe the step yet. Today that is the handler step with no forward target set, in [Settings](/dashboard/settings?tab=webhooks#forward-target) or by `STUDIO_FORWARD_URL`. Every event is still stored and shown, so nothing is lost while it is unset.
+- **Not configured** means PayPal Emulator cannot observe the step yet. Today that is the handler step with no forward target set, in [Settings](/dashboard/settings?tab=webhooks#forward-target) or by `PAYPAL_EMULATOR_FORWARD_URL`. Every event is still stored and shown, so nothing is lost while it is unset.
 - **Not expected** means nothing is due at all. A capture PayPal refused mints no capture webhook, so the webhook step is not waiting for one, and a delivery that failed verification is never forwarded, so the handler step is not waiting either.
 
 ## What each source proves, and what it does not
@@ -57,8 +57,8 @@ Four states carry an unsettled step, and they are not synonyms:
 | Source            | Badge               | What it proves                   | What it leaves untested                                                                                                                              |
 | ----------------- | ------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | My application    | Your application    | Your own checkout UI, end to end | Nothing: the recording is your integration rather than a simulation of it                                                                            |
-| Example store     | Example application | Studio and PayPal                | Your application's UI. The bundled storefront on port 2998 already points at the proxy, which is why it is the fastest way to read a journey through |
-| Test Lab scenario | Test Lab            | Studio and PayPal                | Your application's UI, because Studio made the calls itself and no request came from your code                                                       |
+| Example store     | Example application | PayPal Emulator and PayPal       | Your application's UI. The bundled storefront on port 2998 already points at the proxy, which is why it is the fastest way to read a journey through |
+| Test Lab scenario | Test Lab            | PayPal Emulator and PayPal       | Your application's UI, because PayPal Emulator made the calls itself and no request came from your code                                              |
 
 The badge and the coverage sentence travel together everywhere a journey appears: on its row in the list, in the caption above the trace, and on the saved journey. A recording that never touched your checkout code cannot be read as one that did.
 
@@ -72,7 +72,7 @@ The three examples show the inspector before you have to complete any setup:
 
 Every list row and detail page carries the **Illustrative example** badge and the sentence: **Synthetic reference. It did not come from your application or PayPal sandbox.** The pages are read-only. Opening them does not start a recording, run a scenario, or write a journey row.
 
-The successful example links to **Record with the example store**. That flow records real evidence from the bundled store against the local emulator, or against PayPal sandbox after you switch Studio's target. The rejected-capture example links to Test Lab's **Declines, retries, and recovery** scenario. Test Lab is local-emulator evidence only and does not exercise your checkout UI. The webhook retry example has no run action because Studio does not yet have a deterministic handler that fails once and then accepts a manual retry.
+The successful example links to **Record with the example store**. That flow records real evidence from the bundled store against the local emulator, or against PayPal sandbox after you switch PayPal Emulator's target. The rejected-capture example links to Test Lab's **Declines, retries, and recovery** scenario. Test Lab is local-emulator evidence only and does not exercise your checkout UI. The webhook retry example has no run action because PayPal Emulator does not yet have a deterministic handler that fails once and then accepts a manual retry.
 
 ## Stopping early saves an honest journey
 
@@ -84,23 +84,23 @@ The successful example links to **Record with the example store**. That flow rec
 
 Saving closes the evidence window too. A call or a delivery recorded after the journey stopped belongs to whatever you record next, never backwards to this story. Nothing is copied when you save: the steps, the trace, and the resource states are projected from the recorded rows every time the journey is read, so a saved journey cannot say anything the records do not say.
 
-**Discard recording** keeps nothing. The calls stay on the API Requests page, because they are your own traffic and Studio did record them, but no journey claims them.
+**Discard recording** keeps nothing. The calls stay on the API Requests page, because they are your own traffic and PayPal Emulator did record them, but no journey claims them.
 
 One journey is built from at most 200 recorded calls and 50 deliveries. That is generous for a single checkout: a session holding more than that is one that was left open. A second checkout arriving while a recording is open is offered to you as its own journey rather than merged into this one, so no journey borrows another's evidence.
 
 ## Inspect a journey you did not record
 
-Every id Studio has records for has a story, whether or not a session was open when it happened. You reach it from wherever you already are: press **Inspect journey** beside an id and Studio builds that story on demand out of the rows it already holds, then reads it back through the same projection a recorded journey uses. Nothing is written, so inspecting is a read you can repeat.
+Every id PayPal Emulator has records for has a story, whether or not a session was open when it happened. You reach it from wherever you already are: press **Inspect journey** beside an id and PayPal Emulator builds that story on demand out of the rows it already holds, then reads it back through the same projection a recorded journey uses. Nothing is written, so inspecting is a read you can repeat.
 
 The seed is whatever you were looking at, and what it resolves to comes from the records rather than from the shape of the id:
 
 - **An order id** gives the whole checkout: the create that minted it, the capture, the deliveries whose payload named either, and every forwarding attempt those deliveries carried.
-- **A capture, authorization or refund id** gives that same checkout. A capture's own response names its order in `supplementary_data.related_ids`, and that recorded link is what widens the read, so a journey opened from a capture id still shows the create order call that never mentioned the capture. An authorization's capture is the exception for now: PayPal answers `POST /v2/payments/authorizations/{id}/capture` with no `supplementary_data`, so that call names only the authorization, in its path, and a journey opened from its capture id shows the capture's own story unless another recorded call, such as a read of that capture, names the order. Open the journey from the authorization id instead, which the authorize call links to its order. [#776](https://github.com/eddiejaoude/paypal-dev-studio/issues/776) tracks reaching the checkout from the capture id too.
+- **A capture, authorization or refund id** gives that same checkout. A capture's own response names its order in `supplementary_data.related_ids`, and that recorded link is what widens the read, so a journey opened from a capture id still shows the create order call that never mentioned the capture. An authorization's capture is the exception for now: PayPal answers `POST /v2/payments/authorizations/{id}/capture` with no `supplementary_data`, so that call names only the authorization, in its path, and a journey opened from its capture id shows the capture's own story unless another recorded call, such as a read of that capture, names the order. Open the journey from the authorization id instead, which the authorize call links to its order. [#776](https://github.com/eddiejaoude/paypal-emulator/issues/776) tracks reaching the checkout from the capture id too.
 - **A subscription, invoice, payout or dispute id** gives its own story: the calls that named it, the deliveries that named it, and the resource map those same calls populate.
 - **A webhook delivery id** gives the order its payload names. Where the payload named something else, the delivery itself is the story, with its signature verdict and every attempt to forward it.
 - **A recorded request id** gives that one call, including the case that linked to nothing at all: a token exchange, or a create the target refused before any resource existed.
 
-An id nothing recorded is a 404, not a journey with empty regions. "No API calls recorded for this id" is a claim about a resource Studio has seen, and Studio has not seen this one, so there is nothing honest to draw.
+An id nothing recorded is a 404, not a journey with empty regions. "No API calls recorded for this id" is a claim about a resource PayPal Emulator has seen, and PayPal Emulator has not seen this one, so there is nothing honest to draw.
 
 Every surface offers the same **Inspect journey** control. Its accessible name is the visible label followed by the id it opens, for example `Inspect journey for ORD-4KJ2M9`, so a screen reader tells the links apart and a speech command that says the label still finds it. It is on the surfaces you land on when something looks wrong:
 
@@ -109,13 +109,13 @@ Every surface offers the same **Inspect journey** control. Its accessible name i
 - In the **webhook payload drawer**, the Resource tile offers it for the id the payload named, and only when it named one, because the journey is looked up by that id.
 - In **Test Lab**, a finished run lists each resource it produced, one per line with its kind and id, and offers it beside each one.
 
-An inspected journey claims nothing about where the traffic came from. Its badge reads **Not recorded as a session** and its trace is captioned "Reconstructed from recorded evidence", because Studio was not told which application made these calls and must not imply it was your checkout code. It is not history either: it has no row of its own, so it never appears in the list beside the journeys you saved.
+An inspected journey claims nothing about where the traffic came from. Its badge reads **Not recorded as a session** and its trace is captioned "Reconstructed from recorded evidence", because PayPal Emulator was not told which application made these calls and must not imply it was your checkout code. It is not history either: it has no row of its own, so it never appears in the list beside the journeys you saved.
 
-A root that is not a checkout carries no checklist, and that is deliberate. The six steps are the checkout guide: "order created through Studio", "buyer approved", "capture completed or failed". Not one of them is a claim about a subscription, an invoice, a payout, a dispute or a single delivery, so drawing them over one would be six steps waiting for evidence that was never due. Such a journey says so in one line and keeps everything that is really there: the trace, the resource map, and the evidence behind each row.
+A root that is not a checkout carries no checklist, and that is deliberate. The six steps are the checkout guide: "order created through PayPal Emulator", "buyer approved", "capture completed or failed". Not one of them is a claim about a subscription, an invoice, a payout, a dispute or a single delivery, so drawing them over one would be six steps waiting for evidence that was never due. Such a journey says so in one line and keeps everything that is really there: the trace, the resource map, and the evidence behind each row.
 
 A retried call reads as one operation. Two recorded calls carrying the same `PayPal-Request-Id` are one request and its retry, because that header is an idempotency key, so the trace labels them "Attempt 1 of 2" and "Attempt 2 of 2" of one idempotent request rather than showing two unrelated rows. A call sent without the header is grouped with nothing, which the Correlation panel says outright.
 
-A reported transaction stays a later match. Transaction Search reports a payment hours after it happened, and the reporting row is a different record from the Orders v2 order: it appears on the trace as its own row, noted as a later match, and as its own chip in the resource map, labeled `Reported transaction`. Studio never merges the two, so seeing both is not a duplicate, and an id is matched together with its kind so that a `transaction_id` which happens to equal an order id cannot put one call on two stories.
+A reported transaction stays a later match. Transaction Search reports a payment hours after it happened, and the reporting row is a different record from the Orders v2 order: it appears on the trace as its own row, noted as a later match, and as its own chip in the resource map, labeled `Reported transaction`. PayPal Emulator never merges the two, so seeing both is not a duplicate, and an id is matched together with its kind so that a `transaction_id` which happens to equal an order id cannot put one call on two stories.
 
 ## What the inspector can read
 
@@ -129,35 +129,35 @@ Every saved or inspected journey ends with **Export debugging session**: one zip
 
 Type what you did and what you expected under **Reproduction notes**, then press **Preview export**. Nothing is saved yet: the preview is the archive, file by file, with every file's full contents and its exact size. Uncheck a record under **Records to include** and the preview is rebuilt without it. Editing the notes, or a rebuild that did not finish, asks you to update the preview first, so what you save is always what you read. **Save debugging session** writes the zip from your browser; **Discard preview** throws it away.
 
-The folder opens without Studio running. It holds:
+The folder opens without PayPal Emulator running. It holds:
 
 - `README.md`: the journey, the trace as a table pointing at each record's file, what was left out, and the redaction rules.
-- `manifest.json`: the format and version, when it was exported, the Studio version, the mode and the active sandbox profile's display name, every record with its source, every omission, the limits, and the file list with sizes.
+- `manifest.json`: the format and version, when it was exported, the PayPal Emulator version, the mode and the active sandbox profile's display name, every record with its source, every omission, the limits, and the file list with sizes.
 - `trace.json`: the trace rows in order, each pointing at the record behind it.
-- `requests/`: one file per call, with the forwarded request headers, both bodies, PayPal's debug id and request id, the ids the call named, and the error explanation Studio shows for a failed call.
+- `requests/`: one file per call, with the forwarded request headers, both bodies, PayPal's debug id and request id, the ids the call named, and the error explanation PayPal Emulator shows for a failed call.
 - `webhooks/`: one file per delivery, with PayPal's signature headers, the payload, the verification verdict, and every forwarding attempt with its status and error.
 - `resources/`: the order's stored state and any Transaction Search rows that reference it.
 - `notes.md`: your reproduction notes, when you wrote any.
 
-Every record names its source: the Studio emulator, PayPal's sandbox, a cassette replay, or unconfirmed. An emulator record says in its own file that it is synthetic, so it cannot be mistaken for sandbox evidence once the folder leaves your machine.
+Every record names its source: the PayPal Emulator emulator, PayPal's sandbox, a cassette replay, or unconfirmed. An emulator record says in its own file that it is synthetic, so it cannot be mistaken for sandbox evidence once the folder leaves your machine.
 
 What the export removes, and what it keeps:
 
-- Bodies go through the same masking Studio applies when it records a call: tokens, client secrets, passwords, card numbers and security codes, and bank account numbers are masked by key. Names, postal addresses, phone numbers, email addresses, card-shaped numbers, credentials in a URL and long opaque tokens are then replaced with `[redacted]` wherever they appear, your notes included. REST paths and PayPal's links stay whole.
-- Headers are an allow-list: the request headers the proxy forwards, with `Authorization` reduced to its scheme, and a delivery's content type and PayPal signature headers. Studio's own metadata is limited to the fields the manifest names; no credential, environment value or profile secret is read.
-- One record's file is at most 64 KiB and the whole archive at most 2 MiB. A payload over the first limit is cut and marked in place; past the second, the newest records are left out. Either way the manifest and the README say which record, and why, alongside anything Studio never held: a body the proxy cut at 10,000 or 20,000 characters when it recorded it, a delivery with no forwarding attempt, a resource with no stored snapshot.
+- Bodies go through the same masking PayPal Emulator applies when it records a call: tokens, client secrets, passwords, card numbers and security codes, and bank account numbers are masked by key. Names, postal addresses, phone numbers, email addresses, card-shaped numbers, credentials in a URL and long opaque tokens are then replaced with `[redacted]` wherever they appear, your notes included. REST paths and PayPal's links stay whole.
+- Headers are an allow-list: the request headers the proxy forwards, with `Authorization` reduced to its scheme, and a delivery's content type and PayPal signature headers. PayPal Emulator's own metadata is limited to the fields the manifest names; no credential, environment value or profile secret is read.
+- One record's file is at most 64 KiB and the whole archive at most 2 MiB. A payload over the first limit is cut and marked in place; past the second, the newest records are left out. Either way the manifest and the README say which record, and why, alongside anything PayPal Emulator never held: a body the proxy cut at 10,000 or 20,000 characters when it recorded it, a delivery with no forwarding attempt, a resource with no stored snapshot.
 
 Exporting only reads. It writes no row, no file and no setting, and it calls neither PayPal nor anything else, so you can export the same journey as often as you like. There is no upload and no share link: the zip exists only where you save it.
 
 ## What a recording leaves out
 
-- Studio sees what its proxy answered and what was delivered to it. Work done in PayPal's own dashboard, and anything your server settles without calling PayPal, leaves no evidence here.
-- The session id is Studio's own. The proxy route is the only thing that writes it, and it is never forwarded to PayPal: nothing tells PayPal which local recording you happen to be making.
-- On PayPal's sandbox a webhook only reaches Studio through the Cloudflare tunnel or poll mode ([tunnel, forwarding and verification](/docs/webhooks)). With neither running, steps 5 and 6 wait for a delivery that has nowhere to arrive.
+- PayPal Emulator sees what its proxy answered and what was delivered to it. Work done in PayPal's own dashboard, and anything your server settles without calling PayPal, leaves no evidence here.
+- The session id is PayPal Emulator's own. The proxy route is the only thing that writes it, and it is never forwarded to PayPal: nothing tells PayPal which local recording you happen to be making.
+- On PayPal's sandbox a webhook only reaches PayPal Emulator through the Cloudflare tunnel or poll mode ([tunnel, forwarding and verification](/docs/webhooks)). With neither running, steps 5 and 6 wait for a delivery that has nowhere to arrive.
 - Also on the sandbox, an approval event settles step 3 only if your webhook subscription includes `CHECKOUT.ORDER.APPROVED`. Otherwise that step settles from the order's own status or from the capture that followed, which is the precedence above doing its job rather than a gap.
-- While PayPal has not answered a signature check, Studio holds the delivery instead of guessing: step 5 waits, and an unauthenticated event is never forwarded to your handler.
+- While PayPal has not answered a signature check, PayPal Emulator holds the delivery instead of guessing: step 5 waits, and an unauthenticated event is never forwarded to your handler.
 - Offline the emulator signs and delivers locally, so all six steps can settle with no tunnel, no subscription, and no PayPal account. What such a recording cannot prove is anything about PayPal itself ([modes](/docs/modes)).
 
 ## Retention
 
-Studio keeps the newest 500 recorded API calls and prunes the rest, checked once every fifty writes, so the log sits at that number or a little over it. A journey's calls are exempt: a recording that is still open, and a journey you chose to save, keep every call their session captured however far down the log it has fallen, because a journey whose evidence was swept is a journey that lies about what happened. A discarded recording claims nothing, so its calls are pruned like any other.
+PayPal Emulator keeps the newest 500 recorded API calls and prunes the rest, checked once every fifty writes, so the log sits at that number or a little over it. A journey's calls are exempt: a recording that is still open, and a journey you chose to save, keep every call their session captured however far down the log it has fallen, because a journey whose evidence was swept is a journey that lies about what happened. A discarded recording claims nothing, so its calls are pruned like any other.

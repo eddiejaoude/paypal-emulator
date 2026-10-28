@@ -40,7 +40,7 @@ import { cn } from "@/lib/cn";
  *
  *   ONE ROW PER CALL. A request and its response are the same event, so a row
  *   is `label pill at the source lane -> line -> arrowhead -> status at the
- *   destination lane`. Four lanes for the same reason: the hop through Studio
+ *   destination lane`. Four lanes for the same reason: the hop through PayPal Emulator
  *   is a suffix on the pill rather than two extra rows.
  *
  *   ONE HEIGHT PER ROW. Rows used to be 79 to 156px tall because their content
@@ -66,11 +66,16 @@ import { cn } from "@/lib/cn";
 const LANE_LABELS: Record<LaneId, string> = {
   customer: "Customer",
   app: "Your app",
-  studio: "Studio",
+  paypalEmulator: "PayPal Emulator",
   paypal: "PayPal",
 };
 
-const LANE_ORDER: readonly LaneId[] = ["customer", "app", "studio", "paypal"];
+const LANE_ORDER: readonly LaneId[] = [
+  "customer",
+  "app",
+  "paypalEmulator",
+  "paypal",
+];
 
 export const LANES: ReadonlyArray<{ id: LaneId; label: string }> =
   LANE_ORDER.map((id) => ({ id, label: LANE_LABELS[id] }));
@@ -78,7 +83,7 @@ export const LANES: ReadonlyArray<{ id: LaneId; label: string }> =
 const LANE_INDEX: Record<LaneId, number> = {
   customer: 0,
   app: 1,
-  studio: 2,
+  paypalEmulator: 2,
   paypal: 3,
 };
 
@@ -177,7 +182,7 @@ export function outcomeTone(outcome: Outcome): Tone {
 
 /**
  * The tone of the fact a row records. An absence carries its own tone from
- * the projection, because "Studio is still listening" (blue) and "nothing is
+ * the projection, because "PayPal Emulator is still listening" (blue) and "nothing is
  * due" (zinc) are two different absences and the trace has to agree with the
  * checklist about which one it is looking at.
  */
@@ -206,14 +211,14 @@ function pillSummary(event: JourneyEvent): string | undefined {
 }
 
 /**
- * Whether a pill paints its "via Studio" suffix. A failed call spends its row
+ * Whether a pill paints its "via PayPal Emulator" suffix. A failed call spends its row
  * on the status label instead: 144px of "UNPROCESSABLE_ENTITY" out of the
  * 351px the app lane has leaves 20px of the pill for the suffix, which renders
  * as a bare ellipsis, measured.
  */
-function pillShowsViaStudio(event: JourneyEvent): boolean {
+function pillShowsViaPayPalEmulator(event: JourneyEvent): boolean {
   return (
-    Boolean(event.viaStudio) &&
+    Boolean(event.viaPayPalEmulator) &&
     !(event.outcome === "error" && event.statusLabel)
   );
 }
@@ -221,7 +226,7 @@ function pillShowsViaStudio(event: JourneyEvent): boolean {
 /**
  * A row's accessible name: the recorded facts the pill paints, then the ones
  * it paints only a summary of. It opens with the pill's text in its DOM order
- * (title, summary line, then "via Studio") so a speech-input user can say
+ * (title, summary line, then "via PayPal Emulator") so a speech-input user can say
  * what they see (WCAG 2.5.3, Label in Name). The suffix is last in the DOM
  * because it is the part that disappears: on a narrow lane the title takes
  * the whole first line and the suffix truncates to nothing (measured: 0px of
@@ -237,7 +242,7 @@ function eventLabel(event: JourneyEvent): string {
   return [
     event.title,
     summary ?? "",
-    event.viaStudio ? "via Studio" : "",
+    event.viaPayPalEmulator ? "via PayPal Emulator" : "",
     event.request && summary !== `${event.request.method} ${event.request.path}`
       ? `path ${event.request.path}`
       : "",
@@ -639,7 +644,7 @@ function EventRow({
               {...(selected ? { "aria-current": "true" } : {})}
               aria-label={eventLabel(event)}
               /* A grid, so the DOM can carry the text in the order the name
-                 says it (title, summary line, "via Studio") while the suffix
+                 says it (title, summary line, "via PayPal Emulator") while the suffix
                  is still drawn beside the title: see eventLabel. The title's
                  track is `auto`, so it takes the first line before the
                  suffix's `minmax(0,1fr)` gets anything, the same priority
@@ -684,17 +689,17 @@ function EventRow({
                   {secondLine}
                 </span>
               ) : null}{" "}
-              {/* Dropped on a failed call (pillShowsViaStudio). The Studio
+              {/* Dropped on a failed call (pillShowsViaPayPalEmulator). The PayPal Emulator
                   hop is still in the row's accessible name, in the step
                   panel and in the lanes the row visibly crosses, and a
                   clipped status label is the defect this review item was
                   about. */}
-              {/* zinc-400, not zinc-500: the hop through Studio carries
+              {/* zinc-400, not zinc-500: the hop through PayPal Emulator carries
                   meaning, and zinc-500 on this card measures about 4:1,
                   which axe reports as a serious contrast failure. */}
-              {pillShowsViaStudio(event) ? (
+              {pillShowsViaPayPalEmulator(event) ? (
                 <span className="col-start-3 row-start-1 min-w-0 truncate text-zinc-400">
-                  via Studio
+                  via PayPal Emulator
                 </span>
               ) : null}
             </Button>
@@ -861,8 +866,8 @@ function TraceTableRow({
       </th>
       <td className={TRACE_CELL}>{LANE_LABELS[event.from]}</td>
       <td className={TRACE_CELL}>
-        {event.viaStudio
-          ? `${LANE_LABELS[event.to]}, via Studio`
+        {event.viaPayPalEmulator
+          ? `${LANE_LABELS[event.to]}, via PayPal Emulator`
           : LANE_LABELS[event.to]}
       </td>
       <td className={cn(TRACE_CELL, "whitespace-nowrap tabular-nums")}>
@@ -1174,7 +1179,7 @@ export function JourneyTrace({
           </span>
         </span>
         {/* One row at 36px whenever the chips fit, which is every journey
-            Studio has drawn so far. Three unobserved chips ("No id recorded
+            PayPal Emulator has drawn so far. Three unobserved chips ("No id recorded
             · Not observed yet" three times) and three 17-character resource
             ids need 796px of the 725px this footer has at 1440, so they wrap
             onto a second line rather than clip: `justify-end`

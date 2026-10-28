@@ -38,7 +38,7 @@ describe("generateSdkCode", () => {
       headers: {
         ...RECORDED_AUTH,
         "content-type": "application/json",
-        "paypal-request-id": "studio-123",
+        "paypal-request-id": "paypal-emulator-123",
         prefer: "return=representation",
       },
       body: "{}",
@@ -50,7 +50,7 @@ describe("generateSdkCode", () => {
     expect(result.code).toContain(
       `await ordersController.captureOrder({
       id: "ORD-CAPTURE-1",
-      paypalRequestId: "studio-123",
+      paypalRequestId: "paypal-emulator-123",
       prefer: "return=representation",
       body: {},
     });`,
@@ -233,7 +233,7 @@ describe("generateSdkCode", () => {
       "as a list in its own format",
     ],
     [
-      "a body Studio redacted when it recorded it",
+      "a body PayPal Emulator redacted when it recorded it",
       {
         method: "POST",
         path: "/v3/vault/payment-tokens",
@@ -242,7 +242,7 @@ describe("generateSdkCode", () => {
       "redacted",
     ],
     [
-      "a body Studio stored truncated",
+      "a body PayPal Emulator stored truncated",
       {
         method: "POST",
         path: "/v2/checkout/orders",

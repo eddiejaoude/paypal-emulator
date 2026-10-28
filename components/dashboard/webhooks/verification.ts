@@ -27,8 +27,8 @@ export function verificationChip(event: WebhookEvent): {
   switch (event.verification) {
     case "verified":
       return { label: "Verified by PayPal", className: "text-green-400" };
-    case "studio-signed":
-      return { label: "Studio-signed", className: "text-sky-400" };
+    case "paypal-emulator-signed":
+      return { label: "PayPal Emulator-signed", className: "text-sky-400" };
     case "polled":
       return { label: "Polled", className: "text-orange-400" };
     case "failed":
@@ -37,7 +37,9 @@ export function verificationChip(event: WebhookEvent): {
       return { label: "Verification pending", className: "text-amber-400" };
     default:
       return {
-        label: isSyntheticEvent(event.id) ? "Studio-signed" : "Unverified",
+        label: isSyntheticEvent(event.id)
+          ? "PayPal Emulator-signed"
+          : "Unverified",
         className: "text-zinc-400",
       };
   }
@@ -48,34 +50,34 @@ export function verificationDetail(event: WebhookEvent): string {
   switch (event.verification) {
     case "verified":
       return "Verified: PayPal confirmed this delivery's signature.";
-    case "studio-signed":
+    case "paypal-emulator-signed":
       return (
-        "Studio-signed: signed with Studio\u2019s offline key over this exact " +
+        "PayPal Emulator-signed: signed with PayPal Emulator\u2019s offline key over this exact " +
         "body and checked locally, so tampering is caught. Verifiable against " +
         "the emulator; PayPal never delivered it."
       );
     case "polled":
       return (
-        "Polled: fetched from PayPal's API and re-signed with Studio's " +
-        "offline key. Verifiable through Studio's proxy/emulator; PayPal " +
+        "Polled: fetched from PayPal's API and re-signed with PayPal Emulator's " +
+        "offline key. Verifiable through PayPal Emulator's proxy/emulator; PayPal " +
         "itself never delivered it, so PayPal cannot verify it."
       );
     case "failed":
       return (
         "FAILED: the signature did not verify. Treat this payload as " +
-        "untrusted: Studio did not act on it."
+        "untrusted: PayPal Emulator did not act on it."
       );
     case "verification-pending":
       return (
-        "Verification pending: Studio could not reach PayPal to check this " +
+        "Verification pending: PayPal Emulator could not reach PayPal to check this " +
         "signature, so it is being held rather than judged. PayPal was asked " +
-        "to deliver it again (Studio answered with a retryable status), and " +
+        "to deliver it again (PayPal Emulator answered with a retryable status), and " +
         "you can ask PayPal now with Re-verify. Nothing is forwarded or " +
         "applied until an answer arrives."
       );
     default:
       return isSyntheticEvent(event.id)
-        ? "Synthetic event (sample or simulator): signed with Studio\u2019s offline key; verifiable against the emulator."
+        ? "Synthetic event (sample or simulator): signed with PayPal Emulator\u2019s offline key; verifiable against the emulator."
         : "Not verified: needs credentials and an active tunnel-registered webhook.";
   }
 }

@@ -49,7 +49,7 @@ export function useHealthNavStatus(contextKey: string): HealthNavState {
       if (showLoading) setState({ phase: "loading" });
 
       try {
-        const response = await fetch("/api/studio/health", {
+        const response = await fetch("/api/paypal-emulator/health", {
           cache: "no-store",
           signal: request.signal,
         });

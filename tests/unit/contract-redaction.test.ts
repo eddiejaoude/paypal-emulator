@@ -7,7 +7,7 @@
  * them and assert the printed bytes contain none of them.
  *
  * The sentinels are unique, so a failure names exactly which field got
- * through. The rules themselves are Studio's (lib/redact.ts by key,
+ * through. The rules themselves are PayPal Emulator's (lib/redact.ts by key,
  * lib/scrub.ts by shape) and have their own tests; what is pinned here is that
  * the contract suite's printing path runs BOTH of them.
  */
@@ -148,14 +148,14 @@ describe("redactHeaders", () => {
   it("keeps the auth scheme and drops the credential", () => {
     const printed = redactHeaders({
       authorization: `Bearer ${ACCESS_TOKEN}`,
-      "paypal-request-id": "studio-contract-abc-1-order-create",
+      "paypal-request-id": "emulator-contract-abc-1-order-create",
     });
     expect(printed.authorization).toContain("Bearer");
     expect(printed.authorization).not.toContain(ACCESS_TOKEN);
     // A request id is the opposite of a secret: it is what a replay is keyed
     // on, and a reader needs to see it.
     expect(printed["paypal-request-id"]).toBe(
-      "studio-contract-abc-1-order-create",
+      "emulator-contract-abc-1-order-create",
     );
   });
 

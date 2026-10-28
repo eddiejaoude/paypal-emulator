@@ -706,7 +706,7 @@ describe("the body a handler is given", () => {
   });
 
   it("passes the two verbatim fields on as sent, and only on their own operation", () => {
-    // Studio's own offline plan id survives the plan create, and nowhere
+    // PayPal Emulator's own offline plan id survives the plan create, and nowhere
     // else: an order has no such exemption.
     expect(
       documentedBody("POST", PLANS, { ...plan, id: "P-OFFLINE-PRO-USD" }),
@@ -902,7 +902,7 @@ describe("Orders v2", () => {
       violations("POST", ["v2", "checkout", "orders"], {
         intent: "CAPTURE",
         purchase_units: [unit],
-        studio_was_here: true,
+        paypal_emulator_was_here: true,
       }),
     ).toEqual([]);
   });
@@ -1034,7 +1034,7 @@ describe("Subscriptions v1", () => {
   });
 
   it("takes the emulator's own short plan and product ids", () => {
-    // PayPal fixes these at 26 and 22 characters; Studio mints readable ones.
+    // PayPal fixes these at 26 and 22 characters; PayPal Emulator mints readable ones.
     expect(
       violations("POST", ["v1", "billing", "subscriptions"], {
         plan_id: SAMPLE_PLANS.snackBoxWeekly,
@@ -1347,7 +1347,7 @@ describe("Catalog products v1", () => {
   it("requires the type the emulator used to invent", () => {
     expect(
       violations("POST", ["v1", "catalogs", "products"], {
-        name: "Studio",
+        name: "PayPal Emulator",
       }).map((d) => [d.field, d.issue]),
     ).toEqual([["/type", "MISSING_REQUIRED_PARAMETER"]]);
   });
@@ -1355,7 +1355,7 @@ describe("Catalog products v1", () => {
   it("refuses a type and a category outside PayPal's lists", () => {
     expect(
       violations("POST", ["v1", "catalogs", "products"], {
-        name: "Studio",
+        name: "PayPal Emulator",
         type: "SUBSCRIPTION",
         category: "VIBES",
       }).map((d) => [d.field, d.issue, d.value]),
@@ -1381,7 +1381,7 @@ describe("Webhooks v1", () => {
     ).toEqual([["/event_types/1/name", "MISSING_REQUIRED_PARAMETER"]]);
   });
 
-  it("requires all seven verification fields, and takes Studio's webhook id", () => {
+  it("requires all seven verification fields, and takes PayPal Emulator's webhook id", () => {
     expect(
       violations(
         "POST",

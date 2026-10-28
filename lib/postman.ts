@@ -168,7 +168,7 @@ function buildPostmanItem(
           }
         : {}),
       description:
-        `Recorded by PayPal Studio at ${entry.createdAt}: ` +
+        `Recorded by PayPal Emulator at ${entry.createdAt}: ` +
         `${entry.status === 0 ? "network error" : entry.status} in ${entry.durationMs}ms ` +
         `against the ${entry.target}` +
         (entry.debugId ? ` (debug_id ${entry.debugId})` : ""),
@@ -185,11 +185,11 @@ export function buildPostmanCollection(
     info: {
       name: options.name,
       description:
-        "Requests recorded by PayPal Studio's proxy. Credentials were never " +
+        "Requests recorded by PayPal Emulator's proxy. Credentials were never " +
         `stored, so a bearer Authorization header reads {{${TOKEN_VARIABLE}}} ` +
         `and the token exchange's Basic auth reads {{${CLIENT_ID_VARIABLE}}} ` +
         `and {{${CLIENT_SECRET_VARIABLE}}}: set those variables (and baseUrl, ` +
-        "if Studio is not on its default port) before running anything.",
+        "if PayPal Emulator is not on its default port) before running anything.",
       schema: POSTMAN_SCHEMA,
     },
     // Oldest first, like the HAR: the collection reads as the session.

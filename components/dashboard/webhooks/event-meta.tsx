@@ -1,8 +1,8 @@
 /**
  * The drawer's meta. Received, verified, forwarded and processed are four
  * INDEPENDENT states — none of them implies another — so they are drawn as a
- * directed pipeline whose connectors carry DIRECTION (PayPal → Studio →
- * your app), never a propagated status: a delivery Studio refused to forward
+ * directed pipeline whose connectors carry DIRECTION (PayPal → PayPal Emulator →
+ * your app), never a propagated status: a delivery PayPal Emulator refused to forward
  * can still be signed, stored and applied, and the strip must not read as a
  * single flow that failed or succeeded together.
  */
@@ -30,8 +30,8 @@ import {
  *
  *   ok       settled and good (delivered, verified, applied)
  *   failed   the stage itself judged badly (signature failed, handler
- *            errored, Studio's own apply threw)
- *   blocked  Studio refused — a policy decision, not a handler failure
+ *            errored, PayPal Emulator's own apply threw)
+ *   blocked  PayPal Emulator refused — a policy decision, not a handler failure
  *   pending  waiting on an answer that has not arrived
  *   none     over, or never ran, with nothing to grade
  */
@@ -42,7 +42,7 @@ interface PipelineStage {
   /**
    * Which leg of the transfer this stage sits on, in the vocabulary the
    * transfer union uses (`direction: inbound | outbound`). `null` for the
-   * two Studio-internal steps, which move no payload.
+   * two PayPal Emulator-internal steps, which move no payload.
    */
   direction: "inbound" | "outbound" | null;
   /** The leg in words — who hands the payload to whom. */
@@ -73,7 +73,7 @@ const OUTCOME_TEXT: Record<StageOutcome, string> = {
 function verificationOutcome(event: WebhookEvent): StageOutcome {
   switch (event.verification) {
     case "verified":
-    case "studio-signed":
+    case "paypal-emulator-signed":
       return "ok";
     case "failed":
       return "failed";
@@ -104,32 +104,32 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
     {
       name: "Received",
       direction: "inbound",
-      route: "PayPal → Studio",
+      route: "PayPal → PayPal Emulator",
       verdict: fmtDateTimeShort(event.timestamp),
       outcome: "ok",
     },
     {
       name: "Verified",
       direction: null,
-      route: "Studio check",
+      route: "PayPal Emulator check",
       verdict: chip.label,
       outcome: verificationOutcome(event),
     },
     {
       name: "Forwarded",
       direction: "outbound",
-      route: "Studio → your app",
+      route: "PayPal Emulator → your app",
       verdict: event.status,
       outcome: forwardOutcome(event.status),
       hint:
         event.status === "BLOCKED"
-          ? "Studio refused to forward this delivery: it did not pass signature verification."
+          ? "PayPal Emulator refused to forward this delivery: it did not pass signature verification."
           : undefined,
     },
     {
       name: "Processed",
       direction: null,
-      route: "Studio data",
+      route: "PayPal Emulator data",
       verdict:
         event.processed === true
           ? "Applied"
@@ -146,14 +146,14 @@ function stagesFor(event: WebhookEvent): PipelineStage[] {
             : "none",
       hint:
         event.processed === true
-          ? "Studio applied this event to its own tables."
+          ? "PayPal Emulator applied this event to its own tables."
           : event.processed === false
-            ? // A row with no reason is one Studio never tried to apply, or
+            ? // A row with no reason is one PayPal Emulator never tried to apply, or
               // one recorded before reasons were (#876).
               event.processedReason
               ? PROCESSED_REASONS[event.processedReason]
-              : "Studio did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself."
-            : "This event predates Studio tracking whether it applied events, and the code that stored it swallowed processing errors, so neither answer can be claimed.",
+              : "PayPal Emulator did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself."
+            : "This event predates PayPal Emulator tracking whether it applied events, and the code that stored it swallowed processing errors, so neither answer can be claimed.",
     },
   ];
 }
@@ -346,7 +346,7 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           data-testid="fault-case"
         >
           <p className="text-xs font-medium text-sky-300">
-            Studio-generated test: {FAULT_CASES[event.faultCase].label}
+            PayPal Emulator-generated test: {FAULT_CASES[event.faultCase].label}
           </p>
           <p className="mt-1 text-xs text-sky-200/80">
             {FAULT_CASES[event.faultCase].detail}
@@ -376,9 +376,9 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
             // fault case can only carry a block reason when its signature
             // failed (decideFaultForward), so the sentence names that.
             <p className="mt-1 text-xs text-orange-200/80">
-              Studio&apos;s forward policy refuses a delivery whose signature
-              fails verification. This test sends it anyway, because your
-              handler&apos;s refusal is what it tests.
+              PayPal Emulator&apos;s forward policy refuses a delivery whose
+              signature fails verification. This test sends it anyway, because
+              your handler&apos;s refusal is what it tests.
             </p>
           ) : (
             <p className="mt-1 text-xs text-orange-200/80">
@@ -387,8 +387,8 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           )}
           {event.status !== "BLOCKED" && !event.faultCase && (
             <p className="mt-1 text-xs text-red-300">
-              Relayed because STUDIO_FORWARD_UNVERIFIED=true. Unset it to
-              restore the fail-closed default.
+              Relayed because PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true. Unset it
+              to restore the fail-closed default.
             </p>
           )}
         </div>

@@ -25,7 +25,7 @@ import {
   TREND_BUCKETS,
   type InboxCall,
 } from "@/lib/error-groups";
-import { STUDIO_ORIGINS } from "@/lib/proxy-headers";
+import { PAYPAL_EMULATOR_ORIGINS } from "@/lib/proxy-headers";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 
 tempDataDir("error-groups", {
@@ -116,7 +116,7 @@ describe("grouping failed calls", () => {
     ).toBe("sample");
   });
 
-  it("never merges a failure Studio sent itself with the same failure from the app", () => {
+  it("never merges a failure PayPal Emulator sent itself with the same failure from the app", () => {
     // #1052: an Explorer send and the app's own call to the same endpoint
     // can fail identically, and "your traffic" would be false for one.
     const inbox = groupFailures([
@@ -136,7 +136,7 @@ describe("grouping failed calls", () => {
     expect(sourceOf("req-unlisted")).toBe("unlisted");
     // The inbox renders REQUEST_SOURCE_LABELS[group.source], so every
     // sender it can be handed has to have a name there.
-    for (const origin of [...STUDIO_ORIGINS, "unlisted"] as const) {
+    for (const origin of [...PAYPAL_EMULATOR_ORIGINS, "unlisted"] as const) {
       expect(REQUEST_SOURCE_LABELS[origin], origin).toBeTruthy();
     }
   });
@@ -172,19 +172,22 @@ describe("grouping failed calls", () => {
   it.each([
     ["no response", 0, "", "network"],
     [
-      "a Studio refusal",
+      "a PayPal Emulator refusal",
       413,
-      JSON.stringify({ name: "STUDIO_PAYLOAD_TOO_LARGE", message: "Too big" }),
-      "studio-refusal",
+      JSON.stringify({
+        name: "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
+        message: "Too big",
+      }),
+      "paypal-emulator-refusal",
     ],
     [
       "a strict cassette miss",
       409,
       JSON.stringify({
-        name: "STUDIO_CASSETTE_MISS",
+        name: "PAYPAL_EMULATOR_CASSETTE_MISS",
         details: [{ issue: "CASSETTE_MISS" }],
       }),
-      "studio-refusal",
+      "paypal-emulator-refusal",
     ],
     ["a 401 with an empty body", 401, "", "authentication"],
     [

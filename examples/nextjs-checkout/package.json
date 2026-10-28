@@ -2,7 +2,7 @@
   "name": "nextjs-checkout",
   "version": "0.1.0",
   "private": true,
-  "description": "Independent Next.js storefront demonstrating a local PayPal Studio checkout.",
+  "description": "Independent Next.js storefront demonstrating a local PayPal Emulator checkout.",
   "license": "MIT",
   "engines": {
     "node": ">=24",

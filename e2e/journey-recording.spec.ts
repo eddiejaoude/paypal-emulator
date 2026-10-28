@@ -7,9 +7,9 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
  * Guided journey recording, end to end (#444, #356).
  *
  * The walk a developer takes on a fresh installation: the empty Journeys
- * page, a source, an open recording, a real checkout through Studio's proxy,
+ * page, a source, an open recording, a real checkout through PayPal Emulator's proxy,
  * and the saved journey it becomes. Every assertion below is about evidence
- * Studio recorded, because that is the whole claim of the feature: a step
+ * PayPal Emulator recorded, because that is the whole claim of the feature: a step
  * checks itself off from a request, a response, a resource state, a webhook
  * payload or a forwarding attempt, and from nothing else.
  *
@@ -22,7 +22,7 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
  * server state, so the session and the steps it has already checked off have
  * to survive a page that was thrown away and rendered again.
  *
- * This project runs offline with STUDIO_FORWARD_URL empty
+ * This project runs offline with PAYPAL_EMULATOR_FORWARD_URL empty
  * (playwright.config.ts), so the handler step has nothing to forward to and
  * settles as "Not configured" rather than waiting on a target that does not
  * exist. That is the honest answer, and it is the one asserted here.
@@ -49,7 +49,7 @@ function progress(page: Page) {
 /**
  * Land on the record page with no session open.
  *
- * The suite shares one Studio, and a recording is global state by design:
+ * The suite shares one PayPal Emulator, and a recording is global state by design:
  * the proxy can only stamp one session id. A spec that assumed the chooser
  * inherited whatever an earlier run left open, so it discards first, which is
  * also the control this asserts elsewhere.
@@ -89,7 +89,7 @@ test.describe("Guided journey recording", () => {
     // The chooser names the target a session opened now would record, and the
     // recommended source is the developer's own application.
     await expect(
-      page.getByText("Studio will record against the local emulator", {
+      page.getByText("PayPal Emulator will record against the local emulator", {
         exact: false,
       }),
     ).toBeVisible();
@@ -107,7 +107,7 @@ test.describe("Guided journey recording", () => {
     ).toBeVisible();
 
     // A real create order through the proxy, exactly as an SDK pointed at
-    // Studio would send it.
+    // PayPal Emulator would send it.
     const { id } = await createOrder(request, { base: PROXY, amount: "84.00" });
 
     // No reload: the recorded call is what flips the step.
@@ -304,7 +304,7 @@ test.describe("Guided journey recording", () => {
     await expect(
       page.getByText("Incomplete: 2 of 6", { exact: true }),
     ).toBeVisible();
-    await expect(page).toHaveTitle("Journey · PayPal Studio");
+    await expect(page).toHaveTitle("Journey · PayPal Emulator");
     // The save is announced from the persistent live region, and the visible
     // outcome card carries the sentence that names the step.
     await expect(

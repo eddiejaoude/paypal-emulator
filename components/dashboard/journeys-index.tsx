@@ -22,7 +22,7 @@ import { fmtRelativeTime } from "@/lib/format";
 
 /**
  * The Journeys list for issues #444, #356 and #453: recorded evidence and
- * Studio's static learning references, separated so one can never be read as
+ * PayPal Emulator's static learning references, separated so one can never be read as
  * the other.
  *
  * Every row under Your recordings is a journey the developer recorded: a
@@ -155,7 +155,7 @@ function EmptyJourneys() {
   return (
     <EmptyPanel
       title="No journeys recorded yet"
-      message="Record a journey to see your own checkout end to end. If no application is pointed at Studio yet, record the bundled example store instead and read a journey through before you connect anything."
+      message="Record a journey to see your own checkout end to end. If no application is pointed at PayPal Emulator yet, record the bundled example store instead and read a journey through before you connect anything."
       hint="The example store is a bundled application. A saved run remains labeled as example-application recording evidence."
       action={
         <>

@@ -23,14 +23,14 @@ export interface JourneyExample {
 }
 
 const STARTED_AT = "2026-01-15T10:00:00.000Z";
-const PROXY_BASE = "https://studio.example.invalid/api/paypal";
+const PROXY_BASE = "https://paypal-emulator.example.invalid/api/paypal";
 const HANDLER_TARGET = "https://merchant.example.invalid/webhooks/paypal";
 
 function listeningStep(exampleId: string): JourneyStep {
   return {
     id: "listening",
-    title: "Studio is listening",
-    why: "The reference begins at Studio's proxy, where a real journey would first become observable.",
+    title: "PayPal Emulator is listening",
+    why: "The reference begins at PayPal Emulator's proxy, where a real journey would first become observable.",
     state: "completed",
     focusEvent: -1,
     evidence: {
@@ -47,7 +47,7 @@ function listeningStep(exampleId: string): JourneyStep {
 function orderCreatedStep(orderId: string, amount: RecordedMoney): JourneyStep {
   return {
     id: "order-created",
-    title: "Order created through Studio",
+    title: "Order created through PayPal Emulator",
     why: "The create response names the order that every later event must match.",
     state: "completed",
     focusEvent: 0,
@@ -103,14 +103,14 @@ function createOrderEvent(
     durationMs: 180,
     from: "app",
     to: "paypal",
-    viaStudio: true,
+    viaPayPalEmulator: true,
     title: "Create order",
     request: { method: "POST", path: "/v2/checkout/orders" },
     status: "201",
     statusLabel: "CREATED",
     outcome: "success",
     summary:
-      "The illustrative application created an order through Studio's proxy.",
+      "The illustrative application created an order through PayPal Emulator's proxy.",
     evidenceLabel: "Synthetic order id in the illustrative response",
     requestEvidence: {
       intent: "CAPTURE",
@@ -169,7 +169,7 @@ function completedCaptureEvent(
     durationMs: 220,
     from: "app",
     to: "paypal",
-    viaStudio: true,
+    viaPayPalEmulator: true,
     title: "Capture order",
     request: {
       method: "POST",
@@ -211,13 +211,13 @@ function webhookVerifiedEvent(
     id: `${prefix}-webhook-verified`,
     at,
     from: "paypal",
-    to: "studio",
+    to: "paypalEmulator",
     title: "Webhook received and verified",
     detail: "PAYMENT.CAPTURE.COMPLETED",
     note: "Signature verified",
     outcome: "success",
     summary:
-      "Studio received the illustrative event and verified its signature before forwarding it.",
+      "PayPal Emulator received the illustrative event and verified its signature before forwarding it.",
     evidenceLabel: "Synthetic webhook payload and verification result",
     requestEvidence: {
       id: eventId,
@@ -227,7 +227,12 @@ function webhookVerifiedEvent(
     },
     experience: "processing",
     touches: [
-      { kind: "Webhook", to: "Verified", voice: "studio", tone: "green" },
+      {
+        kind: "Webhook",
+        to: "Verified",
+        voice: "paypalEmulator",
+        tone: "green",
+      },
     ],
   };
 }
@@ -264,7 +269,7 @@ function verifiedWebhookStep(eventId: string, captureId: string): JourneyStep {
   return {
     id: "webhook",
     title: "Webhook received and verified",
-    why: "A handler should only receive an event after Studio has authenticated it.",
+    why: "A handler should only receive an event after PayPal Emulator has authenticated it.",
     state: "completed",
     focusEvent: 3,
     evidence: {
@@ -306,7 +311,7 @@ const successfulEvents: readonly JourneyEvent[] = [
     id: "success-handler-accepted",
     at: 2400,
     durationMs: 90,
-    from: "studio",
+    from: "paypalEmulator",
     to: "app",
     title: "Handler accepted",
     request: { method: "POST", path: "/webhooks/paypal" },
@@ -328,7 +333,7 @@ const successfulEvents: readonly JourneyEvent[] = [
         kind: "Webhook",
         from: "Verified",
         to: "Accepted",
-        voice: "studio",
+        voice: "paypalEmulator",
         tone: "green",
       },
     ],
@@ -395,7 +400,7 @@ const rejectedEvents: readonly JourneyEvent[] = [
     durationMs: 210,
     from: "app",
     to: "paypal",
-    viaStudio: true,
+    viaPayPalEmulator: true,
     title: "Capture rejected",
     request: {
       method: "POST",
@@ -424,7 +429,7 @@ const rejectedEvents: readonly JourneyEvent[] = [
       {
         kind: "Capture",
         to: "Not created",
-        voice: "studio",
+        voice: "paypalEmulator",
         tone: "red",
         absent: true,
       },
@@ -434,7 +439,7 @@ const rejectedEvents: readonly JourneyEvent[] = [
     id: "rejected-webhook-not-due",
     at: 1800,
     from: "paypal",
-    to: "studio",
+    to: "paypalEmulator",
     title: "No capture webhook due",
     detail: "No capture was created",
     outcome: "missing",
@@ -451,7 +456,7 @@ const rejectedEvents: readonly JourneyEvent[] = [
       {
         kind: "Webhook",
         to: "Not expected",
-        voice: "studio",
+        voice: "paypalEmulator",
         tone: "zinc",
         absent: true,
       },
@@ -557,7 +562,7 @@ const retryEvents: readonly JourneyEvent[] = [
     id: "retry-handler-attempt-1",
     at: 2400,
     durationMs: 100,
-    from: "studio",
+    from: "paypalEmulator",
     to: "app",
     title: "Handler rejected",
     request: { method: "POST", path: "/webhooks/paypal" },
@@ -583,7 +588,7 @@ const retryEvents: readonly JourneyEvent[] = [
         kind: "Webhook",
         from: "Verified",
         to: "Not accepted",
-        voice: "studio",
+        voice: "paypalEmulator",
         tone: "red",
         absent: true,
       },
@@ -593,7 +598,7 @@ const retryEvents: readonly JourneyEvent[] = [
     id: "retry-handler-attempt-2",
     at: 9500,
     durationMs: 80,
-    from: "studio",
+    from: "paypalEmulator",
     to: "app",
     title: "Handler accepted",
     request: { method: "POST", path: "/webhooks/paypal" },
@@ -616,7 +621,7 @@ const retryEvents: readonly JourneyEvent[] = [
         kind: "Webhook",
         from: "Not accepted",
         to: "Accepted",
-        voice: "studio",
+        voice: "paypalEmulator",
         tone: "green",
       },
     ],
@@ -687,7 +692,7 @@ export const JOURNEY_EXAMPLES: readonly JourneyExample[] = [
       href: "/dashboard/journeys/record?source=example",
     },
     actionDescription:
-      "Run the bundled example store against the local emulator, or switch Studio's target to PayPal sandbox before recording.",
+      "Run the bundled example store against the local emulator, or switch PayPal Emulator's target to PayPal sandbox before recording.",
   },
   {
     description:
@@ -706,7 +711,7 @@ export const JOURNEY_EXAMPLES: readonly JourneyExample[] = [
     journey: WEBHOOK_RETRY_RECOVERED,
     action: null,
     actionDescription:
-      "No run action is available because Studio does not yet have a deterministic handler that fails once and then accepts a manual retry.",
+      "No run action is available because PayPal Emulator does not yet have a deterministic handler that fails once and then accepts a manual retry.",
   },
 ];
 

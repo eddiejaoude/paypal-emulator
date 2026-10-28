@@ -5,7 +5,7 @@
  *
  * This module is deliberately framework-free (no `server-only`, no DB, no
  * fetch) so it runs in three places unchanged: the unit tests, the apply
- * orchestration inside Studio, and the runtime resolver the app imports.
+ * orchestration inside PayPal Emulator, and the runtime resolver the app imports.
  *
  * The two shapes:
  *   CatalogInput   — what the developer writes (see paypal.catalog.ts)
@@ -90,7 +90,7 @@ export function defineCatalog<const T extends CatalogInput>(catalog: T): T {
 // ─── Normalized shape (one entry per PayPal resource) ─────────────────────────
 
 export interface NormalizedProduct {
-  /** The catalog key, e.g. "studio-pro". */
+  /** The catalog key, e.g. "acme-pro". */
   key: string;
   /** The PayPal product id we set explicitly — stable across environments. */
   id: string;

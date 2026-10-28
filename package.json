@@ -1,5 +1,5 @@
 {
-  "name": "studio",
+  "name": "paypal-emulator",
   "version": "0.1.0",
   "private": true,
   "description": "Local developer dashboard for your PayPal integration: inspect orders, subscriptions, webhooks, and customers; test handlers via a built-in stateful PayPal API emulator or a Cloudflare tunnel.",
@@ -101,10 +101,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/eddiejaoude/paypal-dev-studio.git"
+    "url": "git+https://github.com/eddiejaoude/paypal-emulator.git"
   },
-  "homepage": "https://github.com/eddiejaoude/paypal-dev-studio#readme",
+  "homepage": "https://github.com/eddiejaoude/paypal-emulator#readme",
   "bugs": {
-    "url": "https://github.com/eddiejaoude/paypal-dev-studio/issues"
+    "url": "https://github.com/eddiejaoude/paypal-emulator/issues"
   }
 }

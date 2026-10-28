@@ -19,8 +19,8 @@
  *  3. **A non-sandbox host is a hard error, thrown here.** The API base is
  *     hard-coded; `PAYPAL_CONTRACT_API_BASE` exists only so a proxy or a
  *     recorded stand-in can be pointed at (the same seam lib/env.ts offers
- *     Studio itself), and it is validated BEFORE any client is constructed.
- *     Any host that is not PayPal's sandbox throws. Studio has no live mode
+ *     PayPal Emulator itself), and it is validated BEFORE any client is constructed.
+ *     Any host that is not PayPal's sandbox throws. PayPal Emulator has no live mode
  *     to be pointed at any more (#274), but this suite carries real
  *     credentials to a real account, so "it cannot reach production" is
  *     checked here rather than inherited from somebody else's refusal.
@@ -65,7 +65,7 @@ export const REQUIRED_VAR = "PAYPAL_CONTRACT_REQUIRED";
 /**
  * The one value that arms rule 4, and the only other one it accepts.
  *
- * Exactly "1" is the convention every Studio flag already uses
+ * Exactly "1" is the convention every PayPal Emulator flag already uses
  * (lib/env-flags.ts, `pinnedOfflineByEnv`), and for the same reason: a flag
  * that reads `=false` as "yes" is a trap. `0` is spelled out beside it
  * because this one is a GATE — the value a CI job templates in when it wants
@@ -79,8 +79,11 @@ export const REQUIRED_OFF = "0";
  * The prefix every resource this suite creates carries, so anything it leaves
  * behind in the sandbox account is identifiable at a glance — products cannot
  * be deleted through the API, so the name is the only cleanup a human has.
+ * Kept short on purpose: a `<prefix>-<runid>-<label>` request id must stay
+ * under the 40-character opaque-run rule in lib/scrub.ts, or failure output
+ * redacts the one id a reader needs to find the call.
  */
-export const RESOURCE_PREFIX = "studio-contract";
+export const RESOURCE_PREFIX = "emulator-contract";
 
 /**
  * What a developer with no sandbox app needs to know, printed by the skip.
@@ -96,7 +99,7 @@ To run it:
   2. Create a NEW sandbox business account and a NEW REST app on it, used for
      nothing else. This suite creates products, plans, subscriptions and
      webhook endpoints; a throwaway app keeps that residue away from the
-     account you demo Studio with.
+     account you demo PayPal Emulator with.
   3. Write the app's credentials to ${CONTRACT_ENV_FILE} in the repo root
      (gitignored — never commit it):
 
@@ -278,9 +281,9 @@ function contractRequired(env: ContractEnv): boolean {
  * PayPal publishes no prefix or checksum that separates them. So the guard is
  * the HOST: live credentials sent to `api-m.sandbox.paypal.com` earn a 401 and
  * move no money. The PAYPAL_ENVIRONMENT check below is the second half, and
- * it is deliberately not inherited: Studio itself refuses to boot when that
+ * it is deliberately not inherited: PayPal Emulator itself refuses to boot when that
  * variable declares live intent (lib/env-flags.ts), but this suite is a plain
- * vitest process that never loads Studio's env leaf, so a shell carrying the
+ * vitest process that never loads PayPal Emulator's env leaf, so a shell carrying the
  * declaration has to be refused again here.
  */
 export function resolveContractConfig(env: ContractEnv): ContractConfig {

@@ -6,7 +6,7 @@ import {
   getMockPublicUrl,
   getMode,
   getProxyBaseUrl,
-  getStudioOrigin,
+  getPayPalEmulatorOrigin,
   type ForwardUrlSource,
 } from "@/lib/env";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
@@ -22,23 +22,23 @@ import { sandboxSnapshotActive } from "@/lib/state-store";
 /**
  * The block instrumentation.ts prints once when the server starts (#1025):
  * every value a developer, or a coding agent that only reads the terminal,
- * needs to wire an app to Studio, without opening the dashboard to find
+ * needs to wire an app to PayPal Emulator, without opening the dashboard to find
  * Connect.
  *
  * Each value comes from the one helper that already composes it for the UI
  * (lib/env.ts), so the terminal and Connect cannot disagree. The URLs follow
- * the port Studio is bound to (`getStudioPort`, unless STUDIO_MOCK_URL
+ * the port PayPal Emulator is bound to (`getPayPalEmulatorPort`, unless PAYPAL_EMULATOR_MOCK_URL
  * overrides it), exactly as the dashboard's do. That is only right because
  * Next writes the bound port to process.env.PORT in its `listening` handler
  * before it prepares the app and runs `register()`, under `next dev` and
  * `next start` alike; under `next start` the block prints on the first
- * request, later still (#1037, argued once beside `getStudioPort`).
+ * request, later still (#1037, argued once beside `getPayPalEmulatorPort`).
  *
  * Split into a reader and a pure formatter so the wording is testable without
  * a data dir, and so the reader is the only half that touches state.
  */
 
-/** Where Studio's API calls go, as far as the block has to say it. */
+/** Where PayPal Emulator's API calls go, as far as the block has to say it. */
 export type StartupApiTarget =
   | { kind: "emulator"; pinned: boolean }
   | { kind: "sandbox"; snapshot: boolean };
@@ -56,20 +56,20 @@ export interface StartupWiring {
  * The credential pair the emulator documents (README "Run offline"). Not a
  * secret: the token handler accepts any non-empty pair.
  */
-const EMULATOR_CREDENTIAL = "studio-mock";
+const EMULATOR_CREDENTIAL = "paypal-emulator-mock";
 
-/** Where the dashboard lives under Studio's origin. */
+/** Where the dashboard lives under PayPal Emulator's origin. */
 const DASHBOARD_PATH = "/dashboard";
 
 /**
  * Whether the block stays unprinted: on any CI runner, so CI logs stay
- * stable, and on the one e2e server that sets STUDIO_E2E=1
+ * stable, and on the one e2e server that sets PAYPAL_EMULATOR_E2E=1
  * (playwright.config.ts). The suite's other servers do print it, into their
  * webServer log. `CI` is read the way playwright.config.ts reads it: any
  * non-empty value.
  */
 function startupWiringSuppressed(): boolean {
-  return process.env.STUDIO_E2E === "1" || !!process.env.CI;
+  return process.env.PAYPAL_EMULATOR_E2E === "1" || !!process.env.CI;
 }
 
 /**
@@ -79,7 +79,7 @@ function startupWiringSuppressed(): boolean {
 export async function readStartupWiring(): Promise<StartupWiring> {
   const [mode, mcpEnabled] = await Promise.all([getMode(), isMcpEnabled()]);
   return {
-    origin: getStudioOrigin(),
+    origin: getPayPalEmulatorOrigin(),
     proxyBaseUrl: getProxyBaseUrl(),
     emulatorBaseUrl: getMockPublicUrl(),
     target:
@@ -94,7 +94,7 @@ export async function readStartupWiring(): Promise<StartupWiring> {
 function targetLine(target: StartupApiTarget): string {
   if (target.kind === "emulator") {
     return target.pinned
-      ? `${MODE_LABEL.offline} (locked by STUDIO_OFFLINE=1)`
+      ? `${MODE_LABEL.offline} (locked by PAYPAL_EMULATOR_OFFLINE=1)`
       : MODE_LABEL.offline;
   }
   return target.snapshot
@@ -106,7 +106,7 @@ function targetLine(target: StartupApiTarget): string {
 function forwardLine(forward: StartupWiring["forward"]): string {
   if (!forward) return `none: set ${FORWARD_TARGET_LOCATION}`;
   return forward.source === "env"
-    ? `${forward.url} (from STUDIO_FORWARD_URL)`
+    ? `${forward.url} (from PAYPAL_EMULATOR_FORWARD_URL)`
     : `${forward.url} (saved in Settings)`;
 }
 
@@ -139,7 +139,7 @@ export function formatStartupWiring(wiring: StartupWiring): string {
   ];
   const width = Math.max(...rows.map(([label]) => label.length)) + 1;
   return [
-    "[studio] Wire your app to Studio:",
+    "[paypal-emulator] Wire your app to PayPal Emulator:",
     ...rows.map(
       ([label, value]) => `  ${`${label}:`.padEnd(width + 1)} ${value}`,
     ),

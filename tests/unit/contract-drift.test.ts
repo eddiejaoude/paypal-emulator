@@ -32,10 +32,10 @@ function exchange(
     status,
     body,
     debugId: surface === "sandbox" ? "8a4f2c1de9b07" : null,
-    requestId: "studio-contract-abc-1-plan-create",
+    requestId: "emulator-contract-abc-1-plan-create",
     requestHeaders: {
       authorization: "Bearer ••••••••",
-      "paypal-request-id": "studio-contract-abc-1-plan-create",
+      "paypal-request-id": "emulator-contract-abc-1-plan-create",
     },
   };
 }
@@ -140,7 +140,10 @@ describe("normaliseExchange", () => {
     // A catalog product carries `name`; it is not an error envelope, and
     // reporting `error.name` drift for one would be noise on every run.
     const product = normaliseExchange(
-      exchange("sandbox", 201, { id: "PROD-1", name: "studio-contract-x" }),
+      exchange("sandbox", 201, {
+        id: "PROD-1",
+        name: "emulator-contract-x",
+      }),
     );
     expect(product.errorName).toBeNull();
   });
@@ -426,7 +429,7 @@ describe("formatDrift", () => {
     expect(message).toContain("POST /v1/billing/plans");
     expect(message).toContain("authorization=Bearer ••••••••");
     expect(message).toContain(
-      "paypal-request-id=studio-contract-abc-1-plan-create",
+      "paypal-request-id=emulator-contract-abc-1-plan-create",
     );
   });
 

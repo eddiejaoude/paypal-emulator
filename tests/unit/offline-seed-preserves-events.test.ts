@@ -1,5 +1,5 @@
 /**
- * Re-seeding the offline sample dataset must not destroy deliveries Studio
+ * Re-seeding the offline sample dataset must not destroy deliveries PayPal Emulator
  * received.
  *
  * seedOfflineData() runs on the first dashboard load of an empty store AND on
@@ -8,8 +8,8 @@
  * fixtures developers pull from them, and the handler-coverage evidence built
  * on them. Only the seeder's own MOCK-RCV-* fixtures may be cleared.
  *
- * Runs against a real SQLite file in a temp dir (same harness as
- * migrate-db.test.ts) — the guarantee is about SQL, so it is tested in SQL.
+ * Runs against a real SQLite file in a temp dir — the guarantee is about SQL,
+ * so it is tested in SQL.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { MOCK_EVENT_ID_PREFIX, SAMPLE_EVENTS } from "@/lib/sample-ids";
@@ -108,7 +108,7 @@ describe("seedOfflineData — re-seeding preserves received deliveries", () => {
     const { addEvent, getEvent } = await import("@/lib/webhook-store");
     const { seedOfflineData } = await import("@/lib/emulator/seed");
 
-    // A leftover from an older Studio version whose sample set was bigger.
+    // A leftover from an older PayPal Emulator version whose sample set was bigger.
     await addEvent(receivedEvent(`${MOCK_EVENT_ID_PREFIX}999`, "OLD.SAMPLE"));
     await seedOfflineData("manual");
     expect(await getEvent(`${MOCK_EVENT_ID_PREFIX}999`)).toBe(undefined);

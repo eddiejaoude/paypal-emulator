@@ -414,7 +414,7 @@ test.describe("PayPal API emulator", () => {
     request,
   }) => {
     // The JSON requirement applies to requests that CARRY a body. A capture
-    // and a full refund take none — Studio's own API client sends no
+    // and a full refund take none — PayPal Emulator's own API client sends no
     // Content-Type for either — so demanding the header would break every
     // legitimate caller.
     const order = await createOrder(request, { amount: "31.00" });
@@ -506,10 +506,10 @@ test.describe("PayPal API emulator — request validation", () => {
         purchase_units: [
           {
             amount: { currency_code: "USD", value: "1.00" },
-            studio_was_here: true,
+            paypal_emulator_was_here: true,
           },
         ],
-        studio_was_here: true,
+        paypal_emulator_was_here: true,
       },
     });
     expect(unknownField.status()).toBe(201);
@@ -519,7 +519,7 @@ test.describe("PayPal API emulator — request validation", () => {
     });
     expect(read.status()).toBe(200);
     for (const answer of [created, await read.json()]) {
-      expect(JSON.stringify(answer)).not.toContain("studio_was_here");
+      expect(JSON.stringify(answer)).not.toContain("paypal_emulator_was_here");
     }
   });
 
@@ -682,7 +682,7 @@ test.describe("PayPal API emulator — request validation", () => {
     const noSequence = await request.post(`${MOCK}/v1/billing/plans`, {
       headers: await authed(request),
       data: {
-        product_id: "STUDIO_PRO",
+        product_id: "ACME_PRO",
         name: "Sequenceless",
         billing_cycles: [
           {

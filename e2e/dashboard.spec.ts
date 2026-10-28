@@ -19,10 +19,10 @@ import type { HealthSummary } from "@/lib/health-summary";
  * every page, offline mode clearly badged, sidebar navigation working.
  *
  * The navigation's health summary is driven from here rather than from
- * studio-routes.spec.ts: what it has to agree with is the Health PAGE's own
+ * paypal-emulator-routes.spec.ts: what it has to agree with is the Health PAGE's own
  * render of the same checks, and that page is part of this shell.
  *
- * @route /api/studio/health
+ * @route /api/paypal-emulator/health
  */
 
 test.describe("Dashboard shell & offline mode", () => {
@@ -38,7 +38,7 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.locator("aside").getByText(MODE_LABEL.offline, { exact: true }),
     ).toBeVisible();
-    // The e2e server sets STUDIO_OFFLINE=1, so the environment toggle is
+    // The e2e server sets PAYPAL_EMULATOR_OFFLINE=1, so the environment toggle is
     // locked and explains why — no "Switch to Sandbox" action is offered.
     // The reason comes from lib/mode-copy: #298 rewrote it from "pins
     // offline mode" to name the API target, and a hand-copied fragment of
@@ -63,7 +63,7 @@ test.describe("Dashboard shell & offline mode", () => {
     const card = page.getByTestId("balance-card");
 
     // Offline the figure comes from the emulator's reporting handler, which
-    // derives it from the payments Studio holds — so the card is labelled as
+    // derives it from the payments PayPal Emulator holds — so the card is labelled as
     // emulated rather than presented as an account balance from PayPal.
     await expect(card).toBeVisible();
     await expect(card.getByText("emulator")).toBeVisible();
@@ -266,7 +266,7 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(
         page.getByRole("main").getByRole("heading", { level: 1 }),
       ).toHaveText(title);
-      await expect(page).toHaveTitle(`${title} · PayPal Studio`);
+      await expect(page).toHaveTitle(`${title} · PayPal Emulator`);
     }
 
     // Accounts keeps one home: the page Build & test points at.
@@ -320,7 +320,7 @@ test.describe("Dashboard shell & offline mode", () => {
     });
     await page.goto("/dashboard");
 
-    const studioUrl = page.url();
+    const paypalEmulatorUrl = page.url();
     const storeLink = page
       .locator("aside")
       .getByRole("link", { name: "Open example store in a new tab" });
@@ -329,7 +329,7 @@ test.describe("Dashboard shell & offline mode", () => {
     const store = await popupPromise;
 
     await expect(store).toHaveURL("http://127.0.0.1:2998/");
-    await expect(page).toHaveURL(studioUrl);
+    await expect(page).toHaveURL(paypalEmulatorUrl);
     await store.close();
   });
 
@@ -347,7 +347,7 @@ test.describe("Dashboard shell & offline mode", () => {
 
     const rail = page.locator("aside");
     const notRunning =
-      "Not running. Stop Studio, then run npm run demo to start both.";
+      "Not running. Stop PayPal Emulator, then run npm run demo.";
     const status = rail.getByText(notRunning);
     const storeLink = rail.getByRole("link", {
       name: "Open example store in a new tab",
@@ -450,7 +450,7 @@ test.describe("Dashboard shell & offline mode", () => {
 
     for (const [route, title] of routes) {
       await page.goto(route);
-      await expect(page).toHaveTitle(`${title} · PayPal Studio`);
+      await expect(page).toHaveTitle(`${title} · PayPal Emulator`);
       // Exactly one: the header's copy is gone, so each page ships its own.
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     }
@@ -693,7 +693,7 @@ test.describe("Dashboard shell & offline mode", () => {
     );
     await expect(deliveries).not.toContainText("rejected by your handler");
 
-    const response = await request.get("/api/studio/health");
+    const response = await request.get("/api/paypal-emulator/health");
     expect(response.status()).toBe(200);
     const summary = (await response.json()) as HealthSummary;
 
@@ -753,7 +753,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // on a refusal.
     let streamOpened = false;
     page.on("response", (res) => {
-      if (new URL(res.url()).pathname === "/api/studio/stream")
+      if (new URL(res.url()).pathname === "/api/paypal-emulator/stream")
         streamOpened = true;
     });
 

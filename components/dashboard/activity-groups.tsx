@@ -52,7 +52,7 @@ function describe(subject: ActivityGroupSubject): string {
     case "payment":
       return subject.rowKey === subject.id
         ? `payment ${subject.id}`
-        : `payment ${subject.id}, Studio row ${subject.rowKey}`;
+        : `payment ${subject.id}, PayPal Emulator row ${subject.rowKey}`;
     case "subscription":
       return `subscription ${subject.id}`;
     case "webhook":
@@ -89,7 +89,7 @@ function factsOf(child: ActivityGroupChild): string[] {
         fmtCurrency(child.amount.amount, child.amount.currency),
         ...(child.rowKey === child.resourceId
           ? []
-          : [`Studio row ${child.rowKey}`]),
+          : [`PayPal Emulator row ${child.rowKey}`]),
       ];
     case "webhook":
       return [

@@ -1,13 +1,13 @@
 /**
- * The catalog control surface refuses an environment Studio does not have
+ * The catalog control surface refuses an environment PayPal Emulator does not have
  * (app/api/catalog/[action]/route.ts and its CLI, scripts/catalog.mjs).
  *
  * `catalog:apply -- live` was a real command before #274. Afterwards the
  * route still measured `live` against the running mode and answered 409
- * "Restart Studio in live mode, or target sandbox" — advice to do something
+ * "Restart PayPal Emulator in live mode, or target sandbox" — advice to do something
  * that now refuses to boot, and the CLI passed the env through unvalidated to
  * get it. So an unknown env is answered as unknown, at 400, by both halves,
- * and the sentence says what Studio actually offers.
+ * and the sentence says what PayPal Emulator actually offers.
  *
  * The route is exercised through its exported handlers rather than over HTTP:
  * the refusal happens before any catalog work, so no emulator, no PayPal and
@@ -26,7 +26,7 @@ const ROOT = resolve(__dirname, "../..");
 
 /** The sentence both halves answer with, byte for byte. */
 const UNKNOWN_ENV_MESSAGE =
-  'Unknown environment "live". Studio has no live mode: ' +
+  'Unknown environment "live". PayPal Emulator has no live mode: ' +
   "target offline or sandbox.";
 
 /**
@@ -43,7 +43,7 @@ function controlRequest(path: string, body?: unknown): Request {
 
 /**
  * The route module, imported per call, so `tempDataDir` above has redirected
- * `.studio` before lib/state-store first reads it. Belt and braces since
+ * `.paypal-emulator` before lib/state-store first reads it. Belt and braces since
  * #285: that path is resolved per use, not captured at module load.
  */
 async function catalogRoute() {
@@ -59,7 +59,7 @@ async function refusal(res: Response): Promise<{
   return { status: res.status, ...body };
 }
 
-describe("an environment Studio does not have", () => {
+describe("an environment PayPal Emulator does not have", () => {
   it("is refused by POST /api/catalog/apply with a 400 and no mention of live mode", async () => {
     const { POST } = await catalogRoute();
 
@@ -76,7 +76,7 @@ describe("an environment Studio does not have", () => {
     });
     // The old answer told the developer to restart in a mode that refuses to
     // start. Nothing in the new one can be read as "live is available".
-    expect(answer.message).not.toContain("Restart Studio");
+    expect(answer.message).not.toContain("Restart PayPal Emulator");
     expect(answer.message).not.toContain("live mode,");
   });
 
@@ -117,7 +117,7 @@ describe("an environment Studio does not have", () => {
     const { POST } = await catalogRoute();
 
     // The 400 gate must not swallow the mismatch: `sandbox` is a target
-    // Studio has, this process is offline, and that answer stays a 409 whose
+    // PayPal Emulator has, this process is offline, and that answer stays a 409 whose
     // advice is now actionable again.
     const answer = await refusal(
       await POST(controlRequest("plan", { env: "sandbox" }), {
@@ -127,12 +127,12 @@ describe("an environment Studio does not have", () => {
 
     expect(answer.status).toBe(409);
     expect(answer.name).toBe("CATALOG_ENV_MISMATCH");
-    expect(answer.message).toContain("Restart Studio in sandbox mode");
+    expect(answer.message).toContain("Restart PayPal Emulator in sandbox mode");
   });
 });
 
 describe("the CLI", () => {
-  it("refuses live locally, before it opens a connection to Studio", () => {
+  it("refuses live locally, before it opens a connection to PayPal Emulator", () => {
     let status: number | undefined;
     let stderr = "";
     let stdout = "";
@@ -150,7 +150,7 @@ describe("the CLI", () => {
         // observable rather than inferred.
         env: {
           ...process.env,
-          STUDIO_URL: "http://127.0.0.1:1",
+          PAYPAL_EMULATOR_URL: "http://127.0.0.1:1",
           NO_COLOR: "1",
         },
       });

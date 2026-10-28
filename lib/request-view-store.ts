@@ -35,7 +35,7 @@ export async function getSavedRequestViews(): Promise<RequestView[]> {
     parsed = JSON.parse(raw);
   } catch (cause) {
     console.warn(
-      "[studio] request views: state.json holds saved views that are not JSON, so none are shown.",
+      "[paypal-emulator] request views: state.json holds saved views that are not JSON, so none are shown.",
       cause,
     );
     return [];
@@ -93,7 +93,7 @@ export async function saveRequestView(
   if (views.length >= MAX_SAVED_VIEWS) {
     return {
       saved: false,
-      reason: `Studio keeps ${MAX_SAVED_VIEWS} saved views. Delete one to save another.`,
+      reason: `PayPal Emulator keeps ${MAX_SAVED_VIEWS} saved views. Delete one to save another.`,
     };
   }
   const view: RequestView = {

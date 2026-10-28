@@ -172,9 +172,9 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
           {...{ [PAGE_SEARCH_ATTR]: "" }}
         />
         <p id="requests-filter-q-hint" className="mt-1 text-xs text-zinc-400">
-          Searches every recorded call Studio keeps (the newest 500), not only
-          this page. Values Studio redacted when it recorded a call are not
-          stored, so they cannot be found.
+          Searches every recorded call PayPal Emulator keeps (the newest 500),
+          not only this page. Values PayPal Emulator redacted when it recorded a
+          call are not stored, so they cannot be found.
         </p>
       </div>
       <div>
@@ -302,11 +302,11 @@ function SavedViews({
   const [name, setName] = useState("");
   const save = useServerAction({
     fallbackError:
-      "Studio could not save this view. Reload the page to see whether it was saved, then try again.",
+      "PayPal Emulator could not save this view. Reload the page to see whether it was saved, then try again.",
   });
   const remove = useServerAction({
     fallbackError:
-      "Studio could not delete that view. Reload the page to see whether it is gone, then try again.",
+      "PayPal Emulator could not delete that view. Reload the page to see whether it is gone, then try again.",
   });
 
   function onSave(e: React.FormEvent) {

@@ -2,7 +2,7 @@
  * `components/dashboard/test-lab/simulator-panel`: the order the webhook
  * simulator embeds, as the picker names it (#1003).
  *
- * An order Studio observed before a payer approved it stores `customer: ""`
+ * An order PayPal Emulator observed before a payer approved it stores `customer: ""`
  * (lib/order-mapping.ts orderFromDetail), and the option used to print that
  * field, leaving an empty segment between two separators. It reads the label
  * the Payments list uses now (`customerLabelFor`): the payer's name, else
@@ -32,7 +32,7 @@ function order(id: string, payer: Pick<Order, "customer" | "customerName">) {
   } satisfies Order;
 }
 
-/** The order the picker offers, and so selects, for a one-row Studio. */
+/** The order the picker offers, and so selects, for a one-row PayPal Emulator. */
 function offeredOption(): HTMLOptionElement {
   const picker = screen.getByRole("combobox", { name: /^Order/ });
   return within(picker).getByRole("option", { selected: true });

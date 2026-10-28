@@ -3,19 +3,19 @@
  * tests/stubs/libsql-guard.ts sees native database opens,
  * tests/stubs/env-flags-guard.ts sees every `dataDir()` resolution, and
  * tests/setup.ts wraps Node's filesystem APIs and quarantines the inherited
- * `STUDIO_DATA_DIR` before test modules load.
+ * `PAYPAL_EMULATOR_DATA_DIR` before test modules load.
  *
  * Shared rather than copied because guards that disagree about what counts
  * as inside are a bug waiting to happen: the looser one would pass a path the
  * stricter one refuses, and whichever fires first would decide whether the
- * suite is allowed to touch the developer's real `.studio`.
+ * suite is allowed to touch the developer's real `.paypal-emulator`.
  *
  * Why any of this exists: `lib/state-store.ts` and `lib/db.ts` used to
  * resolve the data dir into a module-level constant, so any static import
- * chain that reached them froze it at the developer's real `.studio` before a
- * test could redirect `STUDIO_DATA_DIR` — and ESM hoists imports above every
+ * chain that reached them froze it at the developer's real `.paypal-emulator` before a
+ * test could redirect `PAYPAL_EMULATOR_DATA_DIR` — and ESM hoists imports above every
  * statement, so `tempDataDir()` on line one is still too late. The suite then
- * read and WROTE live data: rows in `.studio/` arrive only from webhook
+ * read and WROTE live data: rows in `.paypal-emulator/` arrive only from webhook
  * deliveries and can never be re-fetched, and `state.json` holds credential
  * profiles in plaintext that `writeState()` replaces by rename. It surfaced
  * as one arithmetic failure on one machine and passed everywhere else, which
@@ -30,10 +30,10 @@ import { expect } from "vitest";
  * Vitest evaluates the policy setup before each test module, while cwd is the
  * repository root. Capture that root before any test can change directories.
  */
-const REAL_DATA_DIR = resolve(process.cwd(), ".studio");
+const REAL_DATA_DIR = resolve(process.cwd(), ".paypal-emulator");
 
 /**
- * The directory tests/setup.ts points `STUDIO_DATA_DIR` at before each test
+ * The directory tests/setup.ts points `PAYPAL_EMULATOR_DATA_DIR` at before each test
  * file, so that a file which never calls `tempDataDir()` inherits this
  * instead of whatever the process was started with or the previous file left
  * behind. `checkDataDir` refuses it, which is the point: it is a dead end
@@ -46,7 +46,7 @@ const REAL_DATA_DIR = resolve(process.cwd(), ".studio");
  */
 export const QUARANTINE_DATA_DIR = resolve(
   tmpdir(),
-  `studio-test-quarantine-${process.pid}`,
+  `paypal-emulator-test-quarantine-${process.pid}`,
 );
 
 export interface RefusedDataPath {
@@ -58,7 +58,7 @@ export interface RefusedDataPath {
  * Refuse a filesystem argument that names the repository's real data dir.
  *
  * Unlike `refuse`, this policy cannot require every filesystem call to stay
- * under STUDIO_DATA_DIR: unit tests legitimately read source and fixtures.
+ * under PAYPAL_EMULATOR_DATA_DIR: unit tests legitimately read source and fixtures.
  * It protects the one directory no test may touch, even when that directory
  * does not exist, so the check is lexical and runs before Node reaches disk.
  */
@@ -98,7 +98,7 @@ export function refuseRealDataPath(pathLike: unknown): RefusedDataPath | null {
 }
 
 /**
- * The verdict on a `STUDIO_DATA_DIR` value: the resolved throwaway directory,
+ * The verdict on a `PAYPAL_EMULATOR_DATA_DIR` value: the resolved throwaway directory,
  * or why it is not one. A discriminated union rather than a nullable string
  * so a caller that needs the directory cannot reach for it unchecked.
  */
@@ -117,19 +117,19 @@ export function checkDataDir(dir: string | undefined): DataDirVerdict {
     return {
       ok: false,
       reason:
-        "no STUDIO_DATA_DIR is set, so this resolved to whatever `.studio` the " +
+        "no PAYPAL_EMULATOR_DATA_DIR is set, so this resolved to whatever `.paypal-emulator` the " +
         "process happened to be pointed at, which is the developer's real " +
         "one. Call tempDataDir() at the top of the test file",
     };
   }
-  // The temp root, not just "inside STUDIO_DATA_DIR": a test that pointed the
-  // variable at `.studio` itself would otherwise pass its own check.
+  // The temp root, not just "inside PAYPAL_EMULATOR_DATA_DIR": a test that pointed the
+  // variable at `.paypal-emulator` itself would otherwise pass its own check.
   const root = resolve(tmpdir());
   const target = resolve(dir);
   if (target !== root && !target.startsWith(root + sep)) {
     return {
       ok: false,
-      reason: `STUDIO_DATA_DIR is ${target}, which is not under ${root}. A test's data directory must be a throwaway one (tempDataDir())`,
+      reason: `PAYPAL_EMULATOR_DATA_DIR is ${target}, which is not under ${root}. A test's data directory must be a throwaway one (tempDataDir())`,
     };
   }
   if (
@@ -139,7 +139,7 @@ export function checkDataDir(dir: string | undefined): DataDirVerdict {
     return {
       ok: false,
       reason:
-        `STUDIO_DATA_DIR is still the quarantine directory ${QUARANTINE_DATA_DIR} ` +
+        `PAYPAL_EMULATOR_DATA_DIR is still the quarantine directory ${QUARANTINE_DATA_DIR} ` +
         "that tests/setup.ts points every test file at. Nothing set a real one: " +
         "call tempDataDir() at the top of the test file",
     };
@@ -157,7 +157,7 @@ export function checkDataDir(dir: string | undefined): DataDirVerdict {
  * assertions would otherwise read a directory it shares with every other
  * file in the worker. A child inheriting it is the quarantine working as
  * intended: whatever it writes lands in a throwaway directory instead of the
- * developer's real `.studio`, which is the only outcome that matters once
+ * developer's real `.paypal-emulator`, which is the only outcome that matters once
  * the work has left this process and no guard can watch it.
  */
 export function refuseChildDataDir(dir: string | undefined): string | null {
@@ -182,7 +182,7 @@ export function refuseChildDataDir(dir: string | undefined): string | null {
  * and `refuse(<the file being opened>)` are both meaningful.
  */
 export function refuse(path: string): string | null {
-  const verdict = checkDataDir(process.env.STUDIO_DATA_DIR);
+  const verdict = checkDataDir(process.env.PAYPAL_EMULATOR_DATA_DIR);
   if (!verdict.ok) return verdict.reason;
   const full = resolve(path);
   if (full !== verdict.dir && !full.startsWith(verdict.dir + sep)) {

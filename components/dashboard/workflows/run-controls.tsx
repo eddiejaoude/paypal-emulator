@@ -69,7 +69,7 @@ export function RunWorkflowButton({ workflowId }: { workflowId: string }) {
       pendingLabel="Running workflow…"
       variant="primary"
       action={() => runWorkflow(workflowId)}
-      fallbackError="Studio could not start the run. Reload the page to see whether it started, then try again."
+      fallbackError="PayPal Emulator could not start the run. Reload the page to see whether it started, then try again."
     />
   );
 }
@@ -88,7 +88,7 @@ export function ResumeRunButton({
       pendingLabel="Resuming run…"
       variant="primary"
       action={() => resumeWorkflowRun(runId)}
-      fallbackError="Studio could not resume the run. Reload the page to see where it stands, then try again."
+      fallbackError="PayPal Emulator could not resume the run. Reload the page to see where it stands, then try again."
     />
   );
 }
@@ -109,7 +109,7 @@ export function RetryRunButton({
       pendingLabel="Retrying…"
       variant="default"
       action={() => retryWorkflowRun(runId)}
-      fallbackError="Studio could not retry the run. Reload the page to see where it stands, then try again."
+      fallbackError="PayPal Emulator could not retry the run. Reload the page to see where it stands, then try again."
     />
   );
 }

@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 
 import { isRecord } from "@/lib/type-guards";
 
-const DEFAULT_STUDIO_API_BASE = "http://127.0.0.1:2999/api/paypal";
+const DEFAULT_PAYPAL_EMULATOR_API_BASE = "http://127.0.0.1:2999/api/paypal";
 const SANDBOX_API_BASE = "https://api-m.sandbox.paypal.com";
 const SANDBOX_APPROVAL_HOSTNAME = "www.sandbox.paypal.com";
 const SANDBOX_DASHBOARD_URL = "https://developer.paypal.com/dashboard";
@@ -19,11 +19,11 @@ const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1_000;
 
 // The allow-list is the type: two targets, and a third cannot be named. The
 // page selects between them, the webhook route derives one per delivery.
-export const CHECKOUT_TARGETS = ["studio", "sandbox"] as const;
+export const CHECKOUT_TARGETS = ["paypalEmulator", "sandbox"] as const;
 
 export type CheckoutTarget = (typeof CHECKOUT_TARGETS)[number];
 
-export const DEFAULT_CHECKOUT_TARGET: CheckoutTarget = "studio";
+export const DEFAULT_CHECKOUT_TARGET: CheckoutTarget = "paypalEmulator";
 
 /**
  * Why a request never produced a response. The address is the host the demo
@@ -36,7 +36,7 @@ export type CheckoutRequestFailure = {
 };
 
 export type CheckoutTargetCopy = {
-  /** The target as a sentence subject: "Studio returned ...". */
+  /** The target as a sentence subject: "PayPal Emulator returned ...". */
   name: string;
   /** The target as a control label and a status line. */
   label: string;
@@ -58,48 +58,48 @@ export type CheckoutTargetCopy = {
 
 export const CHECKOUT_TARGET_COPY: Record<CheckoutTarget, CheckoutTargetCopy> =
   {
-    studio: {
-      name: "Studio",
-      label: "Studio recording proxy",
+    paypalEmulator: {
+      name: "PayPal Emulator",
+      label: "PayPal Emulator recording proxy",
       activeNote:
-        "Orders, captures, and webhook verification run through Studio's recording proxy on this machine.",
+        "Orders, captures, and webhook verification run through PayPal Emulator's recording proxy on this machine.",
       checkoutNote:
-        "Runs through PayPal Studio on your machine. No live payment is made.",
+        "Runs through PayPal Emulator on your machine. No live payment is made.",
       storyTitle: "A separate app, connected locally",
       storySteps: [
-        "This shop creates an order through Studio's recording proxy on this machine.",
-        "Studio answers with an approval page: its own local one offline, or PayPal's while it proxies to the sandbox.",
-        "Capture goes through Studio, which records the payment and forwards the signed webhook to this app's webhook route.",
+        "This shop creates an order through PayPal Emulator's recording proxy on this machine.",
+        "PayPal Emulator answers with an approval page: its own local one offline, or PayPal's while it proxies to the sandbox.",
+        "Capture goes through PayPal Emulator, which records the payment and forwards the signed webhook to this app's webhook route.",
       ],
       otherTarget:
         "Switch the target at the top of the page to run the same flow against PayPal's sandbox API instead, using your own sandbox credentials.",
-      dashboardLabel: "Open API Requests in Studio",
-      inspect: "Inspect API Requests in Studio, then try again.",
+      dashboardLabel: "Open API Requests in PayPal Emulator",
+      inspect: "Inspect API Requests in PayPal Emulator, then try again.",
       rejected:
-        "Studio did not accept the PayPal request. Inspect API Requests in Studio, then try again.",
+        "PayPal Emulator did not accept the PayPal request. Inspect API Requests in PayPal Emulator, then try again.",
       captured:
-        "The capture completed through Studio. Open Studio to inspect the order request, payment, and forwarded webhook.",
+        "The capture completed through PayPal Emulator. Open PayPal Emulator to inspect the order request, payment, and forwarded webhook.",
       approvalHosts: "the expected local or sandbox hosts",
       requestFailed: ({ address, timedOut }) =>
         timedOut
-          ? `Studio took too long to answer at ${address}, the address PAYPAL_API_BASE resolves to. Check that Studio is running there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`
-          : `Studio could not be reached at ${address}, the address PAYPAL_API_BASE resolves to. Start Studio offline there, or point PAYPAL_API_BASE at the Studio you are running, then try again.`,
+          ? `PayPal Emulator took too long to answer at ${address}, the address PAYPAL_API_BASE resolves to. Check that PayPal Emulator is running there, or point PAYPAL_API_BASE at the PayPal Emulator you are running, then try again.`
+          : `PayPal Emulator could not be reached at ${address}, the address PAYPAL_API_BASE resolves to. Start PayPal Emulator offline there, or point PAYPAL_API_BASE at the PayPal Emulator you are running, then try again.`,
     },
     sandbox: {
       name: "PayPal sandbox",
       label: "PayPal sandbox",
       activeNote:
-        "Orders and captures run against PayPal's sandbox API. PayPal delivers webhooks to a public URL, so a delivery reaches this app through a tunnel: Studio's, or one you run yourself.",
+        "Orders and captures run against PayPal's sandbox API. PayPal delivers webhooks to a public URL, so a delivery reaches this app through a tunnel: PayPal Emulator's, or one you run yourself.",
       checkoutNote:
         "Runs against PayPal's sandbox API with your sandbox credentials. No live payment is made.",
       storyTitle: "The same app, against real sandbox",
       storySteps: [
         "This shop creates an order against PayPal's sandbox Orders v2 API.",
         "PayPal hosts the buyer approval page, and the buyer signs in with a sandbox account.",
-        "Capture is a server call to PayPal. PayPal then delivers the signed webhook to the public URL registered for your app, so it reaches this app's webhook route through Studio's tunnel, or through one you run yourself.",
+        "Capture is a server call to PayPal. PayPal then delivers the signed webhook to the public URL registered for your app, so it reaches this app's webhook route through PayPal Emulator's tunnel, or through one you run yourself.",
       ],
       otherTarget:
-        "Switch the target at the top of the page back to Studio to run the same flow through the recording proxy on your machine, against its offline emulator or proxied to the sandbox.",
+        "Switch the target at the top of the page back to PayPal Emulator to run the same flow through the recording proxy on your machine, against its offline emulator or proxied to the sandbox.",
       dashboardLabel: "Open the PayPal developer dashboard",
       inspect:
         "Check the order in the PayPal developer dashboard, then try again.",
@@ -200,7 +200,7 @@ function isLocalHttpUrl(url: URL): boolean {
 
 /**
  * Resolves the API the demo talks to. Sandbox is a constant because the
- * selector, not an address, chooses it; Studio stays configurable but has to
+ * selector, not an address, chooses it; PayPal Emulator stays configurable but has to
  * be a loopback HTTP server, so production PayPal cannot be reached either way.
  */
 export function checkoutApiBase(target: CheckoutTarget): URL {
@@ -209,11 +209,11 @@ export function checkoutApiBase(target: CheckoutTarget): URL {
   // A value that is not a URL at all gets the same answer as one that is the
   // wrong URL: `new URL` alone would raise "Invalid URL", which names neither
   // the variable at fault nor what a valid one looks like.
-  const value = envValue("PAYPAL_API_BASE", DEFAULT_STUDIO_API_BASE);
+  const value = envValue("PAYPAL_API_BASE", DEFAULT_PAYPAL_EMULATOR_API_BASE);
   const url = URL.canParse(value) ? new URL(value) : null;
   if (!url || !isLocalHttpUrl(url)) {
     throw new Error(
-      "PAYPAL_API_BASE must use HTTP and point to a loopback Studio server without embedded credentials. The demo reaches PayPal through its sandbox target only, and production PayPal is not supported.",
+      "PAYPAL_API_BASE must use HTTP and point to a loopback PayPal Emulator server without embedded credentials. The demo reaches PayPal through its sandbox target only, and production PayPal is not supported.",
     );
   }
 
@@ -221,9 +221,9 @@ export function checkoutApiBase(target: CheckoutTarget): URL {
 }
 
 /**
- * Where a developer inspects what just happened. Studio's dashboard shares
+ * Where a developer inspects what just happened. PayPal Emulator's dashboard shares
  * the origin of its API base, so an overridden PAYPAL_API_BASE still links to
- * the Studio the demo is actually talking to rather than to the default port.
+ * the PayPal Emulator the demo is actually talking to rather than to the default port.
  */
 export function checkoutDashboardUrl(target: CheckoutTarget): string {
   return target === "sandbox"
@@ -250,38 +250,39 @@ function apiUrl(target: CheckoutTarget, path: string): URL {
 }
 
 /**
- * Studio's marker for its own bundled store. Studio's recording proxy stores
+ * PayPal Emulator's marker for its own bundled store. PayPal Emulator's recording proxy stores
  * it and leaves these calls out of what it counts as the developer's own app
  * (the Overview's Connect your app step and Health's API card), because a
  * demo checkout is not proof that the reader's app is wired up. Sent to
- * Studio only: PayPal's sandbox is never told. Delete it when copying this
- * file into a real integration, whose calls are exactly the ones Studio
+ * PayPal Emulator only: PayPal's sandbox is never told. Delete it when copying this
+ * file into a real integration, whose calls are exactly the ones PayPal Emulator
  * should count.
  */
-const STUDIO_ORIGIN_HEADER = "x-studio-origin";
-const STUDIO_ORIGIN = "example-store";
+const PAYPAL_EMULATOR_ORIGIN_HEADER = "x-paypal-emulator-origin";
+const PAYPAL_EMULATOR_ORIGIN = "example-store";
 
 function requestHeaders(
   target: CheckoutTarget,
   headers: HeadersInit | undefined,
 ): Headers {
   const merged = new Headers(headers);
-  if (target === "studio") merged.set(STUDIO_ORIGIN_HEADER, STUDIO_ORIGIN);
+  if (target === "paypalEmulator")
+    merged.set(PAYPAL_EMULATOR_ORIGIN_HEADER, PAYPAL_EMULATOR_ORIGIN);
   return merged;
 }
 
 /**
- * Studio answers for the emulator's documented pair, so the offline demo needs
+ * PayPal Emulator answers for the emulator's documented pair, so the offline demo needs
  * no environment file. The sandbox answers for nobody, so it fails closed and
  * names the variable that is missing.
  */
 function credentials(target: CheckoutTarget): PayPalResult<Credentials> {
-  if (target === "studio") {
+  if (target === "paypalEmulator") {
     return {
       ok: true,
       value: {
-        clientId: envValue("PAYPAL_CLIENT_ID", "studio-mock"),
-        clientSecret: envValue("PAYPAL_CLIENT_SECRET", "studio-mock"),
+        clientId: envValue("PAYPAL_CLIENT_ID", "paypal-emulator-mock"),
+        clientSecret: envValue("PAYPAL_CLIENT_SECRET", "paypal-emulator-mock"),
       },
     };
   }
@@ -297,7 +298,7 @@ function credentials(target: CheckoutTarget): PayPalResult<Credentials> {
       ok: false,
       message: `PayPal sandbox needs your own sandbox credentials. Set ${missing.join(
         " and ",
-      )} in .env.local, restart the demo, then try again. Switch back to Studio to run the demo offline.`,
+      )} in .env.local, restart the demo, then try again. Switch back to PayPal Emulator to run the demo offline.`,
     };
   }
 
@@ -512,7 +513,7 @@ async function accessToken(
   const identity = credentials(target);
   if (!identity.ok) return identity;
 
-  // The base is part of the key, so a token minted by Studio can never be
+  // The base is part of the key, so a token minted by PayPal Emulator can never be
   // presented to PayPal, or the other way round.
   const cacheKey = tokenCacheKey(
     checkoutApiBase(target).toString(),
@@ -793,14 +794,14 @@ export function approvalUrl(
     url.protocol === "https:" &&
     url.hostname === SANDBOX_APPROVAL_HOSTNAME &&
     url.port === "";
-  // Studio's emulator builds its HATEOAS links from `localhost` while this
-  // demo's default base is `127.0.0.1` (both are Studio, on one machine), so
-  // the check is "loopback host on Studio's port" rather than string-equal
-  // origins — the latter refused the emulator's own approve link. A Studio
+  // The local emulator builds its HATEOAS links from `localhost` while this
+  // demo's default base is `127.0.0.1` (both are PayPal Emulator, on one machine), so
+  // the check is "loopback host on PayPal Emulator's port" rather than string-equal
+  // origins — the latter refused the emulator's own approve link. A PayPal Emulator
   // that is proxying rather than emulating hands back the sandbox link, so
-  // Studio accepts both; the sandbox target accepts only PayPal's own host.
+  // PayPal Emulator accepts both; the sandbox target accepts only PayPal's own host.
   const localApproval =
-    target === "studio" &&
+    target === "paypalEmulator" &&
     hasNoCredentials &&
     isLocalHttpUrl(url) &&
     url.port === checkoutApiBase(target).port;
@@ -821,7 +822,7 @@ const WEBHOOK_SIGNATURE_SOURCES = [
   ["transmission_id", "paypal-transmission-id"],
   ["transmission_sig", "paypal-transmission-sig"],
   ["transmission_time", "paypal-transmission-time"],
-  ["webhook_id", "PAYPAL_WEBHOOK_ID or x-studio-webhook-id"],
+  ["webhook_id", "PAYPAL_WEBHOOK_ID or x-paypal-emulator-webhook-id"],
 ] as const;
 
 type WebhookSignatureField = (typeof WEBHOOK_SIGNATURE_SOURCES)[number][0];
@@ -837,7 +838,7 @@ function webhookSignatureInputs(headers: Headers): {
   webhookIdSource: WebhookSignatureDiagnostics["webhookIdSource"];
 } {
   const configuredWebhookId = process.env.PAYPAL_WEBHOOK_ID?.trim() ?? "";
-  const forwardedWebhookId = headers.get("x-studio-webhook-id");
+  const forwardedWebhookId = headers.get("x-paypal-emulator-webhook-id");
 
   return {
     values: {
@@ -876,12 +877,14 @@ export function webhookSignatureDiagnostics(
 
 /**
  * The delivery decides the verifier, not the page's selector: a webhook route
- * has no browser and no session. Studio states `x-studio-forwarded` on every
+ * has no browser and no session. PayPal Emulator states `x-paypal-emulator-forwarded` on every
  * forward (`lib/forward.ts`), and an emulator delivery can be verified by
  * nothing else; a delivery PayPal made itself can be verified only by PayPal.
  */
 export function webhookVerificationTarget(headers: Headers): CheckoutTarget {
-  return headers.get("x-studio-forwarded") ? "studio" : "sandbox";
+  return headers.get("x-paypal-emulator-forwarded")
+    ? "paypalEmulator"
+    : "sandbox";
 }
 
 export async function verifyWebhookDelivery(input: {

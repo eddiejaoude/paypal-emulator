@@ -66,8 +66,8 @@ jobs:
       # binary through the hooks and fails, rather than skips, without it
       # (#834). Install it before this step when Actions comes back.
       - run: npm run test:unit
-      # The same suite in a throwaway worktree whose .studio/ has data in it.
-      # A CI runner has no .studio, which is precisely why every PR of the
+      # The same suite in a throwaway worktree whose .paypal-emulator/ has data in it.
+      # A CI runner has no .paypal-emulator, which is precisely why every PR of the
       # #274 stack went green over the #285 bug: the suite was writing into
       # the developer's live database and only a machine with data could tell.
       - run: npm run test:unit:populated

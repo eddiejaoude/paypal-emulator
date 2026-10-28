@@ -1,5 +1,5 @@
 /**
- * The one record guard Studio shares between its client and server code.
+ * The one record guard PayPal Emulator shares between its client and server code.
  *
  * A parsed JSON value is `unknown` until something proves it can be indexed:
  * a draft body in the API Explorer form, a request body in an emulator

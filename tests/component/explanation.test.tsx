@@ -3,7 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Explanation } from "@/components/ui/explanation";
 
-const COPY = "Studio forwarded the event and your endpoint returned 2xx.";
+const COPY =
+  "PayPal Emulator forwarded the event and your endpoint returned 2xx.";
 
 function renderExplanation() {
   return render(

@@ -128,15 +128,15 @@ export default async function CompareWithEmulatorPage({
         </h1>
         <p className="mt-1 text-sm text-zinc-400">
           Pick a call your app made against PayPal&apos;s sandbox and a call it
-          made to the same operation offline. Studio compares the two recorded
-          answers field by field, after normalizing the values that differ by
-          construction, and classifies every difference against the contract
-          suite&apos;s measurements.
+          made to the same operation offline. PayPal Emulator compares the two
+          recorded answers field by field, after normalizing the values that
+          differ by construction, and classifies every difference against the
+          contract suite&apos;s measurements.
         </p>
         <p className="mt-1 text-sm text-zinc-400">
-          Nothing is sent to compare: Studio reads two recordings. The sandbox
-          and the emulator never share a resource, so their ids are listed apart
-          and are never matched.
+          Nothing is sent to compare: PayPal Emulator reads two recordings. The
+          sandbox and the emulator never share a resource, so their ids are
+          listed apart and are never matched.
         </p>
       </div>
 

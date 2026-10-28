@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
  * routes off the rendered navigation, which looks derived and is not: a page
  * nothing in a nav links to was simply absent, and /dashboard/settings hangs
  * off the sidebar footer — so the audit reported a pass over "every route"
- * having never loaded the busiest page in Studio, with a critical unlabelled
+ * having never loaded the busiest page in PayPal Emulator, with a critical unlabelled
  * input sitting on it.
  *
  * Read through a child `node` rather than imported: Playwright compiles a

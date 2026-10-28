@@ -132,7 +132,7 @@ export function catalogFamilyTitle(key: string): string | null {
 }
 
 /**
- * A published parameter schema with the rules Studio cannot enforce removed.
+ * A published parameter schema with the rules PayPal Emulator cannot enforce removed.
  *
  * The catalog copies PayPal's parameter schemas verbatim, prose and all, so a
  * developer reading the form sees exactly what the document says. The GATE
@@ -142,7 +142,7 @@ export function catalogFamilyTitle(key: string): string | null {
  * `disputed_transaction_id: ^[0-9A-Z_]+$`, while the ids the emulator mints
  * are `ORD-4KJ2M9` and `CAP-8F3K2P` — readable, with a dash, on purpose
  * (`lib/sample-ids.ts`). Validating a path parameter against the published
- * pattern would refuse every id Studio itself just handed the developer, so
+ * pattern would refuse every id PayPal Emulator itself just handed the developer, so
  * "show me this order" would be unreachable offline.
  *
  * What survives is what catches a real integration bug in a parameter:

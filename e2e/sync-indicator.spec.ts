@@ -127,7 +127,7 @@ test.describe("Automatic refresh on the emulator (#334)", () => {
   test("a tab coming back makes no automatic sync request", async ({
     page,
   }) => {
-    // This server's STUDIO_RESUME_SYNC_DUE_MS is 0, so every stamped type is
+    // This server's PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS is 0, so every stamped type is
     // due: the only thing that can keep the chip from asking is its refusal
     // to call PayPal on its own while the emulator is answering. Server
     // Actions travel as POSTs carrying a Next-Action header, which is how an

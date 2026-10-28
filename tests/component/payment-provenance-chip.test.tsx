@@ -1,5 +1,5 @@
 /**
- * `components/dashboard/payment-provenance` — the mark on a payment Studio
+ * `components/dashboard/payment-provenance` — the mark on a payment PayPal Emulator
  * observed before PayPal's reporting API published it, and its use in the
  * payments table (#331).
  *
@@ -224,7 +224,7 @@ describe("The payments table on a sandbox app that has never synced", () => {
   });
 
   it("keeps the column out when every row is PayPal's own", () => {
-    // No observation, so nothing on the page is Studio's to remove, and the
+    // No observation, so nothing on the page is PayPal Emulator's to remove, and the
     // money buttons are still refused: the column has nothing to hold.
     renderTable([REPORTED]);
 

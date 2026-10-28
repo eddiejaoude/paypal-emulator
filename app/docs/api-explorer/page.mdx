@@ -1,6 +1,6 @@
 # API Explorer
 
-The Test Lab drives the handful of flows Studio has forms for. The **API Explorer** drives anything PayPal publishes: pick an operation, fill in the fields PayPal's own OpenAPI document declares, and send it at the current API target. It is at **/dashboard/explorer**, under Build, and `g` `e` gets you there.
+The Test Lab drives the handful of flows PayPal Emulator has forms for. The **API Explorer** drives anything PayPal publishes: pick an operation, fill in the fields PayPal's own OpenAPI document declares, and send it at the current API target. It is at **/dashboard/explorer**, under Build, and `g` `e` gets you there.
 
 102 operations across ten APIs: Orders v2, Payments v2, Subscriptions v1, Catalog Products v1, Disputes v1, Webhooks Management v1, Payment Method Tokens v3, Transaction Search v1, Invoices v2 and Payouts v1.
 
@@ -37,7 +37,7 @@ A draft is validated against the published contract **before anything leaves you
 
 Two relaxations are deliberate, and they match the emulator's:
 
-- **Parameter patterns and widths are not enforced.** Orders v2 documents `id: ^[A-Z0-9]+$`, and the ids Studio mints are `ORD-4KJ2M9`: readable, with a dash, on purpose. Enforcing the published pattern would refuse the very order the emulator just handed you. Parameter `type`, `enum` and numeric bounds still apply, which is what catches `page_size=abc`. Request bodies keep every keyword.
+- **Parameter patterns and widths are not enforced.** Orders v2 documents `id: ^[A-Z0-9]+$`, and the ids PayPal Emulator mints are `ORD-4KJ2M9`: readable, with a dash, on purpose. Enforcing the published pattern would refuse the very order the emulator just handed you. Parameter `type`, `enum` and numeric bounds still apply, which is what catches `page_size=abc`. Request bodies keep every keyword.
 - **Unknown fields are accepted.** No request schema in these documents sets `additionalProperties: false`, and PayPal publishes no issue name for an unrecognized field. Sandbox, measured on products, plans and orders, accepts one and never returns it. The local emulator drops it, on a create body and inside a JSON Patch `value` alike, so it does not come back from either target.
 
 Send is also blocked, with the reason on screen, when the body does not parse, when a required path parameter is empty, when PayPal publishes the body only as `multipart` (four dispute endpoints), and when the operation is not one the local emulator serves while the emulator is your API target. That last one never hides the operation: it tells you to switch the **API target** control in the sidebar to PayPal's sandbox.
@@ -55,41 +55,41 @@ Picking one shows the answer to expect before anything is sent, such as `process
 
 A card scenario replaces `payment_source` whole and clears `PayPal-Mock-Response`, because a leftover 3D Secure request would turn a decline into a challenge and a leftover mocked error would answer before the card is read. An expiry your request already had goes with the replaced card, and the scenario writes its own future one in its place every time. The list marks that expiry "only if the request has none yet" because the new card never has one; you can change it before you send.
 
-The request you send is recorded with the scenario, and its row on **API Requests** links back to it: **Open the scenario** reopens the operation here with the scenario picked. **Detach the scenario** keeps the values and records the next send without one. The scenario is Studio's own label on the loopback hop to the proxy, never sent to PayPal, and the proxy records it only on a call it applies to.
+The request you send is recorded with the scenario, and its row on **API Requests** links back to it: **Open the scenario** reopens the operation here with the scenario picked. **Detach the scenario** keeps the values and records the next send without one. The scenario is PayPal Emulator's own label on the loopback hop to the proxy, never sent to PayPal, and the proxy records it only on a call it applies to.
 
 Send refuses a request whose scenario values were changed after you inserted them: a card name edited away from its trigger, a body replaced with an example, or a cleared `PayPal-Mock-Response` row. The refusal names the changed fields, and the request is not sent, because it would be recorded as a test it no longer runs. Insert the values again, or detach the scenario. Values listed as "only if the request has none yet" are yours to change, and so are values you add beside the inserted ones: a different amount, another future card expiry (PayPal accepts any), or a billing address does not count as a change.
 
 Every scenario is built from the tables the emulator itself answers from (`lib/test-cards.ts` and `lib/emulator/mock-codes.ts`), so the emulator answers each one offline the way the sandbox does; `tests/unit/sandbox-scenarios.test.ts` sends every one through it. The Test Lab's order steps list the same scenarios for the call each step makes and open them here.
 
-The Orders calls that address an order by id also offer **Known order**, the newest orders Studio holds, so the `{id}` can be one that exists.
+The Orders calls that address an order by id also offer **Known order**, the newest orders PayPal Emulator holds, so the `{id}` can be one that exists.
 
 ## Headers
 
-Four headers are yours to set: `PayPal-Request-Id`, `Prefer`, `PayPal-Partner-Attribution-Id` and `PayPal-Mock-Response`. Those are the headers [the recording proxy](/docs/api-proxy) forwards that Studio does not fill in for you. It forwards three more, `Authorization`, `Content-Type` and `Accept`, and those three are Studio's to set. `PayPal-Mock-Response` has a row on every Orders v2 and Payments v2 operation PayPal documents negative testing for, whether or not the operation's document declares it.
+Four headers are yours to set: `PayPal-Request-Id`, `Prefer`, `PayPal-Partner-Attribution-Id` and `PayPal-Mock-Response`. Those are the headers [the recording proxy](/docs/api-proxy) forwards that PayPal Emulator does not fill in for you. It forwards three more, `Authorization`, `Content-Type` and `Accept`, and those three are PayPal Emulator's to set. `PayPal-Mock-Response` has a row on every Orders v2 and Payments v2 operation PayPal documents negative testing for, whether or not the operation's document declares it.
 
 The others a document declares are shown and disabled rather than hidden, because a header that vanishes reads as a header PayPal does not have:
 
-- `Authorization` says Studio mints the token for every call, so it is not yours to set.
-- `PayPal-Auth-Assertion` and `PayPal-Client-Metadata-Id` say Studio's proxy does not forward them.
+- `Authorization` says PayPal Emulator mints the token for every call, so it is not yours to set.
+- `PayPal-Auth-Assertion` and `PayPal-Client-Metadata-Id` say PayPal Emulator's proxy does not forward them.
 
 ## Where the request actually goes
 
 The **Request** pane shows the exact outgoing call before you send it: method, the full `/api/paypal` URL, the headers with the credential masked, and the body. **Copy as curl** turns that into a runnable command with `$PAYPAL_ACCESS_TOKEN` in place of the token.
 
-Send goes through a local-only Server Action, not from your browser. The action re-derives the request from the catalog entry, so the method and path come from PayPal's document rather than from anything the page posted, then mints a token and calls Studio's own `/api/paypal` proxy on loopback. That is what keeps the credential off the page and keeps the call in the log: recording, redaction, resource correlation and the error explainer all happen because the Explorer goes through the same proxy your app does. The call is marked as the Explorer's, though, so it never counts as your app's: it does not tick **Connect your app** on the Overview and is not counted on the Health page ([calls Studio sends itself](/docs/api-proxy#calls-studio-sends-itself)).
+Send goes through a local-only Server Action, not from your browser. The action re-derives the request from the catalog entry, so the method and path come from PayPal's document rather than from anything the page posted, then mints a token and calls PayPal Emulator's own `/api/paypal` proxy on loopback. That is what keeps the credential off the page and keeps the call in the log: recording, redaction, resource correlation and the error explainer all happen because the Explorer goes through the same proxy your app does. The call is marked as the Explorer's, though, so it never counts as your app's: it does not tick **Connect your app** on the Overview and is not counted on the Health page ([calls PayPal Emulator sends itself](/docs/api-proxy#calls-paypal-emulator-sends-itself)).
 
-The answer comes back with its status, the round trip in milliseconds, PayPal's `debug_id`, and the body, redacted the way the log redacts it, with the keys, values and numbers colored the way every other payload in Studio is. **Expand** gives the body the whole window when the pane is too small for it: Escape or **Close** brings you back, and focus returns to the control you pressed. **Open in API Requests** follows the call to its recorded row, filtered by the `PayPal-Request-Id` the send used.
+The answer comes back with its status, the round trip in milliseconds, PayPal's `debug_id`, and the body, redacted the way the log redacts it, with the keys, values and numbers colored the way every other payload in PayPal Emulator is. **Expand** gives the body the whole window when the pane is too small for it: Escape or **Close** brings you back, and focus returns to the control you pressed. **Open in API Requests** follows the call to its recorded row, filtered by the `PayPal-Request-Id` the send used.
 
-Every call is limited to the local emulator or PayPal's sandbox. Studio has no live target and the Explorer does not add one.
+Every call is limited to the local emulator or PayPal's sandbox. PayPal Emulator has no live target and the Explorer does not add one.
 
 ## The request as code
 
 **Show code** in the **Request** pane writes the request you are previewing as code, in two tabs. The same control is on every expanded row of [API Requests](/docs/api-proxy), for a call your app or the Explorer already made.
 
 - **TypeScript SDK** calls the official [`@paypal/paypal-server-sdk`](https://www.npmjs.com/package/@paypal/paypal-server-sdk) at the version named beside the snippet. The client setup is its own snippet, `lib/paypal.ts`, which reads `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` from the environment; the call imports it rather than repeating credentials, and the SDK requests and renews the access token itself. The call is wrapped in explicit handling: it returns the parsed result on success, and on an error status it throws an error whose message carries the status code. That error's `cause` is the SDK's `ApiError`, and its `result` is PayPal's error body: `name`, `message`, `details` and the `debug_id` PayPal support asks for.
-- **cURL** sends the same request through Studio's `/api/paypal` proxy, so it reaches the current API target and is recorded here.
+- **cURL** sends the same request through PayPal Emulator's `/api/paypal` proxy, so it reaches the current API target and is recorded here.
 
-The two do not point at the same place, and the pane says so. The SDK has no setting for any host but PayPal's, so the TypeScript calls PayPal's sandbox directly and never appears on API Requests; cURL goes through Studio.
+The two do not point at the same place, and the pane says so. The SDK has no setting for any host but PayPal's, so the TypeScript calls PayPal's sandbox directly and never appears on API Requests; cURL goes through PayPal Emulator.
 
 The SDK renames every JSON key and models every enum as a TypeScript `enum`, so the body is translated rather than pasted: `purchase_units` becomes `purchaseUnits` and `"CAPTURE"` becomes `CheckoutPaymentIntent.Capture`. `PayPal-Request-Id`, `Prefer` and `PayPal-Partner-Attribution-Id` become the SDK's own arguments wherever the SDK method takes them. Query parameters become typed arguments, so `page_size=10` is the number `10`.
 
@@ -98,14 +98,14 @@ The rule is that the code sends exactly the request it came from. Where the SDK 
 - the SDK has no method for the operation (it covers Orders, Payments, Subscriptions, Transaction Search and Payment Method Tokens);
 - the body names a field the SDK's model does not have, or an enum value it does not list, or leaves out a field it requires;
 - the request carries a header or query parameter the SDK method does not take;
-- the recorded body was redacted or truncated when Studio stored it, so the original values are not there to write out;
+- the recorded body was redacted or truncated when PayPal Emulator stored it, so the original values are not there to write out;
 - the call is the token exchange, which the SDK client performs itself.
 
 No snippet carries a credential: the stored `Authorization` is a mask, and neither tab copies it.
 
 ### Refreshing the SDK model
 
-The SDK's controllers, argument names, model properties and enum members come from the SDK itself. `scripts/vendor-paypal-sdk.mjs` downloads one pinned release from npm, checks it against the pinned integrity, and writes `lib/sdk-code/paypal-server-sdk.json`; Studio does not depend on the SDK. To move to a new release, bump `SDK_VERSION` and `SDK_INTEGRITY` together, run `npm run paypal:vendor-sdk`, and read the diff. `npm run paypal:vendor-sdk -- --check` reports drift from the pin. The full procedure, including type-checking the generated code against the new release before the bump lands, is in `CONTRIBUTING.md` under "The PayPal Server SDK model".
+The SDK's controllers, argument names, model properties and enum members come from the SDK itself. `scripts/vendor-paypal-sdk.mjs` downloads one pinned release from npm, checks it against the pinned integrity, and writes `lib/sdk-code/paypal-server-sdk.json`; PayPal Emulator does not depend on the SDK. To move to a new release, bump `SDK_VERSION` and `SDK_INTEGRITY` together, run `npm run paypal:vendor-sdk`, and read the diff. `npm run paypal:vendor-sdk -- --check` reports drift from the pin. The full procedure, including type-checking the generated code against the new release before the bump lands, is in `CONTRIBUTING.md` under "The PayPal Server SDK model".
 
 ## Refreshing the catalog
 

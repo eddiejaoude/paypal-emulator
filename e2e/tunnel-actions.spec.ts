@@ -51,7 +51,7 @@ async function callTool(
 /**
  * Run `fn` with the MCP endpoint enabled, then put the flag back: it is
  * persisted in the shared state file, so leaving it on would change what
- * every later spec's Studio exposes.
+ * every later spec's PayPal Emulator exposes.
  */
 async function withMcp<T>(page: Page, fn: () => Promise<T>): Promise<T> {
   await page.goto("/dashboard");

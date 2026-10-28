@@ -4,7 +4,7 @@
  * The claims here are about what a developer reads when the replay does not
  * happen, because that is the half a round trip cannot teach them:
  *
- *  - the hop is loopback to Studio's own proxy, so `fetch failed` means the
+ *  - the hop is loopback to PayPal Emulator's own proxy, so `fetch failed` means the
  *    dev server went away. The answer names the host it tried and the one
  *    thing the developer can do about it, rather than repeating undici;
  *  - a header line undici would reject is refused HERE, with the header
@@ -13,7 +13,7 @@
  *    undici rejects an invalid name as well as an invalid value.
  *
  * A non-2xx answer from the target is a SUCCESS: the status is the thing the
- * replay exists to show. `success: false` means Studio refused to send or
+ * replay exists to show. `success: false` means PayPal Emulator refused to send or
  * could not.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,7 +88,7 @@ function proxyNeverAnswers(): void {
 
 /**
  * Nothing answers at all, mint included. Offline the mint is a call to
- * Studio's own loopback (lib/env.ts:88-90), so a stopped dev server fails
+ * PayPal Emulator's own loopback (lib/env.ts:88-90), so a stopped dev server fails
  * THIS hop first and the proxy hop is never reached.
  */
 function nothingAnswers(): void {
@@ -175,8 +175,8 @@ describe("replayRecordedRequest", () => {
     expect(sent().init.headers).toMatchObject({
       prefer: "return=representation",
       authorization: "Bearer test-token",
-      // Studio's own call, so the proxy keeps it out of "your app" (#1052).
-      "x-studio-origin": "replay",
+      // PayPal Emulator's own call, so the proxy keeps it out of "your app" (#1052).
+      "x-paypal-emulator-origin": "replay",
     });
     expect(sent().init.signal).toBeInstanceOf(AbortSignal);
     expect(sent().init.signal?.aborted).toBe(false);
@@ -188,11 +188,11 @@ describe("replayRecordedRequest", () => {
     await requests.replayRecordedRequest({
       method: "GET",
       path: "/v2/checkout/orders/ORD-1",
-      headerLines: "X-Studio-Origin: my-app",
+      headerLines: "X-PayPal-Emulator-Origin: my-app",
     });
-    expect(new Headers(sent().init.headers).get("x-studio-origin")).toBe(
-      "replay",
-    );
+    expect(
+      new Headers(sent().init.headers).get("x-paypal-emulator-origin"),
+    ).toBe("replay");
   });
 
   it("stops waiting when its own proxy never answers", async () => {
@@ -223,14 +223,14 @@ describe("replayRecordedRequest", () => {
     await expect(pending).resolves.toEqual({
       success: false,
       error:
-        `Studio's own proxy on ${LOCAL_HOST} did not answer within 35 ` +
+        `PayPal Emulator's own proxy on ${LOCAL_HOST} did not answer within 35 ` +
         "seconds. Check that the dev server is still running and send again.",
     });
     expect(AbortSignal.timeout).toHaveBeenCalledWith(35_000);
   });
 
   // undici says `fetch failed` and nothing else. The hop that failed is
-  // loopback to Studio's own proxy, so the answer names the host it tried and
+  // loopback to PayPal Emulator's own proxy, so the answer names the host it tried and
   // the one thing the developer can do about it.
   it("says what to do when it cannot reach its own proxy", async () => {
     proxyThrows(new Error("fetch failed"));
@@ -242,7 +242,7 @@ describe("replayRecordedRequest", () => {
     expect(result).toEqual({
       success: false,
       error:
-        `Studio could not reach its own proxy on ${LOCAL_HOST}: fetch ` +
+        `PayPal Emulator could not reach its own proxy on ${LOCAL_HOST}: fetch ` +
         "failed. Check that the dev server is still running and send again.",
     });
   });
@@ -257,16 +257,16 @@ describe("replayRecordedRequest", () => {
       headerLines: "",
     });
     expect(result.error).toBe(
-      `Studio could not reach its own proxy on ${LOCAL_HOST}: the request ` +
+      `PayPal Emulator could not reach its own proxy on ${LOCAL_HOST}: the request ` +
         "could not be sent. Check that the dev server is still running and " +
         "send again.",
     );
   });
 
-  // The mint runs BEFORE the proxy hop, and offline it dials Studio's own
+  // The mint runs BEFORE the proxy hop, and offline it dials PayPal Emulator's own
   // loopback, so a stopped dev server fails here and the developer used to
   // read undici's `fetch failed` wrapped in an internal about an OAuth path
-  // (#414). What is pinned is Studio's sentence, not undici's words.
+  // (#414). What is pinned is PayPal Emulator's sentence, not undici's words.
   it("says what to check when its own emulator does not answer the mint", async () => {
     // A network mint failure walks paypalRequest's real retry budget
     // (DEFAULT_RETRIES with 300ms then 600ms backoff), so fake timers keep
@@ -286,7 +286,7 @@ describe("replayRecordedRequest", () => {
     expect(result).toEqual({
       success: false,
       error:
-        "Studio could not mint a token for the replay: its own emulator on " +
+        "PayPal Emulator could not mint a token for the replay: its own emulator on " +
         `${LOCAL_HOST} did not answer. Check that the dev server is still ` +
         "running and send again.",
     });

@@ -37,7 +37,7 @@ const CHROME_COPY: Record<
 };
 
 /**
- * The "PayPal Studio" header and its badge, the card box, and the line under
+ * The "PayPal Emulator" header and its badge, the card box, and the line under
  * it. `kind` is the return's classification (lib/approval-return.ts): only
  * the emulator's own approval is framed as a simulation. `footerEnd` follows
  * that line: the standalone page's way back, or the overlay's Esc hint.
@@ -55,7 +55,7 @@ export function ApprovalChrome({
   return (
     <>
       <div className="mb-4 flex items-center justify-center gap-2">
-        <span className="font-semibold text-zinc-200">PayPal Studio</span>
+        <span className="font-semibold text-zinc-200">PayPal Emulator</span>
         <span
           className={`rounded border px-2 py-0.5 text-[10px] font-medium ${environmentChipStyles[copy.hue]}`}
         >

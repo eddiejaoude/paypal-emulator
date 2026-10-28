@@ -1,5 +1,5 @@
 /**
- * Transaction Search filters — the three PayPal-side ones Studio can send
+ * Transaction Search filters — the three PayPal-side ones PayPal Emulator can send
  * with a sync, and the vocabulary the Payments filter offers for them.
  *
  * https://developer.paypal.com/docs/api/transaction-search/v1/#search_get
@@ -9,7 +9,7 @@
  *   transaction_currency  a three-character ISO-4217 code
  *
  * These narrow what PayPal RETURNS, so they belong to the sync rather than to
- * the table: a row filtered out here is a row Studio never stores. That is
+ * the table: a row filtered out here is a row PayPal Emulator never stores. That is
  * the whole point of sending them — a 31-day window of a busy sandbox is
  * 10,000 rows, and "only the denials, in EUR" is a question PayPal can answer
  * far more cheaply than the dashboard can.
@@ -50,7 +50,7 @@ export const TRANSACTION_STATUS_OPTIONS: readonly FilterOption[] = [
 ];
 
 /**
- * Transaction event codes worth a dropdown: the ones Studio's own data
+ * Transaction event codes worth a dropdown: the ones PayPal Emulator's own data
  * carries and the ones a checkout integration meets first. PayPal publishes
  * ~150 of them, so this is a shortlist, not the list — anything else is typed
  * in, which is why the control is a combo of a select and a text field.

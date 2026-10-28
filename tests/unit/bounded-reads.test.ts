@@ -2,7 +2,7 @@
  * Read-discipline regression tests: the pages that show a handful of rows
  * must READ a handful of rows.
  *
- * The store's own rule (app/api/studio/search/route.ts) is that nothing loads
+ * The store's own rule (app/api/paypal-emulator/search/route.ts) is that nothing loads
  * a whole table to slice it, and four places broke it: the Overview read
  * every payment and every event to render five of each, the sidebar activity
  * feed read three whole tables to render six items, every event read pulled
@@ -89,7 +89,7 @@ function event(n: number): ReceivedEvent {
     }),
     forwarded: true,
     attempts: [],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     processed: true,
   };
@@ -147,7 +147,7 @@ function repeatSubscriber(n: number): Subscriber {
 }
 
 beforeAll(async () => {
-  // Imported here, not at the top, so STUDIO_DATA_DIR is set before lib/db
+  // Imported here, not at the top, so PAYPAL_EMULATOR_DATA_DIR is set before lib/db
   // first reads it. Belt and braces since #285: lib/db resolves the data
   // directory per use, so a static import would find the temp dir too.
   const store = await import("@/lib/sync-store");

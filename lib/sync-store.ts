@@ -117,7 +117,7 @@ export async function getAllSyncMeta(): Promise<SyncMeta[]> {
 /**
  * Upsert a sync record for a data type, stamping the current time.
  *
- * The stamp means "Studio asked PayPal at this instant and stored its whole
+ * The stamp means "PayPal Emulator asked PayPal at this instant and stored its whole
  * answer", whatever that answer held. A type PayPal answered with ZERO rows
  * is stamped exactly like one that returned fifty: an account with no plans
  * has fresh plan data, it just has none (#334). The header chip reads
@@ -238,7 +238,7 @@ export async function hasSyncedTransactions(): Promise<boolean> {
 /**
  * The column list + values for one payment row, shared by both writers.
  *
- * Rows are keyed by `row_key` — Studio's key, never PayPal's transaction_id.
+ * Rows are keyed by `row_key` — PayPal Emulator's key, never PayPal's transaction_id.
  * A reporting row's key is the one lib/payment-key.ts derives, so two rows
  * sharing a transaction_id are stored side by side instead of one overwriting
  * the other. That key is built from immutable reporting fields only, which is
@@ -258,7 +258,7 @@ export async function hasSyncedTransactions(): Promise<boolean> {
  * first, so it reads the stored values and hands each row its own back.
  *
  * `source` is passed in rather than read off the record, because provenance
- * is a fact about how the row reached Studio, not a field of the PayPal
+ * is a fact about how the row reached PayPal Emulator, not a field of the PayPal
  * object. Keeping it out of `PaymentRecord` is what stops a caller from
  * constructing a payment that claims a provenance it does not have.
  *
@@ -340,7 +340,7 @@ function paymentInsert(
   };
 }
 
-/** Studio's key for a payment row — see paymentInsert. */
+/** PayPal Emulator's key for a payment row — see paymentInsert. */
 function paymentRowKey(payment: PaymentRecord): string {
   return isOrder(payment) ? orderRowKey(payment.id) : payment.id;
 }
@@ -449,7 +449,7 @@ export async function replacePayments(
 
   // The observation's ingest time belongs to the payment, not to the row
   // that happened to carry it, so the reporting row that replaces it starts
-  // from when Studio first saw the payment.
+  // from when PayPal Emulator first saw the payment.
   const inheritedFirstSeen = (payment: PaymentRecord): string | null => {
     const key = referencedOrderKey(payment);
     return key === null ? null : (firstSeenAt.get(key) ?? null);
@@ -511,7 +511,7 @@ function sourceRankSql(column: string): string {
 /**
  * The rows that are an environment's settled ledger, as SQL.
  *
- * Every money figure Studio shows reads this and nothing else: the Overview
+ * Every money figure PayPal Emulator shows reads this and nothing else: the Overview
  * aggregates, the Customers list and one customer's profile. Written once
  * because three surfaces disagreeing about what counts is how a doubled
  * gross figure reaches a developer, and only one of the three would be
@@ -520,7 +520,7 @@ function sourceRankSql(column: string): string {
 const LEDGER_SOURCE_SQL = sourceInSql(LEDGER_PAYMENT_SOURCES);
 
 /**
- * The rows that are an observation: Studio saw the payment, PayPal has not
+ * The rows that are an observation: PayPal Emulator saw the payment, PayPal has not
  * reported it yet. The complement of {@link LEDGER_SOURCE_SQL} over the same
  * column, and the only rows {@link forgetObservedPayment} may delete.
  */
@@ -538,7 +538,7 @@ const PAYMENT_COLUMNS =
 
 function rowToPayment(row: Row): StoredPayment {
   const base = {
-    // `id` on the record is Studio's row key — see types/index.ts. PayPal's
+    // `id` on the record is PayPal Emulator's row key — see types/index.ts. PayPal's
     // transaction_id rides along separately on a reporting row.
     id: String(row.row_key),
     source: parseEnum(row.source, PAYMENT_SOURCES, "reporting"),
@@ -668,7 +668,7 @@ export async function getCompletedOrderChoices(
  */
 export interface PaymentFilters {
   /**
-   * Substring match against Studio's row key, PayPal's transaction_id,
+   * Substring match against PayPal Emulator's row key, PayPal's transaction_id,
    * customer email, and display name. A key lib/payment-key.ts derives
    * starts with the row's transaction_id (see the pre-sync search in
    * lib/paypal.ts, #364), and a row migrated from the pre-row-key shape
@@ -782,7 +782,7 @@ export async function countPayments(
  * matters (COMPLETED / PARTIALLY_REFUNDED and the reversal rows), whether it
  * came from Transaction Search or from an order the emulator captured.
  *
- * What does NOT count is a row Studio observed ahead of PayPal: an order
+ * What does NOT count is a row PayPal Emulator observed ahead of PayPal: an order
  * seen through the recording proxy, or fetched by id after an approval
  * return. Those are real, and they are on the Payments page marked as such,
  * but they are not the account's published ledger: they carry no PayPal fee,
@@ -796,7 +796,7 @@ export async function countPayments(
  *
  * A refund is capped at the capture it came from, because `refunded_amount`
  * is an unconstrained stored number: REAL NOT NULL DEFAULT 0 with no CHECK
- * (lib/db.ts), and the status round-trips from Studio versions that wrote
+ * (lib/db.ts), and the status round-trips from PayPal Emulator versions that wrote
  * these rows differently (types/index.ts). The only code that COMPUTES one
  * caps it at the remaining balance (lib/emulator/handlers/payments.ts
  * refuses more, disputes.ts clamps to it); {@link paymentInsert} then
@@ -888,14 +888,14 @@ export async function insertPayment(
 }
 
 /**
- * Forget one observation: a payment Studio recorded ahead of PayPal, which
+ * Forget one observation: a payment PayPal Emulator recorded ahead of PayPal, which
  * PayPal is never going to report.
  *
  * Two cases produce a row nothing can ever supersede, both of them normal
  * (#339). An abandoned checkout: the order was created, maybe approved, and
  * never captured, so Transaction Search has nothing to publish about it. And
  * two profiles: the proxy relays the developer's own bearer, but the row
- * lands in the profile file Studio has selected, so an order belonging to
+ * lands in the profile file PayPal Emulator has selected, so an order belonging to
  * another account can never be named by this account's reporting rows.
  *
  * The provenance test is IN the statement rather than a read followed by a
@@ -918,9 +918,9 @@ export async function forgetObservedPayment(rowKey: string): Promise<boolean> {
 }
 
 /**
- * Look up a single payment by Studio's row key, or null if it doesn't exist.
+ * Look up a single payment by PayPal Emulator's row key, or null if it doesn't exist.
  *
- * A row key is what every Studio URL and link carries. PayPal's
+ * A row key is what every PayPal Emulator URL and link carries. PayPal's
  * transaction_id is accepted as a FALLBACK — but only when it identifies
  * exactly one row, so that a link saved before the row-key change (and a
  * transaction_id pasted straight from the PayPal dashboard) still resolves,
@@ -979,7 +979,7 @@ export async function countPaymentsByTransactionId(
  * so an id string that is BOTH an Orders v2 id and a reporting row's
  * transaction_id opened the ORDER from a link the transaction view emitted
  * (issue #384). PayPal promises no such thing as "an order id can never
- * equal a transaction id", and Studio keeps the two records apart
+ * equal a transaction id", and PayPal Emulator keeps the two records apart
  * everywhere else, so the link resolves the kind it came from:
  *
  *   - `order` — the `row_key` row, and only when that row really is an
@@ -1138,7 +1138,7 @@ export async function getReportedTransactionsForOrder(
 
 /**
  * Update the status of a stored payment (e.g. PENDING → COMPLETED), keyed by
- * Studio's row key. Only orders reach here, and an order's row key is its
+ * PayPal Emulator's row key. Only orders reach here, and an order's row key is its
  * Orders v2 id.
  */
 export async function setPaymentStatus(
@@ -1589,7 +1589,7 @@ export async function getSyncedWebhookEndpoints(): Promise<WebhookEndpoint[]> {
   }));
 }
 
-/** Insert a single endpoint (created from Studio or via the emulator). */
+/** Insert a single endpoint (created from PayPal Emulator or via the emulator). */
 export async function insertWebhookEndpoint(
   endpoint: WebhookEndpoint,
 ): Promise<void> {
@@ -1651,7 +1651,7 @@ function rowToSubscriber(row: Row): Subscriber {
     planId: String(row.plan_id),
     planName: String(row.plan_name),
     email: String(row.email),
-    // The stored value is a row Studio wrote, but not necessarily one THIS
+    // The stored value is a row PayPal Emulator wrote, but not necessarily one THIS
     // build understands: a newer build (or a status PayPal added) writes a
     // value the union does not carry, and it must read back as UNKNOWN
     // rather than as some other status that happens to be the fallback.
@@ -2015,7 +2015,7 @@ export async function updateSubscriberStatus(
 }
 
 /**
- * The columns a subscription event reports for a subscriber Studio already
+ * The columns a subscription event reports for a subscriber PayPal Emulator already
  * stores. Every field is optional because events are sparse: an activation
  * with no last payment says nothing about the price, and a revise says
  * nothing about the status. The amount travels with its currency as one
@@ -2037,7 +2037,7 @@ export interface SubscriberEventUpdate {
 /**
  * Write only the columns `update` names onto an existing subscriber. The
  * trial window, status reason, outstanding balance, overrides and creation
- * time are never touched here: no subscription event Studio processes
+ * time are never touched here: no subscription event PayPal Emulator processes
  * reports them, and the full upsert's habit of clearing whatever the incoming
  * row lacked is what lost them (issue #840).
  */
@@ -2114,7 +2114,7 @@ const CUSTOMER_EMAILS_CTE = `
  * pair the column permits. No code computes it (the emulator's refund
  * handlers cap at the remaining balance) and nothing enforces it either:
  * no CHECK on the column, and PARTIALLY_REFUNDED round-trips from older
- * Studio versions, so a migrated database is a stored row this expression
+ * PayPal Emulator versions, so a migrated database is a stored row this expression
  * has to answer for. The floor matters more than the row it fixes, because
  * these sums are grouped by currency: left negative, an over-refunded row
  * silently subtracts from a DIFFERENT payment's money in the same group, so
@@ -2422,9 +2422,9 @@ export async function getSyncRunTotals(): Promise<{
  * a real environment returns to the never-synced state.
  *
  * What it deletes outright rather than emptying is a file nothing can open
- * any more: a `live.db` left by a Studio that still had live mode, and a
+ * any more: a `live.db` left by a PayPal Emulator that still had live mode, and a
  * `sandbox.<profileId>.db` whose profile has been deleted. Neither has tables
- * this Studio will ever query, and leaving rows behind a button labelled
+ * this PayPal Emulator will ever query, and leaving rows behind a button labelled
  * "delete everything" is the one outcome this reset must not have. Runs
  * whichever environment is active, because the leftovers belong to none of
  * them. The files of profiles that still EXIST are untouched — that is the
@@ -2432,7 +2432,7 @@ export async function getSyncRunTotals(): Promise<{
  * when state.json cannot say which profiles exist: the sweep then refuses to
  * guess and says so (removeOrphanedEnvDbs in lib/db.ts).
  */
-export async function resetAllStudioData(): Promise<void> {
+export async function resetAllPayPalEmulatorData(): Promise<void> {
   const db = await getDb();
   await db.batch(
     [
@@ -2459,7 +2459,7 @@ export async function resetAllStudioData(): Promise<void> {
   const orphaned = await removeOrphanedEnvDbs();
   if (orphaned.length) {
     console.info(
-      `[studio] Reset also deleted ${orphaned.join(", ")} from the data ` +
+      `[paypal-emulator] Reset also deleted ${orphaned.join(", ")} from the data ` +
         "directory: no mode and no stored profile can read those files.",
     );
   }

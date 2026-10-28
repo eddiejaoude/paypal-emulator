@@ -230,7 +230,7 @@ describe("POST /v2/checkout/orders/{id}/track", () => {
       {
         capture_id: "CAP-TRK002",
         tracking_number: "1",
-        carrier: "STUDIO_INVENTED_CARRIER",
+        carrier: "PAYPAL_EMULATOR_INVENTED_CARRIER",
       },
     );
     expect(unknownCarrier.status).toBe(400);

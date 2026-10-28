@@ -44,7 +44,7 @@ export function DebugSessionExport({ journeyId }: { journeyId: string }) {
   const [status, setStatus] = useState("");
   const { run, isPending, error, setError } = useServerAction({
     fallbackError:
-      "Studio could not build the debugging session. Nothing was saved: preview the export again.",
+      "PayPal Emulator could not build the debugging session. Nothing was saved: preview the export again.",
   });
 
   function build(nextExclude: readonly string[]) {

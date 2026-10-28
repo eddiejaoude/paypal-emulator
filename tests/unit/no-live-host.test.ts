@@ -1,7 +1,7 @@
 /**
  * The live PayPal hosts appear nowhere in the tree (#274).
  *
- * Studio runs against the PayPal sandbox or its own offline emulator, and
+ * PayPal Emulator runs against the PayPal sandbox or its own offline emulator, and
  * Phase 1 removed live mode outright. That claim is one string away from
  * being false again: a URL base, a fixture, a docs table row, a copied
  * snippet. Each removal was individually reviewed, and each of them was also
@@ -52,7 +52,7 @@ const LIVE_HOSTS = [
   ["api", "paypal", "com"].join("."),
 ];
 
-/** The sandbox host, the one Studio does talk to. The positive control below. */
+/** The sandbox host, the one PayPal Emulator does talk to. The positive control below. */
 const SANDBOX_HOST = ["api-m", "sandbox", "paypal", "com"].join(".");
 
 /**

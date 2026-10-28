@@ -64,7 +64,7 @@ type CardData = {
 };
 type CardNodeType = Node<CardData, "card">;
 type GroupData = { label: string; sub: string };
-type GroupNodeType = Node<GroupData, "studio">;
+type GroupNodeType = Node<GroupData, "paypalEmulator">;
 type LandingNode = CardNodeType | GroupNodeType;
 
 const HIDDEN_HANDLE: React.CSSProperties = {
@@ -150,7 +150,7 @@ export function CardNode({ data }: NodeProps<CardNodeType>) {
   );
 }
 
-function StudioGroupNode({ data }: NodeProps<GroupNodeType>) {
+function PayPalEmulatorGroupNode({ data }: NodeProps<GroupNodeType>) {
   return (
     <div className="h-full w-full rounded-xl border border-zinc-700/70 bg-zinc-900/30">
       <div className="flex items-baseline gap-2 px-4 pt-3">
@@ -162,7 +162,7 @@ function StudioGroupNode({ data }: NodeProps<GroupNodeType>) {
 }
 
 // nodeTypes must be referentially stable across renders — module scope.
-const NODE_TYPES = { card: CardNode, studio: StudioGroupNode };
+const NODE_TYPES = { card: CardNode, paypalEmulator: PayPalEmulatorGroupNode };
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -186,11 +186,11 @@ export function buildNodes(mode: Mode): LandingNode[] {
   const nodes: LandingNode[] = [
     // Parents must precede children in the array.
     {
-      id: "studio",
-      type: "studio",
+      id: "paypalEmulator",
+      type: "paypalEmulator",
       position: { x: 330, y: 0 },
       style: { width: 300, height: 448 },
-      data: { label: "PayPal Studio", sub: "localhost:2999" },
+      data: { label: "PayPal Emulator", sub: "localhost:2999" },
     },
     {
       id: "app",
@@ -198,7 +198,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       position: { x: 0, y: 150 },
       data: {
         title: "Your app",
-        sub: "PAYPAL_API_BASE points at Studio: the one line you change",
+        sub: "PAYPAL_API_BASE points at PayPal Emulator: the one line you change",
         tone: "blue",
       },
     },
@@ -206,7 +206,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       id: "proxy",
       type: "card",
       position: { x: 32, y: 56 },
-      parentId: "studio",
+      parentId: "paypalEmulator",
       data: {
         title: "Recording API proxy",
         sub: "/api/paypal logs every call: status, latency, debug_id",
@@ -217,9 +217,9 @@ export function buildNodes(mode: Mode): LandingNode[] {
       id: "emulator",
       type: "card",
       position: { x: 32, y: 156 },
-      parentId: "studio",
+      parentId: "paypalEmulator",
       data: {
-        title: "PayPal emulator",
+        title: "Local emulator",
         sub: "/api/mock: stateful orders, subscriptions, disputes",
         tone: "violet",
         dimmed: mode !== "offline",
@@ -229,7 +229,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       id: "relay",
       type: "card",
       position: { x: 32, y: 256 },
-      parentId: "studio",
+      parentId: "paypalEmulator",
       data: {
         title: "Webhook relay",
         sub: "signed deliveries, verification included",
@@ -240,7 +240,7 @@ export function buildNodes(mode: Mode): LandingNode[] {
       id: "dash",
       type: "card",
       position: { x: 32, y: 356 },
-      parentId: "studio",
+      parentId: "paypalEmulator",
       data: {
         title: "Dashboard · SQLite",
         sub: "payments, subscribers, disputes, events (⌘K searchable)",
@@ -493,8 +493,8 @@ const CAPTIONS: Record<Mode, string> = {
   offline:
     "No credentials: the emulator answers every call, from orders and approvals to captures and signed webhooks, entirely on your machine. No PayPal account, no internet.",
   tunnel:
-    "Add a sandbox app, switch Studio's API target, and the same base URL forwards to PayPal's sandbox. The Cloudflare tunnel auto-registers as a webhook endpoint, so deliveries hit your local handler in real time: no deploy, no ngrok config.",
-  poll: "No tunnel, no inbound connectivity: Studio polls PayPal for new webhook events every few seconds (works behind any firewall) and forwards them to your local handler, signed by Studio.",
+    "Add a sandbox app, switch PayPal Emulator's API target, and the same base URL forwards to PayPal's sandbox. The Cloudflare tunnel auto-registers as a webhook endpoint, so deliveries hit your local handler in real time: no deploy, no ngrok config.",
+  poll: "No tunnel, no inbound connectivity: PayPal Emulator polls PayPal for new webhook events every few seconds (works behind any firewall) and forwards them to your local handler, signed by PayPal Emulator.",
 };
 
 const MODES: Array<{ id: Mode; label: string; activeChip: string }> = [
@@ -603,7 +603,7 @@ export default function FlowDiagramInner() {
           the page with the diagram mounted. role=figure is named the same way
           and permits the link. */}
       <figure
-        aria-label="Diagram of how Studio sits between your app and PayPal"
+        aria-label="Diagram of how PayPal Emulator sits between your app and PayPal"
         aria-describedby={captionId}
         className="mt-4"
       >

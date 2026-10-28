@@ -2,11 +2,11 @@
  * The billing-plans LIST request, verified against PayPal's Subscriptions v1
  * reference (GET /v1/billing/plans).
  *
- * The bug: Studio sent `status=ACTIVE`. That query parameter is not
+ * The bug: PayPal Emulator sent `status=ACTIVE`. That query parameter is not
  * documented — the endpoint takes `product_id`, `plan_ids`, `page_size`,
  * `page` and `total_required` — so PayPal is free to ignore it, and while it
  * did, plans PayPal reported as CREATED or INACTIVE were synced and shown
- * under "active plans". The status filter now happens in Studio, over a
+ * under "active plans". The status filter now happens in PayPal Emulator, over a
  * response that asked for nothing undocumented.
  *
  * The dashboard sync (fetchPayPalPlans) and the catalog diff

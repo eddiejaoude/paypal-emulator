@@ -22,16 +22,14 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  STUDIO_TRANSFER_EVENT,
-  type StudioTransferEvent,
-} from "@/lib/studio-stream";
+  PAYPAL_EMULATOR_TRANSFER_EVENT,
+  type PayPalEmulatorTransferEvent,
+} from "@/lib/paypal-emulator-stream";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 
 /** The transfer kinds a recording actually captures. */
-const RECORDED_KINDS: ReadonlySet<StudioTransferEvent["kind"]> = new Set([
-  "api-request",
-  "webhook",
-]);
+const RECORDED_KINDS: ReadonlySet<PayPalEmulatorTransferEvent["kind"]> =
+  new Set(["api-request", "webhook"]);
 
 function formatElapsed(startedAt: string, now: number): string {
   const s = Math.max(
@@ -68,15 +66,15 @@ export function RecordingChip({
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     function onTransfer(event: Event) {
-      const detail = (event as CustomEvent<StudioTransferEvent>).detail;
+      const detail = (event as CustomEvent<PayPalEmulatorTransferEvent>).detail;
       if (!detail || !RECORDED_KINDS.has(detail.kind)) return;
       setFlash(true);
       clearTimeout(timer);
       timer = setTimeout(() => setFlash(false), ARRIVAL_FEEDBACK_MS);
     }
-    window.addEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+    window.addEventListener(PAYPAL_EMULATOR_TRANSFER_EVENT, onTransfer);
     return () => {
-      window.removeEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+      window.removeEventListener(PAYPAL_EMULATOR_TRANSFER_EVENT, onTransfer);
       clearTimeout(timer);
     };
   }, []);

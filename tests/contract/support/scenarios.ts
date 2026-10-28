@@ -220,7 +220,7 @@ function orderBody(intent: "CAPTURE" | "AUTHORIZE"): Record<string, unknown> {
 const CONTRACT_CARD = {
   number: "4012888888881881",
   expiry: "2030-12",
-  name: "Studio Contract",
+  name: "PayPal Emulator Contract",
   billing_address: {
     address_line_1: "1 Main St",
     admin_area_2: "San Jose",
@@ -237,8 +237,8 @@ const CONTRACT_CARD = {
  * https://developer.paypal.com/docs/api/orders/v2/#definition-paypal_wallet_experience_context
  */
 const PAYPAL_EXPERIENCE = {
-  return_url: "https://example.com/studio-contract/return",
-  cancel_url: "https://example.com/studio-contract/cancel",
+  return_url: "https://example.com/emulator-contract/return",
+  cancel_url: "https://example.com/emulator-contract/cancel",
 };
 
 /**
@@ -309,7 +309,7 @@ function idOf(entry: Record<string, unknown>, where: string): string {
  * answers the same since #847 (lib/emulator/prefer.ts). The steps that
  * assert or compare fields only the full resource carries (`intent`,
  * `plan_id`, a plan's billing cycles, a capture's amount) send this header,
- * which is PayPal's own documented way to ask for them and what Studio's own
+ * which is PayPal's own documented way to ask for them and what PayPal Emulator's own
  * client sends when it needs them (lib/paypal-api.ts). The first credentialed
  * run failed "create a subscription" on `plan_id` being absent for exactly
  * that reason (issue #218 B.1).
@@ -570,7 +570,7 @@ const orderSteps: ScenarioStep[] = [
     request: (context) => ({
       method: "PATCH",
       path: `/v2/checkout/orders/${context.get("captureOrderId")}`,
-      json: [{ op: "replace", path: 42, value: "STUDIO" }],
+      json: [{ op: "replace", path: 42, value: "SAMPLE" }],
       requestId: context.requestId("order-patch-wrong-typed-path"),
     }),
     expect: (exchange) => {
@@ -1183,7 +1183,7 @@ const orderSteps: ScenarioStep[] = [
       path: `/v2/checkout/orders/${context.get("cardOrderId")}/track`,
       json: {
         capture_id: context.get("cardCaptureId"),
-        tracking_number: `STUDIO${context.runId.toUpperCase()}`,
+        tracking_number: `SAMPLE${context.runId.toUpperCase()}`,
         carrier: "FEDEX",
       },
       requestId: context.requestId("order-card-track"),
@@ -1922,7 +1922,7 @@ const billingSteps: ScenarioStep[] = [
       path: "/v1/catalogs/products",
       json: {
         name: context.name("product"),
-        description: "PayPal Studio sandbox contract suite",
+        description: "PayPal Emulator sandbox contract suite",
         type: "SERVICE",
         category: "SOFTWARE",
       },
@@ -1965,10 +1965,10 @@ const billingSteps: ScenarioStep[] = [
       // and read back `"123"` (#313, credentialed). A `type` outside its
       // enum keeps this step a refusal, so a run leaves no product behind:
       // Catalog Products v1 has no DELETE, and a numeric name cannot carry
-      // the `studio-contract` prefix. The refusal names `/type` alone on
+      // the `emulator-contract` prefix. The refusal names `/type` alone on
       // both surfaces, which is the measurement: neither scalar is a
       // syntax error.
-      json: { name: 313, description: true, type: "STUDIO_CONTRACT" },
+      json: { name: 313, description: true, type: "PAYPAL_EMULATOR_CONTRACT" },
       requestId: context.requestId("product-number-name"),
     }),
     expect: (exchange) => {
@@ -1991,7 +1991,7 @@ const billingSteps: ScenarioStep[] = [
       // the second mistake that answer hides, and it keeps the step a
       // refusal if the deserializer ever lets the array through, so a run
       // leaves no product behind either way.
-      json: { name: [], type: "STUDIO_CONTRACT" },
+      json: { name: [], type: "PAYPAL_EMULATOR_CONTRACT" },
       requestId: context.requestId("product-array-name"),
     }),
     expect: (exchange) => {
@@ -2010,7 +2010,7 @@ const billingSteps: ScenarioStep[] = [
       json: {
         product_id: context.get("productId"),
         name: context.name("plan"),
-        description: "PayPal Studio sandbox contract suite",
+        description: "PayPal Emulator sandbox contract suite",
         status: "ACTIVE",
         billing_cycles: [
           {
@@ -2210,7 +2210,7 @@ const billingSteps: ScenarioStep[] = [
         {
           op: "replace",
           path: "/description",
-          value: "studio-contract wrong-typed from",
+          value: "emulator-contract wrong-typed from",
           from: 42,
         },
       ],
@@ -2232,7 +2232,13 @@ const billingSteps: ScenarioStep[] = [
     request: (context) => ({
       method: "PATCH",
       path: `/v1/billing/plans/${context.get("planId")}`,
-      json: [{ op: "banana", path: "/description", value: "studio-contract" }],
+      json: [
+        {
+          op: "banana",
+          path: "/description",
+          value: "emulator-contract",
+        },
+      ],
       requestId: context.requestId("plan-patch-unpublished-op"),
     }),
     expect: (exchange) => {
@@ -2345,7 +2351,7 @@ const billingSteps: ScenarioStep[] = [
     request: (context) => ({
       method: "PATCH",
       path: `/v1/billing/plans/${context.get("planId")}`,
-      json: [{ op: "replace", path: 42, value: "studio-contract" }],
+      json: [{ op: "replace", path: 42, value: "emulator-contract" }],
       requestId: context.requestId("plan-patch-wrong-typed-path"),
     }),
     expect: (exchange) => {
@@ -2370,7 +2376,7 @@ const billingSteps: ScenarioStep[] = [
         {
           op: "replace",
           path: "/description",
-          value: "PayPal Studio contract suite, patched",
+          value: "PayPal Emulator contract suite, patched",
         },
       ],
       requestId: context.requestId("product-patch-description"),
@@ -2464,7 +2470,7 @@ const billingSteps: ScenarioStep[] = [
         request: {
           method: "POST",
           path: `/v1/billing/subscriptions/${id}/cancel`,
-          json: { reason: "PayPal Studio contract suite cleanup" },
+          json: { reason: "PayPal Emulator contract suite cleanup" },
         },
         tolerate: [422],
       });
@@ -2505,7 +2511,7 @@ const billingSteps: ScenarioStep[] = [
         request: {
           method: "POST",
           path: `/v1/billing/subscriptions/${id}/cancel`,
-          json: { reason: "PayPal Studio contract suite cleanup" },
+          json: { reason: "PayPal Emulator contract suite cleanup" },
         },
         tolerate: [422],
       });
@@ -2542,7 +2548,7 @@ const billingSteps: ScenarioStep[] = [
     request: (context) => ({
       method: "PATCH",
       path: `/v1/billing/subscriptions/${context.get("subscriptionId")}`,
-      json: [{ path: "/custom_id", value: "STUDIO" }],
+      json: [{ path: "/custom_id", value: "SAMPLE" }],
       requestId: context.requestId("subscription-patch-no-op"),
     }),
     expect: (exchange) => {
@@ -2756,7 +2762,7 @@ export const billingScenario: Scenario = {
  * registration identifiable in the sandbox account's webhook list.
  */
 function webhookUrl(runId: string): string {
-  return `https://example.com/studio-contract/${runId}`;
+  return `https://example.com/emulator-contract/${runId}`;
 }
 
 const webhookSteps: ScenarioStep[] = [
@@ -2988,7 +2994,7 @@ const webhookSteps: ScenarioStep[] = [
   {
     name: "list the event types PayPal can send",
     sandboxOnly:
-      "the emulator publishes no event-type catalogue endpoint; Studio's own " +
+      "the emulator publishes no event-type catalogue endpoint; PayPal Emulator's own " +
       "list is the checked-in one in types/index.ts (WEBHOOK_EVENTS), audited " +
       "against PayPal's published names by tests/unit/coverage-catalogue.test.ts",
     request: () => ({
@@ -3009,15 +3015,15 @@ const webhookSteps: ScenarioStep[] = [
   {
     name: "ask PayPal to simulate an event",
     sandboxOnly:
-      "simulate-event is PayPal's own delivery simulator; offline Studio " +
+      "simulate-event is PayPal's own delivery simulator; offline PayPal Emulator " +
       "fires its own signed deliveries instead (lib/emulator/events.ts), so " +
       "there is nothing to compare",
     request: async (context) => {
       // Deferred import: the contract suite's temp data dir is in place
-      // before lib/paypal-api first reads Studio's environment. Belt and
+      // before lib/paypal-api first reads PayPal Emulator's environment. Belt and
       // braces since #285: that answer is read per call, not at module load.
       // The builder is reused rather than copied so the request this suite
-      // contracts is byte-for-byte the one Studio's Test Lab sends.
+      // contracts is byte-for-byte the one PayPal Emulator's Test Lab sends.
       const { simulateEventBody } = await import("@/lib/paypal-api");
       return {
         method: "POST",
@@ -3104,7 +3110,7 @@ export const webhookScenario: Scenario = {
 
 // ─── Invoicing v2 ────────────────────────────────────────────────────────────
 //
-// Issue #265. Three requests Studio used to refuse and sandbox answers 201 to
+// Issue #265. Three requests PayPal Emulator used to refuse and sandbox answers 201 to
 // (PR #259, credentialed): a blank item name, an invoice with no items and
 // nobody to bill, and a lower-case `detail.currency_code`. The rules went;
 // these steps are what keeps the claim measured, because a comment saying
@@ -3118,7 +3124,7 @@ export const webhookScenario: Scenario = {
 // no later step, the `{}` control included, has been sent to sandbox yet.
 
 /** A recipient address nothing will ever be delivered to (RFC 2606). */
-const INVOICE_RECIPIENT = "studio-contract-buyer@example.com";
+const INVOICE_RECIPIENT = "emulator-contract-buyer@example.com";
 
 /** One line item, `.00` cents. */
 const INVOICE_ITEM = {

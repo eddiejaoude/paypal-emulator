@@ -1,7 +1,7 @@
 import "server-only";
 
 /**
- * What Studio subscribes its webhook endpoints to, and how a subscription
+ * What PayPal Emulator subscribes its webhook endpoints to, and how a subscription
  * list is judged.
  *
  * One list, used by both registration paths — the tunnel (lib/tunnel-webhook.ts)
@@ -11,7 +11,7 @@ import "server-only";
  * it was receiving.
  *
  * The list is the coverage catalogue's own types (lib/coverage.ts), because the
- * catalogue is what Studio judges a handler against: subscribing to exactly
+ * catalogue is what PayPal Emulator judges a handler against: subscribing to exactly
  * those means every row of the Handler Coverage report is reachable, and no
  * row can be permanently "Never seen" because PayPal was never asked to send
  * it. PayPal's reference registers explicit types rather than `*`, and an
@@ -23,13 +23,13 @@ import { TRACKED_EVENTS } from "@/lib/coverage";
 
 /**
  * PayPal's catch-all subscription: an endpoint carrying it receives every
- * event type, present and future. Studio no longer registers it, but PayPal
- * apps set up elsewhere (or by an older Studio) still carry it, so anything
+ * event type, present and future. PayPal Emulator no longer registers it, but PayPal
+ * apps set up elsewhere (or by an older PayPal Emulator) still carry it, so anything
  * reading a subscription list has to understand it.
  */
 export const EVENT_CATCH_ALL = "*";
 
-/** The explicit event types Studio registers an endpoint for. */
+/** The explicit event types PayPal Emulator registers an endpoint for. */
 export const TRACKED_EVENT_TYPES: readonly string[] = TRACKED_EVENTS.map(
   (event) => event.type,
 );

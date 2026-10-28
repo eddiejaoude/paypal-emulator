@@ -1,5 +1,5 @@
 /**
- * STUDIO_CATALOG_FILE and STUDIO_CATALOG_LOCKFILE as PATHS: what each value a
+ * PAYPAL_EMULATOR_CATALOG_FILE and PAYPAL_EMULATOR_CATALOG_LOCKFILE as PATHS: what each value a
  * developer can plausibly type resolves to, and what a refused one costs
  * (#255).
  *
@@ -7,7 +7,7 @@
  * two mistakes silent. An absolute override became `<cwd>/tmp/...` — a
  * directory created inside the working tree by a developer who believed they
  * had redirected the write out of it. A blank-but-not-empty one became a
- * FILENAME: `STUDIO_CATALOG_LOCKFILE="   "` wrote a file named three spaces
+ * FILENAME: `PAYPAL_EMULATOR_CATALOG_LOCKFILE="   "` wrote a file named three spaces
  * into the repo root and answered 200.
  *
  * The empty string was worse than either, and it is the reason the refusal
@@ -39,7 +39,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 // The apply below asks which profile is active to pick the lockfile slot, and
 // that read goes through state.json in the data dir. `credentials: false` is
 // also what makes the slot the unattributed `sandbox` one, so the developer's
-// own `.studio` cannot decide whether this file passes (#285).
+// own `.paypal-emulator` cannot decide whether this file passes (#285).
 tempDataDir("catalog-path-overrides", {
   environment: "sandbox",
   credentials: false,
@@ -49,10 +49,10 @@ tempDataDir("catalog-path-overrides", {
 let scratch: string;
 
 const SAMPLE = {
-  products: { "studio-pro": { name: "Studio Pro" } },
+  products: { "acme-pro": { name: "Acme Pro" } },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Pro Monthly",
       interval: { unit: "MONTH" as const, count: 1 },
       prices: { USD: 20 },
@@ -127,8 +127,8 @@ vi.mock("@/lib/paypal-api", () => ({
   activatePayPalPlan: async () => {},
 }));
 
-const LOCKFILE_VAR = "STUDIO_CATALOG_LOCKFILE";
-const CATALOG_VAR = "STUDIO_CATALOG_FILE";
+const LOCKFILE_VAR = "PAYPAL_EMULATOR_CATALOG_LOCKFILE";
+const CATALOG_VAR = "PAYPAL_EMULATOR_CATALOG_FILE";
 
 /** Whatever the file-level setup left in place, restored after every test. */
 const saved = {
@@ -144,7 +144,7 @@ function setOverrides(value: string | undefined): void {
 }
 
 beforeEach(() => {
-  scratch = mkdtempSync(join(tmpdir(), "studio-catalog-paths-"));
+  scratch = mkdtempSync(join(tmpdir(), "paypal-emulator-catalog-paths-"));
   h.products.length = 0;
   h.plans.length = 0;
   h.seq.n = 0;
@@ -182,7 +182,7 @@ afterEach(() => {
 
 /**
  * Imported per call rather than statically: `tempDataDir` above has to have
- * redirected `.studio` before lib/state-store first reads it, and the mocks
+ * redirected `.paypal-emulator` before lib/state-store first reads it, and the mocks
  * registered before lib/catalog/apply resolves its PayPal client. Both paths
  * are resolved per use since #285, so this is belt and braces, and it is the
  * shape every other catalog unit file uses.
@@ -193,7 +193,7 @@ async function paths() {
   return { lockfilePath, catalogFilePath };
 }
 
-describe("a path override Studio accepts", () => {
+describe("a path override PayPal Emulator accepts", () => {
   it("resolves a relative value against the working directory", async () => {
     setOverrides(join(".tmp-path-overrides", "file.json"));
     const { lockfilePath, catalogFilePath } = await paths();
@@ -381,9 +381,7 @@ describe("the catalog control route with a blank path override", () => {
 
     const res = await post("apply");
     expect(res.status).toBe(200);
-    expect(h.products.map((p) => p.id)).toEqual([
-      productIdForKey("studio-pro"),
-    ]);
+    expect(h.products.map((p) => p.id)).toEqual([productIdForKey("acme-pro")]);
     expect(
       h.plans.map((p) => ({
         id: p.id,
@@ -394,7 +392,7 @@ describe("the catalog control route with a blank path override", () => {
     ).toEqual([
       {
         id: "P-SBX-1",
-        productId: productIdForKey("studio-pro"),
+        productId: productIdForKey("acme-pro"),
         currency: "USD",
         price: 20,
       },

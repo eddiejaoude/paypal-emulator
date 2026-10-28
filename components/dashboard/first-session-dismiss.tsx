@@ -31,7 +31,7 @@ export function FirstSessionDismiss({ allDone }: { allDone: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   const { run, isPending, error } = useServerAction({
     fallbackError:
-      "Studio could not dismiss the first session card, so it will show again. Reload the page and try again.",
+      "PayPal Emulator could not dismiss the first session card, so it will show again. Reload the page and try again.",
   });
 
   function dismiss() {

@@ -1,6 +1,6 @@
 /**
  * The dynamic catalog loader — apply/view must see the file ON DISK (a
- * dashboard Save under `next start`, or STUDIO_CATALOG_FILE in tests), fall
+ * dashboard Save under `next start`, or PAYPAL_EMULATOR_CATALOG_FILE in tests), fall
  * back to the compiled import when the file is missing or unevaluable, and say
  * so when it does: a silent fallback serves build-time data while the
  * developer reads their own edited file.
@@ -25,10 +25,10 @@ const FILE = `${DIR}/paypal.catalog.generated.ts`;
 beforeAll(() => {
   rmSync(DIR, { recursive: true, force: true });
   mkdirSync(DIR, { recursive: true });
-  process.env.STUDIO_CATALOG_FILE = FILE;
+  process.env.PAYPAL_EMULATOR_CATALOG_FILE = FILE;
 });
 afterAll(() => {
-  delete process.env.STUDIO_CATALOG_FILE;
+  delete process.env.PAYPAL_EMULATOR_CATALOG_FILE;
   rmSync(DIR, { recursive: true, force: true });
 });
 afterEach(() => vi.restoreAllMocks());
@@ -50,11 +50,11 @@ import { defineCatalog } from "@/lib/catalog/schema";
 
 export default defineCatalog({
   products: {
-    "studio-pro": { name: "Edited Pro" },
+    "acme-pro": { name: "Edited Pro" },
   },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Edited Monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 42 },
@@ -83,10 +83,10 @@ export default defineCatalog({
 import "server-only";
 
 export default defineCatalog({
-  products: { "studio-pro": { name: "Wrapped Pro" } },
+  products: { "acme-pro": { name: "Wrapped Pro" } },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Wrapped Monthly",
       interval: { unit: "MONTH", count: 1 },
       prices: { USD: 7 },
@@ -97,7 +97,7 @@ export default defineCatalog({
     );
     const loaded = await loadCatalogInput();
     expect(loaded.source).toBe("disk");
-    expect(key(loaded.catalog.products, "studio-pro").name).toBe("Wrapped Pro");
+    expect(key(loaded.catalog.products, "acme-pro").name).toBe("Wrapped Pro");
     expect(key(loaded.catalog.plans, "pro-monthly").prices.USD).toBe(7);
   });
 

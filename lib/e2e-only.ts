@@ -1,7 +1,7 @@
 /**
- * Whether Studio exposes its test-only routes.
+ * Whether PayPal Emulator exposes its test-only routes.
  *
- * Studio deliberately lets store errors throw rather than substituting sample
+ * PayPal Emulator deliberately lets store errors throw rather than substituting sample
  * data (see app/dashboard/error.tsx), so the error boundaries are part of the
  * product — and until something can force a throw on demand, nothing proves
  * they render or that "Try again" recovers. These routes are that seam, and
@@ -10,7 +10,7 @@
  * a production build unless the operator sets it themselves.
  *
  * Open in development because that is where a developer would reach for it,
- * and in a production build only under STUDIO_E2E=1, which the e2e suite sets
+ * and in a production build only under PAYPAL_EMULATOR_E2E=1, which the e2e suite sets
  * on exactly one server (playwright.config.ts). Everywhere else the routes
  * 404 as if they did not exist.
  *
@@ -23,6 +23,7 @@
  */
 export function testRoutesEnabled(): boolean {
   return (
-    process.env.NODE_ENV !== "production" || process.env.STUDIO_E2E === "1"
+    process.env.NODE_ENV !== "production" ||
+    process.env.PAYPAL_EMULATOR_E2E === "1"
   );
 }

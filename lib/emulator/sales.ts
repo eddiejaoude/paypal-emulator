@@ -4,7 +4,7 @@
  * Successful subscription billing arrives as PAYMENT.SALE.COMPLETED and money
  * going back out as PAYMENT.SALE.REFUNDED / PAYMENT.SALE.REVERSED (v1 refunds
  * naming the sale they reversed). Every one of those deliveries is recorded in
- * Studio's event feed, so the feed IS the sales ledger: what
+ * PayPal Emulator's event feed, so the feed IS the sales ledger: what
  * `GET /v1/billing/subscriptions/{id}/transactions` lists, what a refund of
  * "the last payment" acts on, and what the next sale's id counts from all come
  * from the same rows the developer's handler received.

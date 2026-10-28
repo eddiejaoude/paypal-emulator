@@ -174,7 +174,7 @@ describe("a tab that is visible", () => {
     render(<SyncIndicator initialStatus={status({ plans: 10 * MINUTE })} />);
 
     await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith("/api/studio/sync-status"),
+      expect(fetch).toHaveBeenCalledWith("/api/paypal-emulator/sync-status"),
     );
   });
 
@@ -231,11 +231,11 @@ describe("a tab that is hidden, then comes back", () => {
   });
 });
 
-describe("where Studio must not call PayPal on its own", () => {
+describe("where PayPal Emulator must not call PayPal on its own", () => {
   it.each([
     ["on the emulator by choice", { mode: "offline" as const }],
     [
-      "under STUDIO_OFFLINE=1",
+      "under PAYPAL_EMULATOR_OFFLINE=1",
       { mode: "offline" as const, offlinePinned: true },
     ],
     [

@@ -10,10 +10,10 @@
  * the two can be compared.
  *
  * The recorded Authorization value is a mask (`Bearer ••••••••`), so the
- * replay mints a token the way Studio mints its own: the emulator's token
+ * replay mints a token the way PayPal Emulator mints its own: the emulator's token
  * endpoint offline, PayPal's with the developer's credentials otherwise
  * (lib/paypal-api's cached exchange). The one request that cannot be replayed
- * is the token exchange itself — its credential is a Basic pair Studio never
+ * is the token exchange itself — its credential is a Basic pair PayPal Emulator never
  * stored.
  *
  * Gated with `assertLocalRequest`: this drives an outbound call from the
@@ -23,7 +23,7 @@
 
 import { headers } from "next/headers";
 import { getPayPalToken } from "@/lib/paypal-api";
-import { ORIGIN_HEADER, studioOriginHeader } from "@/lib/proxy-headers";
+import { ORIGIN_HEADER, paypalEmulatorOriginHeader } from "@/lib/proxy-headers";
 import { redactForStorage } from "@/lib/redact";
 import {
   assertLocalRequest,
@@ -87,8 +87,8 @@ export async function replayRecordedRequest(
   if (isTokenExchange(path)) {
     return fail(
       `${path.split("?")[0]} cannot be replayed: PayPal's token calls take ` +
-        "a Basic pair Studio never stores, and a terminate's token is masked " +
-        "in the log. Studio mints the bearer token for every other replay " +
+        "a Basic pair PayPal Emulator never stores, and a terminate's token is masked " +
+        "in the log. PayPal Emulator mints the bearer token for every other replay " +
         "itself.",
     );
   }
@@ -116,7 +116,7 @@ export async function replayRecordedRequest(
   }
 
   // Loopback, and validated as such by assertLocalRequest above — so the
-  // replay reaches this Studio's own proxy whatever port it runs on.
+  // replay reaches this PayPal Emulator's own proxy whatever port it runs on.
   const host = (await headers()).get("host");
   // GET is the one replayable method with no body; the proxy forwards no
   // others that have one.
@@ -137,7 +137,7 @@ export async function replayRecordedRequest(
           ),
         ),
         authorization: `Bearer ${token}`,
-        ...studioOriginHeader("replay"),
+        ...paypalEmulatorOriginHeader("replay"),
       },
       ...(sendBody ? { body: input.body } : {}),
       cache: "no-store",
@@ -147,7 +147,7 @@ export async function replayRecordedRequest(
   } catch (err) {
     // A timeout names the bounded wait; undici's other failures say `fetch
     // failed` and nothing else. The replay never left the machine: this
-    // hop is loopback to Studio's own proxy, so the dev server going away IS
+    // hop is loopback to PayPal Emulator's own proxy, so the dev server going away IS
     // the case, and the developer is the person who can start it again.
     return failProxyUnreachable(host, err);
   }

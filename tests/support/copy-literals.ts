@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 
 /**
- * Every string a developer reads in Studio's source, for the Voice rule's
+ * Every string a developer reads in PayPal Emulator's source, for the Voice rule's
  * source gates: no dash (tests/unit/copy-dashes.test.ts, #485) and US
  * spelling (tests/unit/copy-spelling.test.ts, #689). A developer is the user
  * of every string under `app/`, `lib/` and `components/`.

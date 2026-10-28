@@ -7,7 +7,7 @@
  * Two guarantees per action:
  *
  *   1. It refuses outside offline mode, before anything reaches the network.
- *      Every one of these actions drives Studio's own emulator (or simulates
+ *      Every one of these actions drives the local emulator (or simulates
  *      the passage of time), so pointing it at a real PayPal base URL is
  *      never a legitimate thing to do — hiding the button is not enforcement.
  *   2. The refusal is the `ActionResult` shape and carries THAT feature's
@@ -18,7 +18,7 @@
  *      together — or apart.
  *
  * Sandbox mode is the refusing mode: a stored credential profile and no
- * STUDIO_OFFLINE pin is exactly what lib/state-store's envForDataSource
+ * PAYPAL_EMULATOR_OFFLINE pin is exactly what lib/state-store's envForDataSource
  * resolves to "sandbox".
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -116,7 +116,7 @@ describe("the buyer-approval action refuses outside offline mode", () => {
   it("approveOrderAction says the emulator is disabled", async () => {
     expectRefusal(
       await approval.approveOrderAction("ORD-GUARD-0001"),
-      /emulator is disabled while Studio shows real PayPal data/,
+      /emulator is disabled while PayPal Emulator shows real PayPal data/,
     );
   });
 });
@@ -162,7 +162,7 @@ describe("approveSubscriber refuses outside offline mode", () => {
   it("sends the developer to the real approve link instead", async () => {
     expectRefusal(
       await subscription.approveSubscriber("I-GUARD0001"),
-      /Buyer approval happens at PayPal when Studio is online/,
+      /Buyer approval happens at PayPal when PayPal Emulator is online/,
       /approve link/,
     );
   });
@@ -177,7 +177,7 @@ describe("approveSubscriber refuses outside offline mode", () => {
 // refusal branches. Between the two halves every path is covered.
 //
 // Moving modes is a state edit now, not an env flip: deleting the stored
-// profile leaves Studio nothing to authenticate as, which is the whole of
+// profile leaves PayPal Emulator nothing to authenticate as, which is the whole of
 // `envForDataSource` returning "offline". Each mode has its own file in the
 // same temp data dir. This block runs last on purpose — the flip is one-way
 // here.

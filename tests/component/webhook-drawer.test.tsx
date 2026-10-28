@@ -123,10 +123,10 @@ describe("the delivery pipeline", () => {
       "4. Processed",
     ]);
     // Direction is on the strip: inbound for the delivery, outbound for the
-    // forward, nothing claimed for the two Studio-internal steps.
-    expect(pipeline.textContent).toContain("PayPal → Studio");
-    expect(pipeline.textContent).toContain("Studio → your app");
-    expect(pipeline.textContent).not.toContain("your app → Studio");
+    // forward, nothing claimed for the two PayPal Emulator-internal steps.
+    expect(pipeline.textContent).toContain("PayPal → PayPal Emulator");
+    expect(pipeline.textContent).toContain("PayPal Emulator → your app");
+    expect(pipeline.textContent).not.toContain("your app → PayPal Emulator");
     for (const stage of stages) {
       expect(stage.querySelector("div")?.className).toContain("min-h-28");
     }
@@ -134,7 +134,7 @@ describe("the delivery pipeline", () => {
   });
 
   it("keeps each stage's verdict its own on a refused delivery", () => {
-    // A forged delivery Studio stored, judged and never forwarded: the strip
+    // A forged delivery PayPal Emulator stored, judged and never forwarded: the strip
     // must say all four answers at once without implying one caused another.
     render(
       <EventMeta
@@ -165,7 +165,7 @@ describe("the delivery pipeline", () => {
     const verdict = screen.getByText("Apply failed");
     expect(verdict.className).toContain("text-red-400");
     expect(verdict.closest("[title]")?.getAttribute("title")).toBe(
-      "Studio hit an error applying this event. The server log has the details under this event id.",
+      "PayPal Emulator hit an error applying this event. The server log has the details under this event id.",
     );
     expect(screen.getByTestId("processing-outcome").textContent).toContain(
       "The server log has the details under this event id.",
@@ -197,7 +197,7 @@ describe("the delivery pipeline", () => {
   );
 
   it("keeps the eligibility hint for a not-applied row with no reason, and writes no reason out", () => {
-    // An unconfirmed delivery Studio never tried to apply, or a row stored
+    // An unconfirmed delivery PayPal Emulator never tried to apply, or a row stored
     // before reasons were recorded.
     render(
       <EventMeta
@@ -212,7 +212,7 @@ describe("the delivery pipeline", () => {
     expect(
       screen.getByText("Not applied").closest("[title]")?.getAttribute("title"),
     ).toBe(
-      "Studio did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself.",
+      "PayPal Emulator did not apply this event to its own tables: it only acts on events PayPal confirmed, or that it fetched itself.",
     );
     expect(screen.queryByTestId("processing-outcome")).toBeNull();
   });
@@ -347,7 +347,9 @@ describe("the attempt timeline", () => {
       ];
       view.rerender(<AttemptTimeline attempts={recorded} />);
       expect(scrolled).toHaveLength(2);
-      expect(scrolled[1]?.textContent).toContain("Retry forward from Studio");
+      expect(scrolled[1]?.textContent).toContain(
+        "Retry forward from PayPal Emulator",
+      );
 
       // A later re-fetch of the same attempts is not a new arrival.
       view.rerender(<AttemptTimeline attempts={[...recorded]} />);
@@ -404,7 +406,7 @@ describe("the attempt timeline", () => {
     ).toEqual([
       "Delivery, transmission tx-paypal-1",
       "Delivery, transmission tx-paypal-2",
-      "Retry forward from Studio, transmission tx-paypal-1",
+      "Retry forward from PayPal Emulator, transmission tx-paypal-1",
     ]);
   });
 });
@@ -498,7 +500,7 @@ describe("the retry button's fixed feedback", () => {
     await waitFor(() =>
       expect(
         screen.getAllByTestId("attempt-source").map((r) => r.textContent),
-      ).toEqual(["Delivery", "Retry forward from Studio"]),
+      ).toEqual(["Delivery", "Retry forward from PayPal Emulator"]),
     );
     expect(screen.getByRole("status").textContent).toBe(
       "Recorded. The newest attempt is at the bottom of the timeline.",
@@ -551,7 +553,7 @@ describe("the retry button's fixed feedback", () => {
     );
     const status = screen.getByRole("status");
     expect(status.textContent).toBe(
-      "Studio could not retry this webhook event. Check the event and forward target, then retry the forward.",
+      "PayPal Emulator could not retry this webhook event. Check the event and forward target, then retry the forward.",
     );
     // The button's accessible name is the fixed label alone — the sentence
     // that used to wrap it taller now lives outside it.
@@ -559,7 +561,8 @@ describe("the retry button's fixed feedback", () => {
   });
 
   it("announces a non-empty route error without replacing it", async () => {
-    const message = "Studio has no stored delivery with id evt_synthetic.";
+    const message =
+      "PayPal Emulator has no stored delivery with id evt_synthetic.";
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ message }), { status: 404 }),
     );
@@ -595,7 +598,7 @@ describe("the retry button's fixed feedback", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe(
-        `Studio could not retry this webhook event. ${DEV_SERVER_NEXT_STEP}`,
+        `PayPal Emulator could not retry this webhook event. ${DEV_SERVER_NEXT_STEP}`,
       ),
     );
   });
@@ -617,7 +620,7 @@ describe("the retry button's fixed feedback", () => {
   });
 
   // A forged fault test (#359) WAS sent, once, on purpose, and the fault
-  // panel above says so: the footer must not claim Studio will not send it.
+  // panel above says so: the footer must not claim PayPal Emulator will not send it.
   it.each([
     ["a sent forged fault test", "FAILED", "tampered-body", /sent once/],
     ["a refused delivery", "BLOCKED", null, /will not send it to your app/],
@@ -698,7 +701,7 @@ describe("the re-verify button's failure feedback", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe(
-        `Studio could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
+        `PayPal Emulator could not re-verify this held webhook event's signature. ${DEV_SERVER_NEXT_STEP}`,
       ),
     );
   });

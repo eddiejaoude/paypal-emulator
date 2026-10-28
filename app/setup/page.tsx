@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, ButtonLink, type ButtonProps } from "@/components/ui/button";
-import { IconStudioMark } from "@/components/ui/icons";
+import { IconPayPalEmulatorMark } from "@/components/ui/icons";
 import { loadMockData } from "@/app/actions/sync";
 import { Step0 } from "@/app/setup/steps/step-0";
 import { Step1 } from "@/app/setup/steps/step-1";
@@ -42,7 +42,7 @@ function StepIndicator({ current }: { current: number }) {
 /**
  * The escape hatch, offered on every step until a sandbox is connected.
  *
- * Studio is usable with no network and no PayPal account, and the dashboard
+ * PayPal Emulator is usable with no network and no PayPal account, and the dashboard
  * refuses to open until the developer has either added a sandbox or SAID they
  * want offline — so this control is the other half of that gate, not a
  * footnote. A plain link to /dashboard would not do: it leaves the data source
@@ -88,8 +88,8 @@ function StartOffline({
 function OfflineNote({ className }: { className: string }) {
   return (
     <p className={className}>
-      No PayPal account needed. The dashboard runs against Studio&apos;s
-      built-in emulator with sample data.
+      No PayPal account needed. The dashboard runs against the built-in emulator
+      with sample data.
     </p>
   );
 }
@@ -142,13 +142,13 @@ export default function SetupPage() {
         {/* Header bar */}
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            {/* Studio's own mark, same as the rail's — the first screen a new
+            {/* PayPal Emulator's own mark, same as the rail's — the first screen a new
                 developer sees must not echo PayPal's logo (#100). */}
             <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
-              <IconStudioMark />
+              <IconPayPalEmulatorMark />
             </div>
             <span className="text-sm font-semibold text-zinc-50">
-              PayPal Studio
+              PayPal Emulator
             </span>
           </div>
           <StepIndicator current={step} />
@@ -200,13 +200,13 @@ export default function SetupPage() {
                 order it is drawn.
 
                 Continue keeps the solid light treatment, the only one in
-                Studio: it is still the path the wizard is about. `!`
+                PayPal Emulator: it is still the path the wizard is about. `!`
                 because it must beat the ghost variant's own text colour.
                 The add-sandbox step has neither here: its form's own submit
                 is the action and its footer carries the offline door. The
                 success step does not carry it either: a sandbox is connected
                 by then, the dashboard gate is already satisfied, and
-                pressing it would quietly point Studio back at the emulator
+                pressing it would quietly point PayPal Emulator back at the emulator
                 (#835). The success step already says how to switch later,
                 from the API target control in the sidebar. */}
             {step < 2 && (
@@ -246,7 +246,7 @@ export default function SetupPage() {
         </div>
         {/* Below the card, so it is on every step without being part of any
             one of them (#1026). No "open-source" here while #899 decides
-            whether Studio may say it. */}
+            whether PayPal Emulator may say it. */}
         <p className="mt-6 text-center text-[11px] leading-relaxed text-zinc-400">
           Not affiliated with PayPal. PayPal and the PayPal logo are trademarks
           of PayPal, Inc. This is an independent developer tool that integrates

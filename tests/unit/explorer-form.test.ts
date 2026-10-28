@@ -79,7 +79,7 @@ describe("resolveSchema", () => {
   // An unresolvable `$ref` comes back carrying its `$ref`, which is the signal
   // the renderer turns into an explicit unsupported state. An empty object
   // would draw as a field with no rules, which reads as PayPal being loose
-  // rather than Studio failing to load.
+  // rather than PayPal Emulator failing to load.
   it("hands back a $ref it cannot resolve, rather than an empty node", () => {
     const resolved = resolveSchema(
       { $ref: "#/components/schemas/nothing_here" },
@@ -336,7 +336,7 @@ describe("optionalFieldOptions", () => {
 
   // PayPal writes "these fields may not appear here" as `not: { anyOf: [...] }`
   // and the emulator answers NOT_SUPPORTED for one. Offering such a field is
-  // offering a refusal Studio's own gate would produce.
+  // offering a refusal PayPal Emulator's own gate would produce.
   it("never offers a field the document forbids in this context", () => {
     const options = optionalFieldOptions(
       {

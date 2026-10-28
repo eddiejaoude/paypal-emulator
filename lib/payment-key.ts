@@ -1,5 +1,5 @@
 /**
- * Studio's row key for a Transaction Search reporting row.
+ * PayPal Emulator's row key for a Transaction Search reporting row.
  *
  * ── Why transaction_id is not enough ────────────────────────────────────────
  *
@@ -13,7 +13,7 @@
  * credit". A row is therefore a record of an EVENT, and `transaction_id`
  * names the transaction the event belongs to, not the row.
  *
- * Studio used to make `transaction_id` the primary key anyway. Any two rows
+ * PayPal Emulator used to make `transaction_id` the primary key anyway. Any two rows
  * sharing one — a case PayPal documents as ordinary — silently replaced each
  * other: reporting data disappeared and the dashboard's totals were wrong
  * with no sign anything had been dropped.
@@ -55,7 +55,7 @@
  *      indistinguishable from one already seen carries no extra fact. A row
  *      mapped from a real response is compared by its ENTIRE source record
  *      (`sourceFingerprint` — every field PayPal sent, mapped or not), so two
- *      rows differing only in a field Studio does not display still count as
+ *      rows differing only in a field PayPal Emulator does not display still count as
  *      distinct; a row authored without one (samples, fixtures) falls back to
  *      its mapped fields, mutable ones included.
  *   2. Give the 2nd, 3rd, … surviving row that shares a base key an
@@ -92,12 +92,12 @@
  * ── Raw dates in the key, UTC dates in the row ──────────────────────────────
  *
  * `transaction_initiation_date` is reported "in the time zone of the
- * account", so one instant reaches Studio as `…T10:00:00+05:30` from one
+ * account", so one instant reaches PayPal Emulator as `…T10:00:00+05:30` from one
  * account and `…T04:30:00Z` from another. Rows are STORED normalised to UTC
  * (toUtcIso below) because the store orders and date-filters them
  * lexicographically — but the key tuple hashes the RAW string PayPal sent,
  * so no row key (and no saved `/dashboard/payments/<key>` link) moves
- * because Studio started normalising. The two travel together:
+ * because PayPal Emulator started normalising. The two travel together:
  * `UnkeyedTransaction.initiationDateRaw` carries the raw string beside the
  * normalised `createdAt`.
  *
@@ -168,7 +168,7 @@ export interface TransactionIdentity {
  * imported from client components too, and a hash used only to disambiguate a
  * handful of rows that share a transaction id needs no cryptographic strength.
  * Math.imul keeps the multiply in 32-bit integer space in every JS engine, so
- * the value is stable across runtimes and across Studio versions.
+ * the value is stable across runtimes and across PayPal Emulator versions.
  */
 function fnv1a(input: string, seed: number): number {
   let hash = seed >>> 0;
@@ -268,7 +268,7 @@ function identityOf(
  * the mapped row says, in a fixed order, mutable facts included. A row
  * mapped from a real response carries a `sourceFingerprint` covering every
  * field PayPal sent instead, so a response row is never mistaken for a
- * repeat merely because Studio maps the same subset of its fields.
+ * repeat merely because PayPal Emulator maps the same subset of its fields.
  */
 function fingerprintOf(transaction: Omit<PaymentTransaction, "id">): string {
   return JSON.stringify([
@@ -297,7 +297,7 @@ export interface UnkeyedTransaction extends Omit<PaymentTransaction, "id"> {
    * The source record this row was mapped from (the whole
    * `transaction_details` entry), serialized. When present, exact-duplicate
    * detection compares THIS, so a paging repeat is judged on every field
-   * PayPal sent — never on just the subset Studio maps. Consumed here and
+   * PayPal sent — never on just the subset PayPal Emulator maps. Consumed here and
    * stripped from the keyed row; it must not reach storage.
    */
   sourceFingerprint?: string;

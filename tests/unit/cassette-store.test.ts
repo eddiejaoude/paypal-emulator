@@ -616,11 +616,11 @@ describe("lookup and deletion", () => {
 });
 
 describe("the mode gate", () => {
-  it("refuses replay while Studio is not offline", async () => {
+  it("refuses replay while PayPal Emulator is not offline", async () => {
     const result = await actions.updateCassetteMode("replay");
     expect(result.success).toBe(false);
     expect(result.error).toMatch(
-      /only\s+runs offline|Switch Studio to Offline/,
+      /only\s+runs offline|Switch PayPal Emulator to Offline/,
     );
   });
 
@@ -669,11 +669,11 @@ describe("the mode gate", () => {
 
   it("refuses record once the process is offline", async () => {
     // The other side of the gate: same action, same call, no stored profile —
-    // which is the whole of "Studio cannot go online" now.
+    // which is the whole of "PayPal Emulator cannot go online" now.
     await clearStoredProfiles();
     const result = await actions.updateCassetteMode("record");
     expect(result.success).toBe(false);
-    expect(result.error).toContain("Switch Studio to Sandbox");
+    expect(result.error).toContain("Switch PayPal Emulator to Sandbox");
     // …and replay is the one that is now allowed.
     expect((await actions.updateCassetteMode("replay")).success).toBe(true);
   });
@@ -688,7 +688,7 @@ describe("the mode gate", () => {
  * This is the CRASH story, not the concurrency story: the promise chain in
  * `recordExchange` still orders concurrent appends. These tests pin the crash
  * guarantee (the previous file survives an interrupted write) and the tmp
- * naming (each append gets its own fragment, which is what keeps two Studios
+ * naming (each append gets its own fragment, which is what keeps two PayPal Emulator instances
  * on one data directory from clobbering each other).
  *
  * A failed append also has to leave the store usable: `writes` is the chain
@@ -782,7 +782,7 @@ describe("atomic writes", () => {
         throw new Error("Expected a malformed cassette error.");
       }
       expect(caught.message).toBe(
-        `Studio could not append to malformed cassette ${path}.`,
+        `PayPal Emulator could not append to malformed cassette ${path}.`,
       );
       expect("cause" in caught).toBe(expectsCause);
       if (expectsCause) expect(caught.cause).toBeInstanceOf(SyntaxError);
@@ -815,8 +815,8 @@ describe("atomic writes", () => {
     },
   );
 
-  it("boundary: every append writes its own temporary file, so a second Studio cannot clobber this one", async () => {
-    // The clobber a fixed `<name>.tmp` allows is cross-process: two Studios
+  it("boundary: every append writes its own temporary file, so a second PayPal Emulator cannot clobber this one", async () => {
+    // The clobber a fixed `<name>.tmp` allows is cross-process: two PayPal Emulator instances
     // on one data directory, which `writes` cannot order and no in-process
     // test can stage. What is asserted here is therefore the property that
     // rules it out, a distinct fragment per append, rather than the race
@@ -914,7 +914,7 @@ describe("atomic writes", () => {
           environment: "sandbox",
         }),
       ).rejects.toMatchObject({
-        message: `Studio could not write cassette ${target}.`,
+        message: `PayPal Emulator could not write cassette ${target}.`,
         cause: boom,
       });
     } finally {
@@ -1271,7 +1271,7 @@ describe("cassette filesystem read errors", () => {
     syncBuiltinESMExports();
 
     await expect(store.listCassettes()).rejects.toMatchObject({
-      message: `Studio could not read cassette directory ${CASSETTES}.`,
+      message: `PayPal Emulator could not read cassette directory ${CASSETTES}.`,
       cause: boom,
     });
   });
@@ -1310,7 +1310,7 @@ describe("cassette filesystem read errors", () => {
       {
         status: "unreadable",
         name: NAME,
-        reason: "Studio could not read it",
+        reason: "PayPal Emulator could not read it",
       },
     ]);
   });

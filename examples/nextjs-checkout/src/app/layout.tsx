@@ -8,7 +8,7 @@ import { CHECKOUT_TARGET_COPY, CHECKOUT_TARGETS } from "@/lib/paypal";
 export const metadata: Metadata = {
   title: "Cedar & Finch checkout demo",
   description:
-    "An independent Next.js storefront demonstrating a local PayPal Studio checkout.",
+    "An independent Next.js storefront demonstrating a local PayPal Emulator checkout.",
 };
 
 // The target governs every request this app makes, not the storefront alone,

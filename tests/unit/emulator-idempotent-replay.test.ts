@@ -75,8 +75,8 @@ let token: string;
  *  globalThis, so a test reads them from there. */
 const globals = globalThis as unknown as {
   /** Only the field a test touches: when the entry was stored. */
-  __studioIdempotencyCache?: Map<string, { storedAt: number }>;
-  __studioIdempotencyInflight?: Map<string, unknown>;
+  __paypalEmulatorIdempotencyCache?: Map<string, { storedAt: number }>;
+  __paypalEmulatorIdempotencyInflight?: Map<string, unknown>;
 };
 
 beforeAll(async () => {
@@ -88,7 +88,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  globals.__studioIdempotencyCache?.clear();
+  globals.__paypalEmulatorIdempotencyCache?.clear();
 });
 
 interface RequestOptions {
@@ -206,7 +206,8 @@ async function vaultCard(requestId: string): Promise<Response> {
 
 /** Age every cached entry, the way the clock would. */
 function ageCacheBy(ms: number): void {
-  for (const entry of globals.__studioIdempotencyCache?.values() ?? []) {
+  for (const entry of globals.__paypalEmulatorIdempotencyCache?.values() ??
+    []) {
     entry.storedAt -= ms;
   }
 }
@@ -221,7 +222,7 @@ describe("PayPal-Request-Id replay", () => {
     // 200, not 201: nothing was created this time. Orders v2 documents that
     // 200 as "a successful response to an idempotent request".
     expect(replay.status).toBe(200);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     const replayed = (await replay.json()) as { id: string };
     // The SAME order, not a second one with a new id.
     expect(replayed.id).toBe(original.id);
@@ -238,7 +239,7 @@ describe("PayPal-Request-Id replay", () => {
     const original = (await first.json()) as { id: string };
 
     // Age the cached entry past the window, the way six hours would.
-    const cache = globals.__studioIdempotencyCache;
+    const cache = globals.__paypalEmulatorIdempotencyCache;
     const key = cache?.keys().next().value;
     const entry = key ? cache?.get(key) : undefined;
     expect(entry).toBeDefined();
@@ -247,7 +248,7 @@ describe("PayPal-Request-Id replay", () => {
     const stale = await createOrder({ requestId: "req-ttl" });
     // Re-executed: a retry after the window is a new request, as at PayPal.
     expect(stale.status).toBe(201);
-    expect(stale.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(stale.headers.get("x-paypal-emulator-idempotent-replay")).toBeNull();
     expect(((await stale.json()) as { id: string }).id).not.toBe(original.id);
     // The expired entry was dropped rather than left to grow.
     expect(cache?.size).toBe(1);
@@ -255,9 +256,9 @@ describe("PayPal-Request-Id replay", () => {
 
   it("marks only the replay, never the original", async () => {
     const first = await createOrder({ requestId: "req-create-2" });
-    expect(first.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(first.headers.get("x-paypal-emulator-idempotent-replay")).toBeNull();
     const replay = await createOrder({ requestId: "req-create-2" });
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
   });
 
   it("creates a second resource for a DIFFERENT request id", async () => {
@@ -274,7 +275,9 @@ describe("PayPal-Request-Id replay", () => {
     const a = (await first.json()) as { id: string };
     const b = (await second.json()) as { id: string };
     expect(a.id).not.toBe(b.id);
-    expect(second.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(
+      second.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
   });
 
   it("scopes the key per method and path, like PayPal", async () => {
@@ -289,7 +292,9 @@ describe("PayPal-Request-Id replay", () => {
     // The same id on a DIFFERENT endpoint is a different request.
     const create = await createOrder({ requestId: "shared-id" });
     expect(create.status).toBe(201);
-    expect(create.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(
+      create.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
   });
 
   it("replays a 204 without a body, so the response stays valid", async () => {
@@ -331,7 +336,7 @@ describe("PayPal-Request-Id replay", () => {
       }),
     );
     expect(replay.status).toBe(204);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     expect(await replay.text()).toBe("");
   });
 
@@ -350,7 +355,7 @@ describe("PayPal-Request-Id replay", () => {
       mockRequest("POST", path, { requestId: "req-422" }),
     );
     expect(replay.status).toBe(422);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
   });
 
   it("never caches a 429 — the retry must re-execute and succeed", async () => {
@@ -385,7 +390,7 @@ describe("PayPal-Request-Id replay", () => {
       mockRequest("POST", path, { requestId: "req-429" }),
     );
     expect(retry.status).toBe(201);
-    expect(retry.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(retry.headers.get("x-paypal-emulator-idempotent-replay")).toBeNull();
     expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
   });
 
@@ -419,7 +424,7 @@ describe("PayPal-Request-Id replay", () => {
       mockRequest("POST", path, { requestId: "req-500" }),
     );
     expect(retry.status).toBe(201);
-    expect(retry.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(retry.headers.get("x-paypal-emulator-idempotent-replay")).toBeNull();
   });
 
   it("authenticates before replaying, and never caches the 401", async () => {
@@ -429,7 +434,7 @@ describe("PayPal-Request-Id replay", () => {
     });
     expect(unauthenticated.status).toBe(401);
     // Nothing was cached under that id …
-    expect(globals.__studioIdempotencyCache?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyCache?.size ?? 0).toBe(0);
 
     // … so the retry an SDK makes after refreshing its token — carrying the
     // SAME request id — is executed rather than answered with the refusal.
@@ -446,7 +451,7 @@ describe("PayPal-Request-Id replay", () => {
     // A replay is still an API call: PayPal authenticates every one of them.
     expect(anonymousReplay.status).toBe(401);
     expect(
-      anonymousReplay.headers.get("x-studio-idempotent-replay"),
+      anonymousReplay.headers.get("x-paypal-emulator-idempotent-replay"),
     ).toBeNull();
   });
 
@@ -459,7 +464,9 @@ describe("PayPal-Request-Id replay", () => {
     const second = await route.GET(
       mockRequest("GET", `v2/checkout/orders/${id}`, { requestId: "req-get" }),
     );
-    expect(second.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(
+      second.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
   });
 
   it("bounds the cache, evicting the oldest entry first", async () => {
@@ -467,14 +474,16 @@ describe("PayPal-Request-Id replay", () => {
     for (let i = 0; i < 502; i++) {
       await createOrder({ requestId: `req-bound-${i}` });
     }
-    expect(globals.__studioIdempotencyCache?.size).toBe(500);
+    expect(globals.__paypalEmulatorIdempotencyCache?.size).toBe(500);
 
     // The evicted id re-executes …
     const evicted = await createOrder({ requestId: "req-bound-0" });
-    expect(evicted.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(
+      evicted.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
     // … while a surviving one still replays.
     const kept = await createOrder({ requestId: "req-bound-501" });
-    expect(kept.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(kept.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
   });
 
   it("collapses two concurrent duplicate POSTs into one execution: one resource, one webhook, one 201, one replay", async () => {
@@ -493,8 +502,10 @@ describe("PayPal-Request-Id replay", () => {
     expect([a.status, b.status].sort()).toEqual([200, 201]);
     const created = a.status === 201 ? a : b;
     const replay = a.status === 200 ? a : b;
-    expect(created.headers.get("x-studio-idempotent-replay")).toBeNull();
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(
+      created.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
 
     // The same capture on both sides, never a second one.
     const createdBody = (await created.json()) as { id: string };
@@ -520,7 +531,7 @@ describe("PayPal-Request-Id replay", () => {
     );
 
     // The reservation is gone once both have settled.
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
   });
 
   it("boundary, first of two concurrent duplicates 5xx: the reservation is released so the duplicate re-executes instead of replaying the failure", async () => {
@@ -560,16 +571,18 @@ describe("PayPal-Request-Id replay", () => {
     expect([a.status, b.status].sort()).toEqual([201, 500]);
     const succeeded = a.status === 201 ? a : b;
     // Re-executed, not replayed: no replay marker on the success.
-    expect(succeeded.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(
+      succeeded.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
 
     // Nothing left holding the key, and the 500 was never cached: only the
     // re-executed success is, so a later retry replays that success.
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
     const later = await route.POST(
       mockRequest("POST", path, { requestId: "req-concurrent-500" }),
     );
     expect(later.status).toBe(200);
-    expect(later.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(later.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
   });
 
   it("boundary, a 500 leaves the key unreserved: a later request with the same id is answered, never left hanging", async () => {
@@ -603,7 +616,7 @@ describe("PayPal-Request-Id replay", () => {
     );
     expect(failed.status).toBe(500);
     // The finally released the reservation: nothing is left holding the key.
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
 
     // A later request with the SAME id is answered rather than blocked on a
     // reservation that never settled. That this await resolves at all is the
@@ -612,7 +625,7 @@ describe("PayPal-Request-Id replay", () => {
       mockRequest("POST", path, { requestId: "req-throw" }),
     );
     expect(retry.status).toBe(201);
-    expect(retry.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(retry.headers.get("x-paypal-emulator-idempotent-replay")).toBeNull();
   });
 
   it("boundary, three concurrent duplicates whose first attempt 5xx: exactly one retry runs, not one per waiter", async () => {
@@ -651,7 +664,7 @@ describe("PayPal-Request-Id replay", () => {
     // retry), one 200 (the other waiter replaying that retry).
     expect(answers.map((res) => res.status).sort()).toEqual([200, 201, 500]);
     const replayed = answers.filter(
-      (res) => res.headers.get("x-studio-idempotent-replay") === "1",
+      (res) => res.headers.get("x-paypal-emulator-idempotent-replay") === "1",
     );
     expect(replayed).toHaveLength(1);
 
@@ -669,7 +682,7 @@ describe("PayPal-Request-Id replay", () => {
       },
       { timeout: 2_000, interval: 20 },
     );
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
   });
 
   it("boundary, concurrent duplicates of a body that will not parse: both re-execute, as a sequential duplicate does", async () => {
@@ -692,15 +705,15 @@ describe("PayPal-Request-Id replay", () => {
       route.POST(malformed()),
     ]);
     expect([a.status, b.status]).toEqual([400, 400]);
-    expect(a.headers.get("x-studio-idempotent-replay")).toBeNull();
-    expect(b.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(a.headers.get("x-paypal-emulator-idempotent-replay")).toBeNull();
+    expect(b.headers.get("x-paypal-emulator-idempotent-replay")).toBeNull();
 
     // And the sequential duplicate answers identically: no cached 400, no
     // replay marker.
     const later = await route.POST(malformed());
     expect(later.status).toBe(400);
-    expect(later.headers.get("x-studio-idempotent-replay")).toBeNull();
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(later.headers.get("x-paypal-emulator-idempotent-replay")).toBeNull();
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
   });
 
   it("boundary, a throw that escapes the handler: the reservation is released, so the same id is not hung by it", async () => {
@@ -754,14 +767,16 @@ describe("PayPal-Request-Id replay", () => {
     if (waiter.status !== "fulfilled") return;
     // Re-executed rather than handed the throw: a token, and no replay mark.
     expect(waiter.value.status).toBe(200);
-    expect(waiter.value.headers.get("x-studio-idempotent-replay")).toBeNull();
-    expect(globals.__studioIdempotencyInflight?.size ?? 0).toBe(0);
+    expect(
+      waiter.value.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
+    expect(globals.__paypalEmulatorIdempotencyInflight?.size ?? 0).toBe(0);
 
     // And the id is not poisoned for later callers either: this one replays
     // the waiter's token, which is what a cached success is supposed to do.
     const later = await route.POST(wellFormed());
     expect(later.status).toBe(200);
-    expect(later.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(later.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
   });
 
   it("shows the resource as it is NOW: a create replayed after approval reads APPROVED", async () => {
@@ -778,7 +793,7 @@ describe("PayPal-Request-Id replay", () => {
 
     const replay = await createOrder({ requestId: "req-now" });
     expect(replay.status).toBe(200);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     const replayed = (await replay.json()) as OrderWire;
     expect(replayed.id).toBe(original.id);
     // The frozen 201 said CREATED. The resource says APPROVED.
@@ -808,7 +823,7 @@ describe("PayPal-Request-Id replay", () => {
     // 200: the status Orders v2 documents for an idempotent capture, and the
     // one e2e/failure-simulation.spec.ts asserts over HTTP.
     expect(replay.status).toBe(200);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     expect(captureStatusOf((await replay.json()) as OrderWire)).toBe(
       "REFUNDED",
     );
@@ -818,7 +833,7 @@ describe("PayPal-Request-Id replay", () => {
     // The plan row re-reads like every other resource create, because the
     // create stores the billing_cycles it validated and the read answers
     // those (issue #370). Before that it was frozen: the read rebuilt the
-    // cycles from Studio's flattened columns, so a re-read would have
+    // cycles from PayPal Emulator's flattened columns, so a re-read would have
     // answered billing terms the create never did.
     const product = await route.POST(
       mockRequest("POST", "v1/catalogs/products", {
@@ -901,7 +916,7 @@ describe("PayPal-Request-Id replay", () => {
       }),
     );
     expect(replay.status).toBe(200);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     const replayed = (await replay.json()) as PlanWire;
     expect(replayed.id).toBe(original.id);
     // The terms the caller declared, unchanged by the replay, at the price
@@ -933,7 +948,7 @@ describe("PayPal-Request-Id replay", () => {
       mockRequest("PATCH", path, { requestId: "req-patch", body: operations }),
     );
     expect(replay.status).toBe(204);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     expect(await replay.text()).toBe("");
     // Replayed, not re-applied: the amount moved once.
     expect((await store.getOrderById(id))?.amount).toBe(30);
@@ -941,7 +956,7 @@ describe("PayPal-Request-Id replay", () => {
 
   it("boundary, retention is per API: a 3-hour vault entry expires while a 6-hour order entry still replays", async () => {
     // Payment Tokens v3 states "The server stores keys for 3 hours", which is
-    // SHORTER than the emulator's old single window — so Studio used to
+    // SHORTER than the emulator's old single window — so PayPal Emulator used to
     // replay a vault create PayPal would already have forgotten.
     const order = await createOrder({ requestId: "req-window-order" });
     expect(order.status).toBe(201);
@@ -954,7 +969,9 @@ describe("PayPal-Request-Id replay", () => {
 
     const vaultRetry = await vaultCard("req-window-vault");
     expect(vaultRetry.status).toBe(201);
-    expect(vaultRetry.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(
+      vaultRetry.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
     // Re-executed, so a second token: the id the caller gets is a new one.
     expect(((await vaultRetry.json()) as { id: string }).id).not.toBe(
       savedToken.id,
@@ -962,7 +979,9 @@ describe("PayPal-Request-Id replay", () => {
 
     const orderReplay = await createOrder({ requestId: "req-window-order" });
     expect(orderReplay.status).toBe(200);
-    expect(orderReplay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(orderReplay.headers.get("x-paypal-emulator-idempotent-replay")).toBe(
+      "1",
+    );
   });
 
   it("boundary, the resource is gone at replay time: the original response is the fallback", async () => {
@@ -984,7 +1003,7 @@ describe("PayPal-Request-Id replay", () => {
 
     const replay = await vaultCard("req-gone");
     expect(replay.status).toBe(200);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     // The frozen body, not a 404 and not a second token.
     expect(((await replay.json()) as { id: string }).id).toBe(id);
   });
@@ -1005,7 +1024,9 @@ describe("PayPal-Request-Id replay", () => {
     try {
       const replay = await vaultCard("req-throw");
       expect(replay.status).toBe(200);
-      expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+      expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe(
+        "1",
+      );
       // The frozen body, not a 500 and not a second token.
       const replayed = (await replay.json()) as { id: string };
       expect(replayed.id).toBe(id);
@@ -1089,7 +1110,7 @@ describe("Prefer on a replay (#847)", () => {
 
     const replay = await createOrder({ requestId: "req-prefer-down" });
     expect(replay.status).toBe(200);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     expect(Object.keys(await replay.json()).sort()).toEqual([
       "id",
       "links",
@@ -1106,7 +1127,9 @@ describe("Prefer on a replay (#847)", () => {
       prefer: "return=bogus",
     });
     expect(refused.status).toBe(400);
-    expect(refused.headers.get("x-studio-idempotent-replay")).toBeNull();
+    expect(
+      refused.headers.get("x-paypal-emulator-idempotent-replay"),
+    ).toBeNull();
 
     // The refusal was not cached over the order the id already names.
     const replay = await createOrder({ requestId: "req-prefer-bad" });
@@ -1145,7 +1168,7 @@ describe("Prefer on a replay (#847)", () => {
       }),
     );
     expect(replay.status).toBe(200);
-    expect(replay.headers.get("x-studio-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
     const body = (await replay.json()) as {
       id: string;
       status: string;
@@ -1186,7 +1209,9 @@ describe("the emulator route's other gates", () => {
       }),
     );
     expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ name: "STUDIO_FORBIDDEN_ORIGIN" });
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
+    });
   });
 
   it("refuses a body that does not declare application/json", async () => {

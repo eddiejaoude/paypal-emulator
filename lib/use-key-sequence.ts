@@ -1,7 +1,7 @@
 /**
  * The keyboard layer's decision logic, separated from the DOM.
  *
- * Studio sits open all day beside an editor, so it carries the bindings a
+ * PayPal Emulator sits open all day beside an editor, so it carries the bindings a
  * developer already has in their fingers: `g` + a letter to jump to a page,
  * `?` for the cheat sheet, `/` for the page's search box, and `j`/`k` to walk
  * a table. Getting those right is entirely about what a keystroke means in

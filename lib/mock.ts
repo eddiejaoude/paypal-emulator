@@ -30,7 +30,7 @@ function hoursAgo(h: number): string {
 
 /**
  * Sample headline figures for the pre-sync Overview. Webhook acceptance is
- * deliberately absent: it is always measured from Studio's own delivery store
+ * deliberately absent: it is always measured from PayPal Emulator's own delivery store
  * (lib/webhook-health), because a fabricated 98.2% next to a coverage rail
  * reporting nothing delivered is exactly the contradiction of #30.
  */
@@ -50,7 +50,7 @@ export const mockStats: Omit<DashboardStats, "webhookAcceptance"> = {
  * paypal_reference_id + paypal_reference_id_type pair when PayPal ties the
  * event to another resource. No lifecycle actions attach to these.
  *
- * Their `id` — Studio's row key — is DERIVED by withRowKey() rather than
+ * Their `id` — PayPal Emulator's row key — is DERIVED by withRowKey() rather than
  * written by hand, exactly as the real mapper derives it, so the sample set
  * exercises the same identity the sync does. Named consts because the
  * timelines below key off those derived values.
@@ -83,7 +83,7 @@ const samplePendingTransaction = withRowKey({
 });
 
 /**
- * Studio's sample payments — mostly Orders v2 orders (the emulator's native
+ * PayPal Emulator's sample payments — mostly Orders v2 orders (the emulator's native
  * resource), plus a couple of sample Transaction Search reporting records so
  * the "Transaction" branch of the UI is visible offline too. Like every
  * sample row they are fixtures, but they fabricate no FIELD PayPal wouldn't
@@ -331,8 +331,8 @@ export const mockPayments: StoredPayment[] = samplePayments.map((payment) => ({
  */
 export const mockProducts: Product[] = [
   {
-    id: SAMPLE_PRODUCTS.studioSaas,
-    name: "Studio SaaS",
+    id: SAMPLE_PRODUCTS.acmeSaas,
+    name: "Acme SaaS",
     description: "The subscription product every sample plan bills for",
     type: "SERVICE",
     category: "SOFTWARE",
@@ -343,7 +343,7 @@ export const mockProducts: Product[] = [
 export const mockPlans: BillingPlan[] = [
   {
     id: SAMPLE_PLANS.proMonthlyTrial,
-    productId: SAMPLE_PRODUCTS.studioSaas,
+    productId: SAMPLE_PRODUCTS.acmeSaas,
     name: SAMPLE_PLAN_NAMES.proMonthlyTrial,
     description: "Free for 14 days, then full access billed monthly",
     price: 29.0,
@@ -357,7 +357,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.proMonthly,
-    productId: SAMPLE_PRODUCTS.studioSaas,
+    productId: SAMPLE_PRODUCTS.acmeSaas,
     name: SAMPLE_PLAN_NAMES.proMonthly,
     description: "Full access to all features, billed monthly",
     price: 29.0,
@@ -370,7 +370,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.starterMonthly,
-    productId: SAMPLE_PRODUCTS.studioSaas,
+    productId: SAMPLE_PRODUCTS.acmeSaas,
     name: SAMPLE_PLAN_NAMES.starterMonthly,
     description: "Core features for individuals and small teams",
     price: 9.0,
@@ -383,7 +383,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.enterpriseAnnual,
-    productId: SAMPLE_PRODUCTS.studioSaas,
+    productId: SAMPLE_PRODUCTS.acmeSaas,
     name: SAMPLE_PLAN_NAMES.enterpriseAnnual,
     description: "Unlimited seats, priority support, SLA",
     price: 499.0,
@@ -396,7 +396,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.legacyBasic,
-    productId: SAMPLE_PRODUCTS.studioSaas,
+    productId: SAMPLE_PRODUCTS.acmeSaas,
     name: SAMPLE_PLAN_NAMES.legacyBasic,
     description: "Deprecated starter plan, closed to new signups",
     price: 5.0,
@@ -409,7 +409,7 @@ export const mockPlans: BillingPlan[] = [
   },
   {
     id: SAMPLE_PLANS.snackBoxWeekly,
-    productId: SAMPLE_PRODUCTS.studioSaas,
+    productId: SAMPLE_PRODUCTS.acmeSaas,
     name: SAMPLE_PLAN_NAMES.snackBoxWeekly,
     description: "Weekly billing, so renewal time-travel advances by 7 days",
     price: 12.0,

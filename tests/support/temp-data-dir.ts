@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { afterAll } from "vitest";
 
 /**
- * A throwaway `.studio` data directory for one unit-test file.
+ * A throwaway `.paypal-emulator` data directory for one unit-test file.
  *
  * Thirty test files opened a real SQLite database and each hand-rolled the
- * same five-line preamble: mkdtemp, point STUDIO_DATA_DIR at it, force the
+ * same five-line preamble: mkdtemp, point PAYPAL_EMULATOR_DATA_DIR at it, force the
  * mode, and register an afterAll to delete it. Copy-pasted, it drifted — some
- * files forgot STUDIO_FORWARD_URL and so ran with whatever the developer's
+ * files forgot PAYPAL_EMULATOR_FORWARD_URL and so ran with whatever the developer's
  * shell had exported, which silently turned `emitWebhook` from "record
  * in-process" into "POST to a real URL".
  *
@@ -17,7 +17,7 @@ import { afterAll } from "vitest";
  * to be a hard requirement for the wrong reason: lib/db and lib/state-store
  * resolved their paths at module LOAD, so a data dir set even one statement
  * after an import that reached them was already too late, and the suite read
- * and wrote the developer's real `.studio` (#285). Those paths are resolved
+ * and wrote the developer's real `.paypal-emulator` (#285). Those paths are resolved
  * per use now, so the deferred `await import(...)` most callers pair this
  * with is belt and braces rather than the load-bearing part.
  *
@@ -31,21 +31,21 @@ import { afterAll } from "vitest";
  */
 export interface TempDataDirOptions {
   /**
-   * Which of Studio's two modes the file runs in. `"offline"` (the usual
+   * Which of PayPal Emulator's two modes the file runs in. `"offline"` (the usual
    * choice: the emulator-backed mode most stores are exercised in) pins it
-   * with STUDIO_OFFLINE=1; `"sandbox"` and `null` both unpin it, leaving the
+   * with PAYPAL_EMULATOR_OFFLINE=1; `"sandbox"` and `null` both unpin it, leaving the
    * mode to fall out of whether a profile is stored. Omitted leaves whatever
    * the process already had.
    *
    * PAYPAL_ENVIRONMENT is not what decides this any more, and is deleted
-   * whenever this option is passed: the only thing Studio still reads it for
+   * whenever this option is passed: the only thing PayPal Emulator still reads it for
    * is the live-intent boot refusal, so a value inherited from the
    * developer's shell would refuse the run rather than change the mode.
    */
   environment?: "offline" | "sandbox" | null;
   /**
    * `true` seeds ONE stored credential profile into `state.json` before the
-   * modules under test load it — that is the only way Studio reaches a
+   * modules under test load it — that is the only way PayPal Emulator reaches a
    * credentialed mode, because a credential comes from a stored profile and
    * from nowhere else. `false` leaves the data dir empty (no profile
    * reachable → offline is forced).
@@ -60,8 +60,8 @@ export interface TempDataDirOptions {
    */
   profiles?: 1 | 2;
   /**
-   * Delete STUDIO_FORWARD_URL. Set this whenever the file exercises webhook
-   * emission: with no forward target `emitWebhook` records into Studio's own
+   * Delete PAYPAL_EMULATOR_FORWARD_URL. Set this whenever the file exercises webhook
+   * emission: with no forward target `emitWebhook` records into PayPal Emulator's own
    * feed in-process instead of trying to POST anywhere.
    *
    * The env var is the only half that needs deleting. A forward target can
@@ -154,18 +154,19 @@ export function tempDataDir(
   label: string,
   options: TempDataDirOptions = {},
 ): string {
-  const dir = mkdtempSync(`${tmpdir()}/studio-${label}-`);
-  process.env.STUDIO_DATA_DIR = dir;
+  const dir = mkdtempSync(`${tmpdir()}/paypal-emulator-${label}-`);
+  process.env.PAYPAL_EMULATOR_DATA_DIR = dir;
 
   if ("environment" in options) {
     delete process.env.PAYPAL_ENVIRONMENT;
-    if (options.environment === "offline") process.env.STUDIO_OFFLINE = "1";
-    else delete process.env.STUDIO_OFFLINE;
+    if (options.environment === "offline")
+      process.env.PAYPAL_EMULATOR_OFFLINE = "1";
+    else delete process.env.PAYPAL_EMULATOR_OFFLINE;
   }
 
   if (options.credentials) seedProfiles(dir, options.profiles ?? 1);
 
-  if (options.noForwardUrl) delete process.env.STUDIO_FORWARD_URL;
+  if (options.noForwardUrl) delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 

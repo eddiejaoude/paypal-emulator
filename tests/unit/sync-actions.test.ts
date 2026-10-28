@@ -16,7 +16,7 @@
  *   • a sync type that crosses the type boundary as a bad string must not
  *     fall through the switch and strand the source in "real".
  *   • the two refusals of `switchToSandbox` used to share one message, which
- *     told a developer running with STUDIO_OFFLINE=1 to add credentials they
+ *     told a developer running with PAYPAL_EMULATOR_OFFLINE=1 to add credentials they
  *     already had.
  *   • `updateTransactionFilters` reached `.trim()` on whatever it was posted,
  *     so a non-string field answered a Server Action with a Next.js digest
@@ -86,7 +86,7 @@ vi.mock("@/lib/sync-data-types", async (importOriginal) => {
 // which is all the manager checks before spawning.
 const fakeCloudflared = vi.hoisted(() => {
   type Listener = (...args: unknown[]) => void;
-  const TUNNEL_URL = "https://studio-818.trycloudflare.com";
+  const TUNNEL_URL = "https://paypal-emulator-818.trycloudflare.com";
   return {
     TUNNEL_URL,
     quick() {
@@ -113,7 +113,7 @@ vi.mock("cloudflared", () => ({
   bin: process.execPath,
 }));
 
-// Deferred so tempDataDir() has set STUDIO_DATA_DIR before these modules
+// Deferred so tempDataDir() has set PAYPAL_EMULATOR_DATA_DIR before these modules
 // first read it.
 const {
   loadMockData,
@@ -324,7 +324,7 @@ describe("syncAll", () => {
     // "sync" can only mean refreshing the samples. Nothing is asked of
     // PayPal, which is the half a success return alone would not show.
     forbidNetwork();
-    vi.stubEnv("STUDIO_OFFLINE", "1");
+    vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", "1");
     const before = nowIso();
 
     expect(await syncAll("manual")).toEqual({ success: true, counts: {} });
@@ -483,7 +483,7 @@ describe("syncAll", () => {
     const result = await syncAll("manual");
 
     const expected =
-      "Studio could not get an access token for the sync. Check the " +
+      "PayPal Emulator could not get an access token for the sync. Check the " +
       "selected sandbox app's credentials in Settings, then sync again.";
     expect(result).toEqual({ success: false, error: expected });
     expect((await lastSandboxRun())?.error).toBe(expected);
@@ -542,7 +542,7 @@ describe("syncDataType", () => {
     expect(result).toEqual({
       success: false,
       error:
-        "Studio could not sync plans. Check the selected sandbox app's " +
+        "PayPal Emulator could not sync plans. Check the selected sandbox app's " +
         "credentials in Settings, then sync again.",
     });
     expect(await getDataSource()).toBe("mock");
@@ -550,7 +550,7 @@ describe("syncDataType", () => {
 
   it("reseeds under the env pin, and reports the type asked for", async () => {
     forbidNetwork();
-    vi.stubEnv("STUDIO_OFFLINE", "1");
+    vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", "1");
     const before = nowIso();
 
     expect(await syncDataType("plans", "manual")).toEqual({
@@ -601,9 +601,9 @@ describe("switching mode", () => {
 
   it("names the env pin, not the credentials, when the pin is what blocks it", async () => {
     // These two refusals shared one message, which told a developer running
-    // with STUDIO_OFFLINE=1 to add credentials they already had.
+    // with PAYPAL_EMULATOR_OFFLINE=1 to add credentials they already had.
     forbidNetwork();
-    vi.stubEnv("STUDIO_OFFLINE", "1");
+    vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", "1");
 
     expect(await switchToSandbox()).toEqual({
       success: false,
@@ -690,7 +690,7 @@ describe("going back online with the tunnel up", () => {
         call.url.includes("/v1/notifications/webhooks"),
     );
 
-  /** Start the tunnel while Studio is on the emulator, as a developer does. */
+  /** Start the tunnel while PayPal Emulator is on the emulator, as a developer does. */
   async function startTunnelOffline(): Promise<void> {
     await setDataSource("mock");
     forbidNetwork();
@@ -1322,7 +1322,7 @@ describe("syncDueOnResume (#334)", () => {
   }
 
   beforeEach(async () => {
-    vi.stubEnv("STUDIO_RESUME_SYNC_DUE_MS", String(5 * MINUTE));
+    vi.stubEnv("PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS", String(5 * MINUTE));
     for (const type of SYNC_DATA_TYPES) await syncedAgo(type, 10 * MINUTE);
   });
 
@@ -1335,7 +1335,7 @@ describe("syncDueOnResume (#334)", () => {
       success: true,
       synced: ["plans", "webhook_endpoints"],
     });
-    // Transactions are three hours behind at PayPal whatever Studio does,
+    // Transactions are three hours behind at PayPal whatever PayPal Emulator does,
     // and the deliveries count would be a PayPal call caused by a poll.
     expect(calls.some((url) => url.includes("/v1/reporting/"))).toBe(false);
     expect(calls.some((url) => url.includes("webhooks-events"))).toBe(false);
@@ -1445,9 +1445,9 @@ describe("syncDueOnResume (#334)", () => {
       },
     ],
     [
-      "STUDIO_OFFLINE=1 pins the emulator",
+      "PAYPAL_EMULATOR_OFFLINE=1 pins the emulator",
       async () => {
-        vi.stubEnv("STUDIO_OFFLINE", "1");
+        vi.stubEnv("PAYPAL_EMULATOR_OFFLINE", "1");
       },
     ],
     [
@@ -1467,7 +1467,7 @@ describe("syncDueOnResume (#334)", () => {
 
   it.each([
     [
-      "Studio switched to the emulator",
+      "PayPal Emulator switched to the emulator",
       async () => {
         await setDataSource("mock");
       },
@@ -1515,7 +1515,7 @@ describe("syncDueOnResume (#334)", () => {
     },
   );
 
-  it("does not move Studio off the emulator", async () => {
+  it("does not move PayPal Emulator off the emulator", async () => {
     await setDataSource("mock");
     forbidNetwork();
 

@@ -39,7 +39,7 @@ vi.mock("@/lib/env", () => ({
 import { verifyPayPalWebhookSignature } from "@/lib/paypal-api";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// Studio's PayPal client asks state.json whether the sandbox snapshot
+// PayPal Emulator's PayPal client asks state.json whether the sandbox snapshot
 // is on (#292) before every request, so it needs a data dir to ask.
 tempDataDir("verify-webhook-signature");
 
@@ -84,7 +84,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("the request Studio sends", () => {
+describe("the request PayPal Emulator sends", () => {
   it("POSTs to verify-webhook-signature with the bearer token and a JSON content type", async () => {
     const calls = recordFetch(() =>
       json(200, { verification_status: "SUCCESS" }),
@@ -217,7 +217,7 @@ describe("PayPal refused the question — REJECTED", () => {
 });
 
 describe("PayPal did not answer usably — UNAVAILABLE", () => {
-  it("401 / 403 / 404 (auth or config trouble, Studio-side and temporary)", async () => {
+  it("401 / 403 / 404 (auth or config trouble, PayPal Emulator-side and temporary)", async () => {
     // The 401 reaches the verdict rather than a replayed request: the one
     // re-authentication lib/paypal-http.ts allows itself re-exchanges the
     // pair that issued the refused token, and this token came from no

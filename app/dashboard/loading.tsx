@@ -17,7 +17,7 @@
  * holds it for up to 300ms before revealing the content it was covering
  * (`FALLBACK_THROTTLE_MS`, react-dom 19.2.4), so a `next start` navigation
  * that used to swap in ~20ms now shows this skeleton for ~310ms. That is the
- * trade #99 asks for: `npm run dev` is the documented way to run Studio, and
+ * trade #99 asks for: `npm run dev` is the documented way to run PayPal Emulator, and
  * there these pages take 112–596ms with no feedback at all.
  *
  * The other consequence: `notFound()` under this boundary can no longer pick
@@ -25,7 +25,7 @@
  * renders, and a status cannot be changed once the body is streaming, so a
  * `notFound()` in any /dashboard page now answers 200 carrying the not-found
  * UI (Next's own guidance is to call it before a boundary). That is
- * acceptable here: Studio is an unauthenticated loopback dev tool with no
+ * acceptable here: PayPal Emulator is an unauthenticated loopback dev tool with no
  * crawler and nothing that reads these statuses, the developer still sees the
  * branded not-found page, and the streamed HTML still carries
  * `<meta name="robots" content="noindex">` (verified in the response). A
@@ -33,8 +33,8 @@
  * is resolved before rendering and still answers a real 404.
  *
  * Where the status IS the contract, the check has to move in front of
- * rendering: /dashboard/studio-throw must be indistinguishable from absent
- * unless STUDIO_E2E=1 (e2e/error-boundary.spec.ts), so that pair of paths is
+ * rendering: /dashboard/paypal-emulator-throw must be indistinguishable from absent
+ * unless PAYPAL_EMULATOR_E2E=1 (e2e/error-boundary.spec.ts), so that pair of paths is
  * gated in proxy.ts. A future page under /dashboard needing a real 404 does
  * the same.
  *

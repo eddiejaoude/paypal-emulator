@@ -1,5 +1,5 @@
 /**
- * Wipe a Studio data dir before a server boots, and optionally seed it with a
+ * Wipe a PayPal Emulator data dir before a server boots, and optionally seed it with a
  * credential profile.
  *
  * Both halves have to happen HERE, in the webServer command, rather than in
@@ -16,13 +16,13 @@
  *   node e2e/support/reset-data-dir.mjs <dataDir> [clientId] [secret]
  *
  * With no pair, the dir is left empty: zero profiles, no data source chosen.
- * Combine that with STUDIO_OFFLINE=1 for an offline server, or leave it unset
+ * Combine that with PAYPAL_EMULATOR_OFFLINE=1 for an offline server, or leave it unset
  * for the one server whose subject IS the first-run gate.
  *
  * The wipe is a recursive delete, so it only ever deletes one of the server
- * directories e2e/support/data-dirs.mjs assigns under `.studio-e2e/` (#830).
+ * directories e2e/support/data-dirs.mjs assigns under `.paypal-emulator-e2e/` (#830).
  * Everything else is refused before anything is removed: the developer's
- * `.studio/` and anything in it, the repository root, `.studio-e2e/` itself,
+ * `.paypal-emulator/` and anything in it, the repository root, `.paypal-emulator-e2e/` itself,
  * its siblings, a `..` segment, any other path, and an assigned path that a
  * symbolic link would carry somewhere else. An allowlist rather than a list
  * of refusals because the cost is asymmetric: a refused path fails one
@@ -84,9 +84,9 @@ function refused(reason) {
  *
  * Lexical first, so the refusals hold on a machine where none of these
  * directories exist yet. Then on disk, for the two directories the wipe
- * walks through: `.studio-e2e` and the target. A symbolic link at either
+ * walks through: `.paypal-emulator-e2e` and the target. A symbolic link at either
  * would send the delete, or the seed that follows it, somewhere the lexical
- * check never looked, `.studio/` included.
+ * check never looked, `.paypal-emulator/` included.
  *
  * Each of those two is lstat'ed rather than the target's realpath compared
  * with the repository's: they are the only path components below the root,
@@ -190,10 +190,10 @@ export function resetDataDir(root, dataDir, credentials) {
   };
 
   const state = {
-    // Left unchosen on purpose. With a profile stored and STUDIO_OFFLINE unset,
+    // Left unchosen on purpose. With a profile stored and PAYPAL_EMULATOR_OFFLINE unset,
     // `envForDataSource(null)` already resolves to sandbox, and leaving the
     // choice null is what keeps env-switch.spec.ts's Offline ⇄ Sandbox round
-    // trip starting from the state a fresh credentialed Studio really has.
+    // trip starting from the state a fresh credentialed PayPal Emulator really has.
     dataSource: null,
     config: {
       credential_profiles: JSON.stringify([profile]),

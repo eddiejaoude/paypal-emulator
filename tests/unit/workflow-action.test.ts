@@ -1,6 +1,6 @@
 /**
  * The workflow Server Actions (app/actions/workflow.ts, #361), against a real
- * temporary data directory and a fetch that stands in for Studio's own
+ * temporary data directory and a fetch that stands in for PayPal Emulator's own
  * recording proxy.
  *
  * What is asserted is what a caller of a public endpoint observes: the gate
@@ -8,7 +8,7 @@
  * with every problem named, a request becomes a step without the parts that
  * must not be saved (a credential, an idempotency key that would make every
  * future run replay the first one), and a run sends each step to this
- * Studio's proxy with a bearer token Studio minted and nowhere records it.
+ * PayPal Emulator's proxy with a bearer token PayPal Emulator minted and nowhere records it.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -68,7 +68,7 @@ function proxyCalls(): Array<{ url: string; init: RequestInit }> {
 
 function definition(steps: unknown[]): string {
   return JSON.stringify({
-    format: "paypal-studio-workflow",
+    format: "paypal-emulator-workflow",
     version: 1,
     name: "Under test",
     steps,
@@ -92,7 +92,7 @@ beforeEach(async () => {
       status: 200,
       headers: {
         "content-type": "application/json",
-        "x-studio-log-id": "req-1-abc",
+        "x-paypal-emulator-log-id": "req-1-abc",
       },
     });
   fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
@@ -188,7 +188,7 @@ describe("creating and editing", () => {
     expect(result.errors).toHaveLength(2);
   });
 
-  it("refuses a webhook type Studio does not track, on save", async () => {
+  it("refuses a webhook type PayPal Emulator does not track, on save", async () => {
     const id = await created(definition([]));
     const result = await actions.saveWorkflowDefinition({
       workflowId: id,
@@ -208,7 +208,9 @@ describe("creating and editing", () => {
         },
       ]),
     });
-    expect(result.errors?.join(" ")).toMatch(/not an event type Studio knows/);
+    expect(result.errors?.join(" ")).toMatch(
+      /not an event type PayPal Emulator knows/,
+    );
   });
 
   it("saves an edited definition over the same workflow and keeps its creation time", async () => {
@@ -317,7 +319,7 @@ describe("adding a request as a step", () => {
     });
   });
 
-  it("adds a row from the offline sample session, whose ids Studio seeds", async () => {
+  it("adds a row from the offline sample session, whose ids PayPal Emulator seeds", async () => {
     const logId = await recorded({
       id: `${MOCK_REQUEST_ID_PREFIX}002`,
       status: 429,
@@ -345,7 +347,7 @@ describe("adding a request as a step", () => {
       [form, /recorded body is not JSON/],
       ["req-1-gone", /no longer recorded/],
       [`${MOCK_REQUEST_ID_PREFIX}999`, /no longer recorded/],
-      ["../etc", /not one Studio writes/],
+      ["../etc", /not one PayPal Emulator writes/],
     ] as const) {
       expect(
         await actions.addStepToWorkflow({
@@ -389,7 +391,7 @@ describe("adding a request as a step", () => {
           operationId: "GET /v2/checkout/orders/{id}",
           pathParams: { id: "ORD-1" },
           queryParams: {},
-          headers: { "PayPal-Request-Id": "studio-draft-key" },
+          headers: { "PayPal-Request-Id": "paypal-emulator-draft-key" },
         },
       },
       target: { newName: "From the Explorer" },
@@ -451,7 +453,7 @@ describe("running", () => {
     assert: [{ kind: "status", equals: 200 }],
   };
 
-  it("sends every step to this Studio's proxy with a minted token and records none of it", async () => {
+  it("sends every step to this PayPal Emulator's proxy with a minted token and records none of it", async () => {
     const id = await created(definition([listStep]));
     const result = await actions.runWorkflow(id);
     expect(result).toMatchObject({
@@ -466,9 +468,11 @@ describe("running", () => {
     expect((call?.init.headers as Record<string, string>).authorization).toBe(
       "Bearer minted-token",
     );
-    // A run is Studio's call, so the proxy keeps it out of "your app" (#1052).
+    // A run is PayPal Emulator's call, so the proxy keeps it out of "your app" (#1052).
     expect(
-      (call?.init.headers as Record<string, string>)["x-studio-origin"],
+      (call?.init.headers as Record<string, string>)[
+        "x-paypal-emulator-origin"
+      ],
     ).toBe("workflow");
 
     const run = await store.getRun(result.runId ?? "");
@@ -594,7 +598,7 @@ describe("running", () => {
           (call.init.headers as Record<string, string>)["PayPal-Request-Id"],
       );
     expect(keys).toHaveLength(2);
-    expect(keys[0]).toMatch(/^studio-/);
+    expect(keys[0]).toMatch(/^paypal-emulator-/);
     expect(keys[1]).toBe(keys[0]);
   });
 

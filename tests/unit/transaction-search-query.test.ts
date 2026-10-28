@@ -1,5 +1,5 @@
 /**
- * The Transaction Search REQUEST Studio sends, and what it does with the
+ * The Transaction Search REQUEST PayPal Emulator sends, and what it does with the
  * dates that come back. Verified against PayPal's Transaction Search v1
  * reference (GET /v1/reporting/transactions).
  *
@@ -13,7 +13,7 @@
  *    nor any other colonless offset.
  *
  * 2. `balance_affecting_records_only` never sent. It defaults to `Y`, which
- *    returns balance-affecting rows only — while Studio's whole row-key
+ *    returns balance-affecting rows only — while PayPal Emulator's whole row-key
  *    design exists for PayPal's documented case of one transaction id
  *    covering "one balance affecting while the other is non-balance
  *    affecting". Sending `N` is what makes the fee/hold row arrive at all.
@@ -634,7 +634,7 @@ describe("row keys survive the normalisation", () => {
 
     const row = at(await fetchPayPalTransactions("TOKEN", 7), 0);
 
-    // The key a pre-normalisation Studio minted — and therefore every
+    // The key a pre-normalisation PayPal Emulator minted — and therefore every
     // /dashboard/payments/<key> link anyone saved.
     expect(row.id).toBe(
       transactionRowKey({

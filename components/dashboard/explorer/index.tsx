@@ -2,7 +2,7 @@
 
 /**
  * The API Explorer's client root: the operation picker, the one draft every
- * pane reads, and the send that goes through Studio's recording proxy.
+ * pane reads, and the send that goes through PayPal Emulator's recording proxy.
  *
  * All state lives here. The panes below it are presentational, so there is
  * exactly one answer to "what would be sent": the draft this component holds,
@@ -77,13 +77,13 @@ function isForwarded(name: string): boolean {
  * The proxy's allow-list (`FORWARD_REQUEST_HEADERS` in lib/proxy-headers.ts)
  * is a reviewed security boundary, so the answer is never to widen it. It is
  * to say where the header went: a developer reading PayPal's page for
- * `PayPal-Auth-Assertion` needs to know Studio drops it, not to wonder why
+ * `PayPal-Auth-Assertion` needs to know PayPal Emulator drops it, not to wonder why
  * the field is missing.
  */
 function headerRefusal(name: string): string {
   return name.toLowerCase() === "authorization"
-    ? "Studio mints the token for every call, so this header is not yours to set."
-    : "Studio's proxy does not forward this header.";
+    ? "PayPal Emulator mints the token for every call, so this header is not yours to set."
+    : "PayPal Emulator's proxy does not forward this header.";
 }
 
 /**
@@ -111,7 +111,7 @@ const MOCK_RESPONSE_PARAMETER: CatalogParameter = {
   in: "header",
   required: false,
   description:
-    "PayPal's negative-testing switch: the sandbox, and Studio's emulator, " +
+    "PayPal's negative-testing switch: the sandbox, and the local emulator, " +
     'answer with the error it names, as in {"mock_application_codes":' +
     '"INSTRUMENT_DECLINED"}. Leave it empty for a normal answer.',
   schema: { type: "string" },
@@ -122,7 +122,7 @@ const MOCK_OPERATION_IDS: readonly string[] = Object.values(
   MOCK_OPERATION_EXPLORER_ID,
 );
 
-/** An order Studio already holds, offered for an Orders `{id}`. */
+/** An order PayPal Emulator already holds, offered for an Orders `{id}`. */
 export interface KnownOrder {
   id: string;
   status: string;
@@ -139,7 +139,7 @@ interface Props {
   /** The operation named by `?op=`, already validated against the catalog. */
   initialOperationId?: string;
   /**
-   * The newest orders Studio holds, so an Orders `{id}` can be filled with
+   * The newest orders PayPal Emulator holds, so an Orders `{id}` can be filled with
    * one that exists rather than typed from memory.
    */
   knownOrders?: readonly KnownOrder[];
@@ -210,14 +210,15 @@ export function ExplorerClient({
     // it affected ("stays off screen until its contract loads") and renders a
     // Try again button as the next step, so the sentence stays what happened
     // alone (#415 review). explorer-client.test.tsx:199,213 pins it.
-    fallbackError: "Studio could not read that operation from the catalog.",
+    fallbackError:
+      "PayPal Emulator could not read that operation from the catalog.",
   });
   const sending = useServerAction({
-    // Renders under the bold "Studio did not send this request" heading the
+    // Renders under the bold "PayPal Emulator did not send this request" heading the
     // sending.error block renders, which owns what happened, so the body
     // carries only what it affected and the next step, not the subject again.
     fallbackError:
-      "Nothing came back from Studio. Check the API Requests page for a " +
+      "Nothing came back from PayPal Emulator. Check the API Requests page for a " +
       "recorded row before sending it again.",
   });
 
@@ -430,7 +431,7 @@ export function ExplorerClient({
     }
     if (body?.kind === "unsupported") {
       blockers.push(
-        `Studio can only author JSON bodies, and this operation takes ${body.mediaTypes.join(", ")}. Send it with curl or your own client instead.`,
+        `PayPal Emulator can only author JSON bodies, and this operation takes ${body.mediaTypes.join(", ")}. Send it with curl or your own client instead.`,
       );
     }
     if (!operation.emulated && target === "emulator") {
@@ -520,8 +521,8 @@ export function ExplorerClient({
   const appliedScenario = appliedScenarioId
     ? scenarioById(appliedScenarioId)
     : null;
-  // Studio's own orders are offered for the `{id}` of every Orders call
-  // that addresses one: the only resource ids Studio holds a list of.
+  // PayPal Emulator's own orders are offered for the `{id}` of every Orders call
+  // that addresses one: the only resource ids PayPal Emulator holds a list of.
   const ordersPath =
     operation?.path.startsWith("/v2/checkout/orders/{id}") === true;
 
@@ -837,7 +838,7 @@ export function ExplorerClient({
                   className="rounded-lg border border-red-800 bg-red-950/50 px-4 py-3"
                 >
                   <p className="text-sm font-medium text-red-300">
-                    Studio did not send this request
+                    PayPal Emulator did not send this request
                   </p>
                   <p className="mt-1 text-xs text-red-400">{sending.error}</p>
                   {violations.length > 0 && (
@@ -1073,8 +1074,8 @@ export function ExplorerClient({
 
                   {headerRows.length === 0 && (
                     <p className="text-xs text-zinc-400">
-                      This operation declares no headers of its own. Studio
-                      sends the bearer token it mints and nothing else.
+                      This operation declares no headers of its own. PayPal
+                      Emulator sends the bearer token it mints and nothing else.
                     </p>
                   )}
                 </div>
@@ -1087,9 +1088,9 @@ export function ExplorerClient({
                   </SectionLabel>
                   <p className="mt-2 text-xs text-zinc-400">
                     PayPal publishes this body as {body.mediaTypes.join(", ")}.
-                    Studio authors JSON only, so this operation is here to read
-                    rather than to send. The reference link above has the field
-                    list.
+                    PayPal Emulator authors JSON only, so this operation is here
+                    to read rather than to send. The reference link above has
+                    the field list.
                   </p>
                 </section>
               )}

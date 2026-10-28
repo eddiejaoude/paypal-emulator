@@ -69,7 +69,7 @@ tempDataDir("sample-ids", {
 
 // One seed for the file: both blocks below read the same dataset out of the
 // same temp data dir, one through the store and one through the router.
-// Deferred so tempDataDir() above has set STUDIO_DATA_DIR before the seeder
+// Deferred so tempDataDir() above has set PAYPAL_EMULATOR_DATA_DIR before the seeder
 // first reads the data dir. Belt and braces since #285: lib/db resolves the
 // dir per use, so a static import would work too.
 beforeAll(async () => {
@@ -270,7 +270,7 @@ describe("the seeder writes exactly these ids", () => {
     // the plan list and the catalog cannot disagree about it.
     const plans = await store.getSyncedPlans();
     expect(plans.map((plan) => plan.productId)).toEqual(
-      plans.map(() => SAMPLE_PRODUCTS.studioSaas),
+      plans.map(() => SAMPLE_PRODUCTS.acmeSaas),
     );
     expect(sorted((await store.getSyncedProducts()).map((p) => p.id))).toEqual(
       sorted(Object.values(SAMPLE_PRODUCTS)),
@@ -396,7 +396,7 @@ describe("the seeded catalog answers the documented product filter", () => {
   it.each([
     {
       rule: "the seeded product id serves every seeded plan",
-      query: { product_id: SAMPLE_PRODUCTS.studioSaas, ...PAGING },
+      query: { product_id: SAMPLE_PRODUCTS.acmeSaas, ...PAGING },
       served: Object.values(SAMPLE_PLANS),
     },
     {
@@ -424,6 +424,6 @@ describe("the seeded catalog answers the documented product filter", () => {
     const res = await get(["v1", "catalogs", "products"]);
 
     expect(res.status).toBe(200);
-    expect(ids(res, "products")).toEqual([SAMPLE_PRODUCTS.studioSaas]);
+    expect(ids(res, "products")).toEqual([SAMPLE_PRODUCTS.acmeSaas]);
   });
 });

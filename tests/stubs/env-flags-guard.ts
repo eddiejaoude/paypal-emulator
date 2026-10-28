@@ -1,10 +1,10 @@
 /**
  * lib/env-flags with one assertion wrapped around `dataDir()`: the directory
  * it answers with has to be the throwaway one the test file redirected
- * `STUDIO_DATA_DIR` to. Everything else in the module is re-exported
+ * `PAYPAL_EMULATOR_DATA_DIR` to. Everything else in the module is re-exported
  * untouched.
  *
- * `dataDir()` is the single chokepoint every piece of Studio's local state
+ * `dataDir()` is the single chokepoint every piece of PayPal Emulator's local state
  * goes through — lib/state-store.ts (`state.json`), lib/db.ts (the SQLite
  * files), lib/cassette-store.ts and lib/emulator/cert.ts — so guarding it
  * covers what the libSQL guard structurally cannot see.

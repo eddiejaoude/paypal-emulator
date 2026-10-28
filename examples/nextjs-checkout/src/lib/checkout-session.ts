@@ -11,8 +11,8 @@ const SIGNATURE_BYTES = 32;
 // The demo runs as one local process. Restarting it deliberately invalidates outstanding checkouts.
 const signingKey = randomBytes(SIGNATURE_BYTES);
 
-// The target belongs to the order, not to the browser: an order Studio
-// created can only be captured through Studio, whichever target the shop
+// The target belongs to the order, not to the browser: an order PayPal Emulator
+// created can only be captured through PayPal Emulator, whichever target the shop
 // page's selector shows by the time the buyer comes back.
 type CheckoutSessionPayload = {
   orderId: string;

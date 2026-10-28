@@ -53,7 +53,7 @@ beforeEach(() => {
   document.cookie = `${NAV_GROUPS_COOKIE}=; path=/; max-age=0`;
   fetchMock.mockReset();
   fetchMock.mockImplementation((input: RequestInfo | URL) => {
-    const isHealth = String(input) === "/api/studio/health";
+    const isHealth = String(input) === "/api/paypal-emulator/health";
     const body = isHealth
       ? health
       : { items: [], unseen: 0, unseenRequests: 0 };

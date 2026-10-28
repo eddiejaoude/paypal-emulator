@@ -2,7 +2,7 @@
  * Cassettes — the recording proxy's record/replay format and matching rules.
  *
  * A cassette is one file of recorded exchanges. Recording writes it while
- * Studio is pointed at real PayPal (sandbox); replaying serves it back offline,
+ * PayPal Emulator is pointed at real PayPal (sandbox); replaying serves it back offline,
  * so a session captured against *your* account's real response shapes becomes a
  * deterministic offline fixture.
  *
@@ -52,7 +52,7 @@ export interface CassetteFile {
    * cassette is worth having because it holds PayPal's own answers, so the
    * proxy never records an emulator exchange (app/api/paypal/[...path]).
    * Read back as a plain string in lib/cassette-store.ts — a file written by
-   * an older Studio is untrusted JSON, not a value this union can promise.
+   * an older PayPal Emulator is untrusted JSON, not a value this union can promise.
    */
   environment: "sandbox";
   entries: CassetteEntry[];
@@ -62,14 +62,14 @@ export interface CassetteFile {
  * A cassette miss under strict replay.
  *
  * 599 is deliberately outside every status PayPal returns: an unrecorded call
- * in a CI run must be unmistakably Studio's refusal, never something an
+ * in a CI run must be unmistakably PayPal Emulator's refusal, never something an
  * integration could confuse with an upstream answer or retry as a 5xx.
  */
 export const CASSETTE_MISS_STATUS = 599;
 
-export const CASSETTE_MISS_NAME = "STUDIO_CASSETTE_MISS";
+export const CASSETTE_MISS_NAME = "PAYPAL_EMULATOR_CASSETTE_MISS";
 
-/** The documented strict-miss body. Shaped like a PayPal error, Studio-named. */
+/** The documented strict-miss body. Shaped like a PayPal error, PayPal Emulator-named. */
 export function cassetteMissBody(exchange: {
   method: string;
   path: string;
@@ -83,7 +83,7 @@ export function cassetteMissBody(exchange: {
     name: CASSETTE_MISS_NAME,
     message:
       `No cassette entry for ${exchange.method} ${exchange.path}. Strict ` +
-      `replay is on, so Studio refused instead of falling through to the ` +
+      `replay is on, so PayPal Emulator refused instead of falling through to the ` +
       `emulator. Record this call, or turn strict replay off.`,
     details: [{ issue: "CASSETTE_MISS", field: "key", value: exchange.key }],
   };

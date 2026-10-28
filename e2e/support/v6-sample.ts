@@ -5,20 +5,20 @@
  * paypal-examples/v6-web-sdk-sample-integration at a318bcf (Apache-2.0, the
  * LICENSE file beside them). `app.js` is byte-for-byte PayPal's. `index.html`
  * differs in one place, the SDK `<script src>`: the copies say
- * `STUDIO_SDK_SHIM_URL`, which `serveV6Sample` fills with the Studio under
+ * `PAYPAL_EMULATOR_SDK_SHIM_URL`, which `serveV6Sample` fills with the PayPal Emulator under
  * test's shim URL, because the port is the test server's and not 2999.
  *
  * The pages are served from SAMPLE_ORIGIN by `context.route`, so no second
  * server runs and nothing listens there. Their `/paypal-api/*` calls are
  * answered by a stand-in for the sample's Node server: each route sends the
  * request body that the sample's own handler sends (server/node/src/routes at
- * the same commit) to Studio's emulator. Not through the recording proxy the
- * sample's `studio-redirect.mjs` preload uses (#308): every call there lands
+ * the same commit) to the local emulator. Not through the recording proxy the
+ * sample's `paypal-emulator-redirect.mjs` preload uses (#308): every call there lands
  * on the shared server's API Requests log, and e2e/seed-showcase.spec.ts,
  * which runs later on the same server, looks for the seeded rows on its first
  * page. The server half, preload and proxy included, is already proven
  * against the real sample on #308; what these specs prove is the browser
- * half, which is the sample's code running on Studio's shim.
+ * half, which is the sample's code running on PayPal Emulator's shim.
  */
 
 import { existsSync } from "node:fs";
@@ -106,7 +106,7 @@ async function json(res: APIResponse): Promise<Record<string, unknown>> {
   return (await res.json()) as Record<string, unknown>;
 }
 
-/** One `/paypal-api/*` route of the sample's server, answered through Studio. */
+/** One `/paypal-api/*` route of the sample's server, answered through PayPal Emulator. */
 async function answerSampleApi(
   route: Route,
   request: APIRequestContext,
@@ -117,13 +117,13 @@ async function answerSampleApi(
 
   if (apiPath === "auth/browser-safe-client-id") {
     // PAYPAL_SANDBOX_CLIENT_ID from the sample's .env, the pair #308 documents.
-    await route.fulfill({ json: { clientId: "studio-mock" } });
+    await route.fulfill({ json: { clientId: "paypal-emulator-mock" } });
     return;
   }
   if (apiPath === "auth/browser-safe-client-token") {
     const res = await request.post(`${MOCK}/v1/oauth2/token`, {
       headers: {
-        Authorization: `Basic ${Buffer.from("studio-mock:studio-mock").toString("base64")}`,
+        Authorization: `Basic ${Buffer.from("paypal-emulator-mock:paypal-emulator-mock").toString("base64")}`,
       },
       form: { grant_type: "client_credentials", response_type: "client_token" },
     });
@@ -268,7 +268,7 @@ async function answerSampleApi(
 /**
  * Serve the sample from SAMPLE_ORIGIN for every page in `context`, the
  * checkout popup included. `shimUrl` is what fills the copies'
- * `STUDIO_SDK_SHIM_URL`.
+ * `PAYPAL_EMULATOR_SDK_SHIM_URL`.
  */
 export async function serveV6Sample(
   context: BrowserContext,
@@ -277,7 +277,7 @@ export async function serveV6Sample(
 ): Promise<void> {
   // A page that context.route fulfils came from no address, so Chrome's
   // Local Network Access check treats it as public and refuses its loads
-  // from Studio on loopback ("Permission was denied for this request to
+  // from PayPal Emulator on loopback ("Permission was denied for this request to
   // access the `loopback` address space"): the shim script, then the
   // approval fetch. The sample's own server on localhost:8080 is loopback
   // itself, which the check never asks about, so granting the permission
@@ -306,7 +306,7 @@ export async function serveV6Sample(
     }
     if (pathname.endsWith("/index.html")) {
       const html = (await readFile(file, "utf8")).replace(
-        "STUDIO_SDK_SHIM_URL",
+        "PAYPAL_EMULATOR_SDK_SHIM_URL",
         shimUrl,
       );
       await route.fulfill({

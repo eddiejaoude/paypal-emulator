@@ -82,7 +82,7 @@ export function SubscriberActions({
   const toast = useToast();
   const { run: runAction, isPending } = useServerAction({
     fallbackError:
-      "Studio could not run that subscription action. Reload the page to " +
+      "PayPal Emulator could not run that subscription action. Reload the page to " +
       "see the subscription's status, then try again.",
   });
   const [confirmingCancel, setConfirmingCancel] = useState(false);
@@ -287,7 +287,7 @@ export function SubscriberActions({
   }
 
   // Nothing left to do: CANCELLED and EXPIRED are terminal, and an UNKNOWN
-  // status is one Studio cannot reason about — offering it Suspend or Cancel
+  // status is one PayPal Emulator cannot reason about — offering it Suspend or Cancel
   // would be offering a call PayPal is certain to refuse. The row says which
   // it is and why, instead of a button that 422s.
   const canSuspend = canSubscriptionAction(status, "suspend");

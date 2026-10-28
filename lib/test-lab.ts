@@ -3,7 +3,7 @@
  *
  * The page is one form after another that POSTs somewhere real, so "where do
  * these calls land" is the first thing it has to answer — and the answer is
- * Studio's mode: the built-in emulator, or the developer's PayPal sandbox.
+ * PayPal Emulator's mode: the built-in emulator, or the developer's PayPal sandbox.
  *
  * Deliberately a pure module with no `process.env` access and no
  * `server-only` import: the page resolves the answer on the SERVER and hands
@@ -84,12 +84,12 @@ export interface TestLabMode {
 }
 
 export interface TestLabModeInput {
-  /** `await isOffline()` — whether Studio resolved onto its own emulator. */
+  /** `await isOffline()` — whether PayPal Emulator resolved onto its own emulator. */
   offline: boolean;
 }
 
 /**
- * Resolve the target from Studio's mode.
+ * Resolve the target from PayPal Emulator's mode.
  *
  * Kept as a function rather than inlined at the page: the target and the
  * labels it is rendered with are one fact, and a page that derived the target

@@ -98,7 +98,7 @@ describe("buildHar — shape", () => {
 
     expect(har.log.version).toBe("1.2");
     expect(har.log.creator).toEqual({
-      name: "PayPal Studio",
+      name: "PayPal Emulator",
       version: "0.1.0",
     });
     expect(har.log.entries).toHaveLength(1);
@@ -122,12 +122,12 @@ describe("buildHar — shape", () => {
     expect(first.time).toBe(42);
   });
 
-  it("carries Studio's own facts in a _-prefixed field, as the spec requires", () => {
+  it("carries PayPal Emulator's own facts in a _-prefixed field, as the spec requires", () => {
     const first = at(
       buildHar([entry()], { origin: ORIGIN, version: "0.1.0" }).log.entries,
       0,
     );
-    expect(first._studio).toEqual({
+    expect(first._paypal_emulator).toEqual({
       target: "emulator",
       debugId: "mock-abc123",
       logId: "req-1",
@@ -145,7 +145,10 @@ describe("buildHar — shape", () => {
       ],
       { origin: ORIGIN, version: "0.1.0" },
     );
-    expect(har.log.entries.map((e) => e._studio.logId)).toEqual(["a", "b"]);
+    expect(har.log.entries.map((e) => e._paypal_emulator.logId)).toEqual([
+      "a",
+      "b",
+    ]);
   });
 
   it("records a network failure without inventing a status text", () => {
@@ -165,7 +168,7 @@ describe("buildHar — shape", () => {
     expect(first.response.status).toBe(0);
     expect(first.response.statusText).toBe("");
     expect(first.response.headers).toEqual([]);
-    expect(first._studio.debugId).toBeUndefined();
+    expect(first._paypal_emulator.debugId).toBeUndefined();
   });
 
   it("omits postData for a GET with no recorded body", () => {
@@ -377,7 +380,7 @@ describe("exportFileName", () => {
   it("is filesystem-safe and sorts by time", () => {
     const at = new Date("2026-03-17T14:23:45.678Z");
     expect(exportFileName("har", at)).toBe(
-      "paypal-studio-requests-2026-03-17T14-23-45-678Z.har",
+      "paypal-emulator-requests-2026-03-17T14-23-45-678Z.har",
     );
     expect(exportFileName("postman_collection.json", at)).not.toContain(":");
   });

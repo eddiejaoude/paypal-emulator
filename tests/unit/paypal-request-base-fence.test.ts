@@ -49,7 +49,7 @@ vi.mock("@/lib/env", () => ({
 import { paypalRequest, PayPalApiError } from "@/lib/paypal-http";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// Studio's PayPal client asks state.json whether the sandbox snapshot
+// PayPal Emulator's PayPal client asks state.json whether the sandbox snapshot
 // is on (#292) before every request, so it needs a data dir to ask.
 tempDataDir("paypal-request-base-fence");
 
@@ -104,10 +104,10 @@ describe("a path that would leave the API base", () => {
     const calls = recordAll();
 
     // Offline, the base carries `/api/mock`. `../` is normalised away by the
-    // parser, leaving Studio's own routes on the same loopback origin — the
+    // parser, leaving PayPal Emulator's own routes on the same loopback origin — the
     // emulator bypassed, an origin check alone would have allowed it.
     await expect(
-      paypalRequest("/../api/studio/reset", { token: "TOKEN" }),
+      paypalRequest("/../api/paypal-emulator/reset", { token: "TOKEN" }),
     ).rejects.toThrow("does not resolve inside the configured PayPal API base");
     // And the same-origin variant of the non-special-scheme case: a sibling
     // of the prefix rather than a path under it (`/api/mockevil.example/…`).
@@ -132,7 +132,7 @@ describe("a path that stays on the base", () => {
     // `fetch` follows redirects by default, and a 307 from a loopback
     // stand-in would move a credentialed call to whatever host it named.
     // Undici strips Authorization cross-origin, so this is defence in depth
-    // rather than a live hole — but a redirect Studio did not ask for should
+    // rather than a live hole — but a redirect PayPal Emulator did not ask for should
     // fail loudly instead of being followed quietly (#274 security review,
     // residual risk).
     expect(calls[0]?.init.redirect).toBe("error");

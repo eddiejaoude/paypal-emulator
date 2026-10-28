@@ -64,7 +64,7 @@ export type PayoutActionResult = ActionResult<{
 const SURFACE = "payout action";
 
 const OFFLINE_ONLY =
-  "Payout actions are offline-only: they advance Studio's emulator, whose " +
+  "Payout actions are offline-only: they advance the local emulator, whose " +
   "payout batches exist only in the offline database. Real payouts are " +
   "processed by PayPal on its own clock.";
 
@@ -77,7 +77,7 @@ const OFFLINE_ONLY =
  * would name (#431).
  */
 const ITEM_CANCEL_REFUSED =
-  "Studio's emulator refused to cancel that payout item and gave no reason. " +
+  "The local emulator refused to cancel that payout item and gave no reason. " +
   "Reload the page to see the item's status, then try again.";
 
 function batchLink(id: string): { href: string; hrefLabel: string } {
@@ -102,7 +102,7 @@ async function requireBatch(
   if (!batch)
     return {
       error:
-        "That payout batch is not in Studio's offline database. Open it " +
+        "That payout batch is not in PayPal Emulator's offline database. Open it " +
         "from the Payouts table and try again.",
     };
   if (batch.status !== from) {
@@ -252,7 +252,7 @@ export async function cancelPayoutItemAction(
     const item = await getPayoutItemById(itemId);
     if (!item)
       return fail(
-        "That payout item is not in Studio's offline database. Open it " +
+        "That payout item is not in PayPal Emulator's offline database. Open it " +
           "from the batch's item list and try again.",
       );
     const response = await handleCancelPayoutItem(itemId);

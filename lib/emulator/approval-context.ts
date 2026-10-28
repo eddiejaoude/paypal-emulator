@@ -27,11 +27,11 @@ export interface ApprovalContext {
 const MAX_ENTRIES = 500;
 
 const globalForApproval = globalThis as unknown as {
-  __studioApprovalContext?: Map<string, ApprovalContext>;
+  __paypalEmulatorApprovalContext?: Map<string, ApprovalContext>;
 };
 
 function store(): Map<string, ApprovalContext> {
-  return (globalForApproval.__studioApprovalContext ??= new Map());
+  return (globalForApproval.__paypalEmulatorApprovalContext ??= new Map());
 }
 
 /** Only http(s) URLs are ever redirected to. */

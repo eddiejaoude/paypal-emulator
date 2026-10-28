@@ -13,7 +13,7 @@ import { DefinitionErrors } from "@/components/dashboard/workflows/definition-er
  * The workflow's definition as the text it is on disk, editable in place.
  * The declarative format IS the editor (lib/workflow.ts): what is typed here
  * is what the runner reads, validated on save, and what Copy hands to
- * another Studio's Import.
+ * another PayPal Emulator's Import.
  */
 export function DefinitionEditor({
   workflowId,
@@ -30,11 +30,11 @@ export function DefinitionEditor({
   const [confirming, setConfirming] = useState(false);
   const save = useServerAction({
     fallbackError:
-      "Studio could not save the definition. Reload the page to see what is saved, then try again.",
+      "PayPal Emulator could not save the definition. Reload the page to see what is saved, then try again.",
   });
   const remove = useServerAction({
     fallbackError:
-      "Studio could not delete the workflow. Reload the page to see whether it is gone, then try again.",
+      "PayPal Emulator could not delete the workflow. Reload the page to see whether it is gone, then try again.",
   });
 
   return (
@@ -67,7 +67,7 @@ export function DefinitionEditor({
       <p className="mt-1 text-xs text-zinc-400">
         Steps run in order. Write{" "}
         <code className="font-mono">{"{{name}}"}</code> to use a value an
-        earlier step extracted. Studio mints the bearer token and a
+        earlier step extracted. PayPal Emulator mints the bearer token and a
         PayPal-Request-Id for each step PayPal documents one for, so neither
         belongs here.
       </p>

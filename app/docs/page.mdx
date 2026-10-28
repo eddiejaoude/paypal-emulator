@@ -1,32 +1,32 @@
-# PayPal Studio
+# PayPal Emulator
 
-A local developer dashboard for your PayPal integration: think Prisma Studio, but for PayPal. Run it alongside your app to inspect orders, subscriptions, webhooks, customers, and disputes; fire real API calls; and test your webhook handler end-to-end without deploying anything.
+A local developer dashboard for your PayPal integration. Run it alongside your app to inspect orders, subscriptions, webhooks, customers, and disputes; fire real API calls; and test your webhook handler end-to-end without deploying anything.
 
 > **Not affiliated with PayPal.** PayPal and the PayPal logo are trademarks of PayPal, Inc. This is an independent developer tool that integrates with PayPal's public APIs and is not endorsed by, sponsored by, or associated with PayPal, Inc.
 
-> **Runs on your machine.** Studio's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox (simulated money, never real). Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: Studio never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
+> **Runs on your machine.** PayPal Emulator's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox (simulated money, never real). Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: PayPal Emulator never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
 
 ## Zero-setup quick start
 
 ```bash
-git clone <your-repo-url> paypal-studio
-cd paypal-studio
+git clone <your-repo-url> paypal-emulator
+cd paypal-emulator
 npm install
 npm run dev
 ```
 
-Open [localhost:2999](http://localhost:2999). The first run asks for a PayPal sandbox app, and **Start offline instead** skips it: Studio's API target is then the **local emulator**, the dashboard is populated with a complete sample dataset, and a stateful **PayPal API emulator** serves its documented PayPal-compatible API surface. Your app's base URL is `http://localhost:2999/api/paypal`, the recording proxy in front of it, so every call is recorded. You (and anyone who clones your repo) can build a full create → approve → capture → webhook flow with no PayPal account and no internet.
+Open [localhost:2999](http://localhost:2999). The first run asks for a PayPal sandbox app, and **Start offline instead** skips it: PayPal Emulator's API target is then the **local emulator**, the dashboard is populated with a complete sample dataset, and a stateful **PayPal API emulator** serves its documented PayPal-compatible API surface. Your app's base URL is `http://localhost:2999/api/paypal`, the recording proxy in front of it, so every call is recorded. You (and anyone who clones your repo) can build a full create → approve → capture → webhook flow with no PayPal account and no internet.
 
 Point your own app at the emulator:
 
 ```bash
 # .env in YOUR app
 PAYPAL_API_BASE=http://localhost:2999/api/paypal   # recording proxy (recommended)
-PAYPAL_CLIENT_ID=studio-mock
-PAYPAL_CLIENT_SECRET=studio-mock
+PAYPAL_CLIENT_ID=paypal-emulator-mock
+PAYPAL_CLIENT_SECRET=paypal-emulator-mock
 ```
 
-Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call your app makes is captured on the **API Requests** page, and the same base URL keeps working when you switch the API target to PayPal's sandbox, because the proxy follows that target for the destination URL. It forwards your own `Authorization` header unchanged, so on the sandbox you swap the two credential values above for your real sandbox pair; the proxy never signs a call for you. Pointing directly at `/api/mock` works too: it skips the recording, and it only serves while the emulator is the target (on PayPal's sandbox it answers `409 STUDIO_EMULATOR_DISABLED`).
+Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call your app makes is captured on the **API Requests** page, and the same base URL keeps working when you switch the API target to PayPal's sandbox, because the proxy follows that target for the destination URL. It forwards your own `Authorization` header unchanged, so on the sandbox you swap the two credential values above for your real sandbox pair; the proxy never signs a call for you. Pointing directly at `/api/mock` works too: it skips the recording, and it only serves while the emulator is the target (on PayPal's sandbox it answers `409 PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED`).
 
 ## What's inside
 
@@ -34,7 +34,7 @@ Using `/api/paypal` (the [recording proxy](/docs/api-proxy)) means every call yo
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Emulator**           | Orders v2 (both intents, cards and 3D Secure, partial refunds), [Subscriptions v1](/docs/subscriptions) lifecycle with plan changes & trials, [Customer Disputes v1](/docs/disputes), [Invoicing v2](/docs/invoicing), [Payouts v1](/docs/payouts), [Payment Method Tokens v3](/docs/vault), webhook endpoint management, OAuth, with production's real error shapes ([details](/docs/emulator)) |
 | **Failure simulation** | Magic amounts that trigger declines, 429s, 500s, slow responses, eCheck settlement, and disputes deterministically ([details](/docs/failure-simulation))                                                                                                                                                                                                                                         |
-| **Webhooks**           | Cloudflare tunnel with auto-registration, fail-closed forwarding to your local handler (deliveries that fail verification are stored, never relayed; ones Studio couldn't check are held for redelivery), real signature verification offline, and a per-event-type coverage report ([details](/docs/webhooks))                                                                                  |
+| **Webhooks**           | Cloudflare tunnel with auto-registration, fail-closed forwarding to your local handler (deliveries that fail verification are stored, never relayed; ones PayPal Emulator couldn't check are held for redelivery), real signature verification offline, and a per-event-type coverage report ([details](/docs/webhooks))                                                                         |
 | **Scripted scenarios** | One-click multi-step stories: a subscriber's first quarter, a chargeback, a decline gauntlet, each fired at your handler in order ([details](/docs/scenarios))                                                                                                                                                                                                                                   |
 | **Recording proxy**    | One base URL for every mode, with every request/response recorded ([details](/docs/api-proxy))                                                                                                                                                                                                                                                                                                   |
 | **Recorded journeys**  | One real checkout recorded through the proxy, read back as six steps that each name the evidence which settled them ([details](/docs/journeys))                                                                                                                                                                                                                                                  |
@@ -47,14 +47,14 @@ The sample data isn't filler: it demonstrates every feature. The Payments table 
 
 ## Examples
 
-A runnable application, not a snippet: `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through Studio's proxy and then verifies the webhook Studio forwards back. It is the whole integration seen from outside Studio.
+A runnable application, not a snippet: `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through PayPal Emulator's proxy and then verifies the webhook PayPal Emulator forwards back. It is the whole integration seen from outside PayPal Emulator.
 
 - [Next.js checkout](/docs/examples/nextjs-checkout): how to run it, what each step calls, and the failure paths it makes easy to rehearse
-- [PayPal's v6 web SDK sample](/docs/examples/paypal-v6-sample): run the server half of PayPal's own sample against the emulator with no edit to its code, and click its PayPal button offline by swapping one script tag for Studio's SDK shim
+- [PayPal's v6 web SDK sample](/docs/examples/paypal-v6-sample): run the server half of PayPal's own sample against the emulator with no edit to its code, and click its PayPal button offline by swapping one script tag for PayPal Emulator's SDK shim
 
 ## Where to go next
 
-- [Every feature](/docs/features): the complete inventory, and what Studio deliberately does not do
+- [Every feature](/docs/features): the complete inventory, and what PayPal Emulator deliberately does not do
 - [Modes](/docs/modes): the local emulator and PayPal's sandbox, which control changes which, and what leaves your machine in each
 - [Orders, payments & API coverage](/docs/emulator): served routes, missing PayPal operations, sandbox-only project features, and fidelity limits
 - [Compatibility evidence](/docs/compatibility): what is actually known about each operation the emulator serves, one row each, with what validates the request, which differences are deliberate, and the last sandbox comparison

@@ -3,7 +3,7 @@
  * "Simulate a dispute" picker offers, as it names it (#1090).
  *
  * The option used to print the raw `customer` field, so a payer's name, which
- * the Payments list shows, never appeared here, and an order Studio observed
+ * the Payments list shows, never appeared here, and an order PayPal Emulator observed
  * before a payer approved it (`customer: ""`, lib/order-mapping.ts) would have
  * left an empty segment between two separators. It reads the label the
  * Payments list uses now (`customerLabelFor`): the payer's name, else their

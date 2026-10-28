@@ -119,7 +119,9 @@ test.describe("PayPal-Request-Id idempotency", () => {
       data,
     });
     expect(first.status()).toBe(201);
-    expect(first.headers()["x-studio-idempotent-replay"]).toBeUndefined();
+    expect(
+      first.headers()["x-paypal-emulator-idempotent-replay"],
+    ).toBeUndefined();
     const original = (await first.json()) as { id: string };
 
     const replay = await request.post(`${MOCK}/v2/checkout/orders`, {
@@ -129,7 +131,7 @@ test.describe("PayPal-Request-Id idempotency", () => {
     // 200, not 201: nothing was created this time. Orders v2 documents that
     // 200 as "a successful response to an idempotent request".
     expect(replay.status()).toBe(200);
-    expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
+    expect(replay.headers()["x-paypal-emulator-idempotent-replay"]).toBe("1");
     const replayed = (await replay.json()) as { id: string };
     expect(replayed.id).toBe(original.id);
 
@@ -158,7 +160,7 @@ test.describe("PayPal-Request-Id idempotency", () => {
     // (lib/emulator/idempotent-replay.ts).
     const replay = await capture(request, orderId, { requestId });
     expect(replay.status()).toBe(200);
-    expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
+    expect(replay.headers()["x-paypal-emulator-idempotent-replay"]).toBe("1");
   });
 
   test("business errors replay too, but transient 429s re-execute", async ({
@@ -175,7 +177,9 @@ test.describe("PayPal-Request-Id idempotency", () => {
       requestId: errId,
     });
     expect(errReplay.status()).toBe(422);
-    expect(errReplay.headers()["x-studio-idempotent-replay"]).toBe("1");
+    expect(errReplay.headers()["x-paypal-emulator-idempotent-replay"]).toBe(
+      "1",
+    );
 
     // 429 is NOT cached: the same request id re-executes and succeeds —
     // the retry loop production expects from rate-limited calls.
@@ -189,7 +193,9 @@ test.describe("PayPal-Request-Id idempotency", () => {
       requestId: rlRequestId,
     });
     expect(rlRetry.status()).toBe(201);
-    expect(rlRetry.headers()["x-studio-idempotent-replay"]).toBeUndefined();
+    expect(
+      rlRetry.headers()["x-paypal-emulator-idempotent-replay"],
+    ).toBeUndefined();
   });
 });
 

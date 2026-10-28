@@ -5,7 +5,7 @@
  * One install walked from a fresh offline start to all four rows done, in
  * order, because each acceptance criterion is a claim about what does NOT
  * tick as much as what does: the seeded samples, the credential test, a call
- * Studio sent itself (#1052) and an example-store recording all leave the
+ * PayPal Emulator sent itself (#1052) and an example-store recording all leave the
  * developer's rows alone, and each of those is asserted before the thing
  * that should tick arrives.
  */
@@ -15,7 +15,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { tempDataDir, TEST_PROFILE_ID } from "../support/temp-data-dir";
 import { setStoredProfiles, testProfile } from "../support/credential-profiles";
-import { STUDIO_ORIGINS, type StudioOrigin } from "@/lib/proxy-headers";
+import {
+  PAYPAL_EMULATOR_ORIGINS,
+  type PayPalEmulatorOrigin,
+} from "@/lib/proxy-headers";
 
 // The dismiss action refuses a non-local caller (assertLocalRequest), which
 // reads a Host from the request context: the dashboard's own loopback.
@@ -31,7 +34,7 @@ const dir = tempDataDir("first-session", {
 });
 
 // Deferred, not static: every store module under test reads the data dir,
-// and tempDataDir() has to have pointed STUDIO_DATA_DIR at this file's
+// and tempDataDir() has to have pointed PAYPAL_EMULATOR_DATA_DIR at this file's
 // throwaway copy first (tests/support/temp-data-dir.ts). The restart case
 // below re-imports for the same reason a restart re-reads the file.
 const {
@@ -56,7 +59,7 @@ let clock = 0;
 async function recordCall(
   id: string,
   sessionId?: string,
-  origin?: StudioOrigin,
+  origin?: PayPalEmulatorOrigin,
 ): Promise<void> {
   clock += 1;
   await addApiLog({
@@ -131,15 +134,15 @@ describe("the first session card", () => {
     expect(await doneSteps()).toEqual([]);
   });
 
-  it("does not tick Connect for a call Studio sent itself", async () => {
+  it("does not tick Connect for a call PayPal Emulator sent itself", async () => {
     // The API Explorer, a replay, a workflow run, a Test Lab scenario and
     // the example store all reach the proxy, and none of them is the app.
-    for (const origin of STUDIO_ORIGINS) {
-      await recordCall(`req-studio-${origin}`, undefined, origin);
+    for (const origin of PAYPAL_EMULATOR_ORIGINS) {
+      await recordCall(`req-paypal-emulator-${origin}`, undefined, origin);
     }
     expect(await doneSteps()).toEqual([]);
     expect(await stepDetail("connect")).toBe(
-      "Send one request from your app through Studio's proxy. Sample requests, the credential test and calls Studio sends itself, such as from the API Explorer, do not count.",
+      "Send one request from your app through PayPal Emulator's proxy. Sample requests, the credential test and calls PayPal Emulator sends itself, such as from the API Explorer, do not count.",
     );
   });
 
@@ -148,13 +151,13 @@ describe("the first session card", () => {
     // Neither the journey nor the call its recording captured is the app's.
     expect(await doneSteps()).toEqual([]);
     expect(await stepDetail("record")).toBe(
-      "Only example store recordings are saved so far. They prove Studio and PayPal, not your app, so record one from your application.",
+      "Only example store recordings are saved so far. They prove PayPal Emulator and PayPal, not your app, so record one from your application.",
     );
 
     await saveJourneyFrom("testlab");
     expect(await doneSteps()).toEqual([]);
     expect(await stepDetail("record")).toBe(
-      "Only example store and Test Lab recordings are saved so far. They prove Studio and PayPal, not your app, so record one from your application.",
+      "Only example store and Test Lab recordings are saved so far. They prove PayPal Emulator and PayPal, not your app, so record one from your application.",
     );
   });
 

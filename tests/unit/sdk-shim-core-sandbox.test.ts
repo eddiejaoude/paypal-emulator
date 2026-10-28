@@ -1,7 +1,7 @@
 /**
- * Studio's v6 SDK shim when Studio's API target is PayPal's sandbox (#620).
+ * PayPal Emulator's v6 SDK shim when PayPal Emulator's API target is PayPal's sandbox (#620).
  *
- * The app's orders are PayPal's then, and Studio's approve page cannot
+ * The app's orders are PayPal's then, and PayPal Emulator's approve page cannot
  * approve them, so a shim that went on offering a button would send the
  * buyer to a page that refuses. The script still loads, so the page gets an
  * answer instead of a dead `<script>`, and `createInstance` rejects with the
@@ -26,7 +26,7 @@ tempDataDir("sdk-shim-sandbox", {
 let core: typeof CoreRoute;
 let approval: typeof ApprovalRoute;
 
-// Imported after tempDataDir has pointed STUDIO_DATA_DIR at the throwaway
+// Imported after tempDataDir has pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway
 // directory, the pattern every store-touching unit file here follows.
 beforeAll(async () => {
   core = await import("@/app/api/sdk-shim/v6/[revision]/core/route");
@@ -35,7 +35,7 @@ beforeAll(async () => {
 
 const ctx = { params: Promise.resolve({ revision: "1" }) };
 
-describe("with Studio pointed at PayPal's sandbox", () => {
+describe("with PayPal Emulator pointed at PayPal's sandbox", () => {
   it("still serves the script, carrying the reason createInstance will reject with", async () => {
     const res = await core.GET(loopbackRequest("/api/sdk-shim/v6/1/core"), ctx);
     expect(res.status).toBe(200);

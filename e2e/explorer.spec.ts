@@ -123,12 +123,12 @@ test.describe("API Explorer", () => {
     const requestId = page.getByLabel("PayPal-Request-Id (optional)", {
       exact: true,
     });
-    await expect(requestId).toHaveValue(/^studio-/);
+    await expect(requestId).toHaveValue(/^paypal-emulator-/);
 
-    // Studio mints the credential, so the header is shown and refused rather
+    // PayPal Emulator mints the credential, so the header is shown and refused rather
     // than missing: a developer reading PayPal's page has to see where it went.
     await expect(
-      page.getByText("Studio mints the token for every call"),
+      page.getByText("PayPal Emulator mints the token for every call"),
     ).toBeVisible();
 
     // And the refusal is tied to the field with aria-describedby, so the
@@ -164,7 +164,7 @@ test.describe("API Explorer", () => {
     );
     await page
       .getByLabel("PayPal-Request-Id (optional)", { exact: true })
-      .fill("studio-e2e-code");
+      .fill("paypal-emulator-e2e-code");
 
     const preview = page.getByRole("region", { name: "Request" });
     await preview.getByRole("button", { name: "Show code" }).click();
@@ -178,10 +178,12 @@ test.describe("API Explorer", () => {
     await expect(sdk).toContainText("@paypal/paypal-server-sdk@2.5.0");
     await expect(sdk).toContainText("intent: CheckoutPaymentIntent.Capture");
     await expect(sdk).toContainText("purchaseUnits: [");
-    await expect(sdk).toContainText('paypalRequestId: "studio-e2e-code"');
+    await expect(sdk).toContainText(
+      'paypalRequestId: "paypal-emulator-e2e-code"',
+    );
     await expect(sdk).not.toContainText("Bearer");
 
-    // The keyboard reaches the other view the way every Studio tablist does.
+    // The keyboard reaches the other view the way every PayPal Emulator tablist does.
     await preview.getByRole("tab", { name: "TypeScript SDK" }).focus();
     await page.keyboard.press("ArrowRight");
     await expect(preview.getByRole("tabpanel", { name: "cURL" })).toContainText(
@@ -226,7 +228,7 @@ test.describe("API Explorer", () => {
     await page.getByRole("button", { name: `${CREATE_ORDER}` }).click();
 
     const summary = page.getByRole("alert").filter({
-      hasText: "Studio did not send this request",
+      hasText: "PayPal Emulator did not send this request",
     });
     await expect(summary).toBeVisible();
     await expect(summary).toContainText("/purchase_units");
@@ -307,7 +309,7 @@ test.describe("API Explorer", () => {
     page,
     request,
   }) => {
-    // Studio's ids are readable and carry a dash (`ORD-4KJ2M9`), while Orders
+    // PayPal Emulator's ids are readable and carry a dash (`ORD-4KJ2M9`), while Orders
     // v2 documents `id: ^[A-Z0-9]+$`. Enforcing the published pattern would
     // make "show me this order" unreachable offline, so the gate relaxes
     // parameter rules exactly as the emulator's own slices do.

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 
-import type { StudioTransferEvent } from "@/lib/studio-stream";
+import type { PayPalEmulatorTransferEvent } from "@/lib/paypal-emulator-stream";
 
 export const WEBHOOK_RECEIVED = "webhook:received";
 export const REFRESH_UI = "ui:refresh";
@@ -32,18 +32,18 @@ interface LiveVersion {
 // so every stamped version differs from the stream's: each connect then
 // sends one extra refresh, and a change is still never missed (#1067).
 const g = global as typeof global & {
-  __studioEventBus?: EventEmitter;
-  __studioLiveVersion?: LiveVersion;
+  __paypalEmulatorEventBus?: EventEmitter;
+  __paypalEmulatorLiveVersion?: LiveVersion;
 };
 
-if (!g.__studioEventBus) {
-  g.__studioEventBus = new EventEmitter();
-  g.__studioEventBus.setMaxListeners(50); // one per connected browser tab
+if (!g.__paypalEmulatorEventBus) {
+  g.__paypalEmulatorEventBus = new EventEmitter();
+  g.__paypalEmulatorEventBus.setMaxListeners(50); // one per connected browser tab
 }
 
-export const eventBus = g.__studioEventBus;
+export const eventBus = g.__paypalEmulatorEventBus;
 
-if (!g.__studioLiveVersion) {
+if (!g.__paypalEmulatorLiveVersion) {
   const fresh: LiveVersion = { boot: randomUUID(), changes: 0 };
   const bump = (): void => {
     fresh.changes += 1;
@@ -53,10 +53,10 @@ if (!g.__studioLiveVersion) {
   // tab the refresh frame: a transfer pulse changes nothing a page renders.
   eventBus.on(WEBHOOK_RECEIVED, bump);
   eventBus.on(REFRESH_UI, bump);
-  g.__studioLiveVersion = fresh;
+  g.__paypalEmulatorLiveVersion = fresh;
 }
 
-const live = g.__studioLiveVersion;
+const live = g.__paypalEmulatorLiveVersion;
 
 /**
  * The version of what this server process has told its tabs to re-read: it
@@ -76,17 +76,17 @@ export function liveVersion(): string {
 }
 
 /** The request header the proxy stamps `liveVersion()` on (#1067). */
-export const LIVE_VERSION_HEADER = "x-studio-live-version";
+export const LIVE_VERSION_HEADER = "x-paypal-emulator-live-version";
 
 /**
  * Typed data movement for the transfer pulses (#523). Unlike REFRESH_UI —
- * which only means "something changed, re-read" — a STUDIO_TRANSFER payload
+ * which only means "something changed, re-read" — a PAYPAL_EMULATOR_TRANSFER payload
  * names the kind, direction and outcome, so the stream route can forward it
  * to the browser as an "event: transfer" frame. Server-side channel for the
- * same vocabulary lib/studio-stream.ts defines client-side.
+ * same vocabulary lib/paypal-emulator-stream.ts defines client-side.
  */
-export const STUDIO_TRANSFER = "studio:transfer";
+export const PAYPAL_EMULATOR_TRANSFER = "paypal-emulator:transfer";
 
-export function emitTransfer(event: StudioTransferEvent): void {
-  eventBus.emit(STUDIO_TRANSFER, event);
+export function emitTransfer(event: PayPalEmulatorTransferEvent): void {
+  eventBus.emit(PAYPAL_EMULATOR_TRANSFER, event);
 }

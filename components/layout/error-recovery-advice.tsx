@@ -3,7 +3,7 @@
  * root boundary (app/error.tsx) and the last-resort one (app/global-error.tsx)
  * cannot drift apart on the one instruction that deletes data.
  *
- * Neither may say "delete .studio/": that directory also holds state.json,
+ * Neither may say "delete .paypal-emulator/": that directory also holds state.json,
  * every stored sandbox credential, and every other environment's database,
  * including subscribers that only ever arrived by webhook and cannot be
  * fetched again. What they name instead is one environment's files, as
@@ -38,9 +38,10 @@ const FILE_NAME = { whiteSpace: "nowrap" } as const;
 export function DatabaseFilesAdvice() {
   return (
     <>
-      stop Studio again and delete only the current environment&apos;s database
-      files from Studio&apos;s data directory (<code>.studio/</code> by default,
-      or the directory <code>STUDIO_DATA_DIR</code> points at):{" "}
+      stop PayPal Emulator again and delete only the current environment&apos;s
+      database files from PayPal Emulator&apos;s data directory (
+      <code>.paypal-emulator/</code> by default, or the directory{" "}
+      <code>PAYPAL_EMULATOR_DATA_DIR</code> points at):{" "}
       <code style={FILE_NAME}>offline.db</code> for the local emulator, or{" "}
       <code style={FILE_NAME}>sandbox.&lt;profile id&gt;.db</code> for a sandbox
       app, together with the <code>-wal</code> and <code>-shm</code> files

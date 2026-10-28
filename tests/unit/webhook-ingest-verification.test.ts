@@ -1,5 +1,5 @@
 /**
- * What a delivery IS, and what may leave Studio because of it — the front
+ * What a delivery IS, and what may leave PayPal Emulator because of it — the front
  * half of lib/webhook-ingest.ts: readBodyCapped, resolveVerification,
  * isPlausiblySigned, forwardStored / queueForwardStored and the refusal log.
  *
@@ -41,8 +41,8 @@ import type { DeliveryOrigin, EventVerification } from "@/lib/webhook-policy";
 import type { ReceivedEvent } from "@/lib/webhook-store";
 
 tempDataDir("ingest-verify", { environment: "sandbox", credentials: true });
-process.env.STUDIO_FORWARD_URL = FORWARD_URL;
-delete process.env.STUDIO_FORWARD_UNVERIFIED;
+process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
+delete process.env.PAYPAL_EMULATOR_FORWARD_UNVERIFIED;
 
 // Every `@/lib` module below is opened through a deferred import, not a
 // static one hoisted ABOVE the tempDataDir() call, so the data dir is set
@@ -132,7 +132,7 @@ describe("resolveVerification — a delivery off the tunnel", () => {
     expect(await ask({ timeoutMs: 20 })).toBe("verification-pending");
   });
 
-  it("is held when PayPal answers something Studio cannot read", async () => {
+  it("is held when PayPal answers something PayPal Emulator cannot read", async () => {
     router.on(VERIFY_PATH, { text: "<html>maintenance</html>" });
     expect(await ask({})).toBe("verification-pending");
   });
@@ -147,7 +147,7 @@ describe("resolveVerification — a delivery off the tunnel", () => {
   it("is terminally unverified when no answer is possible for it", async () => {
     router.on(VERIFY_PATH, { neverAnswers: true });
     // Not plausibly signed: signature-less junk gets a definitive answer and
-    // a 2xx rather than a 503 it can retry at Studio forever.
+    // a 2xx rather than a 503 it can retry at PayPal Emulator forever.
     expect(await ask({ recoverable: false, timeoutMs: 20 })).toBe("unverified");
   });
 
@@ -156,7 +156,7 @@ describe("resolveVerification — a delivery off the tunnel", () => {
     expect(router.calls).toHaveLength(0);
   });
 
-  it("is unverified without asking when Studio has no credentials", async () => {
+  it("is unverified without asking when PayPal Emulator has no credentials", async () => {
     // No stored profile is the whole of "no credentials" now — the env pair
     // stopped being one in Phase 2.
     await clearStoredProfiles();
@@ -165,7 +165,7 @@ describe("resolveVerification — a delivery off the tunnel", () => {
   });
 
   it("never accepts a locally-signed tunnel delivery", async () => {
-    // Studio's offline key is published and the emulator's certificate is
+    // PayPal Emulator's offline key is published and the emulator's certificate is
     // served to anyone who asks, so a tunnel delivery wearing either is
     // exactly what an attacker would send. Only PayPal's answer counts.
     const rawBody = eventBody({ id: "WH-LOCAL-SIGNED-OVER-TUNNEL" });
@@ -215,18 +215,18 @@ describe("resolveVerification — a delivery that reached loopback", () => {
         }),
       }),
       ...(opts.statedWebhookId
-        ? { "x-studio-webhook-id": opts.statedWebhookId }
+        ? { "x-paypal-emulator-webhook-id": opts.statedWebhookId }
         : {}),
     };
     return { transmissionId, headers };
   }
 
-  it("is studio-signed when the emulator's certificate scheme checks out", async () => {
+  it("is paypal-emulator-signed when the emulator's certificate scheme checks out", async () => {
     const rawBody = eventBody({ id: "WH-CERT-OK" });
     const { transmissionId, headers } = await certDelivery({ rawBody });
     expect(
       await ask({ origin: "local", transmissionId, headers, rawBody }),
-    ).toBe("studio-signed");
+    ).toBe("paypal-emulator-signed");
     // The whole point of the local schemes: no PayPal round trip.
     expect(router.calls).toHaveLength(0);
   });
@@ -240,7 +240,7 @@ describe("resolveVerification — a delivery that reached loopback", () => {
     });
     expect(
       await ask({ origin: "local", transmissionId, headers, rawBody }),
-    ).toBe("studio-signed");
+    ).toBe("paypal-emulator-signed");
   });
 
   it("is failed when the body was altered after signing", async () => {
@@ -269,10 +269,10 @@ describe("resolveVerification — a delivery that reached loopback", () => {
     ).toBe("failed");
   });
 
-  it("is studio-signed when the offline HMAC checks out", async () => {
+  it("is paypal-emulator-signed when the offline HMAC checks out", async () => {
     const rawBody = eventBody({ id: "WH-HMAC-OK" });
     const { signWebhookDelivery } = await openSignature();
-    const transmissionId = "STUDIO-POLL-1";
+    const transmissionId = "PAYPAL-EMULATOR-POLL-1";
     const time = "2026-01-01T00:00:00Z";
     expect(
       await ask({
@@ -285,10 +285,10 @@ describe("resolveVerification — a delivery that reached loopback", () => {
           sig: signWebhookDelivery(transmissionId, time, rawBody),
         }),
       }),
-    ).toBe("studio-signed");
+    ).toBe("paypal-emulator-signed");
   });
 
-  it("is failed when a Studio-signed delivery was tampered with", async () => {
+  it("is failed when a PayPal Emulator-signed delivery was tampered with", async () => {
     const rawBody = eventBody({ id: "WH-HMAC-TAMPERED" });
     const { signWebhookDelivery } = await openSignature();
     const transmissionId = "WH-MOCK-HMAC-2";
@@ -307,9 +307,9 @@ describe("resolveVerification — a delivery that reached loopback", () => {
     ).toBe("failed");
   });
 
-  it("is unverified for a delivery carrying no signature Studio can check", async () => {
+  it("is unverified for a delivery carrying no signature PayPal Emulator can check", async () => {
     // A replayed REAL PayPal delivery, or a hand-rolled curl: its
-    // transmission id is not one Studio issued, so there is no Studio HMAC
+    // transmission id is not one PayPal Emulator issued, so there is no PayPal Emulator HMAC
     // to compare and it must not be reported as tampered.
     const rawBody = eventBody({ id: "WH-REPLAYED-REAL" });
     expect(
@@ -422,8 +422,10 @@ describe("forwarding a stored delivery", () => {
 
     const sent = at(router.to(FORWARD_URL), 0);
     expect(sent.body).toBe(row.rawBody);
-    expect(sent.headers["x-studio-signature-verification"]).toBe("verified");
-    expect(sent.headers["x-studio-forward-override"]).toBe(undefined);
+    expect(sent.headers["x-paypal-emulator-signature-verification"]).toBe(
+      "verified",
+    );
+    expect(sent.headers["x-paypal-emulator-forward-override"]).toBe(undefined);
     expect(at((await getEvent(row.id))?.attempts ?? [], 0).status).toBe(202);
   });
 
@@ -467,7 +469,9 @@ describe("forwarding a stored delivery", () => {
     // A handler must be able to refuse it even if the developer forgot the
     // bypass was on.
     expect(
-      at(router.to(FORWARD_URL), 0).headers["x-studio-forward-override"],
+      at(router.to(FORWARD_URL), 0).headers[
+        "x-paypal-emulator-forward-override"
+      ],
     ).toBe("signature-failed");
   });
 
@@ -493,7 +497,7 @@ describe("forwarding a stored delivery", () => {
   });
 
   it("relays nothing when no forward target is configured", async () => {
-    delete process.env.STUDIO_FORWARD_URL;
+    delete process.env.PAYPAL_EMULATOR_FORWARD_URL;
     try {
       const row = await storedRow("verified");
       const { forwardStored, queueForwardStored } = await openIngest();
@@ -510,7 +514,7 @@ describe("forwarding a stored delivery", () => {
       expect(queueForwardStored(allowed)).toBe(false);
       expect(router.calls).toHaveLength(0);
     } finally {
-      process.env.STUDIO_FORWARD_URL = FORWARD_URL;
+      process.env.PAYPAL_EMULATOR_FORWARD_URL = FORWARD_URL;
     }
   });
 
@@ -578,9 +582,9 @@ describe("forwarding a stored delivery", () => {
       verificationWebhookId: "WH-TUNNEL-STORED",
     });
 
-    expect(at(router.to(FORWARD_URL), 0).headers["x-studio-webhook-id"]).toBe(
-      "WH-TUNNEL-STORED",
-    );
+    expect(
+      at(router.to(FORWARD_URL), 0).headers["x-paypal-emulator-webhook-id"],
+    ).toBe("WH-TUNNEL-STORED");
   });
 });
 
@@ -611,6 +615,6 @@ describe("logForwardDecision", () => {
     );
     const line = at(warn.mock.calls, 0).join(" ");
     expect(line).toContain("FORWARDING REJECTED WEBHOOK");
-    expect(line).toContain("STUDIO_FORWARD_UNVERIFIED=true");
+    expect(line).toContain("PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true");
   });
 });

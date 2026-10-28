@@ -204,11 +204,11 @@ export function IconWarn({ size = 16 }: { size?: number } = {}) {
   );
 }
 
-// ─── IconStudioMark ───────────────────────────────────────────────────────────
+// ─── IconPayPalEmulatorMark ───────────────────────────────────────────────────────────
 // Consumers: layout/sidebar (rail header), setup/page (wizard header),
 // page (landing wordmark), docs/layout (DocsBrand)
 //
-// Studio's own mark: a `>_` terminal prompt. Deliberately neutral — Studio is
+// PayPal Emulator's own mark: a `>_` terminal prompt. Deliberately neutral — PayPal Emulator is
 // not affiliated with PayPal, so nothing here may echo PayPal's logo (#100).
 // It lives here, not inline, because four surfaces render it and the setup
 // wizard had already drifted to a PayPal-style monogram before anyone noticed.
@@ -216,7 +216,7 @@ export function IconWarn({ size = 16 }: { size?: number } = {}) {
 // The glyph is 7:5, so `size` is its width and the height follows; at the
 // default it is the 14x10 the sidebar has always drawn.
 
-export function IconStudioMark({
+export function IconPayPalEmulatorMark({
   size = 14,
   className = "",
   title,
@@ -225,7 +225,7 @@ export function IconStudioMark({
   className?: string;
   /**
    * Names the mark for assistive tech. Leave unset — the default — wherever a
-   * visible "PayPal Studio" wordmark sits beside it, which is every current
+   * visible "PayPal Emulator" wordmark sits beside it, which is every current
    * call site; a named mark there just reads the same words twice.
    */
   title?: string;

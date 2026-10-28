@@ -386,7 +386,7 @@ const ACTIONS_DIR = "app/actions";
  *   construction.
  * - `MEASURED`: it answers in process, skipping the router, so its body is
  *   recorded and measured above.
- * - `NO_REQUEST`: it takes and returns Studio's own types and builds no
+ * - `NO_REQUEST`: it takes and returns PayPal Emulator's own types and builds no
  *   request body at all, so PayPal publishes no operation to measure it
  *   against. `openDisputeForOrder` opens a simulated dispute from an `Order`
  *   and a `DisputeReason`; the payouts entries derive a fee, an outcome, a

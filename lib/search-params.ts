@@ -1,7 +1,7 @@
 /**
  * The longest value a dashboard page reads from one query parameter.
  *
- * No id Studio stores approaches it (an order id is 17 characters, the
+ * No id PayPal Emulator stores approaches it (an order id is 17 characters, the
  * column caps at 64), so slicing here cannot turn one id into another: a
  * value this long matches nothing before and after the slice. What it stops
  * is an arbitrarily large query string travelling into a query.

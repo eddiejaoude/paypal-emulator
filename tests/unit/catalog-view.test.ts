@@ -17,7 +17,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogDiff, Change, LiveState } from "@/lib/catalog/diff";
 import type { CatalogInput } from "@/lib/catalog/schema";
-import type { StudioMode } from "@/lib/env";
+import type { PayPalEmulatorMode } from "@/lib/env";
 import type * as EnvModule from "@/lib/env";
 import type * as SchemaModule from "@/lib/catalog/schema";
 import type * as StateStoreModule from "@/lib/state-store";
@@ -29,7 +29,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 tempDataDir("catalog-view", { environment: "offline", credentials: false });
 
 const h = vi.hoisted(() => ({
-  mode: "offline" as StudioMode,
+  mode: "offline" as PayPalEmulatorMode,
   loaded: null as {
     catalog: CatalogInput;
     source: "disk" | "compiled";
@@ -37,7 +37,11 @@ const h = vi.hoisted(() => ({
   } | null,
   loadError: null as unknown,
   normalizeError: null as unknown,
-  plan: null as { mode: StudioMode; diff: CatalogDiff; live: LiveState } | null,
+  plan: null as {
+    mode: PayPalEmulatorMode;
+    diff: CatalogDiff;
+    live: LiveState;
+  } | null,
   planError: null as unknown,
   planCalls: { n: 0 },
   snapshot: false,
@@ -81,10 +85,10 @@ vi.mock("@/lib/catalog/apply", () => ({
 
 /** A catalog that normalizes cleanly — one product, one plan, one currency. */
 const CATALOG: CatalogInput = {
-  products: { "studio-pro": { name: "Studio Pro" } },
+  products: { "acme-pro": { name: "Acme Pro" } },
   plans: {
     "pro-monthly": {
-      product: "studio-pro",
+      product: "acme-pro",
       name: "Pro Monthly",
       interval: { unit: "MONTH" },
       prices: { USD: 20 },
@@ -137,13 +141,13 @@ beforeEach(() => {
 describe("a refused catalog path", () => {
   // `loadCatalogInput` answers a missing or unevaluable file with the compiled
   // copy and an `error` field, so the one thing it throws is a refused
-  // STUDIO_CATALOG_FILE (#255): set but blank. That used to leave this loader
+  // PAYPAL_EMULATOR_CATALOG_FILE (#255): set but blank. That used to leave this loader
   // and land in app/dashboard/error.tsx, where a production build shows a
   // digest instead of the message, so the page a developer was looking at said
   // "unexpected error" and the sentence naming the variable was in the
   // terminal (#371).
   const REFUSAL =
-    "STUDIO_CATALOG_FILE is set to a blank value, which is not a path.";
+    "PAYPAL_EMULATOR_CATALOG_FILE is set to a blank value, which is not a path.";
 
   it("is page data, not a thrown render", async () => {
     h.loadError = new Error(REFUSAL);
@@ -157,7 +161,7 @@ describe("a refused catalog path", () => {
     expect(view.status).toBe("misconfigured");
     // The sentence is what makes the card actionable: it names the variable
     // the developer has to fix.
-    expect(view.error).toContain("STUDIO_CATALOG_FILE");
+    expect(view.error).toContain("PAYPAL_EMULATOR_CATALOG_FILE");
     // `error` plus this status is what hides Apply and renders the message
     // rather than the catalog (app/dashboard/catalog/page.tsx).
     expect(view.normalized).toBeUndefined();

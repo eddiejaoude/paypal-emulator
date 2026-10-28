@@ -20,7 +20,7 @@ import { loopbackRequest } from "../support/loopback-request";
  * mock was told to say (#274 review). Credentials and PAYPAL_ENVIRONMENT=sandbox
  * in a throwaway data directory put the real resolution on the non-offline
  * branch instead, so `getApiBase()` runs its own code and the expected URL
- * is the one Studio would really dial.
+ * is the one PayPal Emulator would really dial.
  */
 tempDataDir("proxy-route", {
   environment: "sandbox",
@@ -30,14 +30,14 @@ tempDataDir("proxy-route", {
 
 /**
  * The one seam that could still move the base out from under the assertions:
- * a loopback STUDIO_PAYPAL_API_BASE exported in the developer's shell would
+ * a loopback PAYPAL_EMULATOR_PAYPAL_API_BASE exported in the developer's shell would
  * be honoured by the real `getApiBase()`. Cleared for the same reason
- * tempDataDir clears STUDIO_FORWARD_URL — a test must not read the
+ * tempDataDir clears PAYPAL_EMULATOR_FORWARD_URL — a test must not read the
  * environment it was launched from.
  */
-delete process.env.STUDIO_PAYPAL_API_BASE;
+delete process.env.PAYPAL_EMULATOR_PAYPAL_API_BASE;
 
-/** The one base a non-offline Studio resolves with no override set. */
+/** The one base a non-offline PayPal Emulator resolves with no override set. */
 const SANDBOX_BASE = "https://api-m.sandbox.paypal.com";
 
 const hoisted = vi.hoisted(() => ({
@@ -114,7 +114,7 @@ function proxyRequest(
 
 /**
  * The route module, imported per call rather than at the top of the file, so
- * `tempDataDir` above has redirected `.studio` before lib/state-store reads
+ * `tempDataDir` above has redirected `.paypal-emulator` before lib/state-store reads
  * the mode from it. Belt and braces since #285: state-store resolves the dir
  * per use, so a static import would read the same directory.
  */
@@ -241,7 +241,7 @@ describe("forwarding to PayPal's sandbox", () => {
   });
 
   it("forwards verify-webhook-signature to PayPal, not to the emulator", async () => {
-    // The one path with a Studio-signed shortcut (a poll-mode transmission id
+    // The one path with a PayPal Emulator-signed shortcut (a poll-mode transmission id
     // is answered locally), so a real PayPal transmission id has to be seen
     // leaving for PayPal rather than verified in-process.
     fetchMock.mockResolvedValue(
@@ -352,7 +352,7 @@ describe("what gets recorded", () => {
 
   it("forwards PayPal's negative-testing header and records it with the call", async () => {
     // The emulator and the sandbox both honour PayPal-Mock-Response, and the
-    // proxy is the base URL Studio tells an app to use: dropping the header
+    // proxy is the base URL PayPal Emulator tells an app to use: dropping the header
     // here made the documented negative-testing path unreachable (#351).
     fetchMock.mockResolvedValue(new Response("{}", { status: 422 }));
     const mock = '{"mock_application_codes":"INSTRUMENT_DECLINED"}';
@@ -380,7 +380,7 @@ describe("what gets recorded", () => {
 
     await post(
       proxyRequest("v2/checkout/orders/ORD-1/capture", {
-        headers: { "x-studio-scenario": "mock-INSTRUMENT_DECLINED" },
+        headers: { "x-paypal-emulator-scenario": "mock-INSTRUMENT_DECLINED" },
       }),
     );
 
@@ -388,7 +388,9 @@ describe("what gets recorded", () => {
     const forwarded = fetchMock.mock.calls[0]?.[1] as {
       headers: Record<string, string>;
     };
-    expect(Object.keys(forwarded.headers)).not.toContain("x-studio-scenario");
+    expect(Object.keys(forwarded.headers)).not.toContain(
+      "x-paypal-emulator-scenario",
+    );
   });
 
   it("records no scenario the call could not have been", async () => {
@@ -405,13 +407,15 @@ describe("what gets recorded", () => {
       hoisted.executed.length = 0;
       fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
       await post(
-        proxyRequest(path, { headers: { "x-studio-scenario": scenario } }),
+        proxyRequest(path, {
+          headers: { "x-paypal-emulator-scenario": scenario },
+        }),
       );
       expect(loggedInsert().args[SCENARIO_ARG], scenario).toBeNull();
     }
   });
 
-  it("records which part of Studio sent a call, and never forwards it", async () => {
+  it("records which part of PayPal Emulator sent a call, and never forwards it", async () => {
     // #1052: the readers that mean "your app" leave a row with an origin
     // out, so the origin has to reach the row and must not reach PayPal.
     fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
@@ -419,7 +423,7 @@ describe("what gets recorded", () => {
     await post(
       proxyRequest("v1/catalogs/products", {
         method: "GET",
-        headers: { "x-studio-origin": "explorer" },
+        headers: { "x-paypal-emulator-origin": "explorer" },
       }),
     );
 
@@ -427,7 +431,9 @@ describe("what gets recorded", () => {
     const forwarded = fetchMock.mock.calls[0]?.[1] as {
       headers: Record<string, string>;
     };
-    expect(Object.keys(forwarded.headers)).not.toContain("x-studio-origin");
+    expect(Object.keys(forwarded.headers)).not.toContain(
+      "x-paypal-emulator-origin",
+    );
     // Not among the recorded headers either: the column is where it lives.
     expect(
       Object.keys(
@@ -436,7 +442,7 @@ describe("what gets recorded", () => {
           string
         >,
       ),
-    ).not.toContain("x-studio-origin");
+    ).not.toContain("x-paypal-emulator-origin");
   });
 
   it("records no origin for the developer's app, or for a word it does not know", async () => {
@@ -449,7 +455,9 @@ describe("what gets recorded", () => {
       await post(
         proxyRequest("v1/catalogs/products", {
           method: "GET",
-          ...(origin ? { headers: { "x-studio-origin": origin } } : {}),
+          ...(origin
+            ? { headers: { "x-paypal-emulator-origin": origin } }
+            : {}),
         }),
       );
       expect(loggedInsert().args[ORIGIN_ARG], String(origin)).toBeNull();
@@ -458,7 +466,7 @@ describe("what gets recorded", () => {
 });
 
 describe("the recorded row, named on the answer", () => {
-  it("puts the api_logs id it wrote in x-studio-log-id, forwarded or refused", async () => {
+  it("puts the api_logs id it wrote in x-paypal-emulator-log-id, forwarded or refused", async () => {
     // A workflow step links to exactly the row its call produced (#361),
     // which a GET carrying no PayPal-Request-Id could not do any other way.
     fetchMock.mockResolvedValue(
@@ -473,7 +481,7 @@ describe("the recorded row, named on the answer", () => {
         body: "{}",
       }),
     );
-    expect(forwarded.headers.get("x-studio-log-id")).toBe(
+    expect(forwarded.headers.get("x-paypal-emulator-log-id")).toBe(
       loggedInsert().args[0],
     );
 
@@ -485,9 +493,11 @@ describe("the recorded row, named on the answer", () => {
       }),
     );
     expect(refused.status).toBe(413);
-    expect(refused.headers.get("x-studio-log-id")).toBe(loggedInsert().args[0]);
-    expect(refused.headers.get("x-studio-log-id")).not.toBe(
-      forwarded.headers.get("x-studio-log-id"),
+    expect(refused.headers.get("x-paypal-emulator-log-id")).toBe(
+      loggedInsert().args[0],
+    );
+    expect(refused.headers.get("x-paypal-emulator-log-id")).not.toBe(
+      forwarded.headers.get("x-paypal-emulator-log-id"),
     );
   });
 });
@@ -503,7 +513,7 @@ describe("limits", () => {
 
     expect(res.status).toBe(413);
     expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_PAYLOAD_TOO_LARGE",
+      "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
     );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(storedLog().requestBody).toContain("over the proxy limit");
@@ -526,7 +536,7 @@ describe("limits", () => {
 
     expect(res.status).toBe(502);
     const body = (await res.json()) as { name: string; message: string };
-    expect(body.name).toBe("STUDIO_PROXY_ERROR");
+    expect(body.name).toBe("PAYPAL_EMULATOR_PROXY_ERROR");
     expect(body.message).toBe("Target did not answer within 30s");
 
     const signal = (fetchMock.mock.calls[0]?.[1] as { signal: AbortSignal })
@@ -560,8 +570,8 @@ describe("limits", () => {
 describe("a target that misbehaves", () => {
   it("refuses a redirect off the target and says so", async () => {
     // targetUrl is built from getApiBase(), and a loopback
-    // STUDIO_PAYPAL_API_BASE stand-in answering 307 would otherwise move the
-    // developer's request to a host Studio was never pointed at — while the
+    // PAYPAL_EMULATOR_PAYPAL_API_BASE stand-in answering 307 would otherwise move the
+    // developer's request to a host PayPal Emulator was never pointed at — while the
     // Requests-page row went on naming the configured target (#274 security
     // review residual). Undici reports the refusal exactly as it reports a
     // DNS failure, `TypeError: fetch failed` with the reason on `cause`, so
@@ -584,7 +594,7 @@ describe("a target that misbehaves", () => {
     const body = (await res.json()) as { name: string; message: string };
     // Named, not an opaque gateway error: "fetch failed" would send the
     // developer looking for a network fault that is not there.
-    expect(body.name).toBe("STUDIO_PROXY_REDIRECT_REFUSED");
+    expect(body.name).toBe("PAYPAL_EMULATOR_PROXY_REDIRECT_REFUSED");
     expect(body.message).toContain("with a redirect");
     expect(body.message).toContain(`${SANDBOX_BASE}/v2/checkout/orders`);
     expect(storedLog().responseBody).toContain("redirect");

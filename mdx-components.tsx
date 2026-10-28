@@ -11,7 +11,7 @@ import { headingSlug } from "@/lib/heading-slug.mjs";
 import { Highlighted } from "@/components/ui/code-block";
 
 /**
- * Global MDX component mapping — styles the /docs pages to match Studio's
+ * Global MDX component mapping — styles the /docs pages to match PayPal Emulator's
  * zinc dark theme without a typography plugin. Required by @next/mdx with
  * the App Router.
  */
@@ -39,11 +39,11 @@ const components: MDXComponents = {
   p: (props) => (
     <p className="mt-4 text-sm leading-relaxed text-zinc-400" {...props} />
   ),
-  // Three kinds of target. A route inside Studio goes through `Link` for a
+  // Three kinds of target. A route inside PayPal Emulator goes through `Link` for a
   // client navigation. An in-page `#anchor` stays a plain same-tab `<a>`: it
   // used to fall through to the external branch, so it opened a copy of the
   // page in a new tab instead of scrolling this one (#677). Anything else
-  // leaves Studio, so it gets its own tab.
+  // leaves PayPal Emulator, so it gets its own tab.
   a: ({ href, ...props }) => {
     if (href?.startsWith("/")) {
       return <Link href={href} className={LINK_CLASS} {...props} />;
@@ -84,7 +84,7 @@ const components: MDXComponents = {
     />
   ),
   // A fenced block is something a reader is meant to run, so it carries the
-  // same copy chip every other snippet surface in Studio does, in the same
+  // same copy chip every other snippet surface in PayPal Emulator does, in the same
   // header row those use (components/ui/snippet-card.tsx, the Settings cURL
   // card). The chip is the only client island on a docs page: the block
   // itself stays server rendered, and the text it copies is read off the
@@ -93,7 +93,7 @@ const components: MDXComponents = {
   // The row, rather than a chip floated over the code: a docs block scrolls
   // sideways, so an overlaid chip sits on top of whatever has scrolled under
   // it — measured on /docs/examples/nextjs-checkout, where it hid the tail of
-  // the `STUDIO_FORWARD_URL` command.
+  // the `PAYPAL_EMULATOR_FORWARD_URL` command.
   //
   // tabIndex 0: a long snippet scrolls sideways, and a scrollable region that
   // cannot take focus cannot be scrolled from the keyboard at all (axe:

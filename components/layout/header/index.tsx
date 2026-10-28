@@ -33,9 +33,9 @@ import { RecordingChip } from "@/components/layout/header/recording-chip";
 import {
   parseTransferData,
   streamUrl,
-  STUDIO_TRANSFER_EVENT,
-  STUDIO_TRANSFER_SSE,
-} from "@/lib/studio-stream";
+  PAYPAL_EMULATOR_TRANSFER_EVENT,
+  PAYPAL_EMULATOR_TRANSFER_SSE,
+} from "@/lib/paypal-emulator-stream";
 
 // ─── Header ───────────────────────────────────────────────────────────────────
 
@@ -147,14 +147,14 @@ export function Header({
       }, 300);
     };
     // The typed half of the same stream (#523): named "transfer" frames carry
-    // a StudioTransferEvent the motion layer listens for as "studio:transfer".
+    // a PayPalEmulatorTransferEvent the motion layer listens for as "paypal-emulator:transfer".
     // Kept off onmessage entirely — the refresh contract above is unchanged,
     // and a generic frame never becomes a transfer by inference.
-    es.addEventListener(STUDIO_TRANSFER_SSE, (event) => {
+    es.addEventListener(PAYPAL_EMULATOR_TRANSFER_SSE, (event) => {
       const detail = parseTransferData((event as MessageEvent).data);
       if (detail) {
         window.dispatchEvent(
-          new CustomEvent(STUDIO_TRANSFER_EVENT, { detail }),
+          new CustomEvent(PAYPAL_EMULATOR_TRANSFER_EVENT, { detail }),
         );
       }
     });
@@ -210,7 +210,7 @@ export function Header({
             </span>
           </Button>
 
-          {/* Which sandbox app Studio is authenticated as, and the "+" every
+          {/* Which sandbox app PayPal Emulator is authenticated as, and the "+" every
               "add a sandbox with + in the header" sentence points at. First in
               the chip row: it is the identity the rest of them are about. */}
           <SandboxSwitcher

@@ -166,11 +166,11 @@ describe("Settings: restore sample data (#934)", () => {
     );
 
     await act(async () =>
-      refused.reject(new Error("Studio could not read state.json.")),
+      refused.reject(new Error("PayPal Emulator could not read state.json.")),
     );
 
     await screen.findByText(
-      "Loading sample data failed: Studio could not read state.json.",
+      "Loading sample data failed: PayPal Emulator could not read state.json.",
     );
     expect(screen.queryByText(RESTORED)).toBeNull();
     await waitFor(() =>

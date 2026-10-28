@@ -3,24 +3,24 @@
  *
  * Two root directories with different owners sit side by side:
  *
- *   .studio/       the developer's own Studio data: databases, webhook
+ *   .paypal-emulator/       the developer's own PayPal Emulator data: databases, webhook
  *                  history, cassettes, the offline signing key and the
  *                  credential profiles in plaintext. No part of the e2e
  *                  harness may write here.
- *   .studio-e2e/   disposable Playwright data. Every Studio test server owns
+ *   .paypal-emulator-e2e/   disposable Playwright data. Every PayPal Emulator test server owns
  *                  exactly one child of it, which its webServer command wipes
  *                  on boot (e2e/support/reset-data-dir.mjs).
  *
  * The children are named here rather than typed beside each consumer because
  * three consumers have to agree on them and the failure when they drift is
- * silence: playwright.config.ts points each server's STUDIO_DATA_DIR,
+ * silence: playwright.config.ts points each server's PAYPAL_EMULATOR_DATA_DIR,
  * catalog source and catalog lockfile at a child, the reset helper refuses
  * any directory that is not one of them, and the specs that read a server's
  * files from disk name the same directory the server writes. A spec that
  * typed its own path would keep passing against a stale directory after the
  * server moved.
  *
- * Kept OUT of `.studio/` on purpose: the reset is a recursive delete, and a
+ * Kept OUT of `.paypal-emulator/` on purpose: the reset is a recursive delete, and a
  * path mistake beneath the directory holding the developer's credentials has
  * the larger blast radius.
  *
@@ -33,10 +33,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 /** The developer's own data directory, relative to the repository root. */
-export const DEVELOPER_DATA_DIR = ".studio";
+export const DEVELOPER_DATA_DIR = ".paypal-emulator";
 
-/** The disposable root every e2e Studio server's data dir lives under. */
-export const E2E_DATA_ROOT = ".studio-e2e";
+/** The disposable root every e2e PayPal Emulator server's data dir lives under. */
+export const E2E_DATA_ROOT = ".paypal-emulator-e2e";
 
 /** The generated catalog source a server's "Save" writes, inside its data dir. */
 export const E2E_CATALOG_FILE = "paypal.catalog.generated.ts";
@@ -53,7 +53,7 @@ function serverDataDir(server) {
 }
 
 /**
- * Each Studio test server's data dir, keyed by the server's name in
+ * Each PayPal Emulator test server's data dir, keyed by the server's name in
  * playwright.config.ts. A strict child of E2E_DATA_ROOT apiece, and distinct,
  * because two servers sharing a directory would share a database.
  */
@@ -86,7 +86,7 @@ export const E2E_DATA_DIRS = Object.freeze({
 export const E2E_V8_COVERAGE_ROOT = ".coverage/e2e-v8";
 
 /**
- * The NODE_V8_COVERAGE directory of one Studio test server.
+ * The NODE_V8_COVERAGE directory of one PayPal Emulator test server.
  *
  * @param {keyof typeof E2E_DATA_DIRS} server
  * @returns {string}

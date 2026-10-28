@@ -96,7 +96,7 @@ export default async function WebhooksPage({
       getCoverageReport(),
     ]);
 
-  // Four independent states, counted separately — a delivery Studio refused
+  // Four independent states, counted separately — a delivery PayPal Emulator refused
   // to forward is not a handler failure, and must never be reported as one.
   // These describe the feed as listed, seeded samples included, and the
   // Delivered tile says how many of its count are samples.
@@ -104,7 +104,7 @@ export default async function WebhooksPage({
   const delivered = deliveredEvents.length;
   const deliveredSamples = deliveredEvents.filter(isMockEvent).length;
   const failed = recentEvents.filter((e) => e.status === "FAILED").length;
-  // Held deliveries are counted apart from rejected ones: Studio has not
+  // Held deliveries are counted apart from rejected ones: PayPal Emulator has not
   // judged them, it just has no answer yet.
   const heldForVerification = recentEvents.filter(
     (e) => e.verification === "verification-pending",

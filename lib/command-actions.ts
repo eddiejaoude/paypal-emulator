@@ -2,10 +2,10 @@
  * The command palette's Action registry.
  *
  * ⌘K offers three kinds of result: `page` (from components/layout/nav-items),
- * `record` (from /api/studio/search), and `action` — the developer verbs that
+ * `record` (from /api/paypal-emulator/search), and `action` — the developer verbs that
  * otherwise live behind a button on some page. This file is the single list of
  * those verbs, each mapped to the SAME Server Action the matching MCP tool
- * calls (lib/mcp/tools.ts), so the palette and an agent drive Studio through
+ * calls (lib/mcp/tools.ts), so the palette and an agent drive PayPal Emulator through
  * one code path.
  *
  * Deliberately server-import-free (types only): this module is loaded by the
@@ -40,23 +40,23 @@ import type { SyncResult } from "@/app/actions/sync";
 import type { SandboxResource, SandboxResult } from "@/app/actions/sandbox";
 import type { JourneyRunResult } from "@/lib/emulator/journeys";
 import type { CatalogApplyActionResult } from "@/app/actions/catalog";
-import type { SearchItem } from "@/app/api/studio/search/route";
+import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 
 /**
- * Studio's operating mode as the palette offers verbs for it: the mode
- * /api/studio/sync-status reports, or "snapshot" while that status says the
+ * PayPal Emulator's operating mode as the palette offers verbs for it: the mode
+ * /api/paypal-emulator/sync-status reports, or "snapshot" while that status says the
  * sandbox snapshot is on (#292). Only the palette needs the third value: the
  * snapshot's rows are the sandbox's, but the verbs it can run are not.
  */
-export type StudioMode = "offline" | "sandbox" | "snapshot";
+export type PayPalEmulatorMode = "offline" | "sandbox" | "snapshot";
 
 /**
  * Both API targets — the default for verbs that work in both. Not the
  * snapshot, which refuses every one of them.
  */
-export const ALL_MODES: readonly StudioMode[] = ["offline", "sandbox"];
+export const ALL_MODES: readonly PayPalEmulatorMode[] = ["offline", "sandbox"];
 /** Modes where the PayPal API is reachable (tunnel, poll, sync). */
-export const ONLINE_MODES: readonly StudioMode[] = ["sandbox"];
+export const ONLINE_MODES: readonly PayPalEmulatorMode[] = ["sandbox"];
 
 /**
  * The Server Actions the palette may invoke, by name.
@@ -108,13 +108,13 @@ export interface CommandActionDef {
   /** The Server Action this verb runs. */
   action: CommandActionName;
   /** Modes the verb is offered in. */
-  modes: readonly StudioMode[];
+  modes: readonly PayPalEmulatorMode[];
   /** Arguments for parameterised verbs; omitted for no-arg actions. */
   params?: CommandActionParams;
 }
 
 /**
- * The event types Studio's simulator can fire — a client-safe mirror of the
+ * The event types PayPal Emulator's simulator can fire — a client-safe mirror of the
  * `simulatable: true` rows in lib/coverage's TRACKED_EVENTS. That catalogue is
  * server-only (it reads the webhook store), so it cannot be imported here;
  * tests/unit/command-actions.test.ts imports it and asserts this list matches,
@@ -208,7 +208,7 @@ export const COMMAND_ACTION_DEFS: readonly CommandActionDef[] = [
   {
     id: "sync-all",
     label: "Sync real PayPal data",
-    sub: "Pull transactions, plans, and webhooks into Studio",
+    sub: "Pull transactions, plans, and webhooks into PayPal Emulator",
     keywords: "refresh pull download",
     action: "syncAll",
     modes: ONLINE_MODES,
@@ -216,7 +216,7 @@ export const COMMAND_ACTION_DEFS: readonly CommandActionDef[] = [
   {
     id: "mode-sandbox",
     label: "Switch to Sandbox mode",
-    sub: "Point Studio at your sandbox credentials",
+    sub: "Point PayPal Emulator at your sandbox credentials",
     keywords: "environment connect online",
     action: "switchToSandbox",
     modes: ["offline"],
@@ -277,7 +277,7 @@ export const COMMAND_ACTION_DEFS: readonly CommandActionDef[] = [
   ...SIMULATABLE_EVENT_TYPES.map((eventType): CommandActionDef => ({
     id: `fire-${eventType}`,
     label: `Fire event: ${eventType}`,
-    sub: "Deliver a Studio-signed webhook to your handler",
+    sub: "Deliver a PayPal Emulator-signed webhook to your handler",
     keywords: "simulate webhook event fire send",
     action: "sandboxFireMockWebhook",
     modes: ALL_MODES,
@@ -297,7 +297,9 @@ export const COMMAND_ACTION_DEFS: readonly CommandActionDef[] = [
 ];
 
 /** The verbs offered in `mode`. */
-export function commandActionsForMode(mode: StudioMode): CommandActionDef[] {
+export function commandActionsForMode(
+  mode: PayPalEmulatorMode,
+): CommandActionDef[] {
   return COMMAND_ACTION_DEFS.filter((def) => def.modes.includes(mode));
 }
 
@@ -351,7 +353,7 @@ const FEED_LINK: CommandOutcomeLink = {
 const MESSAGELESS_NEXT_STEP =
   "Try again, then check the terminal if it still fails.";
 
-const MODE_SWITCH_FAILED = `Studio could not switch to Sandbox mode, so offline data is still active. ${MESSAGELESS_NEXT_STEP}`;
+const MODE_SWITCH_FAILED = `PayPal Emulator could not switch to Sandbox mode, so offline data is still active. ${MESSAGELESS_NEXT_STEP}`;
 
 /**
  * Turn a raw Server Action result into the message (and destination) the
@@ -386,7 +388,7 @@ export function commandOutcome(
       }
       return {
         ok: false,
-        message: `Studio could not start the webhook tunnel, so incoming PayPal events will not reach your app. ${MESSAGELESS_NEXT_STEP}`,
+        message: `PayPal Emulator could not start the webhook tunnel, so incoming PayPal events will not reach your app. ${MESSAGELESS_NEXT_STEP}`,
       };
     }
     case "poller": {
@@ -399,7 +401,7 @@ export function commandOutcome(
         ? { ok: true, message: "Poll-mode relay started.", link: FEED_LINK }
         : {
             ok: false,
-            message: `Studio could not start poll mode, so PayPal events will not be relayed to your app. ${MESSAGELESS_NEXT_STEP}`,
+            message: `PayPal Emulator could not start poll mode, so PayPal events will not be relayed to your app. ${MESSAGELESS_NEXT_STEP}`,
           };
     }
     case "sync": {
@@ -413,7 +415,7 @@ export function commandOutcome(
             (syncing
               ? SYNC_FAILED
               : def.id === "snapshot-enter"
-                ? `Studio could not open the ${SNAPSHOT_LABEL.toLowerCase()}. ${MESSAGELESS_NEXT_STEP}`
+                ? `PayPal Emulator could not open the ${SNAPSHOT_LABEL.toLowerCase()}. ${MESSAGELESS_NEXT_STEP}`
                 : MODE_SWITCH_FAILED),
         };
       }
@@ -427,7 +429,7 @@ export function commandOutcome(
       if (def.id === "snapshot-enter") {
         return {
           ok: true,
-          message: `Opened the ${SNAPSHOT_LABEL.toLowerCase()}. Studio makes no PayPal calls until you click ${LEAVE_SNAPSHOT_ACTION}.`,
+          message: `Opened the ${SNAPSHOT_LABEL.toLowerCase()}. PayPal Emulator makes no PayPal calls until you click ${LEAVE_SNAPSHOT_ACTION}.`,
         };
       }
       if (def.id === "snapshot-leave") {
@@ -446,7 +448,7 @@ export function commandOutcome(
             ok: false,
             message:
               result.error ||
-              "Studio could not create the order, so nothing was added. Open Test Lab to check the request, then try again.",
+              "PayPal Emulator could not create the order, so nothing was added. Open Test Lab to check the request, then try again.",
           };
         }
         const orderId = result.meta?.orderId;
@@ -471,7 +473,7 @@ export function commandOutcome(
             ok: false,
             message:
               result.error ||
-              `Studio could not fire ${eventType}, so your app may not have received it. Check the forward target in Settings and your handler, then try again.`,
+              `PayPal Emulator could not fire ${eventType}, so your app may not have received it. Check the forward target in Settings and your handler, then try again.`,
           };
     }
     case "journey": {
@@ -491,7 +493,7 @@ export function commandOutcome(
           ok: false,
           message:
             result.error ||
-            "Studio could not apply the catalog, so this environment may still differ from the file. Review the Catalog page, then try again.",
+            "PayPal Emulator could not apply the catalog, so this environment may still differ from the file. Review the Catalog page, then try again.",
         };
       }
       // A blocked apply resolves success:true having written nothing — that is

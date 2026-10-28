@@ -269,7 +269,7 @@ describe("the contract-scenario column", () => {
         if (row === null) {
           // A step the emulator cannot serve must say so on the step. The
           // event-type catalogue and `simulate-event` are the two: PayPal
-          // publishes them, Studio serves neither, and both carry a reason.
+          // publishes them, PayPal Emulator serves neither, and both carry a reason.
           expect(
             step.sandboxOnly,
             `${method} /${segments.join("/")} in "${scenario.name}" reaches no matrix row`,

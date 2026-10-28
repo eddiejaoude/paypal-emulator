@@ -57,7 +57,7 @@ export function JourneysSection() {
     <SandboxSection
       id="scenarios"
       title="Scripted scenarios"
-      description={`${JOURNEY_CATALOG.length} one-click stories. Each run fires ordered webhooks, forwarded to your app when a forward target is set in Settings. With no target set, Studio still stores and shows every event.`}
+      description={`${JOURNEY_CATALOG.length} one-click stories. Each run fires ordered webhooks, forwarded to your app when a forward target is set in Settings. With no target set, PayPal Emulator still stores and shows every event.`}
     >
       <div className="grid gap-4 lg:grid-cols-2">
         {JOURNEY_CATALOG.map((journey) => {

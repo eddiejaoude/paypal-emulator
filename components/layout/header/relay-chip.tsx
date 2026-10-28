@@ -117,7 +117,7 @@ export function RelayChip({
       // The chip's colour IS the relay's state (#98): red for failed,
       // amber for degraded or reconnecting, green for up, violet-free
       // zinc for idle. Poll mode's orange folded into the amber "not
-      // fully healthy" hue — it was the only orange in Studio.
+      // fully healthy" hue — it was the only orange in PayPal Emulator.
       variant={
         error || pollingFailed
           ? "danger"

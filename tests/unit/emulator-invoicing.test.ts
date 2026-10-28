@@ -138,7 +138,7 @@ describe("POST /v2/invoicing/invoices", () => {
 
   it("takes no items, nobody to bill and a lower-case currency, as sandbox does", async () => {
     // All three are 201 at sandbox (PR #259, credentialed) and were
-    // Studio-only refusals until #265: `item_list` and
+    // PayPal Emulator-only refusals until #265: `item_list` and
     // `recipient_info_list` are `minItems: 0`, and `currency_code` is
     // `minLength: 3, maxLength: 3` with no case.
     for (const payload of [
@@ -202,7 +202,7 @@ describe("POST /v2/invoicing/invoices", () => {
   it("takes a blank item name and stores it as a space, but not an absent one", async () => {
     // `item.name` is `pattern: ^[\S\s]*$` with `minLength: 0`, and sandbox
     // agrees with the document: `""` and `"   "` are 201 there, stored as
-    // `" "` (PR #259, credentialed). Studio refused both until #265.
+    // `" "` (PR #259, credentialed). PayPal Emulator refused both until #265.
     for (const blank of ["", "   "]) {
       const taken = await call("POST", ["v2", "invoicing", "invoices"], {
         ...createBody(),
@@ -254,7 +254,7 @@ describe("POST /v2/invoicing/invoices", () => {
     // `conforms`, which returns null for a blank (lib/emulator/validate.ts),
     // so those two are `required()`'s answer and predate #266. Sandbox does
     // refuse both, under a prose issue this vocabulary has no name for, so
-    // the refusal is measured and only the name asserted here is Studio's.
+    // the refusal is measured and only the name asserted here is PayPal Emulator's.
     //
     // Of the nine rows the restored pattern owns, three are measured and
     // say so; the other six record what the pattern answers rather than

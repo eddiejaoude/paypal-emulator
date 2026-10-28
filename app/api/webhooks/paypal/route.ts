@@ -37,7 +37,7 @@ import {
  * Origin on this route has no legitimate sender — PayPal's delivery agent is
  * not a browser and sends no Origin — and classifying such a request as
  * `"local"` is exactly what let an attacker's payload reach
- * STUDIO_FORWARD_URL, since the local branch forwards unverified deliveries.
+ * PAYPAL_EMULATOR_FORWARD_URL, since the local branch forwards unverified deliveries.
  *
  * The refusal carries the shared `{ name, message }` body — the one envelope
  * every endpoint under app/api answers with, this route's own 4xx answers
@@ -48,7 +48,7 @@ import {
  * delivery `"tunnel"` even under a loopback Host (#524). proxy.ts lets every
  * tunneled POST through, so this classification is the only thing that
  * decides, and reading the Host alone trusted an edge request as `"local"`,
- * the branch that relays an unverified delivery to STUDIO_FORWARD_URL (#936).
+ * the branch that relays an unverified delivery to PAYPAL_EMULATOR_FORWARD_URL (#936).
  */
 export async function POST(req: NextRequest): Promise<Response> {
   const crossOrigin = forbiddenOrigin(req, "webhook route");
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   // After the tunnel gate, so a stray tunnel request still gets the empty
-  // 404 and learns nothing about which state Studio is in.
+  // 404 and learns nothing about which state PayPal Emulator is in.
   const frozen = snapshotRefusalResponse("Receiving a webhook delivery");
   if (frozen) return frozen;
 
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // account's file, mixing in subscribers PayPal can never hand back and can
   // never separate again.
   //
-  // A seeded id (STUDIO_TUNNEL_WEBHOOK_ID) has no recorded owner, so it falls
+  // A seeded id (PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID) has no recorded owner, so it falls
   // back to the active profile — never to offline, which would misfile a real
   // delivery into the emulator's file. Local-origin deliveries (the emulator
   // and Sandbox simulator) follow the current mode via the default
@@ -105,7 +105,11 @@ export async function POST(req: NextRequest): Promise<Response> {
  */
 function snapshotRefusalResponse(what: string): NextResponse | null {
   if (!sandboxSnapshotActive()) return null;
-  return jsonError(409, "STUDIO_SANDBOX_SNAPSHOT", snapshotRefusal(what));
+  return jsonError(
+    409,
+    "PAYPAL_EMULATOR_SANDBOX_SNAPSHOT",
+    snapshotRefusal(what),
+  );
 }
 
 /**
@@ -117,7 +121,7 @@ function snapshotRefusalResponse(what: string): NextResponse | null {
  * delivery). proxy.ts already answers every other tunneled request with an
  * empty 404, and this verb and PATCH refuse it a second time with the shared
  * local-control gate, so neither layer is the only thing standing between
- * the internet and Studio's own controls. That gate reads the Cloudflare
+ * the internet and PayPal Emulator's own controls. That gate reads the Cloudflare
  * edge headers as well as the Host (#936), then the Origin, and answers with
  * the 403 every other local control surface uses rather than proxy.ts's
  * empty 404: the route's existence is no secret, since it is the one path
@@ -138,14 +142,14 @@ export async function PUT(req: NextRequest): Promise<Response> {
   } catch {
     return jsonError(
       400,
-      "STUDIO_INVALID_BODY",
+      "PAYPAL_EMULATOR_INVALID_BODY",
       "The request body is not JSON.",
     );
   }
   if (!body.eventId) {
     return jsonError(
       400,
-      "STUDIO_MISSING_EVENT_ID",
+      "PAYPAL_EMULATOR_MISSING_EVENT_ID",
       "A retry names the delivery to re-send: { eventId: string }.",
     );
   }
@@ -154,7 +158,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
 }
 
 /**
- * Re-verify endpoint — asks PayPal AGAIN about a delivery Studio is holding.
+ * Re-verify endpoint — asks PayPal AGAIN about a delivery PayPal Emulator is holding.
  * Called from the Webhooks UI's "Re-verify signature" button, which replaces
  * the retry button for held events — see `reverifyDelivery` for why no amount
  * of forwarding can do this job.
@@ -176,14 +180,14 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   } catch {
     return jsonError(
       400,
-      "STUDIO_INVALID_BODY",
+      "PAYPAL_EMULATOR_INVALID_BODY",
       "The request body is not JSON.",
     );
   }
   if (!body.eventId) {
     return jsonError(
       400,
-      "STUDIO_MISSING_EVENT_ID",
+      "PAYPAL_EMULATOR_MISSING_EVENT_ID",
       "A re-verification names the delivery to check: { eventId: string }.",
     );
   }

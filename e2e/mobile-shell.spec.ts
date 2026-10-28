@@ -366,7 +366,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     await menu.locator('[data-profile-id="phone-two"] dl').tap();
 
     // The name carries the MODE as well as the app: this server runs
-    // STUDIO_OFFLINE=1, and offline a selection decides which app a later
+    // PAYPAL_EMULATOR_OFFLINE=1, and offline a selection decides which app a later
     // sync authenticates as rather than anything on screen, so the switcher
     // says so (components/layout/header/sandbox-switcher.tsx). Without that
     // segment a screen-reader user is told the app and never that nothing it
@@ -374,7 +374,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
     await expect(
       page.locator('[data-testid="sandbox-switcher"] button[aria-haspopup]'),
     ).toHaveAccessibleName(
-      /Checkout sandbox, not in use, credentials not verified yet\. Studio is using/,
+      /Checkout sandbox, not in use, credentials not verified yet\. PayPal Emulator is using/,
       { timeout: 15_000 },
     );
     await expect(menu).toHaveCount(0);
@@ -392,7 +392,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
  * and it lives here anyway for two reasons. The issue's acceptance criterion
  * names this project's viewport, the Pixel 7, not a resized desktop window.
  * And a page 2 needs 150 rows: seeded into the shared offline server
- * (.studio-e2e/offline) that responsive.spec.ts runs on, they would page every list
+ * (.paypal-emulator-e2e/offline) that responsive.spec.ts runs on, they would page every list
  * for any chromium spec that reads one meanwhile, and the "Invoices list
  * paging" block in invoices.spec.ts fails when it finds more than 100 there
  * before it seeds. The surfaces server this project runs on has its own
@@ -515,7 +515,10 @@ test.describe("The setup wizard on a Pixel 7", () => {
     const cont = page.getByRole("button", { name: "Continue" });
     await expect(cont).toHaveAttribute("data-hydrated", "true");
 
-    for (const heading of ["Welcome to PayPal Studio", "Create a PayPal app"]) {
+    for (const heading of [
+      "Welcome to PayPal Emulator",
+      "Create a PayPal app",
+    ]) {
       await expect(page.getByRole("heading", { name: heading })).toBeVisible();
       await expect(offline, heading).toHaveCount(1);
       const a = await offline.boundingBox();

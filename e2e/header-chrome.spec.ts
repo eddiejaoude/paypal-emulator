@@ -100,7 +100,7 @@ test.describe("Header chrome", () => {
       // own URL and are identified by this header, not by their path.
       if (req.headers()["next-action"]) statusRequests.push(`action ${path}`);
       else if (
-        path === "/api/studio/sync-status" ||
+        path === "/api/paypal-emulator/sync-status" ||
         path === "/api/health/forward-target"
       )
         statusRequests.push(path);
@@ -130,7 +130,7 @@ test.describe("Header chrome", () => {
     // which are not mount effects.
     await page.clock.fastForward(1_500);
 
-    // Zero, not "at most one": this server has no STUDIO_FORWARD_URL, so even
+    // Zero, not "at most one": this server has no PAYPAL_EMULATOR_FORWARD_URL, so even
     // the reachability probe — the one value a server render cannot supply —
     // has nothing to dial. A server with a forward target configured pays
     // exactly one request for it (components/layout/header.tsx).

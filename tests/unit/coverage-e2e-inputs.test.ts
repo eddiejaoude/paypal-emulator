@@ -6,7 +6,7 @@
  * scripts/coverage-e2e.mjs generated from whatever had arrived. It now checks
  * both halves first, and these tests hold the two checks to it:
  *
- *   • every Studio server left a dump written by `next start` itself, not
+ *   • every PayPal Emulator server left a dump written by `next start` itself, not
  *     only the three its boot helpers write into the same directory;
  *   • every page the coverage fixture measured reached monocart's cache, with
  *     no snapshot lost on the way, unless a later retry of the same test in
@@ -205,7 +205,7 @@ describe("the servers the check expects", () => {
     vi.unstubAllEnvs();
   });
 
-  it("are exactly the Studio servers a COVERAGE=1 run boots, in the directories they dump to", async () => {
+  it("are exactly the PayPal Emulator servers a COVERAGE=1 run boots, in the directories they dump to", async () => {
     // Dynamic, after resetModules: the config reads COVERAGE once at load.
     vi.resetModules();
     vi.stubEnv("COVERAGE", "1");
@@ -603,7 +603,7 @@ describe("a previous run's inputs", () => {
   let root = "";
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), "studio-coverage-inputs-"));
+    root = mkdtempSync(path.join(tmpdir(), "paypal-emulator-coverage-inputs-"));
     for (const server of EXPECTED_SERVERS) {
       const dir = path.join(root, serverCoverageDir(server));
       mkdirSync(dir, { recursive: true });
@@ -691,7 +691,7 @@ describe("the cache directory the reset removes", () => {
   let root = "";
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), "studio-coverage-cache-"));
+    root = mkdtempSync(path.join(tmpdir(), "paypal-emulator-coverage-cache-"));
   });
 
   afterEach(() => {

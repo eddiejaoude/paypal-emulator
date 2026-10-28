@@ -191,7 +191,7 @@ test.describe("Emulator subscription lifecycle API", () => {
       },
     );
     expect(replay.status()).toBe(204);
-    expect(replay.headers()["x-studio-idempotent-replay"]).toBe("1");
+    expect(replay.headers()["x-paypal-emulator-idempotent-replay"]).toBe("1");
   });
 
   test("lifecycle actions land in the webhook event feed", async ({
@@ -220,7 +220,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     request,
   }) => {
     // PayPal's APPROVED means "the buyer said yes, billing has not started".
-    // Studio used to have no way to represent it (#5): approval always went
+    // PayPal Emulator used to have no way to represent it (#5): approval always went
     // straight to ACTIVE, so the status the buyer's consent really produces
     // was unreachable.
     const id = await futureDatedSubscription(request);
@@ -613,7 +613,7 @@ test.describe("Subscriptions page actions", () => {
     // Matched by path, not by glob: the stream URL may carry a query (#1067),
     // and a glob is anchored at the end, so it would silently stop matching.
     await page.route(
-      (url) => url.pathname === "/api/studio/stream",
+      (url) => url.pathname === "/api/paypal-emulator/stream",
       (route) => route.abort(),
     );
 
@@ -1042,7 +1042,10 @@ test.describe("Outstanding balance, transactions and PATCH", () => {
             path: "/subscriber/shipping_address",
             value: {
               name: { full_name: "Test Subscriber" },
-              address: { address_line_1: "1 Studio Way", country_code: "GB" },
+              address: {
+                address_line_1: "1 PayPal Emulator Way",
+                country_code: "GB",
+              },
             },
           },
         ],

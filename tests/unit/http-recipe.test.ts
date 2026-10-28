@@ -15,10 +15,10 @@ import {
  * it: saved and run as a script, and pasted at an interactive prompt. The
  * `.env` step 1 shows is written to disk, the recipe's own text goes to
  * `bash`, and a stand-in server answers the token exchange and the order the
- * way the emulator does. The real offline Studio run (token, then 201, both
+ * way the emulator does. The real offline PayPal Emulator run (token, then 201, both
  * on API Requests) is recorded on the pull request; what this pins is the
  * request shapes and the guard, since the guard is what keeps an empty base
- * from sending `studio-mock` credentials anywhere.
+ * from sending `paypal-emulator-mock` credentials anywhere.
  *
  * Needs `bash`, `curl` and `jq` on PATH, the three tools the recipe names.
  */
@@ -143,7 +143,7 @@ describe("the HTTP recipe on Connect (#1031)", () => {
       const [token, order] = received;
       // Basic auth from the .env pair, and the grant PayPal requires.
       expect(token?.authorization).toBe(
-        `Basic ${Buffer.from("studio-mock:studio-mock").toString("base64")}`,
+        `Basic ${Buffer.from("paypal-emulator-mock:paypal-emulator-mock").toString("base64")}`,
       );
       expect(token?.body).toBe("grant_type=client_credentials");
       // The token jq read out of the first answer is the one the order sends.

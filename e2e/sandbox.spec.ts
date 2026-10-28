@@ -93,7 +93,7 @@ test.describe("Test Lab", () => {
     await expect(page.getByText(new RegExp(MODE_LABEL.sandbox))).toHaveCount(0);
 
     // What the dashboard strip cannot say: where the calls actually go.
-    await expect(target).toContainText("hits Studio's built-in emulator");
+    await expect(target).toContainText("hits the built-in emulator");
 
     // PayPal's card guidance is sandbox-only — those cards are declined by
     // the emulator, which has its own mechanism (magic amounts).
@@ -124,7 +124,7 @@ test.describe("Test Lab", () => {
     await page.goto("/dashboard/connect");
     const connectBase = await envBase(page, ".env (your app)");
     expect(connectBase).not.toBe("");
-    // This server is not on 2999: STUDIO_MOCK_URL names its own port
+    // This server is not on 2999: PAYPAL_EMULATOR_MOCK_URL names its own port
     // (playwright.config.ts), so a card that composed its own URL on the
     // default port would differ here. tests/unit/mock-url-fence.test.ts holds
     // the 2999 default.
@@ -284,8 +284,8 @@ test.describe("Test Lab", () => {
       await expect(authorize).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
 
-    await orderId.fill("ORD-NOT-IN-STUDIO");
-    await expect(orderId).toHaveValue("ORD-NOT-IN-STUDIO");
+    await orderId.fill("ORD-NOT-IN-PAYPAL-EMULATOR");
+    await expect(orderId).toHaveValue("ORD-NOT-IN-PAYPAL-EMULATOR");
     await expect(knownOrders).toHaveValue("");
   });
 
@@ -440,7 +440,7 @@ test.describe("Test Lab", () => {
     );
     // The panel stays the one the reader was on while the URL is masked.
     await expect(page.getByLabel("Billing plan")).toBeVisible();
-    // Studio's own /approve is the create call's return_url; following it
+    // PayPal Emulator's own /approve is the create call's return_url; following it
     // would be a hard navigation out of the overlay, so approval settles in
     // place instead.
     await approveInOverlay(page, "Subscription approved");

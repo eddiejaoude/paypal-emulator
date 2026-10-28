@@ -17,7 +17,7 @@ import { SEEDED_PROFILE_LABEL } from "./support/seeded-profile.mjs";
 import { openSyncPanel } from "./support/sync-chip";
 
 /**
- * The sandbox snapshot (#292), end to end on a Studio that is genuinely on
+ * The sandbox snapshot (#292), end to end on a PayPal Emulator that is genuinely on
  * PayPal's sandbox, answered by the sandbox project's fake.
  *
  * What only a browser can prove: the dashboard says which app, that the data
@@ -26,7 +26,7 @@ import { openSyncPanel } from "./support/sync-chip";
  * reach); a mutation the developer presses refuses in words that name the
  * state; and leaving is one click that syncs nothing.
  *
- * Serial: one Studio walks synced → snapshot → online, and each step is the
+ * Serial: one PayPal Emulator walks synced → snapshot → online, and each step is the
  * next one's precondition. It ends back on the sandbox, where it started.
  *
  * @action enterSandboxSnapshot
@@ -41,7 +41,7 @@ interface SyncStatus {
 }
 
 async function syncStatus(request: APIRequestContext): Promise<SyncStatus> {
-  const res = await request.get("/api/studio/sync-status");
+  const res = await request.get("/api/paypal-emulator/sync-status");
   expect(res.status()).toBe(200);
   return (await res.json()) as SyncStatus;
 }
@@ -197,13 +197,15 @@ test.describe("Sandbox snapshot", () => {
     const before = await paypalCalls(request);
     await page.goto("/approve?token=5O1REALORDER0003&PayerID=REALPAYER99");
     await expect(
-      page.getByText(`Studio is showing the ${SNAPSHOT_LABEL.toLowerCase()}`),
+      page.getByText(
+        `PayPal Emulator is showing the ${SNAPSHOT_LABEL.toLowerCase()}`,
+      ),
     ).toBeVisible();
     // /approve sits outside the dashboard layout's <main> (#670).
     await expectPageOutline(
       page,
       "/approve in the snapshot",
-      "Approved at PayPal, not shown in Studio yet",
+      "Approved at PayPal, not shown in PayPal Emulator yet",
     );
     expect(await paypalCalls(request)).toBe(before);
   });

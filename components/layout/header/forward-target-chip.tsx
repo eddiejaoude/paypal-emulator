@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  STUDIO_TRANSFER_EVENT,
-  type StudioTransferEvent,
-} from "@/lib/studio-stream";
+  PAYPAL_EMULATOR_TRANSFER_EVENT,
+  type PayPalEmulatorTransferEvent,
+} from "@/lib/paypal-emulator-stream";
 import type { ForwardTargetHealth } from "@/lib/forward-target";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
 import { FORWARD_TARGET_HREF, FORWARD_TARGET_LOCATION } from "@/lib/mode-copy";
@@ -14,7 +14,7 @@ import { FORWARD_TARGET_HREF, FORWARD_TARGET_LOCATION } from "@/lib/mode-copy";
 
 /**
  * Shows whether a webhook forward target is configured (in Settings, or by
- * STUDIO_FORWARD_URL) and the target dev server is reachable.
+ * PAYPAL_EMULATOR_FORWARD_URL) and the target dev server is reachable.
  *
  * States:
  *   • not configured → grey chip → links to settings to configure it
@@ -49,12 +49,14 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     setHealth(initial);
   }
   const needsProbe = initial.configured && !initial.unverifiedBypass;
-  const [transfer, setTransfer] = useState<StudioTransferEvent | null>(null);
+  const [transfer, setTransfer] = useState<PayPalEmulatorTransferEvent | null>(
+    null,
+  );
   const transferTimer = useRef<number | null>(null);
 
   useEffect(() => {
     function onTransfer(event: Event) {
-      const detail = (event as CustomEvent<StudioTransferEvent>).detail;
+      const detail = (event as CustomEvent<PayPalEmulatorTransferEvent>).detail;
       if (!detail) return;
       setTransfer(detail);
       clearTimeout(transferTimer.current ?? undefined);
@@ -63,9 +65,9 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
         ARRIVAL_FEEDBACK_MS,
       );
     }
-    window.addEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+    window.addEventListener(PAYPAL_EMULATOR_TRANSFER_EVENT, onTransfer);
     return () => {
-      window.removeEventListener(STUDIO_TRANSFER_EVENT, onTransfer);
+      window.removeEventListener(PAYPAL_EMULATOR_TRANSFER_EVENT, onTransfer);
       clearTimeout(transferTimer.current ?? undefined);
     };
   }, []);
@@ -144,7 +146,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     );
   }
 
-  // The fail-closed bypass outranks reachability: while it is on, Studio is
+  // The fail-closed bypass outranks reachability: while it is on, PayPal Emulator is
   // relaying deliveries it judged forged, and that must be visible on every
   // page rather than only on the Webhooks one.
   if (health.unverifiedBypass) {
@@ -152,7 +154,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
       <Link
         {...transferAttrs}
         href="/dashboard/webhooks"
-        title={`STUDIO_FORWARD_UNVERIFIED=true: deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
+        title={`PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true: deliveries that FAIL signature verification are being forwarded to ${health.url ?? "your app"}. Development only; unset it to restore the fail-closed default.`}
         className="toolbar-chip flex items-center gap-1.5 rounded-full border border-red-800 bg-red-950/40 px-3 py-1.5 text-xs text-red-400 hover:bg-red-950/60"
       >
         {glyph}
@@ -198,7 +200,7 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
     <Link
       {...transferAttrs}
       href={FORWARD_TARGET_HREF}
-      title={`Studio can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
+      title={`PayPal Emulator can't reach ${health.url}, so webhook events can't be delivered. Is your dev server running? Click to review settings.`}
       className="toolbar-chip flex items-center gap-1.5 rounded-full border border-red-900/50 bg-red-950/20 px-3 py-1.5 text-xs text-red-400 hover:bg-red-950/30"
     >
       {glyph}

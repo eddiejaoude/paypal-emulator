@@ -11,7 +11,7 @@ import { useHydrated } from "@/lib/use-hydrated";
 import type { ActivityItem } from "@/types";
 
 /**
- * The rail's activity panel: the last few items Studio ingested, plus the two
+ * The rail's activity panel: the last few items PayPal Emulator ingested, plus the two
  * unseen counts its nav rows badge — Activity's (#146) and the API Requests
  * log's, which arrives on the same answer rather than on a poll of its own.
  *
@@ -34,7 +34,7 @@ import type { ActivityItem } from "@/types";
  * two unseen-feed rows has that the developer has not seen — seeded by the server
  * render and kept current from the client.
  *
- * All three numbers come back from ONE endpoint: /api/studio/activity returns
+ * All three numbers come back from ONE endpoint: /api/paypal-emulator/activity returns
  * `{ items, unseen, unseenRequests }`. Splitting them would mean the rail
  * could show six rows and a badge that disagreed with them, and a second
  * poller for the requests count would double what the rail costs on every
@@ -57,7 +57,7 @@ export function useActivity(
   const [unseen, setUnseen] = useState(initialUnseen);
   const [unseenRequests, setUnseenRequests] = useState(initialUnseenRequests);
   // The feed could not be read, as opposed to being empty — the route says so
-  // with a 500 `{ name: "STUDIO_STORE_UNAVAILABLE" }` since #182, and until
+  // with a 500 `{ name: "PAYPAL_EMULATOR_STORE_UNAVAILABLE" }` since #182, and until
   // then the rail drew "No recent activity." over a broken store.
   const [unavailable, setUnavailable] = useState(false);
 
@@ -85,7 +85,7 @@ export function useActivity(
   // "Load sample data" action dispatches it directly — so this single listener
   // keeps the sidebar in step without a full page reload. Nothing is fetched
   // on MOUNT: the layout already rendered these items (#94), and this is the
-  // same builder behind /api/studio/activity.
+  // same builder behind /api/paypal-emulator/activity.
   //
   // The two seen events are each badged page saying it has just moved its own
   // watermark (components/dashboard/seen-marker.tsx), which is what clears
@@ -94,7 +94,9 @@ export function useActivity(
   useEffect(() => {
     const refetch = async () => {
       try {
-        const res = await fetch("/api/studio/activity", { cache: "no-store" });
+        const res = await fetch("/api/paypal-emulator/activity", {
+          cache: "no-store",
+        });
         if (!res.ok) {
           setUnavailable(true);
           return;

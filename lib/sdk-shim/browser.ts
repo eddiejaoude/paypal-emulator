@@ -1,13 +1,13 @@
 /**
- * Studio's offline stand-in for PayPal's v6 web SDK (#620).
+ * PayPal Emulator's offline stand-in for PayPal's v6 web SDK (#620).
  *
  * PayPal's bundle cannot run against the emulator: it insists on being
  * served from www.sandbox.paypal.com and, before it opens any checkout
  * window, looks the order up there, where an emulator order does not exist
  * (#308 has the traces). A page that swaps its one `<script src>` for
- * Studio's shim gets this instead: the same `window.paypal.createInstance`
+ * PayPal Emulator's shim gets this instead: the same `window.paypal.createInstance`
  * surface for the flows whose only paypal.com dependency is the buyer's
- * approval, with that approval on Studio's own /approve page.
+ * approval, with that approval on PayPal Emulator's own /approve page.
  *
  * What it implements, read against @paypal/paypal-js 11.2.0 `types/v6`
  * (the published types for the SDK's public surface):
@@ -21,12 +21,12 @@
  *     PayPal's own data about a real buyer (Pay Later, Credit).
  *   - `createPayPalOneTimePaymentSession`, `createPayPalSavePaymentSession`
  *     and `createPayPalSubscriptionPaymentSession`, whose `start()` takes
- *     the app's own create promise, opens Studio's approve page as the
+ *     the app's own create promise, opens PayPal Emulator's approve page as the
  *     popup, and calls `onApprove` / `onCancel` / `onError` / `onComplete`
  *     with the documented data shapes.
  *   - `<paypal-button>`, so the sample pages have something to click.
  *
- * Every other `create*` method throws a `StudioSdkShimError` that names the
+ * Every other `create*` method throws a `PayPalEmulatorSdkShimError` that names the
  * method and says to test it against PayPal's sandbox, rather than
  * returning something that pretends.
  *
@@ -34,19 +34,19 @@
  * `(${installPayPalShim.toString()})(config)` to the browser, so it runs on
  * the developer's page with nothing from this module around it. It must not
  * reference anything outside its own body except browser globals; everything
- * it needs from Studio arrives in `config`. tests/component/sdk-shim.test.tsx
+ * it needs from PayPal Emulator arrives in `config`. tests/component/sdk-shim.test.tsx
  * evaluates the rendered script in a scope with no access to this module, so
  * a stray reference fails there rather than on a developer's page.
  */
 
-/** What the serving route tells the shim about the Studio that served it. */
+/** What the serving route tells the shim about the PayPal Emulator that served it. */
 export interface ShimConfig {
   /** SDK_SHIM_REVISION. */
   revision: string;
   /** SDK_SHIM_ID, sent as the popup's `shim` parameter. */
   shimId: string;
   /** The origin the script was loaded from: where /approve and the approval endpoint live. */
-  studioOrigin: string;
+  paypalEmulatorOrigin: string;
   /** "/approve". */
   approvePath: string;
   /** Absolute URL of the approval endpoint. */
@@ -55,7 +55,7 @@ export interface ShimConfig {
   messageSource: string;
   /** SDK_SHIM_PARAMS. */
   params: { shim: string; openerOrigin: string };
-  /** Why the shim cannot serve right now (Studio is not offline), or null. */
+  /** Why the shim cannot serve right now (PayPal Emulator is not offline), or null. */
   unavailable: string | null;
 }
 
@@ -77,7 +77,7 @@ export function installPayPalShim(config: ShimConfig): void {
     "paypal-payments": true,
     "paypal-subscriptions": true,
   };
-  // "modal" opens the same popup: Studio's pages refuse to be framed
+  // "modal" opens the same popup: PayPal Emulator's pages refuse to be framed
   // (frame-ancestors 'none' in next.config.ts), and PayPal's own "auto"
   // already chooses between the two.
   const POPUP_MODES: Record<string, true> = {
@@ -112,18 +112,18 @@ export function installPayPalShim(config: ShimConfig): void {
   if (
     typeof existing === "object" &&
     existing !== null &&
-    Reflect.get(existing, "studioShim") !== undefined
+    Reflect.get(existing, "paypalEmulatorShim") !== undefined
   ) {
     return;
   }
 
   function notice(message: string): void {
-    console.info(`[Studio SDK shim] ${message}`);
+    console.info(`[PayPal Emulator SDK shim] ${message}`);
   }
 
   function shimError(code: string, message: string): Error {
     return Object.assign(new Error(message), {
-      name: "StudioSdkShimError",
+      name: "PayPalEmulatorSdkShimError",
       code,
       isRecoverable: false,
     });
@@ -149,7 +149,7 @@ export function installPayPalShim(config: ShimConfig): void {
     ] as const) {
       if (callbacks[name] !== undefined) {
         notice(
-          `${name} is never called: Studio's approve page offers the buyer ` +
+          `${name} is never called: PayPal Emulator's approve page offers the buyer ` +
             "no shipping choices.",
         );
       }
@@ -163,9 +163,9 @@ export function installPayPalShim(config: ShimConfig): void {
     }
 
     /**
-     * The buyer chose, or closed the window: ask Studio what the token's
+     * The buyer chose, or closed the window: ask PayPal Emulator what the token's
      * status is now, and call the matching callback. The popup's message
-     * only says WHEN to ask, so nothing but Studio's own record can fire
+     * only says WHEN to ask, so nothing but PayPal Emulator's own record can fire
      * onApprove.
      */
     async function settle(current: Active): Promise<void> {
@@ -185,7 +185,7 @@ export function installPayPalShim(config: ShimConfig): void {
             "ERR_APPROVAL_UNREADABLE",
             typeof message === "string"
               ? message
-              : `Studio answered ${res.status} when asked whether ${current.id} was approved.`,
+              : `PayPal Emulator answered ${res.status} when asked whether ${current.id} was approved.`,
           );
         }
         if (Reflect.get(answer, "approved") === true) {
@@ -222,7 +222,7 @@ export function installPayPalShim(config: ShimConfig): void {
       if (POPUP_MODES[mode] !== true) {
         throw shimError(
           "ERR_PRESENTATION_MODE_UNSUPPORTED",
-          `Studio's offline checkout opens as a popup, so presentationMode ` +
+          `PayPal Emulator's offline checkout opens as a popup, so presentationMode ` +
             `"${mode}" is not available. Use "auto", "popup" or "modal", or ` +
             `test "${mode}" against PayPal's sandbox with ${SANDBOX_SDK}.`,
         );
@@ -244,19 +244,20 @@ export function installPayPalShim(config: ShimConfig): void {
       }
       const popup = window.open(
         "",
-        "studio-paypal-checkout",
+        "paypal-emulator-paypal-checkout",
         "popup,width=480,height=720",
       );
       if (!popup) {
         throw shimError(
           "ERR_POPUP_BLOCKED",
-          "The browser blocked Studio's checkout window. Call start() " +
+          "The browser blocked PayPal Emulator's checkout window. Call start() " +
             "inside the click handler without awaiting anything first, and " +
             "allow popups for this page.",
         );
       }
-      popup.document.title = "Studio offline checkout";
-      popup.document.body.textContent = "Opening Studio's offline checkout...";
+      popup.document.title = "PayPal Emulator offline checkout";
+      popup.document.body.textContent =
+        "Opening PayPal Emulator's offline checkout...";
 
       let resolved: unknown;
       try {
@@ -278,7 +279,7 @@ export function installPayPalShim(config: ShimConfig): void {
         );
       }
 
-      const url = new URL(config.approvePath, config.studioOrigin);
+      const url = new URL(config.approvePath, config.paypalEmulatorOrigin);
       url.searchParams.set("token", id);
       url.searchParams.set(config.params.shim, config.shimId);
       url.searchParams.set(config.params.openerOrigin, window.location.origin);
@@ -291,7 +292,7 @@ export function installPayPalShim(config: ShimConfig): void {
           resolve,
           timer: 0,
           onMessage: (event: MessageEvent) => {
-            if (event.origin !== config.studioOrigin) return;
+            if (event.origin !== config.paypalEmulatorOrigin) return;
             if (event.source !== popup) return;
             const data: unknown = event.data;
             if (typeof data !== "object" || data === null) return;
@@ -328,7 +329,7 @@ export function installPayPalShim(config: ShimConfig): void {
       async resume(): Promise<void> {
         throw shimError(
           "ERR_PRESENTATION_MODE_UNSUPPORTED",
-          `Studio's offline checkout has no redirect mode. Test redirect ` +
+          `PayPal Emulator's offline checkout has no redirect mode. Test redirect ` +
             `against PayPal's sandbox with ${SANDBOX_SDK}.`,
         );
       },
@@ -337,7 +338,7 @@ export function installPayPalShim(config: ShimConfig): void {
 
   async function createInstance(options: unknown): Promise<object> {
     if (config.unavailable) {
-      throw shimError("ERR_STUDIO_NOT_OFFLINE", config.unavailable);
+      throw shimError("ERR_PAYPAL_EMULATOR_NOT_OFFLINE", config.unavailable);
     }
     const given =
       typeof options === "object" && options !== null ? options : {};
@@ -390,7 +391,7 @@ export function installPayPalShim(config: ShimConfig): void {
             Reflect.get(listed, "paypal") !== undefined,
         );
       },
-      // Studio's approve page is English only, so there is no locale to
+      // PayPal Emulator's approve page is English only, so there is no locale to
       // switch. Accepted so a page that calls it keeps working.
       updateLocale: () => undefined,
     };
@@ -421,7 +422,7 @@ export function installPayPalShim(config: ShimConfig): void {
             needs
               ? `${prop} needs the "${needs}" component: add it to the ` +
                   "components you pass to createInstance."
-              : `${prop} is not implemented by Studio's offline SDK shim. ` +
+              : `${prop} is not implemented by PayPal Emulator's offline SDK shim. ` +
                   `Test it against PayPal's sandbox with ${SANDBOX_SDK}.`,
           );
         };
@@ -437,7 +438,7 @@ export function installPayPalShim(config: ShimConfig): void {
     subscribe: "Subscribe with PayPal",
   };
 
-  class StudioPayPalButton extends HTMLElement {
+  class PayPalEmulatorPayPalButton extends HTMLElement {
     static get observedAttributes(): string[] {
       return ["type", "disabled"];
     }
@@ -466,7 +467,7 @@ export function installPayPalShim(config: ShimConfig): void {
       this.button.setAttribute("part", "button");
       this.label = document.createElement("span");
       const origin = document.createElement("small");
-      origin.textContent = "Studio offline checkout";
+      origin.textContent = "PayPal Emulator offline checkout";
       this.button.append(this.label, origin);
       root.append(style, this.button);
       this.render();
@@ -499,35 +500,35 @@ export function installPayPalShim(config: ShimConfig): void {
   }
 
   if (!customElements.get("paypal-button")) {
-    customElements.define("paypal-button", StudioPayPalButton);
+    customElements.define("paypal-button", PayPalEmulatorPayPalButton);
   }
 
   if (existing !== undefined) {
     notice("Replaced an existing window.paypal. Load one PayPal SDK per page.");
   }
   Reflect.set(window, "paypal", {
-    version: `6.0.0-studio.${config.revision}`,
+    version: `6.0.0-paypal-emulator.${config.revision}`,
     createInstance,
-    studioShim: {
+    paypalEmulatorShim: {
       revision: config.revision,
-      studioOrigin: config.studioOrigin,
+      paypalEmulatorOrigin: config.paypalEmulatorOrigin,
     },
   });
   notice(
-    `This page runs Studio's offline stand-in for PayPal's v6 web SDK ` +
-      `(revision ${config.revision}, from ${config.studioOrigin}), not ` +
+    `This page runs PayPal Emulator's offline stand-in for PayPal's v6 web SDK ` +
+      `(revision ${config.revision}, from ${config.paypalEmulatorOrigin}), not ` +
       `PayPal's SDK. It covers PayPal one-time payments, subscriptions and ` +
       `saving PayPal; every other payment method reports ineligible. Load ` +
       `${SANDBOX_SDK} to use PayPal's sandbox.`,
   );
 }
 
-/** The script the core route serves: the shim, called with this Studio's config. */
+/** The script the core route serves: the shim, called with this PayPal Emulator's config. */
 export function renderShimScript(config: ShimConfig): string {
   return (
-    `/* Studio's offline stand-in for PayPal's v6 web SDK, revision ` +
+    `/* PayPal Emulator's offline stand-in for PayPal's v6 web SDK, revision ` +
     `${config.revision}. Not PayPal's SDK. ` +
-    `${config.studioOrigin}/docs/examples/paypal-v6-sample */\n` +
+    `${config.paypalEmulatorOrigin}/docs/examples/paypal-v6-sample */\n` +
     `(${installPayPalShim.toString()})(${JSON.stringify(config)});\n`
   );
 }

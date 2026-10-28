@@ -73,7 +73,7 @@ export function isSensitiveKey(key: string): boolean {
 }
 
 /**
- * Any address that identifies a person. Never useful for debugging Studio.
+ * Any address that identifies a person. Never useful for debugging PayPal Emulator.
  *
  * The lookbehind starts a match only where a local part can start. Without
  * it a long run of local-part characters with no `@` (a 200 kB webhook
@@ -88,7 +88,7 @@ const PAN = /\b(?:\d[ -]?){13,19}\b/g;
 
 /**
  * A long unbroken opaque run: a JWT, a minted access token, a session id.
- * Deliberately above every identifier Studio itself emits (a UUID
+ * Deliberately above every identifier PayPal Emulator itself emits (a UUID
  * transmission id is 36 characters, a PayPal debug id 13, an order id far
  * less), so this catches what leaked, not what the bundle is for.
  */

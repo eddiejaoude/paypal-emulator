@@ -7,7 +7,7 @@
 
 import "server-only";
 
-import { getMode, type StudioMode } from "@/lib/env";
+import { getMode, type PayPalEmulatorMode } from "@/lib/env";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import {
   normalizeCatalog,
@@ -37,7 +37,7 @@ export type CatalogStatus =
   | "invalid"
   | "error"
   /**
-   * Studio cannot use the path STUDIO_CATALOG_FILE names, so there is no
+   * PayPal Emulator cannot use the path PAYPAL_EMULATOR_CATALOG_FILE names, so there is no
    * catalog to show and nothing to diff. Distinct from `error`, which means
    * the ENVIRONMENT could not be read: the banner for that one says
    * "Couldn't read what the offline emulator currently has", which would be
@@ -48,12 +48,12 @@ export type CatalogStatus =
    * The sandbox snapshot (#292): the catalog is shown, the comparison is not
    * made, because it reads the live catalog from PayPal and the snapshot makes
    * no calls. Not `error`: nothing failed, and that status hides the catalog
-   * and says Studio could not read PayPal.
+   * and says PayPal Emulator could not read PayPal.
    */
   | "snapshot";
 
 export interface CatalogView {
-  mode: StudioMode;
+  mode: PayPalEmulatorMode;
   status: CatalogStatus;
   /** The committed catalog input — seeds the browse view and the editor. */
   catalog: CatalogInput;
@@ -83,7 +83,7 @@ export async function loadCatalogView(): Promise<CatalogView> {
   // The try is for ONE failure, and it is a configuration fault rather than a
   // catalog one: `loadCatalogInput` answers a missing or unevaluable file with
   // the compiled copy and an `error` field, so the only thing it throws is a
-  // refused STUDIO_CATALOG_FILE (#255). Left to propagate, that threw out of
+  // refused PAYPAL_EMULATOR_CATALOG_FILE (#255). Left to propagate, that threw out of
   // this Server Component into app/dashboard/error.tsx, which renders
   // `error.message` — and React replaces a Server Component's message with a
   // digest in a production build, so under `next start` the one page the

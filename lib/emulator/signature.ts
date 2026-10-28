@@ -26,15 +26,15 @@ import { isLocalOrigin } from "@/lib/request-origin";
  *    verifies a local delivery and rejects a tampered one.
  *    https://developer.paypal.com/api/rest/webhooks/rest/#link-selfverificationmethod
  *
- * 2. THE STUDIO HMAC (poll-mode forwards, replayed samples).
+ * 2. THE PAYPAL EMULATOR HMAC (poll-mode forwards, replayed samples).
  *    A polled event was never delivered and a replayed sample was never
- *    signed by PayPal, so there is nothing to pass through: Studio signs
+ *    signed by PayPal, so there is nothing to pass through: PayPal Emulator signs
  *    those forwards itself with a deterministic HMAC, and its verify
  *    endpoint recomputes it — an untampered forward verifies SUCCESS, any
  *    modification verifies FAILURE.
  *
  *      sig = HMAC-SHA256(
- *        key  = "paypal-studio-offline-signing-key",
+ *        key  = "paypal-emulator-offline-signing-key",
  *        data = `${transmission_id}|${transmission_time}|${sha256hex(rawBody)}`
  *      )
  *
@@ -44,7 +44,7 @@ import { isLocalOrigin } from "@/lib/request-origin";
  *
  * Both verifiers take the EXACT bytes that were delivered where they can. The
  * postback endpoint gets a parsed body instead and re-serialises it with
- * JSON.stringify, which matches because Studio always delivers compact JSON —
+ * JSON.stringify, which matches because PayPal Emulator always delivers compact JSON —
  * the same assumption PayPal's docs warn about ("do not parse the body to an
  * array/object and then re-stringify it") and the reason the receive path
  * keeps the raw string.
@@ -155,18 +155,19 @@ export function isEmulatorCertUrl(certUrl: string): boolean {
   return isLocalOrigin(certUrl);
 }
 
-// ─── The Studio HMAC — poll-mode forwards and replayed samples ──────────────
+// ─── The PayPal Emulator HMAC — poll-mode forwards and replayed samples ──────────────
 
-export const STUDIO_SIGNING_KEY = "paypal-studio-offline-signing-key";
+export const PAYPAL_EMULATOR_SIGNING_KEY =
+  "paypal-emulator-offline-signing-key";
 
 /**
  * Transmission-id prefix for poll-mode forwards. PayPal never delivered a
- * polled event, so Studio signs the forward itself (same scheme as above) —
+ * polled event, so PayPal Emulator signs the forward itself (same scheme as above) —
  * and the recording proxy recognises this prefix on verify-webhook-signature
  * calls and answers them locally, so a handler that verifies through
- * Studio's API base behaves EXACTLY as it does for pushed deliveries.
+ * PayPal Emulator's API base behaves EXACTLY as it does for pushed deliveries.
  */
-export const POLL_TRANSMISSION_PREFIX = "STUDIO-POLL-";
+export const POLL_TRANSMISSION_PREFIX = "PAYPAL-EMULATOR-POLL-";
 
 function sha256Hex(input: string): string {
   return createHash("sha256").update(input).digest("hex");
@@ -178,20 +179,22 @@ export function signWebhookDelivery(
   transmissionTime: string,
   rawBody: string,
 ): string {
-  return createHmac("sha256", STUDIO_SIGNING_KEY)
+  return createHmac("sha256", PAYPAL_EMULATOR_SIGNING_KEY)
     .update(`${transmissionId}|${transmissionTime}|${sha256Hex(rawBody)}`)
     .digest("hex");
 }
 
 /**
- * True when a transmission id is one STUDIO issued — an emulator/simulator
- * delivery (WH-MOCK-…), a poll-mode forward (STUDIO-POLL-…), or a seeded
- * sample (MOCK-RCV-…). Only these carry a Studio HMAC, so only these are
+ * True when a transmission id is one PAYPAL EMULATOR issued — an emulator/simulator
+ * delivery (WH-MOCK-…), a poll-mode forward (PAYPAL-EMULATOR-POLL-…), or a seeded
+ * sample (MOCK-RCV-…). Only these carry a PayPal Emulator HMAC, so only these are
  * worth checking against the offline scheme; a replayed REAL PayPal delivery
  * carries a PayPal signature that only PayPal can verify, and must not be
- * mistaken for a tampered Studio one.
+ * mistaken for a tampered PayPal Emulator one.
  */
-export function isStudioTransmissionId(transmissionId: string): boolean {
+export function isPayPalEmulatorTransmissionId(
+  transmissionId: string,
+): boolean {
   return (
     transmissionId.startsWith(POLL_TRANSMISSION_PREFIX) ||
     transmissionId.startsWith(MOCK_DELIVERY_ID_PREFIX) ||
@@ -230,7 +233,7 @@ export function verifyRawDelivery(fields: {
 /**
  * Recompute and compare a delivery's signature. `webhookEvent` is the parsed
  * body the caller received; it is re-serialised compactly, which matches the
- * original because Studio always delivers compact JSON and JS JSON
+ * original because PayPal Emulator always delivers compact JSON and JS JSON
  * round-trips preserve key order.
  */
 export function verifyWebhookDelivery(fields: {

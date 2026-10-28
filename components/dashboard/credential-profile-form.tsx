@@ -185,7 +185,7 @@ export function CredentialProfileForm({
     // kept and check the stored list, which is on the same surface, before a
     // retry (#415 review).
     fallbackError:
-      "Studio could not save that sandbox. Your entries are still here: " +
+      "PayPal Emulator could not save that sandbox. Your entries are still here: " +
       "check the list of sandboxes for it before saving again.",
   });
 
@@ -357,7 +357,8 @@ export function CredentialProfileForm({
           className="rounded border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
         >
           <p id={`${summaryId}-title`} className="font-medium text-amber-300">
-            Fix {refused.length} fields before Studio checks with PayPal
+            Fix {refused.length} fields before PayPal Emulator checks with
+            PayPal
           </p>
           <ul className="mt-1 space-y-1">
             {refused.map((field) => (
@@ -394,8 +395,8 @@ export function CredentialProfileForm({
           "label",
           problems.label ?? null,
           <>
-            Yours to choose. PayPal cannot tell Studio the app&apos;s name, so
-            this is how you will recognize it in the switcher.
+            Yours to choose. PayPal cannot tell PayPal Emulator the app&apos;s
+            name, so this is how you will recognize it in the switcher.
           </>,
         )}
       </div>
@@ -449,8 +450,8 @@ export function CredentialProfileForm({
           "secret",
           secretComplaint,
           <>
-            Stored in Studio&apos;s own data directory, readable only by you.
-            Never sent anywhere except PayPal.
+            Stored in PayPal Emulator&apos;s own data directory, readable only
+            by you. Never sent anywhere except PayPal.
           </>,
         )}
       </div>
@@ -469,10 +470,10 @@ export function CredentialProfileForm({
           autoComplete="off"
           aria-describedby={fieldId("account-email-hint")}
         />
-        {/* Studio only stores and shows this address; nothing logs in with
+        {/* PayPal Emulator only stores and shows this address; nothing logs in with
             it. The second sentence is there because PayPal gives every
             developer two sandbox accounts, and approving an order as the
-            business one fails on PayPal's side with nothing in Studio to
+            business one fails on PayPal's side with nothing in PayPal Emulator to
             say why (#1029). The page is named by its nav label, so a rename
             of that page (#863) renames it here too. */}
         <FieldHint id={fieldId("account-email-hint")}>

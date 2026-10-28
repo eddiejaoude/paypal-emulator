@@ -162,10 +162,11 @@ function SandboxStep({
         1. Choose a sandbox answer
       </h2>
       <p className="mt-1 text-xs text-zinc-400">
-        Calls Studio forwarded to PayPal&apos;s sandbox, and cassette replays of
-        a sandbox session, from the newest {candidateLimit} sandbox calls and
-        the newest {candidateLimit} offline calls. The newest {candidateLimit}{" "}
-        of those are listed. A call that cannot be compared says why.
+        Calls PayPal Emulator forwarded to PayPal&apos;s sandbox, and cassette
+        replays of a sandbox session, from the newest {candidateLimit} sandbox
+        calls and the newest {candidateLimit} offline calls. The newest{" "}
+        {candidateLimit} of those are listed. A call that cannot be compared
+        says why.
       </p>
       <div
         role="region"
@@ -200,11 +201,11 @@ function SandboxStep({
                 message={
                   hasSandboxProfile
                     ? "No sandbox answer recorded yet."
-                    : "Studio has no sandbox profile, so it has no sandbox answers."
+                    : "PayPal Emulator has no sandbox profile, so it has no sandbox answers."
                 }
                 hint={
                   hasSandboxProfile ? (
-                    "Switch Studio to the sandbox with the API target control, make the call through the proxy, then come back."
+                    "Switch PayPal Emulator to the sandbox with the API target control, make the call through the proxy, then come back."
                   ) : (
                     <ButtonLink
                       href="/dashboard/settings"
@@ -315,7 +316,7 @@ function EmulatorStep({
               <EmptyRow
                 colSpan={4}
                 message={`The emulator has not answered ${row.operation} yet.`}
-                hint="Switch Studio to offline with the API target control, make the same call through the proxy, then come back to this page."
+                hint="Switch PayPal Emulator to offline with the API target control, make the same call through the proxy, then come back to this page."
               />
             )}
             {candidates.map((log) => (
@@ -573,7 +574,7 @@ function Evidence({ comparison }: { comparison: Comparison }) {
           <dt className="font-medium text-zinc-300">PayPal OpenAPI source</dt>
           <dd className="mt-0.5 text-zinc-400">
             {evidence.openapi === null ? (
-              "PayPal publishes no OpenAPI document for this operation among the ones Studio vendors."
+              "PayPal publishes no OpenAPI document for this operation among the ones PayPal Emulator vendors."
             ) : (
               <>
                 <a
@@ -717,7 +718,8 @@ export function ContractComparison({
         <p className="text-sm text-zinc-300" role="status">
           No recorded call has the id{" "}
           <span className="font-mono break-all">{sandboxId}</span>. It aged out
-          of the newest 500 Studio keeps, or the link is from another Studio.
+          of the newest 500 PayPal Emulator keeps, or the link is from another
+          PayPal Emulator.
         </p>
         <ButtonLink
           href={COMPARE_WITH_EMULATOR_HREF}
@@ -768,8 +770,8 @@ export function ContractComparison({
             <p className="text-sm text-zinc-300" role="status">
               No emulator recording has the id{" "}
               <span className="font-mono break-all">{emulatorId}</span>. It aged
-              out of the newest 500 Studio keeps, or the link is from another
-              Studio.
+              out of the newest 500 PayPal Emulator keeps, or the link is from
+              another PayPal Emulator.
             </p>
           </Card>
         )}
@@ -791,8 +793,8 @@ export function ContractComparison({
         </h2>
         <p className="mt-1 text-xs text-zinc-400">
           These are different resources: the sandbox&apos;s ids belong to your
-          sandbox account and the emulator&apos;s to Studio. They are compared
-          by shape only, and neither is treated as the other.
+          sandbox account and the emulator&apos;s to PayPal Emulator. They are
+          compared by shape only, and neither is treated as the other.
         </p>
         <div className="mt-3 flex flex-col gap-3 md:flex-row">
           <SideCard

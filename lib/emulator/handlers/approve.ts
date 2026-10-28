@@ -7,7 +7,7 @@
  * APPROVED when its start_time is still in the future — and a pending plan
  * change (revise) is applied.
  *
- * It writes to Studio's store directly rather than calling the Orders or
+ * It writes to PayPal Emulator's store directly rather than calling the Orders or
  * Subscriptions handlers: approval is the buyer's action, not an API call
  * either of those modules serves.
  */

@@ -52,11 +52,11 @@ export function isLocalOrigin(originHeader: string): boolean {
  * `Origin` header to cross-origin requests, so a non-loopback Origin is a
  * drive-by page (or LAN neighbour). Real API clients (the catalog CLI, curl,
  * MCP clients, PayPal SDKs, PayPal's own webhook sender) send no Origin and
- * pass — safe because Studio binds loopback (`-H 127.0.0.1`).
+ * pass — safe because PayPal Emulator binds loopback (`-H 127.0.0.1`).
  *
  * This is the guard on every unauthenticated POST surface: the emulator, the
  * recording proxy, the webhook route, and the catalog and MCP control
- * endpoints. It is what stops a page the developer visits from driving Studio
+ * endpoints. It is what stops a page the developer visits from driving PayPal Emulator
  * with a "simple" cross-origin POST — CORS gates whether that page may READ
  * the response, never whether it may send the request.
  */
@@ -75,7 +75,7 @@ export function isCrossOriginBlocked(req: Request): boolean {
  * proxy.ts, which is bundled outside the React server graph, and a route
  * handler may return either.
  *
- * One body shape for all of them — `{ name: "STUDIO_FORBIDDEN_ORIGIN",
+ * One body shape for all of them — `{ name: "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
  * message }` — so the docs, the e2e specs and anyone reading a refusal key on
  * a single name. Since #182 that is the shape EVERY endpoint under app/api
  * answers a refusal with (lib/api-error.ts), gates and handlers alike, so a
@@ -88,7 +88,7 @@ export function forbiddenOrigin(
   if (!isCrossOriginBlocked(req)) return null;
   return Response.json(
     {
-      name: "STUDIO_FORBIDDEN_ORIGIN",
+      name: "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
       message:
         `Cross-origin requests to the ${surface} are not allowed. Its ` +
         "legitimate senders (server-side integrations and PayPal's own " +
@@ -103,7 +103,7 @@ export function forbiddenOrigin(
  * come from this machine, or null when it may proceed.
  *
  * This is the gate a READ-ONLY route handler runs as its first statement
- * (the GETs under app/api/studio, the forward-target probe). proxy.ts
+ * (the GETs under app/api/paypal-emulator, the forward-target probe). proxy.ts
  * already answers a tunneled request with an empty 404 before any route
  * runs, but that is one gate and not the authorization: a matcher added to
  * the proxy, or a regression in it, would otherwise publish recorded payer
@@ -128,10 +128,10 @@ export function forbiddenTunnel(
   if (!isTunnelRequest(req.headers)) return null;
   return Response.json(
     {
-      name: "STUDIO_FORBIDDEN_HOST",
+      name: "PAYPAL_EMULATOR_FORBIDDEN_HOST",
       message:
         `The ${surface} only accepts requests addressed to localhost. ` +
-        "Studio binds 127.0.0.1; a request that arrived under any other " +
+        "PayPal Emulator binds 127.0.0.1; a request that arrived under any other " +
         "host name came from off this machine.",
     },
     { status: 403 },
@@ -142,10 +142,10 @@ export function forbiddenTunnel(
  * Both gates a LOCAL CONTROL surface needs, in the order they must run.
  * Returns a 403 `Response`, or null when the request may proceed.
  *
- * A control surface is one that drives Studio itself — the catalog endpoint
+ * A control surface is one that drives PayPal Emulator itself — the catalog endpoint
  * that reconciles a real sandbox, the MCP endpoint that exposes every tool,
  * the watermark writes behind the rail's badges. The emulator, the recording
- * proxy (which spends Studio's sandbox token) and the SDK shim's approval
+ * proxy (which spends PayPal Emulator's sandbox token) and the SDK shim's approval
  * endpoint run it as well, so a regression in proxy.ts cannot put them at
  * the tunnel URL (#944). They are unauthenticated, so two different senders
  * have to be excluded and one Origin check can't do both:

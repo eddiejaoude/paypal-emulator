@@ -8,7 +8,7 @@
  * "has this data type ever been synced into the current environment's
  * database", and a new profile gets its own empty `sandbox.<id>.db`
  * (lib/db.ts). The answer was no, so `lib/mock.ts` answered instead, and its
- * rows rendered while Studio was authenticating as that sandbox app against
+ * rows rendered while PayPal Emulator was authenticating as that sandbox app against
  * api-m.sandbox.paypal.com. A developer cannot tell those apart from their own
  * account's data.
  *
@@ -31,7 +31,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 import { loopbackRequest } from "../support/loopback-request";
 import { PAYMENT_SOURCES } from "@/types";
 import type { Order, PaymentTransaction, Subscriber } from "@/types";
-import type { SearchItem } from "@/app/api/studio/search/route";
+import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 import { subscriberHref } from "@/lib/subscriber-href";
 
 tempDataDir("sandbox-sample-fallback", {
@@ -57,11 +57,12 @@ const { emptySyncedDataHint } = await import("@/lib/sync-status");
 const {
   insertPayment,
   replacePayments,
-  resetAllStudioData,
+  resetAllPayPalEmulatorData,
   setSyncMeta,
   upsertSubscriber,
 } = await import("@/lib/sync-store");
-const { GET: searchGet } = await import("@/app/api/studio/search/route");
+const { GET: searchGet } =
+  await import("@/app/api/paypal-emulator/search/route");
 const { SYNC_SANDBOX_ACTION } = await import("@/lib/mode-copy");
 const mock = await import("@/lib/mock");
 
@@ -110,7 +111,7 @@ describe("an unsynced sandbox app", () => {
     expect(stats.completedPayments).toBe(0);
     expect(stats.activeSubscriptions).toBe(0);
     expect(stats.revenue).not.toEqual(mock.mockStats.revenue);
-    // Webhook health is measured from Studio's own deliveries in every mode,
+    // Webhook health is measured from PayPal Emulator's own deliveries in every mode,
     // so it stays a real verdict over an empty window rather than a sample.
     expect(stats.webhookAcceptance.measured).toBe(0);
   });
@@ -141,7 +142,7 @@ describe("why an empty page is empty", () => {
 
     expect(hint).toContain("The last sync finished at");
     expect(hint).toContain("returned nothing");
-    // Both PayPal causes are named, because both are outside Studio.
+    // Both PayPal causes are named, because both are outside PayPal Emulator.
     expect(hint).toContain("Transaction Search");
     expect(hint).toContain("reporting API");
     // The proxy used to be ruled OUT here ("recorded on API Requests, and
@@ -175,7 +176,7 @@ describe("why an empty page is empty", () => {
 });
 
 /**
- * The Cmd+K index (app/api/studio/search/route.ts) reads through the same
+ * The Cmd+K index (app/api/paypal-emulator/search/route.ts) reads through the same
  * rule as the pages above (#1061). It used to ask only "has this type
  * synced", so an unsynced sandbox app was indexed as the sample set: an order
  * the recording proxy observed was on the Payments list and missing from the
@@ -184,7 +185,7 @@ describe("why an empty page is empty", () => {
 describe("the search index on an unsynced sandbox app", () => {
   /** One fetch of the index, as the palette makes it on open. */
   async function searchIndex(): Promise<SearchItem[]> {
-    const res = await searchGet(loopbackRequest("/api/studio/search"));
+    const res = await searchGet(loopbackRequest("/api/paypal-emulator/search"));
     expect(res.status).toBe(200);
     return (await res.json()) as SearchItem[];
   }
@@ -201,7 +202,7 @@ describe("the search index on an unsynced sandbox app", () => {
     // turn "never synced" into "synced and empty", passing for the wrong
     // reason. Every table is cleared so each case states its own rows:
     // subscribers have no per-table clear, so this is the reset Settings runs.
-    await resetAllStudioData();
+    await resetAllPayPalEmulatorData();
   });
 
   it("indexes the order the proxy observed and no sample payment or subscriber", async () => {

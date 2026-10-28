@@ -2,11 +2,11 @@
  * `components/approval/approve-buttons` inside the dashboard overlay (#1022).
  *
  * In the overlay the URL already is /approve. A return_url or cancel_url that
- * the server found to be Studio's own approval page (`returnsToStudio`,
- * `cancelsToStudio`, from lib/env.ts isStudioApprovalPage) must settle in
+ * the server found to be PayPal Emulator's own approval page (`returnsToPayPalEmulator`,
+ * `cancelsToPayPalEmulator`, from lib/env.ts isPayPalEmulatorApprovalPage) must settle in
  * place, and the copy must say so rather than promise a redirect. An app's
  * own URL, a loopback /approve included, is still followed; and the
- * standalone page keeps following Studio's own, because a workflow run's
+ * standalone page keeps following PayPal Emulator's own, because a workflow run's
  * buyer step reads the PayerID it carries.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,9 +21,9 @@ const { approveOrderAction } = vi.hoisted(() => ({
 vi.mock("@/app/actions/approval", () => ({ approveOrderAction }));
 
 const assign = vi.fn();
-const STUDIO_RETURN =
+const PAYPAL_EMULATOR_RETURN =
   "http://localhost:2999/approve?token=I-OVERLAY1&PayerID=MOCKPAYER123";
-const STUDIO_CANCEL = "http://localhost:2999/approve?cancelled=1";
+const PAYPAL_EMULATOR_CANCEL = "http://localhost:2999/approve?cancelled=1";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -33,7 +33,11 @@ beforeEach(() => {
   });
 });
 
-function buttons(inOverlay: boolean, toStudio: boolean, cancelUrl?: string) {
+function buttons(
+  inOverlay: boolean,
+  toPayPalEmulator: boolean,
+  cancelUrl?: string,
+) {
   return (
     <InRouteModal value={inOverlay}>
       <ApproveButtons
@@ -41,8 +45,8 @@ function buttons(inOverlay: boolean, toStudio: boolean, cancelUrl?: string) {
         kind="subscription"
         hasReturnUrl
         cancelUrl={cancelUrl}
-        returnsToStudio={toStudio}
-        cancelsToStudio={toStudio}
+        returnsToPayPalEmulator={toPayPalEmulator}
+        cancelsToPayPalEmulator={toPayPalEmulator}
       />
     </InRouteModal>
   );
@@ -52,11 +56,11 @@ async function press(name: string) {
   await userEvent.click(screen.getByRole("button", { name }));
 }
 
-describe("ApproveButtons and Studio's own return leg", () => {
+describe("ApproveButtons and PayPal Emulator's own return leg", () => {
   it("settles approval in place inside the overlay, and says why", async () => {
     approveOrderAction.mockResolvedValueOnce({
       success: true,
-      returnUrl: STUDIO_RETURN,
+      returnUrl: PAYPAL_EMULATOR_RETURN,
     });
     render(buttons(true, true));
     // No promise of a redirect that will not happen.
@@ -64,18 +68,18 @@ describe("ApproveButtons and Studio's own return leg", () => {
     await press("Approve payment");
     expect(await screen.findByText("Subscription approved")).toBeTruthy();
     expect(
-      screen.getByText(/return_url is Studio's own approval page/),
+      screen.getByText(/return_url is PayPal Emulator's own approval page/),
     ).toBeTruthy();
     expect(screen.queryByText(/would be redirected/)).toBeNull();
     expect(assign).not.toHaveBeenCalled();
   });
 
   it("settles a cancel in place inside the overlay, and says why", async () => {
-    render(buttons(true, true, STUDIO_CANCEL));
+    render(buttons(true, true, PAYPAL_EMULATOR_CANCEL));
     await press("Cancel and return");
     expect(await screen.findByText("Checkout cancelled")).toBeTruthy();
     expect(
-      screen.getByText(/cancel_url is Studio's own approval page/),
+      screen.getByText(/cancel_url is PayPal Emulator's own approval page/),
     ).toBeTruthy();
     expect(assign).not.toHaveBeenCalled();
   });
@@ -89,14 +93,16 @@ describe("ApproveButtons and Studio's own return leg", () => {
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(app));
   });
 
-  it("boundary: the standalone page follows Studio's own return_url", async () => {
+  it("boundary: the standalone page follows PayPal Emulator's own return_url", async () => {
     approveOrderAction.mockResolvedValueOnce({
       success: true,
-      returnUrl: STUDIO_RETURN,
+      returnUrl: PAYPAL_EMULATOR_RETURN,
     });
     render(buttons(false, true));
     expect(screen.getByText(/Approving redirects/)).toBeTruthy();
     await press("Approve payment");
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(STUDIO_RETURN));
+    await vi.waitFor(() =>
+      expect(assign).toHaveBeenCalledWith(PAYPAL_EMULATOR_RETURN),
+    );
   });
 });

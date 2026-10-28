@@ -1,15 +1,15 @@
 /**
- * The add-profile form's shape checks — the whole of Studio's client-side
+ * The add-profile form's shape checks — the whole of PayPal Emulator's client-side
  * pre-flight, and the bugs it guards against.
  *
  * 1. The wizard's step gate was `length > 0`, so `x` / `y` walked to the
- *    last step and Studio took them for a credential. The gate wants a
+ *    last step and PayPal Emulator took them for a credential. The gate wants a
  *    plausible SHAPE — long enough, unbroken — without hard-coding 80
  *    characters, because PayPal has changed those lengths before and a form
  *    that refuses a valid credential is worse than one that accepts a short
  *    one.
  *
- * 2. Studio used to answer "are these credentials good?" itself, by probing
+ * 2. PayPal Emulator used to answer "are these credentials good?" itself, by probing
  *    the server's own environment. It cannot any more and must not try:
  *    `saveCredentialProfile` runs a real sandbox token exchange before it
  *    persists anything, and PayPal's answer is the only verdict there is.
@@ -101,7 +101,7 @@ describe("credential shape", () => {
 
 describe("the shape check is a hint, not a verdict", () => {
   it("passes a well-formed pair that PayPal will certainly refuse", () => {
-    // 80 unbroken characters of nonsense. Studio cannot tell this from a real
+    // 80 unbroken characters of nonsense. PayPal Emulator cannot tell this from a real
     // credential and must not pretend to: the token exchange in
     // saveCredentialProfile is the gate, and its 401 is the answer the
     // developer gets. A local check that started returning false here would

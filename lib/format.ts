@@ -156,7 +156,7 @@ export function fmtCurrency(amount: number, currency: string): string {
  * nobody named.
  */
 export const UNKNOWN_PRICE_EXPLANATION =
-  "PayPal has not stated this subscription's price: Studio has no payment for it on its current plan, and that plan states no fixed price Studio could read. The next payment PayPal reports sets it.";
+  "PayPal has not stated this subscription's price: PayPal Emulator has no payment for it on its current plan, and that plan states no fixed price PayPal Emulator could read. The next payment PayPal reports sets it.";
 
 /**
  * "US$1,234.00 + €56.00" — one formatted amount per currency, never a

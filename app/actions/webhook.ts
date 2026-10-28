@@ -6,12 +6,12 @@
  * deleteWebhookEndpoint — removes an orphaned endpoint from PayPal AND the
  * local SQLite cache. Protects the currently-active tunnel endpoint by ID.
  *
- * saveForwardTarget — stores (or clears) where Studio forwards the webhooks
+ * saveForwardTarget — stores (or clears) where PayPal Emulator forwards the webhooks
  * it receives, from Settings (#1015).
  *
  * Every action that changes something goes through `assertLocalRequest`: the
  * three that change a registration edit the webhook registrations of the app
- * whose credentials Studio holds, and the forward target decides where every
+ * whose credentials PayPal Emulator holds, and the forward target decides where every
  * delivery goes, so a tunnelled or cross-origin caller is refused here rather
  * than left to proxy.ts alone (#525). `getWebhookEventDetail` only reads.
  */
@@ -51,7 +51,7 @@ export type CreateWebhookResult = ActionResult<{
 }>;
 
 /**
- * Register a new webhook endpoint, subscribed to Studio's tracked event
+ * Register a new webhook endpoint, subscribed to PayPal Emulator's tracked event
  * catalogue. Goes through the shared API client, so offline it registers
  * with the emulator and online with the real PayPal app; either way the
  * local cache gains the row immediately.
@@ -171,10 +171,10 @@ export type ForwardTargetResult = ActionResult<{ url?: string }>;
  * Store the webhook forward target typed into Settings, or clear it with "".
  *
  * The next delivery uses it with no restart: `getForwardUrl` (lib/env.ts)
- * reads .studio/state.json on every call. Refused, with nothing stored, when:
+ * reads .paypal-emulator/state.json on every call. Refused, with nothing stored, when:
  *
- *   • STUDIO_FORWARD_URL is set. It outranks this value, so storing one would
- *     report a target Studio is not using. The field is disabled for the same
+ *   • PAYPAL_EMULATOR_FORWARD_URL is set. It outranks this value, so storing one would
+ *     report a target PayPal Emulator is not using. The field is disabled for the same
  *     reason, and this is the check that holds when the field is not the
  *     caller: a Server Action is a public endpoint;
  *   • the value is not a loopback http(s) URL, or holds whitespace

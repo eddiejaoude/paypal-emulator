@@ -10,7 +10,7 @@ import { at } from "@/tests/support/at";
  * re-apply is idempotent → a dashboard-style price edit, rename, and
  * deactivation each show as drift and re-apply in place.
  *
- * Runs against the sample paypal.catalog.ts (studio-pro + pro-monthly with a
+ * Runs against the sample paypal.catalog.ts (acme-pro + pro-monthly with a
  * 14-day trial in USD/EUR + pro-annual). Ids are deterministic offline, so
  * they're asserted as literals — that also guards the id scheme.
  *
@@ -86,7 +86,7 @@ test.describe("catalog-as-code (offline)", () => {
         headers: await authed(request),
       })
     ).json()) as { products: Array<{ id: string }> };
-    expect(products.products.map((p) => p.id)).toContain("STUDIO_PRO");
+    expect(products.products.map((p) => p.id)).toContain("ACME_PRO");
 
     const plans = (await (
       await request.get(`${MOCK}/v1/billing/plans`, {
@@ -319,7 +319,7 @@ test.describe("catalog-as-code (offline)", () => {
       const res = await call;
       expect(res.status()).toBe(403);
       const body: { name?: string } = await res.json();
-      expect(body.name).toBe("STUDIO_FORBIDDEN_ORIGIN");
+      expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_ORIGIN");
     }
   });
 
@@ -327,17 +327,17 @@ test.describe("catalog-as-code (offline)", () => {
     request,
   }) => {
     const res = await request.get("/api/catalog/status?env=offline", {
-      headers: { host: "studio.internal.example.com" },
+      headers: { host: "paypal-emulator.internal.example.com" },
     });
     // The tunnel host gate (proxy.ts) answers first with an empty 404, so the
-    // endpoint is unreachable off this machine no matter how Studio is bound.
+    // endpoint is unreachable off this machine no matter how PayPal Emulator is bound.
     // Its own Host refusal — the second layer, for a bind where that gate
     // isn't in front — is unit-tested (tests/unit/local-control-gate.test.ts).
     expect(res.status()).toBe(404);
     expect(await res.text()).toBe("");
   });
 
-  test("rejects an env that doesn't match Studio's mode", async ({
+  test("rejects an env that doesn't match PayPal Emulator's mode", async ({
     request,
   }) => {
     const { status, body } = await post(request, "/api/catalog/apply", {

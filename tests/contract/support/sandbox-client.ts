@@ -1,9 +1,9 @@
 /**
  * The sandbox surface: PayPal's own REST API over `fetch`.
  *
- * Why this is not `lib/paypal-http.ts`, the client Studio itself uses: that
+ * Why this is not `lib/paypal-http.ts`, the client PayPal Emulator itself uses: that
  * module is `server-only`, resolves its base URL and its credentials from
- * Studio's environment (`lib/env.ts`), owns a process-wide token cache, and
+ * PayPal Emulator's environment (`lib/env.ts`), owns a process-wide token cache, and
  * retries a 401 by re-authenticating. Every one of those is right for the app
  * and wrong for a contract suite, which must (a) read a SEPARATE credential
  * pair so the developer's own `.env.local` is never touched, (b) pin the host

@@ -2,7 +2,7 @@ import {
   getMode,
   getForwardUrl,
   getProxyBaseUrl,
-  getStudioOrigin,
+  getPayPalEmulatorOrigin,
 } from "@/lib/env";
 import { SDK_SHIM_CORE_PATH } from "@/lib/sdk-shim/protocol";
 import { getTunnelState } from "@/lib/tunnel";
@@ -23,16 +23,16 @@ export default async function ConnectPage() {
       <div>
         <h1 className="text-xl font-semibold text-zinc-50">Connect your app</h1>
         <p className="mt-1 text-sm text-zinc-400">
-          Point your integration at Studio&apos;s emulator and build with no
-          PayPal account. When you&apos;re ready, switch to PayPal&apos;s
-          sandbox with a single environment change.
+          Point your integration at the local emulator and build with no PayPal
+          account. When you&apos;re ready, switch to PayPal&apos;s sandbox with
+          a single environment change.
         </p>
       </div>
 
       <ConnectWizard
         mode={await getMode()}
         proxyUrl={getProxyBaseUrl()}
-        sdkShimUrl={`${getStudioOrigin()}${SDK_SHIM_CORE_PATH}`}
+        sdkShimUrl={`${getPayPalEmulatorOrigin()}${SDK_SHIM_CORE_PATH}`}
         forwardUrl={getForwardUrl()}
         tunnelWebhookId={getTunnelState().webhookId}
       />

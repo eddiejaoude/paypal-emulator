@@ -6,7 +6,7 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PayPal Studio",
+  title: "PayPal Emulator",
   description: "Local developer dashboard for PayPal integrations",
   // icon.tsx generates the >_ favicon — suppress the static favicon.ico
   icons: { icon: "/icon" },

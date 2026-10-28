@@ -21,7 +21,7 @@ const hoisted = vi.hoisted(() => ({
   isOffline: vi.fn(async () => false),
   getApiBase: vi.fn(async () => "https://api-m.sandbox.paypal.com"),
   getForwardUrl: vi.fn(() => "http://localhost:3000/hook"),
-  /** The shared config store, standing in for .studio/state.json. */
+  /** The shared config store, standing in for .paypal-emulator/state.json. */
   config: new Map<string, string>(),
   paypalRequest: vi.fn(),
   getPayPalToken: vi.fn(async () => "TOKEN"),
@@ -83,7 +83,7 @@ vi.mock("@/lib/env", () => ({
   // and Retry-After tests) pull this in at module load.
   getApiBase: hoisted.getApiBase,
 }));
-// "Can Studio go online at all?" is a state read now, not an env read. Only
+// "Can PayPal Emulator go online at all?" is a state read now, not an env read. Only
 // `hasStoredCredentials` is exercised; the rest are here because the real
 // lib/credential-profiles — which is where the refusal message the poller
 // prints comes from — imports them at module load.
@@ -143,7 +143,7 @@ vi.mock("@/lib/webhook-processing", () => ({
 }));
 vi.mock("@/lib/event-bus", () => ({
   emitTransfer: vi.fn((event: unknown) =>
-    hoisted.emit("studio-transfer", event),
+    hoisted.emit("paypal-emulator-transfer", event),
   ),
   eventBus: { emit: hoisted.emit },
   WEBHOOK_RECEIVED: "webhook-received",
@@ -206,10 +206,11 @@ beforeEach(() => {
       latencyMs: 5,
     },
   });
-  delete process.env.STUDIO_POLL_INTERVAL_MS;
+  delete process.env.PAYPAL_EMULATOR_POLL_INTERVAL_MS;
   // A fresh "disk": no persisted cursor unless a test writes one.
   hoisted.config.clear();
-  delete (globalThis as { __studioPoller?: unknown }).__studioPoller;
+  delete (globalThis as { __paypalEmulatorPoller?: unknown })
+    .__paypalEmulatorPoller;
 });
 
 afterEach(() => {
@@ -235,11 +236,11 @@ describe("start guards", () => {
     expect(state.lastError).toMatch(/online-only/);
   });
 
-  it("respects and clamps STUDIO_POLL_INTERVAL_MS", async () => {
-    process.env.STUDIO_POLL_INTERVAL_MS = "2500";
+  it("respects and clamps PAYPAL_EMULATOR_POLL_INTERVAL_MS", async () => {
+    process.env.PAYPAL_EMULATOR_POLL_INTERVAL_MS = "2500";
     expect((await startPolling()).intervalMs).toBe(2_500);
     stopPolling();
-    process.env.STUDIO_POLL_INTERVAL_MS = "50";
+    process.env.PAYPAL_EMULATOR_POLL_INTERVAL_MS = "50";
     expect((await startPolling()).intervalMs).toBe(2_000); // floor
   });
 });
@@ -286,10 +287,10 @@ describe("relaying", () => {
       string,
       string
     >;
-    expect(headers["x-studio-signature-verification"]).toBe("polled");
+    expect(headers["x-paypal-emulator-signature-verification"]).toBe("polled");
 
-    // ...and a VALID Studio signature over the exact forwarded body, so a
-    // handler verifying through Studio's proxy/emulator gets SUCCESS.
+    // ...and a VALID PayPal Emulator signature over the exact forwarded body, so a
+    // handler verifying through PayPal Emulator's proxy/emulator gets SUCCESS.
     const forwardedBody = at(hoisted.forwardToApp.mock.calls, 0)[2] as string;
     expect(headers["paypal-transmission-id"]).toBe(
       `${POLL_TRANSMISSION_PREFIX}WH-OLD`,
@@ -317,7 +318,9 @@ describe("relaying", () => {
       hoisted.emit.mock.calls.filter(([name]) => name === "webhook-received"),
     ).toHaveLength(2);
     expect(
-      hoisted.emit.mock.calls.filter(([name]) => name === "studio-transfer"),
+      hoisted.emit.mock.calls.filter(
+        ([name]) => name === "paypal-emulator-transfer",
+      ),
     ).toHaveLength(2);
 
     const state = getPollerState();
@@ -394,7 +397,7 @@ describe("relaying", () => {
       eventsForwarded: 0,
     });
     expect(hoisted.addAttempt).toHaveBeenCalledTimes(1);
-    expect(hoisted.emit).toHaveBeenCalledWith("studio-transfer", {
+    expect(hoisted.emit).toHaveBeenCalledWith("paypal-emulator-transfer", {
       kind: "webhook",
       direction: "inbound",
       outcome: "ok",
@@ -427,7 +430,8 @@ describe("relaying", () => {
       await flush();
 
       const failures = warn.mock.calls.filter(
-        ([message]) => message === "[studio] webhook processing failed",
+        ([message]) =>
+          message === "[paypal-emulator] webhook processing failed",
       );
       expect(failures).toHaveLength(1);
       const [, ids, error] = at(failures, 0);
@@ -464,7 +468,8 @@ describe("relaying", () => {
 
       const unrecorded = warn.mock.calls.filter(
         ([message]) =>
-          message === "[studio] could not record webhook processing outcome",
+          message ===
+          "[paypal-emulator] could not record webhook processing outcome",
       );
       expect(unrecorded).toHaveLength(1);
       expect(at(unrecorded, 0)[1]).toEqual({ rowId: "WH-UNRECORDED" });
@@ -669,7 +674,7 @@ describe("windows, pagination and the persisted cursor", () => {
       // straight onto the API base and dialled as
       // `api-m.sandbox.paypal.comevil.example` — a registrable host, handed
       // the sandbox bearer token once per page (#274 security review). The
-      // href comes from the response body of whatever host Studio is
+      // href comes from the response body of whatever host PayPal Emulator is
       // configured to talk to, which is the only reason this is Low.
       const warn = vi
         .spyOn(console, "warn")
@@ -689,7 +694,7 @@ describe("windows, pagination and the persisted cursor", () => {
       await startPolling();
       await flush();
 
-      // One request, built by Studio: pagination ended instead of following
+      // One request, built by PayPal Emulator: pagination ended instead of following
       // the href. A regression here loops to the 20-page cap on the same
       // poisoned link, so the count is the assertion that fails.
       const paths = hoisted.paypalRequest.mock.calls.map((c) => String(c[0]));
@@ -749,10 +754,11 @@ describe("windows, pagination and the persisted cursor", () => {
     const cursor = Number(hoisted.config.get("poll_cursor:sandbox"));
     expect(cursor).toBe(Date.now());
 
-    // Studio is down for an hour: the module global goes away, the config
+    // PayPal Emulator is down for an hour: the module global goes away, the config
     // store (a file on disk in production) does not.
     stopPolling();
-    delete (globalThis as { __studioPoller?: unknown }).__studioPoller;
+    delete (globalThis as { __paypalEmulatorPoller?: unknown })
+      .__paypalEmulatorPoller;
     hoisted.paypalRequest.mockClear();
     vi.setSystemTime(Date.now() + 3_600_000);
 
@@ -761,7 +767,7 @@ describe("windows, pagination and the persisted cursor", () => {
 
     // The new session picks the window up at the persisted watermark minus
     // the overlap — an hour back, not at "now", so events created while
-    // Studio was down are still relayed.
+    // PayPal Emulator was down are still relayed.
     const path = String(at(hoisted.paypalRequest.mock.calls, 0)[0]);
     const startTime = new URLSearchParams(
       path.slice(path.indexOf("?") + 1),
@@ -982,7 +988,7 @@ describe("a profile change while the relay is running", () => {
     expect(hoisted.fetchPayPalWebhookEventsRaw).not.toHaveBeenCalled();
   });
 
-  it("stops the relay when the switch lands Studio in offline mode", async () => {
+  it("stops the relay when the switch lands PayPal Emulator in offline mode", async () => {
     hoisted.activeProfileIdSync.mockReturnValue(PROFILE_A);
     await startPolling();
     await flush();

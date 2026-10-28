@@ -1,12 +1,12 @@
 import "server-only";
 
-import type { StudioMode } from "@/lib/mode-copy";
+import type { PayPalEmulatorMode } from "@/lib/mode-copy";
 import { resolveDbEnv, storedForwardUrlSync } from "@/lib/state-store";
 import { isLocalOrigin } from "@/lib/request-origin";
 import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
 
 /**
- * The port Studio runs on when nothing says otherwise: the `-p 2999` the npm
+ * The port PayPal Emulator runs on when nothing says otherwise: the `-p 2999` the npm
  * scripts pass, and the one place the number is written down in code.
  */
 const DEFAULT_PORT = "2999";
@@ -16,7 +16,7 @@ const PORT_PATTERN = /^\d{1,5}$/;
 const MAX_PORT = 65_535;
 
 /**
- * The port Studio is bound to, read per call.
+ * The port PayPal Emulator is bound to, read per call.
  *
  * `next dev` and `next start` write the port they are listening on to
  * `process.env.PORT` inside the server's `listening` handler ("expose it to
@@ -26,13 +26,13 @@ const MAX_PORT = 65_535;
  * wiring block (instrumentation.ts, lib/startup-wiring.ts) reads the bound
  * port: checked under both commands with `-p 4000`, where all four logged
  * 4000 in one pid (#1037,
- * https://github.com/eddiejaoude/paypal-dev-studio/issues/1037#issuecomment-6382374914).
+ * https://github.com/eddiejaoude/paypal-emulator/issues/1037#issuecomment-6382374914).
  * The value is the port actually bound, so `-p` decides it and a PORT line
- * in .env.local changes nothing. A Studio started on another port therefore
+ * in .env.local changes nothing. A PayPal Emulator started on another port therefore
  * names and dials that port, with no second setting to keep in step. Unset
  * or blank (a unit test, a script outside Next) falls back to the default.
  *
- * Fenced like STUDIO_MOCK_URL (`getMockUrlOverride` below): the answer is
+ * Fenced like PAYPAL_EMULATOR_MOCK_URL (`getMockUrlOverride` below): the answer is
  * spliced into the self-call and public URLs, so a value that is not a port
  * in 1..65535 is ignored with a warning. `80@evil.example` would otherwise
  * turn `http://127.0.0.1:${port}` into a URL whose host is evil.example.
@@ -42,15 +42,15 @@ const MAX_PORT = 65_535;
  * Read per call, never captured at load, like every environment answer in
  * this file (check:docs `env-lazy`, #286).
  */
-export function getStudioPort(): string {
+export function getPayPalEmulatorPort(): string {
   const raw = process.env.PORT?.trim();
   if (!raw) return DEFAULT_PORT;
   const port = Number(raw);
   if (!PORT_PATTERN.test(raw) || port < 1 || port > MAX_PORT) {
     warnOnce(
       "invalid-port",
-      `[studio] Ignoring PORT=${raw}: only a port number from 1 to ` +
-        `${MAX_PORT} is accepted, so Studio's own URLs cannot be redirected ` +
+      `[paypal-emulator] Ignoring PORT=${raw}: only a port number from 1 to ` +
+        `${MAX_PORT} is accepted, so PayPal Emulator's own URLs cannot be redirected ` +
         `off this machine. Using ${DEFAULT_PORT} instead.`,
     );
     return DEFAULT_PORT;
@@ -59,14 +59,14 @@ export function getStudioPort(): string {
 }
 
 /**
- * Studio's two operating modes:
- *   offline — no credentials are used. Studio serves a local PayPal API
+ * PayPal Emulator's two operating modes:
+ *   offline — no credentials are used. PayPal Emulator serves a local PayPal API
  *             emulator backed by seeded sample data, so the developer can
  *             build with no account. On screen it is the **Local emulator**.
  *   sandbox — the active credential profile against PayPal's sandbox. On
  *             screen it is the **PayPal sandbox**.
  *
- * There is no third mode: Studio never targets live PayPal, and a process
+ * There is no third mode: PayPal Emulator never targets live PayPal, and a process
  * that asks for it is refused at boot (lib/env-flags.ts assertNoLiveIntent).
  *
  * Defined in lib/mode-copy.ts and re-exported here. That module is
@@ -74,10 +74,10 @@ export function getStudioPort(): string {
  * definition with the server that resolves it; this file is `server-only` and
  * could never have been the shared home.
  */
-export type { StudioMode };
+export type { PayPalEmulatorMode };
 
 /**
- * True when Studio should run fully offline against the built-in emulator.
+ * True when PayPal Emulator should run fully offline against the built-in emulator.
  *
  * Offline when the environment forces it (no credentials), OR when the persisted
  * data source is "mock" — so loading sample data behaves exactly like having no
@@ -96,7 +96,7 @@ export async function isOffline(): Promise<boolean> {
  * (lib/db.ts), and nothing that renders a mode badge or gates a mutation
  * cares which sandbox app it is.
  */
-export async function getMode(): Promise<StudioMode> {
+export async function getMode(): Promise<PayPalEmulatorMode> {
   return resolveDbEnv() === "offline" ? "offline" : "sandbox";
 }
 
@@ -104,21 +104,21 @@ export async function getMode(): Promise<StudioMode> {
  * The configured emulator base URL, or null when none is set or the one that
  * is set is not loopback.
  *
- * Same fence, and for the same reason, as STUDIO_PAYPAL_API_BASE (see
- * `getApiBaseOverride` below): this value is where Studio's own PayPal client
+ * Same fence, and for the same reason, as PAYPAL_EMULATOR_PAYPAL_API_BASE (see
+ * `getApiBaseOverride` below): this value is where PayPal Emulator's own PayPal client
  * points in offline mode, and its origin is the one Connect hands out as the
  * recording proxy for the developer's app. A non-loopback value would send
  * both off this machine, so it is ignored with a warning and the loopback
- * address on the port Studio is bound to (`getStudioPort`) is used instead.
+ * address on the port PayPal Emulator is bound to (`getPayPalEmulatorPort`) is used instead.
  */
 function getMockUrlOverride(): string | null {
-  const raw = process.env.STUDIO_MOCK_URL?.trim();
+  const raw = process.env.PAYPAL_EMULATOR_MOCK_URL?.trim();
   if (!raw) return null;
   if (!isLocalOrigin(raw)) {
     warnOnce(
       "remote-mock-url",
-      `[studio] Ignoring STUDIO_MOCK_URL=${raw}: only a loopback address is ` +
-        "accepted, so Studio's emulator calls cannot be redirected off this " +
+      `[paypal-emulator] Ignoring PAYPAL_EMULATOR_MOCK_URL=${raw}: only a loopback address is ` +
+        "accepted, so PayPal Emulator's own calls to the local emulator cannot be redirected off this " +
         "machine. Using the default instead.",
     );
     return null;
@@ -127,39 +127,42 @@ function getMockUrlOverride(): string | null {
 }
 
 /**
- * The address Studio dials itself on, server-side. 127.0.0.1 rather than
+ * The address PayPal Emulator dials itself on, server-side. 127.0.0.1 rather than
  * localhost avoids IPv6 resolution mismatches on a self-call: a name that
  * resolves to ::1 first reaches nothing when the server is listening on IPv4
- * only, and the refusal reads as "Studio is down" rather than as the
+ * only, and the refusal reads as "PayPal Emulator is down" rather than as the
  * resolution mismatch it is.
  */
 const LOOPBACK_HOST = "127.0.0.1";
 
 /**
- * Base URL the local emulator is served from. Used internally by Studio's own
+ * Base URL the local emulator is served from. Used internally by PayPal Emulator's own
  * API client so it dogfoods the exact same endpoints the developer's SDK hits.
  */
 export function getMockBaseUrl(): string {
   return (
     getMockUrlOverride() ??
-    `http://${LOOPBACK_HOST}:${getStudioPort()}/api/mock`
+    `http://${LOOPBACK_HOST}:${getPayPalEmulatorPort()}/api/mock`
   );
 }
 
 /** Emulator URL for its HATEOAS links; Connect and the target card hand out the proxy (#1016, #1044). */
 export function getMockPublicUrl(): string {
-  return getMockUrlOverride() ?? `http://localhost:${getStudioPort()}/api/mock`;
+  return (
+    getMockUrlOverride() ??
+    `http://localhost:${getPayPalEmulatorPort()}/api/mock`
+  );
 }
 
-/** Studio's buyer-approval interstitial (app/approve/page.tsx). */
+/** PayPal Emulator's buyer-approval interstitial (app/approve/page.tsx). */
 const APPROVE_PATH = "/approve";
 
 /**
- * Studio's own origin, as the developer reaches it. Taken from STUDIO_MOCK_URL
- * when one is set (it is loopback-fenced above and names the port Studio is
- * actually served on), otherwise the port Studio is bound to.
+ * PayPal Emulator's own origin, as the developer reaches it. Taken from PAYPAL_EMULATOR_MOCK_URL
+ * when one is set (it is loopback-fenced above and names the port PayPal Emulator is
+ * actually served on), otherwise the port PayPal Emulator is bound to.
  */
-export function getStudioOrigin(): string {
+export function getPayPalEmulatorOrigin(): string {
   const override = getMockUrlOverride();
   if (override) {
     try {
@@ -168,36 +171,36 @@ export function getStudioOrigin(): string {
       // Not parseable — fall through to the default below.
     }
   }
-  return `http://localhost:${getStudioPort()}`;
+  return `http://localhost:${getPayPalEmulatorPort()}`;
 }
 
-/** The path Studio's recording proxy answers on, under Studio's own origin. */
+/** The path PayPal Emulator's recording proxy answers on, under PayPal Emulator's own origin. */
 const PROXY_PATH = "/api/paypal";
 
 /**
- * The URL a developer points `PAYPAL_API_BASE` at: Studio's recording proxy
+ * The URL a developer points `PAYPAL_API_BASE` at: PayPal Emulator's recording proxy
  * (app/api/paypal/[...path]/route.ts).
  *
  * One base URL for every mode, which is the proxy's whole promise — it
- * follows Studio's own API target, so switching between the local emulator
+ * follows PayPal Emulator's own API target, so switching between the local emulator
  * and the PayPal sandbox never changes the application's configuration.
  *
  * The one place this URL is composed. The guided journey's connect step, the
  * Connect wizard and the docs all say the same sentence to the developer, and
- * a second copy of it is how one of them ends up naming a port Studio is not
+ * a second copy of it is how one of them ends up naming a port PayPal Emulator is not
  * served on (#444).
  */
 export function getProxyBaseUrl(): string {
-  return `${getStudioOrigin()}${PROXY_PATH}`;
+  return `${getPayPalEmulatorOrigin()}${PROXY_PATH}`;
 }
 
 /**
- * The application_context URLs Studio sends with a subscription create — where
+ * The application_context URLs PayPal Emulator sends with a subscription create — where
  * PayPal returns the buyer after they approve or cancel.
  *
- * Studio's own /approve route, absolutely qualified: it is the surface that
+ * PayPal Emulator's own /approve route, absolutely qualified: it is the surface that
  * already speaks about an approval (the emulator hands out the same path, and
- * reviseSubscriber links to it), so the return leg lands back in Studio
+ * reviseSubscriber links to it), so the return leg lands back in PayPal Emulator
  * instead of on the public internet — the previous https://example.com/return
  * made that leg impossible to follow. PayPal appends its own query
  * (?subscription_id=…&token=…) on the way back; `cancelled=1` is what
@@ -207,13 +210,13 @@ export function getApprovalReturnUrls(): {
   returnUrl: string;
   cancelUrl: string;
 } {
-  const approve = `${getStudioOrigin()}${APPROVE_PATH}`;
+  const approve = `${getPayPalEmulatorOrigin()}${APPROVE_PATH}`;
   return { returnUrl: approve, cancelUrl: `${approve}?cancelled=1` };
 }
 
 /**
  * Returns the base API URL for the current mode. In offline mode this points at
- * Studio's own emulator so no network or PayPal account is required. Async
+ * the local emulator so no network or PayPal account is required. Async
  * because offline detection consults the persisted data-source flag.
  */
 export async function getApiBase(): Promise<string> {
@@ -233,7 +236,7 @@ export function getSandboxApiBase(): string {
 }
 
 /**
- * Deliberate test seam: point Studio's PayPal client at a local stand-in.
+ * Deliberate test seam: point PayPal Emulator's PayPal client at a local stand-in.
  *
  * Webhook signature verification is a security path, and the only way to
  * exercise its SUCCESS / FAILURE / no-answer branches end-to-end is to
@@ -241,17 +244,17 @@ export function getSandboxApiBase(): string {
  * never become a production bypass:
  *
  *   • environment variable only — a browser session, or anything that reaches
- *     Studio's unauthenticated UI, can never set it;
+ *     PayPal Emulator's unauthenticated UI, can never set it;
  *   • LOOPBACK ONLY — the value must resolve to this machine, so it cannot
- *     redirect Studio's credentialed calls to somebody else's host.
+ *     redirect PayPal Emulator's credentialed calls to somebody else's host.
  */
 export function getApiBaseOverride(): string | null {
-  const raw = process.env.STUDIO_PAYPAL_API_BASE?.trim();
+  const raw = process.env.PAYPAL_EMULATOR_PAYPAL_API_BASE?.trim();
   if (!raw) return null;
   if (!isLocalOrigin(raw)) {
     warnOnce(
       "remote-api-base-override",
-      `[studio] Ignoring STUDIO_PAYPAL_API_BASE=${raw}: only a loopback ` +
+      `[paypal-emulator] Ignoring PAYPAL_EMULATOR_PAYPAL_API_BASE=${raw}: only a loopback ` +
         "address is accepted, so credentialed calls cannot be redirected off " +
         "this machine.",
     );
@@ -259,7 +262,7 @@ export function getApiBaseOverride(): string | null {
   }
   warnOnce(
     "api-base-override",
-    `[studio] STUDIO_PAYPAL_API_BASE=${raw}: PayPal API calls (including ` +
+    `[paypal-emulator] PAYPAL_EMULATOR_PAYPAL_API_BASE=${raw}: PayPal API calls (including ` +
       "webhook signature verification) go to that local stand-in, not to " +
       "PayPal. For testing only.",
   );
@@ -292,10 +295,10 @@ export const MAX_FORWARD_URL_LENGTH = 2048;
  * one says what to do instead.
  *
  * LOOPBACK ONLY, on the fixed allowlist `isLocalOrigin` keeps: the same fence
- * STUDIO_MOCK_URL and STUDIO_PAYPAL_API_BASE sit behind above. A browser
- * session must not be able to send Studio's deliveries, which can carry payer
+ * PAYPAL_EMULATOR_MOCK_URL and PAYPAL_EMULATOR_PAYPAL_API_BASE sit behind above. A browser
+ * session must not be able to send PayPal Emulator's deliveries, which can carry payer
  * details, off this machine. A LAN or container host stays possible through
- * STUDIO_FORWARD_URL, which only whoever starts the process can set.
+ * PAYPAL_EMULATOR_FORWARD_URL, which only whoever starts the process can set.
  *
  * "" is not judged here: it is how a caller asks to clear the target. Only
  * a value with something in it is a URL to check, and whitespace is refused
@@ -316,13 +319,13 @@ export function forwardTargetProblem(value: string): string | null {
   try {
     url = new URL(value);
   } catch {
-    return "Studio cannot read that as a URL. Enter the full address, for example http://localhost:3000/api/webhooks/paypal.";
+    return "PayPal Emulator cannot read that as a URL. Enter the full address, for example http://localhost:3000/api/webhooks/paypal.";
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return "Studio delivers webhooks over HTTP, so the URL has to start with http:// or https://.";
+    return "PayPal Emulator delivers webhooks over HTTP, so the URL has to start with http:// or https://.";
   }
   if (!isLocalOrigin(value)) {
-    return `Settings only forwards to this machine: localhost, 127.0.0.1 or [::1]. To forward to ${url.hostname}, set STUDIO_FORWARD_URL in Studio's environment and restart Studio.`;
+    return `Settings only forwards to this machine: localhost, 127.0.0.1 or [::1]. To forward to ${url.hostname}, set PAYPAL_EMULATOR_FORWARD_URL in PayPal Emulator's environment and restart PayPal Emulator.`;
   }
   return null;
 }
@@ -330,12 +333,12 @@ export function forwardTargetProblem(value: string): string | null {
 /**
  * The forward target in effect and where it came from, or null when none is.
  *
- * STUDIO_FORWARD_URL wins whenever it is set: whoever starts the process has
- * the last word, the way STUDIO_OFFLINE=1 outranks the sidebar's API target.
+ * PAYPAL_EMULATOR_FORWARD_URL wins whenever it is set: whoever starts the process has
+ * the last word, the way PAYPAL_EMULATOR_OFFLINE=1 outranks the sidebar's API target.
  * Set but empty counts as unset, as it always has (`hasForwardUrl` read it
- * with `!!`), which is what lets the e2e servers write `STUDIO_FORWARD_URL:
+ * with `!!`), which is what lets the e2e servers write `PAYPAL_EMULATOR_FORWARD_URL:
  * ""` to mean "no target". Otherwise the target saved in Settings, read from
- * .studio/state.json on every call, so a save reaches the next delivery with
+ * .paypal-emulator/state.json on every call, so a save reaches the next delivery with
  * no restart.
  *
  * The stored value is checked again on the way out. Settings only ever
@@ -346,7 +349,7 @@ export function forwardUrlSetting(): {
   url: string;
   source: ForwardUrlSource;
 } | null {
-  const fromEnv = process.env.STUDIO_FORWARD_URL;
+  const fromEnv = process.env.PAYPAL_EMULATOR_FORWARD_URL;
   if (fromEnv) return { url: fromEnv, source: "env" };
   const stored = storedForwardUrlSync();
   if (!stored) return null;
@@ -354,7 +357,7 @@ export function forwardUrlSetting(): {
   if (problem) {
     warnOnce(
       "stored-forward-url-refused",
-      `[studio] Ignoring the forward target stored in state.json: ${problem}`,
+      `[paypal-emulator] Ignoring the forward target stored in state.json: ${problem}`,
     );
     return null;
   }
@@ -362,8 +365,8 @@ export function forwardUrlSetting(): {
 }
 
 /**
- * Returns the URL Studio forwards received PayPal webhooks to, or "" when
- * none is set. Optional: with no target, Studio still receives and logs
+ * Returns the URL PayPal Emulator forwards received PayPal webhooks to, or "" when
+ * none is set. Optional: with no target, PayPal Emulator still receives and logs
  * events but doesn't forward them.
  * Example: http://localhost:3000/api/webhooks/paypal (your app on the default port)
  */
@@ -377,12 +380,12 @@ export function hasForwardUrl(): boolean {
 }
 
 /**
- * The target saved in Settings that STUDIO_FORWARD_URL is outranking, or
+ * The target saved in Settings that PAYPAL_EMULATOR_FORWARD_URL is outranking, or
  * null. The locked Settings field names it, because it takes over deliveries
  * again the moment the variable is unset, and nothing else would say so.
  */
 export function shadowedForwardUrl(): string | null {
-  if (!process.env.STUDIO_FORWARD_URL) return null;
+  if (!process.env.PAYPAL_EMULATOR_FORWARD_URL) return null;
   const stored = storedForwardUrlSync();
   return stored && forwardTargetProblem(stored) === null ? stored : null;
 }
@@ -390,28 +393,28 @@ export function shadowedForwardUrl(): string | null {
 /**
  * Whether the development-only forward bypass is on.
  *
- * By default Studio does NOT relay a delivery it could not authenticate (see
- * lib/webhook-policy.ts). STUDIO_FORWARD_UNVERIFIED=true lifts that for local
+ * By default PayPal Emulator does NOT relay a delivery it could not authenticate (see
+ * lib/webhook-policy.ts). PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true lifts that for local
  * development — so you can drive your handler's own rejection path with a
- * payload Studio has already judged forged. An environment variable, never a
- * UI toggle: only whoever starts the process can grant it, and Studio itself
+ * payload PayPal Emulator has already judged forged. An environment variable, never a
+ * UI toggle: only whoever starts the process can grant it, and PayPal Emulator itself
  * only ever binds loopback.
  */
 export function getUnverifiedForwardOverride(): boolean {
   return resolveUnverifiedForwardOverride(
-    process.env.STUDIO_FORWARD_UNVERIFIED,
+    process.env.PAYPAL_EMULATOR_FORWARD_UNVERIFIED,
   );
 }
 
 /**
- * Whether `url` is Studio's own approval page: the origin and path
+ * Whether `url` is PayPal Emulator's own approval page: the origin and path
  * {@link getApprovalReturnUrls} hands out, whatever query follows, so the
  * cancel leg's `?cancelled=1` matches too. The approval card reads it so the
  * dashboard overlay can settle in place instead of hard-navigating to the
  * page it already shows (#1022). Exact by construction: the same function
  * that built the URL decides, however the developer typed the host.
  */
-export function isStudioApprovalPage(url: string | undefined): boolean {
+export function isPayPalEmulatorApprovalPage(url: string | undefined): boolean {
   if (!url) return false;
   const page = new URL(getApprovalReturnUrls().returnUrl);
   try {

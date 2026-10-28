@@ -12,13 +12,13 @@
  *      /setup — the developer's sandbox has apparently vanished;
  *   3. they press "Start offline instead", which writes
  *      `{ dataSource: "mock", config: {} }` over the top. Profile secrets,
- *      the active selection, `studio_tunnel_webhook_ids` and the sync window
+ *      the active selection, `paypal_emulator_tunnel_webhook_ids` and the sync window
  *      are all gone, with no copy anywhere.
  *
  * A missing file IS a fresh install; a file that exists but cannot be read is
  * a developer's secrets. The two are separated now: the unreadable file is
  * moved aside to `state.json.corrupt-<timestamp>` and the reason is printed
- * before anything can overwrite it. Studio still boots (this runs inside the
+ * before anything can overwrite it. PayPal Emulator still boots (this runs inside the
  * database-file resolver, where throwing would take the whole app down), but
  * the bytes survive and can be renamed back.
  *
@@ -89,7 +89,7 @@ function unopenable(): NodeJS.ErrnoException {
   return err;
 }
 
-// Deferred so tempDataDir() above sets STUDIO_DATA_DIR before lib/state-store
+// Deferred so tempDataDir() above sets PAYPAL_EMULATOR_DATA_DIR before lib/state-store
 // first reads it. Belt and braces since #285: the dir is resolved per use.
 const {
   firstRunUnanswered,
@@ -123,7 +123,7 @@ function validStateJson(): string {
       config: {
         credential_profiles: JSON.stringify([PROFILE]),
         active_credential_profile: "marketplace",
-        studio_tunnel_webhook_ids: '["WH-OWNED-BY-STUDIO"]',
+        paypal_emulator_tunnel_webhook_ids: '["WH-OWNED-BY-PAYPAL-EMULATOR"]',
         sync_days: "7",
       },
     },
@@ -183,7 +183,7 @@ describe("an unreadable state.json", () => {
     expect(() => firstRunUnanswered()).toThrow(/could not read/);
 
     // Nothing moved aside, and the file is byte-identical under the name
-    // Studio reads.
+    // PayPal Emulator reads.
     expect(preservedFiles()).toEqual(before);
     injected.readFailure = null;
     expect(readFileSync(STATE_FILE, "utf8")).toBe(valid);
@@ -202,7 +202,7 @@ describe("an unreadable state.json", () => {
   it("is moved aside with its secrets intact before anything overwrites it", async () => {
     const corrupt = writeCorruptStateFile();
 
-    // The read that the dashboard layout's gate performs. Studio does not
+    // The read that the dashboard layout's gate performs. PayPal Emulator does not
     // throw here on purpose — `readState` runs on every database-file
     // resolution — so the file has to be rescued rather than defended.
     expect(firstRunUnanswered()).toBe(true);
@@ -226,7 +226,7 @@ describe("an unreadable state.json", () => {
     // Now the thing that used to destroy it: "Start offline instead".
     await setDataSource("mock");
 
-    // Studio carries on — the escape hatch still works, so a corrupt file
+    // PayPal Emulator carries on — the escape hatch still works, so a corrupt file
     // does not brick the dashboard.
     expect(JSON.parse(readFileSync(STATE_FILE, "utf8"))).toMatchObject({
       dataSource: "mock",
@@ -237,7 +237,7 @@ describe("an unreadable state.json", () => {
     expect(preservedFiles()).toEqual([preserved]);
     const rescued = readFileSync(join(dir, preserved!), "utf8");
     expect(rescued).toContain(SECRET);
-    expect(rescued).toContain("WH-OWNED-BY-STUDIO");
+    expect(rescued).toContain("WH-OWNED-BY-PAYPAL-EMULATOR");
   });
 
   it("refuses a profile write when the stored list itself is unreadable", async () => {

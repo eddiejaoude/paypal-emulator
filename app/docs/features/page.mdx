@@ -3,17 +3,17 @@ import { LANDING_CARDS } from "@/lib/features";
 
 # Every feature
 
-The landing page shows {LANDING_CARDS.length} cards, because a homepage that lists everything sells nothing. This is the complete inventory: what Studio ships today, one row per capability, with the page that covers it.
+The landing page shows {LANDING_CARDS.length} cards, because a homepage that lists everything sells nothing. This is the complete inventory: what PayPal Emulator ships today, one row per capability, with the page that covers it.
 
 Both surfaces render from one list: `lib/features.ts`. The homepage's cards are the entries in that list marked as highlights, so a feature can never appear there and be missing here. Adding a feature means adding a row.
 
 <FeatureMatrix />
 
-## What Studio does not do
+## What PayPal Emulator does not do
 
 Named, so the matrix above can be read as exhaustive:
 
-- **No hosted service.** There is no Studio account, no backend, and no telemetry. Studio is a Next.js app you run, with a SQLite file next to it.
+- **No hosted service.** There is no PayPal Emulator account, no backend, and no telemetry. PayPal Emulator is a Next.js app you run, with a SQLite file next to it.
 - **No stored card data.** Buyer approval offline is a page that flips a state machine, and with credentials it is PayPal's own checkout. A raw card number or CVV crossing the recording proxy is masked before the call is written to the log.
-- **No production dashboard.** There is no live mode at all: every call resolves to PayPal's sandbox or to the built-in emulator ([modes](/docs/modes)), and declaring live intent refuses startup. Studio is a development tool, not an ops console.
+- **No production dashboard.** There is no live mode at all: every call resolves to PayPal's sandbox or to the built-in emulator ([modes](/docs/modes)), and declaring live intent refuses startup. PayPal Emulator is a development tool, not an ops console.
 - **No PayPal APIs beyond these.** The emulator covers Orders v2 (cards and 3D Secure included), Billing (products, plans, subscriptions) v1, Customer Disputes v1, [Invoicing v2](/docs/invoicing), [Payouts v1](/docs/payouts), [Payment Method Tokens v3](/docs/vault), webhook management and verification, and OAuth, though the [recording proxy](/docs/api-proxy) forwards and records calls to any PayPal endpoint once you have credentials.

@@ -20,7 +20,7 @@
 
 /**
  * Round a money figure to two decimal places: the most minor units any
- * currency Studio handles carries (see {@link currencyExponent}), so the
+ * currency PayPal Emulator handles carries (see {@link currencyExponent}), so the
  * result is never finer than PayPal can hold.
  *
  * The one place that knowledge lives (#526), so a caller can never publish
@@ -134,7 +134,7 @@ export function formatWireValue(amount: number, currency: string): string {
 /**
  * ISO-4217 as PayPal wants it: three upper-case letters.
  *
- * The one declaration of what Studio accepts as a currency code (#545). The
+ * The one declaration of what PayPal Emulator accepts as a currency code (#545). The
  * Server Actions, the emulator's 400 rules (and the 422 find-eligible-methods
  * answers, #619), the MCP tools (which also advertise it as a JSON Schema
  * `pattern`), the Transaction Search filters and the catalog all test

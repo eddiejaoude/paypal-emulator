@@ -6,13 +6,13 @@ export const metadata = {
 
 # Invoicing
 
-Studio emulates [PayPal Invoicing v2](https://developer.paypal.com/docs/api/invoicing/v2/)
+PayPal Emulator emulates [PayPal Invoicing v2](https://developer.paypal.com/docs/api/invoicing/v2/)
 offline, at `/api/mock/v2/invoicing`. Invoicing is the API where the states
 that matter are reached by API calls rather than by a buyer clicking
 something (a draft nobody has seen, an invoice sent and unpaid, a deposit
 against a big job, a cancellation), so every one of them is one request away.
 
-Invoices live only in the offline database. Studio's sync does not mirror
+Invoices live only in the offline database. PayPal Emulator's sync does not mirror
 PayPal's Invoicing API, so the Invoices page and these endpoints are offline
 features, and the dashboard says so rather than showing an empty table in
 sandbox mode.
@@ -30,7 +30,7 @@ get wrong, so the emulator refuses to collapse it: `send` is what puts an
 invoice in front of a recipient, and only a `DRAFT` can be sent.
 
 PayPal also documents `SCHEDULED`, `MARKED_AS_PAID` and a dozen more statuses.
-Nothing in the v2 API reaches them (they are dashboard actions), so Studio
+Nothing in the v2 API reaches them (they are dashboard actions), so PayPal Emulator
 never puts an invoice in one instead of inventing a transition production does
 not offer.
 
@@ -118,7 +118,7 @@ as a single space), and a lower-case currency code such as `usd`. The
 dashboard shows those invoices as billed to "No recipient", with an "Unnamed
 item" line where the name is blank.
 
-Studio also sends a draft that names nobody: it goes to `SENT` with nobody to
+PayPal Emulator also sends a draft that names nobody: it goes to `SENT` with nobody to
 notify and nothing to collect when it has no items. Whether sandbox accepts
 that send has not been measured yet, so do not read the 201 on create as a
 promise about the send.
@@ -131,7 +131,7 @@ sandbox.
 ## The QR code
 
 `generate-qr-code` answers **PNG bytes** with `content-type: image/png`, as
-PayPal does: a genuine, scannable QR code, encoded by Studio's own
+PayPal does: a genuine, scannable QR code, encoded by PayPal Emulator's own
 `lib/qr.ts` (byte mode, error correction level M, no dependency) and decoded
 back to its payload by the test suite, so the image is never a lookalike.
 
@@ -141,7 +141,7 @@ Your `qr_config` is validated first, exactly as production validates it: a
 `details`. Omit them and you get PayPal's defaults: 500 × 500, `pay`.
 
 **What the code contains.** PayPal points its `pay` code at the hosted payer
-checkout and its `details` code at the invoice's hosted view. Studio hosts
+checkout and its `details` code at the invoice's hosted view. PayPal Emulator hosts
 neither page, so the codes carry the invoice's own two links instead:
 `details` encodes its `self` URL (the one `send` hands back), and `pay`
 encodes `…/payments`, the endpoint that settles the invoice offline. Two

@@ -5,7 +5,7 @@
  * There are two such answers and they are not the same news. PayPal may have
  * no such order (a wrong id, another account's), or PayPal may have described
  * the order and carried no money in that representation, which is what a
- * create answers unless the app asked for the full representation: Studio will
+ * create answers unless the app asked for the full representation: PayPal Emulator will
  * not invent a currency, so nothing is stored (lib/order-mapping.ts). While
  * the sync reported both as `null` the card said "was not found at PayPal" for
  * both, which is a false statement about a real order on the one surface a
@@ -22,7 +22,7 @@ import { RealApprovalCard } from "@/components/approval/real-approval-card";
 import { LEAVE_SNAPSHOT_ACTION, SYNC_SANDBOX_ACTION } from "@/lib/mode-copy";
 import { tempDataDir } from "../support/temp-data-dir";
 
-// Studio's PayPal client asks state.json whether the sandbox snapshot
+// PayPal Emulator's PayPal client asks state.json whether the sandbox snapshot
 // is on (#292) before every request, so it needs a data dir to ask.
 tempDataDir("real-approval-card");
 
@@ -213,7 +213,7 @@ describe("RealApprovalCard titles", () => {
       outcome: "approval in the snapshot",
       ret: { kind: "real-order", id: "O-SNAP-1", cancelled: false },
       snapshot: true,
-      title: "Approved at PayPal, not shown in Studio yet",
+      title: "Approved at PayPal, not shown in PayPal Emulator yet",
     },
   ])(
     "a $outcome has exactly one h1, its title",

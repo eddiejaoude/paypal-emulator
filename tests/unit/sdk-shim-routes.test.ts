@@ -1,10 +1,10 @@
 /**
- * The two routes behind Studio's v6 web SDK shim (#620).
+ * The two routes behind PayPal Emulator's v6 web SDK shim (#620).
  *
- *   - `core` serves the script: JavaScript, never cached, marked as Studio's,
+ *   - `core` serves the script: JavaScript, never cached, marked as PayPal Emulator's,
  *     and pointed at the origin the page loaded it from.
- *   - `approval` is the one Studio endpoint a developer's page fetches from
- *     its own origin, so it is the one place Studio sends CORS headers. The
+ *   - `approval` is the one PayPal Emulator endpoint a developer's page fetches from
+ *     its own origin, so it is the one place PayPal Emulator sends CORS headers. The
  *     boundaries that matter: a loopback Origin is echoed (never `*`), any
  *     other Origin is refused before anything is read, and refusals carry the
  *     headers too, so the shim can show the developer why.
@@ -33,7 +33,7 @@ let approval: typeof ApprovalRoute;
 let handlers: typeof HandlersModule;
 let bearer: string;
 
-// Imported after tempDataDir has pointed STUDIO_DATA_DIR at the throwaway
+// Imported after tempDataDir has pointed PAYPAL_EMULATOR_DATA_DIR at the throwaway
 // directory, the pattern every store-touching unit file here follows.
 beforeAll(async () => {
   core = await import("@/app/api/sdk-shim/v6/[revision]/core/route");
@@ -77,9 +77,9 @@ async function buyerApproves(id: string): Promise<void> {
 }
 
 describe("GET core", () => {
-  it("serves the shim as JavaScript, uncached, marked as Studio's, pointed at the origin that asked", async () => {
+  it("serves the shim as JavaScript, uncached, marked as PayPal Emulator's, pointed at the origin that asked", async () => {
     const res = await core.GET(
-      // Built by hand, not with loopbackRequest: the script's studioOrigin
+      // Built by hand, not with loopbackRequest: the script's paypalEmulatorOrigin
       // comes from the requesting URL, and this case asserts that with a
       // 127.0.0.1 address rather than the helper's localhost one.
       new Request("http://127.0.0.1:2999/api/sdk-shim/v6/1/core", {
@@ -92,10 +92,10 @@ describe("GET core", () => {
       "text/javascript; charset=utf-8",
     );
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(res.headers.get("x-studio-sdk-shim")).toBe("v6/1");
+    expect(res.headers.get("x-paypal-emulator-sdk-shim")).toBe("v6/1");
     const script = await res.text();
     expect(script).toContain("Not PayPal's SDK");
-    expect(script).toContain('"studioOrigin":"http://127.0.0.1:2999"');
+    expect(script).toContain('"paypalEmulatorOrigin":"http://127.0.0.1:2999"');
     expect(script).toContain(
       '"approvalUrl":"http://127.0.0.1:2999/api/sdk-shim/v6/1/approval"',
     );
@@ -134,7 +134,7 @@ describe("GET approval: CORS", () => {
     expect(res.status).toBe(403);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
     expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_FORBIDDEN_ORIGIN",
+      "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
     );
   });
 
@@ -149,7 +149,7 @@ describe("GET approval: CORS", () => {
     expect(res.status).toBe(404);
     expect(res.headers.get("access-control-allow-origin")).toBe(APP);
     expect(await res.json()).toMatchObject({
-      name: "STUDIO_TOKEN_NOT_FOUND",
+      name: "PAYPAL_EMULATOR_TOKEN_NOT_FOUND",
       message: expect.stringContaining("ORD-NOPE"),
     });
   });
@@ -224,14 +224,16 @@ describe("GET approval: what counts as approved", () => {
   ])("refuses %s with a 400", async (_, token) => {
     const res = await approval.GET(askApproval(token), ctx());
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ name: "STUDIO_MISSING_TOKEN" });
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_MISSING_TOKEN",
+    });
   });
 
   it("answers a revision it does not serve with a 404", async () => {
     const res = await approval.GET(askApproval("ORD-ANY"), ctx("2"));
     expect(res.status).toBe(404);
     expect(((await res.json()) as { name: string }).name).toBe(
-      "STUDIO_SDK_SHIM_REVISION",
+      "PAYPAL_EMULATOR_SDK_SHIM_REVISION",
     );
   });
 });

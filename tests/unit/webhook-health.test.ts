@@ -1,12 +1,12 @@
 /**
  * The one definition of webhook success (lib/webhook-health).
  *
- * Studio used to answer "is my handler working?" four different ways at
+ * PayPal Emulator used to answer "is my handler working?" four different ways at
  * once — 75% on the Overview, 92% on the Webhooks page, "0 of 20 covered" on
  * the coverage rail and "Failing" on Health — because each surface counted
  * different rows. These assertions pin the rules the shared function applies:
  * seeded samples never count, success means a 2xx from the handler, the rate
- * covers only what Studio offered to the handler, and with nothing real to
+ * covers only what PayPal Emulator offered to the handler, and with nothing real to
  * measure there is no percentage at all.
  */
 import { describe, expect, it } from "vitest";
@@ -90,7 +90,7 @@ describe("webhookHealth", () => {
     expect(health.rate).toBe(67);
   });
 
-  it("keeps deliveries Studio refused out of the rate entirely", () => {
+  it("keeps deliveries PayPal Emulator refused out of the rate entirely", () => {
     // A delivery the forward policy blocked never reached the handler, so it
     // is evidence neither for nor against it — but it is still reported.
     const health = webhookHealth([
@@ -104,7 +104,7 @@ describe("webhookHealth", () => {
   });
 
   it("reports no rate when real deliveries exist but none was forwarded", () => {
-    // No forward target: Studio holds the events and never offered them.
+    // No forward target: PayPal Emulator holds the events and never offered them.
     // 0% would blame a handler that was never called.
     const health = webhookHealth([delivery("WH-1"), delivery("WH-2")]);
 

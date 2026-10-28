@@ -3,7 +3,7 @@
  *
  * The webhook pipeline talks to exactly three places over the network — the
  * PayPal token endpoint, verify-webhook-signature, and the developer's
- * STUDIO_FORWARD_URL — and what the pipeline decides depends on which of the
+ * PAYPAL_EMULATOR_FORWARD_URL — and what the pipeline decides depends on which of the
  * three answered what. So the stub here ROUTES on the URL rather than
  * replaying a queue of responses: a test says "verify answers FAILURE" and
  * says nothing about the token exchange, and "was it forwarded?" is answered
@@ -125,7 +125,7 @@ function headerRecord(init: RequestInit): Record<string, string> {
  * names the app it was minted for, and the verify answer reads it back.
  */
 export function tokenForClient(clientId: string): string {
-  return `studio-test-token-${clientId}`;
+  return `paypal-emulator-test-token-${clientId}`;
 }
 
 /** The `webhook_id` a verify request asked about, if it named one. */

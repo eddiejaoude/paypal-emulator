@@ -148,7 +148,7 @@ export async function simulateDispute(
  * what happened: the call was answered, and the answer said no.
  */
 const EMULATOR_REFUSED =
-  "Studio's emulator refused that dispute action and gave no reason. " +
+  "The local emulator refused that dispute action and gave no reason. " +
   "Reload the page to see whether the dispute moved, then try again.";
 
 /** Accept liability — resolves in the buyer's favour and refunds. */
@@ -265,7 +265,7 @@ export async function sendDisputeMessage(
 /**
  * File evidence. The dashboard sends the structured evidence PayPal asks
  * for — a proof of fulfilment carries the carrier and tracking number — and
- * no documents: the API accepts uploads over multipart, and Studio records
+ * no documents: the API accepts uploads over multipart, and PayPal Emulator records
  * a document's name and size only, never a file.
  */
 export async function provideDisputeEvidence(
@@ -352,7 +352,7 @@ export async function makeDisputeOffer(
 
 /**
  * Accept the outstanding offer as the buyer. Real buyers do this in PayPal's
- * Resolution Center with their own credentials; Studio has no buyer, so the
+ * Resolution Center with their own credentials; PayPal Emulator has no buyer, so the
  * dashboard stands in for one — and PayPal refunds the offered amount, which
  * makes this a resolution rather than a move.
  */
@@ -365,7 +365,7 @@ export async function acceptDisputeOffer(
   return disputeAction(
     disputeId,
     "accept-offer",
-    { note: "Accepted by Studio's simulated buyer." },
+    { note: "Accepted by PayPal Emulator's simulated buyer." },
     WEBHOOK_EVENTS.DISPUTE_RESOLVED,
   );
 }

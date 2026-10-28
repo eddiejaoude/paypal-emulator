@@ -38,11 +38,11 @@ const CLIENT_ID = `AeFormClientId${"0".repeat(62)}7890`;
 const SECRET = `EFormSecret${"0".repeat(65)}1234`;
 
 const NAME_HINT =
-  "Yours to choose. PayPal cannot tell Studio the app's name, so this is how you will recognize it in the switcher.";
+  "Yours to choose. PayPal cannot tell PayPal Emulator the app's name, so this is how you will recognize it in the switcher.";
 const CLIENT_ID_HINT =
   "From the Sandbox tab of your app at developer.paypal.com, not the Live tab.";
 const SECRET_HINT =
-  "Stored in Studio's own data directory, readable only by you. Never sent anywhere except PayPal.";
+  "Stored in PayPal Emulator's own data directory, readable only by you. Never sent anywhere except PayPal.";
 const NAME_MISSING =
   "Give this sandbox a name so you can tell it from the next one.";
 const CLIENT_ID_SHORT =
@@ -129,7 +129,7 @@ describe("CredentialProfileForm", () => {
   ])(
     "the optional account email, %s: the save goes through, and only a real address is sent",
     async (_case, typed, sent) => {
-      // Studio only stores and shows this address (#1029), so no value of it
+      // PayPal Emulator only stores and shows this address (#1029), so no value of it
       // may stop a save. Blank and whitespace are absent, not "", as for
       // notes: the identity card renders it whenever it is non-null.
       const user = userEvent.setup();
@@ -263,7 +263,7 @@ describe("CredentialProfileForm", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.activeElement).toBe(
       screen.getByRole("group", {
-        name: "Fix 2 fields before Studio checks with PayPal",
+        name: "Fix 2 fields before PayPal Emulator checks with PayPal",
       }),
     );
   });
@@ -331,7 +331,7 @@ describe("CredentialProfileForm", () => {
 
     expect(actions.saveCredentialProfile).not.toHaveBeenCalled();
     const summary = screen.getByRole("group", {
-      name: "Fix 3 fields before Studio checks with PayPal",
+      name: "Fix 3 fields before PayPal Emulator checks with PayPal",
     });
     expect(document.activeElement).toBe(summary);
     expect(descriptionOf(clientIdField())).toBe(
@@ -357,7 +357,7 @@ describe("CredentialProfileForm", () => {
 
   it("a server refusal is announced and is the button's description", async () => {
     const refusal =
-      "Those credentials were refused by PayPal's sandbox. Studio is sandbox-only.";
+      "Those credentials were refused by PayPal's sandbox. PayPal Emulator is sandbox-only.";
     actions.saveCredentialProfile.mockResolvedValueOnce({
       success: false,
       error: refusal,

@@ -17,12 +17,12 @@ import { tempDataDir } from "../support/temp-data-dir";
 // hides their plaintext profiles under a name nothing looks for (#285).
 // `credentials: false` (no stored profile) is also what every `"sandbox"`
 // slot assertion below needs: with a profile stored the ids are recorded
-// under `sandbox:<id>` instead, so the developer's own `.studio` decided
+// under `sandbox:<id>` instead, so the developer's own `.paypal-emulator` decided
 // whether this file passed.
 tempDataDir("catalog-sandbox", { environment: "sandbox", credentials: false });
 
 const DIR = ".tmp-sandbox-unit";
-process.env.STUDIO_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;
+process.env.PAYPAL_EMULATOR_CATALOG_LOCKFILE = `${DIR}/paypal.catalog.lock.json`;
 
 // Stateful fake of the environment's live catalog, shared with the mocks.
 const h = vi.hoisted(() => ({
@@ -179,7 +179,7 @@ describe("sandbox apply (mocked PayPal)", () => {
     // A random per-call key only dedupes retries inside one apply. These keys
     // are derived from the logical identity, so a create whose id never
     // reached the lockfile is replayed — not duplicated — by the next apply.
-    expect(h.requestIds).toContain("catalog:product:STUDIO_PRO");
+    expect(h.requestIds).toContain("catalog:product:ACME_PRO");
     for (const p of desired.plans) {
       expect(h.requestIds).toContain(`catalog:plan:${p.key}`);
     }

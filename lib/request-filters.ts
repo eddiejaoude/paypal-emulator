@@ -117,8 +117,8 @@ export interface ApiLogFilter {
   /** The PayPal-Request-Id the call was sent with, exactly. */
   requestId?: string;
   /**
-   * One recorded call by Studio's own row id. Workflow runs use this to link
-   * each step to the exact proxy row named by `x-studio-log-id` (#361).
+   * One recorded call by PayPal Emulator's own row id. Workflow runs use this to link
+   * each step to the exact proxy row named by `x-paypal-emulator-log-id` (#361).
    */
   log?: string;
   /**
@@ -446,11 +446,11 @@ export interface RequestView {
 /** The longest view name, which is a label on a link rather than a note. */
 export const MAX_VIEW_NAME = 60;
 
-/** How many views Studio keeps. A list of links, not an archive. */
+/** How many views PayPal Emulator keeps. A list of links, not an archive. */
 export const MAX_SAVED_VIEWS = 20;
 
 /**
- * The views every Studio starts with. Built in rather than seeded into the
+ * The views every PayPal Emulator starts with. Built in rather than seeded into the
  * state file, so they cannot be edited into something else and a developer
  * who never saves one still has somewhere to start.
  */

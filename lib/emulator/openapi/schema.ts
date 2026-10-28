@@ -100,15 +100,15 @@ export const MALFORMED_BODY = "The request JSON is not well formed.";
  *   NOT_SUPPORTED               same page, "Create order → INVALID_REQUEST"
  *
  * The description on a PayPal 400 describes the ISSUE, not the field — every
- * `MISSING_REQUIRED_PARAMETER` in production reads the same. Studio's own
- * teaching text lives on the rules that are Studio's (lib/emulator/validate.ts
+ * `MISSING_REQUIRED_PARAMETER` in production reads the same. PayPal Emulator's own
+ * teaching text lives on the rules that are PayPal Emulator's (lib/emulator/validate.ts
  * and the per-API handlers), where it is not pretending to be PayPal's.
  *
  * Three entries are the exception, and are labelled as such: the sandbox
  * probe behind DOMAIN_TYPES and TYPE_ISSUES (issue #228) recorded
  * `details[].issue` NAMES, not descriptions, and so did the JSON-patch probe
  * behind MISMATCH_ISSUES (#418), so the wording of `INVALID_STRING_MAX_LENGTH`,
- * `INVALID_CAPTURE_TYPE` and `INVALID_PATCH_PATH` is Studio's. Nothing
+ * `INVALID_CAPTURE_TYPE` and `INVALID_PATCH_PATH` is PayPal Emulator's. Nothing
  * branches on a description — the contract suite compares `field` and `issue`
  * — but a comment claiming PayPal's authorship for text nobody measured
  * would be exactly the quiet infidelity that probe was run to find.

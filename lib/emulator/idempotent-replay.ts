@@ -10,7 +10,7 @@
  *
  * Every row says where its answer comes from. `sourced` means a PayPal
  * document states it, quoted in the row's `source`. `approximation` means no
- * document states it and Studio picked something defensible: those rows say so
+ * document states it and PayPal Emulator picked something defensible: those rows say so
  * in the row itself, because the docs page and a test read the word rather
  * than a comment. Six of the forty-six rows are sourced in every cell and
  * thirty-nine answer a status PayPal never documents, which is the honest
@@ -51,10 +51,10 @@
  * carries `event_types[].status` that neither the create nor the PATCH sends
  * (handlers/webhooks.ts). The subscription read DROPS the
  * `status_update_time` its own create carries (handlers/subscriptions.ts).
- * All three are Studio matching what sandbox sends on the write path, and
+ * All three are PayPal Emulator matching what sandbox sends on the write path, and
  * PayPal types the write and the read of each pair with ONE schema (`order`,
  * `webhook`, `subscription`), so a replay that answers the read shape answers
- * the documented resource rather than an invention of Studio's.
+ * the documented resource rather than an invention of PayPal Emulator's.
  *
  * The alternative weighed and not taken was freezing the two webhook rows to
  * match the payout, since both withhold a field on the write path on purpose.
@@ -62,7 +62,7 @@
  * schemas, so re-reading there answers a different object, while the webhook
  * create, PATCH and GET are all typed `webhook` upstream, whose
  * `event_type.status` is `readOnly` rather than absent. Freezing them would
- * have pinned Studio's narrower write body as the replay contract on an
+ * have pinned PayPal Emulator's narrower write body as the replay contract on an
  * operation PayPal documents no replay for at all, and the same argument
  * would then have taken the orders trio with it, which is the whole value of
  * those rows: a refund taken since the capture shows up in the replay.
@@ -85,7 +85,7 @@
  *    for anything API-shaped), it is the machine-readable artefact this repo
  *    already vendors and validates against, and Orders v2 says `200` for its
  *    own capture in the same words. The guideline's `201` is recorded here so
- *    a reader meeting it is not left thinking Studio never saw it.
+ *    a reader meeting it is not left thinking PayPal Emulator never saw it.
  *
  * 2. What a replay answers AFTER the resource changed. Nothing in PayPal's
  *    documents, and no measurement in this repository, covers it: every
@@ -114,7 +114,7 @@ export interface ReplayFacet<T> {
   readonly basis: ReplayBasis;
   /**
    * The document and sentence that fixes the value, or — for an
-   * approximation — what Studio chose and why, with nothing to follow.
+   * approximation — what PayPal Emulator chose and why, with nothing to follow.
    */
   readonly source: string;
 }
@@ -189,34 +189,34 @@ const ORDERS_WINDOW = `Orders v2 PayPal-Request-Id: "The server stores keys for 
 const ORDERS_CREATE_200 = `Orders v2 orders.create: "A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows order details." ${SPECS}/checkout_orders_v2.json`;
 const ORDERS_CAPTURE_200 = `Orders v2 orders.capture: "A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows captured payment details." ${SPECS}/checkout_orders_v2.json`;
 const ORDERS_AUTHORIZE_200 = `Orders v2 orders.authorize: "A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows authorized payment details." ${SPECS}/checkout_orders_v2.json`;
-const ORDERS_TRACK_200 = `approximation: the 200 this document publishes for orders.track.create ("A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows tracker details.", ${SPECS}/checkout_orders_v2.json) describes a repeat of the capture_id and tracking_number pair, not a header replay, and handleAddTracking already answers that pair itself; Studio replays the header path as the same 200 rather than inventing a second status for it`;
-const ORDERS_TRACK_CURRENT_STATE = `approximation: the guideline sentence behind every current-state row is about PayPal-Request-Id, which this operation does not declare, so re-reading the order is Studio's choice, taken to match the orders rows beside it (${SPECS}/checkout_orders_v2.json)`;
-const ORDERS_TRACK_KEY = `approximation: orders.track.create declares no PayPal-Request-Id at all, its parameters being id, authorization and paypal_auth_assertion, because "Idempotency for trackers is based on the capture_id and tracking_number combination sent in the request body" (${SPECS}/checkout_orders_v2.json), so the header path is Studio's, on the default window`;
+const ORDERS_TRACK_200 = `approximation: the 200 this document publishes for orders.track.create ("A successful response to an idempotent request returns the HTTP 200 OK status code with a JSON response body that shows tracker details.", ${SPECS}/checkout_orders_v2.json) describes a repeat of the capture_id and tracking_number pair, not a header replay, and handleAddTracking already answers that pair itself; PayPal Emulator replays the header path as the same 200 rather than inventing a second status for it`;
+const ORDERS_TRACK_CURRENT_STATE = `approximation: the guideline sentence behind every current-state row is about PayPal-Request-Id, which this operation does not declare, so re-reading the order is PayPal Emulator's choice, taken to match the orders rows beside it (${SPECS}/checkout_orders_v2.json)`;
+const ORDERS_TRACK_KEY = `approximation: orders.track.create declares no PayPal-Request-Id at all, its parameters being id, authorization and paypal_auth_assertion, because "Idempotency for trackers is based on the capture_id and tracking_number combination sent in the request body" (${SPECS}/checkout_orders_v2.json), so the header path is PayPal Emulator's, on the default window`;
 
 const PAYMENTS_CAPTURE_200 = `Payments v2 authorizations.capture: "Demonstrates an idempotent capture request where the same PayPal-Request-Id is used, resulting in a 200 OK response with existing capture details." ${SPECS}/payments_payment_v2.json: the guideline's worked example keeps 201 for this same call (https://developer.paypal.com/reference/guidelines/idempotency/), but the per-API document wins, see this file's header`;
 const PAYMENTS_REFUND_200 = `Payments v2 captures.refund: "Demonstrates an idempotent refund request where the same PayPal-Request-Id is used, resulting in a 200 OK response with the existing refund details." ${SPECS}/payments_payment_v2.json`;
-const PAYMENTS_NO_WINDOW = `approximation: payments_payment_v2.json declares the PayPal-Request-Id header for this operation and states no retention anywhere, so Studio keeps its default window`;
+const PAYMENTS_NO_WINDOW = `approximation: payments_payment_v2.json declares the PayPal-Request-Id header for this operation and states no retention anywhere, so PayPal Emulator keeps its default window`;
 const REFUND_WINDOW =
   'REST requests, PayPal-Request-Id: "a user calls refund captured payment with the PayPal-Request-Id header that contains a unique user-provided ID. The user can make the call again with the same ID in the PayPal-Request-Id header for up to 45 days." https://developer.paypal.com/api/rest/requests/';
-const PAYMENTS_VOID_NO_STATUS = `approximation: payments_payment_v2.json declares the header for authorizations.void and documents no idempotent example, so the replayed status is Studio's; 204 is what the void itself answers`;
-const PAYMENTS_ELIGIBILITY_NO_HEADER = `approximation: payments_payment_v2.json declares no PayPal-Request-Id on find-eligible-methods, whose only headers are Authorization, PayPal-Auth-Assertion, User-Agent and PayPal-Client-Metadata-Id (${SPECS}/payments_payment_v2.json), so both the replay and its window are Studio's`;
+const PAYMENTS_VOID_NO_STATUS = `approximation: payments_payment_v2.json declares the header for authorizations.void and documents no idempotent example, so the replayed status is PayPal Emulator's; 204 is what the void itself answers`;
+const PAYMENTS_ELIGIBILITY_NO_HEADER = `approximation: payments_payment_v2.json declares no PayPal-Request-Id on find-eligible-methods, whose only headers are Authorization, PayPal-Auth-Assertion, User-Agent and PayPal-Client-Metadata-Id (${SPECS}/payments_payment_v2.json), so both the replay and its window are PayPal Emulator's`;
 
 const BILLING_WINDOW = `Subscriptions v1 PayPal-Request-Id: "The server stores keys for 72 hours." ${SPECS}/billing_subscriptions_v1.json`;
 const CATALOG_WINDOW = `Catalog Products v1 PayPal-Request-Id: "The server stores keys for 72 hours." ${SPECS}/catalogs_products_v1.json`;
-const BILLING_BOTH_STATUSES = `approximation: the document publishes both a 200 and a 201 response for this create and never says which one a replay gets (${SPECS}/billing_subscriptions_v1.json), so Studio follows the APIs that do say: 200`;
-const CATALOG_BOTH_STATUSES = `approximation: the document publishes both a 200 and a 201 response for this create and never says which one a replay gets (${SPECS}/catalogs_products_v1.json), so Studio follows the APIs that do say: 200`;
-const BILLING_NO_HEADER = `approximation: billing_subscriptions_v1.json declares PayPal-Request-Id on create and capture only, never on this operation, so both the replay and its window are Studio's`;
-const CATALOG_NO_HEADER = `approximation: catalogs_products_v1.json declares PayPal-Request-Id on the create only, never on this operation, so both the replay and its window are Studio's`;
-const ORDERS_NO_HEADER = `approximation: checkout_orders_v2.json declares no PayPal-Request-Id on this PATCH, so both the replay and its window are Studio's`;
+const BILLING_BOTH_STATUSES = `approximation: the document publishes both a 200 and a 201 response for this create and never says which one a replay gets (${SPECS}/billing_subscriptions_v1.json), so PayPal Emulator follows the APIs that do say: 200`;
+const CATALOG_BOTH_STATUSES = `approximation: the document publishes both a 200 and a 201 response for this create and never says which one a replay gets (${SPECS}/catalogs_products_v1.json), so PayPal Emulator follows the APIs that do say: 200`;
+const BILLING_NO_HEADER = `approximation: billing_subscriptions_v1.json declares PayPal-Request-Id on create and capture only, never on this operation, so both the replay and its window are PayPal Emulator's`;
+const CATALOG_NO_HEADER = `approximation: catalogs_products_v1.json declares PayPal-Request-Id on the create only, never on this operation, so both the replay and its window are PayPal Emulator's`;
+const ORDERS_NO_HEADER = `approximation: checkout_orders_v2.json declares no PayPal-Request-Id on this PATCH, so both the replay and its window are PayPal Emulator's`;
 const SUBSCRIPTION_CAPTURE_NO_STATUS = `approximation: the document publishes a 200 and a 202 for subscriptions.capture and states no replay status (${SPECS}/billing_subscriptions_v1.json); 202 is what the capture itself answers`;
 
-const VAULT_WINDOW = `Payment Tokens v3 PayPal-Request-Id: "The server stores keys for 3 hours." ${SPECS}/vault_payment_tokens_v3.json: SHORTER than Studio's default, so a vault replay stops before an orders one would`;
+const VAULT_WINDOW = `Payment Tokens v3 PayPal-Request-Id: "The server stores keys for 3 hours." ${SPECS}/vault_payment_tokens_v3.json: SHORTER than PayPal Emulator's default, so a vault replay stops before an orders one would`;
 const VAULT_SETUP_200 = `Payment Tokens v3 setup-tokens.create 200: "Idempotent response for a successful creation of setup token." ${SPECS}/vault_payment_tokens_v3.json`;
 const VAULT_PAYMENT_200 = `Payment Tokens v3 payment-tokens.create 200: "Idempotent response for a successful creation of payment token." ${SPECS}/vault_payment_tokens_v3.json`;
 
 const PAYOUTS_WINDOW = `Payouts v1 PayPal-Request-Id: "The server stores keys for 30 days." ${SPECS}/payments_payouts_batch_v1.json`;
-const PAYOUTS_NO_STATUS = `approximation: payments_payouts_batch_v1.json documents the 201 create and no replay status (its duplicate protection is documented on sender_batch_id instead), so 200 is Studio's`;
-const PAYOUTS_ITEM_NO_HEADER = `approximation: payouts-item.cancel declares no PayPal-Request-Id (${SPECS}/payments_payouts_batch_v1.json), so both the replay and its window are Studio's`;
+const PAYOUTS_NO_STATUS = `approximation: payments_payouts_batch_v1.json documents the 201 create and no replay status (its duplicate protection is documented on sender_batch_id instead), so 200 is PayPal Emulator's`;
+const PAYOUTS_ITEM_NO_HEADER = `approximation: payouts-item.cancel declares no PayPal-Request-Id (${SPECS}/payments_payouts_batch_v1.json), so both the replay and its window are PayPal Emulator's`;
 
 /**
  * Why the payout create is frozen while the batch it names is readable: the
@@ -234,13 +234,13 @@ const DISPUTE_LINKS_ONLY =
   "approximation: the action answers a links-only envelope that carries no dispute state, so a re-read would change the shape rather than refresh it";
 
 const NO_HEADER_DISPUTES =
-  "approximation: customer_disputes_v1.json contains no PayPal-Request-Id and no idempotency statement at all, so every part of this row is Studio's";
+  "approximation: customer_disputes_v1.json contains no PayPal-Request-Id and no idempotency statement at all, so every part of this row is PayPal Emulator's";
 const NO_HEADER_WEBHOOKS =
-  "approximation: notifications_webhooks_v1.json contains no PayPal-Request-Id and no idempotency statement at all, so every part of this row is Studio's";
+  "approximation: notifications_webhooks_v1.json contains no PayPal-Request-Id and no idempotency statement at all, so every part of this row is PayPal Emulator's";
 const NO_HEADER_INVOICING =
-  "approximation: invoicing_v2.json contains no PayPal-Request-Id and no idempotency statement at all, so every part of this row is Studio's";
+  "approximation: invoicing_v2.json contains no PayPal-Request-Id and no idempotency statement at all, so every part of this row is PayPal Emulator's";
 const NO_HEADER_OAUTH =
-  "approximation: no PayPal document declares PayPal-Request-Id for the token exchange, so replaying it at all is Studio's convenience";
+  "approximation: no PayPal document declares PayPal-Request-Id for the token exchange, so replaying it at all is PayPal Emulator's convenience";
 
 /** The guideline sentence every current-state row rests on. */
 const CURRENT_STATE =
@@ -357,7 +357,7 @@ function row(input: RowInput): ReplayRule {
  *
  * What that does NOT prove is the census direction: the list is typed by
  * hand, so a route added to the router and to neither the list nor this
- * table is held by nothing and replays on Studio's default with no test
+ * table is held by nothing and replays on PayPal Emulator's default with no test
  * failing. Dispatching cannot close that direction either, because it starts
  * from the rows. The list's own header says as much at length.
  */
@@ -770,7 +770,7 @@ export const DEFAULT_REPLAY_RULE: ReplayRule = {
   ),
   retentionMs: approximate(
     DEFAULT_RETENTION_MS,
-    "approximation: no row, so Studio's default window applies",
+    "approximation: no row, so PayPal Emulator's default window applies",
   ),
   reason:
     "An operation the table does not name replays exactly what it answered, for six hours.",

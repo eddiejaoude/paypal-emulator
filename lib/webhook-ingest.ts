@@ -50,7 +50,7 @@ import {
 import { processWebhookEvent } from "@/lib/webhook-processing";
 import {
   isEmulatorCertUrl,
-  isStudioTransmissionId,
+  isPayPalEmulatorTransmissionId,
   PAYPAL_AUTH_ALGO,
   verifyCertDelivery,
   verifyRawDelivery,
@@ -60,9 +60,9 @@ import { jsonError } from "@/lib/api-error";
 import { nowIso } from "@/lib/now";
 
 /**
- * PayPal Studio webhook proxy.
+ * PayPal Emulator webhook proxy.
  *
- * PayPal sends events here (via the Cloudflare tunnel). Studio:
+ * PayPal sends events here (via the Cloudflare tunnel). PayPal Emulator:
  *   1. Stores the raw payload + headers in the environment's SQLite file
  *      (persisted). One row per PayPal EVENT id, enforced by a UNIQUE index
  *      rather than by a look-before-insert two concurrent redeliveries could
@@ -72,7 +72,7 @@ import { nowIso } from "@/lib/now";
  *   2. Establishes what the delivery IS (see resolveVerification), on a
  *      5-second budget: PayPal wants its 2xx inside ~30s, and no answer in
  *      that window is the recoverable pending state, not a verdict.
- *   3. Forwards it to STUDIO_FORWARD_URL — only if the forward policy allows
+ *   3. Forwards it to PAYPAL_EMULATOR_FORWARD_URL — only if the forward policy allows
  *      it (lib/webhook-policy.ts). A tunnel delivery's forward is awaited
  *      inside ACKNOWLEDGMENT_WINDOW_MS, because the developer's handler's
  *      answer is what PayPal is told (#345); a loopback one is queued.
@@ -84,7 +84,7 @@ import { nowIso } from "@/lib/now";
  *        502  the handler refused it, timed out, or could not be reached,
  *             so PayPal redelivers on its own schedule and the redelivery
  *             is relayed again. PayPal's retries are the recovery path.
- *        503  Studio could not finish in time: verification is pending
+ *        503  PayPal Emulator could not finish in time: verification is pending
  *             (see redelivery), or too little of the window was left to
  *             give the handler MIN_FORWARD_BUDGET_MS.
  *      UI-driven actions use the other methods: PUT re-forwards, PATCH
@@ -98,14 +98,14 @@ import { nowIso } from "@/lib/now";
  * Fail-closed rules for the internet-facing path:
  *   • A request carrying a non-loopback `Origin` is refused outright — see
  *     forbiddenOrigin. It is never classified as a local delivery.
- *   • Tunnel-origin deliveries are refused outright when Studio has no
+ *   • Tunnel-origin deliveries are refused outright when PayPal Emulator has no
  *     registered tunnel webhook — with nothing registered, nothing legitimate
  *     can be arriving, so anything that does is forged.
- *   • A delivery Studio could not authenticate is NOT relayed to the
- *     developer's app. Studio stores it, shows it with the rejection reason,
+ *   • A delivery PayPal Emulator could not authenticate is NOT relayed to the
+ *     developer's app. PayPal Emulator stores it, shows it with the rejection reason,
  *     and stops there: passing a forged payload on with a "couldn't check
- *     this" header would make Studio the attacker's delivery mechanism.
- *   • Studio only acts on (mutates its tables for) events whose signature
+ *     this" header would make PayPal Emulator the attacker's delivery mechanism.
+ *   • PayPal Emulator only acts on (mutates its tables for) events whose signature
  *     PayPal confirmed.
  */
 
@@ -162,7 +162,7 @@ export async function readBodyCapped(
  * a held delivery can outlive the registration that received it, and
  * `getRegisteredTunnelWebhook()` only knows the current one. Otherwise the
  * current registration answers when it is that endpoint. Null for the seeded
- * STUDIO_TUNNEL_WEBHOOK_ID, which records no owner, and for a row stored
+ * PAYPAL_EMULATOR_TUNNEL_WEBHOOK_ID, which records no owner, and for a row stored
  * before owners were recorded whose endpoint is no longer registered; both
  * are asked about as the active profile.
  *
@@ -189,7 +189,7 @@ function webhookOwner(
  * the two paths must never be swapped:
  *
  *   tunnel — internet-reachable, so ONLY PayPal's verify-webhook-signature
- *            counts. Studio's offline signing key is published (SECURITY.md)
+ *            counts. PayPal Emulator's offline signing key is published (SECURITY.md)
  *            and the emulator's certificate is served to anyone who asks, so
  *            a locally-signed tunnel delivery proves nothing: anyone could
  *            have signed it. Never checked against either local scheme.
@@ -198,12 +198,12 @@ function webhookOwner(
  *              • the CERTIFICATE scheme, when PAYPAL-CERT-URL names the
  *                emulator's cert route — what every emulator and simulator
  *                delivery now carries, verified exactly as a handler would;
- *              • the offline HMAC, for the deliveries Studio signs without a
+ *              • the offline HMAC, for the deliveries PayPal Emulator signs without a
  *                certificate (poll-mode forwards, replayed samples).
  *            So tampering with either is caught, and the untampered ones stop
  *            being reported as "unverified". Anything else local — a replayed
  *            real PayPal delivery, a hand-rolled curl — carries no signature
- *            Studio can check and stays "unverified".
+ *            PayPal Emulator can check and stays "unverified".
  */
 export async function resolveVerification(opts: {
   origin: DeliveryOrigin;
@@ -272,7 +272,7 @@ export async function resolveVerification(opts: {
   }
 
   // The certificate scheme signs the webhook id, which PayPal sends no header
-  // for: an emulator delivery states it in x-studio-webhook-id. Reading it
+  // for: an emulator delivery states it in x-paypal-emulator-webhook-id. Reading it
   // back is safe precisely BECAUSE it is signed — an altered id cannot verify
   // against the delivery's signature, it can only make the check fail.
   if (
@@ -283,21 +283,22 @@ export async function resolveVerification(opts: {
       transmissionId: opts.transmissionId,
       transmissionTime: opts.headers["paypal-transmission-time"] ?? "",
       transmissionSig: opts.headers["paypal-transmission-sig"] ?? "",
-      webhookId: opts.headers["x-studio-webhook-id"] ?? EMULATOR_WEBHOOK_ID,
+      webhookId:
+        opts.headers["x-paypal-emulator-webhook-id"] ?? EMULATOR_WEBHOOK_ID,
       rawBody: opts.rawBody,
     })
-      ? "studio-signed"
+      ? "paypal-emulator-signed"
       : "failed";
   }
 
-  if (!isStudioTransmissionId(opts.transmissionId)) return "unverified";
+  if (!isPayPalEmulatorTransmissionId(opts.transmissionId)) return "unverified";
   return verifyRawDelivery({
     transmissionId: opts.transmissionId,
     transmissionTime: opts.headers["paypal-transmission-time"] ?? "",
     transmissionSig: opts.headers["paypal-transmission-sig"] ?? "",
     rawBody: opts.rawBody,
   })
-    ? "studio-signed"
+    ? "paypal-emulator-signed"
     : "failed";
 }
 
@@ -318,7 +319,7 @@ const SIGNATURE_HEADERS = [
  * PayPal event may be held for re-verification.
  *
  * Without this, any internet sender could post signature-less junk at the
- * tunnel during a PayPal outage and have Studio answer 503 forever, growing an
+ * tunnel during a PayPal outage and have PayPal Emulator answer 503 forever, growing an
  * unresolvable queue behind a retryable status. Unsigned garbage gets a
  * definitive answer (unverified → blocked) and a 2xx, so it is stored once,
  * never forwarded, and never retried at us.
@@ -361,11 +362,14 @@ export async function forwardStored(opts: ForwardStoredOpts): Promise<boolean> {
     buildForwardHeaders(
       opts.headers,
       {
-        "x-studio-signature-verification": opts.verification,
+        "x-paypal-emulator-signature-verification": opts.verification,
         // A relayed-despite-rejection delivery says so on the wire, so a
         // handler can refuse it even if the developer forgot the flag is on.
         ...(opts.decision.overridden
-          ? { "x-studio-forward-override": opts.decision.blockReason ?? "" }
+          ? {
+              "x-paypal-emulator-forward-override":
+                opts.decision.blockReason ?? "",
+            }
           : {}),
       },
       opts.verificationWebhookId,
@@ -381,7 +385,7 @@ export async function forwardStored(opts: ForwardStoredOpts): Promise<boolean> {
   // its outcome lands on the row after that broadcast has been and gone.
   // Without this, a journey page showing the handler step sits on "waiting"
   // until some unrelated nudge happens along, and the developer refreshes by
-  // hand to see a result Studio already had (#444).
+  // hand to see a result PayPal Emulator already had (#444).
   eventBus.emit(REFRESH_UI);
   return result.ok;
 }
@@ -427,7 +431,7 @@ export const MIN_FORWARD_BUDGET_MS = 1_000;
  * refused, timed out, or could not be reached. A 502 is how PayPal learns
  * the event was not handled, so its documented retries (up to 25 over three
  * days) are what recover a failing handler, on PayPal's schedule rather than
- * one Studio made up.
+ * one PayPal Emulator made up.
  *
  * Bounded: the forward gets FORWARD_TIMEOUT_MS or whatever is left of the
  * window, whichever is less. With less than MIN_FORWARD_BUDGET_MS left, it
@@ -453,7 +457,7 @@ async function relayToApp(
   );
   if (forwardBudgetMs < MIN_FORWARD_BUDGET_MS) {
     console.warn(
-      `[studio] Not forwarding ${opts.rowId} on this attempt: less than ` +
+      `[paypal-emulator] Not forwarding ${opts.rowId} on this attempt: less than ` +
         `${MIN_FORWARD_BUDGET_MS / 1000}s of PayPal's acknowledgment window ` +
         "was left for your handler. PayPal will redeliver it.",
     );
@@ -490,9 +494,9 @@ async function storedAttemptOf(
 }
 
 /**
- * Apply a verified event to Studio's own tables, recording the outcome as an
+ * Apply a verified event to PayPal Emulator's own tables, recording the outcome as an
  * explicit true/false with its reason. Fire-and-forget: the delivery is
- * already stored, and Studio's own processing has no time bound and is not
+ * already stored, and PayPal Emulator's own processing has no time bound and is not
  * PayPal's concern, so it must not stall the acknowledgment. The handler's
  * answer is the one thing that does wait, bounded (see relayToApp).
  *
@@ -502,7 +506,7 @@ async function storedAttemptOf(
  *
  * `owner` is the profile the delivery was verified as (webhookOwner), null
  * for the active profile: any PayPal read the processing needs, such as a
- * plan Studio has not synced, asks as that same app, because it is the app
+ * plan PayPal Emulator has not synced, asks as that same app, because it is the app
  * the delivery's subscriptions live in.
  */
 export function processStored(
@@ -518,7 +522,7 @@ export function processStored(
   )
     .catch((error: unknown): ProcessRecord => {
       console.warn(
-        "[studio] webhook processing failed",
+        "[paypal-emulator] webhook processing failed",
         { rowId, eventType },
         error,
       );
@@ -527,7 +531,7 @@ export function processStored(
     .then((record) => setProcessed(rowId, record))
     .catch((error: unknown) => {
       console.warn(
-        "[studio] could not record webhook processing outcome",
+        "[paypal-emulator] could not record webhook processing outcome",
         { rowId },
         error,
       );
@@ -544,23 +548,23 @@ export function logForwardDecision(
   const what = `${eventType} (${transmissionId})`;
   if (overridden) {
     console.warn(
-      `[studio] FORWARDING REJECTED WEBHOOK ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
+      `[paypal-emulator] FORWARDING REJECTED WEBHOOK ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
         `Relayed anyway because ${UNVERIFIED_FORWARD_ENV}=true. Development only.`,
     );
     return;
   }
   console.warn(
-    `[studio] Not forwarding ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
+    `[paypal-emulator] Not forwarding ${what}: ${FORWARD_BLOCK_REASONS[reason]} ` +
       `Inspect it on /dashboard/webhooks.`,
   );
 }
 
 /**
- * Another attempt of an event Studio already has a row for.
+ * Another attempt of an event PayPal Emulator already has a row for.
  *
  * Three cases, by what the row already is:
  *
- *   1. VERIFIED. The attempt reaches the app, as it would with no Studio in
+ *   1. VERIFIED. The attempt reaches the app, as it would with no PayPal Emulator in
  *      between, and the app's answer is what PayPal is told (relayToApp).
  *      That is what lets a handler's de-duplication meet PayPal's real
  *      redeliveries, and what lets PayPal's retries recover a handler that
@@ -569,19 +573,19 @@ export function logForwardDecision(
  *      verified event says nothing about the headers riding with it. An
  *      attempt that does not verify is acknowledged and dropped; one PayPal
  *      could not be asked about gets a 503 so PayPal tries again. Nothing is
- *      stored again and Studio does not process the event again.
+ *      stored again and PayPal Emulator does not process the event again.
  *   2. Rejected (failed, or terminally unverified). Acknowledged and nothing
  *      else: no redelivery can make it forwardable.
  *   3. HELD for verification. This attempt resolves it: if PayPal now answers
  *      SUCCESS the row is promoted, processed, and the attempt relayed; if
  *      FAILURE, it becomes terminally failed; if there is still no answer,
- *      Studio keeps holding and asks for another redelivery.
+ *      PayPal Emulator keeps holding and asks for another redelivery.
  *
- * Studio's side stays once per event under concurrency: the conditional
+ * PayPal Emulator's side stays once per event under concurrency: the conditional
  * UPDATE in resolvePendingVerification means only one concurrent attempt can
  * promote the row, so only one processes it. Every verified attempt is
  * relayed, the losers included, because PayPal would have delivered each of
- * them. Not once ACROSS A CRASH: if Studio dies between the promotion and the
+ * them. Not once ACROSS A CRASH: if PayPal Emulator dies between the promotion and the
  * forward, the row is left verified and unforwarded, visible in the UI with
  * retry available, and PayPal, which never got its 2xx, redelivers it.
  */
@@ -629,7 +633,7 @@ export async function redelivery(opts: {
       );
     }
     console.warn(
-      `[studio] Not relaying another attempt of ${eventType} (${existing.id}): ` +
+      `[paypal-emulator] Not relaying another attempt of ${eventType} (${existing.id}): ` +
         `its own signature came back ${verification}. The stored event is unchanged.`,
     );
     return NextResponse.json(
@@ -670,7 +674,7 @@ export async function redelivery(opts: {
       eventBus.emit(WEBHOOK_RECEIVED);
       emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
       console.warn(
-        `[studio] Verification recovered for ${eventType} (${existing.id}): ` +
+        `[paypal-emulator] Verification recovered for ${eventType} (${existing.id}): ` +
           `PayPal confirmed the signature on redelivery.`,
       );
     } else if ((await getEvent(existing.id))?.verification !== "verified") {
@@ -716,14 +720,14 @@ export async function handleDelivery(
   tunnelWebhookId: string | null,
   origin: DeliveryOrigin,
 ): Promise<NextResponse> {
-  // PayPal's clock starts when the request arrives, not when Studio is ready
+  // PayPal's clock starts when the request arrives, not when PayPal Emulator is ready
   // to forward it.
   const ackDeadlineEpochMs = Date.now() + ACKNOWLEDGMENT_WINDOW_MS;
   const rawBody = await readBodyCapped(req, MAX_BODY_BYTES);
   if (rawBody === null) {
     return jsonError(
       413,
-      "STUDIO_PAYLOAD_TOO_LARGE",
+      "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
       `A webhook delivery may not exceed ${MAX_BODY_BYTES} bytes. Real ` +
         "PayPal payloads are a few KB.",
     );
@@ -747,9 +751,10 @@ export async function handleDelivery(
   }
 
   const transmissionId =
-    req.headers.get("paypal-transmission-id") ?? `studio-${Date.now()}`;
+    req.headers.get("paypal-transmission-id") ??
+    `paypal-emulator-${Date.now()}`;
 
-  // ── Is this another attempt of an event Studio already has? ─────────────
+  // ── Is this another attempt of an event PayPal Emulator already has? ─────────────
   // PayPal redelivers any event it did not get a 2xx for: one held for
   // verification, one the developer's handler refused, and occasionally one
   // that was fine. Keyed on the event id in the BODY, the identifier that
@@ -792,7 +797,7 @@ export async function handleDelivery(
     // registration would be a different question about the same bytes: the
     // webhook id is inside the signature, so a tunnel that re-registered
     // between the two attempts would make PayPal answer FAILURE for a
-    // genuine event, and the id Studio then forwards would not be the one it
+    // genuine event, and the id PayPal Emulator then forwards would not be the one it
     // checked.
     tunnelWebhookId: known?.verificationWebhookId ?? tunnelWebhookId,
     tunnelWebhookOwner,
@@ -804,7 +809,7 @@ export async function handleDelivery(
     // within ~30 seconds, and the slowest case is exactly the one that ends
     // in UNAVAILABLE. One attempt, 5 seconds: no answer inside that budget
     // is already the recoverable pending state, which the 503 + Retry-After
-    // below turns into a redelivery Studio can resolve properly. The
+    // below turns into a redelivery PayPal Emulator can resolve properly. The
     // re-verify PATCH path keeps the client's generous defaults — it answers
     // to an operator watching a button, not to PayPal's clock.
     verifyBudget: { timeoutMs: 5000, retries: 0 },
@@ -821,7 +826,7 @@ export async function handleDelivery(
     });
   }
 
-  // What may leave Studio is decided ONCE, here, and recorded on the event.
+  // What may leave PayPal Emulator is decided ONCE, here, and recorded on the event.
   const decision = decideForward({
     verification,
     origin,
@@ -856,7 +861,7 @@ export async function handleDelivery(
   if (!isNew) {
     // Lost the insert to a concurrent attempt of the SAME event, which found
     // no row when this one looked: handled as the redelivery it is, so both
-    // attempts reach the app and Studio still stores and processes once. A
+    // attempts reach the app and PayPal Emulator still stores and processes once. A
     // colliding transmission id on different bytes has no stored attempt and
     // is acknowledged and dropped.
     const twin =
@@ -888,15 +893,15 @@ export async function handleDelivery(
   emitTransfer({ kind: "webhook", direction: "inbound", outcome: "ok" });
 
   // Act on the event only when PayPal confirmed the signature — a forged,
-  // held, or unverifiable delivery must not mutate Studio's tables. (The
+  // held, or unverifiable delivery must not mutate PayPal Emulator's tables. (The
   // event is still stored above and visible in the UI with its state.)
-  // Locally Studio-signed deliveries are NOT processed here: the emulator
+  // Locally PayPal Emulator-signed deliveries are NOT processed here: the emulator
   // action that fired one already applied its own transition.
   if (verification === "verified") {
     processStored(transmissionId, eventType, rawBody, tunnelWebhookOwner);
   }
 
-  // A delivery Studio could not get a verdict for is NOT acknowledged: a 2xx
+  // A delivery PayPal Emulator could not get a verdict for is NOT acknowledged: a 2xx
   // would tell PayPal the event is handled and it would never send it again,
   // stranding a legitimate event behind a temporary outage. 503 asks PayPal
   // to redeliver (up to 25 times over 3 days, per its documented retry
@@ -908,7 +913,7 @@ export async function handleDelivery(
     );
   }
 
-  // Tunnel-origin callers get a bare body — Studio owes an unauthenticated
+  // Tunnel-origin callers get a bare body — PayPal Emulator owes an unauthenticated
   // sender nothing beyond "your bytes arrived" — and a status that is the
   // developer's handler's answer (relayToApp). Local callers (curl, the
   // emulator, your own scripts) get the outcome, so a refusal is never
@@ -930,7 +935,7 @@ export async function handleDelivery(
       received: true,
       verification,
       // `forwarding`, not `forwarded`: a loopback relay is queued rather than
-      // awaited, so at this point Studio knows only whether it started one.
+      // awaited, so at this point PayPal Emulator knows only whether it started one.
       // Whether the app ACCEPTED it lands on the row as a forward attempt —
       // read it from the event, or from the Webhooks feed.
       forwarding,
@@ -948,11 +953,11 @@ export async function handleDelivery(
 }
 
 /**
- * Retry a stored delivery — re-sends its payload to STUDIO_FORWARD_URL.
+ * Retry a stored delivery — re-sends its payload to PAYPAL_EMULATOR_FORWARD_URL.
  * Driven by the Webhooks UI retry button (PUT). Does not involve PayPal at
  * all.
  *
- * Obeys the SAME forward policy as the receive path: a delivery Studio
+ * Obeys the SAME forward policy as the receive path: a delivery PayPal Emulator
  * refused to relay cannot be relayed by clicking retry either. Re-deciding it
  * here (rather than trusting the stored flag alone) also means an event
  * blocked while the bypass was off becomes retryable once it is on, and stops
@@ -963,8 +968,8 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   if (!event) {
     return jsonError(
       404,
-      "STUDIO_EVENT_NOT_FOUND",
-      `Studio has no stored delivery with id ${eventId}.`,
+      "PAYPAL_EMULATOR_EVENT_NOT_FOUND",
+      `PayPal Emulator has no stored delivery with id ${eventId}.`,
     );
   }
 
@@ -972,7 +977,7 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   if (!forwardUrl) {
     return jsonError(
       422,
-      "STUDIO_FORWARD_URL_MISSING",
+      "PAYPAL_EMULATOR_FORWARD_URL_MISSING",
       `No forward target is set, so there is nowhere to re-send this ` +
         `delivery. ${SET_FORWARD_TARGET_NEXT_STEP}`,
     );
@@ -982,7 +987,7 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   // rather than trusting the block reason stored on the row. That column
   // records what was decided AT RECEIPT, and it is NULL for every event
   // stored before it existed: trusting it would let a pre-upgrade `failed`
-  // delivery retry straight past the policy. An origin Studio never recorded
+  // delivery retry straight past the policy. An origin PayPal Emulator never recorded
   // reads as "unknown", which fails closed.
   const verification = event.verification ?? "unverified";
   const origin = event.origin ?? "unknown";
@@ -995,10 +1000,10 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
   if (!decision.forward) {
     return jsonError(
       403,
-      "STUDIO_FORWARD_BLOCKED",
+      "PAYPAL_EMULATOR_FORWARD_BLOCKED",
       decision.blockReason
         ? FORWARD_BLOCK_REASONS[decision.blockReason]
-        : "Studio will not forward this delivery.",
+        : "PayPal Emulator will not forward this delivery.",
       { blockReason: decision.blockReason, verification, origin },
     );
   }
@@ -1008,10 +1013,10 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
     buildForwardHeaders(
       event.headers,
       {
-        "x-studio-retry": "1",
-        "x-studio-signature-verification": verification,
+        "x-paypal-emulator-retry": "1",
+        "x-paypal-emulator-signature-verification": verification,
         ...(decision.overridden && decision.blockReason
-          ? { "x-studio-forward-override": decision.blockReason }
+          ? { "x-paypal-emulator-forward-override": decision.blockReason }
           : {}),
       },
       // A real PayPal delivery carries no id of its own, so without this the
@@ -1037,7 +1042,7 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
     // path; the envelope is what gives the failure a sentence to show.
     return jsonError(
       502,
-      "STUDIO_FORWARD_UNREACHABLE",
+      "PAYPAL_EMULATOR_FORWARD_UNREACHABLE",
       result.attempt.error ??
         `${forwardUrl} could not be reached, so the delivery was not ` +
           "re-sent.",
@@ -1048,7 +1053,7 @@ export async function retryForward(eventId: string): Promise<NextResponse> {
 }
 
 /**
- * Re-verify a held delivery — asks PayPal AGAIN about a delivery Studio is
+ * Re-verify a held delivery — asks PayPal AGAIN about a delivery PayPal Emulator is
  * holding. Driven by the Webhooks UI's "Re-verify signature" button (PATCH),
  * which replaces the retry button for held events: a retry would only re-send
  * a payload whose authenticity is still unknown, and no amount of forwarding
@@ -1059,14 +1064,14 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   if (!event) {
     return jsonError(
       404,
-      "STUDIO_EVENT_NOT_FOUND",
-      `Studio has no stored delivery with id ${eventId}.`,
+      "PAYPAL_EMULATOR_EVENT_NOT_FOUND",
+      `PayPal Emulator has no stored delivery with id ${eventId}.`,
     );
   }
   if (event.verification !== "verification-pending") {
     return jsonError(
       409,
-      "STUDIO_NOT_AWAITING_VERIFICATION",
+      "PAYPAL_EMULATOR_NOT_AWAITING_VERIFICATION",
       "Only a delivery awaiting verification can be re-verified. This " +
         `one is already ${event.verification ?? "unverified"}.`,
       { verification: event.verification ?? "unverified" },
@@ -1075,7 +1080,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   if (!hasStoredCredentials() || (await isOffline())) {
     return jsonError(
       409,
-      "STUDIO_REVERIFY_NEEDS_PAYPAL",
+      "PAYPAL_EMULATOR_REVERIFY_NEEDS_PAYPAL",
       "Re-verification asks PayPal directly, so it needs a saved sandbox " +
         "profile and an online mode.",
       { verification: event.verification },
@@ -1088,8 +1093,8 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   if (!event.verificationWebhookId) {
     return jsonError(
       409,
-      "STUDIO_VERIFICATION_ENDPOINT_UNKNOWN",
-      "Studio did not record which webhook endpoint received this " +
+      "PAYPAL_EMULATOR_VERIFICATION_ENDPOINT_UNKNOWN",
+      "PayPal Emulator did not record which webhook endpoint received this " +
         "delivery, so it cannot re-verify it against the right one.",
       { verification: event.verification },
     );
@@ -1110,9 +1115,9 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   if (owner && !readCredentialProfiles().some((p) => p.id === owner)) {
     return jsonError(
       409,
-      "STUDIO_VERIFICATION_OWNER_UNKNOWN",
+      "PAYPAL_EMULATOR_VERIFICATION_OWNER_UNKNOWN",
       "The sandbox app that received this delivery is no longer saved in " +
-        "Studio, so PayPal cannot be asked about its signature as that app. " +
+        "PayPal Emulator, so PayPal cannot be asked about its signature as that app. " +
         "The delivery stays held with that sandbox's data and is not " +
         "forwarded.",
       { verification: event.verification },
@@ -1204,7 +1209,7 @@ export async function reverifyDelivery(eventId: string): Promise<NextResponse> {
   // Still no answer — the delivery stays held, and stays re-verifiable.
   return jsonError(
     503,
-    "STUDIO_VERIFICATION_UNAVAILABLE",
+    "PAYPAL_EMULATOR_VERIFICATION_UNAVAILABLE",
     "PayPal still could not be reached to verify this delivery. It is " +
       "held, not rejected. Try again, or wait for PayPal to redeliver.",
     { verification: "verification-pending" },

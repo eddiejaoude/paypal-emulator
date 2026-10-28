@@ -1,13 +1,13 @@
 /**
  * The persisted credential-profile model (#274 phase 2) — what `state.json`
- * holds, and what Studio makes of it.
+ * holds, and what PayPal Emulator makes of it.
  *
  * Profiles are the ONLY credentials now: `.env.local` stopped being a
  * credential source, so every question that used to have an environment
  * variable as its answer has a stored profile as its answer instead, and
  * "there is no profile" has to be a first-class state rather than the
  * fall-through it used to be. The cases below are the ones a running server
- * cannot stage — malformed state, a profile written by an older Studio, an
+ * cannot stage — malformed state, a profile written by an older PayPal Emulator, an
  * active id naming something that was deleted.
  *
  * The real store against a throwaway data dir, deliberately: a mocked one
@@ -237,7 +237,7 @@ describe("deleting the active profile", () => {
   });
 });
 
-describe("STUDIO_OFFLINE", () => {
+describe("PAYPAL_EMULATOR_OFFLINE", () => {
   it("pins offline even with a stored profile", async () => {
     await addCredentialProfile({
       label: "One",
@@ -245,15 +245,42 @@ describe("STUDIO_OFFLINE", () => {
       secret: "b".repeat(40),
     });
     expect(envForDataSource("real")).toEqual({ sandbox: "one" });
-    process.env.STUDIO_OFFLINE = "1";
+    process.env.PAYPAL_EMULATOR_OFFLINE = "1";
     expect(pinnedOfflineByEnv()).toBe(true);
     expect(envForDataSource("real")).toBe("offline");
     // Exactly "1", not any truthy string: an unset-looking value must not pin
     // a developer offline by accident.
-    process.env.STUDIO_OFFLINE = "false";
+    process.env.PAYPAL_EMULATOR_OFFLINE = "false";
     expect(pinnedOfflineByEnv()).toBe(false);
     expect(envForDataSource("real")).toEqual({ sandbox: "one" });
-    delete process.env.STUDIO_OFFLINE;
+    delete process.env.PAYPAL_EMULATOR_OFFLINE;
+  });
+});
+
+describe("envForDataSource", () => {
+  it("maps mock to offline and real or unset to the active profile, with no live answer", async () => {
+    await addCredentialProfile({
+      label: "One",
+      clientId: "a".repeat(40),
+      secret: "b".repeat(40),
+    });
+    expect(envForDataSource("mock")).toBe("offline");
+    expect(envForDataSource("real")).toEqual({ sandbox: "one" });
+    // A profile, never chose mock.
+    expect(envForDataSource(null)).toEqual({ sandbox: "one" });
+
+    // A live-declaring process: `assertNoLiveIntent` refuses that boot, but a
+    // caller importing the mapping directly never passes through it, so the
+    // mapping itself has to have no live answer to give. This is the
+    // assertion that says no code path can open a live.db (#274).
+    process.env.PAYPAL_ENVIRONMENT = "live";
+    try {
+      expect(envForDataSource("real")).toEqual({ sandbox: "one" });
+      expect(envForDataSource("mock")).toBe("offline");
+      expect(envForDataSource(null)).toEqual({ sandbox: "one" });
+    } finally {
+      delete process.env.PAYPAL_ENVIRONMENT;
+    }
   });
 });
 

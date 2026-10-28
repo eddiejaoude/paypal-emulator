@@ -2,12 +2,12 @@
  * Customer Disputes v1 — the read/act surface.
  * https://developer.paypal.com/docs/api/customer-disputes/v1/
  *
- * Buyers create real disputes, so there is no create API to mirror (Studio
+ * Buyers create real disputes, so there is no create API to mirror (PayPal Emulator
  * opens simulated ones — see open-dispute.ts). What production does expose is
  * modelled here: list with its documented filters, get, and every action a
  * merchant answers a dispute with — message, evidence, offer, escalation,
  * accept-claim — plus the sandbox-only adjudicate endpoint and the buyer's
- * side of an offer, which Studio simulates because there is no buyer here.
+ * side of an offer, which PayPal Emulator simulates because there is no buyer here.
  *
  * The lifecycle is the point. A dispute starts as an INQUIRY awaiting the
  * merchant, and each action moves `status` (and therefore the derived
@@ -537,7 +537,7 @@ export async function handleSendDisputeMessage(
  * the case is PayPal's to determine and the other party waits for PayPal.
  *
  * The request is `multipart/form-data`: an `input` part carrying the JSON
- * (`{ "evidences": [...] }`) and one part per document. Studio stores each
+ * (`{ "evidences": [...] }`) and one part per document. PayPal Emulator stores each
  * document's name and size and discards the bytes — see readMultipartBody in
  * app/api/mock/[...path]/route.ts.
  * https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_provide-evidence
@@ -734,7 +734,7 @@ export async function handleMakeOffer(
  * than the whole capture.
  *
  * The caller is the buyer at real PayPal (a different token and scope);
- * Studio has no buyer, so the endpoint stands in for one — which is exactly
+ * PayPal Emulator has no buyer, so the endpoint stands in for one — which is exactly
  * what makes the offer path rehearsable offline.
  * https://developer.paypal.com/docs/api/customer-disputes/v1/#disputes_accept-offer
  */

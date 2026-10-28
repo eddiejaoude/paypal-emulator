@@ -10,7 +10,7 @@
  *   - every record left out, cut short or never recorded is named in the
  *     manifest, and the per-file and whole-archive limits hold;
  *   - a create, capture and webhook trace opens from a cold copy of the zip,
- *     read here by a reader that shares no code with Studio.
+ *     read here by a reader that shares no code with PayPal Emulator.
  */
 import {
   mkdtempSync,
@@ -53,7 +53,7 @@ const CLIENT_SECRET = "EFakeClientSecretValue77";
 const CARD_NUMBER = "4111111111111111";
 const PASSWORD = "hunter2-configured";
 const BUYER_EMAIL = "ada.buyer@personal.example.com";
-const COOKIE = "studio_session=c0ffee";
+const COOKIE = "paypal_emulator_session=c0ffee";
 
 const SECRETS = [
   ACCESS_TOKEN,
@@ -87,7 +87,7 @@ function delivery(
     type: "PAYMENT.CAPTURE.COMPLETED",
     receivedAt: "2026-09-16T09:00:05.000Z",
     resourceId: CAPTURE_ID,
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     forwarded: true,
     attempts: [],
@@ -115,7 +115,7 @@ function checkoutEvidence(): JourneyEvidence {
     },
     proxyBase: "http://localhost:2999/api/paypal",
     targetLabel: "Local emulator",
-    forwardUrl: `https://studio:${PASSWORD}@hooks.example.test/paypal`,
+    forwardUrl: `https://paypal-emulator:${PASSWORD}@hooks.example.test/paypal`,
     calls: [
       call({
         id: "log-token",
@@ -218,7 +218,7 @@ function checkoutEvidence(): JourneyEvidence {
         attempts: [
           {
             timestamp: "2026-09-16T09:00:06.000Z",
-            targetUrl: `https://studio:${PASSWORD}@hooks.example.test/paypal`,
+            targetUrl: `https://paypal-emulator:${PASSWORD}@hooks.example.test/paypal`,
             status: 401,
             latencyMs: 40,
             error: `Handler rejected Authorization: Bearer ${ACCESS_TOKEN}`,
@@ -346,7 +346,7 @@ describe("redaction across every export source", () => {
     expect(session.manifest.records.every((r) => r.source === "emulator")).toBe(
       true,
     );
-    expect(session.manifest.studio).toMatchObject({
+    expect(session.manifest.paypalEmulator).toMatchObject({
       mode: "offline",
       modeLabel: "Local emulator",
       profile: "Test sandbox",
@@ -438,11 +438,11 @@ describe("what the manifest says is missing", () => {
       kind: "unavailable",
       record: "webhook:WH-QUIET",
       detail:
-        "No handler attempt: no forwarding target is configured, so Studio had nowhere to send it.",
+        "No handler attempt: no forwarding target is configured, so PayPal Emulator had nowhere to send it.",
     });
   });
 
-  it("names a resource Studio holds no snapshot of", () => {
+  it("names a resource PayPal Emulator holds no snapshot of", () => {
     const session = buildDebugSession(sources());
     expect(session.manifest.omissions).toContainEqual(
       expect.objectContaining({
@@ -601,7 +601,7 @@ describe("the order records are listed and kept in", () => {
 
 /**
  * Extract a stored (method 0) zip to `dir` from its central directory, and
- * check each entry's CRC with node:zlib. Nothing here comes from Studio.
+ * check each entry's CRC with node:zlib. Nothing here comes from PayPal Emulator.
  */
 function extract(zip: Buffer, dir: string): string[] {
   const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
@@ -629,7 +629,7 @@ function extract(zip: Buffer, dir: string): string[] {
 }
 
 describe("a cold copy of the archive", () => {
-  const dir = mkdtempSync(join(tmpdir(), "studio-debug-session-"));
+  const dir = mkdtempSync(join(tmpdir(), "paypal-emulator-debug-session-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it("opens a create, capture and webhook trace from files alone", () => {
@@ -656,7 +656,7 @@ describe("a cold copy of the archive", () => {
       files: { name: string; bytes: number }[];
       records: { source: EvidenceSource }[];
     };
-    expect(manifest.format).toBe("paypal-studio-debug-session");
+    expect(manifest.format).toBe("paypal-emulator-debug-session");
     for (const listed of manifest.files) {
       expect(readFileSync(join(root, listed.name)).length, listed.name).toBe(
         listed.bytes,

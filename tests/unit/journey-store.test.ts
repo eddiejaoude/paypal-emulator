@@ -43,7 +43,7 @@ tempDataDir("journey-store", {
 });
 
 /* Deferred, not static: every store module under test reads the data
-   directory, and tempDataDir() has to have pointed STUDIO_DATA_DIR at this
+   directory, and tempDataDir() has to have pointed PAYPAL_EMULATOR_DATA_DIR at this
    file's throwaway copy before any of them is evaluated. This is the shape
    every store test in tests/unit uses. */
 const {
@@ -304,7 +304,7 @@ describe("building a journey from stamped calls", () => {
       }),
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       resourceId: CAPTURE_ID,
     });
@@ -319,7 +319,7 @@ describe("building a journey from stamped calls", () => {
       }),
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       resourceId: "CAP-NOT-OURS",
     });
@@ -506,7 +506,7 @@ describe("a journey inspected from a record", () => {
     expect(journey.status).toBe("inspected");
     expect(journey.source).toBe("unknown");
     expect(journey.focusOrderId).toBe(ORDER_ID);
-    // Five steps, not six: no session was open, so "Studio is listening"
+    // Five steps, not six: no session was open, so "PayPal Emulator is listening"
     // was never part of this story.
     expect(journey.steps.map((step) => step.id)).toEqual([
       "order-created",
@@ -632,7 +632,7 @@ describe("seeds that are not an order", () => {
       }),
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       resourceId: SUBSCRIPTION_ID,
     });
@@ -668,7 +668,7 @@ describe("seeds that are not an order", () => {
       }),
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       resourceId: CAPTURE_ID,
       relatedOrderId: ORDER_ID,
@@ -696,7 +696,7 @@ describe("seeds that are not an order", () => {
       }),
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       resourceId: "WH-SELF",
       relatedOrderId: "WH-SELF",
@@ -714,9 +714,9 @@ describe("seeds that are not an order", () => {
   });
 
   it("keeps a delivery whose named order has no evidence, rather than 404-ing it", async () => {
-    // The delivery names an order Studio holds nothing for. The recursive
+    // The delivery names an order PayPal Emulator holds nothing for. The recursive
     // build returns null, and the read falls through to the delivery itself
-    // rather than turning a delivery Studio does hold into a 404 (#444 review).
+    // rather than turning a delivery PayPal Emulator does hold into a 404 (#444 review).
     await addEvent({
       id: "WH-GHOST-ORDER",
       type: "PAYMENT.CAPTURE.COMPLETED",
@@ -731,7 +731,7 @@ describe("seeds that are not an order", () => {
       }),
       forwarded: false,
       attempts: [],
-      verification: "studio-signed",
+      verification: "paypal-emulator-signed",
       origin: "local",
       resourceId: CAPTURE_ID,
       relatedOrderId: "ORD-NO-EVIDENCE",

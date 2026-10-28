@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 /**
  * The button vocabulary — one class string per weight, so a developer scanning
  * a table row, a toolbar or a panel reads the SAME shape for the same kind of
- * consequence everywhere in Studio (#98).
+ * consequence everywhere in PayPal Emulator (#98).
  *
  *   default  safe and reversible (Capture, Suspend, Keep, Reactivate)
  *   primary  the required next step — nothing else moves until it is taken
@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn";
  *   link     reads as prose, acts as a button; takes its colour from the text
  *            around it, which is why this variant sets none
  *   ok/warn/ a control whose colour is its STATE, not its consequence: the
- *   info     tunnel chip, the MCP toggle, the sync chip, "Re-verify". Studio's
+ *   info     tunnel chip, the MCP toggle, the sync chip, "Re-verify". PayPal Emulator's
  *            green / amber / violet status hues, in button shape — violet is
  *            the offline-and-emulated hue the env pill and the API Requests
  *            source chips already use.
@@ -138,7 +138,7 @@ export type ButtonLinkProps = React.ComponentProps<typeof Link> &
  * A navigation that carries a button's weight — "Approve →" on a pending
  * order, "Approve change →" on a revise. Same styles as `Button`; a real
  * `<Link>` underneath, so it prefetches and middle-clicks like every other
- * link in Studio.
+ * link in PayPal Emulator.
  */
 export function ButtonLink({
   variant,

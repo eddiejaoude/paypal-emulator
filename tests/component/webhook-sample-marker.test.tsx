@@ -2,7 +2,7 @@
  * The seeded-sample marker on the Webhooks page and the Overview (#1018).
  *
  * A fresh offline start lists the seed's MOCK-RCV-* deliveries, whose
- * attempts are fixtures, as DELIVERED with the sentence "Studio forwarded the
+ * attempts are fixtures, as DELIVERED with the sentence "PayPal Emulator forwarded the
  * event and your endpoint returned 2xx", although nothing was sent anywhere.
  * What this pins, on the rendered components:
  *
@@ -33,9 +33,9 @@ import type { WebhookDeliveryAttempt, WebhookEventSummary } from "@/types";
 // Written out rather than imported from lib/webhook-health, so these pin
 // what a developer reads rather than the constant against itself.
 const DELIVERED_SENTENCE =
-  "Studio forwarded the event and your endpoint returned 2xx.";
+  "PayPal Emulator forwarded the event and your endpoint returned 2xx.";
 const SAMPLE_EXPLANATION =
-  "Seeded sample from Studio's sample data. It never counts toward handler acceptance.";
+  "Seeded sample from PayPal Emulator's sample data. It never counts toward handler acceptance.";
 const SAMPLE_ATTEMPT_EXPLANATION =
   "Seeded sample: this forwarding attempt is a fixture. Nothing was sent to your handler.";
 
@@ -56,7 +56,7 @@ function event(
     status: "DELIVERED",
     resourceId: `CAP-${id}`,
     resourceType: "capture",
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     blockReason: null,
     origin: "local",
     processed: true,

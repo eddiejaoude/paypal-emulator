@@ -1,5 +1,5 @@
 /**
- * The SSE endpoint (app/api/studio/stream/route.ts) attaches two eventBus
+ * The SSE endpoint (app/api/paypal-emulator/stream/route.ts) attaches two eventBus
  * listeners per connected browser tab, and the bus caps at 50 — one listener
  * pair leaked per reload is a "MaxListenersExceededWarning" and then a
  * dashboard that silently stops refreshing itself.
@@ -11,7 +11,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { eventBus, REFRESH_UI, WEBHOOK_RECEIVED } from "@/lib/event-bus";
-import { GET } from "@/app/api/studio/stream/route";
+import { GET } from "@/app/api/paypal-emulator/stream/route";
 import { loopbackRequest } from "../support/loopback-request";
 
 /** Listener totals across both events the route subscribes to. */
@@ -24,7 +24,7 @@ function busListeners(): number {
 
 /** Connect, read the ": connected" frame, then vanish like a closed tab. */
 async function connectThenDisconnect(): Promise<void> {
-  const res = await GET(loopbackRequest("/api/studio/stream"));
+  const res = await GET(loopbackRequest("/api/paypal-emulator/stream"));
   const reader = res.body!.getReader();
   await reader.read();
   await reader.cancel();
@@ -64,7 +64,7 @@ describe("SSE stream listener cleanup", () => {
   it("still pushes a frame to a stream that is open", async () => {
     // The other half of the contract: cleanup must not be so eager that a
     // live connection stops receiving events.
-    const res = await GET(loopbackRequest("/api/studio/stream"));
+    const res = await GET(loopbackRequest("/api/paypal-emulator/stream"));
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
 

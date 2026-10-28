@@ -24,7 +24,7 @@ import type * as PayPalApi from "@/lib/paypal-api";
 import type { ProcessOutcome } from "@/lib/webhook-policy";
 
 /**
- * PayPal's side of a plan lookup, for a plan Studio has not synced. The one
+ * PayPal's side of a plan lookup, for a plan PayPal Emulator has not synced. The one
  * network seam: everything else runs against the real store. The token each
  * read was made with is kept, because which profile asks is part of the
  * contract: the caller names it, never the active profile.
@@ -364,7 +364,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     expect((await read(id))?.price).toEqual({ amount: 0, currency: "USD" });
   });
 
-  it("boundary, a new subscriber on a plan Studio has not synced takes PayPal's price for it", async () => {
+  it("boundary, a new subscriber on a plan PayPal Emulator has not synced takes PayPal's price for it", async () => {
     // No plan sync ever writes to subscribers, so without asking PayPal this
     // subscription would never be priced at all.
     paypal.plans.set("P-LIVE-ONLY", {
@@ -526,7 +526,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
     });
   });
 
-  it("boundary, a new plan Studio has not synced: priced by PayPal's answer for it", async () => {
+  it("boundary, a new plan PayPal Emulator has not synced: priced by PayPal's answer for it", async () => {
     // No plan sync re-prices subscribers, so without asking PayPal the
     // previous plan's price would stay beside the new plan id for good.
     paypal.plans.set("P-REVISED-LIVE", {
@@ -552,7 +552,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
     });
   });
 
-  it("boundary, a new plan neither Studio nor PayPal prices: re-maps the plan, price unknown (#881)", async () => {
+  it("boundary, a new plan neither PayPal Emulator nor PayPal prices: re-maps the plan, price unknown (#881)", async () => {
     const sub = await seed(trialSubscriber());
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED,
@@ -574,7 +574,7 @@ describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
 
   it("boundary, PayPal does not answer for a new plan: the plan id lands, price unknown", async () => {
     // The price lookup failing must not cost the rest of the event for a
-    // subscriber Studio already has; it is said once in the log.
+    // subscriber PayPal Emulator already has; it is said once in the log.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       paypal.unreachable.value = true;
@@ -728,9 +728,9 @@ describe("BILLING.SUBSCRIPTION.PAYMENT.FAILED does not suspend", () => {
     }
   });
 
-  it("leaves a known status alone when PayPal reports one Studio cannot read", async () => {
+  it("leaves a known status alone when PayPal reports one PayPal Emulator cannot read", async () => {
     // The status is parsed, so an unreadable one is UNKNOWN — but a failed
-    // payment never contested the status Studio already had, so overwriting
+    // payment never contested the status PayPal Emulator already had, so overwriting
     // ACTIVE with UNKNOWN would lose information the event did not carry.
     const sub = await seed();
     for (const status of ["FAILED", "PENDING", "", undefined, 42]) {
@@ -775,7 +775,7 @@ describe("PAYMENT.SALE.COMPLETED (subscription billing)", () => {
     });
   });
 
-  it("boundary, a sale never replaces a price Studio already has", async () => {
+  it("boundary, a sale never replaces a price PayPal Emulator already has", async () => {
     // A sale's total can carry a prorated cycle, shipping or a captured
     // balance: a 10.00 USD charge is not the 29 USD plan price.
     const sub = await seed({
@@ -848,7 +848,7 @@ describe("what processing reports (#876)", () => {
     },
   );
 
-  it("processWebhookEvent skips an event type Studio does not act on", async () => {
+  it("processWebhookEvent skips an event type PayPal Emulator does not act on", async () => {
     const sub = await seed();
     for (const eventType of [
       "CHECKOUT.ORDER.APPROVED",
@@ -1131,7 +1131,7 @@ describe("a capture event confirms the order it belongs to", () => {
     expect(await rawSource(id)).toBeUndefined();
   });
 
-  it("writes one confirmed row for an order Studio never saw", async () => {
+  it("writes one confirmed row for an order PayPal Emulator never saw", async () => {
     const { getPaymentById } = await store;
     const id = orderId();
     const rows = await paymentRows();
@@ -1317,7 +1317,7 @@ describe("a capture event confirms the order it belongs to", () => {
 
   it.each([
     [
-      "a status Studio does not model",
+      "a status PayPal Emulator does not model",
       WEBHOOK_EVENTS.CAPTURE_COMPLETED,
       { status: "FAILED" },
     ],

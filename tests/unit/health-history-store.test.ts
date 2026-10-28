@@ -94,7 +94,7 @@ function delivery(
     rawBody: JSON.stringify({ id: `WH-${over.id}` }),
     forwarded: false,
     attempts: [],
-    verification: "studio-signed",
+    verification: "paypal-emulator-signed",
     origin: "local",
     forwardBlockReason: null,
     ...over,
@@ -149,10 +149,10 @@ describe("API calls through the proxy", () => {
     expect(before.total).toBe(0);
   });
 
-  it("reads latency from the round trip recorded on the row, and none for a call Studio answered itself", async () => {
+  it("reads latency from the round trip recorded on the row, and none for a call PayPal Emulator answered itself", async () => {
     fetchMock.mockResolvedValue(answer(200, { id: "ORDER-OK" }));
     await proxy("v2/checkout/orders/ORDER-OK");
-    // Over the proxy's body limit: refused by Studio, never sent anywhere.
+    // Over the proxy's body limit: refused by PayPal Emulator, never sent anywhere.
     const refused = await proxy("v2/checkout/orders", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -163,7 +163,7 @@ describe("API calls through the proxy", () => {
     const { metrics } = await history();
     expect(metrics.api.current).toEqual({
       success: 1,
-      "studio-refusal": 1,
+      "paypal-emulator-refusal": 1,
     });
     const { getApiLogs } = await import("@/lib/api-log-store");
     const answered = (await getApiLogs(10)).find((log) => log.status === 200);
@@ -172,7 +172,7 @@ describe("API calls through the proxy", () => {
     });
   });
 
-  it("leaves a call Studio sent itself out of the counts and the calls behind them", async () => {
+  it("leaves a call PayPal Emulator sent itself out of the counts and the calls behind them", async () => {
     // #1052: an API Explorer send, a replay, a workflow run, a Test Lab
     // scenario and the example store all go through this same proxy, and
     // none of them is the developer's app. Each is still recorded, so the
@@ -191,17 +191,17 @@ describe("API calls through the proxy", () => {
     ];
     for (const origin of origins) {
       await proxy(`v2/checkout/orders/MISSING-${origin}`, {
-        headers: { "x-studio-origin": origin },
+        headers: { "x-paypal-emulator-origin": origin },
       });
     }
     await proxy("v2/checkout/orders/ORDER-OK", {
-      headers: { "x-studio-origin": "explorer" },
+      headers: { "x-paypal-emulator-origin": "explorer" },
     });
     // The developer's app, for contrast: no header at all.
     await proxy("v2/checkout/orders/MISSING-APP");
 
     const { metrics, ranges } = await history();
-    // The app's one call, and nothing Studio sent: no failures, no success,
+    // The app's one call, and nothing PayPal Emulator sent: no failures, no success,
     // and one latency sample (the app's round trip) rather than seven.
     expect(metrics.api.current).toEqual({ "not-found": 1 });
     expect(
@@ -300,7 +300,9 @@ describe("webhook deliveries", () => {
 
     const { metrics, ranges } = await history();
     expect(metrics.handler.current).toEqual({ "5xx": 1 });
-    expect(metrics.verification.current).toEqual({ "studio-signed": 1 });
+    expect(metrics.verification.current).toEqual({
+      "paypal-emulator-signed": 1,
+    });
     expect(metrics["forward-policy"].current).toEqual({ allowed: 1 });
     expect(metrics.api.current).toEqual({});
 
@@ -426,11 +428,11 @@ describe("storage", () => {
 
   it("is emptied by a factory reset", async () => {
     const { recordHealthSamples } = await import("@/lib/health-history-store");
-    const { resetAllStudioData } = await import("@/lib/sync-store");
+    const { resetAllPayPalEmulatorData } = await import("@/lib/sync-store");
     await recordHealthSamples([
       { metric: "handler", outcome: "2xx", at: new Date().toISOString() },
     ]);
-    await resetAllStudioData();
+    await resetAllPayPalEmulatorData();
     expect((await history()).metrics.handler.current).toEqual({});
   });
 });

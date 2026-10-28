@@ -1,15 +1,17 @@
 import { expect, test } from "@playwright/test";
 
-test("completes an approved checkout against Studio", async ({ page }) => {
+test("completes an approved checkout against PayPal Emulator", async ({
+  page,
+}) => {
   await page.goto("/");
   await expect(
-    page.getByText("Active target: Studio recording proxy"),
+    page.getByText("Active target: PayPal Emulator recording proxy"),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "A separate app, connected locally" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Open API Requests in Studio" }),
+    page.getByRole("link", { name: "Open API Requests in PayPal Emulator" }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Continue to PayPal" }).click();
@@ -42,7 +44,9 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
 
   // Keyboard only: the radio group takes arrow keys, the submit button is the
   // next stop once the selection differs, and Enter applies the choice.
-  await page.getByRole("radio", { name: "Studio recording proxy" }).focus();
+  await page
+    .getByRole("radio", { name: "PayPal Emulator recording proxy" })
+    .focus();
   await page.keyboard.press("ArrowDown");
   await expect(
     page.getByRole("radio", { name: "PayPal sandbox" }),
@@ -61,7 +65,7 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
   // Applied, so there is nothing left to apply.
   await expect(switchTarget).toBeDisabled();
 
-  // The page explains the target it is actually using, not Studio always.
+  // The page explains the target it is actually using, not PayPal Emulator always.
   await expect(
     page.getByRole("heading", { name: "The same app, against real sandbox" }),
   ).toBeVisible();
@@ -83,11 +87,13 @@ test("switches to PayPal sandbox by keyboard and refuses to run unconfigured", a
   );
   await expect(page).toHaveURL("/");
 
-  // Back to Studio, and the same browser completes a checkout again.
-  await page.getByRole("radio", { name: "Studio recording proxy" }).check();
+  // Back to PayPal Emulator, and the same browser completes a checkout again.
+  await page
+    .getByRole("radio", { name: "PayPal Emulator recording proxy" })
+    .check();
   await page.getByRole("button", { name: "Switch target" }).click();
   await expect(
-    page.getByText("Active target: Studio recording proxy"),
+    page.getByText("Active target: PayPal Emulator recording proxy"),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Continue to PayPal" }).click();
@@ -107,7 +113,7 @@ test("returns a cancelled checkout without capture", async ({ page }) => {
   // The target is an app setting, not storefront furniture: the control and
   // the active target stay on every page of the demo.
   await expect(
-    page.getByText("Active target: Studio recording proxy"),
+    page.getByText("Active target: PayPal Emulator recording proxy"),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Switch target" }),

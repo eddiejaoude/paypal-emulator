@@ -22,12 +22,12 @@
  * criteria and a runtime check alone can be routed around by a hand-edited
  * file:
  *
- *   • A step's path is a PATH under Studio's recording proxy, never a URL.
+ *   • A step's path is a PATH under PayPal Emulator's recording proxy, never a URL.
  *     The proxy forwards to the local emulator or to the PayPal sandbox and
  *     to nothing else, so a workflow cannot target live PayPal however it is
  *     written. The approval step's link is held to a sandbox or loopback host
  *     for the same reason (`approvalUrlProblem`).
- *   • Credentials are never a variable. Studio mints the bearer token for
+ *   • Credentials are never a variable. PayPal Emulator mints the bearer token for
  *     every step, `Authorization` is not a header a step may set, and values
  *     are extracted from the REDACTED answer, so a token or a card number in
  *     a response body reaches the next step as the mask the log shows.
@@ -46,7 +46,7 @@ import {
 // ─── The format ──────────────────────────────────────────────────────────────
 
 /** The `format` every definition file carries, so a stray JSON is refused. */
-export const WORKFLOW_FORMAT = "paypal-studio-workflow";
+export const WORKFLOW_FORMAT = "paypal-emulator-workflow";
 
 /** Bumped when a definition written by this build stops meaning the same. */
 export const WORKFLOW_VERSION = 1;
@@ -148,7 +148,7 @@ export interface RequestStep {
 
 /**
  * A pause for a person. Buyer approval happens in a browser, on PayPal's
- * sandbox checkout or on Studio's own approval page, and the runner does not
+ * sandbox checkout or on PayPal Emulator's own approval page, and the runner does not
  * pretend otherwise: it stops, shows the link, and continues when the
  * developer says the buyer approved.
  */
@@ -178,7 +178,7 @@ export interface StoredWorkflow extends WorkflowDefinition {
 
 /**
  * The headers a step may set. The Explorer's list, which is the proxy's
- * forward list minus the three Studio owns (lib/explorer/request.ts):
+ * forward list minus the three PayPal Emulator owns (lib/explorer/request.ts):
  * `Authorization` is minted per run, `Content-Type` follows from the body,
  * and `Accept` is JSON on every call a workflow can make.
  */
@@ -194,17 +194,17 @@ export const REQUEST_ID_HEADER = "PayPal-Request-Id";
 // ─── Variables and templates ─────────────────────────────────────────────────
 
 /**
- * The variables Studio defines before the first step. The names are the
- * `run.` and `studio.` namespaces, which an extraction may not write, so a
+ * The variables PayPal Emulator defines before the first step. The names are the
+ * `run.` and `PayPal Emulator.` namespaces, which an extraction may not write, so a
  * step can never overwrite them.
  */
 export const BUILT_IN_VARIABLES = [
   "run.id",
-  "studio.return_url",
-  "studio.cancel_url",
+  "paypal-emulator.return_url",
+  "paypal-emulator.cancel_url",
 ] as const;
 
-const RESERVED_PREFIXES = ["run.", "studio."];
+const RESERVED_PREFIXES = ["run.", "paypal-emulator."];
 
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$/;
 const MAX_VARIABLE_NAME = 64;
@@ -559,7 +559,7 @@ const SANDBOX_WEB_SUFFIX = ".sandbox.paypal.com";
 
 /**
  * Why an approval link will not be opened, or null when it may be. The only
- * links a run shows are Studio's own (the emulator's approve link and the
+ * links a run shows are PayPal Emulator's own (the emulator's approve link and the
  * approval page, both loopback) and PayPal's sandbox checkout. Anything else,
  * PayPal's live checkout above all, stops the run instead: a workflow is a
  * sandbox tool, and a live approval link is a real buyer's payment.
@@ -579,7 +579,7 @@ export function approvalUrlProblem(url: string): string | null {
     }
   }
   return (
-    `${parsed.origin} is neither Studio nor PayPal's sandbox, so the run ` +
+    `${parsed.origin} is neither PayPal Emulator nor PayPal's sandbox, so the run ` +
     "stopped rather than open it. Workflows run against the Local emulator " +
     "or the PayPal sandbox and never against live PayPal."
   );
@@ -593,7 +593,7 @@ export type ParseResult =
 export interface ParseOptions {
   /**
    * The webhook event types an assertion may wait for. The server passes
-   * Studio's catalogue so a typo is refused at save, instead of every run
+   * PayPal Emulator's catalogue so a typo is refused at save, instead of every run
    * waiting out the timeout for an event PayPal never sends.
    */
   eventTypes?: readonly string[];
@@ -765,7 +765,7 @@ function parseExtraction(
   }
   if (RESERVED_PREFIXES.some((prefix) => variable.startsWith(prefix))) {
     errors.push(
-      `${where}.variable ${variable} is in a namespace Studio defines ` +
+      `${where}.variable ${variable} is in a namespace PayPal Emulator defines ` +
         `(${BUILT_IN_VARIABLES.join(", ")}), so a step cannot write it.`,
     );
     return null;
@@ -914,7 +914,7 @@ function parseAssertion(
       }
       if (options.eventTypes && !options.eventTypes.includes(eventType)) {
         errors.push(
-          `${where}.eventType ${eventType} is not an event type Studio ` +
+          `${where}.eventType ${eventType} is not an event type PayPal Emulator ` +
             "knows, so no delivery could ever satisfy it. Check the spelling " +
             "against the Webhooks page.",
         );
@@ -974,7 +974,7 @@ export function stepPathProblem(path: string): string | null {
   const normalised = normaliseReplayPath(path);
   if (normalised === null || normalised !== path.trim()) {
     return (
-      `${path || "The path"} is not a path under Studio's proxy. Write the ` +
+      `${path || "The path"} is not a path under PayPal Emulator's proxy. Write the ` +
       "path alone, such as /v2/checkout/orders: workflows run through the " +
       "proxy against the Local emulator or the PayPal sandbox, never at a " +
       "URL of their own."
@@ -982,7 +982,7 @@ export function stepPathProblem(path: string): string | null {
   }
   if (isTokenExchange(normalised)) {
     return (
-      `${normalised.split("?")[0]} cannot be a step: Studio mints the ` +
+      `${normalised.split("?")[0]} cannot be a step: PayPal Emulator mints the ` +
       "bearer token for every step itself, and never stores the credentials " +
       "PayPal's token calls take."
     );
@@ -1043,7 +1043,7 @@ function parseRequestStep(
       const canonical = HEADER_BY_LOWER[raw.toLowerCase()];
       if (!canonical) {
         errors.push(
-          `${label}.headers.${raw} is not a header a step may set. Studio ` +
+          `${label}.headers.${raw} is not a header a step may set. PayPal Emulator ` +
             "mints Authorization and sets Content-Type itself; a step may " +
             `set ${WORKFLOW_HEADERS.join(", ")}.`,
         );
@@ -1372,8 +1372,8 @@ export function checkoutExampleWorkflow(): WorkflowDefinition {
           // before approval answered 422 UNPROCESSABLE_ENTITY
           // ORDER_NOT_APPROVED on both attempts under one key.
           application_context: {
-            return_url: "{{studio.return_url}}",
-            cancel_url: "{{studio.cancel_url}}",
+            return_url: "{{paypal-emulator.return_url}}",
+            cancel_url: "{{paypal-emulator.cancel_url}}",
           },
         },
         extract: [

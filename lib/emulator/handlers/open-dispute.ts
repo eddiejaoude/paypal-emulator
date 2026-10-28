@@ -2,7 +2,7 @@
  * The simulated dispute a buyer opens against a captured order.
  *
  * A leaf, not part of the Customer Disputes v1 surface: real buyers open
- * disputes, so PayPal has no create API to mirror. Studio opens them from
+ * disputes, so PayPal has no create API to mirror. PayPal Emulator opens them from
  * two places that must agree — the .79 magic amount inside a capture
  * (lib/emulator/handlers/orders.ts, payments.ts) and the Disputes page
  * (app/actions/dispute.ts) — which is why the writer lives here rather than

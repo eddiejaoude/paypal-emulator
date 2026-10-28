@@ -270,7 +270,7 @@ describe("dispute inline form focus", () => {
   it("reopens a failed form with its typed values and focus intact", async () => {
     vi.mocked(makeDisputeOffer).mockResolvedValueOnce({
       success: false,
-      error: "Studio refused that offer.",
+      error: "PayPal Emulator refused that offer.",
     });
     const user = userEvent.setup();
     renderActions();
@@ -287,7 +287,7 @@ describe("dispute inline form focus", () => {
     expect(document.activeElement).toBe(amount);
     expect(
       screen.getByRole("alert", { name: "Action errors" }).textContent,
-    ).toContain("Studio refused that offer.");
+    ).toContain("PayPal Emulator refused that offer.");
   });
 
   it("clears a stale success destination before restoring a form trigger", async () => {
@@ -447,7 +447,10 @@ describe("a settled dispute action after focus moved on (#577)", () => {
     const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
     elsewhere.focus();
 
-    offer.resolve({ success: false, error: "Studio refused that offer." });
+    offer.resolve({
+      success: false,
+      error: "PayPal Emulator refused that offer.",
+    });
 
     const amount = await screen.findByLabelText("Offer amount");
     // The reopened form is the settled commit; the effect that decides

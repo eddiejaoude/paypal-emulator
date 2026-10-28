@@ -26,7 +26,7 @@ export function useCatalogEditor(catalog: CatalogInput) {
     setError: setSaveErr,
   } = useServerAction({
     fallbackError:
-      "Studio could not save paypal.catalog.ts. Your edits are still on " +
+      "PayPal Emulator could not save paypal.catalog.ts. Your edits are still on " +
       "screen: try saving again.",
   });
   const [saveMsg, setSaveMsg] = useState<string | null>(null);

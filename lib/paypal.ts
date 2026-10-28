@@ -5,7 +5,7 @@
  * is transparent to components — they always call the same functions here.
  *
  * Data flow:
- *   1. Developer opens Studio for the first time → mock data (no SQLite rows)
+ *   1. Developer opens PayPal Emulator for the first time → mock data (no SQLite rows)
  *   2. Developer enters credentials + clicks Sync → syncAll() fills SQLite
  *   3. These functions detect filled tables → return real data
  *   4. Developer clicks "Load sample data" in Settings → tables cleared → samples again
@@ -194,7 +194,7 @@ const cachedReceivedEvents = cache(
  * now every reader below asked ONE question — has this data type ever been
  * synced into the environment's own database — and a new profile gets its own
  * empty `sandbox.<id>.db` (lib/db.ts). So the answer was no, the samples from
- * lib/mock.ts rendered, and they rendered while Studio was authenticating as
+ * lib/mock.ts rendered, and they rendered while PayPal Emulator was authenticating as
  * that sandbox app and calling api-m.sandbox.paypal.com. A developer cannot
  * tell that apart from their own PayPal account's data, and the strip above
  * the page saying so disappeared the moment ANY data type synced.
@@ -320,7 +320,7 @@ export async function listCompletedOrderChoices(
 }
 
 /**
- * Find a sample payment by Studio's row key, falling back to PayPal's
+ * Find a sample payment by PayPal Emulator's row key, falling back to PayPal's
  * transaction_id when it identifies exactly one row — the same resolution the
  * store does, so a link behaves identically before and after a sync.
  */
@@ -700,7 +700,7 @@ export interface CustomerTimelineEvent {
   label: string;
   detail?: string;
   timestamp: string;
-  /** "orange" is Studio's blocked/refused treatment (see components/ui/badge). */
+  /** "orange" is PayPal Emulator's blocked/refused treatment (see components/ui/badge). */
   color: "green" | "red" | "amber" | "blue" | "orange" | "zinc";
   href?: string;
 }
@@ -832,7 +832,7 @@ export async function getCustomerTimeline(
   // events reference their subscription via relatedSubscriptionId, not
   // resourceId.
   // Matched on the PAYPAL-side id: webhook resource ids are PayPal's, and a
-  // reporting row's Studio row key is not one of them.
+  // reporting row's PayPal Emulator row key is not one of them.
   const orderIds = new Set(customer.payments.map(paypalIdFor));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
   const { deliveries, total } = await customerDeliveries([
@@ -845,7 +845,7 @@ export async function getCustomerTimeline(
     const matchesSub = subscriptionIdsNamedBy(we).some((id) => subIds.has(id));
     if (!matchesOrder && !matchesSub) continue;
 
-    // BLOCKED is its own outcome, never folded into "pending": Studio refused
+    // BLOCKED is its own outcome, never folded into "pending": PayPal Emulator refused
     // to forward it, which is neither a handler failure nor something still
     // on its way. Orange matches the BLOCKED badge in components/ui/badge.
     const color: CustomerTimelineEvent["color"] =
@@ -863,7 +863,7 @@ export async function getCustomerTimeline(
         : we.status === "FAILED"
           ? "Delivery failed"
           : we.status === "BLOCKED"
-            ? "Blocked by Studio: signature not verified, never forwarded"
+            ? "Blocked by PayPal Emulator: signature not verified, never forwarded"
             : "Not forwarded";
 
     events.push({
@@ -924,7 +924,7 @@ export const listWebhookEvents = cache(
       return real.map(toWebhookEventSummary);
     }
     // On the sandbox target with nothing synced yet, the only events worth
-    // showing are ones Studio really received. Samples here read as this
+    // showing are ones PayPal Emulator really received. Samples here read as this
     // PayPal account's deliveries, which is the confusion samplesStandIn
     // exists to end.
     return stored.map(toWebhookEventSummary);
@@ -1019,7 +1019,7 @@ export const listWebhookEndpoints = cache(
 /**
  * The Overview's headline figures.
  *
- * Webhook health is never a sample: it is always measured from Studio's own
+ * Webhook health is never a sample: it is always measured from PayPal Emulator's own
  * delivery store through lib/webhook-health, so the Overview headline, the
  * Webhooks page and the Health check all report the same number over the same
  * rows.
@@ -1118,13 +1118,13 @@ export interface BalanceCard {
 }
 
 const globalForBalances = globalThis as unknown as {
-  __studioBalanceCache?: { key: string; at: number; card: BalanceCard };
+  __paypalEmulatorBalanceCache?: { key: string; at: number; card: BalanceCard };
 };
 
 /**
  * The account balances for the Overview (GET /v1/reporting/balances).
  *
- * Never throws: the Overview is the first page Studio shows, and an account
+ * Never throws: the Overview is the first page PayPal Emulator shows, and an account
  * whose app has no Transaction Search permission — or a sandbox that is
  * simply down — must still get a dashboard. The failure becomes the card's
  * message, which is where a 403 explains itself.
@@ -1150,7 +1150,7 @@ export async function getBalanceCard(): Promise<BalanceCard> {
     };
   }
   const [mode, apiBase] = await Promise.all([getMode(), getApiBase()]);
-  const cached = globalForBalances.__studioBalanceCache;
+  const cached = globalForBalances.__paypalEmulatorBalanceCache;
   if (
     cached &&
     cached.key === apiBase &&
@@ -1178,7 +1178,7 @@ export async function getBalanceCard(): Promise<BalanceCard> {
     };
   }
 
-  globalForBalances.__studioBalanceCache = {
+  globalForBalances.__paypalEmulatorBalanceCache = {
     key: apiBase,
     at: Date.now(),
     card,
@@ -1236,7 +1236,7 @@ function buildTimeline(
   //
   // Reporting rows get REPORTING language only: Transaction Search's status
   // (S/V/P/D) says how the transaction ended, not WHAT the event was — that
-  // would take transaction_event_code, which Studio does not persist. So a
+  // would take transaction_event_code, which PayPal Emulator does not persist. So a
   // successful reporting row is "completed", never "captured", and a
   // reversed one gets no invented capture step before it.
   if (!isOrderResource) {
@@ -1255,7 +1255,7 @@ function buildTimeline(
         type: "error",
       });
     } else if (payment.status === "PARTIALLY_REFUNDED") {
-      // Legacy rows only: an old Studio version wrote this running total
+      // Legacy rows only: an old PayPal Emulator version wrote this running total
       // itself, so the amounts are factual — but still no capture step.
       events.push({
         label: "Partially refunded",
@@ -1453,7 +1453,7 @@ export async function listPaymentsWithTimelinePage(
 // ─── Health checks ───────────────────────────────────────────────────────────
 
 /**
- * Recent handler acceptance — genuinely local (reads Studio's own event
+ * Recent handler acceptance — genuinely local (reads PayPal Emulator's own event
  * store), so it applies in offline and online mode alike. Returns null only
  * when the store is empty: there is nothing at all to report on.
  *
@@ -1477,7 +1477,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     health.rejected > 0 ? "fail" : health.refused > 0 ? "warn" : "pass";
 
   const refused = health.refused
-    ? ` · ${health.refused} refused by Studio (failed verification)`
+    ? ` · ${health.refused} refused by PayPal Emulator (failed verification)`
     : "";
   const nothingMeasured = health.considered === 0;
   let detail: string;
@@ -1502,7 +1502,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     label: "Recent webhook deliveries",
     description:
       `Of your last ${WEBHOOK_HEALTH_WINDOW} real deliveries, how many your ` +
-      "handler accepted, and how many Studio refused to forward. Seeded " +
+      "handler accepted, and how many PayPal Emulator refused to forward. Seeded " +
       "sample events are never counted.",
     status,
     detail,
@@ -1521,7 +1521,7 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
 
 /**
  * The fail-closed forward policy itself — a check, not a statistic. It is the
- * one place that says out loud whether Studio is currently relaying payloads
+ * one place that says out loud whether PayPal Emulator is currently relaying payloads
  * it could not authenticate.
  */
 async function forwardPolicyCheck(): Promise<HealthCheck> {
@@ -1538,7 +1538,7 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
       id: "webhook-forward-policy",
       label: "Webhook deliveries awaiting verification",
       description:
-        "Studio could not reach PayPal to check these signatures, so it is " +
+        "PayPal Emulator could not reach PayPal to check these signatures, so it is " +
         "holding them rather than judging them.",
       status: "warn",
       detail:
@@ -1555,7 +1555,7 @@ async function forwardPolicyCheck(): Promise<HealthCheck> {
       id: "webhook-forward-policy",
       label: "Webhook forward policy: BYPASSED",
       description:
-        "By default Studio never forwards a delivery that fails signature " +
+        "By default PayPal Emulator never forwards a delivery that fails signature " +
         "verification. An environment variable is currently lifting that.",
       status: "warn",
       detail: describeOverride(overrideActive),
@@ -1587,10 +1587,10 @@ function forwardUrlCheck(): HealthCheck {
     id: "forward-url",
     label: "Webhook forward target",
     description:
-      "The forward target tells Studio where to forward received PayPal webhooks: your app's handler.",
+      "The forward target tells PayPal Emulator where to forward received PayPal webhooks: your app's handler.",
     status: forward ? "pass" : "warn",
     detail: forward
-      ? `Forwarding to: ${forward.url} (${forward.source === "env" ? "set by STUDIO_FORWARD_URL" : "set in Settings"})`
+      ? `Forwarding to: ${forward.url} (${forward.source === "env" ? "set by PAYPAL_EMULATOR_FORWARD_URL" : "set in Settings"})`
       : SET_FORWARD_TARGET_NEXT_STEP,
     // Lands on the Settings field that sets it, not on the tab around it.
     fixUrl: forward ? undefined : FORWARD_TARGET_HREF,
@@ -1687,7 +1687,7 @@ async function apiAuthCheck(): Promise<HealthCheck> {
     let reference = "";
     if (unanswered) {
       console.error(
-        `[studio] Health's token exchange for ${app} got no response.`,
+        `[paypal-emulator] Health's token exchange for ${app} got no response.`,
         failure,
       );
     } else if (failure) {
@@ -1697,7 +1697,7 @@ async function apiAuthCheck(): Promise<HealthCheck> {
       ...check,
       status: "warn",
       detail:
-        `${what}, so Studio could not check the credentials in ${app}. ` +
+        `${what}, so PayPal Emulator could not check the credentials in ${app}. ` +
         "That is not a verdict on them: check this machine's connection " +
         `and PayPal's sandbox status, then reload this page.${reference}`,
       fixUrl: PAYPAL_SANDBOX_STATUS_URL,
@@ -1726,7 +1726,7 @@ async function apiAuthCheck(): Promise<HealthCheck> {
     status: "fail",
     detail:
       failure && what
-        ? `${what} instead of a token, so Studio could not confirm this ` +
+        ? `${what} instead of a token, so PayPal Emulator could not confirm this ` +
           "sandbox app can authenticate. Reload this page to check again. " +
           logRefusal(failure, what)
         : (exchange.error ?? "PayPal answered without a token."),
@@ -1747,15 +1747,15 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
   const credOk = hasStoredCredentials();
 
   if (await isOffline()) {
-    // 1. Mode — why Studio is offline
+    // 1. Mode — why PayPal Emulator is offline
     checks.push({
       id: "environment",
       label: `${MODE_LABEL.offline} active`,
       description:
-        "Studio is answering every PayPal API call from its built-in emulator, with sample data. No dashboard call reaches PayPal.",
+        "PayPal Emulator is answering every PayPal API call from its built-in emulator, with sample data. No dashboard call reaches PayPal.",
       status: "pass",
       // The operator's pin is reported first when it is set: it is the one
-      // reason adding a sandbox profile will NOT move Studio online, so a
+      // reason adding a sandbox profile will NOT move PayPal Emulator online, so a
       // developer who sees "no profile saved" instead would fix the wrong
       // thing and be surprised.
       detail: pinnedOfflineByEnv()
@@ -1779,7 +1779,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
           "Content-Type": "application/x-www-form-urlencoded",
           // The emulator requires the Basic header a real exchange carries;
           // offline the pair itself is not checked.
-          Authorization: `Basic ${Buffer.from("studio-probe:studio-probe").toString("base64")}`,
+          Authorization: `Basic ${Buffer.from("paypal-emulator-probe:paypal-emulator-probe").toString("base64")}`,
         },
         body: "grant_type=client_credentials",
         cache: "no-store",
@@ -1796,11 +1796,11 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       id: "emulator",
       label: "PayPal API emulator",
       description:
-        "Verifies Studio's built-in emulator answers an OAuth token request.",
+        "Verifies the built-in emulator answers an OAuth token request.",
       status: emulatorOk ? "pass" : "fail",
       detail: emulatorOk
         ? `Token endpoint responded in ${emulatorLatency}ms`
-        : "The emulator did not respond. Restart Studio and reload this page.",
+        : "The emulator did not respond. Restart PayPal Emulator and reload this page.",
       fixUrl: emulatorOk ? undefined : "/dashboard/connect",
       fixLabel: emulatorOk ? undefined : "Open Connect",
     });
@@ -1842,7 +1842,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
     id: "credentials",
     label: "Sandbox profile configured",
     description:
-      "A saved sandbox profile supplies the client id and secret Studio exchanges for a token.",
+      "A saved sandbox profile supplies the client id and secret PayPal Emulator exchanges for a token.",
     status: credOk ? "pass" : "fail",
     detail: credOk
       ? "Active sandbox profile detected · Environment: sandbox"
@@ -1863,7 +1863,7 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
           id: "environment",
           label: `${SNAPSHOT_LABEL} active`,
           description:
-            "Studio is showing this sandbox app's last-synced data and makes no PayPal calls, so the checks that need PayPal are not run.",
+            "PayPal Emulator is showing this sandbox app's last-synced data and makes no PayPal calls, so the checks that need PayPal are not run.",
           status: "pass",
           detail: `Click ${LEAVE_SNAPSHOT_ACTION} to check the PayPal API again.`,
         }

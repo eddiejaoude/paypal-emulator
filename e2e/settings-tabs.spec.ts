@@ -340,7 +340,7 @@ test.describe("Settings tabs", () => {
     // to the wrong tab would still look right in the DOM.
     //
     // Chaos has to be ON for the chip to exist, so this leaves it off again —
-    // this Studio is shared with the rest of the suite, and a stray error
+    // this PayPal Emulator is shared with the rest of the suite, and a stray error
     // rate would fail every spec that runs after it.
     //
     // Set, not assumed: an attempt that timed out did reach its `finally`,

@@ -62,7 +62,7 @@ const CREATE_ORDER: JourneyEvent = {
   durationMs: 84,
   from: "app",
   to: "paypal",
-  viaStudio: true,
+  viaPayPalEmulator: true,
   title: "Create order",
   request: { method: "POST", path: "/v2/checkout/orders" },
   status: "201",
@@ -81,7 +81,7 @@ const CAPTURE: JourneyEvent = {
   durationMs: 96,
   from: "app",
   to: "paypal",
-  viaStudio: true,
+  viaPayPalEmulator: true,
   title: "Capture order",
   request: { method: "POST", path: "/v2/checkout/orders/ORD-7QX2M4/capture" },
   status: "201",
@@ -95,8 +95,8 @@ const CAPTURE: JourneyEvent = {
 
 const LISTENING: JourneyStep = {
   id: "listening",
-  title: "Studio is listening",
-  why: "Nothing can be recorded until your application sends through Studio's proxy.",
+  title: "PayPal Emulator is listening",
+  why: "Nothing can be recorded until your application sends through PayPal Emulator's proxy.",
   state: "completed",
   focusEvent: -1,
   evidence: {
@@ -141,7 +141,7 @@ const STEPS: readonly JourneyStep[] = [
     pending: {
       state: "waiting",
       summary:
-        "No delivery for this capture has been recorded yet. Studio keeps the step waiting rather than inventing a verdict.",
+        "No delivery for this capture has been recorded yet. PayPal Emulator keeps the step waiting rather than inventing a verdict.",
       action: { label: "Open webhooks", href: "/dashboard/webhooks" },
       steps: ["Sandbox delivery is asynchronous, so this can take a minute."],
     },
@@ -149,7 +149,7 @@ const STEPS: readonly JourneyStep[] = [
 ];
 
 /**
- * The guide a session that has recorded nothing holds: Studio is listening,
+ * The guide a session that has recorded nothing holds: PayPal Emulator is listening,
  * and the create order it is listening FOR has not arrived. Kept separate
  * because the four-step fixture above claims three settled steps, which no
  * session with an empty trace could honestly claim.
@@ -165,7 +165,7 @@ const FRESH_STEPS: readonly JourneyStep[] = [
     pending: {
       state: "waiting",
       summary:
-        "No create order call has reached Studio's proxy yet, so there is nothing to match.",
+        "No create order call has reached PayPal Emulator's proxy yet, so there is nothing to match.",
       steps: ["Check out in your application to record the first call."],
     },
   },
@@ -228,7 +228,9 @@ describe("the source chooser's radios (#444)", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(SOURCES.length);
     // The claim is in the description, never in the name.
     expect(
-      screen.queryByRole("radio", { name: /Proves Studio and PayPal/ }),
+      screen.queryByRole("radio", {
+        name: /Proves PayPal Emulator and PayPal/,
+      }),
     ).toBeNull();
     // The recommendation is in neither: "Fastest" is a nudge about which
     // option to pick, not a fact about the option, and it was the loudest of

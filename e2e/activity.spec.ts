@@ -12,7 +12,7 @@ import type { ActivityItem } from "@/types";
  *
  * Four claims, none of which a unit test can make: the page groups the SAME
  * feed the sidebar panel shows, a group opens and closes the way a Payments
- * row does, the badge counts what Studio ingests and clears when the page is
+ * row does, the badge counts what PayPal Emulator ingests and clears when the page is
  * looked at, and no resource page grows an unseen count. Health's persistent
  * pass/warn/fail status (#452) is deliberately not an unseen badge and is
  * excluded from that last claim.
@@ -311,7 +311,8 @@ test.describe("Activity page and the unseen badge", () => {
     // Held open here on purpose, so the order lands inside the gap every
     // time instead of once in a full gate run.
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    const isStream = (url: URL) => url.pathname === "/api/studio/stream";
+    const isStream = (url: URL) =>
+      url.pathname === "/api/paypal-emulator/stream";
     await page.route(isStream, async (route) => {
       await held;
       await route.continue();
@@ -330,7 +331,7 @@ test.describe("Activity page and the unseen badge", () => {
     await expect
       .poll(async () => {
         const feed = (await (
-          await request.get("/api/studio/activity")
+          await request.get("/api/paypal-emulator/activity")
         ).json()) as { items: ActivityItem[] };
         return feed.items.some(
           (item) => item.kind === "webhook" && item.sub === captureId,

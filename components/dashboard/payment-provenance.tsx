@@ -1,8 +1,8 @@
 /**
- * How a record's PROVENANCE is presented: a chip saying how Studio came to
+ * How a record's PROVENANCE is presented: a chip saying how PayPal Emulator came to
  * have the record, plus the explanation behind it.
  *
- * For payments, the chip marks a row Studio observed before PayPal's
+ * For payments, the chip marks a row PayPal Emulator observed before PayPal's
  * reporting API published it. One table and one component, shared by the
  * payments table and the payment detail page, so the two surfaces cannot
  * drift on which rows are money and which are only sightings — the same split
@@ -11,7 +11,7 @@
  * delivery on the Overview (components/dashboard/webhooks/sample-chip.tsx).
  *
  * Follows the webhook feed's chip vocabulary (components/dashboard/webhooks/
- * verification.ts): a short lowercase word saying HOW Studio came to have
+ * verification.ts): a short lowercase word saying HOW PayPal Emulator came to have
  * the record, in a hue from the shared table in components/ui/badge.
  */
 
@@ -28,7 +28,7 @@ export interface ChipProvenance {
   tooltip: string;
 }
 
-/** A payment's chip: the fact is what Studio saw, and that it is not counted. */
+/** A payment's chip: the fact is what PayPal Emulator saw, and that it is not counted. */
 export type PaymentProvenance = ChipProvenance;
 
 /**
@@ -50,8 +50,8 @@ const NOT_COUNTED =
  * On the words:
  *
  *   `proxied`    mirrors the feed's `polled` — one lowercase past participle
- *                naming how Studio got the record rather than what happened
- *                to the money. A developer who has Studio's recording proxy
+ *                naming how PayPal Emulator got the record rather than what happened
+ *                to the money. A developer who has PayPal Emulator's recording proxy
  *                in front of their app reads it correctly at a glance,
  *                because it names the feature that produced the row.
  *   `fetched`    and NOT `approved`, even though this row arrives on the
@@ -59,10 +59,10 @@ const NOT_COUNTED =
  *                its own Badge, rendered immediately beside this chip in the
  *                same status cell. "approved" next to `APPROVED` would read
  *                as an echo of the status instead of a claim about
- *                provenance. `fetched` says what Studio did, which is the
+ *                provenance. `fetched` says what PayPal Emulator did, which is the
  *                fact the chip exists to state.
  *   `confirmed`  PayPal itself said the capture happened, in a webhook
- *                delivery whose signature it verified (or one Studio polled
+ *                delivery whose signature it verified (or one PayPal Emulator polled
  *                from PayPal's own event API). Past participle like the other
  *                two, and a stronger word on purpose: this row is not a
  *                sighting of the developer's traffic, it is PayPal's own
@@ -71,7 +71,7 @@ const NOT_COUNTED =
  *
  * All three wear `waiting`, the badge surface's "in flight, waiting on
  * PayPal" hue, because that is exactly the state: the payment is real and
- * Studio is waiting for PayPal's ledger to catch up. Not `unknown` (Studio
+ * PayPal Emulator is waiting for PayPal's ledger to catch up. Not `unknown` (PayPal Emulator
  * knows precisely what this row is) and not `inert` (nothing here is over).
  * Sharing one hue is badge.tsx's rule: the hue carries the outcome, the label
  * tells rows with the same outcome apart. A confirmation's outcome is the
@@ -87,7 +87,7 @@ export const PAYMENT_PROVENANCE: Record<
     label: "proxied",
     hue: "waiting",
     tooltip:
-      "Studio saw this order pass through its recording proxy when your app " +
+      "PayPal Emulator saw this order pass through its recording proxy when your app " +
       "called PayPal, before PayPal's reporting API published it. " +
       NOT_COUNTED,
   },
@@ -95,7 +95,7 @@ export const PAYMENT_PROVENANCE: Record<
     label: "fetched",
     hue: "waiting",
     tooltip:
-      "Studio fetched this order from the Orders API when the buyer returned " +
+      "PayPal Emulator fetched this order from the Orders API when the buyer returned " +
       "from approval, before PayPal's reporting API published it. " +
       NOT_COUNTED,
   },

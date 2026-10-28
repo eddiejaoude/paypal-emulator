@@ -155,7 +155,7 @@ function redactedBody(label: Surface, exchange: ContractExchange): string {
 
 /**
  * The request's headers on one line, e.g.
- * `authorization=Bearer ••••••••, paypal-request-id=studio-contract-…`.
+ * `authorization=Bearer ••••••••, paypal-request-id=emulator-contract-…`.
  *
  * Already redacted by the client that sent them, so this only has to make
  * them readable — what was presented, and under which request id, which is
