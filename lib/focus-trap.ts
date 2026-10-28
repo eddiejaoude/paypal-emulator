@@ -13,12 +13,24 @@
  */
 
 /**
- * What a dialog's Tab cycle considers focusable. Deliberately the same list
- * every dialog used before: interactive elements plus anything explicitly
- * placed in the tab order.
+ * What a dialog's Tab cycle considers focusable: interactive elements plus
+ * anything explicitly placed in the tab order, minus whatever is disabled.
+ *
+ * `:disabled`, not `[disabled]`, because it also matches a control inside a
+ * disabled `<fieldset>`. A disabled control can never be the active element,
+ * so a cycle that counted one as its first or last entry never saw Tab leave
+ * the real end, and focus walked out of the dialog (#806). `textarea` is in
+ * the list for the same reason `select` is (#172): a dialog that ends on one
+ * must still wrap.
  */
-export const FOCUSABLE_SELECTOR =
-  'button, a[href], input, select, [tabindex]:not([tabindex="-1"])';
+export const FOCUSABLE_SELECTOR = [
+  "button:not(:disabled)",
+  "a[href]",
+  "input:not(:disabled)",
+  "select:not(:disabled)",
+  "textarea:not(:disabled)",
+  '[tabindex]:not([tabindex="-1"]):not(:disabled)',
+].join(", ");
 
 /**
  * The element Tab must wrap to, or `null` when the browser's own sequential
