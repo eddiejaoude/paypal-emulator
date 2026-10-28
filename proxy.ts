@@ -27,7 +27,8 @@ import { isTunnelRequest } from "@/lib/request-origin";
 const TUNNEL_ALLOWED_PATH = "/api/webhooks/paypal";
 
 /**
- * The test-only throw routes (lib/e2e-only.ts). Each page also calls
+ * The test-only routes (lib/e2e-only.ts): the two throw routes, and the CSP
+ * probe that renders a stored payload unescaped (#870). Each page also calls
  * `notFound()` when the gate is off, but that is no longer enough for the one
  * under /dashboard: app/dashboard/loading.tsx puts a Suspense boundary above
  * it, so Next has already flushed the streamed shell — and its 200 — by the
@@ -38,6 +39,7 @@ const TUNNEL_ALLOWED_PATH = "/api/webhooks/paypal";
 const TEST_ONLY_PATHS: Record<string, true> = {
   "/paypal-emulator-throw": true,
   "/dashboard/paypal-emulator-throw": true,
+  "/paypal-emulator-csp-probe": true,
 };
 
 /**
