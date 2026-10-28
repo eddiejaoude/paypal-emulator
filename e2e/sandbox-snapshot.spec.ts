@@ -27,7 +27,8 @@ import { openSyncPanel } from "./support/sync-chip";
  * state; and leaving is one click that syncs nothing.
  *
  * Serial: one PayPal Emulator walks synced → snapshot → online, and each step is the
- * next one's precondition. It ends back on the sandbox, where it started.
+ * next one's precondition. It ends back on the sandbox, where it started, and
+ * the first test puts it there itself rather than trusting that it is (#952).
  *
  * @action enterSandboxSnapshot
  */
@@ -37,6 +38,7 @@ test.describe.configure({ mode: "serial" });
 interface SyncStatus {
   meta: Array<{ dataType: string; lastSynced: string | null }>;
   globalStatus: "never" | "stale" | "recent";
+  mode: "offline" | "sandbox";
   snapshot: boolean;
 }
 
@@ -62,6 +64,36 @@ async function searchCount(request: APIRequestContext): Promise<number> {
 /** The strip every dashboard page shows while the snapshot is on. */
 const strip = (page: Page) => page.getByTestId("snapshot-strip");
 
+/**
+ * Put this server online on the sandbox, the state the walk starts from,
+ * whatever it was left in (#952). sandbox-mode.spec.ts runs on this server
+ * just before this file and ends on the sandbox only when its last test
+ * passes: a failure after that test's switch to the emulator leaves the
+ * emulator selected. A failed attempt of this file leaves the snapshot on,
+ * and a retry starts from there. Either way the sync below has no
+ * "Sync sandbox data" to press, so one earlier failure read as three here.
+ *
+ * Each state is left by the control a developer would use: the strip's way
+ * out of the snapshot, and the sidebar's API target off the emulator. The
+ * state is read from the server rather than from the badge, which names the
+ * snapshot and the mode in the same slot.
+ */
+async function onlineOnTheSandbox(
+  page: Page,
+  request: APIRequestContext,
+): Promise<void> {
+  await page.goto("/dashboard");
+  const { mode, snapshot } = await syncStatus(request);
+  if (snapshot) {
+    await strip(page)
+      .getByRole("button", { name: LEAVE_SNAPSHOT_ACTION })
+      .click();
+  } else if (mode === "offline") {
+    await page.getByTestId("env-toggle").click();
+  }
+  await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox);
+}
+
 /** Pages that read stored data, plus the three that would call PayPal live. */
 const BROWSED = [
   "/dashboard",
@@ -86,7 +118,7 @@ test.describe("Sandbox snapshot", () => {
     request,
   }) => {
     test.slow();
-    await page.goto("/dashboard");
+    await onlineOnTheSandbox(page, request);
     // The snapshot needs synced rows, so the walk starts with a sync of its
     // own rather than trusting whatever an earlier spec left behind.
     await openSyncPanel(page);
