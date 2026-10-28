@@ -630,8 +630,11 @@ test.describe("Dashboard shell & offline mode", () => {
     const skeleton = page.getByTestId("dashboard-loading");
     await expect(skeleton).toBeVisible();
     await expect(skeleton).toHaveAttribute("aria-busy", "true");
-    // A screen reader gets a name for it; the bars carry none.
-    await expect(skeleton.getByText("Loading")).toBeAttached();
+    // A screen reader hears which page is loading, and nothing else: the
+    // bars carry no name (#855).
+    await expect(skeleton).toHaveRole("status");
+    await expect(skeleton).toHaveText("Loading Payments");
+    await expectNoSeriousA11yViolations(page, "the dashboard skeleton");
 
     // No layout shift: the title starts on the same pixel row, and the card
     // and table shells are the height the real ones measure.

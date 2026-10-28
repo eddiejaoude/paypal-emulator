@@ -53,6 +53,8 @@
  * moves either.
  */
 
+import { LoadingLabel } from "@/components/layout/loading-label";
+
 /** Header cell widths, so the head row reads as a table and not as a bar. */
 const HEAD_CELLS = ["w-24", "w-20", "w-16", "w-16", "w-14", "w-20"];
 
@@ -79,8 +81,9 @@ export default function DashboardLoading() {
       className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8"
     >
       {/* The only text in here: the bars carry no accessible name, so
-          without this the region announces as empty. */}
-      <span className="sr-only">Loading</span>
+          without this the region announces as empty. It names the page
+          being loaded (#855); see LoadingLabel for why it is a client leaf. */}
+      <LoadingLabel />
 
       {/* Page header — the two line boxes of `h1` + `p mt-1 text-sm` */}
       <div data-testid="dashboard-loading-title">
