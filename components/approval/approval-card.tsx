@@ -166,7 +166,9 @@ export async function ApprovalCard({
                 {revise.planName}
               </span>
               <span className="font-mono text-zinc-100">
-                {fmtCurrency(revise.price, revise.currency)}/period
+                {revise.price
+                  ? `${fmtCurrency(revise.price.amount, revise.price.currency)}/period`
+                  : "Price unknown"}
               </span>
             </div>
           </div>

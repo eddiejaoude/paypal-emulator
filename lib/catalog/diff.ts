@@ -19,7 +19,7 @@
 import type { BillingInterval } from "@/types";
 import type { NormalizedCatalog, NormalizedPlan } from "@/lib/catalog/schema";
 import { isOfflinePlanId } from "@/lib/catalog/ids";
-import { formatWireValue, toMinorUnits } from "@/lib/money";
+import { formatWireValue, toMinorUnits, type Money } from "@/lib/money";
 
 // ─── Live state (what an environment currently has) ──────────────────────────
 
@@ -38,8 +38,12 @@ export interface LivePlan {
    */
   description?: string;
   status: string;
-  price: number;
-  currency: string;
+  /**
+   * The REGULAR cycle's fixed price, or null when PayPal states none (a
+   * tiered or volume plan): never 0 USD, which the diff would then report
+   * as a price PayPal holds (#890).
+   */
+  price: Money | null;
   interval: BillingInterval;
   intervalCount: number;
   trial?: { days: number; price: number };
@@ -105,8 +109,11 @@ export interface Change {
   id: string;
   summary: string;
   detail?: string;
-  /** Price move, on plan-price-update. */
-  from?: number;
+  /**
+   * Price move, on plan-price-update. `from` is null when the live plan
+   * states no fixed price, so there is no amount it moves from.
+   */
+  from?: number | null;
   to?: number;
   currency?: string;
   /** The mutable fields to PATCH, on plan-update. */
@@ -340,9 +347,14 @@ export function diffCatalog(
       });
     }
 
+    // A live plan that states no fixed price (a tiered or volume plan) does
+    // not hold the declared one, so it is a price to set rather than a match
+    // or a 0 to move from (#890).
+    const livePrice = liveP.price;
     if (
+      livePrice === null ||
       toMinorUnits(plan.price, plan.currency) !==
-      toMinorUnits(liveP.price, plan.currency)
+        toMinorUnits(livePrice.amount, plan.currency)
     ) {
       changes.push({
         kind: "plan-price-update",
@@ -350,10 +362,10 @@ export function diffCatalog(
         key: plan.key,
         id,
         summary: `update price of ${plan.key}`,
-        from: liveP.price,
+        from: livePrice?.amount ?? null,
         to: plan.price,
         currency: plan.currency,
-        detail: `${formatWireValue(liveP.price, plan.currency)} → ${formatWireValue(plan.price, plan.currency)} ${plan.currency} (same id)`,
+        detail: `${livePrice ? formatWireValue(livePrice.amount, plan.currency) : "no fixed price"} → ${formatWireValue(plan.price, plan.currency)} ${plan.currency} (same id)`,
       });
     }
 

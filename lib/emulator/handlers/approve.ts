@@ -80,14 +80,13 @@ export async function handleApprove(
       await updateSubscriberPlan(token, {
         planId: revise.planId,
         planName: revise.planName,
-        price: { amount: revise.price, currency: revise.currency },
+        price: revise.price,
       });
       clearPendingRevise(token);
       fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
         id: sub.id,
         type: "subscription",
-        amount: revise.price,
-        currency: revise.currency,
+        ...revise.price,
         customer: sub.email,
         planId: revise.planId,
         planName: revise.planName,

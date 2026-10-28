@@ -125,7 +125,6 @@ export function comparablePlan(plan: BillingPlan): ComparableRecord {
     name: plan.name,
     description: plan.description,
     price: plan.price,
-    currency: plan.currency,
     interval: plan.interval,
     intervalCount: plan.intervalCount,
     status: plan.status,

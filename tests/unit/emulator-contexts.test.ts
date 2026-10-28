@@ -166,8 +166,7 @@ describe("rememberPendingRevise / getPendingRevise / clearPendingRevise", () => 
   const revise = {
     planId: "P-UPGRADED",
     planName: "Upgraded",
-    price: 59,
-    currency: "USD",
+    price: { amount: 59, currency: "USD" },
   };
 
   it("holds the requested change between /revise and buyer approval", () => {

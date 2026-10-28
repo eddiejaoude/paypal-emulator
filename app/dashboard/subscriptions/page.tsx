@@ -9,6 +9,7 @@ import { countActiveSubscribersByPlan } from "@/lib/sync-store";
 import { isOffline } from "@/lib/env";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { SubscriberPriceCell } from "@/components/dashboard/subscriber-price";
+import { PlanPrice } from "@/components/dashboard/plan-price";
 import { Badge } from "@/components/ui/badge";
 import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
@@ -123,9 +124,10 @@ export default async function SubscriptionsPage({
               </div>
 
               <div className="mt-4 flex items-baseline gap-1">
-                <span className="font-mono text-2xl font-semibold text-zinc-50">
-                  {fmtCurrency(plan.price, plan.currency)}
-                </span>
+                <PlanPrice
+                  price={plan.price}
+                  className="text-2xl font-semibold text-zinc-50"
+                />
                 <span className="text-sm text-zinc-400">
                   {intervalLabel(plan.interval, plan.intervalCount)}
                 </span>
@@ -161,9 +163,10 @@ export default async function SubscriptionsPage({
               </div>
               <p className="mt-1 text-xs text-zinc-400">{plan.description}</p>
               <div className="mt-4 flex items-baseline gap-1">
-                <span className="font-mono text-2xl font-semibold text-zinc-400">
-                  {fmtCurrency(plan.price, plan.currency)}
-                </span>
+                <PlanPrice
+                  price={plan.price}
+                  className="text-2xl font-semibold text-zinc-400"
+                />
                 <span className="text-sm text-zinc-400">
                   {intervalLabel(plan.interval, plan.intervalCount)}
                 </span>
@@ -285,7 +288,6 @@ export default async function SubscriptionsPage({
                           id: p.id,
                           name: p.name,
                           price: p.price,
-                          currency: p.currency,
                         }))}
                         offline={offline}
                       />

@@ -364,8 +364,7 @@ describe("diffCatalog", () => {
       name: p.name,
       description: p.description,
       status: "ACTIVE",
-      price: p.price,
-      currency: p.currency,
+      price: { amount: p.price, currency: p.currency },
       interval: p.interval,
       intervalCount: p.intervalCount,
       productId: p.productId,
@@ -410,7 +409,9 @@ describe("diffCatalog", () => {
     const live: LiveState = {
       products: [{ id: "ACME_PRO", name: "Acme Pro" }],
       plans: [
-        livePlanFor("pro-monthly", "USD", { price: 25 }), // was changed to 25
+        livePlanFor("pro-monthly", "USD", {
+          price: { amount: 25, currency: "USD" }, // was changed to 25
+        }),
         livePlanFor("pro-monthly", "EUR"),
         livePlanFor("pro-annual", "USD"),
       ],
@@ -422,6 +423,20 @@ describe("diffCatalog", () => {
     expect(change.from).toBe(25);
     expect(change.to).toBe(20);
     expect(diff.blocked).toBe(false);
+  });
+
+  it("boundary: a live plan with no fixed price is a price to set, not a match or a move from 0 (#890)", () => {
+    const live: LiveState = {
+      products: [{ id: "ACME_PRO", name: "Acme Pro" }],
+      plans: inSyncPlans({ price: null }),
+    };
+    const diff = diffCatalog(desired, live, resolveOffline);
+    expect(diff.summary.update).toBe(1);
+    const change = diff.changes.find((c) => c.kind === "plan-price-update")!;
+    expect(change.key).toBe("pro-monthly@USD");
+    expect(change.from).toBeNull();
+    expect(change.to).toBe(20);
+    expect(change.detail).toBe("no fixed price → 20.00 USD (same id)");
   });
 
   it("detects a renamed plan as a PATCHable update, not a no-op", () => {
@@ -498,7 +513,11 @@ describe("diffCatalog", () => {
   it("reactivates AND repairs a plan that is inactive, renamed and repriced", () => {
     const live: LiveState = {
       products: [{ id: "ACME_PRO", name: "Acme Pro" }],
-      plans: inSyncPlans({ status: "CREATED", name: "Old", price: 25 }),
+      plans: inSyncPlans({
+        status: "CREATED",
+        name: "Old",
+        price: { amount: 25, currency: "USD" },
+      }),
     };
     const diff = diffCatalog(desired, live, resolveOffline);
     const kinds = diff.changes
@@ -613,8 +632,7 @@ describe("diffCatalog", () => {
           id: SAMPLE_PLANS.proMonthly,
           name: "Legacy",
           status: "ACTIVE",
-          price: 9,
-          currency: "USD",
+          price: { amount: 9, currency: "USD" },
           interval: "MONTH",
           intervalCount: 1,
         },
@@ -670,16 +688,14 @@ describe("diffCatalog price comparison in minor units", () => {
           ...base,
           id: offlinePlanId("team", "USD"),
           name: "Team",
-          price: Number.parseFloat(wire.usd),
-          currency: "USD",
+          price: { amount: Number.parseFloat(wire.usd), currency: "USD" },
           trial: { days: 7, price: Number.parseFloat(wire.usdTrial) },
         },
         {
           ...base,
           id: offlinePlanId("team-yen", "JPY"),
           name: "Team yen",
-          price: Number.parseFloat(wire.jpy),
-          currency: "JPY",
+          price: { amount: Number.parseFloat(wire.jpy), currency: "JPY" },
         },
       ],
     };

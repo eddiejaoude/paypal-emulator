@@ -14,11 +14,13 @@ import "server-only";
  * ephemeral.
  */
 
+import type { Money } from "@/lib/money";
+
 export interface PendingRevise {
   planId: string;
   planName: string;
-  price: number;
-  currency: string;
+  /** The new plan's fixed price; null when it states none (#890). */
+  price: Money | null;
 }
 
 const MAX_ENTRIES = 500;

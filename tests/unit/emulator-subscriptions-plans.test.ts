@@ -1604,8 +1604,7 @@ describe("POST /v1/billing/plans", () => {
     expect(plans.find((p) => p.id === body(res).id)).toMatchObject({
       name: "Yearly",
       description: "Billed once a year",
-      price: 290,
-      currency: "GBP",
+      price: { amount: 290, currency: "GBP" },
       interval: "YEAR",
       intervalCount: 2,
       status: "ACTIVE",
@@ -1979,8 +1978,7 @@ describe("the billing cycles a plan declared", () => {
       id: "P-SEEDED-CYCLES",
       name: "Seeded",
       description: "Synced from PayPal",
-      price: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       interval: "MONTH",
       intervalCount: 1,
       subscribers: 0,
@@ -2187,7 +2185,8 @@ describe("the billing cycles a plan declared", () => {
       pricing_scheme: { fixed_price: { value: "42.56", currency_code: "USD" } },
     });
     expect(
-      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
+        ?.amount,
     ).toBe(42.56);
 
     const subscriptionId = await createSubscription(planId);
@@ -2231,7 +2230,8 @@ describe("the billing cycles a plan declared", () => {
         pricing_scheme: { fixed_price: { value: billed } },
       });
       expect(
-        (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+        (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
+          ?.amount,
         sent,
       ).toBe(Number(billed));
     }
@@ -2326,7 +2326,8 @@ describe("the billing cycles a plan declared", () => {
     );
 
     expect(
-      (await store.getSyncedPlans()).find((p) => p.id === planId)?.currency,
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
+        ?.currency,
     ).toBe("EUR");
     expect(cycles(await readPlan(planId))[0]).toMatchObject({
       pricing_scheme: { fixed_price: { value: "1.00", currency_code: "EUR" } },
@@ -2423,7 +2424,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     expect(res.body).toBeNull();
 
     const plans = await store.getSyncedPlans();
-    expect(plans.find((p) => p.id === planId)?.price).toBe(39.5);
+    expect(plans.find((p) => p.id === planId)?.price?.amount).toBe(39.5);
   });
 
   /** A plan with a TRIAL at 1.00 (sequence 1) and a REGULAR at 29.00 (2). */
@@ -2496,7 +2497,8 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       { sequence: 2, pricing_scheme: { fixed_price: { value: "45.00" } } },
     ]);
     expect(
-      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
+        ?.amount,
     ).toBe(45);
   });
 
@@ -2514,7 +2516,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     ]);
 
     const stored = (await store.getSyncedPlans()).find((p) => p.id === planId);
-    expect(stored?.price).toBe(29);
+    expect(stored?.price?.amount).toBe(29);
     // The trial cycle's own price moved, because that column is what
     // buildBillingCycles and the catalog page read.
     expect(stored?.trial).toEqual({ price: 5, days: 30 });
@@ -2540,7 +2542,8 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     // A 204 for a sequence that reprices nothing is the worse answer: it
     // used to write 99 into the price column while the read kept 29.00.
     expect(
-      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
+        ?.amount,
     ).toBe(29);
     const read = await call("GET", ["v1", "billing", "plans", planId]);
     expect(cycles(read)).toMatchObject([
@@ -2565,8 +2568,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     });
 
     const stored = (await store.getSyncedPlans()).find((p) => p.id === planId);
-    expect(stored?.price).toBe(29);
-    expect(stored?.currency).toBe("USD");
+    expect(stored?.price).toEqual({ amount: 29, currency: "USD" });
     const read = await call("GET", ["v1", "billing", "plans", planId]);
     expect(cycles(read)[1]).toMatchObject({
       pricing_scheme: {
@@ -2588,7 +2590,8 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       },
     });
     expect(
-      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
+        ?.amount,
     ).toBe(42.56);
   });
 
@@ -2601,8 +2604,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       id: "P-SEEDED-REPRICE",
       name: "Seeded reprice",
       description: "Synced from PayPal",
-      price: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       interval: "MONTH",
       intervalCount: 1,
       subscribers: 0,
@@ -2615,7 +2617,7 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     const stored = (await store.getSyncedPlans()).find(
       (p) => p.id === "P-SEEDED-REPRICE",
     );
-    expect(stored?.price).toBe(29);
+    expect(stored?.price?.amount).toBe(29);
     expect(stored?.trial).toEqual({ price: 5, days: 14 });
     // Still rebuilt, not converted into a plan with declared cycles.
     expect(stored?.billingCycles).toBeUndefined();
@@ -2623,8 +2625,40 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
     expect((await reprice("P-SEEDED-REPRICE", 7, "99.00")).status).toBe(422);
     expect(
       (await store.getSyncedPlans()).find((p) => p.id === "P-SEEDED-REPRICE")
-        ?.price,
+        ?.price?.amount,
     ).toBe(29);
+  });
+
+  it("boundary, a plan stored with no fixed price is priced in the currency the scheme names (#890)", async () => {
+    // What a sync writes for a tiered plan: no price, so no currency either.
+    // Its rebuilt REGULAR cycle carries no pricing scheme, and a reprice
+    // gives it one rather than being refused against a currency it never had.
+    await store.insertPlan({
+      id: "P-UNPRICED-REPRICE",
+      name: "Tiered",
+      description: "Synced from PayPal",
+      price: null,
+      interval: "MONTH",
+      intervalCount: 1,
+      subscribers: 0,
+      status: "ACTIVE",
+      createdAt: "2026-01-03T00:00:00.000Z",
+    });
+    const path = ["v1", "billing", "plans", "P-UNPRICED-REPRICE"];
+    expect(cycles(await call("GET", path))).toEqual([
+      expect.not.objectContaining({ pricing_scheme: expect.anything() }),
+    ]);
+
+    expect(
+      (await reprice("P-UNPRICED-REPRICE", 1, "12.00", "GBP")).status,
+    ).toBe(204);
+    expect(
+      (await store.getSyncedPlans()).find((p) => p.id === "P-UNPRICED-REPRICE")
+        ?.price,
+    ).toEqual({ amount: 12, currency: "GBP" });
+    expect(cycles(await call("GET", path))[0]).toMatchObject({
+      pricing_scheme: { fixed_price: { value: "12.00", currency_code: "GBP" } },
+    });
   });
 
   it("boundary, a currency code that is not a code is a 400, not a mismatch", async () => {
@@ -2643,7 +2677,8 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
       });
     }
     expect(
-      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
+        ?.amount,
     ).toBe(29);
   });
 
@@ -2786,7 +2821,8 @@ describe("POST /v1/billing/plans/{id}/update-pricing-schemes", () => {
 
     // None of the three wrote anything.
     expect(
-      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
+        ?.amount,
     ).toBe(29);
   });
 });

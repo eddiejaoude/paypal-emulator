@@ -82,8 +82,7 @@ function plan(
   return {
     name: "Pro Monthly",
     description: "Everything in Pro",
-    price: 29,
-    currency: "USD",
+    price: { amount: 29, currency: "USD" },
     interval: "MONTH",
     intervalCount: 1,
     subscribers: 0,
@@ -354,8 +353,7 @@ describe("insertPlan", () => {
     let stored = (await store.getSyncedPlans()).find((p) => p.id === "P-INS1");
     expect(stored).toMatchObject({
       name: "Pro Monthly",
-      price: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       interval: "MONTH",
       intervalCount: 1,
       status: "ACTIVE",
@@ -374,17 +372,26 @@ describe("insertPlan", () => {
 describe("setPlanPrice", () => {
   it("rewrites only the price", async () => {
     await store.insertPlan(plan({ id: "P-PRICE" }));
-    await store.setPlanPrice("P-PRICE", 39.5);
+    await store.setPlanPrice("P-PRICE", { amount: 39.5, currency: "USD" });
 
     const stored = (await store.getSyncedPlans()).find(
       (p) => p.id === "P-PRICE",
     );
     expect(stored).toMatchObject({
-      price: 39.5,
+      price: { amount: 39.5, currency: "USD" },
       name: "Pro Monthly",
-      currency: "USD",
       status: "ACTIVE",
     });
+  });
+
+  it("prices a plan stored with no fixed price, in the currency it is given", async () => {
+    await store.insertPlan(plan({ id: "P-PRICE-NONE", price: null }));
+    await store.setPlanPrice("P-PRICE-NONE", { amount: 12, currency: "GBP" });
+
+    const stored = (await store.getSyncedPlans()).find(
+      (p) => p.id === "P-PRICE-NONE",
+    );
+    expect(stored?.price).toEqual({ amount: 12, currency: "GBP" });
   });
 });
 
@@ -445,11 +452,28 @@ describe("replacePlans", () => {
     await store.insertPlan(plan({ id: "P-OLD" }));
     await store.replacePlans([
       plan({ id: "P-NEW1" }),
-      plan({ id: "P-NEW2", interval: "YEAR", price: 290 }),
+      plan({
+        id: "P-NEW2",
+        interval: "YEAR",
+        price: { amount: 290, currency: "USD" },
+      }),
     ]);
 
     const ids = (await store.getSyncedPlans()).map((p) => p.id).sort();
     expect(ids).toEqual(["P-NEW1", "P-NEW2"]);
+  });
+
+  it("keeps a plan with no fixed price unpriced, never 0 USD (#890)", async () => {
+    await store.replacePlans([
+      plan({ id: "P-TIERED", price: null }),
+      plan({ id: "P-FIXED", price: { amount: 12, currency: "GBP" } }),
+    ]);
+
+    const byId = new Map(
+      (await store.getSyncedPlans()).map((p) => [p.id, p.price]),
+    );
+    expect(byId.get("P-TIERED")).toBeNull();
+    expect(byId.get("P-FIXED")).toEqual({ amount: 12, currency: "GBP" });
   });
 
   it("empties the table when handed nothing", async () => {
