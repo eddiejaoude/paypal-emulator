@@ -261,11 +261,15 @@ const PAYMENT_REFRESHED_COLUMNS = [
   "raw",
 ] as const;
 
-/** The INSERT half of paymentInsert's statement, built once. */
+/** paymentInsert's target and column list, built once. */
 const PAYMENT_INSERT_SQL = `INSERT INTO synced_transactions
             (row_key, ${PAYMENT_REFRESHED_COLUMNS.join(", ")}, source,
-             first_seen_at)
-          VALUES (?, ${PAYMENT_REFRESHED_COLUMNS.map(() => "?").join(", ")}, ?`;
+             first_seen_at)`;
+
+/** One `?` per PAYMENT_REFRESHED_COLUMNS entry, built once. */
+const PAYMENT_REFRESHED_PLACEHOLDERS = PAYMENT_REFRESHED_COLUMNS.map(
+  () => "?",
+).join(", ");
 
 /** `transaction_id = excluded.transaction_id, …`, built once. */
 const PAYMENT_REFRESH_SET_SQL = PAYMENT_REFRESHED_COLUMNS.map(
@@ -349,7 +353,8 @@ function paymentInsert(
           args: [inheritFirstSeenFrom, firstSeenAt],
         };
   return {
-    sql: `${PAYMENT_INSERT_SQL}, ${firstSeen.sql})
+    sql: `${PAYMENT_INSERT_SQL}
+          VALUES (?, ${PAYMENT_REFRESHED_PLACEHOLDERS}, ?, ${firstSeen.sql})
           ON CONFLICT(row_key) DO UPDATE SET
             ${PAYMENT_REFRESH_SET_SQL},
             source = ${nextSource}
