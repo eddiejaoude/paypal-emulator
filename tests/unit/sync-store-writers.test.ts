@@ -11,9 +11,16 @@
  * or the "Reset all data" button leaves ghosts behind.
  *
  * Real SQLite in a temp dir; the guarantees are about SQL, so they are
- * asserted in SQL. Nothing is mocked. The one exception is the reset's
- * deletion of a pre-#274 `live.db`, which is a file on disk rather than a
- * table — asserted on the disk, for the same reason.
+ * asserted in SQL. Nothing is mocked, with two exceptions. The reset's
+ * deletion of a pre-#274 `live.db` is a file on disk rather than a table,
+ * so it is asserted on the disk, for the same reason. And two #873 tests
+ * wrap the client's `execute` and `batch` in a pass-through spy: the call
+ * still reaches the real SQLite, but one test records the rows each call
+ * hands back (to prove no stored row is read into the process) and the
+ * other writes a late webhook observation just before the sync's batch
+ * runs (to prove the batch sees it). Neither changes what SQLite does;
+ * they only observe the store's calls or reach the moment between the
+ * start of a sync and its write.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, writeFileSync } from "node:fs";
