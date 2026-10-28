@@ -59,8 +59,10 @@ import { at } from "@/tests/support/at";
 // attempt left behind, and that precondition exists only on a server that
 // has just booted: the data dir is wiped by the webServer command alone
 // (playwright.config.ts, `paypalEmulatorServer`), so once the full sync below
-// has run no later attempt can find it unsynced. A retry here could never
-// pass; it only reported every failure as two more on that first test.
+// has run no later attempt can find it unsynced. From that point a retry
+// could never pass, so it only reported every later failure as two more on
+// this first test. The one case a retry could rescue, a failure before the
+// full sync lands, is deliberately given up for that.
 test.describe.configure({ mode: "serial", retries: 0 });
 
 /** This server's state file — the data source and config, on disk. */
