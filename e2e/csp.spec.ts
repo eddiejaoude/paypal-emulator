@@ -1,3 +1,4 @@
+import { createHash, createHmac } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 
@@ -17,9 +18,14 @@ import { test, expect } from "./support/coverage-fixture";
  * The rest of the suite proves the policy breaks nothing it covers; the
  * route loop below pins the surfaces that render stored payloads, plus the
  * docs pages that lost static rendering to the nonce.
+ *
+ * One delivery for the whole file, signed with PayPal Emulator's documented
+ * offline HMAC like any local delivery a developer's tools send, so the row
+ * it adds to this server's shared feed looks like every other local one.
  */
 
 const ROUTE = "/api/webhooks/paypal";
+const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
 /** What the hostile payload would set if it ran. */
 type ProbeWindow = Window & {
@@ -32,24 +38,40 @@ const HOSTILE_NOTE =
   "<img src='/paypal-emulator-csp-probe-missing.png' alt='' " +
   "onerror='window.__paypalEmulatorCspHandler = 1'>";
 
+/** PayPal Emulator's documented offline scheme, reimplemented the way a user would. */
+function sign(id: string, time: string, rawBody: string): string {
+  const bodyHash = createHash("sha256").update(rawBody).digest("hex");
+  return createHmac("sha256", SIGNING_KEY)
+    .update(`${id}|${time}|${bodyHash}`)
+    .digest("hex");
+}
+
 /** Stores a local delivery whose body carries HOSTILE_NOTE; returns its id. */
 async function storeHostileDelivery(
   request: APIRequestContext,
 ): Promise<string> {
   const id = `e2e-csp-${Date.now()}`;
-  const res = await request.post(ROUTE, {
-    headers: { "paypal-transmission-id": id },
-    data: {
-      id: `WH-${id}`,
-      event_type: "PAYMENT.CAPTURE.COMPLETED",
-      resource_type: "capture",
-      resource: {
-        id: `CAP-${id}`,
-        status: "COMPLETED",
-        amount: { value: "10.00", currency_code: "USD" },
-        note_to_payer: HOSTILE_NOTE,
-      },
+  const rawBody = JSON.stringify({
+    id: `WH-${id}`,
+    event_type: "PAYMENT.CAPTURE.COMPLETED",
+    resource_type: "capture",
+    resource: {
+      id: "CAP-CSP870",
+      status: "COMPLETED",
+      amount: { value: "10.00", currency_code: "USD" },
+      note_to_payer: HOSTILE_NOTE,
     },
+  });
+  const time = new Date().toISOString();
+  const res = await request.post(ROUTE, {
+    headers: {
+      "content-type": "application/json",
+      "paypal-transmission-id": id,
+      "paypal-transmission-time": time,
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-transmission-sig": sign(id, time, rawBody),
+    },
+    data: rawBody,
   });
   expect(res.status()).toBe(200);
   return id;
@@ -94,14 +116,21 @@ function nonceOf(policy: string): string {
 }
 
 test.describe("Content Security Policy", () => {
+  let hostileId = "";
+
+  test.beforeAll(async ({ request }) => {
+    // The offline seed runs on the first dashboard render and resets the
+    // event store; let it run before the delivery is stored.
+    expect((await request.get("/dashboard")).ok()).toBe(true);
+    hostileId = await storeHostileDelivery(request);
+  });
+
   test("a stored payload rendered as markup does not run, and the browser says why", async ({
     page,
-    request,
   }) => {
-    const id = await storeHostileDelivery(request);
     const refusals = collectRefusals(page);
 
-    await page.goto(`/paypal-emulator-csp-probe?event=${id}`);
+    await page.goto(`/paypal-emulator-csp-probe?event=${hostileId}`);
     // The payload is in the DOM as markup, not as text: the regression is real.
     const payload = page.getByTestId("unescaped-payload");
     await expect(payload.locator("script")).toHaveCount(1);
@@ -132,12 +161,10 @@ test.describe("Content Security Policy", () => {
 
   test("the drawer shows the same payload as text, with nothing refused", async ({
     page,
-    request,
   }) => {
-    const id = await storeHostileDelivery(request);
     const refusals = collectRefusals(page);
 
-    await page.goto(`/dashboard/webhooks?event=${id}`);
+    await page.goto(`/dashboard/webhooks?event=${hostileId}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     // Escaped: the markup is shown as characters, never parsed.

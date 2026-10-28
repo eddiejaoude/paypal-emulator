@@ -51,11 +51,37 @@ const TEST_ONLY_PATHS: Record<string, true> = {
 const CSP_REPORT_PATH = "/api/paypal-emulator/csp-report";
 
 /**
- * Report-only while the suite proves the nonce policy refuses nothing
- * PayPal Emulator itself renders (#870); next.config.ts still enforces the
- * previous policy meanwhile. Next reads the nonce from either header name.
+ * Enforced. It ran report-only first (house rule), and across the CSP,
+ * landing, docs, webhooks, explorer and payload-tools specs the only reports
+ * were the ones the hostile probe payload produced (#870).
  */
-const CSP_HEADER = "Content-Security-Policy-Report-Only";
+const CSP_HEADER = "Content-Security-Policy";
+
+/**
+ * The rest of the browser policy, beside the CSP so all of it lives in one
+ * place (house rule) and reaches every response this proxy sees, which
+ * without a matcher is every response, `_next/static` included.
+ *
+ *   X-Content-Type-Options  webhook bodies and fixture downloads are served
+ *                           as text/JSON; never let a browser sniff one into
+ *                           something executable.
+ *   Referrer-Policy         PayPal Emulator's URLs carry event and order ids.
+ *                           Nothing off-origin needs to know which one the
+ *                           developer was looking at.
+ *   Permissions-Policy      denies the powerful features PayPal Emulator
+ *                           never uses, so a payload cannot ask for them
+ *                           either. Nothing in the app calls the camera,
+ *                           microphone, geolocation, Payment Request or
+ *                           WebUSB APIs.
+ */
+const BROWSER_POLICY_HEADERS: ReadonlyArray<readonly [string, string]> = [
+  ["X-Content-Type-Options", "nosniff"],
+  ["Referrer-Policy", "no-referrer"],
+  [
+    "Permissions-Policy",
+    "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  ],
+];
 
 /**
  * PayPal Emulator renders internet-supplied strings (webhook bodies, and the
@@ -134,6 +160,9 @@ function withBrowserPolicy(
   policy: string,
 ): NextResponse {
   response.headers.set(CSP_HEADER, policy);
+  for (const [name, value] of BROWSER_POLICY_HEADERS) {
+    response.headers.set(name, value);
+  }
   return response;
 }
 
