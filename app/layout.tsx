@@ -5,6 +5,16 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
+/**
+ * Every page renders per request, because every page needs a nonce (#870).
+ * proxy.ts mints one per request and Next stamps it on the scripts it writes
+ * while rendering; a page prerendered at build time has scripts with no
+ * nonce, which the policy refuses, so the page would never hydrate. Before
+ * this the landing page, /_not-found and the 24 /docs pages were the only
+ * static ones; the measurement is on #870.
+ */
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "PayPal Emulator",
   description: "Local developer dashboard for PayPal integrations",
