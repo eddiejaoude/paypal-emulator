@@ -123,7 +123,7 @@ export async function handleApprove(
       // trial end, and the first real PAYMENT.SALE.COMPLETED only fires when
       // the trial converts (the row's "End trial" button, standing in for
       // the calendar).
-      const plans = await getSyncedPlans().catch(() => []);
+      const plans = await getSyncedPlans();
       const plan = plans.find((p) => p.id === sub.planId);
       const trialDays = plan?.trial?.days;
       const nextBilling = new Date(Date.now() + (trialDays ?? 30) * 86_400_000)
