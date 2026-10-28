@@ -1,3 +1,4 @@
+import type { Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
@@ -669,6 +670,91 @@ test.describe("Dashboard shell & offline mode", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(skeleton).toHaveCount(0);
   });
+
+  // The two routes with a loader of their own (#855). Each is a status region
+  // whose visible line is what a screen reader announces, and each is audited
+  // in that state, with the navigation held the way the Payments test above
+  // holds it. The click can only paint a loader a prefetch already brought,
+  // and Next prefetches only a row it can see, so the row is scrolled into the
+  // rail's view first: Sandboxes sits in Observe, below the rail's fold. The
+  // prefetch waited on is the one e2e/a11y.spec.ts measured for Accounts, the
+  // one with no segment header; Sandboxes, which also has its own
+  // loading.tsx, sends the same one.
+  for (const { link, path, line } of [
+    {
+      link: "Accounts",
+      path: "/dashboard/accounts",
+      line: "Fetching sandbox accounts…",
+    },
+    {
+      link: "Sandboxes",
+      path: "/dashboard/sandboxes",
+      line: "Loading local sandbox snapshots.",
+    },
+  ]) {
+    test(`the ${link} loader is a status region announcing its line`, async ({
+      page,
+      baseURL,
+    }) => {
+      const navigation = Promise.withResolvers<void>();
+      await page.route(
+        (url) => url.pathname === path,
+        async (route) => {
+          if (route.request().headers()["next-router-prefetch"]) {
+            await route.continue();
+            return;
+          }
+          await navigation.promise;
+          await route.continue();
+        },
+      );
+      let shellLanded = false;
+      const landed = (request: Request) => {
+        const headers = request.headers();
+        if (
+          new URL(request.url()).pathname === path &&
+          headers["next-router-prefetch"] === "1" &&
+          !headers["next-router-segment-prefetch"]
+        )
+          shellLanded = true;
+      };
+      page.on("requestfinished", landed);
+      page.on("requestfailed", landed);
+
+      if (!baseURL) throw new Error("playwright.config.ts sets a baseURL");
+      await page.context().addCookies([
+        {
+          name: NAV_GROUPS_COOKIE,
+          value: serializeOpenNavGroups(new Set(["Observe"])),
+          url: baseURL,
+        },
+      ]);
+      try {
+        await page.goto("/dashboard");
+        await expect(
+          page.getByRole("main").getByRole("heading", { level: 1 }),
+        ).toBeVisible();
+        const row = page
+          .locator("aside")
+          .getByRole("link", { name: link, exact: true });
+        await row.scrollIntoViewIfNeeded();
+        await expect
+          .poll(() => shellLanded, {
+            message: `the ${link} loading shell was prefetched`,
+            timeout: 15_000,
+          })
+          .toBe(true);
+        await row.click();
+
+        const loader = page.getByRole("main").getByRole("status");
+        await expect(loader).toHaveText(line);
+        await expect(loader).toHaveAttribute("aria-busy", "true");
+        await expectNoSeriousA11yViolations(page, `the ${link} loader`);
+      } finally {
+        navigation.resolve();
+      }
+    });
+  }
 
   test("health page and navigation report the same offline checks", async ({
     page,
