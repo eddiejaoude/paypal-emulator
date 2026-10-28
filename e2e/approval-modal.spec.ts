@@ -105,7 +105,7 @@ test.describe("Approval overlay", () => {
     await expect(dialog(page)).toBeVisible();
     await expect(async () => {
       await dialog(page)
-        .getByRole("button", { name: "Approve payment" })
+        .getByRole("button", { name: "Approve plan change" })
         .click();
       await expect(dialog(page).getByText("Plan change approved")).toBeVisible({
         timeout: 2_000,

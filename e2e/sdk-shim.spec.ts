@@ -117,7 +117,7 @@ test.describe("PayPal's v6 sample on PayPal Emulator's SDK shim", () => {
     await page.goto(samplePageUrl("subscriptions"));
     const popup = await openCheckout(page, /Subscribe with PayPal/);
     await expect(popup.getByText("Sample Monthly Plan")).toBeVisible();
-    await chooseInPopup(popup, "Approve payment");
+    await chooseInPopup(popup, "Approve subscription");
 
     await expect(page.locator("alert-component")).toContainText(
       "Subscription successfully approved!",
@@ -141,7 +141,7 @@ test.describe("PayPal's v6 sample on PayPal Emulator's SDK shim", () => {
         "Save a payment method with merchant@business.example.com",
       ),
     ).toBeVisible();
-    await chooseInPopup(popup, "Approve payment");
+    await chooseInPopup(popup, "Save payment method");
 
     await expect(page.locator("alert-component")).toContainText("Vaulted!");
     const text = await page.locator("alert-component").innerText();

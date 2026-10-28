@@ -24,14 +24,17 @@ async function createFromForm(page: Page): Promise<void> {
 /**
  * Approve in the overlay a Test Lab approve control opened, then close it
  * with Escape. Retried because the click can land before the card's buttons
- * hydrate, like e2e/approval-modal.spec.ts does.
+ * hydrate, like e2e/approval-modal.spec.ts does. The button names what is
+ * approved (#865), so the caller says which one it expects.
  */
-async function approveInOverlay(page: Page, approved: string): Promise<void> {
+async function approveInOverlay(
+  page: Page,
+  button: string,
+  approved: string,
+): Promise<void> {
   await expect(approvalDialog(page)).toBeVisible();
   await expect(async () => {
-    await approvalDialog(page)
-      .getByRole("button", { name: "Approve payment" })
-      .click();
+    await approvalDialog(page).getByRole("button", { name: button }).click();
     await expect(approvalDialog(page).getByText(approved)).toBeVisible({
       timeout: 2_000,
     });
@@ -364,7 +367,7 @@ test.describe("Test Lab", () => {
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),
     ).toHaveText("Test Lab");
-    await approveInOverlay(page, "Order approved");
+    await approveInOverlay(page, "Approve payment", "Order approved");
 
     // Closed: back on the Test Lab, focus on the control that opened it, and
     // the order id still in step 2.
@@ -402,7 +405,7 @@ test.describe("Test Lab", () => {
     const approve = hint.getByRole("button", { name: "Approve as the buyer" });
     await approve.click();
     await expect(approvalDialog(page).getByText("$12.34")).toBeVisible();
-    await approveInOverlay(page, "Order approved");
+    await approveInOverlay(page, "Approve payment", "Order approved");
     await expect(approve).toBeFocused();
 
     // Capture again, now approved
@@ -443,7 +446,11 @@ test.describe("Test Lab", () => {
     // PayPal Emulator's own /approve is the create call's return_url; following it
     // would be a hard navigation out of the overlay, so approval settles in
     // place instead.
-    await approveInOverlay(page, "Subscription approved");
+    await approveInOverlay(
+      page,
+      "Approve subscription",
+      "Subscription approved",
+    );
 
     await expect(page).toHaveURL(/\/dashboard\/sandbox\?tab=subscriptions$/);
     await expect(
