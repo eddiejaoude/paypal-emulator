@@ -1426,6 +1426,188 @@ test.describe("Searching and filtering the request log", () => {
       .click();
     await expect(view).toHaveCount(0);
   });
+
+  // Who sent a call (#1249). Any local caller may name a sender with
+  // x-paypal-emulator-origin (lib/proxy-headers.ts), so this spec sends one
+  // call as the app, one as the API Explorer and one as an MCP tool, each
+  // under its own marker path so the rows are told apart by path alone.
+  const ORIGIN_MARKERS = {
+    app: "/v2/checkout/orders?e2e-origin-app=1",
+    explorer: "/v2/checkout/orders?e2e-origin-explorer=1",
+    mcp: "/v2/checkout/orders?e2e-origin-mcp=1",
+  } as const;
+
+  async function sendAsEachSender(request: APIRequestContext): Promise<void> {
+    for (const [origin, path] of Object.entries(ORIGIN_MARKERS)) {
+      const res = await request.post(`${PROXY}${path}`, {
+        headers: {
+          ...(await authed(request)),
+          ...(origin === "app" ? {} : { "x-paypal-emulator-origin": origin }),
+        },
+        data: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "12.49" } },
+          ],
+        },
+      });
+      expect(res.status()).toBe(201);
+    }
+  }
+
+  test("My app only, Agent calls and a keyboard-chosen sender each list that sender's calls alone", async ({
+    page,
+    request,
+  }) => {
+    await sendAsEachSender(request);
+    const rows = page.locator("tbody tr");
+    const row = (origin: keyof typeof ORIGIN_MARKERS) =>
+      rows.filter({ hasText: ORIGIN_MARKERS[origin] });
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const chips = filters.getByRole("list", { name: "Active filters" });
+
+    await page.goto("/dashboard/requests");
+    await expect(row("app")).toHaveCount(1);
+    await expect(row("explorer")).toHaveCount(1);
+    await expect(row("mcp")).toHaveCount(1);
+
+    const myApp = filters.getByRole("link", { name: "My app only" });
+    await myApp.click();
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=app");
+    await expect(myApp).toHaveAttribute("aria-current", "page");
+    await expect(chips).toContainText("Sent by: Your app");
+    await expect(row("app")).toHaveCount(1);
+    await expect(row("explorer")).toHaveCount(0);
+    await expect(row("mcp")).toHaveCount(0);
+
+    const agent = filters.getByRole("link", { name: "Agent calls" });
+    await agent.click();
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=mcp");
+    await expect(agent).toHaveAttribute("aria-current", "page");
+    await expect(myApp).not.toHaveAttribute("aria-current", /.*/);
+    await expect(chips).toContainText("Sent by: MCP tool");
+    await expect(row("mcp")).toHaveCount(1);
+    await expect(row("app")).toHaveCount(0);
+    await expect(row("explorer")).toHaveCount(0);
+
+    // Keyboard only: the Filters summary, Enter, the Sent by select, a
+    // typed choice, then Apply filters.
+    await page.goto("/dashboard/requests");
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    const summary = disclosure.locator("summary");
+    await focusByTab(page, summary);
+    await page.keyboard.press("Enter");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    const sentBy = filters.getByLabel("Sent by", { exact: true });
+    await focusByTab(page, sentBy);
+    await expect(sentBy).toHaveValue("");
+    // A closed select picks the option its typed text starts.
+    await page.keyboard.type("API");
+    await expect(sentBy).toHaveValue("explorer");
+    const apply = filters.getByRole("button", { name: "Apply filters" });
+    await focusByTab(page, apply);
+    await page.keyboard.press("Enter");
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=explorer");
+    await expect(chips).toContainText("Sent by: API Explorer");
+    await expect(row("explorer")).toHaveCount(1);
+    await expect(row("app")).toHaveCount(0);
+    await expect(row("mcp")).toHaveCount(0);
+
+    await filters
+      .getByRole("link", { name: "Remove the sent by filter" })
+      .press("Enter");
+    await waitForSoftNavigation(page, "/dashboard/requests");
+    await expect(chips).toHaveCount(0);
+    await expect(row("mcp")).toHaveCount(1);
+  });
+
+  test("a sender chosen in the form is in the URL, survives a refresh and is kept by a saved view", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?status=failed");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const chips = filters.getByRole("list", { name: "Active filters" });
+    const sentBy = filters.getByLabel("Sent by", { exact: true });
+    await sentBy.selectOption({ label: "Workflow run" });
+    await filters.getByRole("button", { name: "Apply filters" }).click();
+    // FILTER_KEYS order: the sender straight after the status and target.
+    await waitForSoftNavigation(
+      page,
+      "/dashboard/requests?status=failed&origin=workflow",
+    );
+
+    await page.reload();
+    await expect(sentBy).toHaveValue("workflow");
+    await expect(
+      page.getByTestId("requests-filters-disclosure").locator("summary"),
+    ).toHaveText("Filters (2 active)");
+
+    // Removing one chip keeps the other.
+    await filters
+      .getByRole("link", { name: "Remove the status filter" })
+      .click();
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=workflow");
+    await expect(chips).toContainText("Sent by: Workflow run");
+
+    await filters
+      .getByLabel("Save these filters as a view", { exact: true })
+      .fill("Workflow sends");
+    await filters.getByRole("button", { name: "Save view" }).click();
+    const view = filters.getByRole("link", { name: "Workflow sends" });
+    await expect(view).toHaveAttribute("aria-current", "page");
+
+    await filters.getByRole("link", { name: "Clear all filters" }).click();
+    await waitForSoftNavigation(page, "/dashboard/requests");
+    await view.click();
+    await waitForSoftNavigation(page, "/dashboard/requests?origin=workflow");
+    await expect(sentBy).toHaveValue("workflow");
+
+    await filters
+      .getByRole("button", { name: "Delete the saved view Workflow sends" })
+      .click();
+    await expect(view).toHaveCount(0);
+  });
+
+  test("a sender no filter offers is dropped, and the sender filter passes the audit", async ({
+    page,
+  }) => {
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const chips = filters.getByRole("list", { name: "Active filters" });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    for (const origin of ["unlisted", "Explorer", "", "nobody"]) {
+      await page.goto(`/dashboard/requests?origin=${origin}`);
+      await expect(chips, origin).toHaveCount(0);
+      await expect(disclosure.locator("summary"), origin).toHaveText("Filters");
+    }
+
+    await page.goto("/dashboard/requests?origin=app");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    await expect(disclosure.locator("summary")).toHaveText(
+      "Filters (1 active)",
+    );
+    // `getByLabel` resolves through the <label for>, so this is the select's
+    // accessible name and not only text beside it.
+    await expect(filters.getByLabel("Sent by", { exact: true })).toHaveValue(
+      "app",
+    );
+    // Workaround for the axe-core scroll-region defect (#669, #730); see the
+    // disclosure test above.
+    await fitToViewport(page, page.getByRole("main"));
+    await expectNoSeriousA11yViolations(page, "/dashboard/requests?origin=app");
+
+    for (const name of ["My app only", "Agent calls"]) {
+      const link = filters.getByRole("link", { name });
+      const box = await link.boundingBox();
+      expect(box?.width ?? 0, name).toBeGreaterThanOrEqual(24);
+      expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(24);
+      await focusByTab(page, link);
+      const focusRing = await link.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return `${style.outlineStyle} ${style.boxShadow}`;
+      });
+      expect(focusRing, name).not.toBe("none none");
+    }
+  });
 });
 
 test.describe("Edit and resend", () => {

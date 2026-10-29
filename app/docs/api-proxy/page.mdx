@@ -41,6 +41,7 @@ The **Search and filter** panel at the top of the API Requests page narrows the 
 
 - **Search**: any text in the path, the request body, the response body, the debug id or the `PayPal-Request-Id`. Bodies are stored with credentials and personal details already masked, so a masked value is not there to find.
 - **Method**, **Target** (`emulator`, `sandbox` or `cassette`) and **Status**: a status group, where **Failed** is every 4xx and 5xx plus the calls that got no response at all.
+- **Sent by**: who sent the call. **Your app** is every call your app sent through the proxy, by the same rule the Health page's API counts use: not a seeded sample, not PayPal Emulator's credential test, and not a call [PayPal Emulator sent itself](#calls-paypal-emulator-sends-itself). Each of the others (**API Explorer**, **Request replay**, **Workflow run**, **Test Lab scenario**, **Example store**, **MCP tool** and **Dashboard action**) lists only the calls that part of PayPal Emulator sent. A call stored by a newer version of PayPal Emulator, from a sender this version does not list, is under none of them, but it is still in the unfiltered log.
 - **Time**: the last 15 minutes, hour, 24 hours or 7 days.
 - **Endpoint**: any part of the path, for example `/capture`.
 - **Error code**: PayPal's identifier for the failure, in any case, matched where the error explainer below reads it: a `details[].issue` such as `INSTRUMENT_DECLINED`, the top-level `name`, or the OAuth `error`.
@@ -48,7 +49,7 @@ The **Search and filter** panel at the top of the API Requests page narrows the 
 
 The filters live in the URL, so a filtered investigation survives a refresh and can be opened in another tab. The active filters are listed under the form, each with its own **Remove** link, and **Clear all filters** goes back to the whole log. When nothing matches, the page says so and how to broaden the search.
 
-**Views** are named filters. Two come built in, **Failed calls** and **Failed sandbox captures**. To keep your own, apply some filters, type a name under **Save these filters as a view** and select **Save view**. A view stores the name and the filters and nothing else: no request, no body, no header. Views are kept in PayPal Emulator's settings file, so they stay when you switch between the emulator and a sandbox app.
+**Views** are named filters. Four come built in: **Failed calls**, **Failed sandbox captures**, **My app only** (**Sent by** set to **Your app**) and **Agent calls** (**Sent by** set to **MCP tool**, the calls an AI agent made through PayPal Emulator's MCP tools). To keep your own, apply some filters, type a name under **Save these filters as a view** and select **Save view**. A view stores the name and the filters and nothing else: no request, no body, no header. Views are kept in PayPal Emulator's settings file, so they stay when you switch between the emulator and a sandbox app.
 
 ### Following a call to a payment, and back
 

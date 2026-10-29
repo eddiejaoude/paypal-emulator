@@ -436,12 +436,12 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 // EXPLAIN QUERY PLAN confirms each (see #354): the id lookups SEARCH their
 // index and sort the handful of matches in a temporary b-tree.
 //
-// Deliberately NOT indexed: method, target and status have three to six
-// values each over a table capped at MAX_LOGS rows, so an index on any of
-// them would select a large share of the table and SQLite would rightly scan
-// instead. The free-text search, the endpoint match and the error code are
-// substring and JSON predicates no b-tree can answer; they are bounded by the
-// same cap.
+// Deliberately NOT indexed: method, target, status and origin have three to
+// nine values each over a table capped at MAX_LOGS rows, so an index on any
+// of them would select a large share of the table and SQLite would rightly
+// scan instead. The free-text search, the endpoint match and the error code
+// are substring and JSON predicates no b-tree can answer; they are bounded by
+// the same cap.
 //
 // Two filters have no column at all, and are resolved to primary keys before
 // the WHERE is built:
@@ -573,6 +573,15 @@ function filterWhere(
   if (filter.target !== undefined) {
     clauses.push("target = ?");
     args.push(filter.target);
+  }
+  if (filter.origin === "app") {
+    clauses.push(APP_CALL_SQL);
+    args.push(...APP_CALL_ARGS);
+  } else if (filter.origin !== undefined) {
+    // An exact match, so a stored value this build does not know (read back
+    // as `unlisted`) is under no sender, and never under "Your app" either.
+    clauses.push("origin = ?");
+    args.push(filter.origin);
   }
   if (filter.endpoint !== undefined) {
     clauses.push(`path LIKE ? ${LIKE_ESCAPE}`);
