@@ -12,7 +12,7 @@
  * nobody is there to approve, and a run that paused would read as neither a
  * pass nor a failure.
  *
- * The local-control gate first (loopback Host, loopback-or-absent Origin),
+ * The local-control gate first (loopback or trusted Host, loopback-or-absent Origin),
  * as on the catalog and MCP endpoints: a run drives outbound calls with the
  * developer's credentials attached.
  */

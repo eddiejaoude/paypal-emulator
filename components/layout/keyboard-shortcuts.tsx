@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useProgressNavigation } from "@/components/layout/navigation-progress";
 import {
   GLOBAL_SHORTCUTS,
   isTypingTarget,
@@ -95,16 +95,18 @@ function useKeySequence(handlers: KeySequenceHandlers): void {
 }
 
 export function KeyboardShortcuts() {
-  const router = useRouter();
+  const { navigate } = useProgressNavigation();
   const [helpOpen, setHelpOpen] = useState(false);
 
   useKeySequence({
     onGoTo: useCallback(
       (letter: string) => {
         const item = navItemForShortcut(letter);
-        if (item) router.push(item.href);
+        // With the rail's delayed feedback: a push is not a link, so
+        // useLinkStatus never sees it (#1200).
+        if (item) navigate(item.href);
       },
-      [router],
+      [navigate],
     ),
     onHelp: useCallback(() => setHelpOpen(true), []),
     onSearch: useCallback(() => {

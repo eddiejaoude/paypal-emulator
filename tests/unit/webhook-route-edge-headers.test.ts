@@ -319,3 +319,65 @@ describe("PATCH: a re-verification", () => {
     expect((await row(id)).verification).toBe("verified");
   });
 });
+
+/**
+ * A host listed in PAYPAL_EMULATOR_TRUSTED_HOSTS (#1186) is the developer
+ * saying that sender is theirs, so its delivery is classified exactly like
+ * one addressed to 127.0.0.1. An edge header still wins over the list.
+ */
+describe("POST: a delivery addressed to a trusted host", () => {
+  const TRUSTED_HOST = "10.0.2.2:2999";
+
+  beforeEach(() => {
+    vi.stubEnv("PAYPAL_EMULATOR_TRUSTED_HOSTS", "10.0.2.2");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("with no edge header is local, and relayed, like a loopback one", async () => {
+    const id = nextId("post-trusted");
+
+    const res = await deliver(id, { host: TRUSTED_HOST });
+
+    expect(res.status).toBe(200);
+    const stored = await row(id);
+    expect(stored.origin).toBe("local");
+    expect(stored.forwardBlockReason).toBe(null);
+    expect(router.to(VERIFY_PATH)).toHaveLength(0);
+    await until("the local forward", async () =>
+      router.to(FORWARD_URL).length ? router.to(FORWARD_URL) : undefined,
+    );
+  });
+
+  it.each(EDGE_HEADERS)(
+    "with %s is still a tunnel delivery, verified with PayPal",
+    async (name, value) => {
+      const id = nextId("post-trusted-edge");
+      router.on(VERIFY_PATH, {
+        status: 400,
+        json: { name: "INVALID_REQUEST" },
+      });
+
+      const res = await deliver(id, { host: TRUSTED_HOST, [name]: value });
+
+      expect(res.status).toBe(200);
+      const stored = await row(id);
+      expect(stored.origin).toBe("tunnel");
+      expect(stored.forwardBlockReason).toBe("unverified-tunnel");
+      expect(router.to(VERIFY_PATH)).toHaveLength(1);
+      expect(router.to(FORWARD_URL)).toHaveLength(0);
+    },
+  );
+
+  it("from a host that is not listed is a tunnel delivery", async () => {
+    const id = nextId("post-untrusted");
+    router.on(VERIFY_PATH, { status: 400, json: { name: "INVALID_REQUEST" } });
+
+    const res = await deliver(id, { host: "10.0.2.20:2999" });
+
+    expect(res.status).toBe(200);
+    expect((await row(id)).origin).toBe("tunnel");
+  });
+});

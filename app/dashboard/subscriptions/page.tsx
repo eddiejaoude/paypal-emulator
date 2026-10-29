@@ -15,20 +15,60 @@ import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Explanation } from "@/components/ui/explanation";
 import { Pagination } from "@/components/ui/pagination";
-import { ScrollToFragment } from "@/components/ui/scroll-to-fragment";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
 import { SectionLabel } from "@/components/ui/section-label";
-import { nextBillingLabel } from "@/lib/subscription-status";
+import { nextBillingLabel, nextBillingTime } from "@/lib/subscription-status";
 import { subscriberRowHref } from "@/lib/subscriber-href";
 import { firstParam } from "@/lib/search-params";
+import { simulatedBillingDays } from "@/lib/emulator/sales";
+import { nowIso } from "@/lib/now";
 
 export const metadata: Metadata = { title: navLabel("subscriptions") };
+
+/**
+ * The calendar day (yyyy-mm-dd, UTC) a stored date falls on, or undefined
+ * when nothing is stored: the day Advance to date… can first bill by.
+ */
+function chargeDay(stored: string | undefined): string | undefined {
+  const time = nextBillingTime(stored);
+  return time === null ? undefined : new Date(time).toISOString().slice(0, 10);
+}
 
 function intervalLabel(interval: string, count: number) {
   if (count === 1) return `/ ${interval.toLowerCase()}`;
   return `/ ${count} ${interval.toLowerCase()}s`;
+}
+
+/**
+ * How far Advance to date… has billed a subscription ahead of the real
+ * calendar: the date its latest sale is dated, beside the next billing date,
+ * with the real date in the explanation. Nothing when it has not been
+ * advanced past today.
+ */
+function SimulatedToChip({
+  day,
+  today,
+}: {
+  day: string | undefined;
+  today: string;
+}) {
+  if (!day) return null;
+  const sentence = `Billing for this subscription has been simulated up to ${day}. Real date: ${today}.`;
+  return (
+    // Free to wrap: a chip held on one line widened the Next billing column
+    // by half again and squeezed every other column into more lines.
+    <Explanation
+      wrapperClassName="mt-1 flex"
+      className="border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-left text-[10px] font-medium text-violet-400"
+      explanation={sentence}
+      accessibleName={`Simulated to ${day}. ${sentence}`}
+      align="start"
+    >
+      Simulated to {day}
+    </Explanation>
+  );
 }
 
 /**
@@ -74,13 +114,17 @@ export default async function SubscriptionsPage({
 
   const activePlans = plans.filter((p) => p.status === "ACTIVE");
   const inactivePlans = plans.filter((p) => p.status === "INACTIVE");
+  // How far Advance to date… has billed each row ahead of today, from the
+  // sales ledger for the whole page in one query, so the chip names the date
+  // GET …/transactions reports. Empty against real PayPal.
+  const today = nowIso().slice(0, 10);
+  const simulatedTo = await simulatedBillingDays(
+    subscribers.map((sub) => sub.id),
+    today,
+  );
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
-      {/* A subscriber link (subscriberRowHref) ends on `#<id>`. Opened as a
-          document, the streamed redirect lands at the top without this
-          (#716). */}
-      <ScrollToFragment />
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -277,6 +321,10 @@ export default async function SubscriptionsPage({
                     </td>
                     <td className="px-5 py-4 text-xs text-zinc-400">
                       {nextBillingLabel(sub.nextBillingDate, sub.status)}
+                      <SimulatedToChip
+                        day={simulatedTo.get(sub.id)}
+                        today={today}
+                      />
                     </td>
                     <td className="px-5 py-4">
                       <SubscriberActions
@@ -290,6 +338,9 @@ export default async function SubscriptionsPage({
                           price: p.price,
                         }))}
                         offline={offline}
+                        nextChargeDate={chargeDay(
+                          sub.trialEndsAt || sub.nextBillingDate,
+                        )}
                       />
                     </td>
                   </tr>

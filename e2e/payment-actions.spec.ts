@@ -14,6 +14,14 @@ import { waitForSoftNavigation } from "./support/navigation";
  * @action voidAuthorizationAction
  */
 
+/**
+ * What the toast names after a capture: both events it sends, in order
+ * (#1267). Whole, because `toContainText` on the first name alone would
+ * pass whether or not the second is named.
+ */
+const CAPTURE_SENT =
+  "PAYMENT.CAPTURE.COMPLETED → CHECKOUT.ORDER.COMPLETED sent";
+
 function orderRow(page: Page, orderId: string): Locator {
   return page.locator("tbody tr").filter({ hasText: orderId }).first();
 }
@@ -143,7 +151,7 @@ test.describe("Payments page actions", () => {
     // anything is counted (#535).
     await expect(
       page.getByRole("status", { name: "Action updates" }),
-    ).toContainText("PAYMENT.CAPTURE.COMPLETED sent");
+    ).toContainText(CAPTURE_SENT);
     await page.evaluate(
       () =>
         new Promise<void>((resolve) =>
@@ -171,7 +179,7 @@ test.describe("Payments page actions", () => {
     // The row turning COMPLETED never says which webhook the developer's
     // handler just received. The toast names it.
     await clickRowAction(row, "Capture", async () => {
-      await expect(announced).toContainText("PAYMENT.CAPTURE.COMPLETED sent", {
+      await expect(announced).toContainText(CAPTURE_SENT, {
         timeout: 2_000,
       });
     });
@@ -353,7 +361,7 @@ test.describe("Payments page actions", () => {
     const announced = page.getByRole("status", { name: "Action updates" });
 
     await clickRowAction(row, "Capture", async () => {
-      await expect(announced).toContainText("PAYMENT.CAPTURE.COMPLETED sent", {
+      await expect(announced).toContainText(CAPTURE_SENT, {
         timeout: 2_000,
       });
     });

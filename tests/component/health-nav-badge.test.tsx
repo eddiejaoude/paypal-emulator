@@ -10,6 +10,7 @@ import {
   NavDrawerProvider,
   NavDrawerTrigger,
 } from "@/components/layout/nav-drawer";
+import { NavigationProgressProvider } from "@/components/layout/navigation-progress";
 import { Sidebar } from "@/components/layout/sidebar";
 import { chipStyles, type ChipHue } from "@/components/ui/badge";
 import { ToastProvider } from "@/components/ui/toast";
@@ -17,6 +18,7 @@ import type { HealthSummary } from "@/lib/health-summary";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
+  useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("@/app/actions/sync", () => ({
   switchToSandbox: vi.fn(),
@@ -92,14 +94,16 @@ function RailFixture({ contextKey }: { contextKey: string }) {
   return (
     <ToastProvider>
       <NavDrawerProvider>
-        <NavDrawerTrigger />
-        <Sidebar
-          environment="offline"
-          credentialState="none"
-          healthContextKey={contextKey}
-          activityItems={[]}
-          initialOpenNavGroups={["Observe"]}
-        />
+        <NavigationProgressProvider>
+          <NavDrawerTrigger />
+          <Sidebar
+            environment="offline"
+            credentialState="none"
+            healthContextKey={contextKey}
+            activityItems={[]}
+            initialOpenNavGroups={["Observe"]}
+          />
+        </NavigationProgressProvider>
       </NavDrawerProvider>
     </ToastProvider>
   );

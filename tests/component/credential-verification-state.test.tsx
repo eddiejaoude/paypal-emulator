@@ -34,6 +34,7 @@ import { SandboxSwitcher } from "@/components/layout/header/sandbox-switcher";
 import { Sidebar } from "@/components/layout/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
+import { NavigationProgressProvider } from "@/components/layout/navigation-progress";
 import {
   profileVerification,
   VERIFICATION_PRESENTATION,
@@ -102,12 +103,14 @@ function renderSidebar(summary: CredentialProfileSummary | null) {
   render(
     <ToastProvider>
       <NavDrawerProvider>
-        <Sidebar
-          environment="sandbox"
-          credentialState={profileVerification(summary)}
-          activeProfileLabel={summary?.label ?? null}
-          healthContextKey={`sandbox:${summary?.id ?? "none"}:${summary?.lastTestedAt ?? "never"}`}
-        />
+        <NavigationProgressProvider>
+          <Sidebar
+            environment="sandbox"
+            credentialState={profileVerification(summary)}
+            activeProfileLabel={summary?.label ?? null}
+            healthContextKey={`sandbox:${summary?.id ?? "none"}:${summary?.lastTestedAt ?? "never"}`}
+          />
+        </NavigationProgressProvider>
       </NavDrawerProvider>
     </ToastProvider>,
   );

@@ -67,7 +67,7 @@ export const runtime = "nodejs";
 //      request is never sent at all.
 //
 // Ahead of both, every verb refuses a request that did not come from this
-// machine: a non-loopback Host or a Cloudflare edge header (#944). proxy.ts
+// machine or a PAYPAL_EMULATOR_TRUSTED_HOSTS host (#1186): any other Host or a Cloudflare edge header (#944). proxy.ts
 // already answers a tunneled request with an empty 404, but that is one gate
 // and not the authorization: a regression in it would otherwise put the
 // emulator, and the signed webhooks it fires, behind the public tunnel URL.

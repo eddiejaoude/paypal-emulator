@@ -9,6 +9,10 @@ import {
 } from "@/components/layout/nav-items";
 import { Header } from "@/components/layout/header";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
+import {
+  NavigationProgress,
+  NavigationProgressProvider,
+} from "@/components/layout/navigation-progress";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
 import { PreservedStateNotice } from "@/components/layout/preserved-state-notice";
 import { LeaveSnapshotButton } from "@/components/layout/leave-snapshot-button";
@@ -575,35 +579,39 @@ export default async function DashboardLayout({
       {/* The header's menu button and the drawer next to the desktop rail are
           in different subtrees but share one open state (#3). */}
       <NavDrawerProvider>
-        <div className="flex h-full">
-          {/* First focusable element on every dashboard page: 27 tab stops
+        {/* Under the drawer's provider, so the rail, the header's palette
+            and the `g` shortcuts all report into the one progress bar
+            (#1200). */}
+        <NavigationProgressProvider>
+          <div className="flex h-full">
+            {/* First focusable element on every dashboard page: 27 tab stops
               (sidebar nav, activity links, header controls) used to stand
               between the top of the document and the first in-page control.
               Hidden until focused, then pinned over the header. */}
-          <a
-            href="#main"
-            className="sr-only rounded-md focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:border focus:border-zinc-600 focus:bg-zinc-900 focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-zinc-100"
-          >
-            Skip to main content
-          </a>
-          <Sidebar
-            environment={offline ? "offline" : "sandbox"}
-            credentialState={credentialState}
-            activeProfileLabel={activeProfile?.label ?? null}
-            healthContextKey={healthContextKey}
-            activityItems={activityItems}
-            activityUnseen={activityUnseen}
-            requestsUnseen={requestsUnseen}
-            envSwitchable={envSwitchable}
-            envLockReason={envLockReason}
-            envTargetNeverSynced={sandboxNeverSynced}
-            envSnapshot={snapshot}
-            initialOpenNavGroups={initialOpenNavGroups}
-          />
-          {/* min-w-0 so a wide table inside <main> scrolls in its own wrapper
+            <a
+              href="#main"
+              className="sr-only rounded-md focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50 focus:border focus:border-zinc-600 focus:bg-zinc-900 focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-zinc-100"
+            >
+              Skip to main content
+            </a>
+            <Sidebar
+              environment={offline ? "offline" : "sandbox"}
+              credentialState={credentialState}
+              activeProfileLabel={activeProfile?.label ?? null}
+              healthContextKey={healthContextKey}
+              activityItems={activityItems}
+              activityUnseen={activityUnseen}
+              requestsUnseen={requestsUnseen}
+              envSwitchable={envSwitchable}
+              envLockReason={envLockReason}
+              envTargetNeverSynced={sandboxNeverSynced}
+              envSnapshot={snapshot}
+              initialOpenNavGroups={initialOpenNavGroups}
+            />
+            {/* min-w-0 so a wide table inside <main> scrolls in its own wrapper
               instead of stretching this column past the viewport. */}
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            {/* The whole toolbar's state, read here rather than fetched by
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+              {/* The whole toolbar's state, read here rather than fetched by
                 each chip on mount: four requests per navigation, every one of
                 them repainting a chip that had already guessed wrong (#94).
                 Free to read: the tunnel and poller snapshots are in-process,
@@ -613,41 +621,45 @@ export default async function DashboardLayout({
                 reachability probe stays client-side, because dialling a dead
                 dev server here would hold this layout (and with it the whole
                 shell) for up to 2s on every navigation. */}
-            <Header
-              initialMcpEnabled={mcpEnabled}
-              initialTunnel={getTunnelState()}
-              initialPolling={getPollerState()}
-              tunnelTarget={getTunnelTarget()}
-              initialSyncStatus={syncStatus}
-              initialForwardTarget={forwardTargetConfig()}
-              initialChaos={chaos}
-              recording={
-                recording
-                  ? { id: recording.id, startedAt: recording.startedAt }
-                  : null
-              }
-              profiles={profiles}
-              offline={offline}
-              offlinePinned={forcedOfflineEnv}
-              liveVersion={liveVersion}
-            />
-            {/* Above the data-source strip, and on the dashboard as well as
+              <Header
+                initialMcpEnabled={mcpEnabled}
+                initialTunnel={getTunnelState()}
+                initialPolling={getPollerState()}
+                tunnelTarget={getTunnelTarget()}
+                initialSyncStatus={syncStatus}
+                initialForwardTarget={forwardTargetConfig()}
+                initialChaos={chaos}
+                recording={
+                  recording
+                    ? { id: recording.id, startedAt: recording.startedAt }
+                    : null
+                }
+                profiles={profiles}
+                offline={offline}
+                offlinePinned={forcedOfflineEnv}
+                liveVersion={liveVersion}
+              />
+              {/* Above the data-source strip, and on the dashboard as well as
                 the wizard: PAYPAL_EMULATOR_OFFLINE=1 stands the first-run gate down,
                 and "Start offline instead" lands here, so a developer whose
                 state.json was preserved aside can reach this shell without
                 ever seeing the wizard that would have told them. */}
-            <PreservedStateNotice />
-            <DataSourceAlert
-              state={dataSourceState}
-              hasProfiles={profiles.length > 0}
-              coverage={syncCoverage}
-              snapshot={{
-                profileLabel:
-                  activeProfile?.label ?? "the selected sandbox app",
-                lastSynced,
-              }}
-            />
-            {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
+              <PreservedStateNotice />
+              <DataSourceAlert
+                state={dataSourceState}
+                hasProfiles={profiles.length > 0}
+                coverage={syncCoverage}
+                snapshot={{
+                  profileLabel:
+                    activeProfile?.label ?? "the selected sandbox app",
+                  lastSynced,
+                }}
+              />
+              {/* A slow navigation's bar and status line, along the top
+                edge of <main> and taking no space (#1200). Outside <main>,
+                so it is not part of the page being replaced. */}
+              <NavigationProgress />
+              {/* tabIndex 0, not -1: -1 was enough for the skip link to MOVE
                 focus here (without it Chrome only shifts the
                 sequential-navigation start point and activeElement stays
                 <body>), but this element also SCROLLS, and a scroll container
@@ -663,19 +675,20 @@ export default async function DashboardLayout({
                 use (#1093). The offset is negative because the parent column
                 is overflow-hidden and would clip an outset ring; a pointer
                 click does not match :focus-visible, so it paints nothing. */}
-            <main
-              id="main"
-              tabIndex={0}
-              className="flex flex-1 flex-col overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
-            >
-              {/* Scoped page transition (#523): a route swap fades the page
+              <main
+                id="main"
+                tabIndex={0}
+                className="flex flex-1 flex-col overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
+              >
+                {/* Scoped page transition (#523): a route swap fades the page
                   inside here; a refresh, the rail and the toolbar do not. */}
-              <PageTransition>{children}</PageTransition>
-            </main>
+                <PageTransition>{children}</PageTransition>
+              </main>
+            </div>
+            {modal}
+            <KeyboardShortcuts />
           </div>
-          {modal}
-          <KeyboardShortcuts />
-        </div>
+        </NavigationProgressProvider>
       </NavDrawerProvider>
     </ToastProvider>
   );

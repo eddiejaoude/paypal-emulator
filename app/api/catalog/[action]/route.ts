@@ -11,7 +11,7 @@
  * route never overrides that.
  *
  * Every verb, including GET, passes the same local-control gate the MCP
- * endpoint uses (loopback Host + loopback-or-absent Origin): `apply` mutates a
+ * endpoint uses (loopback or trusted Host + loopback-or-absent Origin): `apply` mutates a
  * real sandbox, and `status`/`plan` report what a developer's account holds.
  */
 

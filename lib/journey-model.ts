@@ -884,6 +884,12 @@ function connectHelp(proxyBase: string, source: Source): StepHelp {
 
 const REQUESTS_HREF = "/dashboard/requests";
 
+/** Events whose resource is the order itself, never its capture. */
+const ORDER_LEVEL_EVENTS: readonly string[] = [
+  "CHECKOUT.ORDER.APPROVED",
+  "CHECKOUT.ORDER.COMPLETED",
+];
+
 function requestsFor(resourceId: string | undefined): string {
   return resourceId
     ? `${REQUESTS_HREF}?resource=${encodeURIComponent(resourceId)}`
@@ -1076,7 +1082,9 @@ export function buildJourney(evidence: JourneyEvidence): Journey {
       (delivery) =>
         captureId !== undefined && deliveryResourceId(delivery) === captureId,
     ) ??
-    deliveries.find((delivery) => delivery.type !== "CHECKOUT.ORDER.APPROVED");
+    // An order-level event names the order, not the capture: neither the
+    // approval nor the completion is the capture's webhook.
+    deliveries.find((delivery) => !ORDER_LEVEL_EVENTS.includes(delivery.type));
 
   /* A root that is not an order gets the records and nothing else: the
      six-step guide is a CHECKOUT guide, and a checklist over a subscription,

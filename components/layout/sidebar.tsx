@@ -6,6 +6,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { EnvToggle } from "@/components/layout/env-toggle";
 import { NavDrawer } from "@/components/layout/nav-drawer";
 import {
+  NavPendingReporter,
+  useHandOffNavigation,
+} from "@/components/layout/navigation-progress";
+import {
   collapsibleNavGroupFor,
   isCollapsibleNavGroup,
   isNavItemActive,
@@ -173,11 +177,13 @@ function NavRow({
   healthStatus?: HealthNavState;
 }) {
   const isActive = isNavItemActive(item.href, pathname);
+  const onNavigate = useHandOffNavigation(item.href, touch);
 
   return (
     <li>
       <Link
         href={item.href}
+        onNavigate={onNavigate}
         title={`Go to ${item.label}: press g then ${item.shortcut}`}
         // The marker below slides to whichever row carries this flag, so
         // the position the rail claims is the position it draws (#523).
@@ -200,6 +206,8 @@ function NavRow({
           </span>
         )}
         {healthStatus !== undefined && <HealthNavBadge state={healthStatus} />}
+        {/* A slow navigation to this row answers above <main> (#1200). */}
+        <NavPendingReporter href={item.href} />
       </Link>
     </li>
   );
@@ -431,6 +439,10 @@ function SidebarPanel({
   // The route the nav last scrolled its active row into view for, so the
   // developer's own scrolling is left alone until the route changes.
   const revealedFor = useRef<string | null>(null);
+  // The drawer closes on the tap that navigates, so its footer links hand
+  // the navigation to the progress provider as its rows do (NavRow).
+  const onNavigateDocs = useHandOffNavigation("/docs", touch);
+  const onNavigateSettings = useHandOffNavigation("/dashboard/settings", touch);
 
   useEffect(() => {
     const nav = navRef.current;
@@ -693,12 +705,14 @@ function SidebarPanel({
         {/* Docs */}
         <Link
           href="/docs"
+          onNavigate={onNavigateDocs}
           className={`flex items-center gap-2 rounded-md px-2 text-xs text-zinc-400 transition-colors hover:text-zinc-300 ${
             touch ? "py-3" : "py-1.5"
           }`}
         >
           <IconDocs />
           Docs
+          <NavPendingReporter href="/docs" />
         </Link>
 
         {/* Settings link with credential status badge. The badge answers one
@@ -716,6 +730,7 @@ function SidebarPanel({
             of the two it is by naming the current API target. */}
         <Link
           href="/dashboard/settings"
+          onNavigate={onNavigateSettings}
           title={credentialTitle(
             credentialState,
             activeProfileLabel,
@@ -734,6 +749,7 @@ function SidebarPanel({
           >
             {VERIFICATION_PRESENTATION[credentialState].badgeLabel}
           </span>
+          <NavPendingReporter href="/dashboard/settings" />
         </Link>
       </div>
     </>

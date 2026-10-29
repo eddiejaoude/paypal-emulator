@@ -12,9 +12,10 @@
  * exposure is opt-in.
  *
  * Three request gates before dispatch:
- *   • Host must be loopback — the npm scripts bind -H 127.0.0.1, but a custom
- *     start (-H 0.0.0.0, Docker) would otherwise expose the tools to the LAN,
- *     since non-browser clients send no Origin for the Origin gate to catch.
+ *   • Host must be loopback or listed in PAYPAL_EMULATOR_TRUSTED_HOSTS — the
+ *     npm scripts bind -H 127.0.0.1, but a custom start (-H 0.0.0.0, Docker)
+ *     would otherwise expose the tools to the LAN under any name, since
+ *     non-browser clients send no Origin for the Origin gate to catch.
  *   • Origin, when present, must be loopback — rejects drive-by browser pages
  *     via a fixed allowlist (resistant to DNS rebinding).
  *   • MCP-Protocol-Version, when present, must be a revision PayPal Emulator speaks —

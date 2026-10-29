@@ -29,9 +29,16 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
-tempDataDir("guards", { environment: "offline", credentials: false });
+// No forward target: the Settle cases below emit webhooks, which must be
+// recorded in-process rather than reach `fetchTrap`.
+tempDataDir("guards", {
+  environment: "offline",
+  credentials: false,
+  noForwardUrl: true,
+});
 const storePromise = import("@/lib/sync-store");
 const actionsPromise = import("@/app/actions/order");
+const webhooksPromise = import("@/lib/webhook-store");
 
 type Actions = Awaited<typeof actionsPromise>;
 
@@ -187,6 +194,76 @@ describe("order actions refuse an amount they cannot send", () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/complete or deny/);
     expect(fetchTrap).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * What Settle and Fail settlement send for an eCheck capture (#1267). An
+ * order-level handler must not ship before the eCheck clears, so
+ * CHECKOUT.ORDER.COMPLETED comes with the settlement, after the capture's
+ * own PAYMENT.CAPTURE.COMPLETED, and never with a denial.
+ */
+describe("settling an eCheck capture", () => {
+  async function pendingEcheck(id: string): Promise<void> {
+    const store = await storePromise;
+    await store.insertPayment(
+      {
+        kind: "order",
+        id,
+        status: "PENDING_SETTLEMENT",
+        intent: "CAPTURE",
+        amount: 10.49,
+        currency: "USD",
+        customer: "buyer@example.com",
+        createdAt: "2026-08-01T00:00:00Z",
+      },
+      "emulator",
+    );
+  }
+
+  async function deliveredFor(id: string) {
+    const webhooks = await webhooksPromise;
+    return webhooks.getEventsForResources([id], 10);
+  }
+
+  it("Settle sends PAYMENT.CAPTURE.COMPLETED, then CHECKOUT.ORDER.COMPLETED", async () => {
+    await pendingEcheck("ORD-SETTLE001");
+    const actions = await actionsPromise;
+    const result = await actions.settleCaptureAction(
+      "ORD-SETTLE001",
+      "complete",
+    );
+    // The toast names both events, in the order they were sent.
+    expect(result).toMatchObject({
+      success: true,
+      firedEvent: "PAYMENT.CAPTURE.COMPLETED → CHECKOUT.ORDER.COMPLETED",
+    });
+
+    // Awaited by the action, so both are stored when it returns.
+    const delivered = await deliveredFor("ORD-SETTLE001");
+    expect(delivered.map((event) => event.type).sort()).toEqual([
+      "CHECKOUT.ORDER.COMPLETED",
+      "PAYMENT.CAPTURE.COMPLETED",
+    ]);
+    const [captured, completed] = [
+      "PAYMENT.CAPTURE.COMPLETED",
+      "CHECKOUT.ORDER.COMPLETED",
+    ].map((type) => delivered.find((event) => event.type === type)?.receivedAt);
+    expect(String(captured) <= String(completed)).toBe(true);
+    expect(fetchTrap).not.toHaveBeenCalled();
+  });
+
+  it("boundary: Fail settlement sends PAYMENT.CAPTURE.DENIED only", async () => {
+    await pendingEcheck("ORD-SETTLE002");
+    const actions = await actionsPromise;
+    const result = await actions.settleCaptureAction("ORD-SETTLE002", "deny");
+    expect(result).toMatchObject({
+      success: true,
+      firedEvent: "PAYMENT.CAPTURE.DENIED",
+    });
+    expect(
+      (await deliveredFor("ORD-SETTLE002")).map((event) => event.type),
+    ).toEqual(["PAYMENT.CAPTURE.DENIED"]);
   });
 });
 

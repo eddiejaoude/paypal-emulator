@@ -250,6 +250,12 @@ function paypalEmulatorServer({
       // credential a server has is the one seeded into the data dir its
       // command wipes.
       PAYPAL_ENVIRONMENT: "",
+      // Blanked for the same reason: a PAYPAL_EMULATOR_TRUSTED_HOSTS exported
+      // in the developer's shell or .env.local would widen every server's
+      // Host check, and e2e/proxy-gate.spec.ts would then be proving the
+      // developer's list rather than the default. The tunnel server sets its
+      // own, for e2e/trusted-hosts.spec.ts (#1186).
+      PAYPAL_EMULATOR_TRUSTED_HOSTS: "",
       // The data dir, and the catalog source and id lockfile inside it. All
       // three derived from the one directory this entry's `name` is assigned
       // — the dir the command wipes on boot — rather than repeated per entry,
@@ -339,7 +345,11 @@ const dedicatedProjects = [
     // dashboard-freshness rides this server because it is the one with both
     // halves of #334: a PayPal that verifies a capture delivery, and one that
     // answers the plans and endpoints a returning tab re-syncs.
-    testMatch: /(webhook-tunnel-verification|dashboard-freshness)\.spec\.ts/,
+    // trusted-hosts rides it because it needs a server whose Host check is
+    // widened (PAYPAL_EMULATOR_TRUSTED_HOSTS below) and that runs under
+    // `next start`, which proves the value is read at runtime (#1186).
+    testMatch:
+      /(webhook-tunnel-verification|dashboard-freshness|trusted-hosts)\.spec\.ts/,
   },
   {
     name: "sandbox",
@@ -361,7 +371,12 @@ const dedicatedProjects = [
   {
     name: "destructive",
     port: DESTRUCTIVE_PORT,
-    testMatch: /destructive\.spec\.ts/,
+    // header-status rides this server because its forward target is
+    // configured and dead: the widest chip state, the one that wrapped the
+    // header at 1024px, and the red state the collapsed "Status" button has
+    // to count (#1206). Offline, so the other chips are in their resting
+    // states too.
+    testMatch: /(destructive|header-status)\.spec\.ts/,
   },
   {
     name: "cassette",
@@ -849,6 +864,10 @@ const suite = defineConfig({
         // can see a returning tab re-sync an overdue type (#334).
         PAYPAL_EMULATOR_RESUME_SYNC_DUE_MS: "2000",
         PAYPAL_EMULATOR_MOCK_URL: `http://127.0.0.1:${TUNNEL_PORT}/api/mock`,
+        // One name the Host check accepts besides loopback, so
+        // e2e/trusted-hosts.spec.ts can prove a trusted Host passes while its
+        // Origin, a Cloudflare edge header and an untrusted Host do not.
+        PAYPAL_EMULATOR_TRUSTED_HOSTS: "trusted-e2e.test",
       },
     }),
     {

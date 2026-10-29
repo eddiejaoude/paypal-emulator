@@ -662,9 +662,9 @@ test.describe("Sandbox apps", () => {
     try {
       writeStoredProfiles([...storedProfiles(), GHOST_PROFILE]);
       await page.goto("/dashboard");
-      // The settled page, heading included: /dashboard streams its content, so
-      // an audit that only waited for the menu still reports the skeleton's
-      // missing <h1> against a page that has one (e2e/a11y.spec.ts, #99).
+      // The settled page, heading included: an audit that only waited for the
+      // menu could run before the page's <h1> is there and report it missing
+      // against a page that has one (e2e/a11y.spec.ts, #99).
       await expect(page.locator("main")).toBeVisible();
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 

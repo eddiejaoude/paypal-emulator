@@ -13,6 +13,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
       ["/docs", "Quick start"],
       ["/docs/features", "Every feature"],
       ["/docs/modes", "Modes"],
+      ["/docs/mobile", "Phones, simulators and CI"],
       ["/docs/keyboard", "Keyboard shortcuts"],
     ],
   },

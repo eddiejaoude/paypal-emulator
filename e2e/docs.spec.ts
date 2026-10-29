@@ -16,6 +16,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs", "PayPal Emulator"],
   ["/docs/features", "Every feature"],
   ["/docs/modes", "Modes"],
+  ["/docs/mobile", "Phones, simulators and CI"],
   ["/docs/keyboard", "Keyboard shortcuts"],
   ["/docs/emulator", "Emulator API coverage and behavior"],
   ["/docs/compatibility", "Compatibility evidence"],

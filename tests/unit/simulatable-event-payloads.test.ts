@@ -68,4 +68,18 @@ describe("buildResourcePayload", () => {
     expect(payload.status).toBe("COMPLETED");
     expect(payload.seller_receivable_breakdown).toBeDefined();
   });
+
+  it("delivers CHECKOUT.ORDER.COMPLETED as the completed order, not as a capture", () => {
+    const { resourceType, payload } = buildResourcePayload(
+      WEBHOOK_EVENTS.ORDER_COMPLETED,
+      RESOURCE,
+    );
+    expect(resourceType).toBe("checkout-order");
+    expect(payload.id).toBe(RESOURCE.id);
+    expect(payload.status).toBe("COMPLETED");
+    const [unit] = payload.purchase_units as Array<{
+      payments: { captures: Array<{ status: string }> };
+    }>;
+    expect(unit?.payments.captures.map((c) => c.status)).toEqual(["COMPLETED"]);
+  });
 });

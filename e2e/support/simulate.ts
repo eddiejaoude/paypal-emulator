@@ -16,7 +16,9 @@ import { expect, type Locator } from "@playwright/test";
 export async function openSimulateMenu(row: Locator): Promise<Locator> {
   const menu = row.getByRole("menu", { name: "Simulate" });
   await expect(async () => {
-    await row.getByRole("button", { name: "Simulate" }).click();
+    // Exact: a row billed past today also carries a "Simulated to …" chip,
+    // whose name starts with the same word.
+    await row.getByRole("button", { name: "Simulate", exact: true }).click();
     await expect(menu).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 10_000 });
   return menu;

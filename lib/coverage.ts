@@ -130,6 +130,15 @@ export const TRACKED_EVENTS: readonly TrackedEvent[] = [
     simulatable: true,
   },
   {
+    // Not critical: PAYMENT.CAPTURE.COMPLETED stays the money signal. PayPal
+    // documents this one for marketplaces and platforms only.
+    type: WEBHOOK_EVENTS.ORDER_COMPLETED,
+    description:
+      "Order processed: platforms fulfill here, others on the capture",
+    critical: false,
+    simulatable: true,
+  },
+  {
     type: WEBHOOK_EVENTS.PAYMENT_APPROVAL_REVERSED,
     description: "Approval undone before capture: never fulfill this order",
     critical: true,

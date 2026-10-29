@@ -2,7 +2,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { holdNavigation } from "./support/hold-navigation";
 import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
-import { unfoldNavGroup } from "./support/nav-groups";
+import { unfoldNavGroup, waitForRailHydrated } from "./support/nav-groups";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { waitForSoftNavigation } from "./support/navigation";
 import {
@@ -459,133 +459,20 @@ test.describe("Dashboard shell & offline mode", () => {
     }
   });
 
-  test("a dashboard navigation paints the skeleton at the size of the content", async ({
+  test("a dashboard navigation swaps the page in with no fallback", async ({
     page,
     baseURL,
   }) => {
-    // app/dashboard/layout.tsx is force-dynamic, so every child page reads
-    // SQLite before it renders anything; app/dashboard/loading.tsx is what
-    // Next streams into that window (#99). Two things make this assertion
-    // worth having: the fallback has to actually appear, and it has to
-    // occupy the box the content will — so the sizes are measured off the
-    // real Overview and Payments first, not written down as constants.
+    // There is no dashboard-wide loading.tsx (#1200). Once React commits a
+    // fallback it holds it for up to 300ms (`FALLBACK_THROTTLE_MS` in
+    // react-dom), which is what every `next start` navigation used to pay
+    // for a payload back in 4 to 24ms. So this asserts the two halves of
+    // the replacement: no loader is inserted under <main> at any point, and
+    // the URL and the new page arrive in the same commit, so the heading is
+    // already there when `waitForURL` resolves. Slow navigations get the
+    // delayed bar instead: e2e/navigation-progress.spec.ts.
     //
-    // 1440×900 is the width the skeleton's sizes were measured at, and the
-    // widest one the dashboard has a fixed layout for: narrower than this,
-    // a card's subtitle and a table cell wrap, and how far they wrap is a
-    // property of the row's data that no generic skeleton can know.
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/dashboard");
-    const overviewTitle = page
-      .getByRole("main")
-      .getByRole("heading", { name: "Overview" });
-    await expect(overviewTitle).toBeVisible();
-    const titleTop = (await overviewTitle.boundingBox())!.y;
-    // The Completed Payments StatCard, by its own test id. It used to be
-    // found as the first link to /dashboard/payments, which stopped meaning
-    // the card twice over in #329: the card's link became an inset overlay,
-    // and the "How these are calculated" disclosure above the cards gained
-    // its own link to Payments, so `.first()` measured that instead and
-    // reported a height of 0.
-    const cardHeight = (await page
-      .getByTestId("stat-card")
-      .filter({ has: page.getByText("Completed Payments") })
-      .first()
-      .boundingBox())!.height;
-
-    await page.goto("/dashboard/payments");
-    await expect(
-      page.getByRole("main").getByRole("heading", { name: "Payments" }),
-    ).toBeVisible();
-    const headHeight = (await page
-      .getByRole("main")
-      .locator("thead tr")
-      .boundingBox())!.height;
-    // What a row measures depends on what it carries — a refund sub-line, an
-    // event code, the action buttons — so the skeleton's row is asserted to
-    // sit inside the range the real rows span, not to equal one of them.
-    const rowHeights = await page
-      .getByRole("main")
-      .locator("tbody tr")
-      .evaluateAll((rows) =>
-        rows.map((row) => row.getBoundingClientRect().height),
-      );
-
-    // Hold the navigation payload — never the prefetch, which is what carries
-    // the fallback to the client — so the fallback is what is on screen while
-    // the assertions below run.
-    //
-    // Held until this test lets go, rather than for a fixed two seconds, and
-    // that is the second half of the #380 fix. A timed hold makes the state
-    // under test expire on a clock the assertions do not share: `toBeVisible`
-    // alone polls for 5s, so a 2s hold had the observation window outliving
-    // the thing it observed, and on a machine loaded enough to delay React's
-    // commit of the fallback past the 2s mark the skeleton could never appear
-    // — `element(s) not found`, with 3s of the window still to run and the
-    // real page already on screen. The gate makes the window a consequence of
-    // the assertions instead of a race against them, and it saves the suite
-    // the two seconds it used to spend waiting.
-    //
-    // Installed BEFORE the navigation below, and that order is load bearing
-    // rather than incidental: with it installed afterwards the wait below
-    // hung in 15 of 30 runs under load, and moving it up here made the same
-    // 30 green. What differs is that interception is otherwise switched on
-    // in the middle of the prefetch burst it has to observe. The mechanism
-    // is measured, not explained: the http cache the `page.route` note in
-    // node_modules/playwright-core/types/types.d.ts warns about is NOT the
-    // explanation, because the shell response carries `Cache-Control:
-    // private, no-cache, no-store`. So leave this where it is rather than
-    // tidying it back down beside the click it reads as belonging to.
-    const navigation = await holdNavigation(page, "/dashboard/payments");
-
-    // The click below can only paint a fallback that is already on the
-    // client, so the rail's prefetch of /dashboard/payments has to have
-    // landed before it. A dynamic route is prefetched as "layout to first
-    // loading boundary" (node_modules/next/dist/docs/01-app/02-guides/
-    // prefetching.md, "Prefetching static vs. dynamic routes"), and that
-    // shell IS this skeleton. Next prefetches the rail's in-viewport links
-    // through one small task queue (same doc, "Prefetch scheduling"), so on a
-    // loaded machine Payments' turn can come after the click — and a click
-    // that beats it has nothing to stream: the navigation waits out the hold
-    // above and swaps the real page straight in, which is `element(s) not
-    // found` for the whole expect window below rather than a late skeleton.
-    //
-    // Which request carries it was measured rather than assumed, by holding
-    // one flavor at a time and counting the fallback: hold this `/_tree`
-    // segment prefetch and the skeleton never appears, hold the
-    // `metadata-only` prefetch beside it and nothing changes. The `next-url`
-    // condition pins the response to the document that issued it. On 16.3.4
-    // the `/_tree` condition alone already excludes the other prefetch this
-    // path sees, which is `metadata-only`, so `next-url` is a pin against a
-    // future shape rather than a filter earning its keep today. Registered
-    // before the navigation because the shell CAN land before `goto`
-    // resolves: traced both ~100ms before and 19ms after, on the same
-    // machine, so a wait set up afterwards is a coin toss. A Next upgrade
-    // that renames these headers makes this time out here, naming the
-    // prefetch, instead of failing as an absent skeleton three lines later.
-    //
-    // That measurement is this route's. Accounts and Sandboxes, which have
-    // their own loading.tsx, see a different second prefetch, and waiting on
-    // their `/_tree` alone committed an empty main: see `loadingShellLanded`
-    // in e2e/support/hold-navigation.ts (#864).
-    const paymentsShell = page.waitForResponse(
-      (response) => {
-        const headers = response.request().headers();
-        return (
-          new URL(response.url()).pathname === "/dashboard/payments" &&
-          headers["next-router-prefetch"] === "1" &&
-          headers["next-router-segment-prefetch"] === "/_tree" &&
-          headers["next-url"] === "/dashboard"
-        );
-      },
-      // Short of the test's own budget deliberately. A waiter that dies with
-      // the test reports `Test timeout of 30000ms exceeded` and names
-      // nothing, and this step is the one most likely to be what broke.
-      { timeout: 15_000 },
-    );
-
-    // Resources open from the first paint, so the Payments row is on screen
-    // and Next prefetches it the way it does in an open rail (#1021).
+    // Resources open from the first paint, so the Payments row is on screen.
     if (!baseURL) throw new Error("playwright.config.ts sets a baseURL");
     await page.context().addCookies([
       {
@@ -595,77 +482,58 @@ test.describe("Dashboard shell & offline mode", () => {
       },
     ]);
     await page.goto("/dashboard");
-    await expect(overviewTitle).toBeVisible();
-    // Headers, deliberately, not the body. Waiting for the body as well —
-    // `await (await paymentsShell).finished()` — reads as the stricter
-    // choice, because Next fulfills the route cache entry only once it has
-    // buffered the body. It hangs: Next cancels these prefetches once it has
-    // drained them, so CDP reports `loadingFailed net::ERR_ABORTED
-    // canceled=true` for most of them (33 of 49 in one traced run), and
-    // Playwright resolves `finished()` on `requestFinished` only, never on
-    // `requestFailed`. That line timed out in 28 of 30 runs and took the
-    // repeat run from 4.5 to 18 minutes. The gap it reaches for is real and
-    // does not bite here: the 384-byte body lands 0.7ms behind its headers
-    // and ~20ms before the click, several renderer round trips clear. If it
-    // ever has to be closed, the primitive is a `requestfinished` plus
-    // `requestfailed` listener, not `finished()`.
-    await paymentsShell;
+    await expect(
+      page.getByRole("main").getByRole("heading", { name: "Overview" }),
+    ).toBeVisible();
+    await waitForRailHydrated(page);
+
+    // Installed before the click, and counting a loader inserted on its
+    // own or inside a larger subtree, so a fallback that is committed and
+    // removed between two Playwright polls is still counted.
+    await page.evaluate(() => {
+      const main = document.querySelector("main");
+      if (!main) throw new Error("the dashboard renders no <main>");
+      const counter = document.documentElement.dataset;
+      counter.fallbackInsertions = "0";
+      const loader = '[data-testid="dashboard-loading"]';
+      new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (
+              node instanceof Element &&
+              (node.matches(loader) || node.querySelector(loader))
+            ) {
+              counter.fallbackInsertions = String(
+                Number(counter.fallbackInsertions) + 1,
+              );
+            }
+          }
+        }
+      }).observe(main, { childList: true, subtree: true });
+    });
 
     await page
       .locator("aside")
       .getByRole("link", { name: "Payments", exact: true })
       .click();
+    await page.waitForURL((url) => url.pathname === "/dashboard/payments");
 
-    const skeleton = page.getByTestId("dashboard-loading");
-    await expect(skeleton).toBeVisible();
-    // No `aria-busy` on the status root: Chromium fires no live-region event
-    // for a change inside a busy live root, so the label would go unspoken,
-    // and a fallback unmounts rather than clearing it (#855).
-    await expect(skeleton).not.toHaveAttribute("aria-busy");
-    // A screen reader hears which page is loading, and nothing else: the
-    // bars carry no name (#855).
-    await expect(skeleton).toHaveRole("status");
-    await expect(skeleton).toHaveText("Loading Payments");
-    await expectNoSeriousA11yViolations(page, "the dashboard skeleton");
-
-    // No layout shift: the title starts on the same pixel row, and the card
-    // and table shells are the height the real ones measure.
+    // Read once, with no further wait: the page has to be there already.
     expect(
-      (await skeleton.getByTestId("dashboard-loading-title").boundingBox())!.y,
-    ).toBe(titleTop);
+      await page
+        .getByRole("main")
+        .getByRole("heading", { name: "Payments", level: 1, exact: true })
+        .isVisible(),
+    ).toBe(true);
     expect(
-      (await skeleton
-        .getByTestId("dashboard-loading-card")
-        .first()
-        .boundingBox())!.height,
-    ).toBe(cardHeight);
-    // The real head row is a `<tr>` under `border-collapse: collapse`, so its
-    // box carries half of the shared 1px border and measures x.5; the
-    // skeleton's pinned height can only be a whole pixel.
-    const skeletonHead = (await skeleton
-      .getByTestId("dashboard-loading-head")
-      .boundingBox())!.height;
-    expect(Math.abs(skeletonHead - headHeight)).toBeLessThanOrEqual(1);
-    const skeletonRow = (await skeleton
-      .getByTestId("dashboard-loading-row")
-      .first()
-      .boundingBox())!.height;
-    expect(skeletonRow).toBeGreaterThanOrEqual(Math.min(...rowHeights));
-    expect(skeletonRow).toBeLessThanOrEqual(Math.max(...rowHeights));
-
-    // …and it gives way to the page it stood in for, once the payload it has
-    // been standing in for is allowed through.
-    navigation.release();
-    await expect(
-      page.getByRole("main").getByRole("heading", { name: "Payments" }),
-    ).toBeVisible({ timeout: 15_000 });
-    await expect(skeleton).toHaveCount(0);
+      await page.locator("html").getAttribute("data-fallback-insertions"),
+    ).toBe("0");
   });
 
   // The two routes with a loader of their own (#855). Each is a status region
   // whose visible line is what a screen reader announces, and each is audited
-  // in that state, with the navigation held the way the Payments test above
-  // holds it. The click can only paint a loader a prefetch already brought,
+  // in that state, with the navigation held at the server. The click can only
+  // paint a loader a prefetch already brought,
   // and Next prefetches only a row it can see, so the row is scrolled into the
   // rail's view first: Sandboxes sits in Observe, below the rail's fold.
   for (const { link, path, line } of [
@@ -708,7 +576,8 @@ test.describe("Dashboard shell & offline mode", () => {
 
         const loader = page.getByRole("main").getByRole("status");
         await expect(loader).toHaveText(line);
-        // Not busy, for the reason the Payments skeleton test gives.
+        // Not busy: Chromium fires no live-region event for a change inside
+        // a busy live root, so the line would go unspoken (#855).
         await expect(loader).not.toHaveAttribute("aria-busy");
         await expectNoSeriousA11yViolations(page, `the ${link} loader`);
       } finally {
