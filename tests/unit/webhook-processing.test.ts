@@ -131,8 +131,7 @@ async function syncPlan(
     id: `P-PROC-${process.pid}-${++planCounter}`,
     name: "Pro Monthly",
     description: "",
-    price: 20,
-    currency: "EUR",
+    price: { amount: 20, currency: "EUR" },
     interval: "MONTH",
     intervalCount: 1,
     subscribers: 0,
@@ -315,7 +314,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
   );
 
   it("boundary, a new subscriber with no last_payment takes its synced plan's price and currency", async () => {
-    const plan = await syncPlan({ price: 20, currency: "EUR" });
+    const plan = await syncPlan({ price: { amount: 20, currency: "EUR" } });
     const id = subscriptionId();
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
@@ -338,7 +337,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
   });
 
   it("boundary, a new subscriber's last payment beats its synced plan's price", async () => {
-    const plan = await syncPlan({ price: 20, currency: "EUR" });
+    const plan = await syncPlan({ price: { amount: 20, currency: "EUR" } });
     const id = subscriptionId();
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
@@ -355,7 +354,7 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
   });
 
   it("boundary, a new subscriber on a plan free in USD is stored at 0 USD", async () => {
-    const plan = await syncPlan({ price: 0, currency: "USD" });
+    const plan = await syncPlan({ price: { amount: 0, currency: "USD" } });
     const id = subscriptionId();
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
@@ -478,6 +477,21 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
     },
   );
 
+  it("boundary, a new subscriber with no last_payment on a synced plan with no fixed price: skipped as no-price, never 0 USD (#890)", async () => {
+    // The synced copy answers first, and it says what PayPal's own read
+    // says for a tiered plan: no price. It once answered 0 USD.
+    const plan = await syncPlan({ name: "Tiered", price: null });
+    const id = subscriptionId();
+    expect(
+      await deliver(
+        WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED,
+        body({ id, plan_id: plan.id }),
+      ),
+    ).toEqual({ outcome: "skipped", reason: "no-price" });
+    expect(paypal.asked).toEqual([]);
+    expect(await read(id)).toBeNull();
+  });
+
   it("boundary, a new subscriber when PayPal does not answer for its plan: a throw, never stored", async () => {
     // A failed read is a fault: the caller logs it and records it as failed.
     paypal.unreachable.value = true;
@@ -503,7 +517,10 @@ describe("BILLING.SUBSCRIPTION.ACTIVATED", () => {
 
 describe("BILLING.SUBSCRIPTION.UPDATED (revise)", () => {
   it("re-prices from the plan the resource now names, not last_payment; leaves the rest alone", async () => {
-    const plan = await syncPlan({ name: "Pro", price: 29, currency: "EUR" });
+    const plan = await syncPlan({
+      name: "Pro",
+      price: { amount: 29, currency: "EUR" },
+    });
     const sub = await seed({ ...trialSubscriber(), status: "SUSPENDED" });
     await deliver(
       WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED,

@@ -276,8 +276,12 @@ afterAll(() => {
 
 /**
  * What a run's sandbox is, beyond the passing default. Every field moves the
- * sandbox rather than the gate, because the point of running the script as a
- * subprocess is that each refusal is reached the way a developer reaches it.
+ * sandbox or the gate's environment rather than the gate itself, because the
+ * point of running the script as a subprocess is that each refusal is reached
+ * the way a developer reaches it. `env` and `globalGitConfig` are the
+ * run-side fields: `gateIn` reads them for the gate subprocess. Every other
+ * field shapes the directory `gateSandbox` builds, so a new option belongs to
+ * whichever of the two halves it changes.
  */
 type GateOptions = {
   /** `lib/**` branches, the figure the note-boundary cases move. */
@@ -313,6 +317,16 @@ const PASSING_BRANCHES: Fraction = { hit: 7800, of: 10000 };
 
 /** The gate, run over a synthetic report in a sandbox `options` describes. */
 function runGate(options: GateOptions = {}): GateRun {
+  return gateIn(gateSandbox(options), options);
+}
+
+/**
+ * The sandbox `options` describes, built and committed but not yet gated.
+ * Apart from {@link runGate}, only a case that gates one sandbox twice needs
+ * it, so the second run reads the same repository rather than paying for a
+ * second build.
+ */
+function gateSandbox(options: GateOptions = {}): string {
   const dir = mkdtempSync(join(sandbox, "run-"));
   const phantom = options.phantom ?? [];
   const files: Record<string, Measured> = {
@@ -373,7 +387,14 @@ function runGate(options: GateOptions = {}): GateRun {
       git("commit", "--quiet", "-m", "patch");
     }
   }
+  return dir;
+}
 
+/** One run of the gate in `dir`, under CHILD_ENV plus what `options` adds. */
+function gateIn(
+  dir: string,
+  options: Pick<GateOptions, "env" | "globalGitConfig"> = {},
+): GateRun {
   const env: NodeJS.ProcessEnv = { ...CHILD_ENV, ...options.env };
   if (options.globalGitConfig !== undefined) {
     const home = mkdtempSync(join(sandbox, "home-"));
@@ -951,50 +972,69 @@ describe("the gate's git environment (#243)", () => {
     expect(run.stdout).not.toContain("nothing to gate");
   });
 
-  it("ignores an inherited GIT_DIR, and answers the same as the control without one", () => {
-    // The fault, seeded the way a linked worktree's hook leaks it: GIT_DIR
-    // naming a repository that is not the sandbox's. The foreign gitdir is
-    // built so `main` resolves but HEAD does not, so any call redirected to
-    // it dies on the ambiguous-argument fatal rather than quietly reading a
-    // different repository.
-    const foreign = mkdtempSync(join(sandbox, "foreign-"));
-    initSandboxRepo(foreign, CHILD_ENV);
-    for (const args of [
-      ["commit", "--quiet", "--allow-empty", "-m", "foreign"],
-      ["symbolic-ref", "HEAD", "refs/heads/defunct"],
-    ]) {
-      const done = spawnSync("git", args, {
-        cwd: foreign,
-        env: CHILD_ENV,
+  describe("an inherited GIT_DIR", () => {
+    // Built once here rather than in the test (#942). Measured under load,
+    // the foreign gitdir, two sandbox builds and two gate subprocesses ran
+    // past the 5 s test budget, the gate subprocesses being three quarters
+    // of it. What is left in the test is the probe and one gate run, the
+    // work every other case in this file does; the fixtures and the control
+    // run under vitest's own hook budget.
+    let foreign: string;
+    let repo: string;
+    let control: GateRun;
+
+    beforeAll(() => {
+      // The fault, seeded the way a linked worktree's hook leaks it: GIT_DIR
+      // naming a repository that is not the sandbox's. The foreign gitdir is
+      // built so `main` resolves but HEAD does not, so any call redirected
+      // to it dies on the ambiguous-argument fatal rather than quietly
+      // reading a different repository.
+      foreign = mkdtempSync(join(sandbox, "foreign-"));
+      initSandboxRepo(foreign, CHILD_ENV);
+      for (const args of [
+        ["commit", "--quiet", "--allow-empty", "-m", "foreign"],
+        ["symbolic-ref", "HEAD", "refs/heads/defunct"],
+      ]) {
+        const done = spawnSync("git", args, {
+          cwd: foreign,
+          env: CHILD_ENV,
+          encoding: "utf8",
+        });
+        if (done.status !== 0)
+          throw new Error(`git ${args.join(" ")} failed: ${done.stderr}`);
+      }
+
+      // The normal-environment control, in the one sandbox repository the
+      // seeded run below reads too, so the two differ in GIT_DIR alone.
+      repo = gateSandbox({ git: true });
+      control = gateIn(repo);
+    });
+
+    it("is ignored, and the gate answers the same as the control without one", () => {
+      const leaked = { GIT_DIR: join(foreign, ".git") };
+
+      // The poison is real, proven on the gate's own argv before the gate
+      // runs: without this probe a green run could mean the variable never
+      // reached git rather than that it was ignored.
+      const probe = spawnSync("git", ["diff", "--name-only", "main...HEAD"], {
+        cwd: sandbox,
+        env: { ...CHILD_ENV, ...leaked },
         encoding: "utf8",
       });
-      if (done.status !== 0)
-        throw new Error(`git ${args.join(" ")} failed: ${done.stderr}`);
-    }
-    const leaked = { GIT_DIR: join(foreign, ".git") };
+      expect(probe.status).not.toBe(0);
+      expect(probe.stderr).toContain("ambiguous argument");
 
-    // The poison is real, proven on the gate's own argv before the gate
-    // runs: without this probe a green run could mean the variable never
-    // reached git rather than that it was ignored.
-    const probe = spawnSync("git", ["diff", "--name-only", "main...HEAD"], {
-      cwd: sandbox,
-      env: { ...CHILD_ENV, ...leaked },
-      encoding: "utf8",
+      // The seeded run: the scrubbed gate resolves `main` in the sandbox
+      // repository, so it reaches the patch gate and prints the
+      // nothing-changed note, exactly as the control did.
+      const run = gateIn(repo, { env: leaked });
+
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("nothing to gate");
+      expect(control.status, control.stderr).toBe(0);
+      expect(control.stdout).toContain("nothing to gate");
+      expect(run.stdout).toBe(control.stdout);
     });
-    expect(probe.status).not.toBe(0);
-    expect(probe.stderr).toContain("ambiguous argument");
-
-    // The seeded run and the normal-environment control: the scrubbed gate
-    // resolves `main` in the sandbox repository either way, so both reach
-    // the patch gate and print the nothing-changed note.
-    const run = runGate({ git: true, env: leaked });
-    const control = runGate({ git: true });
-
-    expect(run.status, run.stderr).toBe(0);
-    expect(run.stdout).toContain("nothing to gate");
-    expect(control.status, control.stderr).toBe(0);
-    expect(control.stdout).toContain("nothing to gate");
-    expect(run.stdout).toBe(control.stdout);
   });
 });
 

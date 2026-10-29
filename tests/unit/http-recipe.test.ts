@@ -91,8 +91,15 @@ afterAll(async () => {
  * recipe loads from `.env`: one left in the runner's shell must not stand
  * in for the file. Async rather than `spawnSync` because the stand-in
  * server answers on this process's event loop, which a sync launch blocks.
+ *
+ * `input` is what reaches the shell's stdin: the block itself when pasted,
+ * nothing when run as a script, unless a case pipes something in.
  */
-async function runRecipe(env: string, mode: Mode): Promise<ShellRun> {
+async function runRecipe(
+  env: string,
+  mode: Mode,
+  input = mode === "paste" ? `${httpRecipe(base)}\n` : "",
+): Promise<ShellRun> {
   received = [];
   writeFileSync(join(dir, ".env"), env);
   writeFileSync(join(dir, "recipe.sh"), httpRecipe(base));
@@ -116,10 +123,19 @@ async function runRecipe(env: string, mode: Mode): Promise<ShellRun> {
   let stderr = "";
   child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
-  child.stdin.end(mode === "paste" ? `${httpRecipe(base)}\n` : "");
   const closed = Promise.withResolvers<ShellRun>();
   child.on("error", closed.reject);
   child.on("close", (code) => closed.resolve({ code, stdout, stderr }));
+  child.stdin.on("error", (err: NodeJS.ErrnoException) => {
+    // Run as a script, the recipe stops at its guard without reading stdin,
+    // so the write can race the shell's exit and land EPIPE (#1150). That is
+    // the shell's decision to stop reading, and its exit code and output
+    // still arrive through `close`, which is what every case asserts. Any
+    // other stdin error is real and fails the run. Same rule as `exec` in
+    // tests/unit/pre-push-hook.test.ts.
+    if (err.code !== "EPIPE") closed.reject(err);
+  });
+  child.stdin.end(input);
   return closed.promise;
 }
 
@@ -172,6 +188,20 @@ describe("the HTTP recipe on Connect (#1031)", () => {
       expect(received).toEqual([]);
     },
   );
+
+  it("run as a script with input it never reads, stops at the guard and the run still decides on the exit code (#1150)", async () => {
+    // The guard case above writes nothing to stdin, and still lost a race in
+    // the pre-push gate: the script exited at the guard before the empty
+    // write's end reached the pipe, the write landed EPIPE on a stream with
+    // no error listener, and Vitest failed a run in which every test passed.
+    // A payload past the OS pipe buffer (~64 KiB) loses that race on every
+    // run instead of under load: the script never reads stdin, so the buffer
+    // fills, the shell exits, and the tail of the write is refused.
+    const run = await runRecipe(unsetEnv(), "script", "x".repeat(1_000_000));
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain(`PAYPAL_API_BASE: set it to ${base}`);
+    expect(received).toEqual([]);
+  });
 
   it.each([
     ["empty", () => envOffline("")],

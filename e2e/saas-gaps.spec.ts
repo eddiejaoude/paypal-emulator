@@ -275,7 +275,7 @@ test.describe("Subscription revise (plan change)", () => {
     await expect(
       page.getByText("Change plan with", { exact: false }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Approve payment" }).click();
+    await page.getByRole("button", { name: "Approve plan change" }).click();
     await expect(page.getByText("Plan change approved")).toBeVisible();
 
     // The UPDATED event landed in the feed

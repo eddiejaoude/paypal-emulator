@@ -271,7 +271,10 @@ const LISTED_CREATE_TIME = new Date().toISOString();
 /**
  * The canned plans list. The INACTIVE plan is here on purpose: the dashboard
  * sync filters by status itself (fetchPayPalPlans), so a fixture with only
- * ACTIVE plans would leave that filter unproven.
+ * ACTIVE plans would leave that filter unproven. The tiered plan is too: its
+ * REGULAR cycle is the shape sandbox lists for one (measured 2026-10-28,
+ * #890), a pricing_scheme with tiers and no fixed_price, which the sync once
+ * stored as 0 USD.
  */
 function plansPage() {
   const cycles = (value) => [
@@ -299,6 +302,37 @@ function plansPage() {
         status: "INACTIVE",
         product_id: "PROD-FAKE",
         billing_cycles: cycles("9.00"),
+        create_time: LISTED_CREATE_TIME,
+      },
+      {
+        id: "P-FAKE-TIERED",
+        name: "Fake Tiered Plan",
+        description: "Canned tiered plan: no fixed price.",
+        status: "ACTIVE",
+        product_id: "PROD-FAKE",
+        billing_cycles: [
+          {
+            tenure_type: "REGULAR",
+            sequence: 1,
+            total_cycles: 0,
+            pricing_scheme: {
+              version: 1,
+              pricing_model: "TIERED",
+              tiers: [
+                {
+                  starting_quantity: "1",
+                  ending_quantity: "10",
+                  amount: { currency_code: "GBP", value: "5.0" },
+                },
+                {
+                  starting_quantity: "11",
+                  amount: { currency_code: "GBP", value: "4.0" },
+                },
+              ],
+            },
+            frequency: { interval_unit: "MONTH", interval_count: 1 },
+          },
+        ],
         create_time: LISTED_CREATE_TIME,
       },
     ],

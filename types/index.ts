@@ -362,8 +362,16 @@ export interface BillingPlan {
   productId?: string;
   name: string;
   description: string;
-  price: number;
-  currency: string;
+  /**
+   * The REGULAR cycle's fixed price, or null when the plan states none: a
+   * tiered or volume plan, or a cycle with no `pricing_scheme`. Null reads
+   * "No fixed price" on a plan card (components/dashboard/plan-price.tsx) and
+   * never prices a subscriber, so a subscriber on such a plan reads "Unknown"
+   * until PayPal reports a payment (Subscriber.price). 0 USD would be a price
+   * and a currency PayPal never named (issue #890, the plan-side twin of
+   * Subscriber.price).
+   */
+  price: Money | null;
   interval: BillingInterval;
   intervalCount: number;
   subscribers: number;

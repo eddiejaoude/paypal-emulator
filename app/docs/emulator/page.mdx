@@ -116,7 +116,10 @@ local counterpart:
 
 ### Fidelity limits on served routes
 
-- The emulator models exactly one purchase unit per order.
+- The emulator models exactly one purchase unit per order. A create with two
+  or more, which sandbox accepts up to ten of, is refused `422` with
+  `PAYPAL_EMULATOR_SINGLE_PURCHASE_UNIT` at `/purchase_units/1`, so no unit
+  is silently dropped from the order's total.
 - IDs are readable and synthetic, such as `ORD-...`, `CAP-...`, and
   `AUTH-...`. They do not reproduce PayPal's generated ID shapes.
 - Account balances are derived from local payments. `withheld_balance` is
@@ -293,16 +296,16 @@ A `PayPal-Request-Id` replay answers the shape the **replay** asks for, not the 
 | `TAX_TOTAL_MISMATCH`                                | `breakdown.tax_total` must equal the sum of `tax × quantity` across `items[]`                                       |
 | `ITEM_TOTAL_REQUIRED` / `TAX_TOTAL_REQUIRED`        | priced or taxed items oblige the matching breakdown total                                                           |
 | `INVALID_CURRENCY_CODE`                             | `amount.currency_code` PayPal does not know, such as `XYZ` or `us1`; answers alone, before every other rule here    |
-| `MULTI_CURRENCY_ORDER`                              | one `currency_code` for the whole order: breakdown parts, item prices, item tax and every purchase unit             |
+| `MULTI_CURRENCY_ORDER`                              | one `currency_code` for the whole order: breakdown parts, item prices and item tax                                  |
 | `DECIMALS_NOT_SUPPORTED`                            | decimals the currency does not take (below); wins over `DECIMAL_PRECISION`                                          |
 | `DECIMAL_PRECISION`                                 | two decimal places, no more                                                                                         |
 | `CANNOT_BE_NEGATIVE` / `CANNOT_BE_ZERO_OR_NEGATIVE` | breakdown parts may be zero; the order total may not be zero or negative                                            |
-| `MAX_VALUE_EXCEEDED`                                | at most `999999999999999.99`                                                                                        |
+| `MAX_VALUE_EXCEEDED`                                | at most `999999999999999.99`; answers alone, and only once that value passes the floor and decimals rules above     |
 | `CURRENCY_NOT_SUPPORTED`                            | a code PayPal knows that the account does not take (below); no `field`, and only once every other rule here passes  |
 
 Every name and wording comes from [PayPal's Orders v2 error reference](https://developer.paypal.com/api/orders/v2/error-messages).
 
-Which decimals answer `DECIMALS_NOT_SUPPORTED` rather than `DECIMAL_PRECISION` is measured against sandbox, field by field. HUF, JPY and TWD, which PayPal's [currency codes page](https://developer.paypal.com/api/rest/reference/currency-codes/) says take no decimals, refuse a non-zero decimal digit or more than two places: `"12"`, `"12.0"` and `"12.00"` are taken, `"12.3"` and `"12.000"` are not. Every other currency refuses exactly three places ending in zero on a non-zero whole part, such as `"12.340"` or `"1.000"`, with this issue, and any other value past two places, such as `"12.345"` or `"0.010"`, with `DECIMAL_PRECISION`. A value below zero, or a zero total, reports that alone.
+Which decimals answer `DECIMALS_NOT_SUPPORTED` rather than `DECIMAL_PRECISION` is measured against sandbox, field by field. HUF, JPY and TWD, which PayPal's [currency codes page](https://developer.paypal.com/api/rest/reference/currency-codes/) says take no decimals, refuse a non-zero decimal digit or more than two places: `"12"`, `"12.0"` and `"12.00"` are taken, `"12.3"` and `"12.000"` are not. Every other currency refuses exactly three places ending in zero on a non-zero whole part, such as `"12.340"` or `"1.000"`, with this issue, and any other value past two places, such as `"12.345"` or `"0.010"`, with `DECIMAL_PRECISION`. A value below zero, or a zero total, reports that alone. A value past the ceiling reports `MAX_VALUE_EXCEEDED` alone too, and only once the floor and decimals rules pass for it: sandbox answered `"-1000000000000000.00"` with `CANNOT_BE_ZERO_OR_NEGATIVE` alone and `"1000000000000000.001"` with `DECIMAL_PRECISION` alone.
 
 Which currency codes an order takes is measured against sandbox too, with the contract app's account. A code PayPal does not know, such as `XYZ`, `BTC`, `us1`, `US$` or `U D`, is `INVALID_CURRENCY_CODE`. The emulator reads the code in either case (`xyz` too), by inference from sandbox creating an order in `usd`; three blanks are a `400 INVALID_PARAMETER_SYNTAX`, where sandbox answers a `500`. A code with no minor unit, such as `XAU` or `XXX`, takes no value at all and answers `DECIMALS_NOT_SUPPORTED`. Of the codes left, that account took every code PayPal's [currency codes page](https://developer.paypal.com/api/rest/reference/currency-codes/) lists but `CNY`, and answered `CNY` and every other one tried, such as `INR` or `ZAR`, with `CURRENCY_NOT_SUPPORTED`. PayPal decides that set per merchant account, so your own account may take a code the emulator refuses.
 

@@ -97,6 +97,27 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // A click, tap or keypress that soft-navigates moves the URL only once the
+  // router has the target's RSC payload, a server round trip that
+  // `expect(page).toHaveURL` holds to the 5s meant for DOM state; under a
+  // loaded full gate that lost (#816). The wait for it is
+  // `waitForSoftNavigation` in e2e/support/navigation.ts, and a URL change
+  // that never leaves the document says so with `expectSameDocumentURL`
+  // there, so this shape has no legitimate use left (#930).
+  {
+    files: ["e2e/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ExpressionStatement[expression.argument.callee.property.name=/^(click|tap|press)$/] + ExpressionStatement[expression.argument.callee.property.name='toHaveURL']",
+          message:
+            "A URL asserted straight after a click, tap or press waits on a navigation with the 5s expect budget. Use waitForSoftNavigation (e2e/support/navigation.ts), or expectSameDocumentURL when the URL never leaves the document, including when it must not move at all (#930).",
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

@@ -3,6 +3,10 @@ import { test, expect } from "./support/coverage-fixture";
 import { approveOrder, authed, createOrder } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { focusByTab } from "./support/focus";
+import {
+  expectSameDocumentURL,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import { envBase } from "./support/snippet-card";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import {
@@ -24,14 +28,17 @@ async function createFromForm(page: Page): Promise<void> {
 /**
  * Approve in the overlay a Test Lab approve control opened, then close it
  * with Escape. Retried because the click can land before the card's buttons
- * hydrate, like e2e/approval-modal.spec.ts does.
+ * hydrate, like e2e/approval-modal.spec.ts does. The button names what is
+ * approved (#865), so the caller says which one it expects.
  */
-async function approveInOverlay(page: Page, approved: string): Promise<void> {
+async function approveInOverlay(
+  page: Page,
+  button: string,
+  approved: string,
+): Promise<void> {
   await expect(approvalDialog(page)).toBeVisible();
   await expect(async () => {
-    await approvalDialog(page)
-      .getByRole("button", { name: "Approve payment" })
-      .click();
+    await approvalDialog(page).getByRole("button", { name: button }).click();
     await expect(approvalDialog(page).getByText(approved)).toBeVisible({
       timeout: 2_000,
     });
@@ -151,7 +158,7 @@ test.describe("Test Lab", () => {
       await focusByTab(page, connect);
       await expect(connect).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL("/dashboard/connect");
+      await waitForSoftNavigation(page, "/dashboard/connect");
     }
 
     // Created, then read back by id, through the card's URL: the read names
@@ -199,20 +206,20 @@ test.describe("Test Lab", () => {
     // partially completed request survives moving to another task.
     await page.getByLabel("Amount").fill("45.67");
     await subscriptions.click();
-    await expect(page).toHaveURL("/dashboard/sandbox?tab=subscriptions");
+    await expectSameDocumentURL(page, "/dashboard/sandbox?tab=subscriptions");
     await expect(subscriptions).toHaveAttribute("aria-selected", "true");
     await expect(page.getByLabel("Amount")).toBeHidden();
     await expect(page.getByLabel("Billing plan")).toBeVisible();
 
     // Selection follows focus through the shared tab keyboard contract.
     await subscriptions.press("ArrowRight");
-    await expect(page).toHaveURL("/dashboard/sandbox?tab=webhooks");
+    await expectSameDocumentURL(page, "/dashboard/sandbox?tab=webhooks");
     await expect(webhooks).toBeFocused();
     await expect(webhooks).toHaveAttribute("aria-selected", "true");
     await expect(page.getByLabel("Event type").first()).toBeVisible();
 
     await webhooks.press("End");
-    await expect(page).toHaveURL("/dashboard/sandbox?tab=reference");
+    await expectSameDocumentURL(page, "/dashboard/sandbox?tab=reference");
     await expect(reference).toBeFocused();
     await expect(
       page.getByRole("heading", { name: /Magic Amounts/ }),
@@ -303,7 +310,7 @@ test.describe("Test Lab", () => {
     ).toContainText("5400 (EXPIRED_CARD)");
 
     await page.getByRole("link", { name: "Open in API Explorer" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/explorer\?op=/);
+    await waitForSoftNavigation(page, /\/dashboard\/explorer\?op=/);
     await expect(page.getByLabel("Test scenario", { exact: true })).toHaveValue(
       "decline-CCREJECT-EC",
     );
@@ -360,11 +367,14 @@ test.describe("Test Lab", () => {
 
     // The consent opens over the Test Lab, not in a new tab, URL masked.
     await expect(approvalDialog(page).getByText("$12.35")).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/approve\\?token=${orderId}$`));
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`/approve\\?token=${orderId}$`),
+    );
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),
     ).toHaveText("Test Lab");
-    await approveInOverlay(page, "Order approved");
+    await approveInOverlay(page, "Approve payment", "Order approved");
 
     // Closed: back on the Test Lab, focus on the control that opened it, and
     // the order id still in step 2.
@@ -402,7 +412,7 @@ test.describe("Test Lab", () => {
     const approve = hint.getByRole("button", { name: "Approve as the buyer" });
     await approve.click();
     await expect(approvalDialog(page).getByText("$12.34")).toBeVisible();
-    await approveInOverlay(page, "Order approved");
+    await approveInOverlay(page, "Approve payment", "Order approved");
     await expect(approve).toBeFocused();
 
     // Capture again, now approved
@@ -443,7 +453,11 @@ test.describe("Test Lab", () => {
     // PayPal Emulator's own /approve is the create call's return_url; following it
     // would be a hard navigation out of the overlay, so approval settles in
     // place instead.
-    await approveInOverlay(page, "Subscription approved");
+    await approveInOverlay(
+      page,
+      "Approve subscription",
+      "Subscription approved",
+    );
 
     await expect(page).toHaveURL(/\/dashboard\/sandbox\?tab=subscriptions$/);
     await expect(

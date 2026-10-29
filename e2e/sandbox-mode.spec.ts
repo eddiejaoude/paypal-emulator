@@ -7,6 +7,7 @@ import {
   SYNC_SANDBOX_ACTION,
 } from "@/lib/mode-copy";
 import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
+import { NO_FIXED_PRICE_EXPLANATION } from "@/lib/format";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
@@ -16,6 +17,7 @@ import {
 } from "./support/axe";
 import { focusByTab, tabStops } from "./support/focus";
 import { settingsUrl } from "./support/settings";
+import { waitForSoftNavigation } from "./support/navigation";
 import { openSyncPanel } from "./support/sync-chip";
 import { at } from "@/tests/support/at";
 
@@ -54,7 +56,16 @@ import { at } from "@/tests/support/at";
  * @route /api/paypal/[...path]
  */
 
-test.describe.configure({ mode: "serial" });
+// No retries (#952). A serial retry replays the file from its first test,
+// "boots credentialed and never-synced", against the server the failed
+// attempt left behind, and that precondition exists only on a server that
+// has just booted: the data dir is wiped by the webServer command alone
+// (playwright.config.ts, `paypalEmulatorServer`), so once the full sync below
+// has run no later attempt can find it unsynced. From that point a retry
+// could never pass, so it only reported every later failure as two more on
+// this first test. The one case a retry could rescue, a failure before the
+// full sync lands, is deliberately given up for that.
+test.describe.configure({ mode: "serial", retries: 0 });
 
 /** This server's state file — the data source and config, on disk. */
 const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
@@ -198,8 +209,9 @@ test.describe("Sandbox mode", () => {
       status.meta.map((m) => [m.dataType, m.recordCount]),
     );
     expect(counts.transactions).toBe(2);
-    // The INACTIVE plan the fake also serves is filtered out by the sync.
-    expect(counts.plans).toBe(1);
+    // The INACTIVE plan the fake also serves is filtered out by the sync; the
+    // tiered one is ACTIVE and synced with its price unknown (#890).
+    expect(counts.plans).toBe(2);
     expect(counts.webhook_endpoints).toBe(1);
 
     // 3. The pages render PayPal's data, not the sample set.
@@ -211,6 +223,32 @@ test.describe("Sandbox mode", () => {
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText("Fake Sandbox Plan").first()).toBeVisible();
     await expect(page.getByText("Fake Retired Plan")).toHaveCount(0);
+
+    // A tiered plan states no fixed price: its card says so in words and
+    // never prints 0.00 of a currency PayPal did not name (#890).
+    const tieredCard = page.locator("div.rounded-lg").filter({
+      has: page.getByText("Fake Tiered Plan", { exact: true }),
+    });
+    const noFixedPrice = tieredCard.getByRole("button", {
+      name: "No fixed price",
+    });
+    await expect(noFixedPrice).toBeVisible();
+    await expect(tieredCard.getByText(/0\.00/)).toHaveCount(0);
+    await expectNoSeriousA11yViolations(
+      page,
+      "subscriptions, a plan with no fixed price",
+    );
+    // Keyboard only: Tab reaches the words, which open the reason and tie it
+    // to the button, and Escape closes it.
+    await focusByTab(page, noFixedPrice);
+    await expect(noFixedPrice).toBeFocused();
+    await expect(noFixedPrice).toHaveAttribute("aria-expanded", "true");
+    const panelId = await noFixedPrice.getAttribute("aria-describedby");
+    await expect(page.locator(`[id="${panelId}"]`)).toHaveText(
+      NO_FIXED_PRICE_EXPLANATION,
+    );
+    await page.keyboard.press("Escape");
+    await expect(noFixedPrice).toHaveAttribute("aria-expanded", "false");
 
     await page.goto("/dashboard/webhooks");
     await expect(
@@ -1566,7 +1604,7 @@ test.describe("Sandbox mode", () => {
     await page.getByRole("button", { name: "Remove" }).click();
     await page.getByRole("button", { name: "Yes, remove" }).click();
 
-    await expect(page).toHaveURL(/\/dashboard\/payments$/);
+    await waitForSoftNavigation(page, /\/dashboard\/payments$/);
     // No notice: the developer knows what they did, and nothing blames a
     // sync for it.
     await expect(page.getByText(/isn't in the current dataset/)).toHaveCount(0);

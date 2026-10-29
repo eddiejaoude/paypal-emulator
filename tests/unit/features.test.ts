@@ -17,10 +17,10 @@ import {
  * it. These are the invariants that make that guarantee real — a hand-written
  * second list can satisfy none of them.
  *
- * The pages are statically prerendered, so `next build` executes these modules
- * and the running server never does; e2e coverage cannot reach them. That is
- * why the matrix is rendered here rather than only asserted through Playwright
- * (e2e/docs.spec.ts drives the real page).
+ * The matrix is also rendered here, beside e2e/docs.spec.ts driving the real
+ * page. Since #870 the docs render per request, so e2e coverage reaches these
+ * modules too; this render is not there for coverage. It checks what the spec
+ * does not (each row's summary, each area's heading id) and needs no server.
  */
 
 describe("the shared feature list", () => {

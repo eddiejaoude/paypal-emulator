@@ -226,10 +226,8 @@ describe("subscriber-lifecycle", () => {
       (p) => p.id === row?.planId,
     );
     expect(plan?.status).toBe("ACTIVE");
-    expect(row?.price).toEqual({
-      amount: plan?.price,
-      currency: plan?.currency,
-    });
+    expect(plan?.price).not.toBeNull();
+    expect(row?.price).toEqual(plan?.price);
   });
 });
 

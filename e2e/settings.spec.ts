@@ -96,6 +96,26 @@ test.describe("Settings & subscriptions pages", () => {
     await expect(inspector).not.toContainText("access_token");
   });
 
+  test("Test credentials keeps keyboard focus once the test settles", async ({
+    page,
+  }) => {
+    await page.goto(settingsUrl("sandbox"));
+    const button = page
+      .getByTestId("test-credentials")
+      .getByRole("button", { name: "Test credentials" });
+
+    // From the keyboard: the button disables itself while the exchange runs,
+    // and Chromium drops a disabled control's focus to the body. The settle
+    // hands it back, so the reader is still on the control the result is
+    // about rather than at the top of the document (#963).
+    await focusByTab(page, button);
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText(/offline emulator works against offline/),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(button).toBeFocused();
+  });
+
   test("the forward target is a control on Webhooks & sync, and credentials are not env rows", async ({
     page,
   }) => {

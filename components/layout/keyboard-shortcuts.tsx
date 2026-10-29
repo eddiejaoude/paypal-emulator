@@ -18,11 +18,7 @@ import {
   navItemForShortcut,
   navItems,
 } from "@/components/layout/nav-items";
-import {
-  FOCUSABLE_SELECTOR,
-  lockScroll,
-  nextTrapFocus,
-} from "@/lib/focus-trap";
+import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 
 /**
  * The dashboard's global keyboard layer: `g` + letter to jump to a page, `?`
@@ -149,9 +145,9 @@ function ShortcutHelpDialog({ onClose }: { onClose: () => void }) {
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-      const next = nextTrapFocus(
-        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
-        document.activeElement as HTMLElement | null,
+      const next = trapTabTarget(
+        panelRef.current,
+        document.activeElement,
         e.shiftKey,
       );
       if (!next) return;

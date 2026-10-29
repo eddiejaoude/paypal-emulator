@@ -1,5 +1,5 @@
-import type { Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { holdNavigation } from "./support/hold-navigation";
 import {
   expectNoSeriousA11yViolations,
   expectNoViolationsOfRule,
@@ -7,6 +7,7 @@ import {
   fitToViewport,
 } from "./support/axe";
 import { paintedContrast } from "./support/contrast";
+import { waitForSoftNavigation } from "./support/navigation";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form";
 import {
@@ -77,6 +78,12 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   // e2e/error-boundary.spec.ts.
   "/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",
   "/dashboard/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",
+  // Renders a stored payload as markup to prove the CSP blocks it (#870),
+  // and 404s here for the same reason as the throw routes. It is not UI: its
+  // body is whatever hostile markup e2e/csp.spec.ts stored, so there is
+  // nothing a user would read to audit.
+  "/paypal-emulator-csp-probe":
+    "not audited: test-only, renders a hostile payload (e2e/csp.spec.ts)",
 };
 
 test.describe("Accessibility", () => {
@@ -189,46 +196,17 @@ test.describe("Accessibility", () => {
   // the `metadata-only` prefetch Payments sees), and the click 2ms after
   // that second one started. Accounts has its own loading.tsx, where the
   // Payments skeleton is the dashboard's. So this waits on the second
-  // prefetch alone: in that trace it started 28ms after `/_tree` answered,
-  // so waiting on it covers both. Its body is on the client once the
-  // request has finished, or has failed because Next cancelled it after
-  // draining it (see the dashboard spec).
+  // prefetch alone (`loadingShellLanded`): in that trace it started 28ms
+  // after `/_tree` answered, so waiting on it covers both.
   test("the Accounts loading state meets text contrast", async ({ page }) => {
-    let releaseNavigation = () => {};
-    const navigationHeld = new Promise<void>((resolve) => {
-      releaseNavigation = resolve;
-    });
-    await page.route(
-      (url) => url.pathname === "/dashboard/accounts",
-      async (route) => {
-        if (route.request().headers()["next-router-prefetch"]) {
-          await route.continue();
-          return;
-        }
-        await navigationHeld;
-        await route.continue();
-      },
-    );
-    let shellLanded = false;
-    const landed = (request: Request) => {
-      const headers = request.headers();
-      if (
-        new URL(request.url()).pathname === "/dashboard/accounts" &&
-        headers["next-router-prefetch"] === "1" &&
-        !headers["next-router-segment-prefetch"]
-      )
-        shellLanded = true;
-    };
-    page.on("requestfinished", landed);
-    page.on("requestfailed", landed);
-
+    const navigation = await holdNavigation(page, "/dashboard/accounts");
     try {
       await page.goto("/dashboard");
       await expect(
         page.getByRole("main").getByRole("heading", { level: 1 }),
       ).toBeVisible();
       await expect
-        .poll(() => shellLanded, {
+        .poll(navigation.loadingShellLanded, {
           message: "the Accounts loading shell was prefetched",
           timeout: 15_000,
         })
@@ -237,7 +215,7 @@ test.describe("Accessibility", () => {
         .locator("aside")
         .getByRole("link", { name: "Accounts", exact: true })
         .click();
-      await expect(page.getByText("Fetching sandbox accounts")).toBeVisible();
+      await expect(page.getByText("Loading Accounts")).toBeVisible();
 
       const results = await expectNoViolationsOfRule(
         page,
@@ -249,10 +227,10 @@ test.describe("Accessibility", () => {
       expect(
         results.passes
           .flatMap((rule) => rule.nodes)
-          .some((node) => node.html.includes("Fetching sandbox accounts")),
+          .some((node) => node.html.includes("Loading Accounts")),
       ).toBe(true);
     } finally {
-      releaseNavigation();
+      navigation.release();
     }
   });
 
@@ -635,7 +613,17 @@ test.describe("Accessibility", () => {
       dialog.getByRole("button", { name: "Approve payment" }),
     ).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(dialog.getByText("Order approved")).toBeVisible();
+    // The result is announced: its heading, one level under the overlay's
+    // h2 title, takes focus inside a status region (#865).
+    const resultHeading = dialog
+      .getByRole("status")
+      .getByRole("heading", { name: "Order approved", level: 3 });
+    await expect(resultHeading).toBeFocused();
+    // Tab from that heading stays in the dialog. Nothing focusable follows
+    // it, and the heading is outside the Tab cycle, so the trap used to let
+    // Tab through to the page behind (lib/focus-trap.ts, trapTabTarget).
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
 
     // Escape closes it and hands focus back to the control that opened it.
     await page.keyboard.press("Escape");
@@ -817,13 +805,13 @@ test.describe("Accessibility", () => {
     // waits for that title itself (e2e/support/axe.ts, #508).
     await page.goto("/dashboard/payments");
     await page.locator('a[href^="/dashboard/payments/"]').first().click();
-    await page.waitForURL(/\/dashboard\/payments\/.+/);
+    await waitForSoftNavigation(page, /\/dashboard\/payments\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
     await expectNoSeriousA11yViolations(page, page.url());
 
     await page.goto("/dashboard/customers");
     await page.locator('a[href^="/dashboard/customers/"]').first().click();
-    await page.waitForURL(/\/dashboard\/customers\/.+/);
+    await waitForSoftNavigation(page, /\/dashboard\/customers\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
     await expectNoSeriousA11yViolations(page, page.url());
   });
@@ -902,6 +890,120 @@ test.describe("Accessibility", () => {
       "/approve with no token",
       "Missing approval token",
     );
+  });
+
+  test("the buyer approval result states, by keyboard: announced, focused, no serious violations (#865)", async ({
+    page,
+    request,
+  }) => {
+    // One approvable token per kind the standalone page serves. A plan
+    // change shares the subscription's card and is covered by
+    // tests/component/approve-buttons-announce.test.tsx.
+    const kinds = [
+      {
+        kind: "order",
+        approve: "Approve payment",
+        approved: "Order approved",
+        cancelled: "Checkout cancelled",
+        token: async () => (await createOrder(request, { amount: "55.00" })).id,
+      },
+      {
+        kind: "subscription",
+        approve: "Approve subscription",
+        approved: "Subscription approved",
+        cancelled: "Subscription not approved",
+        token: async () =>
+          (
+            await createSubscription(request, {
+              email: `a11y-result-${Date.now()}@test.example.com`,
+            })
+          ).id,
+      },
+      {
+        kind: "setup token",
+        approve: "Save payment method",
+        approved: "Payment method approved",
+        cancelled: "Payment method not saved",
+        token: async () => {
+          const created = await request.post(`${MOCK}/v3/vault/setup-tokens`, {
+            headers: await authed(request),
+            data: {
+              payment_source: {
+                paypal: {
+                  usage_type: "MERCHANT",
+                  experience_context: {
+                    vault_instruction: "ON_PAYER_APPROVAL",
+                  },
+                },
+              },
+            },
+          });
+          expect(created.status()).toBe(201);
+          return String((await created.json()).id);
+        },
+      },
+    ];
+
+    for (const { kind, approve, approved, cancelled, token } of kinds) {
+      for (const outcome of ["approved", "cancelled", "failed"] as const) {
+        const label = `/approve for a ${kind}, ${outcome}`;
+        const id = await token();
+        await page.unrouteAll();
+        if (outcome === "failed") {
+          // The emulator answers every state of a known token with 200, so
+          // the one refusal a buyer meets is a token that no longer
+          // resolves (data reset in another tab). The approve Server Action
+          // POSTs its token argument to this page; renaming it in flight
+          // makes the real action meet that refusal.
+          await page.route(/\/approve\?token=/, async (route) => {
+            const sent = route.request();
+            if (sent.method() === "POST" && sent.headers()["next-action"]) {
+              await route.continue({
+                postData: (sent.postData() ?? "").replace(id, "A11Y-GONE"),
+              });
+              return;
+            }
+            await route.continue();
+          });
+        }
+        await page.goto(`/approve?token=${id}`);
+
+        // Keyboard only: Tab from the top of the page to the choice.
+        const target = page.getByRole("button", {
+          name: outcome === "cancelled" ? "Cancel and return" : approve,
+        });
+        await expect(
+          page.getByRole("button", { name: approve }),
+          `${label}: the button names what is approved`,
+        ).toBeVisible();
+        await page.keyboard.press("Tab");
+        if (outcome === "cancelled") await page.keyboard.press("Tab");
+        await expect(target).toBeFocused();
+
+        const result =
+          outcome === "failed"
+            ? page
+                .getByRole("alert")
+                .getByRole("heading", { name: "Approval failed", level: 2 })
+            : page.getByRole("status").getByRole("heading", {
+                name: outcome === "approved" ? approved : cancelled,
+                level: 2,
+              });
+        // Retried: Enter pressed before hydration is swallowed.
+        await expect(async () => {
+          await page.keyboard.press("Enter");
+          await expect(result).toBeFocused({ timeout: 1_000 });
+        }).toPass({ timeout: 10_000 });
+        if (outcome === "failed") {
+          await expect(
+            page
+              .getByRole("alert")
+              .getByRole("button", { name: "Reload page" }),
+          ).toBeVisible();
+        }
+        await expectNoSeriousA11yViolations(page, label);
+      }
+    }
   });
 
   test("the keyboard help overlay and the command palette have no serious violations", async ({

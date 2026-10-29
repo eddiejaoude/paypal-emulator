@@ -286,6 +286,85 @@ describe("forwarding to PayPal's sandbox", () => {
   });
 });
 
+describe("links in a forwarded answer (#1133)", () => {
+  /**
+   * The links sandbox answered a create with, measured 2026-10-29: the API
+   * links on api.sandbox.paypal.com (not the api-m host PayPal Emulator
+   * called), the buyer's on www.sandbox.paypal.com.
+   */
+  const SANDBOX_CREATE = JSON.stringify({
+    id: "ORD-LINKS",
+    status: "CREATED",
+    links: [
+      {
+        href: "https://api.sandbox.paypal.com/v2/checkout/orders/ORD-LINKS",
+        rel: "self",
+        method: "GET",
+      },
+      {
+        href: "https://www.sandbox.paypal.com/checkoutnow?token=ORD-LINKS",
+        rel: "approve",
+        method: "GET",
+      },
+      {
+        href: "https://api.sandbox.paypal.com/v2/checkout/orders/ORD-LINKS/capture",
+        rel: "capture",
+        method: "POST",
+      },
+    ],
+  });
+
+  it("answers sandbox's API links on the proxy's base and records them as the app got them", async () => {
+    // Deferred like the route, so tempDataDir is in place first.
+    const { getProxyBaseUrl } = await import("@/lib/env");
+    const proxy = getProxyBaseUrl();
+    fetchMock.mockResolvedValue(
+      new Response(SANDBOX_CREATE, {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const res = await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+
+    const answered = await res.text();
+    expect(
+      (JSON.parse(answered) as { links: { href: string }[] }).links.map(
+        (link) => link.href,
+      ),
+    ).toEqual([
+      `${proxy}/v2/checkout/orders/ORD-LINKS`,
+      "https://www.sandbox.paypal.com/checkoutnow?token=ORD-LINKS",
+      `${proxy}/v2/checkout/orders/ORD-LINKS/capture`,
+    ]);
+    expect(storedLog().responseBody).toBe(answered);
+  });
+
+  it("leaves an answer that is not JSON byte for byte", async () => {
+    const text = `"href":"https://api.sandbox.paypal.com/v2/checkout/orders/ORD-LINKS"`;
+    fetchMock.mockResolvedValue(
+      new Response(text, {
+        status: 200,
+        headers: { "content-type": "text/plain" },
+      }),
+    );
+
+    const res = await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+
+    expect(await res.text()).toBe(text);
+  });
+});
+
 describe("what gets recorded", () => {
   it("stores a token exchange with the credentials masked, and answers with the real ones", async () => {
     fetchMock.mockResolvedValue(

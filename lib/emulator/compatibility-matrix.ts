@@ -1082,8 +1082,10 @@ const ELIGIBILITY_UNGATED: UngatedValidation = {
 // /docs/emulator, so the two pages cannot disagree.
 
 const ORDERS_ONE_UNIT =
-  "Exactly one purchase unit per order, so multiple purchase units and " +
-  "PayPal's hosted buyer experience are out of reach offline.";
+  "Exactly one purchase unit per order. A create that sends two to ten, " +
+  "which sandbox accepts, is refused 422 PAYPAL_EMULATOR_SINGLE_PURCHASE_UNIT " +
+  "at /purchase_units/1 rather than answered 201 for the first unit alone " +
+  "(#861). PayPal's hosted buyer experience is out of reach offline.";
 
 const ORDERS_FREE_TEXT_STRUCTURE =
   "An array or object in a purchase unit's description, soft_descriptor or " +

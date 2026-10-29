@@ -225,8 +225,9 @@ export function useServerAction(
  * to the body, but Firefox and Safari kept focus on the disabled control
  * until Firefox 151 and WebKit 26.5 (whatwg/html#8392). So a caller whose
  * pressed control stays mounted at settle passes it as `own`
- * (settings-cassette.tsx, leave-snapshot-button.tsx and sync-indicator.tsx
- * do): focus already there is not taken from anyone either. Without it,
+ * (settings-cassette.tsx, settings-credentials.tsx, first-session-dismiss.tsx,
+ * leave-snapshot-button.tsx and sync-indicator.tsx do): focus already there
+ * is not taken from anyone either. Without it,
  * those browsers would silently withhold the restoration.
  *
  * Call it at the moment of focusing, not when the action was sent: the

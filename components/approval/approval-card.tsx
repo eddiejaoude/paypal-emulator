@@ -104,6 +104,7 @@ export async function ApprovalCard({
             <ApproveButtons
               token={setup.id}
               kind="setup-token"
+              cardTitleAs={titleAs}
               hasReturnUrl={false}
               shimOpenerOrigin={shimOpenerOrigin}
             />
@@ -166,7 +167,9 @@ export async function ApprovalCard({
                 {revise.planName}
               </span>
               <span className="font-mono text-zinc-100">
-                {fmtCurrency(revise.price, revise.currency)}/period
+                {revise.price
+                  ? `${fmtCurrency(revise.price.amount, revise.price.currency)}/period`
+                  : "No fixed price"}
               </span>
             </div>
           </div>
@@ -184,6 +187,7 @@ export async function ApprovalCard({
             <ApproveButtons
               token={sub.id}
               kind="plan-change"
+              cardTitleAs={titleAs}
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
               returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
@@ -230,6 +234,7 @@ export async function ApprovalCard({
             <ApproveButtons
               token={sub.id}
               kind="subscription"
+              cardTitleAs={titleAs}
               cancelUrl={subContext.cancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
               returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
@@ -303,6 +308,7 @@ export async function ApprovalCard({
         {order.status === "PENDING" ? (
           <ApproveButtons
             token={order.id}
+            cardTitleAs={titleAs}
             cancelUrl={context.cancelUrl}
             hasReturnUrl={!!context.returnUrl}
             returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(

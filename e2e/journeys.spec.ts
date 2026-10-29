@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { at } from "@/tests/support/at";
+import { waitForSoftNavigation } from "./support/navigation";
 
 /**
  * Journeys — one-click stories. Each run must produce the step log AND the
@@ -101,7 +102,7 @@ test.describe("Journeys", () => {
     await expect(feed).toHaveAttribute("href", "/dashboard/webhooks");
 
     await feed.click();
-    await expect(page).toHaveURL(/\/dashboard\/webhooks$/);
+    await waitForSoftNavigation(page, /\/dashboard\/webhooks$/);
     // Scoped to <main>: the header repeats the page title as a breadcrumb.
     await expect(
       page.locator("#main").getByRole("heading", { name: "Webhooks" }),

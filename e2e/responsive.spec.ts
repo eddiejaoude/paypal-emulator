@@ -6,6 +6,7 @@ import {
   settingsUrl,
 } from "./support/settings";
 import { unfoldNavGroup } from "./support/nav-groups";
+import { waitForSoftNavigation } from "./support/navigation";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import {
   collapsibleNavGroups,
@@ -182,7 +183,7 @@ test.describe("Dashboard on a phone", () => {
       .locator("nav")
       .getByRole("link", { name: /^Activity/ })
       .click();
-    await expect(page).toHaveURL(/\/dashboard\/activity/);
+    await waitForSoftNavigation(page, /\/dashboard\/activity/);
     await expect(drawer(page)).toHaveCount(0);
   });
 

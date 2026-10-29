@@ -49,7 +49,7 @@ const baseProps = {
   subscriptionId: "I-FOCUS",
   status: "ACTIVE",
   planId: "P-BASIC",
-  plans: [{ id: "P-PRO", name: "Pro", price: 20, currency: "USD" }],
+  plans: [{ id: "P-PRO", name: "Pro", price: { amount: 20, currency: "USD" } }],
   offline: true,
 } satisfies ComponentProps<typeof SubscriberActions>;
 

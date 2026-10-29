@@ -2,9 +2,12 @@
  * The test-only route gate (proxy.ts).
  *
  * /paypal-emulator-throw and /dashboard/paypal-emulator-throw force a throw so the two error
- * boundaries can be driven (see e2e/error-boundary.spec.ts). Off PAYPAL_EMULATOR_E2E
+ * boundaries can be driven (see e2e/error-boundary.spec.ts), and
+ * /paypal-emulator-csp-probe renders a stored payload as markup so the CSP can
+ * be proven to refuse it (e2e/csp.spec.ts, #870). Off PAYPAL_EMULATOR_E2E
  * they must be indistinguishable from routes that do not exist — otherwise
- * the seam is a way to crash somebody's PayPal Emulator.
+ * the seam is a way to crash somebody's PayPal Emulator, or to render a
+ * stored payload unescaped on it.
  *
  * Each page also calls `notFound()`, and that used to be enough. It is not
  * any more for the one under /dashboard: app/dashboard/loading.tsx puts a
@@ -21,9 +24,10 @@ import { NextRequest } from "next/server";
 
 import { proxy } from "@/proxy";
 
-const THROW_PATHS = [
+const TEST_ONLY_PATHS = [
   "/paypal-emulator-throw",
   "/dashboard/paypal-emulator-throw",
+  "/paypal-emulator-csp-probe",
 ];
 
 function localRequest(path: string): NextRequest {
@@ -51,12 +55,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("proxy — the throw routes off PAYPAL_EMULATOR_E2E", () => {
+describe("proxy — the test-only routes off PAYPAL_EMULATOR_E2E", () => {
   it("answers a production build with an empty 404", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("PAYPAL_EMULATOR_E2E", undefined);
 
-    for (const path of THROW_PATHS) {
+    for (const path of TEST_ONLY_PATHS) {
       expect(await isEmpty404(proxy(localRequest(path))), path).toBe(true);
     }
   });
@@ -66,7 +70,7 @@ describe("proxy — the throw routes off PAYPAL_EMULATOR_E2E", () => {
 
     for (const value of ["", "0", "true", "yes", "2"]) {
       vi.stubEnv("PAYPAL_EMULATOR_E2E", value);
-      for (const path of THROW_PATHS) {
+      for (const path of TEST_ONLY_PATHS) {
         expect(
           await isEmpty404(proxy(localRequest(path))),
           `${path} PAYPAL_EMULATOR_E2E=${value}`,
@@ -92,12 +96,12 @@ describe("proxy — the throw routes off PAYPAL_EMULATOR_E2E", () => {
   });
 });
 
-describe("proxy — the throw routes where they are meant to work", () => {
+describe("proxy — the test-only routes where they are meant to work", () => {
   it("passes them through in development", () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("PAYPAL_EMULATOR_E2E", undefined);
 
-    for (const path of THROW_PATHS) {
+    for (const path of TEST_ONLY_PATHS) {
       expect(passesThrough(proxy(localRequest(path))), path).toBe(true);
     }
   });
@@ -106,7 +110,7 @@ describe("proxy — the throw routes where they are meant to work", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("PAYPAL_EMULATOR_E2E", "1");
 
-    for (const path of THROW_PATHS) {
+    for (const path of TEST_ONLY_PATHS) {
       expect(passesThrough(proxy(localRequest(path))), path).toBe(true);
     }
   });

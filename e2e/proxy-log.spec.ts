@@ -6,6 +6,7 @@ import { createClient } from "@libsql/client";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { waitForSoftNavigation } from "./support/navigation";
 import {
   NO_CALLS_FOR_ID,
   NO_TIMELINE_FOR_ID,
@@ -70,6 +71,48 @@ test.describe("Recording API proxy", () => {
       { headers: await authed(request) },
     );
     expect(capture.status()).toBe(201);
+  });
+
+  test("answers order links on the proxy, so following them is recorded (#1133)", async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post(`${PROXY}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "29.00" } }],
+      },
+    });
+    expect(created.status()).toBe(201);
+    const order = (await created.json()) as {
+      id: string;
+      links: { rel: string; href: string }[];
+    };
+    const hrefs = new Map(order.links.map((link) => [link.rel, link.href]));
+    const pathOf = (rel: string) => new URL(hrefs.get(rel) ?? "").pathname;
+    // The API links are on the proxy; the buyer's approve link stays on the
+    // emulator's own approval page, which is a page rather than an API.
+    expect(pathOf("self")).toBe(`${PROXY}/v2/checkout/orders/${order.id}`);
+    expect(pathOf("update")).toBe(`${PROXY}/v2/checkout/orders/${order.id}`);
+    expect(pathOf("capture")).toBe(
+      `${PROXY}/v2/checkout/orders/${order.id}/capture`,
+    );
+    expect(pathOf("approve")).toBe("/api/mock/approve");
+
+    // Follow `self` as an SDK would: the href as given, nothing built by hand.
+    const read = await request.get(hrefs.get("self") ?? "", {
+      headers: await authed(request),
+    });
+    expect(read.status()).toBe(200);
+
+    // Both calls are on API Requests: the create, and the read the link led to.
+    await page.goto(`/dashboard/requests?resource=${order.id}`);
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(
+      rows.filter({ hasText: `/v2/checkout/orders/${order.id}` }),
+    ).toHaveCount(1);
   });
 
   test("idempotency headers pass through the proxy", async ({ request }) => {
@@ -326,7 +369,8 @@ test.describe("Recording API proxy", () => {
     await group
       .getByRole("link", { name: /^Show these \d+ calls? in API Requests$/ })
       .click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       /\/dashboard\/requests\?errorGroup=[0-9a-f]{16}$/,
     );
     await expect(page.getByText("Calls in one error group")).toBeVisible();
@@ -511,7 +555,7 @@ test.describe("Correlating calls with a resource", () => {
       .getByRole("link", { name: `Open timeline for ${id}` })
       .first()
       .click();
-    await page.waitForURL(new RegExp(`/dashboard/payments/${id}$`));
+    await waitForSoftNavigation(page, new RegExp(`/dashboard/payments/${id}$`));
     await expect(
       page.getByRole("heading", { name: "Payment timeline" }),
     ).toBeVisible();
@@ -522,7 +566,10 @@ test.describe("Correlating calls with a resource", () => {
     });
     await expect(back).toBeVisible();
     await back.press("Enter");
-    await page.waitForURL(new RegExp(`/dashboard/requests\\?resource=${id}`));
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`/dashboard/requests\\?resource=${id}`),
+    );
     await expect(page.locator("tbody tr")).toHaveCount(2);
   });
 
@@ -650,20 +697,15 @@ test.describe("Correlating calls with a resource", () => {
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
       // A SOFT navigation: the panel above only opens once the page has
-      // hydrated, so Enter is the router's. app/dashboard/loading.tsx lets
-      // the router commit the URL with its skeleton before the server has
-      // rendered the page, so waitForURL resolves on "Loading", and the 5s
-      // the content assertion below gets was also paying for that render.
-      // On a loaded full gate it did not cover it (#508). The skeleton
-      // leaving is the soft navigation's equivalent of a hard one's `load`
-      // event, and waitFor holds no budget of its own (the action timeout,
-      // unset here, as waitForURL's navigation timeout is), so the
-      // assertions below measure the page, not the machine.
+      // hydrated, so Enter is the router's, and app/dashboard/loading.tsx
+      // commits the URL with its skeleton before the server has rendered
+      // the page. waitForSoftNavigation waits out both, so the assertions
+      // below measure the page, not the machine (#508).
       await timeline.press("Enter");
-      await page.waitForURL(`**/dashboard/payments/${reportingRowKey}`);
-      await page
-        .getByTestId("dashboard-loading")
-        .waitFor({ state: "detached" });
+      await waitForSoftNavigation(
+        page,
+        `**/dashboard/payments/${reportingRowKey}`,
+      );
       // The reporting row, told from the order by what only it shows.
       await expect(
         page.getByText("PayPal transaction ID", { exact: true }),
@@ -822,7 +864,8 @@ test.describe("Searching and filtering the request log", () => {
     await filters.getByLabel("Endpoint", { exact: true }).fill(CAPTURE_PATH);
     await filters.getByLabel("Endpoint", { exact: true }).press("Enter");
 
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/requests?status=failed&endpoint=${encodeURIComponent(CAPTURE_PATH)}&errorCode=order_not_approved`,
     );
     const rows = page.locator("tbody tr");
@@ -842,7 +885,8 @@ test.describe("Searching and filtering the request log", () => {
     await filters
       .getByRole("link", { name: "Remove the status filter" })
       .press("Enter");
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/requests?endpoint=${encodeURIComponent(CAPTURE_PATH)}&errorCode=order_not_approved`,
     );
     await expect(rows.filter({ hasText: SAMPLE_DEBUG_ID })).toHaveCount(1);
@@ -850,7 +894,7 @@ test.describe("Searching and filtering the request log", () => {
     await filters
       .getByRole("link", { name: "Clear all filters" })
       .press("Enter");
-    await expect(page).toHaveURL("/dashboard/requests");
+    await waitForSoftNavigation(page, "/dashboard/requests");
     await expect(filters.getByLabel("Endpoint", { exact: true })).toHaveValue(
       "",
     );
@@ -883,9 +927,10 @@ test.describe("Searching and filtering the request log", () => {
     await expect(view).toBeVisible();
 
     await filters.getByRole("link", { name: "Clear all filters" }).click();
-    await expect(page).toHaveURL("/dashboard/requests");
+    await waitForSoftNavigation(page, "/dashboard/requests");
     await view.click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/requests?debugId=${SAMPLE_DEBUG_ID}`,
     );
     await expect(

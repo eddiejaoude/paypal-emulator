@@ -12,11 +12,7 @@ import {
 } from "react";
 import { IconX } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import {
-  FOCUSABLE_SELECTOR,
-  lockScroll,
-  nextTrapFocus,
-} from "@/lib/focus-trap";
+import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 
 /**
  * The dashboard's narrow-viewport navigation (#3).
@@ -143,9 +139,9 @@ export function NavDrawer({ children }: { children: React.ReactNode }) {
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-      const next = nextTrapFocus(
-        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
-        document.activeElement as HTMLElement | null,
+      const next = trapTabTarget(
+        panelRef.current,
+        document.activeElement,
         e.shiftKey,
       );
       if (!next) return;

@@ -1017,7 +1017,7 @@ function fetchRawPlans(
     }>(`/v1/billing/plans?page_size=20&page=${page}&total_required=true`, {
       token,
       // Without this the list returns minimal plan objects with no
-      // billing_cycles — every plan would sync with a $0 price.
+      // billing_cycles — every plan would sync with no price at all.
       headers: { Prefer: "return=representation" },
       ...(options.sandbox && { baseUrl: getSandboxApiBase() }),
     });
@@ -1045,11 +1045,10 @@ export async function fetchPayPalPlans(
         p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
         p.billing_cycles?.[0];
 
-      const price = parseFloat(
-        cycle?.pricing_scheme?.fixed_price?.value ?? "0",
-      );
-      const currency =
-        cycle?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
+      // The fixed price PayPal states, or null: a tiered or volume plan, or
+      // a cycle with no pricing_scheme, states none, and 0 USD would be a
+      // price and a currency nobody sent (#890).
+      const price = parseWireMoney(cycle?.pricing_scheme?.fixed_price);
       const interval = (cycle?.frequency?.interval_unit ??
         "MONTH") as BillingPlan["interval"];
 
@@ -1061,7 +1060,6 @@ export async function fetchPayPalPlans(
         name: p.name,
         description: p.description ?? "",
         price,
-        currency,
         interval,
         intervalCount: cycle?.frequency?.interval_count ?? 1,
         subscribers: 0, // PayPal plans API doesn't expose subscriber count
@@ -1318,8 +1316,9 @@ function toLivePlan(p: PayPalPlan): LivePlan {
     p.billing_cycles?.find((c) => c.tenure_type === "REGULAR") ??
     p.billing_cycles?.[0];
   const trialCycle = p.billing_cycles?.find((c) => c.tenure_type === "TRIAL");
-  const price = parseFloat(regular?.pricing_scheme?.fixed_price?.value ?? "0");
-  const currency = regular?.pricing_scheme?.fixed_price?.currency_code ?? "USD";
+  // Null when the REGULAR cycle states no fixed price, as fetchPayPalPlans
+  // reads it: 0 USD would be compared as a price PayPal holds (#890).
+  const price = parseWireMoney(regular?.pricing_scheme?.fixed_price);
   const interval = (regular?.frequency?.interval_unit ??
     "MONTH") as BillingPlan["interval"];
 
@@ -1345,7 +1344,6 @@ function toLivePlan(p: PayPalPlan): LivePlan {
     // third value, and the diff reports what PayPal actually holds.
     status: p.status,
     price,
-    currency,
     interval,
     intervalCount: regular?.frequency?.interval_count ?? 1,
     ...(trial ? { trial } : {}),
@@ -1401,9 +1399,9 @@ export interface PlanTerms {
  * One plan's name and recurring price as PayPal holds it now
  * (GET /v1/billing/plans/{id}), or null when PayPal has no such plan.
  *
- * For a subscription priced by a plan PayPal Emulator has not synced. Unlike the list
- * mappers above, nothing is defaulted: `price` is the REGULAR cycle's fixed
- * price when PayPal states one, and null when it does not, never 0 USD.
+ * For a subscription priced by a plan PayPal Emulator has not synced. Read
+ * the way the list mappers above read it: `price` is the REGULAR cycle's
+ * fixed price when PayPal states one, and null when it does not, never 0 USD.
  */
 export async function fetchPayPalPlanPricing(
   token: string,

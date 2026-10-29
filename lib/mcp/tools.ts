@@ -251,7 +251,11 @@ export const TOOLS: McpTool[] = [
   },
   {
     name: "list_plans",
-    description: "List billing plans from PayPal Emulator's local mirror.",
+    description:
+      "List billing plans from PayPal Emulator's local mirror. " +
+      "`price` is `{ amount, currency }`, or null when the plan's REGULAR " +
+      "billing cycle states no fixed price (a tiered or volume plan, or no " +
+      "pricing scheme). Null is not zero: leave it out of any total.",
     inputSchema: object(limitProp()),
     handler: async (args) => {
       const { listPlans } = await import("@/lib/paypal");

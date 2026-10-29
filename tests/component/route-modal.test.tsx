@@ -55,6 +55,29 @@ function PanelWithLinkAndSelect() {
   );
 }
 
+/**
+ * A panel whose last element is `last`, with a control on the page behind
+ * the dialog to escape to. A natively disabled control can never be the
+ * active element, so a cycle that counted one as its end never saw Tab
+ * leave the real last control, and focus walked out of the dialog (#806).
+ * `last` is a control for the #806 cases and a `tabIndex={-1}` heading for
+ * the #865 ones; either way the Page behind button is what Tab escapes to
+ * when the trap is wrong.
+ */
+function PanelEndingWith({ last }: { last: React.ReactNode }) {
+  return (
+    <>
+      <RouteModal label="Approve payment">
+        <div>
+          <button type="button">Approve</button>
+          {last}
+        </div>
+      </RouteModal>
+      <button type="button">Page behind</button>
+    </>
+  );
+}
+
 const closeButton = () => screen.getByRole("button", { name: "Close" });
 
 beforeEach(() => {
@@ -160,6 +183,123 @@ describe("RouteModal", () => {
     // And Shift+Tab off the first comes back to it, not to the link.
     await user.tab({ shift: true });
     expect(document.activeElement).toBe(reason);
+  });
+
+  it.each<{ kind: string; last: React.ReactNode }>([
+    {
+      kind: "a disabled button",
+      last: (
+        <button type="button" disabled>
+          Retry
+        </button>
+      ),
+    },
+    { kind: "a disabled input", last: <input aria-label="Amount" disabled /> },
+    {
+      kind: "a disabled select",
+      last: (
+        <select aria-label="Reason" disabled>
+          <option>Duplicate</option>
+        </select>
+      ),
+    },
+    {
+      kind: "a disabled textarea",
+      last: <textarea aria-label="Note" disabled />,
+    },
+    {
+      kind: "a disabled button placed in the tab order",
+      last: (
+        <button type="button" disabled tabIndex={0}>
+          Retry
+        </button>
+      ),
+    },
+    {
+      kind: "a hidden input",
+      last: <input type="hidden" name="id" value="sbx-1" />,
+    },
+    {
+      kind: "a button in a disabled fieldset",
+      last: (
+        <fieldset disabled>
+          <button type="button">Retry</button>
+        </fieldset>
+      ),
+    },
+  ])(
+    "wraps Tab off the last enabled control when the panel ends on $kind (#806)",
+    async ({ last }) => {
+      const user = userEvent.setup();
+      render(<PanelEndingWith last={last} />);
+      screen.getByRole("button", { name: "Approve" }).focus();
+
+      await user.tab();
+
+      expect(document.activeElement).toBe(closeButton());
+    },
+  );
+
+  it("wraps Shift+Tab off the first control past a disabled last one (#806)", async () => {
+    const user = userEvent.setup();
+    render(
+      <PanelEndingWith
+        last={
+          <button type="button" disabled>
+            Retry
+          </button>
+        }
+      />,
+    );
+    expect(document.activeElement).toBe(closeButton());
+
+    // A disabled control refuses `.focus()`, so a cycle ending on one left
+    // Shift+Tab stuck on the close button instead of reaching Approve.
+    await user.tab({ shift: true });
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Approve" }),
+    );
+  });
+
+  it("counts an enabled textarea as the end of the cycle", async () => {
+    const user = userEvent.setup();
+    render(<PanelEndingWith last={<textarea aria-label="Note" />} />);
+    screen.getByRole("textbox", { name: "Note" }).focus();
+
+    await user.tab();
+
+    expect(document.activeElement).toBe(closeButton());
+  });
+
+  // The approval card's result: its heading takes focus so a screen reader
+  // reads it (#865), but `tabIndex={-1}` keeps it out of the cycle. Focus
+  // resting there used to be "outside the dialog" to the trap, so Tab went
+  // on to the page behind.
+  const resultHeading = <h3 tabIndex={-1}>Order approved</h3>;
+  const focusResultHeading = () =>
+    screen.getByRole("heading", { name: "Order approved" }).focus();
+
+  it("wraps Tab off a focused result heading that ends the panel", async () => {
+    const user = userEvent.setup();
+    render(<PanelEndingWith last={resultHeading} />);
+    focusResultHeading();
+
+    await user.tab();
+
+    expect(document.activeElement).toBe(closeButton());
+  });
+
+  it("leaves Shift+Tab off a focused result heading to the control before it", async () => {
+    const user = userEvent.setup();
+    render(<PanelEndingWith last={resultHeading} />);
+    focusResultHeading();
+
+    await user.tab({ shift: true });
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Approve" }),
+    );
   });
 
   it("pins the page behind it and restores the previous overflow on close", () => {

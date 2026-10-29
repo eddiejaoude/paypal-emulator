@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { approvedOrder, createOrder } from "./support/api";
+import { waitForSoftNavigation } from "./support/navigation";
 
 /**
  * Money actions on the Orders page: capture, refund (with confirm),
@@ -222,7 +223,7 @@ test.describe("Payments page actions", () => {
     // …and it still soft-navigates, so the overlay interception applies.
     await expect(async () => {
       await approve.click();
-      await expect(page).toHaveURL(new RegExp(`/approve\\?token=${id}`), {
+      await page.waitForURL(new RegExp(`/approve\\?token=${id}`), {
         timeout: 2_000,
       });
     }).toPass({ timeout: 10_000 });
@@ -371,7 +372,8 @@ test.describe("Payments page actions", () => {
     await expect(link).toBeFocused();
 
     await link.click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       new RegExp(`/dashboard/payments/${id}(\\?|$)`),
     );
     await expect(

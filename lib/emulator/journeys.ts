@@ -61,7 +61,8 @@ import { OFFLINE_CLIENT_ID, OFFLINE_CLIENT_SECRET } from "@/lib/paypal-api";
 import { getEventsForResources } from "@/lib/webhook-store";
 import { sleep } from "@/lib/sleep";
 import { WEBHOOK_EVENTS } from "@/types";
-import type { Order, Subscriber } from "@/types";
+import type { BillingPlan, Order, Subscriber } from "@/types";
+import type { Money } from "@/lib/money";
 import { nowIso } from "@/lib/now";
 
 export interface JourneyStepResult {
@@ -511,7 +512,12 @@ function subscriptionResource(sub: Subscriber) {
 async function subscriberLifecycle(run: JourneyRun): Promise<void> {
   const { log } = run;
   const plans = await getSyncedPlans();
-  const active = plans.filter((p) => p.status === "ACTIVE");
+  // Only a plan with a fixed price can be billed three renewals: one a sync
+  // read with none (#890) has no amount for the sales below to carry.
+  const active = plans.filter(
+    (p): p is BillingPlan & { price: Money } =>
+      p.status === "ACTIVE" && p.price !== null,
+  );
   // Prefer monthly — "a subscriber's first quarter" reads best in months
   const plan = active.find((p) => p.interval === "MONTH") ?? active[0];
   const sub: Subscriber = {
@@ -524,9 +530,7 @@ async function subscriberLifecycle(run: JourneyRun): Promise<void> {
       .toISOString()
       .slice(0, 10),
     // The sample Pro Monthly plan's own price when no plan is synced.
-    price: plan
-      ? { amount: plan.price, currency: plan.currency }
-      : { amount: 29, currency: "USD" },
+    price: plan?.price ?? { amount: 29, currency: "USD" },
     createdAt: nowIso(),
   };
 

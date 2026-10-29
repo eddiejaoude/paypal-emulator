@@ -2,6 +2,10 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { paintedContrast } from "./support/contrast";
 import { waitForRailHydrated } from "./support/nav-groups";
+import {
+  waitForDashboardSkeleton,
+  waitForSoftNavigation,
+} from "./support/navigation";
 
 /**
  * The keyboard layer (#102): go-to chords, the `?` cheat sheet, `/` to the
@@ -27,8 +31,10 @@ test.describe("Go-to shortcuts", () => {
     await expect(async () => {
       await page.keyboard.press("g");
       await page.keyboard.press("w");
-      await expect(page).toHaveURL(/\/dashboard\/webhooks/, { timeout: 1_000 });
+      await page.waitForURL(/\/dashboard\/webhooks/, { timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
+    // Outside the loop: a slow render is not a swallowed chord (#930).
+    await waitForDashboardSkeleton(page);
     // Webhooks sits in Observe, which was folded: arriving opens it, so the
     // row the rail marks active is on screen (#1021).
     await expect(
@@ -165,7 +171,8 @@ test.describe("Row cursor on a server-rendered table", () => {
     const label = await rows.nth(2).getAttribute("aria-label");
     const email = label!.replace("Open customer ", "");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/customers/${encodeURIComponent(email)}`,
     );
   });

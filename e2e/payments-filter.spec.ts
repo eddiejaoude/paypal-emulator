@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { waitForSoftNavigation } from "./support/navigation";
 import { SAMPLE_ORDERS } from "@/lib/sample-ids";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 
@@ -19,7 +20,10 @@ test.describe("Payments filters", () => {
 
     await page.getByLabel("Search").fill(SAMPLE_ORDERS.chenCaptured);
     await page.getByRole("button", { name: "Apply" }).click();
-    await page.waitForURL(new RegExp(`q=${SAMPLE_ORDERS.chenCaptured}`));
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`q=${SAMPLE_ORDERS.chenCaptured}`),
+    );
 
     await expect(
       page.getByRole("link", { name: SAMPLE_ORDERS.chenCaptured, exact: true }),
@@ -28,7 +32,7 @@ test.describe("Payments filters", () => {
 
     // Clear restores the unfiltered list
     await page.getByRole("button", { name: "Clear" }).click();
-    await page.waitForURL(/\/dashboard\/payments$/);
+    await waitForSoftNavigation(page, /\/dashboard\/payments$/);
     await expect(page.getByText(/\d+ payments/)).toBeVisible();
   });
 
@@ -39,7 +43,10 @@ test.describe("Payments filters", () => {
 
     await page.getByLabel("Search").fill(SAMPLE_ORDERS.chenCaptured);
     await page.getByRole("button", { name: "Apply" }).click();
-    await page.waitForURL(new RegExp(`q=${SAMPLE_ORDERS.chenCaptured}`));
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`q=${SAMPLE_ORDERS.chenCaptured}`),
+    );
     await expect(page.getByLabel("Search")).toHaveValue(
       SAMPLE_ORDERS.chenCaptured,
     );

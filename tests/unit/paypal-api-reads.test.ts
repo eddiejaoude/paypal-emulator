@@ -50,6 +50,7 @@ import {
   fetchCatalogPlanById,
   fetchPayPalBalances,
   fetchPayPalPlanPricing,
+  fetchPayPalPlans,
   fetchPayPalProducts,
   fetchPayPalTransactions,
 } from "@/lib/paypal-api";
@@ -78,7 +79,11 @@ function replyWith(
 /** One raw plan as the billing API returns it, with the fields under test. */
 interface RawCycle {
   tenure_type?: string;
-  pricing_scheme?: { fixed_price?: { value: string; currency_code: string } };
+  pricing_scheme?: {
+    fixed_price?: { value: string; currency_code: string };
+    pricing_model?: string;
+    tiers?: Array<Record<string, unknown>>;
+  };
   frequency?: { interval_unit: string; interval_count: number };
 }
 
@@ -109,6 +114,30 @@ async function livePlan(overrides: RawPlanOverrides): Promise<LivePlan> {
 const REGULAR: RawCycle = {
   tenure_type: "REGULAR",
   pricing_scheme: { fixed_price: { value: "29.00", currency_code: "GBP" } },
+  frequency: { interval_unit: "MONTH", interval_count: 1 },
+};
+
+/**
+ * A tiered REGULAR cycle as sandbox returned it on 2026-10-28, from the
+ * create, the single read and the list alike (issue #890): a pricing_scheme
+ * with a model and tiers, and no fixed_price.
+ */
+const TIERED_REGULAR: RawCycle = {
+  tenure_type: "REGULAR",
+  pricing_scheme: {
+    pricing_model: "TIERED",
+    tiers: [
+      {
+        starting_quantity: "1",
+        ending_quantity: "10",
+        amount: { currency_code: "GBP", value: "5.0" },
+      },
+      {
+        starting_quantity: "11",
+        amount: { currency_code: "GBP", value: "4.0" },
+      },
+    ],
+  },
   frequency: { interval_unit: "MONTH", interval_count: 1 },
 };
 
@@ -144,8 +173,7 @@ describe("the plan the catalog diff compares against", () => {
       ],
     });
 
-    expect(plan.price).toBe(29);
-    expect(plan.currency).toBe("GBP");
+    expect(plan.price).toEqual({ amount: 29, currency: "GBP" });
     expect(plan.interval).toBe("YEAR");
     expect(plan.intervalCount).toBe(2);
   });
@@ -162,19 +190,24 @@ describe("the plan the catalog diff compares against", () => {
       ],
     });
 
-    expect(plan.price).toBe(5);
-    expect(plan.currency).toBe("EUR");
+    expect(plan.price).toEqual({ amount: 5, currency: "EUR" });
     expect(plan.interval).toBe("WEEK");
   });
 
-  it("reads a plan with no cycles at all as a zero price rather than NaN", async () => {
-    // `parseFloat(undefined)` is NaN, and NaN never equals the declared
-    // price, so the diff would report a change on every run and apply would
-    // rewrite a plan that is already correct.
-    const plan = await livePlan({ billing_cycles: [] });
+  it.each<[string, RawCycle[]]>([
+    ["no cycles at all", []],
+    ["a tiered REGULAR cycle", [TIERED_REGULAR]],
+  ])(
+    "boundary, %s: the price is null, never 0 USD (#890)",
+    async (_name, billing_cycles) => {
+      // Neither states a fixed price. 0 USD would be compared as a price
+      // PayPal holds; null makes the diff report a price to set instead.
+      const plan = await livePlan({ billing_cycles });
 
-    expect(plan.price).toBe(0);
-  });
+      expect(plan.price).toBeNull();
+      expect(plan.interval).toBe("MONTH");
+    },
+  );
 
   it.each([
     { boundary: "a 14-day trial is 14 days", unit: "DAY", count: 14, days: 14 },
@@ -269,6 +302,44 @@ describe("the plan the catalog diff compares against", () => {
   });
 });
 
+describe("the plan the dashboard sync stores", () => {
+  /** Sync one listed plan through fetchPayPalPlans, the sync's mapper. */
+  async function syncedPlan(billing_cycles: RawCycle[]) {
+    replyWith({ plans: [planPayload({ billing_cycles })], total_pages: 1 });
+    const plans = await fetchPayPalPlans("TOKEN-1");
+    expect(plans).toHaveLength(1);
+    return at(plans, 0);
+  }
+
+  it("stores the REGULAR cycle's fixed price, amount with currency", async () => {
+    const plan = await syncedPlan([REGULAR]);
+
+    expect(plan.price).toEqual({ amount: 29, currency: "GBP" });
+  });
+
+  it.each<[string, RawCycle[]]>([
+    ["a tiered REGULAR cycle, as sandbox lists one", [TIERED_REGULAR]],
+    [
+      "a REGULAR cycle with no pricing scheme",
+      [
+        {
+          tenure_type: "REGULAR",
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+        },
+      ],
+    ],
+  ])(
+    "boundary, %s: the price is null, never 0 USD (#890)",
+    async (_name, billing_cycles) => {
+      const plan = await syncedPlan(billing_cycles);
+
+      expect(plan.price).toBeNull();
+      // The rest of the plan still syncs: only the price is unknown.
+      expect(plan).toMatchObject({ id: "P-1", name: "Pro", interval: "MONTH" });
+    },
+  );
+});
+
 describe("reading one plan that may not exist", () => {
   it("answers null for a 404, which is what apply reads as create", async () => {
     replyWith({ name: "RESOURCE_NOT_FOUND" }, 404);
@@ -329,6 +400,7 @@ describe("a plan's terms, for a subscription priced by a plan PayPal Emulator ha
         },
       ],
     ],
+    ["a tiered REGULAR cycle", [TIERED_REGULAR]],
   ])(
     "boundary, %s: the price is null, never 0 USD",
     async (_name, billing_cycles) => {

@@ -13,9 +13,13 @@ import "server-only";
 import { isOffline } from "@/lib/env";
 import {
   activeProfileIdSync,
+  addPendingTunnelWebhook,
+  getPendingTunnelWebhooks,
   hasStoredCredentials,
+  markPendingTunnelWebhookMissed,
   profileListAuthoritative,
   readCredentialProfiles,
+  removePendingTunnelWebhook,
 } from "@/lib/state-store";
 import {
   getPayPalToken,
@@ -72,19 +76,54 @@ export interface RegisteredTunnelWebhook {
  * legitimately absent from it. Judging those against this list would delete
  * the only record that they are PayPal Emulator's to clean up, leaking them against
  * the other app's cap for good.
+ *
+ * Pending registrations come first (#925): a create whose outcome was never
+ * established left only its callback URL behind, under this profile. An
+ * endpoint this app lists at EXACTLY that URL is the one it asked for, so it
+ * is recorded as owned and then judged like every other owned endpoint below:
+ * deleted when the tunnel has moved on, adopted when it has not. Exact for
+ * the reason endpointAt gives. The entry is cleared once a list has found
+ * it, or once a SECOND list has missed it. One miss is not enough: the
+ * failure copy (webhookRegistrationFailure, lib/tunnel.ts) tells the
+ * developer to restart the tunnel, so the first list can run seconds after
+ * the create whose answer was lost, before PayPal has committed the
+ * endpoint. The first miss is recorded on the entry; the next registration
+ * under this profile asks once more, and clears it either way, so an entry
+ * PayPal never lists costs one extra list rather than one on every start. A
+ * list that fails keeps every entry, missed or not, for the next try.
  */
 async function reconcileTunnelWebhooks(
   token: string,
   currentUrl: string,
   profileId: string,
 ): Promise<string | null> {
+  const pending = (await getPendingTunnelWebhooks()).filter(
+    (entry) => entry.profileId === profileId,
+  );
+  const ownedBefore = (await getOwnedTunnelWebhooks()).filter(
+    (entry) => entry.profileId === null || entry.profileId === profileId,
+  );
+  if (ownedBefore.length === 0 && pending.length === 0) return null;
+
+  const endpoints = await fetchPayPalWebhookEndpoints(token);
+  for (const entry of pending) {
+    const found = endpoints.filter((ep) => ep.url === entry.url);
+    // Owned before the entry is cleared, so a crash between the two leaves
+    // an owned endpoint for the next sweep rather than nothing at all.
+    for (const ep of found) await addOwnedTunnelWebhook(ep.id, profileId);
+    if (found.length > 0 || entry.missed) {
+      await removePendingTunnelWebhook(entry);
+    } else {
+      await markPendingTunnelWebhookMissed(entry);
+    }
+  }
+
+  // Read again: the loop above may have added to it.
   const owned = (await getOwnedTunnelWebhooks()).filter(
     (entry) => entry.profileId === null || entry.profileId === profileId,
   );
-  if (owned.length === 0) return null;
 
   const ownedIds = new Set(owned.map((entry) => entry.id));
-  const endpoints = await fetchPayPalWebhookEndpoints(token);
   let adoptable: string | null = null;
   for (const ep of endpoints) {
     if (!ownedIds.has(ep.id)) continue;
@@ -118,13 +157,23 @@ async function reconcileTunnelWebhooks(
  * so both 400 and 422 qualify, and the exact-URL match in the lookup is what
  * decides. The status filter only saves a GET.
  *
+ * A 2xx whose body failed validation (no id) qualifies too: PayPal accepted
+ * the create, so an endpoint almost certainly exists and only its id was
+ * lost. A 2xx that was not PayPal's (a proxy page) costs one extra list on
+ * the next start, the same trade a 400 or 422 already makes.
+ *
  * Not after 401/403/429, which say PayPal did not act on the request, and
  * not after a refused redirect, where the request never reached PayPal.
  */
 function endpointMayExistAfter(err: unknown): boolean {
   if (!(err instanceof PayPalApiError)) return false;
   if (err.status === null) return err.reason !== "redirect";
-  return err.status === 400 || err.status === 422 || err.status >= 500;
+  return (
+    err.status < 300 ||
+    err.status === 400 ||
+    err.status === 422 ||
+    err.status >= 500
+  );
 }
 
 /**
@@ -169,19 +218,22 @@ async function endpointAt(
  * register under). Throws when PayPal refuses the registration.
  *
  * A create that may have landed despite failing (a timeout, a network error,
- * a 5xx, or a 400 or 422 that may be PayPal refusing a duplicate URL) is
- * followed by one look at the app's endpoints: one at exactly this tunnel's
- * callback is adopted and recorded as owned, because whoever registered it,
- * everything it delivers already arrives at this PayPal Emulator's receiver. Without
- * that, an endpoint whose create answer was lost held one of the app's ten
- * slots with no owner for the sweep to delete it as, and blocked this URL
- * from registering again (#860).
+ * a 5xx, a 2xx with no id in its body, or a 400 or 422 that may be PayPal
+ * refusing a duplicate URL) is followed by one look at the app's endpoints:
+ * one at exactly this tunnel's callback is adopted and recorded as owned,
+ * because whoever registered it, everything it delivers already arrives at
+ * this PayPal Emulator's receiver. Without that, an endpoint whose create
+ * answer was lost held one of the app's ten slots with no owner for the
+ * sweep to delete it as, and blocked this URL from registering again (#860).
  *
- * One window stays open: the answer is lost AND the lookup fails, or runs
- * before PayPal has committed the endpoint. The create's error is reported
- * and nothing is owned, and the restart the failure copy suggests gets a new
- * tunnel URL, so this adoption never meets that endpoint again. It holds a
- * slot until deleted by hand on the Webhooks page (#925).
+ * When neither settles it (the answer is lost AND the lookup fails, or runs
+ * before PayPal has committed the endpoint) the create's error is reported,
+ * and the restart the failure copy suggests gets a new tunnel URL, so this
+ * adoption never meets that endpoint again. The callback URL is therefore
+ * held as a pending registration from before the create goes out until its
+ * outcome is known: created, adopted, or refused in a way that says PayPal
+ * did not act. The next registration under this profile, at any tunnel URL,
+ * looks for an endpoint at exactly that URL and sweeps it (#925).
  *
  * The profile is part of the answer because the endpoint lives inside that
  * one PayPal app: its deliveries belong to that app's database file for as
@@ -211,19 +263,31 @@ export async function registerTunnelWebhook(
   }
 
   const callbackUrl = `${url}${WEBHOOK_PATH}`;
+  const pending = { profileId, url: callbackUrl };
+  // Before the create, so a process that dies with it in flight still leaves
+  // the URL behind for the next registration to look for.
+  await addPendingTunnelWebhook(pending);
   let id: string;
   try {
     ({ id } = await createPayPalWebhookEndpoint(token, callbackUrl, [
       ...TRACKED_EVENT_TYPES,
     ]));
   } catch (err) {
-    const adopted = endpointMayExistAfter(err)
-      ? await endpointAt(token, callbackUrl)
-      : null;
-    if (!adopted) throw err;
+    const mayExist = endpointMayExistAfter(err);
+    const adopted = mayExist ? await endpointAt(token, callbackUrl) : null;
+    if (!adopted) {
+      // Written again rather than trusted to still be there: a registration
+      // that ran while this create was in flight cleared it, or marked it
+      // missed, when its own list came back without the endpoint. Written
+      // fresh, it gets both of its lists again.
+      if (mayExist) await addPendingTunnelWebhook(pending);
+      else await removePendingTunnelWebhook(pending);
+      throw err;
+    }
     id = adopted;
   }
   await addOwnedTunnelWebhook(id, profileId);
+  await removePendingTunnelWebhook(pending);
   return { id, profileId };
 }
 
