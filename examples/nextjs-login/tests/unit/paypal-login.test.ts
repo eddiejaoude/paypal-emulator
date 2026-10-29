@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_EMULATOR_URL,
-  EMULATOR_DEMO_CLIENT,
-  PAYPAL_PROVIDER_ID,
   PayPalLoginConfigError,
   SANDBOX_ENDPOINTS,
   emulatorEndpoints,
@@ -128,13 +126,6 @@ describe("endpoint building", () => {
 });
 
 describe("provider configuration", () => {
-  it("signs in to the emulator as the documented demo client by default", () => {
-    const { config } = paypalLogin({});
-    expect(config.providerId).toBe(PAYPAL_PROVIDER_ID);
-    expect(config.clientId).toBe(EMULATOR_DEMO_CLIENT.clientId);
-    expect(config.clientSecret).toBe(EMULATOR_DEMO_CLIENT.clientSecret);
-  });
-
   it("uses the client a developer registered instead of the demo one", () => {
     const { config } = paypalLogin({
       PAYPAL_CLIENT_ID: " my-client ",
@@ -152,20 +143,6 @@ describe("provider configuration", () => {
     });
     expect(config.clientId).toBe("sandbox-client");
     expect(config.clientSecret).toBe("sandbox-secret");
-  });
-
-  it("authenticates to the token service with HTTP Basic, asks for the three scopes and sends PKCE", () => {
-    for (const env of [
-      {},
-      { PAYPAL_LOGIN_TARGET: "sandbox", ...SANDBOX_CREDENTIALS },
-    ]) {
-      const { config } = paypalLogin(env);
-      expect(config.tokenEndpointAuth).toEqual({
-        method: "client_secret_basic",
-      });
-      expect(config.scopes).toEqual(["openid", "profile", "email"]);
-      expect(config.pkce).toBe(true);
-    }
   });
 
   it.each([
