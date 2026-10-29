@@ -477,6 +477,13 @@ describe("a create whose outcome is not a clean answer", () => {
       answer: "a network failure",
       onCreate: () => Promise.reject(new TypeError("fetch failed")),
     },
+    {
+      // PayPal accepted the create and only the id is missing, so this is the
+      // likeliest of all to have registered an endpoint.
+      answer: "a 201 with no id",
+      onCreate: (sent: { url: string }) =>
+        json(201, { url: sent.url, event_types: [] }),
+    },
   ])(
     "adopts the endpoint at the exact tunnel URL after $answer",
     async ({ onCreate }) => {

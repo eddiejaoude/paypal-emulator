@@ -148,13 +148,23 @@ async function reconcileTunnelWebhooks(
  * so both 400 and 422 qualify, and the exact-URL match in the lookup is what
  * decides. The status filter only saves a GET.
  *
+ * A 2xx whose body failed validation (no id) qualifies too: PayPal accepted
+ * the create, so an endpoint almost certainly exists and only its id was
+ * lost. A 2xx that was not PayPal's (a proxy page) costs one extra list on
+ * the next start, the same trade a 400 or 422 already makes.
+ *
  * Not after 401/403/429, which say PayPal did not act on the request, and
  * not after a refused redirect, where the request never reached PayPal.
  */
 function endpointMayExistAfter(err: unknown): boolean {
   if (!(err instanceof PayPalApiError)) return false;
   if (err.status === null) return err.reason !== "redirect";
-  return err.status === 400 || err.status === 422 || err.status >= 500;
+  return (
+    err.status < 300 ||
+    err.status === 400 ||
+    err.status === 422 ||
+    err.status >= 500
+  );
 }
 
 /**
@@ -199,13 +209,13 @@ async function endpointAt(
  * register under). Throws when PayPal refuses the registration.
  *
  * A create that may have landed despite failing (a timeout, a network error,
- * a 5xx, or a 400 or 422 that may be PayPal refusing a duplicate URL) is
- * followed by one look at the app's endpoints: one at exactly this tunnel's
- * callback is adopted and recorded as owned, because whoever registered it,
- * everything it delivers already arrives at this PayPal Emulator's receiver. Without
- * that, an endpoint whose create answer was lost held one of the app's ten
- * slots with no owner for the sweep to delete it as, and blocked this URL
- * from registering again (#860).
+ * a 5xx, a 2xx with no id in its body, or a 400 or 422 that may be PayPal
+ * refusing a duplicate URL) is followed by one look at the app's endpoints:
+ * one at exactly this tunnel's callback is adopted and recorded as owned,
+ * because whoever registered it, everything it delivers already arrives at
+ * this PayPal Emulator's receiver. Without that, an endpoint whose create
+ * answer was lost held one of the app's ten slots with no owner for the
+ * sweep to delete it as, and blocked this URL from registering again (#860).
  *
  * When neither settles it (the answer is lost AND the lookup fails, or runs
  * before PayPal has committed the endpoint) the create's error is reported,
