@@ -248,9 +248,9 @@ function extractDebugId(
 }
 
 async function handle(req: Request): Promise<Response> {
-  // Only this machine may spend PayPal Emulator's sandbox token through the proxy: a
-  // non-loopback Host or a Cloudflare edge header is refused here and not
-  // only in proxy.ts, so a regression there cannot publish it at the tunnel
+  // Only this machine, or a host listed in PAYPAL_EMULATOR_TRUSTED_HOSTS
+  // (#1186), may spend PayPal Emulator's sandbox token through the proxy: any
+  // other Host or a Cloudflare edge header is refused here and not only in proxy.ts, so a regression there cannot publish it at the tunnel
   // URL (#944). And a browser page the developer visited must not be able to
   // drive PayPal (or the emulator) through the proxy. The Origin header is
   // not forwarded to the target, so this is the only place the check can

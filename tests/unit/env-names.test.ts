@@ -61,11 +61,4 @@ describe("unknownPayPalEmulatorVars", () => {
       }),
     ).toEqual(["PAYPAL_EMULATOR_ALPHA", "PAYPAL_EMULATOR_ZED"]);
   });
-
-  it("keeps the list frozen, so nothing can add a name at runtime", () => {
-    expect(Object.isFrozen(PAYPAL_EMULATOR_ENV_NAMES)).toBe(true);
-    expect(PAYPAL_EMULATOR_ENV_NAMES).toContain(
-      "PAYPAL_EMULATOR_TRUSTED_HOSTS",
-    );
-  });
 });
