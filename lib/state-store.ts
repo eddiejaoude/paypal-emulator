@@ -334,8 +334,15 @@ function readState(): PayPalEmulatorState {
  * The rename replaces the old inode outright, so a file left at 0644 by a
  * PayPal Emulator that predates this becomes 0600 on its first write without a chmod
  * of its own.
+ *
+ * Returns the mtime of the bytes THIS call wrote, read off the tmp path
+ * after its handle is closed and before the rename. A rename keeps the
+ * inode's mtime, so this is what `statSync(file)` reports for as long as
+ * our bytes are the ones at that name. Stat'ing `file` after the rename is
+ * not the same question: a second writer renaming over it in between
+ * answers with ITS mtime (#955).
  */
-export function writeSecretFileAtomic(file: string, contents: string): void {
+export function writeSecretFileAtomic(file: string, contents: string): number {
   const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   // Set once open(2) has created the tmp, and not after the write: a write
   // that fails part-way (ENOSPC) leaves a fragment that is ours to remove,
@@ -350,8 +357,17 @@ export function writeSecretFileAtomic(file: string, contents: string): void {
     } finally {
       closeSync(fd);
     }
+    // Stat the tmp by path once its handle is closed, not fstat the open
+    // one: Windows only guarantees the last-write time is current after
+    // the handle that wrote is closed, and a stale value here would key the
+    // cache on a time the renamed file never reports, so every readState
+    // would re-parse. The tmp's name is unique to this call (pid + random
+    // suffix, "wx"), so nothing else can have replaced it. The chmod below
+    // changes ctime only, and the rename keeps the inode's mtime.
+    const { mtimeMs } = statSync(tmp);
     chmodSync(tmp, 0o600);
     renameSync(tmp, file);
+    return mtimeMs;
   } catch (err) {
     // Never leave our fragment behind: it carries the secret, and a leftover
     // tmp is exactly what the fixed name turned into a mode hole.
@@ -366,8 +382,18 @@ function writeState(state: PayPalEmulatorState): void {
   // A torn state.json reads as corrupt: readState sets it aside as
   // state.json.corrupt-<ts> (preserveUnreadableState) and the next boot
   // presents the first-run wizard with no data source.
-  writeSecretFileAtomic(file, `${JSON.stringify(state, null, 2)}\n`);
-  cache = { file, mtimeMs: statSync(file).mtimeMs, state: copyOf(state) };
+  const mtimeMs = writeSecretFileAtomic(
+    file,
+    `${JSON.stringify(state, null, 2)}\n`,
+  );
+  // Keyed on the mtime of the bytes this call wrote, not on a stat of the
+  // path after the rename: another writer sharing the data dir (two
+  // `next dev` on one checkout, see writeSecretFileAtomic) can rename over
+  // the path between the two, and that stat would file OUR state under
+  // THEIR mtime. Every later readState here would then hit the cache and
+  // serve state missing their change, and the next setConfig would write
+  // it back over them (#955). With this key their file is a cache miss.
+  cache = { file, mtimeMs, state: copyOf(state) };
 }
 
 // ─── Environment resolution ────────────────────────────────────────────────
