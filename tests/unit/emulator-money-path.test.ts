@@ -1172,6 +1172,11 @@ describe("POST /v2/checkout/orders/{id}/capture", () => {
     expect(orderEvent.resource_type).toBe("checkout-order");
     expect(orderEvent.resource.id).toBe(id);
     expect(orderEvent.resource.status).toBe("COMPLETED");
+    // A wallet order names the PayPal account that paid, and no card.
+    expect(orderEvent.resource.payer).toEqual({
+      email_address: "buyer@personal.example.com",
+    });
+    expect(orderEvent.resource.payment_source).toBeUndefined();
     const units = orderEvent.resource.purchase_units as Array<{
       payments: { captures: Array<Record<string, unknown>> };
     }>;
@@ -1209,7 +1214,13 @@ describe("POST /v2/checkout/orders — a card charged in the create call", () =>
       await deliveredTypes(id, [CAPTURE_COMPLETED, ORDER_COMPLETED]),
     ).toEqual([CAPTURE_COMPLETED, ORDER_COMPLETED].sort());
     const delivered = await deliveredFor(id, [ORDER_COMPLETED]);
-    expect(envelopeOf(delivered, ORDER_COMPLETED).resource.id).toBe(id);
+    const order = envelopeOf(delivered, ORDER_COMPLETED).resource;
+    expect(order.id).toBe(id);
+    // The card paid, so no PayPal account did: no `payer`, and the card is
+    // named in `payment_source`, as the create's own answer has it.
+    expect(order.payer).toBeUndefined();
+    expect(order.payment_source).toEqual(body(res).payment_source);
+    expect(order.payment_source).toHaveProperty("card");
   });
 
   it("boundary: a card declined in the create call sends PAYMENT.CAPTURE.DENIED only", async () => {

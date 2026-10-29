@@ -1120,7 +1120,7 @@ describe("fireWebhooks", () => {
     }
   });
 
-  it("boundary: a step that throws ends the chain, logged by ids, and the next event is never sent", async () => {
+  it("boundary: a step that throws is logged by ids, and the next step still fires", async () => {
     const { getEventsForResources } = await import("@/lib/webhook-store");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const broken = {
@@ -1150,16 +1150,13 @@ describe("fireWebhooks", () => {
           expect.any(Error),
         ),
       );
-      // A delivery recorded after the failure has landed, and the chain's
-      // second event is still not there.
-      await events.emitWebhook(WEBHOOK_EVENTS.ORDER_COMPLETED, {
-        id: "ORD-CHAIN-CONTROL",
-        type: "order",
-      });
-      expect(
-        await getEventsForResources(["ORD-CHAIN-CONTROL"], 5),
-      ).toHaveLength(1);
-      expect(await getEventsForResources(["ORD-CHAIN-NEXT"], 5)).toEqual([]);
+      // PayPal's events are independent notifications: the one that could
+      // not be built does not suppress the next.
+      await vi.waitFor(async () =>
+        expect(await getEventsForResources(["ORD-CHAIN-NEXT"], 5)).toHaveLength(
+          1,
+        ),
+      );
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();

@@ -48,7 +48,10 @@ import {
 
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
 import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
-import { getPaymentSource } from "@/lib/emulator/payment-source";
+import {
+  getPaymentSource,
+  paymentSourceWire,
+} from "@/lib/emulator/payment-source";
 import { getForwardUrl } from "@/lib/env";
 import { isDocumentedSubscriptionStatus } from "@/lib/subscription-status";
 import {
@@ -302,14 +305,18 @@ export function buildResourcePayload(
   }
 
   // ── Checkout order completed ─────────────────────────────────────────────
-  // The order a capture completed, shaped like the Orders v2 capture
-  // response: `id` is the order, and its purchase unit carries the capture
-  // the PAYMENT.CAPTURE.COMPLETED sent with it reports (eventCapture, so
-  // the two cannot disagree on its id, amount or final_capture). PayPal
-  // publishes no sample for this event; the trigger is "A checkout order is
-  // processed." https://developer.paypal.com/api/rest/webhooks/event-names/#orders-v2
-  // Shape: https://developer.paypal.com/docs/api/orders/v2/#orders_capture
+  // The order a capture completed, shaped like the Orders v2 order read:
+  // `id` is the order, it states its intent and amount, and its purchase
+  // unit carries the capture the PAYMENT.CAPTURE.COMPLETED sent with it
+  // reports (eventCapture, so the two cannot disagree on its id, amount or
+  // final_capture). A card order names no `payer` and carries its
+  // `payment_source`, as the capture response and the read do
+  // (lib/emulator/handlers/orders.ts, payerEmailOf). PayPal publishes no
+  // sample for this event; the trigger is "A checkout order is processed."
+  // https://developer.paypal.com/api/rest/webhooks/event-names/#orders-v2
+  // Shape: https://developer.paypal.com/docs/api/orders/v2/#orders_get
   if (eventType === WEBHOOK_EVENTS.ORDER_COMPLETED) {
+    const source = getPaymentSource(id);
     return {
       resourceType: "checkout-order",
       payload: buildOrder({
@@ -318,7 +325,8 @@ export function buildResourcePayload(
         intent: resource?.intent ?? "CAPTURE",
         amount,
         currency,
-        payerEmail: customer,
+        ...(source?.type === "CARD" ? {} : { payerEmail: customer }),
+        ...(source ? { paymentSource: paymentSourceWire(source) } : {}),
         createTime: now,
         updateTime: now,
         captures: [
@@ -1328,9 +1336,11 @@ export function orderCompletedWebhooks(
  * either order; this chain fixes it. Fire-and-forget like fireWebhook: the
  * API response still returns first.
  *
- * A step that throws ends the chain, so a later event never arrives without
- * the one it follows. The Test Lab's out-of-order delivery mode
- * (lib/forward.ts) stays the way to exercise the reverse order.
+ * The chain fixes the order and nothing else: a step that throws is logged
+ * by ids and the next step still fires, because PayPal's events are
+ * independent notifications and one that never arrives does not suppress
+ * another. The Test Lab's out-of-order delivery mode (lib/forward.ts) stays
+ * the way to exercise the reverse order.
  */
 export function fireWebhooks(steps: readonly WebhookStep[]): void {
   void (async () => {
@@ -1339,7 +1349,6 @@ export function fireWebhooks(steps: readonly WebhookStep[]): void {
         await emitWebhook(eventType, resource);
       } catch (error) {
         warnUnfired(eventType, resource, error);
-        return;
       }
     }
   })();
