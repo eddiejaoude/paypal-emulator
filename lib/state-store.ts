@@ -990,6 +990,12 @@ export const PENDING_TUNNEL_WEBHOOK_LIMIT = 10;
 export interface PendingTunnelWebhook {
   profileId: string;
   url: string;
+  /**
+   * Set when one successful list has already come back without an endpoint
+   * at `url`. The next list that misses it too clears the entry (see
+   * reconcileTunnelWebhooks in lib/tunnel-webhook.ts).
+   */
+  missed?: true;
 }
 
 export async function getPendingTunnelWebhooks(): Promise<
@@ -1004,7 +1010,12 @@ export async function getPendingTunnelWebhooks(): Promise<
       const raw = entry as Record<string, unknown>;
       if (typeof raw.profileId !== "string" || !raw.profileId) return [];
       if (typeof raw.url !== "string" || !raw.url) return [];
-      return [{ profileId: raw.profileId, url: raw.url }];
+      const parsed: PendingTunnelWebhook = {
+        profileId: raw.profileId,
+        url: raw.url,
+      };
+      if (raw.missed === true) parsed.missed = true;
+      return [parsed];
     });
   } catch {
     return [];
@@ -1013,7 +1024,8 @@ export async function getPendingTunnelWebhooks(): Promise<
 
 /**
  * Record `entry` as the newest pending registration for its profile. Adding
- * one already held moves it to newest rather than storing it twice.
+ * one already held moves it to newest rather than storing it twice, and
+ * clears any miss: a new create for the URL starts its lists over.
  */
 export async function addPendingTunnelWebhook(
   entry: PendingTunnelWebhook,
@@ -1027,6 +1039,23 @@ export async function addPendingTunnelWebhook(
   await setConfig(
     PENDING_TUNNEL_WEBHOOKS_KEY,
     JSON.stringify([...others, ...mine.slice(-PENDING_TUNNEL_WEBHOOK_LIMIT)]),
+  );
+}
+
+/** Record that a list came back without an endpoint at `entry`'s URL. */
+export async function markPendingTunnelWebhookMissed(
+  entry: PendingTunnelWebhook,
+): Promise<void> {
+  const held = await getPendingTunnelWebhooks();
+  await setConfig(
+    PENDING_TUNNEL_WEBHOOKS_KEY,
+    JSON.stringify(
+      held.map((e) =>
+        e.profileId === entry.profileId && e.url === entry.url
+          ? { ...e, missed: true }
+          : e,
+      ),
+    ),
   );
 }
 

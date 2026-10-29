@@ -16,6 +16,7 @@ import {
   addPendingTunnelWebhook,
   getPendingTunnelWebhooks,
   hasStoredCredentials,
+  markPendingTunnelWebhookMissed,
   profileListAuthoritative,
   readCredentialProfiles,
   removePendingTunnelWebhook,
@@ -81,10 +82,15 @@ export interface RegisteredTunnelWebhook {
  * endpoint this app lists at EXACTLY that URL is the one it asked for, so it
  * is recorded as owned and then judged like every other owned endpoint below:
  * deleted when the tunnel has moved on, adopted when it has not. Exact for
- * the reason endpointAt gives. The entry is cleared once the list has been
- * read, found or not: by then PayPal has had a whole tunnel session to commit
- * the endpoint, and an entry PayPal does not list would otherwise be asked
- * about on every start. A list that fails keeps every entry for the next try.
+ * the reason endpointAt gives. The entry is cleared once a list has found
+ * it, or once a SECOND list has missed it. One miss is not enough: the
+ * failure copy (webhookRegistrationFailure, lib/tunnel.ts) tells the
+ * developer to restart the tunnel, so the first list can run seconds after
+ * the create whose answer was lost, before PayPal has committed the
+ * endpoint. The first miss is recorded on the entry; the next registration
+ * under this profile asks once more, and clears it either way, so an entry
+ * PayPal never lists costs one extra list rather than one on every start. A
+ * list that fails keeps every entry, missed or not, for the next try.
  */
 async function reconcileTunnelWebhooks(
   token: string,
@@ -101,12 +107,15 @@ async function reconcileTunnelWebhooks(
 
   const endpoints = await fetchPayPalWebhookEndpoints(token);
   for (const entry of pending) {
+    const found = endpoints.filter((ep) => ep.url === entry.url);
     // Owned before the entry is cleared, so a crash between the two leaves
     // an owned endpoint for the next sweep rather than nothing at all.
-    for (const ep of endpoints) {
-      if (ep.url === entry.url) await addOwnedTunnelWebhook(ep.id, profileId);
+    for (const ep of found) await addOwnedTunnelWebhook(ep.id, profileId);
+    if (found.length > 0 || entry.missed) {
+      await removePendingTunnelWebhook(entry);
+    } else {
+      await markPendingTunnelWebhookMissed(entry);
     }
-    await removePendingTunnelWebhook(entry);
   }
 
   // Read again: the loop above may have added to it.
@@ -268,8 +277,9 @@ export async function registerTunnelWebhook(
     const adopted = mayExist ? await endpointAt(token, callbackUrl) : null;
     if (!adopted) {
       // Written again rather than trusted to still be there: a registration
-      // that ran while this create was in flight cleared it when its own list
-      // came back without the endpoint.
+      // that ran while this create was in flight cleared it, or marked it
+      // missed, when its own list came back without the endpoint. Written
+      // fresh, it gets both of its lists again.
       if (mayExist) await addPendingTunnelWebhook(pending);
       else await removePendingTunnelWebhook(pending);
       throw err;
