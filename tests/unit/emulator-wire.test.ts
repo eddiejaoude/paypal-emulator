@@ -213,7 +213,7 @@ describe("buildCapture", () => {
     expect(rels(capture)).toEqual(["self", "refund", "up"]);
   });
 
-  it("offers no refund link once there is nothing left to refund", () => {
+  it("offers the refund link on every capture but a declined one, as sandbox does (#771)", () => {
     const declined = pin(
       "capture-declined",
       buildCapture({
@@ -249,9 +249,17 @@ describe("buildCapture", () => {
       }),
     );
 
+    // Measured on sandbox 2026-10-29 (#771): a declined capture carries
+    // self and up alone, and a fully refunded one keeps `refund` even though
+    // a second refund is then 422 CAPTURE_FULLY_REFUNDED.
     expect(rels(declined)).toEqual(["self", "up"]);
-    expect(rels(refunded)).toEqual(["self", "up"]);
-    // Still refundable — and no receivable until it settles.
+    expect(rels(refunded)).toEqual(["self", "refund", "up"]);
+    expect(at(links(refunded), 1)).toEqual({
+      href: `${BASE}/v2/payments/captures/CAP-CAP003/refund`,
+      rel: "refund",
+      method: "POST",
+    });
+    // Still refundable, and no receivable until it settles.
     expect(rels(pending)).toEqual(["self", "refund", "up"]);
     expect(pending.seller_receivable_breakdown).toBeUndefined();
     expect(pending.status_details).toEqual({ reason: "ECHECK" });
