@@ -940,6 +940,13 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("12.34");
     await expect(amount).toHaveValue("12.34");
+    // Workaround for an axe-core defect (#669, #730): the filter chips
+    // (#1193) push the table down, so the table's horizontal scroller, a
+    // scroll region inside the scrolling <main>, has its midpoint past the
+    // fold at 1280 by 720, and color-contrast throws on the first header
+    // instead of checking the page. Upstream and the measurement are on
+    // fitToViewport.
+    await fitToViewport(page, page.locator("main"));
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/payments with the refund question open",
