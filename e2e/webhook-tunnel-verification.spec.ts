@@ -430,7 +430,45 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
 
     // The drawer tells PayPal's redelivery apart from the original, and does
     // not count it as a retry: PayPal Emulator re-sent nothing.
-    await page.goto(`/dashboard/webhooks?event=tx1-${eventId}`);
+    //
+    // The attempts are not in the page the navigation loads. The drawer
+    // fetches its event with a Server Action once it has hydrated
+    // (getWebhookEventDetail,
+    // components/dashboard/webhooks/payload-drawer.tsx) and shows "Loading
+    // event…" until that answers, so reading the rows straight after `goto`
+    // gave hydration plus that round trip the assertion's 5s, and a loaded
+    // gate ran out of it with no rows on screen (#938). The action's own
+    // answer is what says the event has arrived: Next sends it only after
+    // the action has run. Matched the way `modeAnswered` in
+    // e2e/cassette.spec.ts matches its action, by `next-action` on this
+    // page's path and by the id it carries, and bounded the same way: 15s,
+    // inside the test's 30s, so an action that never answers fails here
+    // with its name rather than as a bare test timeout. Registered before
+    // `goto`, which can resolve after the drawer has already asked.
+    const drawerEventId = `tx1-${eventId}`;
+    const detailAnswered = page.waitForResponse(
+      (response) => {
+        const sent = response.request();
+        return (
+          new URL(response.url()).pathname === "/dashboard/webhooks" &&
+          sent.method() === "POST" &&
+          sent.headers()["next-action"] !== undefined &&
+          (sent.postData() ?? "").includes(JSON.stringify(drawerEventId))
+        );
+      },
+      { timeout: 15_000 },
+    );
+    await page.goto(`/dashboard/webhooks?event=${drawerEventId}`);
+    const detail = await detailAnswered.catch((error: unknown) => {
+      throw new Error(
+        `getWebhookEventDetail(${JSON.stringify(drawerEventId)}) was not answered within 15s: no next-action POST on /dashboard/webhooks carried that id`,
+        { cause: error },
+      );
+    });
+    expect(
+      detail.status(),
+      `getWebhookEventDetail(${JSON.stringify(drawerEventId)}) did not answer 200`,
+    ).toBe(200);
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByTestId("attempt-source")).toHaveText([
       `Delivery, transmission tx1-${eventId}`,
