@@ -1,6 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
+import { focusByTab } from "./support/focus";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 
 /**
@@ -108,6 +109,32 @@ test.describe("Sandboxes comparison", () => {
     await card.getByRole("button", { name: "Check PayPal" }).click();
     await expect(card.getByText(/^Checked /)).toBeVisible();
     await expect(card.getByText("Balances: remote-only")).toBeVisible();
+  });
+
+  test("Check PayPal keeps keyboard focus once the check settles", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandboxes");
+    const card = page.getByRole("article").filter({
+      has: page.getByRole("heading", {
+        name: "Second E2E sandbox",
+        exact: true,
+      }),
+    });
+    const check = card.getByRole("button", { name: "Check PayPal" });
+
+    // From the keyboard: every action button disables while a check runs,
+    // and Chromium drops a disabled control's focus to the body. The settle
+    // hands it back, so the next Tab continues from this card rather than
+    // from the top of the page (#921).
+    await focusByTab(page, check);
+    await page.keyboard.press("Enter");
+    await expect(card.getByText(/^Checked /)).toBeVisible();
+    await expect(check).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      card.getByRole("button", { name: "Sync this sandbox" }),
+    ).toBeFocused();
   });
 
   test("checks all profiles and keeps one success beside one failure", async ({
