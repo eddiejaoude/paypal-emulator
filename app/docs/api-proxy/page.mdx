@@ -15,7 +15,7 @@ The target is the only thing PayPal Emulator decides. **Your `Authorization` hea
 
 ## What gets recorded
 
-Every call lands on the **API Requests** page, newest first:
+Every call lands on the **API Requests** page, newest first, 100 to a page: **Next** pages back through every call PayPal Emulator keeps (the newest 500). Until your app has called the proxy, the page opens with **Point your app at the proxy** and the one base URL to copy; after that it folds into a closed section under the same title, one click from the same line and **Copy** button. **How duration is measured**, beside the line that names where calls are forwarded, says what the Duration column counts.
 
 - Method, path + query, color-coded status, including a distinct **network error** state when the target was unreachable (recorded, and surfaced to your app as a `502`)
 - Latency in milliseconds: the round trip to the target, with PayPal Emulator's own recording left out of it, and zero where PayPal Emulator answered the call itself (a cassette replay, a strict-replay miss, a body over the size cap, or a poll relay's signature check)
@@ -34,7 +34,7 @@ A call PayPal Emulator sent is left out of everything that describes your app: t
 
 ### Searching and filtering the log
 
-The **Search and filter** panel at the top of the API Requests page narrows the log to the calls you are looking for. Every filter is answered over every call PayPal Emulator keeps (the newest 500), not just the rows on screen, and every filter you add narrows the list further: they combine, they never widen it. Matches come back 20 to a page, and the pager keeps your filters.
+The **Search and filter** panel at the top of the API Requests page narrows the log to the calls you are looking for. The search box and its **Search** button sit on one row; every other filter is inside **Filters**, a section that stays closed until you open it, and opens by itself when a link or a reload arrives with one of those filters set. Its title counts them: **Filters (2 active)**. Every filter is answered over every call PayPal Emulator keeps (the newest 500), not just the rows on screen, and every filter you add narrows the list further: they combine, they never widen it. A search keeps the filters already set inside **Filters**, open or closed. Matches come back 20 to a page, and the pager keeps your filters.
 
 - **Search**: any text in the path, the request body, the response body, the debug id or the `PayPal-Request-Id`. Bodies are stored with credentials and personal details already masked, so a masked value is not there to find.
 - **Method**, **Target** (`emulator`, `sandbox` or `cassette`) and **Status**: a status group, where **Failed** is every 4xx and 5xx plus the calls that got no response at all.
