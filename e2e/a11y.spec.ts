@@ -567,6 +567,65 @@ test.describe("Accessibility", () => {
       page,
       "the dispute accept confirmation",
     );
+
+    // The two adjudications ask the same way (#1193). Escape backs out to
+    // the button that asked, so nothing on the sample dispute changes.
+    for (const [asked, trigger, state] of [
+      ["Accept claim", "Win as seller", "the dispute seller-win confirmation"],
+      ["Win as seller", "Buyer wins", "the dispute buyer-win confirmation"],
+    ] as const) {
+      await page.keyboard.press("Escape");
+      await expect(row.getByRole("button", { name: asked })).toBeFocused();
+      await row.getByRole("button", { name: trigger }).click();
+      await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+      await expectNoSeriousA11yViolations(page, state);
+    }
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: "Buyer wins" })).toBeFocused();
+  });
+
+  test("the saved method Forget confirmation has no serious violations", async ({
+    page,
+    request,
+  }) => {
+    // A wallet vaulted at capture, so a saved method of this spec's own is
+    // on the buyer's page (the sample dataset seeds none).
+    const email = "a11y-forget@personal.example.com";
+    const created = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: { ...(await authed(request)), Prefer: "return=representation" },
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "31.00" } }],
+        payment_source: {
+          paypal: {
+            email_address: email,
+            attributes: {
+              vault: { store_in_vault: "ON_SUCCESS", usage_type: "MERCHANT" },
+            },
+          },
+        },
+      },
+    });
+    const { id: orderId } = (await created.json()) as { id: string };
+    expect((await request.get(`${MOCK}/approve?token=${orderId}`)).ok()).toBe(
+      true,
+    );
+    const captured = await request.post(
+      `${MOCK}/v2/checkout/orders/${orderId}/capture`,
+      { headers: await authed(request) },
+    );
+    expect(captured.status()).toBe(201);
+
+    await page.goto(`/dashboard/customers/${encodeURIComponent(email)}`);
+    const forget = page.getByRole("button", { name: "Forget" }).first();
+    await forget.click();
+    await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the saved method Forget confirmation",
+    );
+    await page.keyboard.press("Escape");
+    await expect(forget).toBeFocused();
   });
 
   test("invoice and payout cancellation confirmations have no serious violations", async ({

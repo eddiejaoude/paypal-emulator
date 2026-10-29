@@ -197,7 +197,9 @@ A buyer's saved methods are on their customer page
 ([Customers](/dashboard/customers) → a buyer), with what the token holds, where
 it came from (the vault API or a specific order's capture), and a **Forget**
 button that drives the same `DELETE` endpoint and fires
-`VAULT.PAYMENT-TOKEN.DELETED`.
+`VAULT.PAYMENT-TOKEN.DELETED`. Forget asks first, in the row, because a deleted
+token can never be charged again: **Keep** (or Escape) backs out, **Yes, forget**
+deletes it.
 
 That event is the one a subscription business cannot ignore: the buyer removed
 the instrument, so the next off-session charge will fail. It is tracked in the
