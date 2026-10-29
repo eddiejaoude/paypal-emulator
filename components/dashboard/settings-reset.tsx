@@ -103,7 +103,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
   // fall to <body> — leaving a keyboard user tabbing from the top of the page
   // to reach a destructive prompt they were never told about. Land on the
   // safe choice, never on "Yes, delete". The done panel replaces the confirm
-  // the same way, so focus moves to its Done button when it has one.
+  // the same way, so focus moves to its Dismiss button when it has one.
   useEffect(() => {
     if (state === "confirming") cancelRef.current?.focus();
     if (state === "done") doneRef.current?.focus();

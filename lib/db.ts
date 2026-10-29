@@ -269,7 +269,8 @@ const BACKUP_STAMP = String.raw`(\d{8}T\d{6}\.\d{3}Z)(?:-(\d+))?`;
  * `<file>.<stamp>.bak`, matched whole and anchored on the file's own name, so
  * `sandbox.a.db`'s backups are never confused with another profile's, even
  * one whose id starts the same way. `partial` adds the `.bak.tmp` a crashed
- * backup can leave, which only a delete should see.
+ * backup can leave, which `removeDbFiles` deletes with the file and
+ * `backupEnvDb` sweeps before it writes.
  *
  * Ordered by instant, then by counter: a plain string sort would put
  * `…Z-1.bak` before `…Z.bak`, because `-` sorts before `.`.
