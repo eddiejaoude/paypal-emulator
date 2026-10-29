@@ -4,7 +4,8 @@
  * Buyer-approval Server Action backing the /approve interstitial page.
  * Dogfoods the emulator's own approve endpoint, then resolves where the
  * "buyer" should be sent next: the return_url the create (or revise) call
- * supplied, with the query real PayPal appends (lib/approval-redirect.ts).
+ * supplied, with the query real PayPal appends (lib/approval-redirect.ts),
+ * or the refused return_url the page reports instead of following.
  *
  * Offline-only gates the mode, not the caller, so the action also goes
  * through `assertLocalRequest`: approving an order is a state change in the
@@ -22,12 +23,17 @@ import {
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
-import { approvalRedirectUrl } from "@/lib/approval-redirect";
+import {
+  approvalRedirectUrl,
+  type IgnoredReturnUrl,
+} from "@/lib/approval-redirect";
 import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type ApproveOrderResult = ActionResult<{
   /** Where to send the buyer after approval (return_url flow), if anywhere. */
   returnUrl?: string;
+  /** A return_url the create sent and PayPal Emulator refused to follow. */
+  ignoredReturnUrl?: IgnoredReturnUrl;
 }>;
 
 /**
@@ -76,11 +82,12 @@ export async function approveOrderAction(
   // show the new status on the next navigation regardless — matching the
   // script-path approve, which doesn't revalidate either.
 
-  const { returnUrl } = getApprovalContext(token);
+  const { returnUrl, ignoredReturnUrl } = getApprovalContext(token);
   return {
     success: true,
     returnUrl: returnUrl
       ? approvalRedirectUrl(returnUrl, token, "approved")
       : undefined,
+    ignoredReturnUrl,
   };
 }

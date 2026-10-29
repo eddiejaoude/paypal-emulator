@@ -5,7 +5,8 @@
  * token=…`, the shape lib/approval-return.ts reads on a real sandbox return,
  * not the order's `?token=&PayerID=`. A handler that reads
  * `subscription_id` must get it offline too, for a new subscription and for
- * a plan change (revise) alike.
+ * a plan change (revise) alike, and a refused return_url must come back as
+ * refused rather than vanish.
  *
  * Real SQLite in a temp dir, driven through handleEmulatorRequest and the
  * approval page's own Server Action.
@@ -148,12 +149,45 @@ describe("a subscription's return leg", () => {
     });
   });
 
-  it("boundary: no application_context returns no url", async () => {
+  it("boundary: a custom-scheme return_url is returned to follow, with the query", async () => {
+    const planId = await createPlan("19.00");
+    const id = await createSubscription(planId, {
+      return_url: "myapp://billing/done",
+      cancel_url: "myapp://billing/plans",
+    });
+
+    expect(await approval.approveOrderAction(id)).toEqual({
+      success: true,
+      returnUrl: `myapp://billing/done?${subscriptionQuery(id)}`,
+    });
+  });
+
+  it("boundary: a refused return_url comes back as refused, with nowhere to go", async () => {
+    const planId = await createPlan("19.00");
+    const id = await createSubscription(planId, {
+      return_url: "javascript:alert(1)",
+      cancel_url: CANCEL_URL,
+    });
+
+    const approved = await approval.approveOrderAction(id);
+    expect(approved).toEqual({
+      success: true,
+      ignoredReturnUrl: {
+        value: "javascript:alert(1)",
+        reason: "scheme",
+        scheme: "javascript:",
+      },
+    });
+    expect(approved.success && approved.returnUrl).toBeUndefined();
+  });
+
+  it("boundary: no application_context returns neither a url nor a refusal", async () => {
     const planId = await createPlan("19.00");
     const id = await createSubscription(planId);
 
     const approved = await approval.approveOrderAction(id);
     expect(approved.success).toBe(true);
     expect(approved.success && approved.returnUrl).toBeUndefined();
+    expect(approved.success && approved.ignoredReturnUrl).toBeUndefined();
   });
 });
