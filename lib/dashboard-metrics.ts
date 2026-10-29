@@ -163,8 +163,10 @@ export const METRIC_DEFINITIONS = {
   // the card itself had nothing to show behind its info button.
   handlerAcceptance:
     `Handler acceptance: the share of PayPal Emulator's last ${WEBHOOK_HEALTH_WINDOW} ` +
-    "real webhook deliveries your handler accepted. Seeded sample events " +
-    "never count towards it.",
+    "real webhook deliveries your handler answered that it accepted. A " +
+    "forward that got no answer at all, because nothing was listening at " +
+    "the forward target, is counted apart as no answer and never as a " +
+    "rejection. Seeded sample events never count towards it.",
 } as const;
 
 /**
