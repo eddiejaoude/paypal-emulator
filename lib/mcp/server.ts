@@ -9,8 +9,8 @@
  *
  * This module is intentionally pure and transport-agnostic: it takes one parsed
  * JSON-RPC message plus the tool list and returns the reply (or null for a
- * notification). Its one import is lib/mcp/validate, which is pure too. All
- * the Next.js/HTTP wiring lives in app/api/mcp/route.ts, and all the PayPal
+ * notification). Its one static import is lib/mcp/validate, which is pure too.
+ * All the Next.js/HTTP wiring lives in app/api/mcp/route.ts, and all the PayPal
  * wiring lives in lib/mcp/tools.ts — so the protocol logic can be unit-tested
  * against a fake registry with no server and no database.
  */
@@ -275,7 +275,14 @@ export async function handleMessage(
         // Inside the try, so it surfaces as an isError result like every other
         // argument-validation failure rather than as a protocol error.
         rejectUnknownArgs(args, tool.inputSchema);
-        const result = await tool.handler(args);
+        // The one place an MCP tool runs, so the one place its origin is
+        // set: every write a tool causes, through a Server Action or an
+        // emulator handler, is recorded on the API Requests page as an MCP
+        // tool's rather than as the dashboard's (lib/call-origin.ts, #1239).
+        // Imported lazily like every non-MCP module here (eslint.config.mjs),
+        // though it holds no database: one AsyncLocalStorage and nothing else.
+        const { withCallOrigin } = await import("@/lib/call-origin");
+        const result = await withCallOrigin("mcp", () => tool.handler(args));
         return reply(ok(id, toolResult(asText(result))));
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);

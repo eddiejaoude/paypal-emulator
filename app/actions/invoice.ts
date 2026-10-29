@@ -31,6 +31,7 @@ import {
   refuseInSnapshot,
   requireOffline,
 } from "@/app/actions/result";
+import { recordedEmulatorCall } from "@/lib/api-log-record";
 import {
   handleCancelInvoice,
   handleRecordInvoicePayment,
@@ -120,6 +121,27 @@ async function run(
 }
 
 /**
+ * One Invoicing v2 write on the emulator, recorded as the POST it stands in
+ * for (#1239): the handler is called in-process, so this is where the write
+ * passes through.
+ */
+function invoiceCall(
+  id: string,
+  action: string,
+  handler: () => Promise<EmulatorResponse>,
+  body?: Json,
+): Promise<EmulatorResponse> {
+  return recordedEmulatorCall(
+    {
+      method: "POST",
+      path: `/v2/invoicing/invoices/${encodeURIComponent(id)}/${action}`,
+      ...(body === undefined ? {} : { body }),
+    },
+    handler,
+  );
+}
+
+/**
  * Send a draft invoice. No `firedEvent`: PayPal's Invoicing event list has no
  * "sent" event — the recipient is emailed, which is not a webhook.
  */
@@ -129,7 +151,9 @@ export async function sendInvoiceAction(
   await assertLocalRequest(SURFACE);
   const frozen = refuseInSnapshot("Sending an invoice");
   if (frozen) return frozen;
-  return run(id, undefined, () => handleSendInvoice(id));
+  return run(id, undefined, () =>
+    invoiceCall(id, "send", () => handleSendInvoice(id)),
+  );
 }
 
 /**
@@ -202,8 +226,15 @@ export async function recordInvoicePaymentAction(
   return run(
     id,
     WEBHOOK_EVENTS.INVOICE_PAID,
-    async () =>
-      handleRecordInvoicePayment(id, await paymentDetail(readInvoice, value)),
+    async () => {
+      const detail = await paymentDetail(readInvoice, value);
+      return invoiceCall(
+        id,
+        "payments",
+        () => handleRecordInvoicePayment(id, detail),
+        detail,
+      );
+    },
     value === undefined ? undefined : () => overDue(readInvoice, id, value),
   );
 }
@@ -236,6 +267,6 @@ export async function cancelInvoiceAction(
   const frozen = refuseInSnapshot("Canceling an invoice");
   if (frozen) return frozen;
   return run(id, WEBHOOK_EVENTS.INVOICE_CANCELLED, () =>
-    handleCancelInvoice(id),
+    invoiceCall(id, "cancel", () => handleCancelInvoice(id)),
   );
 }

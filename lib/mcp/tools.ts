@@ -777,22 +777,30 @@ export const TOOLS: McpTool[] = [
       }
       const { handleCreateInvoice } =
         await import("@/lib/emulator/handlers/invoicing");
+      const { recordedEmulatorCall } = await import("@/lib/api-log-record");
       const amount = reqMoney(args, "amount");
       const currency = optCurrency(args, "currency", "USD");
+      const draft = {
+        detail: { currency_code: currency },
+        primary_recipients: [
+          { billing_info: { email_address: reqStr(args, "recipientEmail") } },
+        ],
+        items: [
+          {
+            name: reqStr(args, "itemName"),
+            quantity: "1",
+            unit_amount: { currency_code: currency, value: amount },
+          },
+        ],
+      };
+      // Recorded as the POST it stands in for, as an MCP tool's call
+      // (lib/call-origin.ts): no Server Action and no HTTP in between, so
+      // this is the one place the write passes through (#1239).
       return emulatorResult(
-        await handleCreateInvoice({
-          detail: { currency_code: currency },
-          primary_recipients: [
-            { billing_info: { email_address: reqStr(args, "recipientEmail") } },
-          ],
-          items: [
-            {
-              name: reqStr(args, "itemName"),
-              quantity: "1",
-              unit_amount: { currency_code: currency, value: amount },
-            },
-          ],
-        }),
+        await recordedEmulatorCall(
+          { method: "POST", path: "/v2/invoicing/invoices", body: draft },
+          () => handleCreateInvoice(draft),
+        ),
       );
     },
   },

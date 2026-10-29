@@ -154,4 +154,40 @@ describe("create_invoice", () => {
       expect.objectContaining({ id }),
     );
   });
+
+  it("records the draft's POST on API Requests as an MCP tool's call (#1239)", async () => {
+    await setSource("mock");
+    const { handleMessage } = await import("@/lib/mcp/server");
+    const { TOOLS } = await import("@/lib/mcp/tools");
+    const { getApiLogs } = await import("@/lib/api-log-store");
+    const before = (await getApiLogs(50)).map((log) => log.id);
+
+    const reply = await handleMessage(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "create_invoice", arguments: ARGS },
+      },
+      TOOLS,
+    );
+    expect(reply?.error).toBeUndefined();
+
+    const added = (await getApiLogs(50)).filter(
+      (log) => !before.includes(log.id),
+    );
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
+      method: "POST",
+      path: "/v2/invoicing/invoices",
+      status: 201,
+      target: "emulator",
+      origin: "mcp",
+    });
+    expect(JSON.parse(added[0]?.requestBody ?? "{}")).toMatchObject({
+      primary_recipients: [
+        { billing_info: { email_address: "buyer@example.com" } },
+      ],
+    });
+  });
 });

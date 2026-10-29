@@ -278,6 +278,103 @@ test.describe("Recording API proxy", () => {
     await expect(hint).toHaveCount(0);
   });
 
+  test("a call's User-Agent and PayPal-Auth-Assertion are shown, and the assertion's merchant is named (#1243)", async ({
+    page,
+    request,
+  }) => {
+    // PayPal's own documented example assertion: unsigned, payer_id named.
+    const assertion =
+      "ew0KICAiYWxnIjogIm5vbmUiDQp9.ew0KICAiaXNzIjogImNsaWVudF9pZCIsDQogICJwYXllcl9pZCI6ICJtZXJjaGFudF9wYXllcl9pZCINCn0=.";
+    const res = await request.post(`${PROXY}/v2/checkout/orders?e2e-caller=1`, {
+      headers: {
+        ...(await authed(request)),
+        "User-Agent": "PayPal-Node-SDK/1.0",
+        "PayPal-Auth-Assertion": assertion,
+      },
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "12.43" } }],
+      },
+    });
+    expect(res.status()).toBe(201);
+
+    // Reduced motion, so the trace panel is audited at rest rather than
+    // mid-fade (its enter transition is motion-safe gated,
+    // requests-client.tsx), as a11y.spec.ts audits an open row.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders?e2e-caller=1" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(
+      page.getByText("User-Agent: PayPal-Node-SDK/1.0"),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Sent with PayPal-Auth-Assertion for payer_id merchant_payer_id, issued by client_id (unsigned). The proxy does not forward this header, so the call was answered as the account that owns the access token, not as that merchant.",
+      ),
+    ).toBeVisible();
+    // The token itself is nowhere on the page.
+    await expect(page.getByText(assertion)).toHaveCount(0);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with an assertion row expanded",
+    );
+
+    // Reachable from the keyboard, with a visible focus style.
+    const link = page.getByRole("link", {
+      name: "See which headers are forwarded",
+    });
+    await focusByTab(page, link);
+    await expect(link).toBeFocused();
+    const focusRing = await link.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return `${style.outlineStyle} ${style.boxShadow}`;
+    });
+    expect(focusRing).not.toBe("none none");
+
+    await link.press("Enter");
+    await waitForSoftNavigation(page, /\/docs\/api-proxy#forwarded-headers$/);
+    await expect(
+      page.getByRole("heading", { name: "Forwarded headers" }),
+    ).toBeVisible();
+  });
+
+  test("a long User-Agent wraps inside the drawer at 390px (#1243)", async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const agent = `E2E-Long-Agent/${"x".repeat(200)}`;
+    const res = await request.post(
+      `${PROXY}/v2/checkout/orders?e2e-long-ua=1`,
+      {
+        headers: { ...(await authed(request)), "User-Agent": agent },
+        data: {
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "12.44" } },
+          ],
+        },
+      },
+    );
+    expect(res.status()).toBe(201);
+
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders?e2e-long-ua=1" })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    const line = page.getByText(`User-Agent: ${agent}`);
+    await expect(line).toBeVisible();
+    expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  });
+
   test("a request body over the proxy's limit is refused with 413", async ({
     page,
     request,

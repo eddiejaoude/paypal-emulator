@@ -31,12 +31,15 @@ import {
 import type { ApiOutcome, TimeRange } from "./health-history";
 import { parseRecordedOrigin, type RecordedOrigin } from "./proxy-headers";
 import { isCredentialKind, type CredentialKind } from "./setup-credentials";
+import type { AuthAssertionClaims } from "./redact";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
- * recording proxy. Request headers arrive with credential values already
- * masked, bodies are put through redactForStorage() (lib/redact.ts) and
- * truncated at ingest, and only the most recent MAX_LOGS rows are kept.
+ * recording proxy, plus the writes MCP tools and dashboard actions send
+ * themselves (lib/api-log-record.ts, the one recorder both use). Request
+ * headers arrive with credential values already masked, bodies are put
+ * through redactForStorage() (lib/redact.ts) and truncated at ingest, and
+ * only the most recent MAX_LOGS rows are kept.
  */
 
 export interface ApiLogEntry {
@@ -77,12 +80,15 @@ export interface ApiLogEntry {
    */
   scenarioId?: string;
   /**
-   * Which sender inside PayPal Emulator made this call through the proxy, from its
-   * `x-paypal-emulator-origin` header (lib/proxy-headers.ts, #1052). Absent means the
-   * developer's app sent it, and so does a row recorded before the column
-   * existed: the readers that mean "your app" count exactly the absent ones.
-   * `unlisted` is a stored value this build does not know (a later build's
-   * sender), still PayPal Emulator's (parseRecordedOrigin).
+   * Which sender inside PayPal Emulator made this call: from its
+   * `x-paypal-emulator-origin` header through the proxy (lib/proxy-headers.ts,
+   * #1052), or `mcp` / `dashboard` for a write an MCP tool or a dashboard
+   * action sent itself, recorded in-process (lib/api-log-record.ts, #1239).
+   * Absent means the developer's app sent it, and so does a row recorded
+   * before the column existed: the readers that mean "your app" count
+   * exactly the absent ones. `unlisted` is a stored value this build does
+   * not know (a later build's sender), still PayPal Emulator's
+   * (parseRecordedOrigin).
    */
   origin?: RecordedOrigin;
   /**
@@ -95,6 +101,19 @@ export interface ApiLogEntry {
    * Authorization value is masked (lib/db.ts).
    */
   credentialKind?: CredentialKind;
+  /**
+   * The caller's `User-Agent`, masked and cut (redactUserAgent in
+   * lib/redact.ts, #1243). Absent when none was sent, on a row PayPal
+   * Emulator sent itself, and on a row recorded before the column existed.
+   */
+  userAgent?: string;
+  /**
+   * The named claims of the caller's `PayPal-Auth-Assertion`
+   * (readAuthAssertion in lib/redact.ts, #1243), never the token. A column
+   * of its own rather than a request header, because requestHeaders feeds
+   * Replay, Copy as curl and the exports, and the proxy drops this header.
+   */
+  authAssertion?: AuthAssertionClaims;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
   /**
@@ -156,6 +175,8 @@ function rowToEntry(row: Row): ApiLogEntry {
     ...(isCredentialKind(row.credential_kind)
       ? { credentialKind: row.credential_kind }
       : {}),
+    ...(row.user_agent ? { userAgent: String(row.user_agent) } : {}),
+    ...withAuthAssertion(row.auth_assertion),
   };
 }
 
@@ -169,6 +190,22 @@ function rowToEntry(row: Row): ApiLogEntry {
 function withOrigin(value: unknown): { origin?: RecordedOrigin } {
   const origin = parseRecordedOrigin(value);
   return origin ? { origin } : {};
+}
+
+/**
+ * The stored assertion claims as a spreadable field. The column is written
+ * only by this module from readAuthAssertion's answer, so a value that does
+ * not parse back to an object is a damaged row and reads as absent rather
+ * than as an assertion it no longer proves.
+ */
+function withAuthAssertion(value: unknown): {
+  authAssertion?: AuthAssertionClaims;
+} {
+  if (typeof value !== "string" || !value) return {};
+  const parsed = parseJson<unknown>(value, null);
+  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+    ? { authAssertion: parsed as AuthAssertionClaims }
+    : {};
 }
 
 /**
@@ -231,8 +268,8 @@ function apiLogStatements(entry: ApiLogEntry) {
             (id, method, path, status, duration_ms, target, debug_id,
              request_headers, request_body, response_body, created_at,
              request_id, session_id, scenario_id, origin, response_headers,
-             credential_kind)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             credential_kind, user_agent, auth_assertion)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         entry.id,
         entry.method,
@@ -251,6 +288,8 @@ function apiLogStatements(entry: ApiLogEntry) {
         entry.origin ?? null,
         entry.responseHeaders ? JSON.stringify(entry.responseHeaders) : null,
         entry.credentialKind ?? null,
+        entry.userAgent ?? null,
+        entry.authAssertion ? JSON.stringify(entry.authAssertion) : null,
       ],
     },
     ...refs.map((ref, position) => ({
@@ -734,7 +773,9 @@ async function healthMemberIds(
  * which writes a row of its own without the developer's app sending
  * anything; and a call a sender inside PayPal Emulator made through the proxy (the API
  * Explorer, a replay, a workflow run, a Test Lab scenario, the example
- * store), which the proxy recorded with its `origin` (#1052). A fourth is
+ * store), which the proxy recorded with its `origin` (#1052), or without it
+ * (an MCP tool's or a dashboard action's write, recorded in-process with
+ * `mcp` or `dashboard`, #1239). A fourth is
  * left out because the developer already said where it came from: a call
  * stamped with a recording opened for the example store or a Test Lab
  * scenario. Those recordings say outright that no request comes from the

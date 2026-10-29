@@ -25,6 +25,7 @@ import {
 } from "@/lib/request-correlation";
 import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
 import { RECORDED_ORIGIN_LABELS } from "@/lib/proxy-headers";
+import type { AuthAssertionClaims } from "@/lib/redact";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
@@ -233,6 +234,69 @@ function ResponseHeaders({ log }: { log: ApiLogEntry }) {
   );
 }
 
+/** Where the proxy's forwarded-header list, and what it drops, is explained. */
+const FORWARDED_HEADERS_DOCS = "/docs/api-proxy#forwarded-headers";
+
+/**
+ * The sentence a recorded `PayPal-Auth-Assertion` reads as (#1243): the
+ * merchant it named, who issued it, and whether it was signed. Only the
+ * claims the recorder kept are here; the token never left the proxy.
+ */
+function authAssertionSentence(claims: AuthAssertionClaims): string {
+  if (claims.unreadable) {
+    return "Sent with a PayPal-Auth-Assertion that is not a readable JWT. The proxy does not forward this header.";
+  }
+  const merchant = claims.payer_id
+    ? `for payer_id ${claims.payer_id}`
+    : claims.email
+      ? `for email ${claims.email}`
+      : "for no merchant";
+  const issuer = claims.iss ? `, issued by ${claims.iss}` : "";
+  const signature = claims.signed
+    ? claims.alg
+      ? ` (signed, ${claims.alg})`
+      : " (signed)"
+    : " (unsigned)";
+  return (
+    `Sent with PayPal-Auth-Assertion ${merchant}${issuer}${signature}. ` +
+    "The proxy does not forward this header, so the call was answered as " +
+    "the account that owns the access token, not as that merchant."
+  );
+}
+
+/**
+ * Which client sent the call, and which merchant it meant to act for
+ * (#1243). Each line only when the row recorded it: a call PayPal Emulator
+ * sent itself, a call that carried neither header and a row recorded before
+ * the columns existed all show nothing here.
+ */
+function CallerLines({ log }: { log: ApiLogEntry }) {
+  return (
+    <>
+      {log.userAgent && (
+        <p className="text-zinc-400">
+          User-Agent:{" "}
+          <span className="font-mono break-all text-zinc-300">
+            {log.userAgent}
+          </span>
+        </p>
+      )}
+      {log.authAssertion && (
+        <p className="break-words text-zinc-400">
+          {authAssertionSentence(log.authAssertion)}{" "}
+          <ButtonLink
+            href={FORWARDED_HEADERS_DOCS}
+            variant="link"
+            className="text-blue-400 hover:text-blue-300"
+          >
+            See which headers are forwarded
+          </ButtonLink>
+        </p>
+      )}
+    </>
+  );
+}
+
 /**
  * What this call is correlated with: the id the caller sent it under, and the
  * PayPal resources it named.
@@ -333,6 +397,7 @@ function Correlation({
             card do not count it.
           </p>
         )}
+        <CallerLines log={log} />
         {refs.length === 0 ? (
           <p className="text-zinc-400">
             No order, authorization, capture, refund, subscription or reported
