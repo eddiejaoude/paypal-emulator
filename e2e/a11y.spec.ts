@@ -398,7 +398,10 @@ test.describe("Accessibility", () => {
   test("an API Requests row with its response headers open has no serious violations (#1220)", async ({
     page,
   }) => {
-    // The seeded rate-limited create: its row carries a Retry-After.
+    // The seeded rate-limited create: its row carries a Retry-After. Reduced
+    // motion, so the trace panel is audited at rest rather than mid-fade
+    // (its enter transition is motion-safe gated, requests-client.tsx).
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/dashboard/requests");
     const row = page
       .locator("tbody tr")
