@@ -12,8 +12,17 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import type { Row } from "@libsql/client";
-import { getDb, removeOrphanedEnvDbs } from "./db";
+import type { InStatement, Row } from "@libsql/client";
+import {
+  backupEnvDb,
+  currentDbEnv,
+  getDb,
+  getDbForEnv,
+  OFFLINE_SEED_DECLINED_KEY,
+  removeOrphanedEnvDbs,
+} from "./db";
+import { RESET_TABLES, type ResetSeed } from "./data-reset";
+import type { DbEnv } from "./state-store";
 import { roundMinorUnits, type Money } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
 import { LIKE_ESCAPE, likeContains } from "./sql-like";
@@ -2474,15 +2483,17 @@ export async function getSyncRunTotals(): Promise<{
  * database file owns, returning it to first-boot state: synced data,
  * subscribers, sync timestamps, received webhook events, sync history,
  * disputes, shipment trackers, saved payment methods, recorded API requests,
- * recorded journeys, and workflow runs. Backs the Settings "Reset all data"
- * button. Saved workflow DEFINITIONS are files beside state.json that every
+ * recorded journeys, workflow runs and health history. Backs the Settings
+ * "Reset all data" button, the reset control route and the MCP `reset_data`
+ * tool. Saved workflow DEFINITIONS are files beside state.json that every
  * environment shares (lib/workflow-store.ts), so they are left intact the
  * way the shared settings are.
  *
  * Scoped to one environment by design (getDb resolves the active file), so
  * resetting offline never touches sandbox subscribers and vice versa. Shared
  * settings in state.json (sync window, data source) are left intact. An
- * offline reset is put back on the sample dataset by its CALLER, before the
+ * offline reset is put back on the sample dataset (or deliberately left
+ * empty) by its CALLER, before the
  * dashboard revalidates (resetAllData in app/actions/reset.ts) — not by the
  * next page load, which would render against the empty store it is racing;
  * a real environment returns to the never-synced state.
@@ -2497,36 +2508,62 @@ export async function getSyncRunTotals(): Promise<{
  * per-environment scoping above, not an oversight. So is every sandbox file
  * when state.json cannot say which profiles exist: the sweep then refuses to
  * guess and says so (removeOrphanedEnvDbs in lib/db.ts).
+ *
+ * Before anything is deleted, `backupEnvDb` writes a copy of the file to
+ * `<file>.<stamp>.bak` in the data directory and keeps that file's two newest
+ * (#1258); a failed copy throws and nothing is deleted. The tables come from
+ * `RESET_TABLES` (lib/data-reset.ts), the list every surface describing the
+ * reset reads, so the Settings card cannot under-list it again (#924).
+ *
+ * Returns the environment it emptied, the backup's basename (null when the
+ * store held nothing to copy) and the orphaned files it swept, for the
+ * control route, the MCP tool and the card to report.
  */
-export async function resetAllPayPalEmulatorData(): Promise<void> {
-  const db = await getDb();
+export async function resetAllPayPalEmulatorData(
+  options: { seed?: ResetSeed } = {},
+): Promise<{
+  env: DbEnv;
+  backup: string | null;
+  removedFiles: string[];
+}> {
+  // Resolved once, so the file backed up is the file emptied.
+  const env = currentDbEnv();
+  const backup = await backupEnvDb(env);
+  const db = await getDbForEnv(env);
+  // An offline reset stores or clears the "keep it empty" choice in the SAME
+  // transaction as the deletes: written afterwards, an ensureOfflineSeed()
+  // landing in between (the app under test, a render, the boot) saw an empty
+  // store with no choice recorded and reseeded it.
+  const seedChoice: InStatement[] =
+    env !== "offline"
+      ? []
+      : options.seed === "none"
+        ? [
+            {
+              sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+              args: [OFFLINE_SEED_DECLINED_KEY, nowIso()],
+            },
+          ]
+        : [
+            {
+              sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+              args: [OFFLINE_SEED_DECLINED_KEY],
+            },
+          ];
   await db.batch(
     [
-      `DELETE FROM synced_transactions`,
-      `DELETE FROM synced_plans`,
-      `DELETE FROM synced_products`,
-      `DELETE FROM synced_webhook_endpoints`,
-      `DELETE FROM subscribers`,
-      `DELETE FROM sync_meta`,
-      `DELETE FROM webhook_events`,
-      `DELETE FROM sync_runs`,
-      `DELETE FROM disputes`,
-      `DELETE FROM dispute_activity`,
-      `DELETE FROM order_trackers`,
-      `DELETE FROM vault_tokens`,
-      `DELETE FROM api_logs`,
-      `DELETE FROM api_log_resources`,
-      `DELETE FROM journeys`,
-      `DELETE FROM workflow_runs`,
-      `DELETE FROM health_buckets`,
+      ...Object.keys(RESET_TABLES).map((table) => `DELETE FROM ${table}`),
+      ...seedChoice,
     ],
     "write",
   );
-  const orphaned = await removeOrphanedEnvDbs();
-  if (orphaned.length) {
+  const removedFiles = await removeOrphanedEnvDbs();
+  if (removedFiles.length) {
     console.info(
-      `[paypal-emulator] Reset also deleted ${orphaned.join(", ")} from the data ` +
+      `[paypal-emulator] Reset also deleted ${removedFiles.join(", ")} from the data ` +
         "directory: no mode and no stored profile can read those files.",
     );
   }
+  return { env, backup, removedFiles };
 }

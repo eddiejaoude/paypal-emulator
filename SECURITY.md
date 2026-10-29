@@ -162,7 +162,10 @@ machine, by mode" below. Understanding both helps you judge what matters:
   mutating Server Action refuses a Host that is neither loopback nor
   trusted, or a Cloudflare edge header, on its own by rejecting the
   call (`assertLocalRequest`). The dashboard's data routes under
-  `/api/paypal-emulator`, the forward-target probe, the catalog endpoint, the
+  `/api/paypal-emulator`, the control routes beside them
+  (`POST /api/paypal-emulator/reset`, `GET /api/paypal-emulator/ready` and
+  `GET /api/paypal-emulator/wiring`; the reset also refuses a non-loopback
+  `Origin`), the forward-target probe, the catalog endpoint, the
   emulator (`/api/mock`), the recording proxy (`/api/paypal`), the v6 SDK
   shim, MCP (while it is enabled; disabled, it answers a bare 404 first) and
   the webhook route's retry and re-verify verbs answer the same request with

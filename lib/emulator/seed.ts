@@ -9,9 +9,10 @@
  * next to the seeded sample data.
  *
  * Re-runs automatically whenever the payments table is empty (e.g. after a
- * data reset), so offline mode is always self-healing. Re-seeding refreshes
- * the SAMPLE rows only — received webhook events and genuinely-recorded API
- * requests survive it.
+ * data reset), so offline mode is always self-healing, unless the developer
+ * asked for an empty store with a `seed=none` reset (offlineSeedDeclined).
+ * Re-seeding refreshes the SAMPLE rows only — received webhook events and
+ * genuinely-recorded API requests survive it.
  *
  * A store that is NOT empty gets the cheaper treatment: the sample rows are
  * re-based onto "now" if they have gone stale (lib/sample-freshness.ts), so a
@@ -69,6 +70,7 @@ import { isOffline } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { firstRunUnanswered, sandboxSnapshotActive } from "@/lib/state-store";
 import { nowIso } from "@/lib/now";
+import { getDb, OFFLINE_SEED_DECLINED_KEY } from "@/lib/db";
 
 // ─── Seeding ─────────────────────────────────────────────────────────────────
 
@@ -90,6 +92,13 @@ export async function seedOfflineData(trigger: SyncTrigger): Promise<void> {
   if (sandboxSnapshotActive()) {
     throw new Error(snapshotRefusal("Loading sample data"));
   }
+  // Loading the samples is the developer's answer to "keep it empty": a
+  // "Reload samples" click or a plain reset both end that choice.
+  const db = await getDb();
+  await db.execute({
+    sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+    args: [OFFLINE_SEED_DECLINED_KEY],
+  });
   const startedAt = nowIso();
 
   // "Reload samples" genuinely means everything, orders the developer
@@ -518,6 +527,10 @@ export async function ensureOfflineSeed(): Promise<void> {
   if (!(await isOffline())) return;
   // Emptiness probe, not a table load — this runs on every emulator request.
   if (!(await hasAnyPayments().catch(() => true))) {
+    // Empty on purpose (`seed=none` on the reset): the developer asked for
+    // nothing, so this request, the next render and the next boot all leave
+    // it that way.
+    if (await offlineSeedDeclined()) return;
     await seedOfflineData("auto");
     // Rows written seconds ago; nothing to re-base, now or later this process.
     sampleFreshness ??= Promise.resolve();
@@ -525,6 +538,22 @@ export async function ensureOfflineSeed(): Promise<void> {
   }
   sampleFreshness ??= refreshStaleSamples();
   await sampleFreshness;
+}
+
+/**
+ * Whether the developer asked for an empty offline store (`seed=none` on
+ * `POST /api/paypal-emulator/reset` or MCP `reset_data`) and no sample load
+ * has ended that choice since. The reset writes the marker in the same
+ * transaction as its deletes (resetAllPayPalEmulatorData in
+ * lib/sync-store.ts); `seedOfflineData()` deletes it.
+ */
+export async function offlineSeedDeclined(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM paypal_emulator_config WHERE key = ? LIMIT 1`,
+    args: [OFFLINE_SEED_DECLINED_KEY],
+  });
+  return result.rows.length > 0;
 }
 
 /**

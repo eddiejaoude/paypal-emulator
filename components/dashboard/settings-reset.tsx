@@ -8,6 +8,7 @@ import { useTimeout } from "@/lib/use-timeout";
 // module: the two refusals are named by lib/db, and a copy of the union here
 // would let a third one arrive with no sentence to render.
 import type { UnsweptSandboxDbs } from "@/lib/db";
+import { RESET_CATEGORIES, RESET_KEEPS } from "@/lib/data-reset";
 
 interface Props {
   eventCount: number;
@@ -21,7 +22,7 @@ interface Props {
    * cannot run at all, or is null when it can.
    *
    * The strip names them because it is the last thing read before a click
-   * that cannot be undone. It used to promise that "other environments are
+   * that deletes data. It used to promise that "other environments are
    * untouched" while the very same call swept files, and in the state where
    * the profile list is unreadable that promise sat above the deletion of
    * every sandbox account's subscribers — rows that arrive only by webhook,
@@ -47,22 +48,65 @@ const UNSWEPT_SENTENCE: Record<UnsweptSandboxDbs, string> = {
     " of them is left exactly where it is.",
 };
 
+/** "a, b, and c": fixed to en-US so the server render and hydration agree. */
+const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
+
+/**
+ * Every category the reset deletes, in the developer's words (#924), from
+ * the same `RESET_CATEGORIES` the delete is built on, with the webhook events
+ * counted when there are any.
+ */
+function deletedList(eventCount: number): string {
+  return LIST.format(
+    Object.entries(RESET_CATEGORIES).map(([key, words]) =>
+      key === "webhookEvents" && eventCount > 0
+        ? `${eventCount} ${eventCount === 1 ? "received webhook event" : words}`
+        : words,
+    ),
+  );
+}
+
+const KEPT = LIST.format(RESET_KEEPS);
+
+/**
+ * What replaced "It cannot be undone." (#1258): the reset saves a copy first,
+ * and the README has the manual restore. Only rows can be lost, so a store
+ * with none gets no copy, and that is the one case with nothing to restore.
+ */
+const BACKUP_SENTENCE =
+  "Before deleting, PayPal Emulator saves a copy of this environment's" +
+  " database as a .bak file in the data directory and keeps the two newest" +
+  ' copies. The README section "Syncing your data" explains how to restore' +
+  " one.";
+
+/**
+ * How long the done panel stays when it carries only a status. A panel that
+ * names the backup file stays until the developer dismisses it: content they
+ * are meant to note down must not vanish on a timer (WCAG 2.2.1).
+ */
+const DONE_MS = 3000;
+
 type State = "idle" | "confirming" | "loading" | "done";
 
 export function ResetButton({ eventCount, mode, orphaned }: Props) {
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [backup, setBackup] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
   // The "Reset complete" panel reverts itself; navigating away mid-banner
   // used to leave the timer running against an unmounted tree.
   const scheduleIdle = useTimeout();
+  const deleted = deletedList(eventCount);
 
   // The confirm REPLACES the button that opened it, so focus would otherwise
   // fall to <body> — leaving a keyboard user tabbing from the top of the page
   // to reach a destructive prompt they were never told about. Land on the
-  // safe choice, never on "Yes, delete".
+  // safe choice, never on "Yes, delete". The done panel replaces the confirm
+  // the same way, so focus moves to its Dismiss button when it has one.
   useEffect(() => {
     if (state === "confirming") cancelRef.current?.focus();
+    if (state === "done") doneRef.current?.focus();
   }, [state]);
 
   async function handleConfirm() {
@@ -79,8 +123,9 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
         setState("idle");
         return;
       }
+      setBackup(result.backup);
       setState("done");
-      scheduleIdle(() => setState("idle"), 3000);
+      if (!result.backup) scheduleIdle(() => setState("idle"), DONE_MS);
     } catch (err) {
       // A silent snap back to idle left the user unable to tell whether
       // their data was actually deleted — say what happened.
@@ -95,7 +140,10 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
 
   if (state === "done") {
     return (
-      <div className="flex items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-4 py-3">
+      <div
+        role="status"
+        className="flex flex-wrap items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-4 py-3"
+      >
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden>
           <circle cx="8" cy="8" r="7" stroke="#4ade80" strokeWidth="1.5" />
           <path
@@ -106,9 +154,21 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
             strokeLinejoin="round"
           />
         </svg>
-        <p className="text-xs text-green-400">
+        <p className="min-w-0 flex-1 text-xs text-green-400">
           {mode.charAt(0).toUpperCase() + mode.slice(1)} data cleared.
+          {backup && (
+            <>
+              {" "}
+              The deleted data is saved in the data directory as{" "}
+              <span className="break-all font-mono">{backup}</span>.
+            </>
+          )}
         </p>
+        {backup && (
+          <Button ref={doneRef} onClick={() => setState("idle")}>
+            Dismiss
+          </Button>
+        )}
       </div>
     );
   }
@@ -120,19 +180,15 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
             the prompt is silent and only the buttons change. */}
         <div role="alert">
           <p className="text-xs font-medium text-red-300">
-            This will permanently delete the{" "}
+            This will delete the{" "}
             <span className="font-semibold">
               {mode} environment&apos;s data
-            </span>{" "}
-            including synced PayPal records, subscribers,{" "}
-            {eventCount > 0
-              ? `${eventCount} received webhook event${eventCount !== 1 ? "s" : ""}`
-              : "received webhook events"}
-            , and sync history. It cannot be undone.
+            </span>
+            : {deleted}. {BACKUP_SENTENCE}
           </p>
           <p className="mt-1 text-xs text-red-300/70">
-            Each sandbox profile has its own database file, so the profiles you
-            are not in and shared settings (sync window, mode) keep their data.
+            Each sandbox profile has its own database file, so the reset keeps{" "}
+            {KEPT}.
             {orphaned.files.length > 0 && (
               <>
                 {" "}
@@ -173,16 +229,12 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
           Reset failed: {error}
         </p>
       )}
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-xs font-medium text-zinc-300">Reset all data</p>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Deletes the {mode} environment&apos;s synced data, subscribers,{" "}
-            {eventCount > 0
-              ? `${eventCount} webhook event${eventCount !== 1 ? "s" : ""}`
-              : "webhook events"}
-            , and sync history. Other sandbox profiles keep their own database
-            files.
+            Deletes the {mode} environment&apos;s {deleted}, after saving a .bak
+            copy of its database in the data directory. Keeps {KEPT}.
             {orphaned.files.length > 0 &&
               " Files nothing in PayPal Emulator can open any more are deleted too."}
           </p>
