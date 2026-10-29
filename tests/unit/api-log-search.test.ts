@@ -14,7 +14,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
 import type { ApiLogEntry } from "@/lib/api-log-store";
-import type { ApiLogFilter } from "@/lib/request-filters";
+import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
+import { ORIGIN_FILTERS, type ApiLogFilter } from "@/lib/request-filters";
+import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 
 tempDataDir("api-log-search", {
   environment: "offline",
@@ -131,6 +133,93 @@ describe("composing filters", () => {
       "SANDBOX-CAPTURE-422",
     ]);
     expect(await ids({ debugId: "f1b2c3" })).toEqual([]);
+  });
+});
+
+describe("who sent the call (#1249)", () => {
+  /**
+   * One row per kind of sender, newest first in the order listed: the
+   * developer's app (origin NULL), the API Explorer, an MCP tool, a sender a
+   * later build stored that this one does not know, a seeded sample and the
+   * credential test (both NULL, neither the app's), then a failed call each
+   * from the app and the Explorer.
+   */
+  async function seedSenders(): Promise<void> {
+    const { addApiLogs } = await import("@/lib/api-log-store");
+    const at = (second: number) =>
+      new Date(Date.UTC(2026, 8, 1, 10, 0, second)).toISOString();
+    await addApiLogs([
+      recorded({ id: "APP", createdAt: at(7) }),
+      recorded({ id: "EXPLORER", origin: "explorer", createdAt: at(6) }),
+      recorded({ id: "MCP", origin: "mcp", createdAt: at(5) }),
+      recorded({ id: "LATER-SENDER", createdAt: at(4) }),
+      recorded({ id: `${MOCK_REQUEST_ID_PREFIX}SENT`, createdAt: at(3) }),
+      recorded({
+        id: `${CONNECTION_TEST_LOG_ID_PREFIX}SENT`,
+        path: "/v1/oauth2/token",
+        createdAt: at(2),
+      }),
+      recorded({ id: "APP-FAILED", status: 422, createdAt: at(1) }),
+      recorded({
+        id: "EXPLORER-FAILED",
+        origin: "explorer",
+        status: 500,
+        createdAt: at(0),
+      }),
+    ]);
+    // A value this build has no name for, as a newer build would store it.
+    // The store's writer is typed to the known senders, so set it directly.
+    const { getDb } = await import("@/lib/db");
+    const db = await getDb();
+    await db.execute({
+      sql: "UPDATE api_logs SET origin = ? WHERE id = ?",
+      args: ["a-later-sender", "LATER-SENDER"],
+    });
+  }
+
+  it("lists the developer's own calls only, leaving out samples and the credential test", async () => {
+    await seedSenders();
+    expect(await ids({ origin: "app" })).toEqual(["APP", "APP-FAILED"]);
+  });
+
+  it("lists one sender inside PayPal Emulator exactly", async () => {
+    await seedSenders();
+    expect(await ids({ origin: "explorer" })).toEqual([
+      "EXPLORER",
+      "EXPLORER-FAILED",
+    ]);
+    expect(await ids({ origin: "mcp" })).toEqual(["MCP"]);
+    expect(await ids({ origin: "workflow" })).toEqual([]);
+  });
+
+  it("files a sender this build does not know under no filter, but keeps it unfiltered", async () => {
+    await seedSenders();
+    for (const origin of ORIGIN_FILTERS) {
+      expect(await ids({ origin }), origin).not.toContain("LATER-SENDER");
+    }
+    expect(await ids({})).toContain("LATER-SENDER");
+  });
+
+  it("composes with the other filters, so the app's failed calls are one question", async () => {
+    await seedSenders();
+    expect(await ids({ origin: "app", status: "failed" })).toEqual([
+      "APP-FAILED",
+    ]);
+    expect(await ids({ origin: "explorer", status: "failed" })).toEqual([
+      "EXPLORER-FAILED",
+    ]);
+  });
+
+  it("answers the app filter with nothing when the app has sent nothing", async () => {
+    const { addApiLogs, getApiLogPage } = await import("@/lib/api-log-store");
+    await addApiLogs([
+      recorded({ id: "ONLY-EXPLORER", origin: "explorer" }),
+      recorded({ id: `${MOCK_REQUEST_ID_PREFIX}ONLY` }),
+    ]);
+    expect(await getApiLogPage({ origin: "app" }, PAGE)).toEqual({
+      logs: [],
+      total: 0,
+    });
   });
 });
 

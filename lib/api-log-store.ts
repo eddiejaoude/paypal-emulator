@@ -436,12 +436,12 @@ export async function getApiLogs(limit = 100): Promise<ApiLogEntry[]> {
 // EXPLAIN QUERY PLAN confirms each (see #354): the id lookups SEARCH their
 // index and sort the handful of matches in a temporary b-tree.
 //
-// Deliberately NOT indexed: method, target and status have three to six
-// values each over a table capped at MAX_LOGS rows, so an index on any of
-// them would select a large share of the table and SQLite would rightly scan
-// instead. The free-text search, the endpoint match and the error code are
-// substring and JSON predicates no b-tree can answer; they are bounded by the
-// same cap.
+// Deliberately NOT indexed: method, target, status and origin have three to
+// nine values each over a table capped at MAX_LOGS rows, so an index on any
+// of them would select a large share of the table and SQLite would rightly
+// scan instead. The free-text search, the endpoint match and the error code
+// are substring and JSON predicates no b-tree can answer; they are bounded by
+// the same cap.
 //
 // Two filters have no column at all, and are resolved to primary keys before
 // the WHERE is built:
@@ -506,6 +506,32 @@ const ERROR_CODE_SQL = `(CASE WHEN response_body LIKE ? ${LIKE_ESCAPE}
   ELSE 0 END)`;
 
 /**
+ * The calls the developer's own app made, as one predicate with its args:
+ * no `origin` (no sender inside PayPal Emulator named itself, #1052), not a
+ * seeded sample (MOCK_REQUEST_ID_PREFIX), and not PayPal Emulator's
+ * credential test (CONNECTION_TEST_LOG_ID_PREFIX).
+ *
+ * One definition for the readers that mean "your app": Health's API counts
+ * and the rows behind them (healthMemberIds), the Overview's Connect your
+ * app tick (hasDeveloperProxyCall) and the Requests page's "Sent by: Your
+ * app" filter (filterWhere, #1249). Written once so the three cannot drift
+ * into answering the same question differently.
+ *
+ * One deliberate exception: latestDeveloperTokenExchange (the credential
+ * hint, #1192) reads `origin IS NULL` on its own. Its `credential_kind IS
+ * NOT NULL` already rules out the seeded samples and the credential test,
+ * which are recorded without a kind (lib/sample-requests.ts,
+ * lib/credential-exchange.ts), so this predicate would add nothing there.
+ */
+const APP_CALL_SQL = `(id NOT LIKE ? ${LIKE_ESCAPE}
+                      AND id NOT LIKE ? ${LIKE_ESCAPE}
+                      AND origin IS NULL)`;
+const APP_CALL_ARGS: readonly InValue[] = [
+  likeStartsWith(MOCK_REQUEST_ID_PREFIX),
+  likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
+];
+
+/**
  * The WHERE clause for one filter, as of `now`. Every key present adds one
  * predicate and the predicates are ANDed, so the clause for `{}` is empty and
  * matches every row.
@@ -553,6 +579,15 @@ function filterWhere(
   if (filter.target !== undefined) {
     clauses.push("target = ?");
     args.push(filter.target);
+  }
+  if (filter.origin === "app") {
+    clauses.push(APP_CALL_SQL);
+    args.push(...APP_CALL_ARGS);
+  } else if (filter.origin !== undefined) {
+    // An exact match, so a stored value this build does not know (read back
+    // as `unlisted`) is under no sender, and never under "Your app" either.
+    clauses.push("origin = ?");
+    args.push(filter.origin);
   }
   if (filter.endpoint !== undefined) {
     clauses.push(`path LIKE ? ${LIKE_ESCAPE}`);
@@ -742,16 +777,9 @@ async function healthMemberIds(
                       THEN response_body ELSE '' END AS response_body
             FROM api_logs
            WHERE created_at >= ? AND created_at < ?
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND origin IS NULL
+             AND ${APP_CALL_SQL}
            ORDER BY created_at DESC, id`,
-    args: [
-      range.from,
-      range.to,
-      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
-      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
-    ],
+    args: [range.from, range.to, ...APP_CALL_ARGS],
   });
   return result.rows
     .filter(
@@ -791,17 +819,12 @@ export async function hasDeveloperProxyCall(): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT 1 FROM api_logs
-           WHERE id NOT LIKE ? ${LIKE_ESCAPE}
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND origin IS NULL
+           WHERE ${APP_CALL_SQL}
              AND (session_id IS NULL
                   OR session_id NOT IN (SELECT recording_id FROM journeys
                                          WHERE source <> 'app'))
            LIMIT 1`,
-    args: [
-      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
-      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
-    ],
+    args: [...APP_CALL_ARGS],
   });
   return result.rows.length > 0;
 }

@@ -34,11 +34,15 @@ const JSON_POST = {
   "content-type": "application/json",
 };
 /**
- * What the emulator answers every one of these with, as the proxy records
- * it (RECORDED_RESPONSE_HEADERS, #1220). No paypal-debug-id: the emulator
- * names its debug id in the body only (#852).
+ * What the emulator answers each of these with, as the proxy records it
+ * (RECORDED_RESPONSE_HEADERS, #1220): JSON, with the Paypal-Debug-Id header
+ * every emulator answer carries (#852). On an error the header is the
+ * body's `debug_id`; on a success it is the row's own id, which is where the
+ * proxy reads the row's `debugId` from.
  */
-const JSON_ANSWER = { "content-type": "application/json" };
+function jsonAnswer(debugId: string): Record<string, string> {
+  return { "content-type": "application/json", "paypal-debug-id": debugId };
+}
 
 export function buildSampleApiLogs(): ApiLogEntry[] {
   return [
@@ -49,11 +53,12 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       status: 200,
       durationMs: 41,
       target: "emulator",
+      debugId: "mock-SAMPLE0200T",
       requestHeaders: {
         authorization: "Basic ••••••••",
         "content-type": "application/x-www-form-urlencoded",
       },
-      responseHeaders: JSON_ANSWER,
+      responseHeaders: jsonAnswer("mock-SAMPLE0200T"),
       requestBody: "grant_type=client_credentials",
       responseBody: JSON.stringify({
         access_token: "MOCK-ACCESS-TOKEN",
@@ -77,7 +82,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       },
       // The wait a rate-limited caller is told to honour, as the emulator's
       // own 429 sends it (lib/emulator/wire.ts).
-      responseHeaders: { ...JSON_ANSWER, "retry-after": "1" },
+      responseHeaders: { ...jsonAnswer("mock-SAMPLE0429"), "retry-after": "1" },
       requestBody: JSON.stringify({
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "149.99" } }],
@@ -96,6 +101,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       status: 201,
       durationMs: 58,
       target: "emulator",
+      debugId: "mock-SAMPLE0201O",
       // Same request id as the 429 above — the retry pattern the docs teach,
       // and the pair the request-id lookup is for.
       requestId: SAMPLE_RETRY_REQUEST_ID,
@@ -103,7 +109,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
         ...JSON_POST,
         "paypal-request-id": SAMPLE_RETRY_REQUEST_ID,
       },
-      responseHeaders: JSON_ANSWER,
+      responseHeaders: jsonAnswer("mock-SAMPLE0201O"),
       requestBody: JSON.stringify({
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "149.99" } }],
@@ -130,7 +136,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       target: "emulator",
       debugId: "mock-SAMPLE0422",
       requestHeaders: JSON_POST,
-      responseHeaders: JSON_ANSWER,
+      responseHeaders: jsonAnswer("mock-SAMPLE0422"),
       requestBody: "",
       responseBody: JSON.stringify({
         name: "UNPROCESSABLE_ENTITY",
@@ -153,8 +159,9 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       status: 201,
       durationMs: 64,
       target: "emulator",
+      debugId: "mock-SAMPLE0201C",
       requestHeaders: JSON_POST,
-      responseHeaders: JSON_ANSWER,
+      responseHeaders: jsonAnswer("mock-SAMPLE0201C"),
       requestBody: "",
       responseBody: JSON.stringify({
         id: SAMPLE_ORDERS.chenCaptured,
@@ -184,7 +191,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       target: "emulator",
       debugId: "mock-SAMPLE0404",
       requestHeaders: AUTH_BEARER,
-      responseHeaders: JSON_ANSWER,
+      responseHeaders: jsonAnswer("mock-SAMPLE0404"),
       requestBody: "",
       responseBody: JSON.stringify({
         name: "RESOURCE_NOT_FOUND",
@@ -200,8 +207,9 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       status: 200,
       durationMs: 22,
       target: "emulator",
+      debugId: "mock-SAMPLE0200W",
       requestHeaders: AUTH_BEARER,
-      responseHeaders: JSON_ANSWER,
+      responseHeaders: jsonAnswer("mock-SAMPLE0200W"),
       requestBody: "",
       responseBody: JSON.stringify({
         webhooks: [
