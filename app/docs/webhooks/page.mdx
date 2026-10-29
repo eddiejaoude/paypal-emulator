@@ -351,7 +351,7 @@ Without a forward target there is nowhere to deliver, so the report says that on
 
 ### One definition of webhook success
 
-Four places answer "is my handler working?": the Overview **Handler Acceptance** card, the Webhooks page's event-feed rate, this report, and the **Recent webhook deliveries** health check. They all read the same function (`lib/webhook-health.ts`), so they cannot disagree:
+Four places answer "is my handler working?": the Overview **Handler Acceptance** card, the Webhooks page's event-feed rate, this report, and the **Recent webhook deliveries** health check. The card, the feed rate and the health check read the same function (`lib/webhook-health.ts`), so they cannot disagree. This report applies the same seeded-sample and fault-test exclusions in SQL (`getCoverageStats`), but judges each event type only on whether a delivery was ever accepted, so a forward that got no answer reads differently here (see the no-answer rule below):
 
 - Seeded sample events (`MOCK-RCV-…`) never count. Their outcomes are fixtures; measuring them measures the seeder. Deliveries you fire from the Test Lab simulator (`WH-MOCK-…`) are real POSTs to your forward target and do count, except a [fault test](/docs/failure-simulation#fault-tests): a handler doing the right thing with one would otherwise read as failing.
 - Each seeded row says so where it is listed: a **sample** chip on the event feed and on the Overview's recent webhook events, and a status explanation that says the forwarding attempt is a fixture and nothing was sent to your handler. The Delivered tile still counts the feed as listed, and says how many of its count are seeded samples.
