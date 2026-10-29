@@ -72,6 +72,48 @@ test.describe("Recording API proxy", () => {
     expect(capture.status()).toBe(201);
   });
 
+  test("answers order links on the proxy, so following them is recorded (#1133)", async ({
+    page,
+    request,
+  }) => {
+    const created = await request.post(`${PROXY}/v2/checkout/orders`, {
+      headers: await authed(request),
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "29.00" } }],
+      },
+    });
+    expect(created.status()).toBe(201);
+    const order = (await created.json()) as {
+      id: string;
+      links: { rel: string; href: string }[];
+    };
+    const hrefs = new Map(order.links.map((link) => [link.rel, link.href]));
+    const pathOf = (rel: string) => new URL(hrefs.get(rel) ?? "").pathname;
+    // The API links are on the proxy; the buyer's approve link stays on the
+    // emulator's own approval page, which is a page rather than an API.
+    expect(pathOf("self")).toBe(`${PROXY}/v2/checkout/orders/${order.id}`);
+    expect(pathOf("update")).toBe(`${PROXY}/v2/checkout/orders/${order.id}`);
+    expect(pathOf("capture")).toBe(
+      `${PROXY}/v2/checkout/orders/${order.id}/capture`,
+    );
+    expect(pathOf("approve")).toBe("/api/mock/approve");
+
+    // Follow `self` as an SDK would: the href as given, nothing built by hand.
+    const read = await request.get(hrefs.get("self") ?? "", {
+      headers: await authed(request),
+    });
+    expect(read.status()).toBe(200);
+
+    // Both calls are on API Requests: the create, and the read the link led to.
+    await page.goto(`/dashboard/requests?resource=${order.id}`);
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(
+      rows.filter({ hasText: `/v2/checkout/orders/${order.id}` }),
+    ).toHaveCount(1);
+  });
+
   test("idempotency headers pass through the proxy", async ({ request }) => {
     const requestId = `e2e-proxy-idem-${Date.now()}`;
     const data = {

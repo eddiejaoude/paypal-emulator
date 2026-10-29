@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { getApiBase, isOffline } from "@/lib/env";
+import {
+  getApiBase,
+  getMockPublicUrl,
+  getProxyBaseUrl,
+  isOffline,
+} from "@/lib/env";
+import { rebaseLinkBytes, SANDBOX_LINK_ORIGINS } from "@/lib/proxy-links";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import { addApiLog, TRUNCATED_SUFFIX } from "@/lib/api-log-store";
@@ -61,6 +67,14 @@ import {
  * the log; a QR code PNG or a multipart evidence upload reaches the target
  * with every byte intact and is recorded as a placeholder rather than mangled
  * into lossy UTF-8.
+ *
+ * The one rewrite is a JSON answer's API links (lib/proxy-links.ts, #1133):
+ * the emulator mints them on /api/mock and PayPal on api.sandbox.paypal.com,
+ * so a client that followed them would leave the proxy after its first call
+ * and nothing after it would be recorded. They come back on this route's own
+ * base instead, on both targets and on a cassette replay. The API Requests
+ * row holds the answer as the caller got it; a cassette keeps the target's
+ * bytes as they were, and is rebased again when it is replayed.
  *
  * Nothing credential-bearing is stored: recorded headers mask the caller's
  * Authorization value, and both bodies go through redactForStorage() — so a
@@ -263,7 +277,25 @@ async function handle(req: Request): Promise<Response> {
   const pathWithQuery = `/${path}${url.search}`;
 
   const target = (await isOffline()) ? "emulator" : "sandbox";
-  const targetUrl = `${await getApiBase()}/${path}${url.search}`;
+  const apiBase = await getApiBase();
+  const targetUrl = `${apiBase}/${path}${url.search}`;
+
+  /**
+   * Every base a target mints its API links on: the emulator's public URL,
+   * the base this call is forwarded to (which covers a loopback
+   * PAYPAL_EMULATOR_PAYPAL_API_BASE stand-in) and the hosts PayPal's sandbox
+   * answers with. One list on either target, because a cassette replayed
+   * offline carries the sandbox's links.
+   */
+  const linkBases = [getMockPublicUrl(), apiBase, ...SANDBOX_LINK_ORIGINS];
+  /** An answer's bytes as the caller gets them: a JSON body's API links on the proxy's base. */
+  const forCaller = (
+    bytes: Uint8Array<ArrayBuffer>,
+    contentType: string | null,
+  ): Uint8Array<ArrayBuffer> =>
+    mediaType(contentType) === "application/json"
+      ? rebaseLinkBytes(bytes, linkBases, getProxyBaseUrl())
+      : bytes;
 
   /**
    * The recording session that is open right now, resolved ONCE per proxied
@@ -594,11 +626,14 @@ async function handle(req: Request): Promise<Response> {
   if (replaying) {
     const hit = findRecording(cassetteKey);
     if (hit) {
-      const bytes =
+      const contentType = hit.headers["content-type"] ?? null;
+      const bytes = forCaller(
         hit.encoding === "base64"
           ? Buffer.from(hit.body, "base64")
-          : new TextEncoder().encode(hit.body);
-      const replayBody = bodyForLog(bytes, hit.headers["content-type"] ?? null);
+          : new TextEncoder().encode(hit.body),
+        contentType,
+      );
+      const replayBody = bodyForLog(bytes, contentType);
       await record({
         status: hit.status,
         durationMs: 0,
@@ -705,8 +740,12 @@ async function handle(req: Request): Promise<Response> {
   }
   const durationMs = Date.now() - start;
 
-  const responseLogBody = bodyForLog(
+  const answerBytes = forCaller(
     new Uint8Array(responseBuffer),
+    res.headers.get("content-type"),
+  );
+  const responseLogBody = bodyForLog(
+    answerBytes,
     res.headers.get("content-type"),
   );
   await record({
@@ -759,14 +798,14 @@ async function handle(req: Request): Promise<Response> {
     setCassetteHeader(responseHeaders, outcome);
   }
 
-  if (res.status === 204 || responseBuffer.byteLength === 0) {
+  if (res.status === 204 || answerBytes.byteLength === 0) {
     return new NextResponse(null, {
       status: res.status,
       headers: responseHeaders,
     });
   }
-  // The upstream bytes, untouched — the log got the readable copy.
-  return new NextResponse(responseBuffer, {
+  // The target's bytes with only their API links rebased (forCaller above).
+  return new NextResponse(answerBytes, {
     status: res.status,
     headers: responseHeaders,
   });

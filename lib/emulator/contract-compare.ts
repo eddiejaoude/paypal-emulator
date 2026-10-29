@@ -41,6 +41,7 @@ import { TRUNCATED_SUFFIX } from "@/lib/api-log-store";
 import { CASSETTE_MISS_STATUS } from "@/lib/cassette";
 import { scrub } from "@/lib/scrub";
 import { VENDORED_SPECS } from "@/lib/emulator/openapi";
+import { PROXY_PATH } from "@/lib/proxy-links";
 import {
   BALANCES_DERIVED,
   matrixRowFor,
@@ -107,7 +108,7 @@ export const STATUS_PATH = "(HTTP status)";
 export const NORMALISED_VALUES: readonly string[] = [
   "timestamps become <time>",
   "PayPal and PayPal Emulator resource ids become <id>",
-  "the host of every link becomes <host>, and the emulator's /api/mock prefix is dropped, so a link keeps its path",
+  "the host of every link becomes <host>, and PayPal Emulator's /api/mock and /api/paypal prefixes are dropped, so a link keeps its path",
   "debug_id becomes <debug-id>",
 ];
 
@@ -318,11 +319,13 @@ export function isEmulatorCandidate(
 // ─── Normalisation ───────────────────────────────────────────────────────────
 
 /**
- * The local emulator path prefix, which every link the emulator mints carries
- * (lib/env.ts `getMockBaseUrl`). The recording proxy at /api/paypal rewrites
- * no link, so no recorded answer carries that prefix.
+ * The local path prefixes a recorded link can carry: the emulator's own
+ * (lib/env.ts `getMockPublicUrl`), which its approve links still carry and
+ * every link recorded before #1133 did, and the recording proxy's, which the
+ * API links it answers with carry since (lib/proxy-links.ts). Neither is
+ * part of PayPal's path.
  */
-const PAYPAL_EMULATOR_MOCK_PREFIX = "/api/mock";
+const PAYPAL_EMULATOR_LINK_PREFIXES = ["/api/mock", PROXY_PATH] as const;
 
 function normaliseScalar(value: string): string {
   for (const { pattern, replacement } of NORMALISERS) {
@@ -344,12 +347,11 @@ function normaliseHref(href: string): string {
     return href;
   }
   let pathname = url.pathname;
-  if (
-    pathname === PAYPAL_EMULATOR_MOCK_PREFIX ||
-    pathname.startsWith(`${PAYPAL_EMULATOR_MOCK_PREFIX}/`)
-  ) {
-    pathname = pathname.slice(PAYPAL_EMULATOR_MOCK_PREFIX.length) || "/";
-  }
+  const prefix = PAYPAL_EMULATOR_LINK_PREFIXES.find(
+    (candidate) =>
+      pathname === candidate || pathname.startsWith(`${candidate}/`),
+  );
+  if (prefix) pathname = pathname.slice(prefix.length) || "/";
   // Segments are compared as recorded, never decoded: an id the normalisers
   // know is plain alphanumerics either way, and decodeURIComponent throws on
   // a malformed escape (`%zz`), which would take the page down with it.
