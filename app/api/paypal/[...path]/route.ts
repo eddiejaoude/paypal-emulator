@@ -96,6 +96,8 @@ import { classifyClientId, type CredentialKind } from "@/lib/setup-credentials";
  * call. Server-side clients send no Origin at all.
  */
 
+export const runtime = "nodejs";
+
 /**
  * The proxy is a debugging tap, not an upload service. The same 1MB ceiling
  * the webhook route puts on inbound deliveries: far above any legitimate
@@ -376,12 +378,18 @@ async function handle(req: Request): Promise<Response> {
       responseHeaders: outcome.responseHeaders,
       requestBody: requestLogBody,
       responseBody: outcome.responseBody,
-      // Recorded, never forwarded (#1243): neither is in
-      // FORWARD_REQUEST_HEADERS, and the recorder keeps only the masked agent
-      // and the assertion's named claims, never the token.
-      userAgentHeader: req.headers.get("user-agent") ?? undefined,
-      authAssertionHeader:
-        req.headers.get("paypal-auth-assertion") ?? undefined,
+      // The developer's own client, recorded, never forwarded (#1243):
+      // neither header is in FORWARD_REQUEST_HEADERS, and the recorder keeps
+      // only the masked agent and the assertion's named claims, never the
+      // token. Not for a call PayPal Emulator sent itself: its fetch says
+      // `node`, which names no client of the developer's.
+      ...(origin
+        ? {}
+        : {
+            userAgentHeader: req.headers.get("user-agent") ?? undefined,
+            authAssertionHeader:
+              req.headers.get("paypal-auth-assertion") ?? undefined,
+          }),
     });
 
     // An order PayPal Emulator watched pass through on its way back to the developer's

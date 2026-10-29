@@ -740,6 +740,25 @@ describe("what gets recorded", () => {
     expect(loggedInsert().args[USER_AGENT_ARG]).toBeNull();
     expect(loggedInsert().args[AUTH_ASSERTION_ARG]).toBeNull();
   });
+
+  it("stores neither caller field for a call PayPal Emulator sent itself, whatever it carried (#1243)", async () => {
+    // The Explorer's fetch says `user-agent: node`, which names no client of
+    // the developer's; the drawer must not print it as one.
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    await post(
+      proxyRequest("v1/catalogs/products", {
+        method: "GET",
+        headers: {
+          "x-paypal-emulator-origin": "explorer",
+          "user-agent": "node",
+          "paypal-auth-assertion": "a.b.",
+        },
+      }),
+    );
+    expect(loggedInsert().args[ORIGIN_ARG]).toBe("explorer");
+    expect(loggedInsert().args[USER_AGENT_ARG]).toBeNull();
+    expect(loggedInsert().args[AUTH_ASSERTION_ARG]).toBeNull();
+  });
 });
 
 describe("the answer's headers on the recorded row (#1220)", () => {
