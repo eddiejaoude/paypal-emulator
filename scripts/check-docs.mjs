@@ -203,7 +203,7 @@ const ALLOWLIST = {
    */
   env: {
     NODE_ENV:
-      "Set by Next.js/Node, not by the user (lib/db.ts, lib/e2e-only.ts, next.config.ts).",
+      "Set by Next.js/Node, not by the user (lib/db.ts, lib/e2e-only.ts, proxy.ts).",
     NEXT_RUNTIME:
       "Set by Next.js per bundle, not by the user (instrumentation.ts skips the Edge instances, which have no process to exit).",
     NO_COLOR:

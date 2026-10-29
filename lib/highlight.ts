@@ -611,9 +611,11 @@ export function tokenizeJson(text: string): Token[] {
 
 /**
  * The dialect each fence word means. A table rather than a `switch`: the words
- * are static data, and the eleven `case` arms a switch needed were eleven
- * branches nothing at runtime could ever cover — the docs are prerendered, so
- * every fence in the app is highlighted during `next build` and never again.
+ * are static data, and a switch spends one branch per word. The docs render
+ * per request (#870), so a running server highlights the words they use
+ * (`ts`, `bash`, `json`), but eight of the eleven are aliases no page writes
+ * today (`tsx`, `jsx`, `shell`, …). As `case` arms those would be branches
+ * nothing at runtime ever takes; as entries they are data.
  */
 const FENCE_DIALECT: Record<string, SnippetLang | "json"> = {
   ts: "ts",

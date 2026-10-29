@@ -34,7 +34,7 @@ const repoUrl =
 /**
  * Every number here is derived, because a hard-coded one is a claim that goes
  * stale silently: the scenario count comes from the emulator's own cents
- * table (`lib/emulator/scenario-cents.ts` — the leaf, so the static page
+ * table (`lib/emulator/scenario-cents.ts` — the leaf, so the landing page
  * stays clear of the server-only emulator), and e2e/landing.spec.ts asserts
  * what the strip renders against the same source.
  *

@@ -420,12 +420,12 @@ test.describe("Sandbox Accounts page", () => {
   test("the sidebar link reaches the page from the dashboard", async ({
     page,
   }) => {
-    // accounts/loading.tsx is deliberately NOT asserted here: its comment
-    // says it covers "a live PayPal API call server-side", but the page has
-    // no async work left (it only reads hasStoredCredentials(), synchronously), so
-    // the skeleton has no reachable trigger — slowing the navigation down
-    // delays the document rather than showing it. Flagged in the PR rather
-    // than covered by a test that would pass without rendering it.
+    // accounts/loading.tsx is NOT asserted here: the page has no async work
+    // (it only reads hasStoredCredentials(), synchronously), so the loader
+    // shows only when the navigation is held at the server once its loading
+    // shell is prefetched. e2e/dashboard.spec.ts ("the Accounts loader is a
+    // status region") and e2e/a11y.spec.ts do that; this test only follows
+    // the link.
     await page.goto("/dashboard");
     await page.getByRole("link", { name: "Accounts" }).click();
     await waitForSoftNavigation(page, /\/dashboard\/accounts/);

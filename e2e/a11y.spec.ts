@@ -1,5 +1,5 @@
-import type { Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { holdNavigation } from "./support/hold-navigation";
 import {
   expectNoSeriousA11yViolations,
   expectNoViolationsOfRule,
@@ -78,6 +78,12 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   // e2e/error-boundary.spec.ts.
   "/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",
   "/dashboard/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",
+  // Renders a stored payload as markup to prove the CSP blocks it (#870),
+  // and 404s here for the same reason as the throw routes. It is not UI: its
+  // body is whatever hostile markup e2e/csp.spec.ts stored, so there is
+  // nothing a user would read to audit.
+  "/paypal-emulator-csp-probe":
+    "not audited: test-only, renders a hostile payload (e2e/csp.spec.ts)",
 };
 
 test.describe("Accessibility", () => {
@@ -190,46 +196,17 @@ test.describe("Accessibility", () => {
   // the `metadata-only` prefetch Payments sees), and the click 2ms after
   // that second one started. Accounts has its own loading.tsx, where the
   // Payments skeleton is the dashboard's. So this waits on the second
-  // prefetch alone: in that trace it started 28ms after `/_tree` answered,
-  // so waiting on it covers both. Its body is on the client once the
-  // request has finished, or has failed because Next cancelled it after
-  // draining it (see the dashboard spec).
+  // prefetch alone (`loadingShellLanded`): in that trace it started 28ms
+  // after `/_tree` answered, so waiting on it covers both.
   test("the Accounts loading state meets text contrast", async ({ page }) => {
-    let releaseNavigation = () => {};
-    const navigationHeld = new Promise<void>((resolve) => {
-      releaseNavigation = resolve;
-    });
-    await page.route(
-      (url) => url.pathname === "/dashboard/accounts",
-      async (route) => {
-        if (route.request().headers()["next-router-prefetch"]) {
-          await route.continue();
-          return;
-        }
-        await navigationHeld;
-        await route.continue();
-      },
-    );
-    let shellLanded = false;
-    const landed = (request: Request) => {
-      const headers = request.headers();
-      if (
-        new URL(request.url()).pathname === "/dashboard/accounts" &&
-        headers["next-router-prefetch"] === "1" &&
-        !headers["next-router-segment-prefetch"]
-      )
-        shellLanded = true;
-    };
-    page.on("requestfinished", landed);
-    page.on("requestfailed", landed);
-
+    const navigation = await holdNavigation(page, "/dashboard/accounts");
     try {
       await page.goto("/dashboard");
       await expect(
         page.getByRole("main").getByRole("heading", { level: 1 }),
       ).toBeVisible();
       await expect
-        .poll(() => shellLanded, {
+        .poll(navigation.loadingShellLanded, {
           message: "the Accounts loading shell was prefetched",
           timeout: 15_000,
         })
@@ -238,7 +215,7 @@ test.describe("Accessibility", () => {
         .locator("aside")
         .getByRole("link", { name: "Accounts", exact: true })
         .click();
-      await expect(page.getByText("Fetching sandbox accounts")).toBeVisible();
+      await expect(page.getByText("Loading Accounts")).toBeVisible();
 
       const results = await expectNoViolationsOfRule(
         page,
@@ -250,10 +227,10 @@ test.describe("Accessibility", () => {
       expect(
         results.passes
           .flatMap((rule) => rule.nodes)
-          .some((node) => node.html.includes("Fetching sandbox accounts")),
+          .some((node) => node.html.includes("Loading Accounts")),
       ).toBe(true);
     } finally {
-      releaseNavigation();
+      navigation.release();
     }
   });
 
