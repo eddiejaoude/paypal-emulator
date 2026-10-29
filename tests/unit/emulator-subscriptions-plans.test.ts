@@ -2303,12 +2303,20 @@ describe("the billing cycles a plan declared", () => {
     });
   });
 
-  it("boundary, a free REGULAR cycle takes the currency the plan was actually sent", async () => {
-    // A regular cycle with no pricing scheme declares no currency, so the
-    // plan's is the one a cycle did declare. Comparing against a default
-    // nobody sent would refuse a plan whose cycles agree with each other.
-    const planId = await planDeclaring(
-      [
+  it("boundary, a REGULAR cycle with no pricing scheme is refused, as sandbox refuses it (#1156)", async () => {
+    // Measured on sandbox 2026-10-29: only a TRIAL cycle may leave its
+    // pricing scheme out. The refusal points at the cycle's list position,
+    // zero-based, not at its sequence. It once stored a plan at 0 of the
+    // trial's currency.
+    const product = await call("POST", ["v1", "catalogs", "products"], {
+      type: "SERVICE",
+      name: "Schemeless regular product",
+    });
+    const res = await call("POST", ["v1", "billing", "plans"], {
+      product_id: body(product).id,
+      name: "Schemeless regular",
+      payment_preferences: {},
+      billing_cycles: [
         {
           ...TRIAL_WEEKLY,
           pricing_scheme: {
@@ -2322,17 +2330,200 @@ describe("the billing cycles a plan declared", () => {
           frequency: { interval_unit: "MONTH", interval_count: 1 },
         },
       ],
-      "Free regular",
+    });
+
+    expect(res.status).toBe(422);
+    expect(details(res)).toEqual([
+      {
+        issue: "MISSING_REQUIRED_PARAMETER",
+        description:
+          "Regular billing cycle of a plan should have a pricing scheme.",
+        field: "/billing_cycles/1/pricing_scheme",
+        location: "body",
+      },
+    ]);
+    expect(
+      (await store.getSyncedPlans()).some(
+        (p) => p.name === "Schemeless regular",
+      ),
+    ).toBe(false);
+  });
+
+  it("boundary, a tiered REGULAR cycle stores no fixed price and serves its tiers (#1156)", async () => {
+    // What sandbox answered 201 to on 2026-10-29 (with quantity_supported,
+    // which this emulator does not model): tiers in GBP and no fixed_price.
+    // It was stored at 0 USD, so its card read $0.00 and a subscriber on it
+    // was billed 0.00 USD.
+    const tiers = [
+      {
+        starting_quantity: "1",
+        ending_quantity: "10",
+        amount: { value: "5.00", currency_code: "GBP" },
+      },
+      {
+        starting_quantity: "11",
+        amount: { value: "4.00", currency_code: "GBP" },
+      },
+    ];
+    const planId = await planDeclaring(
+      [
+        {
+          sequence: 1,
+          tenure_type: "REGULAR",
+          total_cycles: 0,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: { pricing_model: "TIERED", tiers },
+        },
+      ],
+      "Tiered seats",
+    );
+
+    const stored = (await store.getSyncedPlans()).find((p) => p.id === planId);
+    expect(stored?.price).toBeNull();
+
+    const read = await readPlan(planId);
+    expect(cycles(read)).toEqual([
+      expect.objectContaining({
+        tenure_type: "REGULAR",
+        pricing_scheme: expect.objectContaining({
+          pricing_model: "TIERED",
+          tiers,
+        }),
+      }),
+    ]);
+    expect(cycles(read)[0]?.pricing_scheme).not.toHaveProperty("fixed_price");
+    // No setup fee of a currency the plan was never given.
+    expect(body(read).payment_preferences).not.toHaveProperty("setup_fee");
+
+    const subscriptionId = await createSubscription(
+      planId,
+      "tiers@example.com",
+    );
+    expect((await store.getSubscriberById(subscriptionId))?.price).toBeNull();
+  });
+
+  it("boundary, a priced trial on a volume plan keeps its own currency, and the plan stays unpriced (#1156)", async () => {
+    // The trial's currency is the only one a fixed price was sent in, so
+    // the trial is served in it; the REGULAR cycle still states no fixed
+    // price, so the plan's price is not taken from the trial either.
+    const planId = await planDeclaring(
+      [
+        {
+          ...TRIAL_WEEKLY,
+          pricing_scheme: {
+            fixed_price: { value: "1.00", currency_code: "EUR" },
+          },
+        },
+        {
+          sequence: 2,
+          tenure_type: "REGULAR",
+          total_cycles: 0,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            pricing_model: "VOLUME",
+            tiers: [
+              {
+                starting_quantity: "1",
+                amount: { value: "9.00", currency_code: "EUR" },
+              },
+            ],
+          },
+        },
+      ],
+      "Volume after trial",
     );
 
     expect(
-      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price
-        ?.currency,
-    ).toBe("EUR");
+      (await store.getSyncedPlans()).find((p) => p.id === planId)?.price,
+    ).toBeNull();
     expect(cycles(await readPlan(planId))[0]).toMatchObject({
       pricing_scheme: { fixed_price: { value: "1.00", currency_code: "EUR" } },
     });
   });
+
+  it.each([
+    [
+      "a EUR trial before GBP tiers",
+      [
+        {
+          ...TRIAL_WEEKLY,
+          pricing_scheme: {
+            fixed_price: { value: "1.00", currency_code: "EUR" },
+          },
+        },
+        {
+          sequence: 2,
+          tenure_type: "REGULAR",
+          total_cycles: 0,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            pricing_model: "TIERED",
+            tiers: [
+              {
+                starting_quantity: "1",
+                amount: { value: "5.00", currency_code: "GBP" },
+              },
+            ],
+          },
+        },
+      ],
+    ],
+    [
+      "GBP and EUR tiers on one cycle",
+      [
+        {
+          sequence: 1,
+          tenure_type: "REGULAR",
+          total_cycles: 0,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            pricing_model: "TIERED",
+            tiers: [
+              {
+                starting_quantity: "1",
+                ending_quantity: "10",
+                amount: { value: "5.00", currency_code: "GBP" },
+              },
+              {
+                starting_quantity: "11",
+                amount: { value: "4.00", currency_code: "EUR" },
+              },
+            ],
+          },
+        },
+      ],
+    ],
+  ])(
+    "boundary, %s: refused CURRENCY_MISMATCH, as sandbox refuses it (#1156)",
+    async (name, declared) => {
+      // Measured on sandbox on 2026-10-29: both bodies answer 422 with this
+      // detail. Accepted, the plan would hold one currency and serve its
+      // tiers in another.
+      const product = await call("POST", ["v1", "catalogs", "products"], {
+        type: "SERVICE",
+        name: `${name} product`,
+      });
+      const res = await call("POST", ["v1", "billing", "plans"], {
+        product_id: body(product).id,
+        name,
+        payment_preferences: {},
+        billing_cycles: declared,
+      });
+
+      expect(res.status).toBe(422);
+      expect(details(res)).toEqual([
+        {
+          issue: "CURRENCY_MISMATCH",
+          description: "The currency code across plan mismatch",
+          field: "/",
+          location: "body",
+        },
+      ]);
+      expect((await store.getSyncedPlans()).some((p) => p.name === name)).toBe(
+        false,
+      );
+    },
+  );
 
   it("boundary, cycles that disagree on currency are refused at create", async () => {
     // A plan holds one currency, which is what the reprice guard rests on.

@@ -23,6 +23,7 @@ import {
   assertLocalRequest,
   fail,
   failThrown,
+  handlerAnswer,
   refreshDashboard,
   requireOffline,
   refuseInSnapshot,
@@ -55,10 +56,12 @@ export async function deletePaymentTokenAction(
   const refusal = await requireOffline(OFFLINE_ONLY);
   if (refusal) return refusal;
   try {
-    const response = await handleEmulatorRequest(
-      "DELETE",
-      ["v3", "vault", "payment-tokens", tokenId],
-      {},
+    const response = await handlerAnswer(() =>
+      handleEmulatorRequest(
+        "DELETE",
+        ["v3", "vault", "payment-tokens", tokenId],
+        {},
+      ),
     );
     if (response.status !== 204) {
       // `details[0].description` ahead of `message` now, where this copy read

@@ -523,27 +523,52 @@ export async function addEvents(events: ReceivedEvent[]): Promise<void> {
 }
 
 /**
- * True when a stored delivery already carries this PayPal event id — either
- * as its row id (a previously-polled event) or inside its body (an event
- * that arrived through the tunnel, whose row is keyed by TRANSMISSION id).
+ * The WHERE clause that finds a stored delivery by PayPal's event id, and its
+ * args: the row id (a polled event is keyed by it), payload_event_id (every
+ * row written since that column existed), and the body, but ONLY for a row
+ * whose payload_event_id is NULL: one written before the column existed,
+ * which migrated in as NULL while its body still carries the id. (A body
+ * with no string id at top level is stored with NULL too; it has no event
+ * id to find, and there are few of them.)
+ *
+ * Narrowing the LIKE to those rows is what lets SQLite answer from indexes:
+ * a MULTI-INDEX OR over the primary key and idx_we_payload_event_id (once
+ * for `= ?`, once for `IS NULL`), where `id = ? OR raw_body LIKE ?` read
+ * every stored body on every call (#867). No backfill: legacy rows that
+ * share an event id would collide on the unique index.
+ *
+ * PayPal event ids are [A-Z0-9-], but the id arrives over the wire: any
+ * wildcard in it is ESCAPED rather than stripped, so the query answers the
+ * question that was asked instead of a looser one.
+ */
+function payloadIdMatch(eventId: string) {
+  return {
+    sql: `(id = ?
+            OR payload_event_id = ?
+            OR (payload_event_id IS NULL AND raw_body LIKE ? ${LIKE_ESCAPE}))`,
+    args: [eventId, eventId, likeContains(`"id":"${eventId}"`)],
+  };
+}
+
+/**
+ * True when a stored delivery already carries this PayPal event id: as its
+ * row id (a previously-polled event), as its payload_event_id (an event that
+ * arrived through the tunnel, whose row is keyed by TRANSMISSION id), or in
+ * the body of a row written before payload_event_id existed.
  *
  * Poll mode's pre-filter, not its guarantee: addEventIfNew's UNIQUE index on
  * payload_event_id is the gate that actually decides. This runs first so a
  * re-fetched event is skipped before PayPal Emulator signs a forward for it, and it
- * covers the one case the index cannot — a row written before that column
- * existed, whose payload_event_id migrated in as NULL but whose body still
- * carries the id.
+ * covers the one case the index cannot: a legacy row whose payload_event_id
+ * is NULL (see payloadIdMatch).
  */
 export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
   if (!eventId) return false;
   const db = await getDb();
-  // PayPal event ids are [A-Z0-9-], but the id arrives over the wire: any
-  // wildcard in it is ESCAPED rather than stripped, so the query answers the
-  // question that was asked instead of a looser one.
+  const match = payloadIdMatch(eventId);
   const result = await db.execute({
-    sql: `SELECT 1 FROM webhook_events
-           WHERE id = ? OR raw_body LIKE ? ${LIKE_ESCAPE} LIMIT 1`,
-    args: [eventId, likeContains(`"id":"${eventId}"`)],
+    sql: `SELECT 1 FROM webhook_events WHERE ${match.sql} LIMIT 1`,
+    args: match.args,
   });
   return result.rows.length > 0;
 }
@@ -1093,20 +1118,21 @@ export async function countBlockedEvents(): Promise<number> {
  * incoming redelivery belongs to. Returning just the oldest would let an
  * earlier row shadow the one the redelivery actually matches.
  *
- * The LIKE narrows the scan; the match is then confirmed by parsing, so an
- * event that merely MENTIONS the id somewhere in its payload is not mistaken
- * for the event itself.
+ * The match is by index except for legacy rows (see payloadIdMatch), and is
+ * then confirmed by parsing, so an event that merely MENTIONS the id
+ * somewhere in its payload is not mistaken for the event itself.
  */
 export async function findEventsByPayloadId(
   eventId: string,
 ): Promise<ReceivedEvent[]> {
   if (!eventId) return [];
   const db = await getDb();
+  const match = payloadIdMatch(eventId);
   const result = await db.execute({
     sql: `SELECT * FROM webhook_events
-           WHERE id = ? OR raw_body LIKE ? ${LIKE_ESCAPE}
+           WHERE ${match.sql}
            ORDER BY received_at ASC`,
-    args: [eventId, likeContains(`"id":"${eventId}"`)],
+    args: match.args,
   });
   const matches: ReceivedEvent[] = [];
   for (const row of result.rows) {
