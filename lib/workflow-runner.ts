@@ -940,7 +940,10 @@ export function resumeRun(run: WorkflowRun, nowIso: string): TransitionResult {
 /**
  * Prepare a failed run to be retried from its first failure. Variables and
  * idempotency keys are kept, so a retried mutating step sends the key its
- * first attempt sent. The steps after the failure are reset to not run.
+ * first attempt sent. The steps after the failure are reset to not run,
+ * keeping their attempt count and `sentAt`: a step that ran under
+ * `continueOnFailure` replays its key on the retry and causes no new
+ * delivery, so its webhook assertion must still see the first one (#1263).
  */
 export function retryRun(run: WorkflowRun, nowIso: string): TransitionResult {
   if (run.status !== "failed" || !run.firstFailure) {
@@ -965,8 +968,13 @@ export function retryRun(run: WorkflowRun, nowIso: string): TransitionResult {
   const from = run.firstFailure.index;
   for (let i = from + 1; i < run.steps.length; i += 1) {
     const step = run.definition.steps[i];
+    const stored = run.steps[i];
     if (step) {
-      run.steps[i] = { ...notRun(step), attempts: run.steps[i]?.attempts ?? 0 };
+      run.steps[i] = {
+        ...notRun(step),
+        attempts: stored?.attempts ?? 0,
+        ...(stored?.sentAt === undefined ? {} : { sentAt: stored.sentAt }),
+      };
     }
   }
   delete run.firstFailure;

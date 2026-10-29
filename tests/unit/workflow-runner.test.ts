@@ -760,6 +760,46 @@ describe("webhook assertions", () => {
     expect(lookups.at(-1)?.since).toBe(firstSince);
   });
 
+  it("keeps a later step's since across a retry that resets it, so its replayed call's delivery still counts", async () => {
+    // Step 1 fails but continues; step 2 runs, sends, and its webhook
+    // arrives. Retrying from step 1 resets step 2, which then replays its
+    // key and causes no new delivery: it must still look from its first send.
+    const definition = oneStep(
+      {
+        name: "Fails and continues",
+        assert: [{ kind: "status", equals: 200 }],
+        continueOnFailure: true,
+      },
+      webhookStep("any").steps,
+    );
+    const { ports, lookups, sendInstants } = fake({
+      answer,
+      webhook: () => ({
+        id: "WH-9",
+        type: "x",
+        forwarded: true,
+        attempts: 1,
+        lastStatus: 200,
+      }),
+    });
+    const failed = await advanceRun(start(definition), ports);
+    expect(failed.status).toBe("failed");
+    expect(failed.firstFailure?.index).toBe(0);
+    const firstSince = failed.steps[1]?.sentAt;
+    expect(firstSince).toBe(sendInstants[1]);
+    const retried = retryRun(failed, "2026-09-30T12:05:00.000Z");
+    if (!retried.ok) throw new Error(retried.error);
+    expect(retried.run.steps[1]?.status).toBe("not-run");
+    expect(retried.run.steps[1]?.sentAt).toBe(firstSince);
+    // The fake clock only moves on a sleep, so make the retry's sends later.
+    await ports.sleep(1_000);
+    const again = await advanceRun(retried.run, ports);
+    expect(sendInstants).toHaveLength(4);
+    expect(at(sendInstants, 3) > at(sendInstants, 1)).toBe(true);
+    expect(again.steps[1]?.sentAt).toBe(firstSince);
+    expect(lookups.at(-1)?.since).toBe(firstSince);
+  });
+
   it("keeps the in-flight step's sentAt when a stale run is settled", async () => {
     const { ports, saved } = fake({ answer, webhook: () => null });
     await advanceRun(start(webhookStep("any")), ports);
