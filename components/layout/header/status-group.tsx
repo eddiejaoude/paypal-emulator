@@ -162,7 +162,9 @@ export function StatusGroup({ children }: { children: ReactNode }) {
           aria-expanded={open}
           aria-controls={PANEL_ID}
           aria-label={statusTriggerLabel(count)}
-          className="toolbar-chip font-medium xl:hidden"
+          // h-11 below md: the 44px touch height every control in this row
+          // has on a phone (search, sandbox, chaos, recording).
+          className="toolbar-chip h-11 font-medium md:h-auto md:py-1.5 xl:hidden"
         >
           Status
           {count > 0 && (
