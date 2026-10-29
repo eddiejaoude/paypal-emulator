@@ -284,7 +284,7 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  const control = pathname.match(/^\/__test\/(renew|fail|redeliver)$/);
+  const control = pathname.match(/^\/__test\/(renew|fail|suspend|redeliver)$/);
   if (request.method === "POST" && control) {
     const subscription = subscriptions.get(url.searchParams.get("id"));
     if (!subscription) {
@@ -298,6 +298,11 @@ const server = createServer(async (request, response) => {
       subscription.outstanding += Number(PRICE.value);
       await deliverAndRemember(subscription, [
         subscriptionEvent("BILLING.SUBSCRIPTION.PAYMENT.FAILED", subscription),
+        subscriptionEvent("BILLING.SUBSCRIPTION.SUSPENDED", subscription),
+      ]);
+    } else if (control[1] === "suspend") {
+      subscription.status = "SUSPENDED";
+      await deliverAndRemember(subscription, [
         subscriptionEvent("BILLING.SUBSCRIPTION.SUSPENDED", subscription),
       ]);
     } else if (subscription.lastEvent) {

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelCurrentSubscription,
   payOutstandingBalance,
+  resumeBilling,
 } from "../../src/app/actions";
 import {
   approvalUrl,
@@ -309,6 +310,36 @@ describe("account actions", () => {
 
     expect(result.error).toBe(
       "PayPal refused to cancel this subscription because it has already ended: it was canceled or it expired. Check for updates to see its current state.",
+    );
+  });
+
+  it("resumes billing with activate alone, and redirects to the notice", async () => {
+    const fetchMock = emulatorRoutes({
+      "/activate": () => new Response(null, { status: 204 }),
+    });
+
+    await expect(
+      resumeBilling(state, form("I-TESTSUB0001")),
+    ).rejects.toMatchObject({
+      digest: expect.stringContaining("/account?notice=resumed"),
+    });
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      "http://127.0.0.1:2999/api/paypal/v1/billing/subscriptions/I-TESTSUB0001/activate",
+    );
+  });
+
+  it("points a failed activate after a capture at Resume billing", async () => {
+    emulatorRoutes({
+      "/I-TESTSUB0001": subscription("SUSPENDED", "20.00"),
+      "/capture": () => new Response(null, { status: 202 }),
+      "/activate": () =>
+        Response.json({ name: "INTERNAL_SERVER_ERROR" }, { status: 500 }),
+    });
+
+    const result = await payOutstandingBalance(state, form("I-TESTSUB0001"));
+
+    expect(result.error).toMatch(
+      /^PayPal collected the balance but did not resume billing: .* Select Resume billing on this page to try again\.$/,
     );
   });
 

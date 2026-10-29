@@ -4,6 +4,7 @@ import { ActionForm } from "@/app/action-form";
 import {
   cancelCurrentSubscription,
   payOutstandingBalance,
+  resumeBilling,
 } from "@/app/actions";
 import { ACCESS_COPY } from "@/lib/access";
 import { getSubscription, paypalEmulatorPageUrl } from "@/lib/paypal";
@@ -37,6 +38,8 @@ function minute(iso: string): string {
 const NOTICES: Record<string, string> = {
   canceled:
     "PayPal canceled the subscription. Access ends when its BILLING.SUBSCRIPTION.CANCELLED webhook arrives.",
+  resumed:
+    "PayPal resumed billing. Access returns when its BILLING.SUBSCRIPTION.ACTIVATED webhook arrives.",
   paid: "PayPal collected the outstanding balance and resumed billing. Access returns when its BILLING.SUBSCRIPTION.ACTIVATED and PAYMENT.SALE.COMPLETED webhooks arrive.",
 };
 
@@ -130,6 +133,15 @@ export default async function AccountPage({
               fields={{ subscriptionId: stored.id }}
               label="Pay outstanding balance"
               pendingLabel="Collecting the balance"
+              requestId={crypto.randomUUID()}
+            />
+          ) : null}
+          {subscription?.status === "SUSPENDED" && !owes ? (
+            <ActionForm
+              action={resumeBilling}
+              fields={{ subscriptionId: stored.id }}
+              label="Resume billing"
+              pendingLabel="Resuming billing"
               requestId={crypto.randomUUID()}
             />
           ) : null}

@@ -151,10 +151,38 @@ export async function payOutstandingBalance(
     );
     if (!activated.ok) {
       return {
-        error: `PayPal collected the balance but did not resume billing: ${activated.message} Check for updates, then reactivate the subscription from PayPal Emulator's Subscriptions page.`,
+        error: `PayPal collected the balance but did not resume billing: ${activated.message} Select Resume billing on this page to try again.`,
         requestId: crypto.randomUUID(),
       };
     }
   }
   redirect("/account?notice=paid");
+}
+
+function resumeRefusal(failure: PayPalFailure): string {
+  if (failure.issue === "SUBSCRIPTION_STATUS_INVALID") {
+    return `PayPal did not resume billing because the subscription is not suspended: it is already active, or it has ended. ${SEE_CURRENT}`;
+  }
+  return failure.status === 404
+    ? "PayPal Emulator no longer has this subscription, so there is nothing to resume. Its data may have been reset."
+    : failure.message;
+}
+
+/**
+ * `POST /v1/billing/subscriptions/{id}/activate` on its own, for a
+ * subscription that is `SUSPENDED` with nothing owed: suspended by hand, or
+ * paid by a capture whose activate failed. Without it the account page would
+ * have no way back to billing.
+ */
+export async function resumeBilling(
+  state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const requestId = attemptId(state);
+  const subscriptionId = await ownSubscriptionId(formData);
+  if (!subscriptionId) return { error: NOT_OURS, requestId };
+
+  const result = await activateSubscription(subscriptionId, requestId);
+  if (!result.ok) return { error: resumeRefusal(result), requestId };
+  redirect("/account?notice=resumed");
 }

@@ -167,6 +167,30 @@ test("cancels, and shows PayPal's refusal of a second cancel", async ({
   await stale.close();
 });
 
+test("resumes billing on a subscription suspended with nothing owed", async ({
+  page,
+}) => {
+  const id = await subscribe(page);
+  await simulate(page, "suspend", id);
+
+  await page.goto("/account");
+  await expect(summary(page, "PayPal status")).toHaveText("SUSPENDED");
+  await expect(summary(page, "Access")).toContainText("Access revoked");
+  await expect(
+    page.getByRole("button", { name: "Pay outstanding balance" }),
+  ).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Resume billing" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "PayPal resumed billing.",
+  );
+  await expect(summary(page, "PayPal status")).toHaveText("ACTIVE");
+  await expect(summary(page, "Access")).toContainText("Access granted");
+  await expect(
+    page.getByRole("button", { name: "Resume billing" }),
+  ).toHaveCount(0);
+});
+
 test("returns a buyer who does not approve to the cancel page", async ({
   page,
 }) => {
