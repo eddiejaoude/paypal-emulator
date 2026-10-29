@@ -474,7 +474,7 @@ describe("who sent the call (#1239, #1243)", () => {
     );
     expect(
       screen
-        .getByRole("link", { name: "Forwarded headers" })
+        .getByRole("link", { name: "See which headers are forwarded" })
         .getAttribute("href"),
     ).toBe("/docs/api-proxy#forwarded-headers");
   });
@@ -511,7 +511,7 @@ describe("who sent the call (#1239, #1243)", () => {
       "Sent with a PayPal-Auth-Assertion that is not a readable JWT. The proxy does not forward this header.",
     );
     expect(
-      screen.getByRole("link", { name: "Forwarded headers" }),
+      screen.getByRole("link", { name: "See which headers are forwarded" }),
     ).toBeTruthy();
   });
 
@@ -520,7 +520,7 @@ describe("who sent the call (#1239, #1243)", () => {
     expect(text).not.toContain("User-Agent");
     expect(text).not.toContain("PayPal-Auth-Assertion");
     expect(
-      screen.queryByRole("link", { name: "Forwarded headers" }),
+      screen.queryByRole("link", { name: "See which headers are forwarded" }),
     ).toBeNull();
   });
 });

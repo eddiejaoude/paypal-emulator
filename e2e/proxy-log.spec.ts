@@ -321,7 +321,9 @@ test.describe("Recording API proxy", () => {
     );
 
     // Reachable from the keyboard, with a visible focus style.
-    const link = page.getByRole("link", { name: "Forwarded headers" });
+    const link = page.getByRole("link", {
+      name: "See which headers are forwarded",
+    });
     await focusByTab(page, link);
     await expect(link).toBeFocused();
     const focusRing = await link.evaluate((el) => {

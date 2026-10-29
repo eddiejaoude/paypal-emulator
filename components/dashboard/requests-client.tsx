@@ -280,7 +280,7 @@ function CallerLines({ log }: { log: ApiLogEntry }) {
             variant="link"
             className="text-blue-400 hover:text-blue-300"
           >
-            Forwarded headers
+            See which headers are forwarded
           </ButtonLink>
         </p>
       )}
