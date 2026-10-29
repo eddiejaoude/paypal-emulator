@@ -38,6 +38,7 @@ import {
 } from "@/lib/emulator/events";
 import { getSubscriberById } from "@/lib/sync-store";
 import { MAX_DELIVERY_DELAY_SECONDS, type DeliveryMode } from "@/lib/forward";
+import { DELIVERY_MODES } from "@/lib/mock-fire";
 import { FAULT_CASES, isFaultCase, type FaultCase } from "@/lib/webhook-policy";
 import {
   isEmail,
@@ -452,23 +453,6 @@ export interface MockDelivery {
    */
   timeoutSeconds?: number;
 }
-
-/**
- * Every delivery mode, as an exhaustive map rather than a list: `Record<
- * DeliveryMode, true>` fails to compile if lib/forward.ts grows a mode this
- * gate does not know, which a `readonly DeliveryMode[]` would not.
- */
-const DELIVERY_MODES: Record<DeliveryMode, true> = {
-  normal: true,
-  duplicate: true,
-  "out-of-order": true,
-  delayed: true,
-  dropped: true,
-  "receiver-timeout": true,
-  "stale-timestamp": true,
-  "tampered-body": true,
-  "invalid-signature": true,
-};
 
 /** The events a delivery covers, in the order they HAPPENED. */
 function eventSequence(
