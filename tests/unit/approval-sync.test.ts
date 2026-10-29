@@ -74,8 +74,7 @@ function syncedPlan(overrides: Partial<BillingPlan> = {}): BillingPlan {
     id: "P-PLAN-1",
     name: "Pro Monthly",
     description: "Pro, billed monthly",
-    price: 20,
-    currency: "EUR",
+    price: { amount: 20, currency: "EUR" },
     interval: "MONTH",
     intervalCount: 1,
     subscribers: 0,
@@ -349,6 +348,21 @@ describe("syncApprovedSubscription", () => {
     expect(h.planAsks).toEqual([]);
   });
 
+  it("boundary: a synced plan with no fixed price leaves the price unknown, never 0 USD (#890)", async () => {
+    // A tiered plan, as plan sync now stores it. The synced copy answers
+    // the way PayPal's own read does, so the row's price is unknown.
+    h.plans = [syncedPlan({ name: "Tiered", price: null })];
+    const row = await syncSubscription({
+      id: "I-1",
+      status: "APPROVAL_PENDING",
+      plan_id: "P-PLAN-1",
+    });
+
+    expect(row.planName).toBe("Tiered");
+    expect(row.price).toBeNull();
+    expect(h.planAsks).toEqual([]);
+  });
+
   it("asks PayPal for a plan PayPal Emulator has not synced", async () => {
     // The same lookup the webhook path makes (lib/subscription-mapping.ts).
     h.livePlan = {
@@ -369,7 +383,7 @@ describe("syncApprovedSubscription", () => {
   it("prefers the last payment over the plan's price", async () => {
     // What the buyer was actually charged beats what the plan says — a
     // mid-cycle price change would otherwise rewrite history.
-    h.plans = [syncedPlan({ price: 20, currency: "EUR" })];
+    h.plans = [syncedPlan({ price: { amount: 20, currency: "EUR" } })];
     const row = await syncSubscription({
       id: "I-1",
       status: "ACTIVE",
@@ -497,7 +511,7 @@ describe("syncApprovedSubscription", () => {
   it("treats a last payment with no value as no payment: the synced plan prices it", async () => {
     // A currency with no amount is not a payment of zero. It used to store
     // 0 CAD; the plan is the only source that states a price (issue #840).
-    h.plans = [syncedPlan({ price: 20, currency: "EUR" })];
+    h.plans = [syncedPlan({ price: { amount: 20, currency: "EUR" } })];
     const row = await syncSubscription({
       id: "I-1",
       status: "ACTIVE",

@@ -594,8 +594,7 @@ describe("buildPlan / buildBillingCycles", () => {
     status: "ACTIVE",
     currency: "USD",
     billingCycles: buildBillingCycles({
-      price: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       interval: "MONTH",
       intervalCount: 1,
       trial: { price: 0, days: 7 },
@@ -684,6 +683,29 @@ describe("buildPlan / buildBillingCycles", () => {
         business_phone: { country_code: "44", national_number: "2079460958" },
       },
     });
+  });
+
+  it("boundary: a plan with no fixed price serves no pricing scheme and no setup fee, never 0 USD (#890)", () => {
+    const plan = buildPlan({
+      ...planInput,
+      currency: null,
+      billingCycles: buildBillingCycles({
+        price: null,
+        interval: "MONTH",
+        intervalCount: 1,
+      }),
+    });
+    const cycles = plan.billing_cycles as Array<Record<string, unknown>>;
+    expect(cycles).toEqual([
+      {
+        tenure_type: "REGULAR",
+        sequence: 1,
+        total_cycles: 0,
+        frequency: { interval_unit: "MONTH", interval_count: 1 },
+      },
+    ]);
+    expect(plan.payment_preferences).not.toHaveProperty("setup_fee");
+    expect(JSON.stringify(plan)).not.toContain('"USD"');
   });
 });
 

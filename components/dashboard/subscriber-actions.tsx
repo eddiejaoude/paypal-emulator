@@ -28,7 +28,7 @@ import {
   canSubscriptionAction,
   SUBSCRIPTION_STATUS_PRESENTATION,
 } from "@/lib/subscription-status";
-import type { SubscriptionStatus } from "@/types";
+import type { BillingPlan, SubscriptionStatus } from "@/types";
 import { cn } from "@/lib/cn";
 import { fmtCurrency } from "@/lib/format";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -42,12 +42,7 @@ import {
   useServerAction,
 } from "@/components/ui/use-server-action";
 
-interface PlanOption {
-  id: string;
-  name: string;
-  price: number;
-  currency: string;
-}
+type PlanOption = Pick<BillingPlan, "id" | "name" | "price">;
 
 interface Props {
   subscriptionId: string;
@@ -552,7 +547,12 @@ export function SubscriberActions({
               className="text-[11px] text-zinc-300"
             >
               {chosenPlan.name},{" "}
-              {fmtCurrency(chosenPlan.price, chosenPlan.currency)}
+              {chosenPlan.price
+                ? fmtCurrency(
+                    chosenPlan.price.amount,
+                    chosenPlan.price.currency,
+                  )
+                : "no fixed price"}
             </span>
           )}
           <span className="flex flex-wrap gap-1.5">

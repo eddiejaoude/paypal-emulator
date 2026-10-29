@@ -1302,6 +1302,45 @@ function swapChanges(
   return written.length + dropped.length;
 }
 
+const PLAN_COLUMNS =
+  "id, product_id, name, description, price, currency, price_known, " +
+  "interval_unit, interval_count, subscribers, status, trial_price, " +
+  "trial_days, created_at, billing_cycles";
+
+/**
+ * One plan row, written the same way by a sync and by the emulator's create.
+ * No price is written as 0 and '' with price_known 0, the way a subscriber's
+ * is: the row never names a currency PayPal did not (#890).
+ *
+ * `verb` is the caller's: a create replaces a plan of the same id, while the
+ * full swap in replacePlans keeps a plain INSERT, as replaceProducts does, so
+ * a duplicate id in PayPal's list fails the batch and leaves the stored rows.
+ */
+function planInsert(p: BillingPlan, verb: "INSERT" | "INSERT OR REPLACE") {
+  return {
+    sql: `${verb} INTO synced_plans (${PLAN_COLUMNS}, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      p.id,
+      p.productId ?? null,
+      p.name,
+      p.description,
+      p.price?.amount ?? 0,
+      p.price?.currency ?? "",
+      p.price ? 1 : 0,
+      p.interval,
+      p.intervalCount,
+      p.subscribers,
+      p.status,
+      p.trial?.price ?? null,
+      p.trial?.days ?? null,
+      toUtcIso(p.createdAt),
+      p.billingCycles ? JSON.stringify(p.billingCycles) : null,
+      JSON.stringify(p),
+    ],
+  };
+}
+
 /** Swap the stored plans for `plans`; `changed` as in {@link swapChanges}. */
 export async function replacePlans(
   plans: BillingPlan[],
@@ -1314,33 +1353,7 @@ export async function replacePlans(
   );
   // Atomic swap — see replacePayments.
   await db.batch(
-    [
-      `DELETE FROM synced_plans`,
-      ...plans.map((p) => ({
-        sql: `INSERT INTO synced_plans
-                (id, product_id, name, description, price, currency,
-                 interval_unit, interval_count, subscribers, status,
-                 trial_price, trial_days, created_at, billing_cycles, raw)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          p.id,
-          p.productId ?? null,
-          p.name,
-          p.description,
-          p.price,
-          p.currency,
-          p.interval,
-          p.intervalCount,
-          p.subscribers,
-          p.status,
-          p.trial?.price ?? null,
-          p.trial?.days ?? null,
-          toUtcIso(p.createdAt),
-          p.billingCycles ? JSON.stringify(p.billingCycles) : null,
-          JSON.stringify(p),
-        ],
-      })),
-    ],
+    [`DELETE FROM synced_plans`, ...plans.map((p) => planInsert(p, "INSERT"))],
     "write",
   );
   return { changed };
@@ -1350,9 +1363,7 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
   const db = await getDb();
   // Negative LIMIT = unbounded; see getSyncedPayments.
   const result = await db.execute({
-    sql: `SELECT id, product_id, name, description, price, currency,
-                 interval_unit, interval_count, subscribers, status,
-                 trial_price, trial_days, created_at, billing_cycles
+    sql: `SELECT ${PLAN_COLUMNS}
           FROM synced_plans ORDER BY created_at DESC LIMIT ?`,
     args: [limit ?? -1],
   });
@@ -1377,8 +1388,12 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
       ...(row.product_id ? { productId: String(row.product_id) } : {}),
       name: String(row.name),
       description: String(row.description),
-      price: Number(row.price),
-      currency: String(row.currency),
+      // Null where price_known says the plan states no fixed price: the
+      // price and currency columns then hold 0 and '' and mean nothing.
+      price:
+        Number(row.price_known) === 0
+          ? null
+          : { amount: Number(row.price), currency: String(row.currency) },
       interval: parseEnum(row.interval_unit, PLAN_INTERVALS, "MONTH"),
       intervalCount: Number(row.interval_count),
       subscribers: Number(row.subscribers),
@@ -1398,38 +1413,20 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
 /** Insert a single plan (emulator plan-create endpoint). */
 export async function insertPlan(plan: BillingPlan): Promise<void> {
   const db = await getDb();
-  await db.execute({
-    sql: `INSERT OR REPLACE INTO synced_plans
-            (id, product_id, name, description, price, currency,
-             interval_unit, interval_count, subscribers, status,
-             trial_price, trial_days, created_at, billing_cycles, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      plan.id,
-      plan.productId ?? null,
-      plan.name,
-      plan.description,
-      plan.price,
-      plan.currency,
-      plan.interval,
-      plan.intervalCount,
-      plan.subscribers,
-      plan.status,
-      plan.trial?.price ?? null,
-      plan.trial?.days ?? null,
-      toUtcIso(plan.createdAt),
-      plan.billingCycles ? JSON.stringify(plan.billingCycles) : null,
-      JSON.stringify(plan),
-    ],
-  });
+  await db.execute(planInsert(plan, "INSERT OR REPLACE"));
 }
 
-/** Set a plan's price in place (backs the update-pricing-schemes endpoint). */
-export async function setPlanPrice(id: string, price: number): Promise<void> {
+/**
+ * Set a plan's price in place (backs the update-pricing-schemes endpoint).
+ * Amount and currency together, so a plan stored with no fixed price is
+ * priced in the currency the new scheme names rather than an older one.
+ */
+export async function setPlanPrice(id: string, price: Money): Promise<void> {
   const db = await getDb();
   await db.execute({
-    sql: `UPDATE synced_plans SET price = ? WHERE id = ?`,
-    args: [price, id],
+    sql: `UPDATE synced_plans SET price = ?, currency = ?, price_known = 1
+          WHERE id = ?`,
+    args: [price.amount, price.currency, id],
   });
 }
 

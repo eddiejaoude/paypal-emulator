@@ -150,12 +150,11 @@ function planWire(
     name: plan.name,
     description: plan.description,
     status: plan.status,
-    currency: plan.currency,
+    currency: plan.price?.currency ?? null,
     billingCycles:
       plan.billingCycles ??
       buildBillingCycles({
         price: plan.price,
-        currency: plan.currency,
         interval: plan.interval,
         intervalCount: plan.intervalCount,
         ...(plan.trial ? { trial: plan.trial } : {}),
@@ -416,8 +415,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     productId,
     name,
     description: typeof body.description === "string" ? body.description : "",
-    price: toCents(declaredValue(regular)),
-    currency,
+    price: { amount: toCents(declaredValue(regular)), currency },
     interval,
     intervalCount: regularFreq.count,
     subscribers: 0,
@@ -507,7 +505,6 @@ export async function handleUpdatePlanPricing(
     stored ??
     buildBillingCycles({
       price: plan.price,
-      currency: plan.currency,
       interval: plan.interval,
       intervalCount: plan.intervalCount,
       ...(plan.trial ? { trial: plan.trial } : {}),
@@ -537,11 +534,18 @@ export async function handleUpdatePlanPricing(
   }
   // A plan holds one currency, so a scheme in another one names an amount
   // this emulator cannot bill: the column would keep the plan's currency
-  // while the served cycle claimed the caller's.
+  // while the served cycle claimed the caller's. A plan stored with no fixed
+  // price names no currency (#890), so the last scheme sent sets it and
+  // every other scheme must agree with that one.
+  const planCurrency =
+    plan.price?.currency ??
+    asString(
+      asObject(asObject(latest.pricing_scheme).fixed_price).currency_code,
+    );
   const foreign = schemes.find(
     (entry) =>
       asObject(asObject(entry.pricing_scheme).fixed_price).currency_code !==
-      plan.currency,
+      planCurrency,
   );
   if (foreign) {
     return unprocessable(
@@ -584,7 +588,7 @@ export async function handleUpdatePlanPricing(
       asObject(asObject(entry.pricing_scheme).fixed_price).value,
     );
     if (asString(cycle.tenure_type) === "REGULAR")
-      await setPlanPrice(id, value);
+      await setPlanPrice(id, { amount: value, currency: planCurrency });
     if (asString(cycle.tenure_type) === "TRIAL") {
       await setPlanTrialPrice(id, value);
     }
@@ -600,7 +604,7 @@ export async function handleUpdatePlanPricing(
         return entry
           ? storedCycle(
               { ...cycle, pricing_scheme: entry.pricing_scheme },
-              plan.currency,
+              planCurrency,
             )
           : cycle;
       }),

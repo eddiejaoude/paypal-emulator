@@ -840,6 +840,11 @@ export async function ensureSchema(db: Client): Promise<void> {
         description    TEXT NOT NULL DEFAULT '',
         price          REAL NOT NULL,
         currency       TEXT NOT NULL,
+        -- 0 when the plan states no fixed price (a tiered or volume plan):
+        -- price and currency above then hold 0 and '' and mean nothing. A
+        -- flag rather than NULLs because SQLite cannot drop the NOT NULL on
+        -- the two columns above with ALTER (issue #890).
+        price_known    INTEGER NOT NULL DEFAULT 1,
         interval_unit  TEXT NOT NULL DEFAULT 'MONTH',
         interval_count INTEGER NOT NULL DEFAULT 1,
         subscribers    INTEGER NOT NULL DEFAULT 0,
@@ -1363,6 +1368,14 @@ export async function ensureSchema(db: Client): Promise<void> {
   // trial are all that survive of it either way, so NULL is what there is to
   // say and the read rebuilds from those columns (issue #370).
   await addColumn(`ALTER TABLE synced_plans ADD COLUMN billing_cycles TEXT`);
+  // Whether the stored price is one PayPal stated (#890), the plan-side twin
+  // of subscribers.price_known. Never backfilled: unlike a subscriber, every
+  // synced plan row is rewritten whole by the next plan sync (replacePlans),
+  // which a manual sync and a tab returning to view both run, and a 0 USD row
+  // cannot be told from an emulator plan created at a genuine 0 USD.
+  await addColumn(
+    `ALTER TABLE synced_plans ADD COLUMN price_known INTEGER NOT NULL DEFAULT 1`,
+  );
   await addColumn(`ALTER TABLE subscribers ADD COLUMN trial_ends_at TEXT`);
   await addColumn(`ALTER TABLE subscribers ADD COLUMN status_reason TEXT`);
   await addColumn(

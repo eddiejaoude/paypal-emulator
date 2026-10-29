@@ -60,11 +60,8 @@ export async function resolvePlan(
   const synced = (await getSyncedPlans().catch(() => [])).find(
     (p) => p.id === planId,
   );
-  if (synced) {
-    return {
-      name: synced.name,
-      price: { amount: synced.price, currency: synced.currency },
-    };
-  }
+  // A synced plan with no fixed price answers null here exactly as PayPal's
+  // own read does below, so the branch taken never decides the price (#890).
+  if (synced) return { name: synced.name, price: synced.price };
   return (await fetchPayPalPlanPricing(await token(), planId)) ?? undefined;
 }

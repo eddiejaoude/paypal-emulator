@@ -143,8 +143,8 @@ describe("plan status filtering", () => {
 
     expect(plans.map((p) => p.id)).toEqual(["P-ACTIVE"]);
     expect(at(plans, 0).status).toBe("ACTIVE");
-    // The price still comes from the REGULAR cycle, not the $0 fallback.
-    expect(at(plans, 0).price).toBe(9.99);
+    // The price still comes from the REGULAR cycle, amount with currency.
+    expect(at(plans, 0).price).toEqual({ amount: 9.99, currency: "USD" });
   });
 
   it("keeps every status for the catalog diff, verbatim", async () => {
