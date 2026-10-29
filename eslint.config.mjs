@@ -113,7 +113,7 @@ const eslintConfig = defineConfig([
           selector:
             "ExpressionStatement[expression.argument.callee.property.name=/^(click|tap|press)$/] + ExpressionStatement[expression.argument.callee.property.name='toHaveURL']",
           message:
-            "A URL asserted straight after a click, tap or press waits on a navigation with the 5s expect budget. Use waitForSoftNavigation (e2e/support/navigation.ts), or expectSameDocumentURL when the change never leaves the document (#930).",
+            "A URL asserted straight after a click, tap or press waits on a navigation with the 5s expect budget. Use waitForSoftNavigation (e2e/support/navigation.ts), or expectSameDocumentURL when the URL never leaves the document, including when it must not move at all (#930).",
         },
       ],
     },

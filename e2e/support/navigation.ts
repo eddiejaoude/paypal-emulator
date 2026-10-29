@@ -62,10 +62,16 @@ export async function waitForDashboardSkeleton(page: Page): Promise<void> {
 }
 
 /**
- * Asserts a URL change that never leaves the document: a hash-only link, or
- * a control that rewrites the query through `window.history.pushState`
+ * Asserts a URL that never leaves the document: a hash-only link, or a
+ * control that rewrites the query through `window.history.pushState`
  * (the Test Lab's tabs, the API Explorer's `?op=`). Nothing reaches the
  * server, so the 5s `expect` budget is DOM-state budget and is right.
+ *
+ * A URL that does not move at all is a same-document URL too: after a
+ * click, tap or press that must leave the page where it is (a key the
+ * route ignores, a control that only opens something in place), assert the
+ * unchanged URL with this. No navigation is in flight, so the same 5s is
+ * right for the same reason.
  *
  * It exists so eslint.config.mjs can refuse `expect(page).toHaveURL` straight
  * after a click, tap or press: a call site that is not a soft navigation says
