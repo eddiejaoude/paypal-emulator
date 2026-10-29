@@ -39,15 +39,15 @@ function chromiumReport(overrides: Record<string, unknown> = {}): string {
 describe("describeCspReport", () => {
   it("names what was refused, where, and by which directive", () => {
     expect(describeCspReport(chromiumReport())).toBe(
-      "[csp] The browser refused an inline script or handler on " +
-        "/dashboard/webhooks (script-src-elem).",
+      "[paypal-emulator] CSP: the browser refused an inline script or " +
+        "handler on /dashboard/webhooks (script-src-elem).",
     );
   });
 
   it("says 'would have refused' for a report-only policy", () => {
     expect(describeCspReport(chromiumReport({ disposition: "report" }))).toBe(
-      "[csp] The browser would have refused an inline script or handler on " +
-        "/dashboard/webhooks (script-src-elem).",
+      "[paypal-emulator] CSP: the browser would have refused an inline " +
+        "script or handler on /dashboard/webhooks (script-src-elem).",
     );
   });
 
@@ -95,7 +95,7 @@ describe("describeCspReport", () => {
     const line =
       describeCspReport(
         chromiumReport({
-          "effective-directive": `script-src\n[csp] forged${"x".repeat(500)}`,
+          "effective-directive": `script-src\n[paypal-emulator] forged${"x".repeat(500)}`,
         }),
       ) ?? "";
     expect(line).not.toMatch(/[\r\n]/);
@@ -144,8 +144,8 @@ describe("POST /api/paypal-emulator/csp-report", () => {
     expect(res.status).toBe(204);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
-      "[csp] The browser refused an inline script or handler on " +
-        "/dashboard/webhooks (script-src-elem).",
+      "[paypal-emulator] CSP: the browser refused an inline script or " +
+        "handler on /dashboard/webhooks (script-src-elem).",
     );
   });
 

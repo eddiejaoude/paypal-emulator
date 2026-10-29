@@ -79,7 +79,8 @@ export function describeCspReport(rawBody: string): string | null {
   const verb =
     field(r, "disposition") === "report" ? "would have refused" : "refused";
   return (
-    `[csp] The browser ${verb} ${describeBlocked(field(r, "blocked-uri"))} ` +
+    `[paypal-emulator] CSP: the browser ${verb} ` +
+    `${describeBlocked(field(r, "blocked-uri"))} ` +
     `on ${pathOf(field(r, "document-uri"))} (${directive}).`
   );
 }
