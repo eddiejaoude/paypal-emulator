@@ -32,9 +32,11 @@ test.describe("Customers", () => {
     page,
   }) => {
     await page.goto("/dashboard/customers/ghost%40nowhere.example");
-    // The page streams under app/dashboard/loading.tsx, so its redirect is a
-    // second load after the one goto waited for (a meta refresh Next turns
-    // into location.replace()): waited for, not asserted (#930).
+    // A 307 that goto follows. While the page streamed under a
+    // dashboard-wide loading.tsx (until #1200) it was a second load after the
+    // one goto waited for (a meta refresh Next turns into
+    // location.replace()), so it is waited for, not asserted (#930): a
+    // loader added above this page later brings that shape back.
     await page.waitForURL(/\/dashboard\/customers\?missing=/);
   });
 });

@@ -1305,11 +1305,13 @@ test.describe("Subscribers list paging", () => {
     await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
   });
 
-  // The same link opened as a document (new tab, pasted, bookmarked). The
-  // page streams, so its redirect arrives as a meta tag that Next turns into
-  // a hard location.replace(), and that load ended on the right URL and page
-  // with the window still at the top (#716). That second load is one goto
-  // did not wait for, so the URL is waited for, not asserted (#930).
+  // The same link opened as a document (new tab, pasted, bookmarked). While
+  // the page streamed under the dashboard-wide loading.tsx (until #1200), its
+  // redirect arrived as a meta tag that Next turns into a hard
+  // location.replace(), and that load ended on the right URL and page with
+  // the window still at the top (#716). Now it is a 307 that goto follows;
+  // the URL is still waited for rather than asserted, so either shape of
+  // redirect passes and only the landing is under test (#930).
   test("a subscriber link opened as a document lands on the row", async ({
     page,
   }) => {

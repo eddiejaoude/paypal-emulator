@@ -31,12 +31,14 @@ const TUNNEL_ALLOWED_PATH = "/api/webhooks/paypal";
 /**
  * The test-only routes (lib/e2e-only.ts): the two throw routes, and the CSP
  * probe that renders a stored payload unescaped (#870). Each page also calls
- * `notFound()` when the gate is off, but that is no longer enough for the one
- * under /dashboard: app/dashboard/loading.tsx puts a Suspense boundary above
- * it, so Next has already flushed the streamed shell — and its 200 — by the
- * time the page runs, and the route answers 200 with not-found UI instead of
- * 404. Whether a route exists has to be decided before rendering starts, so
- * it is decided here, with the same empty 404 the host gate below uses.
+ * `notFound()` when the gate is off. That was not enough for the one under
+ * /dashboard while a dashboard-wide `loading.tsx` put a Suspense boundary
+ * above it: Next had already flushed the streamed shell, and its 200, by the
+ * time the page ran. That boundary is gone (#1200) and a /dashboard
+ * `notFound()` answers 404 again, but the gate stays here: whether a route
+ * exists is decided before rendering starts, so a loader added above it
+ * later cannot turn it back into a 200, and it is the same empty 404 the
+ * host gate below uses.
  */
 const TEST_ONLY_PATHS: Record<string, true> = {
   "/paypal-emulator-throw": true,

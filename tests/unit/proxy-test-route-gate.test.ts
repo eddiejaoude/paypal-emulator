@@ -9,11 +9,12 @@
  * the seam is a way to crash somebody's PayPal Emulator, or to render a
  * stored payload unescaped on it.
  *
- * Each page also calls `notFound()`, and that used to be enough. It is not
- * any more for the one under /dashboard: app/dashboard/loading.tsx puts a
- * Suspense boundary above it, Next flushes the shell — and its 200 — before
- * the page runs, and a status cannot be changed once the body is streaming.
- * So the decision moved in front of rendering, into the proxy, and this is
+ * Each page also calls `notFound()`, and that used to be enough. It was not
+ * for the one under /dashboard while a dashboard-wide loading.tsx put a
+ * Suspense boundary above it (removed in #1200): Next flushed the shell, and
+ * its 200, before the page ran, and a status cannot be changed once the body
+ * is streaming. So the decision moved in front of rendering, into the proxy,
+ * where no boundary can undo it, and this is
  * what pins it: production without PAYPAL_EMULATOR_E2E answers 404, and the two live
  * modes (development, or PAYPAL_EMULATOR_E2E=1) still let the request through.
  *
