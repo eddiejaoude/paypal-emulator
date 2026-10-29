@@ -282,7 +282,8 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
 ).join("\n             OR ");
 
 /**
- * The column list + values for one payment row, shared by both writers.
+ * The column list + values for one payment row, shared by all three writers:
+ * insertPayment, replacePayments and insertWebhookObservation.
  *
  * Rows are keyed by `row_key` — PayPal Emulator's key, never PayPal's transaction_id.
  * A reporting row's key is the one lib/payment-key.ts derives, so two rows
@@ -291,12 +292,13 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
  * what lets a row's status advance without moving it: a re-sync rewrites the
  * same row_key and updates the row in place.
  *
- * Upserting is deliberate for both writers: insertPayment upserts by design,
- * and inside replacePayments a repeated row_key keeps the last copy instead
- * of aborting the whole sync on the UNIQUE constraint. withRowKeys() has
- * already reconciled a response before it gets here — exact repeats dropped,
- * rows that still share an identity numbered apart — so a repeat at this
- * level means the caller handed us the same row twice.
+ * Upserting is deliberate for every writer: insertPayment and
+ * insertWebhookObservation upsert by design, and inside replacePayments a
+ * repeated row_key keeps the last copy instead of aborting the whole sync on
+ * the UNIQUE constraint. withRowKeys() has already reconciled a response
+ * before it gets here — exact repeats dropped, rows that still share an
+ * identity numbered apart — so a repeat at this level means the caller
+ * handed us the same row twice.
  *
  * `first_seen_at` is the row's INGEST time and is written once: the conflict
  * clause leaves it alone, so a re-sync that advances a payment's status does
@@ -326,13 +328,14 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
  * below (setPaymentStatus and friends) move a column without touching `raw`,
  * and a reseed has to put those back.
  *
- * `unlessOrderReported` makes the write conditional on the ledger not
- * already reporting that order: no `reporting` row names it through
- * `paypal_reference_id` with type `ODR`. The test is a NOT EXISTS in the
- * statement (one idx_st_reference lookup), not a read before it, so a sync
- * that commits between the caller's reads and this write is still seen
- * (#1159). When it holds, nothing is inserted or updated and `rowsAffected`
- * is 0.
+ * `unlessOrderReported` (insertWebhookObservation's only option) makes the
+ * write conditional on the ledger not already reporting that order: no
+ * `reporting` row names it through `paypal_reference_id` with type `ODR`.
+ * The test is a NOT EXISTS in the statement (one idx_st_reference lookup),
+ * not a read before it, so a sync that commits between the caller's reads
+ * and this write is still seen (#1159). When it holds, the row is neither
+ * inserted nor updated, so `rowsAffected` is 0 whatever the stored row
+ * holds; insertWebhookObservation's caller acts on that count alone.
  */
 function paymentInsert(
   payment: PaymentRecord,
