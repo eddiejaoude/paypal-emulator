@@ -9,14 +9,7 @@
  * signature again.
  */
 
-import {
-  useState,
-  useEffect,
-  useCallback,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
-} from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { CopyButton } from "@/components/ui/copy-button";
 import type { WebhookEvent } from "@/types";
@@ -30,13 +23,11 @@ import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timelin
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
 import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 import { useTimeout } from "@/lib/use-timeout";
+import { useHydrated } from "@/lib/use-hydrated";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { SectionLabel } from "@/components/ui/section-label";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
-
-/** `useSyncExternalStore` needs a stable subscribe; hydration never changes. */
-const subscribeToNothing = () => () => {};
 
 /**
  * Why Retry forward is off for a forged fault test that WAS sent, once, on
@@ -73,17 +64,14 @@ export function EventDrawer({
   // A ref, read once: the prop is a fresh object on every refresh of the
   // page, and the drawer's own `load()` keeps the event current after that.
   const seededId = useRef(initialEvent === undefined ? null : eventId);
-  // False in the server render and the hydration pass, true after. A seeded
-  // event still waits for it, so the drawer's buttons never reach the page
-  // before their handlers do: a press on a server-rendered Retry or
-  // Re-verify would be lost, as it was in the four drawer specs that act
-  // straight after `goto`. What the seed removes is the Server Action round
-  // trip after hydration, not hydration itself.
-  const hydrated = useSyncExternalStore(
-    subscribeToNothing,
-    () => true,
-    () => false,
-  );
+  // The server renders a seeded event in full, Retry forward and Re-verify
+  // included, but a press lands only once React has hydrated the drawer:
+  // before that its buttons have no handlers and its Escape listener (a
+  // mount effect) is not installed. The dialog publishes `data-hydrated` for
+  // the e2e suite to wait on before it acts, as the catalog Apply button does
+  // (#121). What the seed removes is the Server Action round trip after
+  // hydration, not hydration itself.
+  const hydrated = useHydrated();
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
   const [reverifyState, setReverifyState] = useState<ResendState>("idle");
@@ -320,7 +308,7 @@ export function EventDrawer({
           ? null
           : reverifyOutcome;
 
-  if (loadFailed && hydrated) {
+  if (loadFailed) {
     return (
       <>
         <div
@@ -333,6 +321,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
+          data-hydrated={hydrated ? "true" : "false"}
           className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
@@ -357,7 +346,7 @@ export function EventDrawer({
     );
   }
 
-  if (!event || !hydrated) {
+  if (!event) {
     return (
       <>
         <div
@@ -370,6 +359,7 @@ export function EventDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Webhook event details"
+          data-hydrated={hydrated ? "true" : "false"}
           className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
@@ -405,6 +395,7 @@ export function EventDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={`Webhook event ${event.type}`}
+        data-hydrated={hydrated ? "true" : "false"}
         className="webhook-drawer-enter fixed right-0 top-0 z-50 flex h-full w-full max-w-[760px] flex-col border-l border-zinc-800 bg-zinc-950 shadow-2xl"
       >
         {/* Header */}

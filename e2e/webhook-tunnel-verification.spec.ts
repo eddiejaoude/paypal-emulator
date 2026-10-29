@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL, SINK_URL } from "./support/ports";
+import { openWebhookEvent } from "./support/webhook-drawer";
 import { at } from "@/tests/support/at";
 
 /**
@@ -703,8 +704,7 @@ test.describe("What the Webhooks page shows", () => {
     await request.post(ROUTE, delivery(heldId, `tx-${heldId}`));
     await setPayPalMode(request, "SUCCESS");
 
-    await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
-    const dialog = page.getByRole("dialog");
+    const dialog = await openWebhookEvent(page, `tx-${heldId}`);
     await dialog.getByTestId("reverify-button").click();
 
     await expect(
@@ -751,8 +751,7 @@ test.describe("Keyboard focus through re-verify", () => {
         },
       );
 
-      await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
-      const dialog = page.getByRole("dialog");
+      const dialog = await openWebhookEvent(page, `tx-${heldId}`);
       const reverify = dialog.getByTestId("reverify-button");
       await reverify.focus();
       await page.keyboard.press("Enter");

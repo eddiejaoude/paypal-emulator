@@ -1,6 +1,7 @@
 import { test, expect } from "./support/coverage-fixture";
 import { readFileSync } from "node:fs";
 import { mintToken } from "./support/api";
+import { openWebhookEvent } from "./support/webhook-drawer";
 import { SAMPLE_CAPTURES, SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
@@ -16,11 +17,7 @@ test.describe("Webhook payload tools", () => {
     page,
   }) => {
     // The seeded capture event — a stable, known payload shape
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
+    const dialog = await openWebhookEvent(page, SAMPLE_EVENTS.captureCompleted);
 
     await dialog
       .getByRole("button", {
@@ -40,11 +37,7 @@ test.describe("Webhook payload tools", () => {
   test("Download fixture saves the exact delivery body as JSON", async ({
     page,
   }) => {
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
+    const dialog = await openWebhookEvent(page, SAMPLE_EVENTS.captureCompleted);
 
     const downloadPromise = page.waitForEvent("download");
     await dialog.getByRole("button", { name: "Download fixture" }).click();

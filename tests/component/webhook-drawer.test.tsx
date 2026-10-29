@@ -925,7 +925,7 @@ describe("opening a deep-linked event (#923)", () => {
     expect(actions.detail).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a seeded event's buttons out of the server render, so no press lands before hydration", () => {
+  it("server-renders a seeded event in full, marked not yet hydrated", () => {
     const html = renderToString(
       <EventDrawer
         eventId="WH-TEST-1"
@@ -935,8 +935,27 @@ describe("opening a deep-linked event (#923)", () => {
       />,
     );
 
-    expect(html).toContain("Loading event…");
-    expect(html).not.toContain("Retry forward");
-    expect(html).not.toContain("Delivery attempts");
+    // The content is in the HTML the navigation loads, with no loading
+    // state, and the dialog says its handlers are not live yet: the e2e
+    // suite waits for `data-hydrated="true"` before it presses anything.
+    expect(html).toContain("Delivery attempts");
+    expect(html).toContain("Retry forward");
+    expect(html).not.toContain("Loading event…");
+    expect(html).toContain('data-hydrated="false"');
+  });
+
+  it("marks the dialog hydrated once React has taken it over", () => {
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    expect(screen.getByRole("dialog").getAttribute("data-hydrated")).toBe(
+      "true",
+    );
   });
 });

@@ -7,6 +7,7 @@ import {
 } from "./support/settings";
 import { unfoldNavGroup } from "./support/nav-groups";
 import { waitForSoftNavigation } from "./support/navigation";
+import { openWebhookEvent } from "./support/webhook-drawer";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 import {
   collapsibleNavGroups,
@@ -321,10 +322,7 @@ test.describe("Dashboard on a phone", () => {
   test("the webhook payload drawer fits the screen and closes with Escape", async ({
     page,
   }) => {
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
-    const dialog = page.getByRole("dialog");
+    const dialog = await openWebhookEvent(page, SAMPLE_EVENTS.captureCompleted);
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(SAMPLE_EVENTS.captureCompleted);
 
