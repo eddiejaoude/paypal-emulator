@@ -159,6 +159,13 @@ export const UNKNOWN_PRICE_EXPLANATION =
   "PayPal has not stated this subscription's price: PayPal Emulator has no payment for it on its current plan, and that plan states no fixed price PayPal Emulator could read. The next payment PayPal reports sets it.";
 
 /**
+ * Why a plan reads "No fixed price" (issue #890): the plan card's
+ * explanation instead of 0.00 of a currency PayPal never named.
+ */
+export const NO_FIXED_PRICE_EXPLANATION =
+  "PayPal states no fixed price for this plan's regular billing cycle: it is tiered or volume priced, or has no pricing scheme. A subscriber on it reads Unknown until PayPal reports a payment.";
+
+/**
  * "US$1,234.00 + €56.00" — one formatted amount per currency, never a
  * cross-currency sum. Empty list renders as a zero in the fallback currency.
  */

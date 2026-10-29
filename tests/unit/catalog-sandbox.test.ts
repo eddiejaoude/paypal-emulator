@@ -65,11 +65,20 @@ vi.mock("@/lib/paypal-api", () => ({
   getPayPalToken: async () => "TOKEN",
   fetchPayPalProducts: async () =>
     h.products.map((p) => ({ id: p.id, name: p.name })),
+  // The live read answers a LivePlan: the price as an amount with its
+  // currency, the way toLivePlan parses PayPal's fixed_price.
   fetchCatalogPlans: async () =>
-    h.plans.filter((p) => !h.hiddenFromList.has(p.id)).map((p) => ({ ...p })),
+    h.plans
+      .filter((p) => !h.hiddenFromList.has(p.id))
+      .map(({ price, currency, ...p }) => ({
+        ...p,
+        price: { amount: price, currency },
+      })),
   fetchCatalogPlanById: async (_t: string, id: string) => {
     const p = h.plans.find((x) => x.id === id);
-    return p ? { ...p } : null;
+    if (!p) return null;
+    const { price, currency, ...rest } = p;
+    return { ...rest, price: { amount: price, currency } };
   },
   createPayPalProduct: async (
     _t: string,

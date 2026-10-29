@@ -19,11 +19,7 @@
  */
 
 import { useEffect, useId, useRef } from "react";
-import {
-  FOCUSABLE_SELECTOR,
-  lockScroll,
-  nextTrapFocus,
-} from "@/lib/focus-trap";
+import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 import { CredentialProfileForm } from "@/components/dashboard/credential-profile-form";
 import { Button } from "@/components/ui/button";
 import { IconX } from "@/components/ui/icons";
@@ -83,9 +79,9 @@ export function SandboxSheet({
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-      const next = nextTrapFocus(
-        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
-        document.activeElement as HTMLElement | null,
+      const next = trapTabTarget(
+        panelRef.current,
+        document.activeElement,
         e.shiftKey,
       );
       if (!next) return;

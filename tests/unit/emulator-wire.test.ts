@@ -213,7 +213,7 @@ describe("buildCapture", () => {
     expect(rels(capture)).toEqual(["self", "refund", "up"]);
   });
 
-  it("offers no refund link once there is nothing left to refund", () => {
+  it("offers the refund link on every capture but a declined one, as sandbox does (#771)", () => {
     const declined = pin(
       "capture-declined",
       buildCapture({
@@ -249,9 +249,17 @@ describe("buildCapture", () => {
       }),
     );
 
+    // Measured on sandbox 2026-10-29 (#771): a declined capture carries
+    // self and up alone, and a fully refunded one keeps `refund` even though
+    // a second refund is then 422 CAPTURE_FULLY_REFUNDED.
     expect(rels(declined)).toEqual(["self", "up"]);
-    expect(rels(refunded)).toEqual(["self", "up"]);
-    // Still refundable — and no receivable until it settles.
+    expect(rels(refunded)).toEqual(["self", "refund", "up"]);
+    expect(at(links(refunded), 1)).toEqual({
+      href: `${BASE}/v2/payments/captures/CAP-CAP003/refund`,
+      rel: "refund",
+      method: "POST",
+    });
+    // Still refundable, and no receivable until it settles.
     expect(rels(pending)).toEqual(["self", "refund", "up"]);
     expect(pending.seller_receivable_breakdown).toBeUndefined();
     expect(pending.status_details).toEqual({ reason: "ECHECK" });
@@ -594,8 +602,7 @@ describe("buildPlan / buildBillingCycles", () => {
     status: "ACTIVE",
     currency: "USD",
     billingCycles: buildBillingCycles({
-      price: 29,
-      currency: "USD",
+      price: { amount: 29, currency: "USD" },
       interval: "MONTH",
       intervalCount: 1,
       trial: { price: 0, days: 7 },
@@ -684,6 +691,29 @@ describe("buildPlan / buildBillingCycles", () => {
         business_phone: { country_code: "44", national_number: "2079460958" },
       },
     });
+  });
+
+  it("boundary: a plan with no fixed price serves no pricing scheme and no setup fee, never 0 USD (#890)", () => {
+    const plan = buildPlan({
+      ...planInput,
+      currency: null,
+      billingCycles: buildBillingCycles({
+        price: null,
+        interval: "MONTH",
+        intervalCount: 1,
+      }),
+    });
+    const cycles = plan.billing_cycles as Array<Record<string, unknown>>;
+    expect(cycles).toEqual([
+      {
+        tenure_type: "REGULAR",
+        sequence: 1,
+        total_cycles: 0,
+        frequency: { interval_unit: "MONTH", interval_count: 1 },
+      },
+    ]);
+    expect(plan.payment_preferences).not.toHaveProperty("setup_fee");
+    expect(JSON.stringify(plan)).not.toContain('"USD"');
   });
 });
 

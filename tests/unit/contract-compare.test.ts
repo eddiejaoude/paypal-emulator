@@ -172,6 +172,48 @@ describe("fieldChanges", () => {
     ).toEqual([]);
   });
 
+  it("drops the recording proxy's prefix from a link it answered with (#1133)", () => {
+    const link = (href: string) => ({ links: [{ href, rel: "self" }] });
+    // A sandbox answer recorded before #1133 kept PayPal's host; an emulator
+    // answer recorded since carries the proxy's base. Same path, same link.
+    expect(
+      fieldChanges(
+        {
+          status: 200,
+          body: link(
+            "https://api.sandbox.paypal.com/v2/checkout/orders/1KN78152UX361932M",
+          ),
+        },
+        {
+          status: 200,
+          body: link(
+            "http://localhost:2999/api/paypal/v2/checkout/orders/ORD-7Q2K9",
+          ),
+        },
+      ),
+    ).toEqual([]);
+    // A prefix is dropped only as a whole segment: /api/paypalx is a path.
+    expect(
+      fieldChanges(
+        {
+          status: 200,
+          body: link("https://api.sandbox.paypal.com/v2/checkout/orders"),
+        },
+        {
+          status: 200,
+          body: link("http://localhost:2999/api/paypalx/v2/checkout/orders"),
+        },
+      ),
+    ).toEqual([
+      {
+        path: "links[rel=self].href",
+        change: "value-changed",
+        sandbox: '"<host>/v2/checkout/orders"',
+        emulator: '"<host>/api/paypalx/v2/checkout/orders"',
+      },
+    ]);
+  });
+
   it("reports the HTTP status first, and a list grown or shrunk by its element", () => {
     const changes = fieldChanges(
       { status: 200, body: { items: ["a", "b"] } },

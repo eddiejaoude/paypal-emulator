@@ -150,12 +150,11 @@ function planWire(
     name: plan.name,
     description: plan.description,
     status: plan.status,
-    currency: plan.currency,
+    currency: plan.price?.currency ?? null,
     billingCycles:
       plan.billingCycles ??
       buildBillingCycles({
         price: plan.price,
-        currency: plan.currency,
         interval: plan.interval,
         intervalCount: plan.intervalCount,
         ...(plan.trial ? { trial: plan.trial } : {}),
@@ -185,7 +184,7 @@ export async function handleListPlans(
   // An empty value is absent, for the reason the spec gate gives it (see
   // specViolations): a filter spelled out but left blank was not applied.
   const productId = query.get("product_id") ?? "";
-  const stored = await getSyncedPlans().catch(() => []);
+  const stored = await getSyncedPlans();
   // A plan has no product id only when its row predates the column: the
   // emulator's own create refuses a body without one, and the seeded sample
   // plans all bill for the seeded sample product (lib/mock.ts mockProducts,
@@ -215,7 +214,7 @@ export async function handleListPlans(
  * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_get
  */
 export async function handleGetPlan(id: string): Promise<EmulatorResponse> {
-  const plans = await getSyncedPlans().catch(() => []);
+  const plans = await getSyncedPlans();
   const plan = plans.find((p) => p.id === id);
   if (!plan) return notFound(`Plan ${id} not found`);
   return { status: 200, body: planWire(plan) };
@@ -416,8 +415,7 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     productId,
     name,
     description: typeof body.description === "string" ? body.description : "",
-    price: toCents(declaredValue(regular)),
-    currency,
+    price: { amount: toCents(declaredValue(regular)), currency },
     interval,
     intervalCount: regularFreq.count,
     subscribers: 0,
@@ -467,7 +465,7 @@ export async function handleUpdatePlanPricing(
   id: string,
   body: Json,
 ): Promise<EmulatorResponse> {
-  const plans = await getSyncedPlans().catch(() => []);
+  const plans = await getSyncedPlans();
   const plan = plans.find((p) => p.id === id);
   if (!plan) return notFound(`Plan ${id} not found`);
 
@@ -507,7 +505,6 @@ export async function handleUpdatePlanPricing(
     stored ??
     buildBillingCycles({
       price: plan.price,
-      currency: plan.currency,
       interval: plan.interval,
       intervalCount: plan.intervalCount,
       ...(plan.trial ? { trial: plan.trial } : {}),
@@ -537,11 +534,18 @@ export async function handleUpdatePlanPricing(
   }
   // A plan holds one currency, so a scheme in another one names an amount
   // this emulator cannot bill: the column would keep the plan's currency
-  // while the served cycle claimed the caller's.
+  // while the served cycle claimed the caller's. A plan stored with no fixed
+  // price names no currency (#890), so the last scheme sent sets it and
+  // every other scheme must agree with that one.
+  const planCurrency =
+    plan.price?.currency ??
+    asString(
+      asObject(asObject(latest.pricing_scheme).fixed_price).currency_code,
+    );
   const foreign = schemes.find(
     (entry) =>
       asObject(asObject(entry.pricing_scheme).fixed_price).currency_code !==
-      plan.currency,
+      planCurrency,
   );
   if (foreign) {
     return unprocessable(
@@ -584,7 +588,7 @@ export async function handleUpdatePlanPricing(
       asObject(asObject(entry.pricing_scheme).fixed_price).value,
     );
     if (asString(cycle.tenure_type) === "REGULAR")
-      await setPlanPrice(id, value);
+      await setPlanPrice(id, { amount: value, currency: planCurrency });
     if (asString(cycle.tenure_type) === "TRIAL") {
       await setPlanTrialPrice(id, value);
     }
@@ -600,7 +604,7 @@ export async function handleUpdatePlanPricing(
         return entry
           ? storedCycle(
               { ...cycle, pricing_scheme: entry.pricing_scheme },
-              plan.currency,
+              planCurrency,
             )
           : cycle;
       }),
@@ -625,7 +629,7 @@ export async function handlePatchPlan(
   id: string,
   body: Json,
 ): Promise<EmulatorResponse> {
-  const plans = await getSyncedPlans().catch(() => []);
+  const plans = await getSyncedPlans();
   if (!plans.some((p) => p.id === id)) return notFound(`Plan ${id} not found`);
 
   // The patch body is a JSON ARRAY. Since #257 the vendored slice carries
@@ -708,7 +712,7 @@ export async function handlePlanStatusAction(
   id: string,
   action: "activate" | "deactivate",
 ): Promise<EmulatorResponse> {
-  const plans = await getSyncedPlans().catch(() => []);
+  const plans = await getSyncedPlans();
   const plan = plans.find((p) => p.id === id);
   if (!plan) return notFound(`Plan ${id} not found`);
 
@@ -772,7 +776,7 @@ function productWire(product: Product): Record<string, unknown> {
 }
 
 export async function handleListProducts(): Promise<EmulatorResponse> {
-  const products = await getSyncedProducts().catch(() => []);
+  const products = await getSyncedProducts();
   return {
     status: 200,
     body: {

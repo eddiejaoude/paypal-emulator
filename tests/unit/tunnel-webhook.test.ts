@@ -68,8 +68,12 @@ const { registerTunnelWebhook, unregisterTunnelWebhook, WEBHOOK_PATH } =
 const {
   ACTIVE_PROFILE_KEY,
   addOwnedTunnelWebhook,
+  addPendingTunnelWebhook,
   getOwnedTunnelWebhooks,
+  getPendingTunnelWebhooks,
+  PENDING_TUNNEL_WEBHOOK_LIMIT,
   removeOwnedTunnelWebhook,
+  removePendingTunnelWebhook,
   setConfig,
 } = await import("@/lib/state-store");
 const { TRACKED_EVENT_TYPES } = await import("@/lib/webhook-subscriptions");
@@ -157,6 +161,9 @@ beforeEach(async () => {
   // means is this module's business, not this file's.
   for (const entry of await getOwnedTunnelWebhooks()) {
     await removeOwnedTunnelWebhook(entry.id);
+  }
+  for (const entry of await getPendingTunnelWebhooks()) {
+    await removePendingTunnelWebhook(entry);
   }
 });
 
@@ -470,6 +477,13 @@ describe("a create whose outcome is not a clean answer", () => {
       answer: "a network failure",
       onCreate: () => Promise.reject(new TypeError("fetch failed")),
     },
+    {
+      // PayPal accepted the create and only the id is missing, so this is the
+      // likeliest of all to have registered an endpoint.
+      answer: "a 201 with no id",
+      onCreate: (sent: { url: string }) =>
+        json(201, { url: sent.url, event_types: [] }),
+    },
   ])(
     "adopts the endpoint at the exact tunnel URL after $answer",
     async ({ onCreate }) => {
@@ -488,6 +502,8 @@ describe("a create whose outcome is not a clean answer", () => {
       ]);
       // Sent once: a second create is what PayPal refuses, or registers twice.
       expect(creates()).toHaveLength(1);
+      // The outcome is known, so nothing is left for the next start to find.
+      expect(await getPendingTunnelWebhooks()).toEqual([]);
     },
   );
 
@@ -613,6 +629,8 @@ describe("a create whose outcome is not a clean answer", () => {
       expect(failure).toMatchObject({ status });
       expect(listings()).toEqual([]);
       expect(await ownedIds()).toEqual([]);
+      // A definitive answer: nothing for the next start to look for.
+      expect(await getPendingTunnelWebhooks()).toEqual([]);
     },
   );
 
@@ -637,6 +655,330 @@ describe("a create whose outcome is not a clean answer", () => {
     expect(failure).toMatchObject({ status: null, reason: "redirect" });
     expect(listings()).toEqual([]);
     expect(await ownedIds()).toEqual([]);
+    expect(await getPendingTunnelWebhooks()).toEqual([]);
+  });
+});
+
+/**
+ * A create whose outcome PayPal Emulator could not establish at all (#925):
+ * the answer was lost and the lookup failed too, or ran before PayPal had
+ * committed the endpoint. The restart the failure copy suggests gets a new
+ * Quick Tunnel URL, so only a record of the OLD callback URL lets the next
+ * registration find that endpoint and free the slot it holds.
+ */
+describe("a registration whose outcome was never established", () => {
+  const CALLBACK = `${TUNNEL}${WEBHOOK_PATH}`;
+  /** The tunnel a restart came back on. */
+  const NEXT_TUNNEL = "https://bold-elk-5678.trycloudflare.com";
+
+  it("leaves a pending entry when the create times out and the lookup fails", async () => {
+    calls = recordFetch(
+      (call) => {
+        if (call.path.startsWith("/v1/oauth2/token")) {
+          return json(200, { access_token: "A21AA-token", expires_in: 0 });
+        }
+        if (call.method === "POST") {
+          const signal = call.signal;
+          if (!signal) throw new Error("the create carried no abort signal");
+          return hangUntilAborted(signal, () => undefined);
+        }
+        return json(500, { name: "INTERNAL_SERVICE_ERROR" });
+      },
+      { base: env.API_BASE },
+    );
+
+    vi.useFakeTimers();
+    try {
+      const attempt = registerTunnelWebhook(TUNNEL).catch(
+        (err: unknown) => err,
+      );
+      await vi.advanceTimersByTimeAsync(240_000);
+      const failure = await attempt;
+
+      expect(failure).toBeInstanceOf(PayPalApiError);
+      expect(failure).toMatchObject({ status: null });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await ownedIds()).toEqual([]);
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: TEST_PROFILE_ID, url: CALLBACK },
+    ]);
+
+    // The create had landed after all. The restart registers a new URL, and
+    // its sweep deletes the endpoint at the old exact URL.
+    stubPayPal([endpoint("WH-LOST", CALLBACK)]);
+
+    const registered = await registerTunnelWebhook(NEXT_TUNNEL);
+
+    expect(registered).toEqual({ id: "WH-NEW", profileId: TEST_PROFILE_ID });
+    expect(deleted()).toEqual(["WH-LOST"]);
+    expect(await ownedIds()).toEqual(["WH-NEW"]);
+    expect(await getPendingTunnelWebhooks()).toEqual([]);
+  });
+
+  it("leaves a pending entry when the lookup ran before PayPal committed the endpoint", async () => {
+    // The lookup answered, with nothing at the URL yet. That is not a "no".
+    stubPayPal([], {
+      onCreate: () => json(503, { name: "SERVICE_UNAVAILABLE" }),
+    });
+
+    const failure = await registerTunnelWebhook(TUNNEL).catch(
+      (err: unknown) => err,
+    );
+
+    expect(failure).toMatchObject({ status: 503 });
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: TEST_PROFILE_ID, url: CALLBACK },
+    ]);
+
+    stubPayPal([endpoint("WH-LATE", CALLBACK)]);
+    await registerTunnelWebhook(NEXT_TUNNEL);
+
+    expect(deleted()).toEqual(["WH-LATE"]);
+    expect(await ownedIds()).toEqual(["WH-NEW"]);
+    expect(await getPendingTunnelWebhooks()).toEqual([]);
+  });
+
+  it("adopts a pending endpoint at the current URL instead of creating a second", async () => {
+    // Same tunnel, registered again (a profile handover back to this app):
+    // the endpoint the lost create made is this tunnel's, so it is reused.
+    await addPendingTunnelWebhook({
+      profileId: TEST_PROFILE_ID,
+      url: CALLBACK,
+    });
+    stubPayPal([endpoint("WH-LOST", CALLBACK)]);
+
+    const registered = await registerTunnelWebhook(TUNNEL);
+
+    expect(registered).toEqual({ id: "WH-LOST", profileId: TEST_PROFILE_ID });
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.path.endsWith("/webhooks"),
+      ),
+    ).toEqual([]);
+    expect(deleted()).toEqual([]);
+    expect(await ownedIds()).toEqual(["WH-LOST"]);
+    expect(await getPendingTunnelWebhooks()).toEqual([]);
+  });
+
+  it("never touches an endpoint at any other URL", async () => {
+    // Exact match only: any other trycloudflare URL may be a teammate's.
+    await addPendingTunnelWebhook({
+      profileId: TEST_PROFILE_ID,
+      url: CALLBACK,
+    });
+    stubPayPal([
+      endpoint(
+        "WH-THEIRS",
+        "https://other-fox-9999.trycloudflare.com/api/webhooks/paypal",
+      ),
+      endpoint("WH-PATH", `${TUNNEL}/api/webhooks/other`),
+      endpoint("WH-LOOKALIKE", `${CALLBACK}/extra`),
+    ]);
+
+    await registerTunnelWebhook(NEXT_TUNNEL);
+
+    expect(deleted()).toEqual([]);
+    expect(await ownedIds()).toEqual(["WH-NEW"]);
+    // Not listed at the URL: one miss is recorded, and the entry waits for
+    // one more list.
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: TEST_PROFILE_ID, url: CALLBACK, missed: true },
+    ]);
+  });
+
+  it("never touches the pending URL of another profile's app", async () => {
+    // The entry is the SECOND app's. This app's token lists an endpoint at
+    // the same URL, which is not the one that create asked the other app
+    // for, so it is neither deleted nor claimed, and the other app's entry
+    // waits for a registration under that app.
+    await addPendingTunnelWebhook({
+      profileId: SECOND_PROFILE_ID,
+      url: CALLBACK,
+    });
+    stubPayPal([endpoint("WH-THIS-APP", CALLBACK)]);
+
+    await registerTunnelWebhook(NEXT_TUNNEL);
+
+    expect(deleted()).toEqual([]);
+    expect(await ownedIds()).toEqual(["WH-NEW"]);
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: SECOND_PROFILE_ID, url: CALLBACK },
+    ]);
+  });
+
+  it("clears a pending entry once two lists have not found its URL", async () => {
+    await addPendingTunnelWebhook({
+      profileId: TEST_PROFILE_ID,
+      url: CALLBACK,
+    });
+    stubPayPal([]);
+
+    await registerTunnelWebhook(NEXT_TUNNEL);
+
+    // The first list can run seconds after the lost create, on the restart
+    // the failure copy asks for, before PayPal lists the endpoint.
+    expect(deleted()).toEqual([]);
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: TEST_PROFILE_ID, url: CALLBACK, missed: true },
+    ]);
+
+    stubPayPal([endpoint("WH-NEW", `${NEXT_TUNNEL}${WEBHOOK_PATH}`)]);
+    await registerTunnelWebhook(NEXT_TUNNEL);
+
+    expect(deleted()).toEqual([]);
+    expect(await getPendingTunnelWebhooks()).toEqual([]);
+  });
+
+  it("sweeps a pending endpoint the second list finds after the first missed it", async () => {
+    await addPendingTunnelWebhook({
+      profileId: TEST_PROFILE_ID,
+      url: CALLBACK,
+    });
+    stubPayPal([]);
+    await registerTunnelWebhook(NEXT_TUNNEL);
+
+    // PayPal committed the endpoint after the first restart had looked.
+    const LATER_TUNNEL = "https://keen-jay-9012.trycloudflare.com";
+    stubPayPal([
+      endpoint("WH-NEW", `${NEXT_TUNNEL}${WEBHOOK_PATH}`),
+      endpoint("WH-LATE", CALLBACK),
+    ]);
+    await registerTunnelWebhook(LATER_TUNNEL);
+
+    expect(deleted().sort()).toEqual(["WH-LATE", "WH-NEW"]);
+    expect(await getPendingTunnelWebhooks()).toEqual([]);
+  });
+
+  it("starts the misses over when a create for the URL fails again", async () => {
+    await addPendingTunnelWebhook({
+      profileId: TEST_PROFILE_ID,
+      url: CALLBACK,
+    });
+    stubPayPal([]);
+    await registerTunnelWebhook(NEXT_TUNNEL);
+
+    // Back on the first tunnel's URL, whose create is lost once more.
+    stubPayPal([], {
+      onCreate: () => json(503, { name: "SERVICE_UNAVAILABLE" }),
+    });
+    await registerTunnelWebhook(TUNNEL).catch(() => undefined);
+
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: TEST_PROFILE_ID, url: CALLBACK },
+    ]);
+  });
+
+  it("leaves a pending entry when a 201 has no id and nothing is listed yet", async () => {
+    stubPayPal([], {
+      onCreate: (sent) => json(201, { url: sent.url, event_types: [] }),
+    });
+
+    const failure = await registerTunnelWebhook(TUNNEL).catch(
+      (err: unknown) => err,
+    );
+
+    expect(failure).toBeInstanceOf(PayPalApiError);
+    expect(failure).toMatchObject({ status: 201 });
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: TEST_PROFILE_ID, url: CALLBACK },
+    ]);
+  });
+
+  it("keeps pending entries when the list cannot be read", async () => {
+    // Not listed is not the same as could not ask: the entry stays for the
+    // next start, and the registration still goes ahead.
+    await addPendingTunnelWebhook({
+      profileId: TEST_PROFILE_ID,
+      url: CALLBACK,
+    });
+    calls = recordFetch(
+      (call) => {
+        if (call.path.startsWith("/v1/oauth2/token")) {
+          return json(200, { access_token: "A21AA-token", expires_in: 0 });
+        }
+        if (call.method === "POST") {
+          return json(201, { id: "WH-NEW", url: NEXT_TUNNEL, event_types: [] });
+        }
+        return json(503, { name: "INTERNAL_SERVICE_ERROR" });
+      },
+      { base: env.API_BASE },
+    );
+
+    vi.useFakeTimers();
+    try {
+      const attempt = registerTunnelWebhook(NEXT_TUNNEL);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(await attempt).toEqual({
+        id: "WH-NEW",
+        profileId: TEST_PROFILE_ID,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: TEST_PROFILE_ID, url: CALLBACK },
+    ]);
+  });
+
+  it("holds at most the limit per profile, dropping the oldest", async () => {
+    // A run of failures cannot grow the list without bound. Ten is PayPal's
+    // per-app endpoint cap: more lost creates than that cannot all hold one.
+    const urls = Array.from(
+      { length: PENDING_TUNNEL_WEBHOOK_LIMIT + 2 },
+      (_, i) => `https://t${i}.trycloudflare.com${WEBHOOK_PATH}`,
+    );
+    await addPendingTunnelWebhook({
+      profileId: SECOND_PROFILE_ID,
+      url: CALLBACK,
+    });
+    for (const url of urls) {
+      await addPendingTunnelWebhook({ profileId: TEST_PROFILE_ID, url });
+    }
+    // Held again: moved to newest, not stored twice.
+    await addPendingTunnelWebhook({
+      profileId: TEST_PROFILE_ID,
+      url: urls[2] ?? "",
+    });
+
+    const held = await getPendingTunnelWebhooks();
+    expect(
+      held
+        .filter((entry) => entry.profileId === TEST_PROFILE_ID)
+        .map((entry) => entry.url),
+    ).toEqual([...urls.slice(3), urls[2]]);
+    // Another profile's entry is not evicted by this one's failures.
+    expect(held).toContainEqual({
+      profileId: SECOND_PROFILE_ID,
+      url: CALLBACK,
+    });
+  });
+
+  it.each([
+    { stored: "not json", why: "unparseable" },
+    { stored: '{"profileId":"p","url":"u"}', why: "not a list" },
+  ])("reads an $why stored value as nothing pending", async ({ stored }) => {
+    await setConfig("paypal_emulator_pending_tunnel_webhooks", stored);
+
+    expect(await getPendingTunnelWebhooks()).toEqual([]);
+  });
+
+  it("skips malformed entries and keeps the rest", async () => {
+    await setConfig(
+      "paypal_emulator_pending_tunnel_webhooks",
+      JSON.stringify([
+        null,
+        "https://bare.trycloudflare.com",
+        { profileId: "", url: CALLBACK },
+        { profileId: TEST_PROFILE_ID, url: 5 },
+        { profileId: TEST_PROFILE_ID, url: CALLBACK },
+      ]),
+    );
+
+    expect(await getPendingTunnelWebhooks()).toEqual([
+      { profileId: TEST_PROFILE_ID, url: CALLBACK },
+    ]);
   });
 });
 

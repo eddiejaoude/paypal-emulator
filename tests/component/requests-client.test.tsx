@@ -20,13 +20,7 @@
  * static when the OS asks for it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { replayRecordedRequest } from "@/app/actions/requests";
@@ -260,6 +254,22 @@ describe("row choreography", () => {
 describe("copy affordances", () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
 
+  /**
+   * Click a copy chip and let the copy promise settle, as
+   * tests/component/copy-button.test.tsx does. The handler is async: the
+   * "Copied" state lands after `writeText` resolves, as a React update the
+   * scheduler runs on a later macrotask. Asserting after `waitFor` on the
+   * `writeText` call raced that update against `waitFor`'s own
+   * `setTimeout(0)` drain, which a loaded machine could lose (#939). `act`
+   * flushes the update before it returns, so nothing here waits on time.
+   */
+  async function clickCopy(name: string) {
+    const chip = screen.getByRole("button", { name });
+    await act(async () => {
+      fireEvent.click(chip);
+    });
+  }
+
   beforeEach(() => {
     writeText.mockClear();
     Object.defineProperty(window.navigator, "clipboard", {
@@ -271,11 +281,9 @@ describe("copy affordances", () => {
   it("copies the debug id from the row without opening it", async () => {
     table([log("a", { debugId: "dbg-42" })]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Copy debug id dbg-42" }),
-    );
+    await clickCopy("Copy debug id dbg-42");
 
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("dbg-42"));
+    expect(writeText).toHaveBeenCalledWith("dbg-42");
     // stopPropagation: copying an id is not a request to open the trace.
     expect(screen.queryByText("Request headers")).toBeNull();
   });
@@ -295,11 +303,9 @@ describe("copy affordances", () => {
       }),
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Copy request id req-9" }),
-    );
+    await clickCopy("Copy request id req-9");
 
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("req-9"));
+    expect(writeText).toHaveBeenCalledWith("req-9");
     expect(screen.getByText("Copied")).toBeTruthy();
   });
 
@@ -319,12 +325,12 @@ describe("copy affordances", () => {
     fireEvent.click(screen.getByRole("button", { name: "Replay" }));
     fireEvent.click(screen.getByRole("button", { name: "Send replay" }));
 
-    const chip = await screen.findByRole("button", {
+    await screen.findByRole("button", {
       name: "Copy debug id dbg-replay-1",
     });
-    fireEvent.click(chip);
+    await clickCopy("Copy debug id dbg-replay-1");
 
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("dbg-replay-1"));
+    expect(writeText).toHaveBeenCalledWith("dbg-replay-1");
   });
 });
 

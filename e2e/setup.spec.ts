@@ -4,6 +4,7 @@ import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { focusByTab } from "./support/focus";
+import { waitForSoftNavigation } from "./support/navigation";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { SETUP_FAKE_PAYPAL_URL } from "./support/ports";
 import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
@@ -388,7 +389,7 @@ test.describe("First-run onboarding", () => {
     await page.goto("/setup");
     await page.getByRole("button", { name: "Start offline instead" }).click();
 
-    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
+    await waitForSoftNavigation(page, /\/dashboard$/, { timeout: 30_000 });
     // The choice is on record — that is what the button is for. A plain link
     // to /dashboard would have bounced straight back to the wizard.
     expect(state().dataSource).toBe("mock");
@@ -541,7 +542,7 @@ test.describe("First-run onboarding", () => {
 
     await focusByTab(page, goToDashboard);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await waitForSoftNavigation(page, /\/dashboard$/);
     // Still the sandbox: nothing on the way to the dashboard changed it.
     await expect(page.getByTestId("env-badge")).toHaveText(MODE_LABEL.sandbox);
     expect(state().dataSource).toBe("real");
@@ -807,7 +808,9 @@ test.describe("Setup wizard accessibility", () => {
     await page.keyboard.press("Shift+Tab");
     await expect(accounts).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/dashboard\/accounts$/, { timeout: 30_000 });
+    await waitForSoftNavigation(page, /\/dashboard\/accounts$/, {
+      timeout: 30_000,
+    });
     await expect(
       page.getByRole("heading", { name: "Sandbox Accounts", level: 1 }),
     ).toBeVisible();

@@ -605,6 +605,28 @@ the table. `tests/unit/e2e-server-selection.test.ts` reads every spec's
 imports and fails on the missing row, and on a project whose `baseURL` port
 no `webServer` entry binds.
 
+### Waiting for a navigation
+
+A click, tap or keypress on a `next/link`, or a `router.push`, is a soft
+navigation: the URL moves only once the router has the target's RSC payload,
+which is a server round trip. `expect(page).toHaveURL` gives that round trip
+the 5 second `expect` budget meant for DOM state, and on a loaded full gate it
+lost (#816). So a spec waits for a navigation it caused with
+`waitForSoftNavigation(page, url)` from `e2e/support/navigation.ts`. It holds
+`page.waitForURL` (the navigation budget `page.goto` gets), then waits for any
+`app/dashboard` loading skeleton to leave, because under `/dashboard` the URL
+commits with the skeleton before the page has rendered (#508).
+
+A URL change that never leaves the document, a hash-only link or a control
+that rewrites the query with `window.history.pushState` (the Test Lab tabs,
+the API Explorer's `?op=`), is asserted with `expectSameDocumentURL` instead.
+So is a URL the action must leave in place: after a click, tap or press that
+must not move the page (a key the route ignores, a control that only opens
+something in place), the unchanged URL is a same-document URL and is asserted
+with `expectSameDocumentURL` too. ESLint refuses `expect(page).toHaveURL` as
+the statement right after a click, tap or press in `e2e/`, so one of the two
+has to be chosen by name (#930).
+
 ### Pull request evidence
 
 A pull request that changes something a user sees carries a before and after
@@ -1061,8 +1083,9 @@ a page added under `app/` is audited whether or not anything links to it. Each
 route runs as its own test named after the route, so a failure says which page
 broke. Routes in `AUDITED_ELSEWHERE` in `e2e/a11y.spec.ts` are skipped by that
 loop because the loop cannot open them as shipped (`/approve` needs an order
-to exist; the two `paypal-emulator-throw` routes 404 unless the server sets
-`PAYPAL_EMULATOR_E2E`), and each entry says where the route is audited instead.
+to exist; the two `paypal-emulator-throw` routes and `paypal-emulator-csp-probe`
+404 unless the server sets `PAYPAL_EMULATOR_E2E`), and each entry says where the
+route is audited instead, or why it is not.
 Dynamic routes (a segment such as `[id]`) are not in the list at all:
 dedicated tests in the same spec open them on seeded sample records,
 following a row where that is how a user arrives. The spec also audits the

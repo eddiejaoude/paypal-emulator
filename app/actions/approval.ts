@@ -15,10 +15,12 @@ import {
   type ActionResult,
   assertLocalRequest,
   fail,
+  failThrown,
   requireOffline,
   refuseInSnapshot,
 } from "@/app/actions/result";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
 import { errorBodyMessage } from "@/lib/paypal-errors";
 
@@ -53,12 +55,21 @@ export async function approveOrderAction(
   );
   if (guard) return guard;
 
-  const res = await handleEmulatorRequest(
-    "GET",
-    ["approve"],
-    {},
-    new URLSearchParams({ token }),
-  );
+  // The handler throws when a store read fails (#869): a plan read that
+  // cannot be answered is not an empty catalog. The approval page renders
+  // this result inline, so the throw becomes a failed result here rather
+  // than escaping the Server Action into app/error.tsx.
+  let res: EmulatorResponse;
+  try {
+    res = await handleEmulatorRequest(
+      "GET",
+      ["approve"],
+      {},
+      new URLSearchParams({ token }),
+    );
+  } catch (err) {
+    return failThrown("approve that", err);
+  }
   if (res.status !== 200) {
     return fail(errorBodyMessage(res.body, APPROVAL_REFUSED));
   }

@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-emulator",
-      "revision": "d472a12fb1c5bc01c7e0074a17b9bf42cb6e6997"
+      "revision": "b8bf0f6c3474548c994c4e4bfd4f3da0f2ddb77e"
     },
     "viewBox": [1600, 680]
   },
@@ -21,7 +21,7 @@
       "sources": [
         {
           "path": "lib/env.ts",
-          "line": 226,
+          "line": 224,
           "label": "Sandbox API base"
         },
         {
@@ -156,8 +156,8 @@
       "sources": [
         {
           "path": "lib/env.ts",
-          "line": 373,
-          "end_line": 375,
+          "line": 371,
+          "end_line": 373,
           "label": "Forward target"
         },
         {

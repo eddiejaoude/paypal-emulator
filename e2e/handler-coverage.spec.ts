@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { capturedOrder } from "./support/api";
+import { waitForSoftNavigation } from "./support/navigation";
 
 /**
  * Handler coverage report — per-event-type verdicts on what the developer's
@@ -63,7 +64,8 @@ test.describe("Handler coverage", () => {
     // It lands on a control that can do what the copy says: a field that
     // takes the handler's URL, and the button that saves it (#1015).
     await setTarget.click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       /\/dashboard\/settings\?tab=webhooks#forward-target$/,
     );
     await expect(page.getByLabel("Forward target URL")).toBeEditable();

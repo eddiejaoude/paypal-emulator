@@ -43,6 +43,7 @@ function buttons(
       <ApproveButtons
         token="I-OVERLAY1"
         kind="subscription"
+        cardTitleAs={inOverlay ? "h2" : "h1"}
         hasReturnUrl
         cancelUrl={cancelUrl}
         returnsToPayPalEmulator={toPayPalEmulator}
@@ -65,7 +66,7 @@ describe("ApproveButtons and PayPal Emulator's own return leg", () => {
     render(buttons(true, true));
     // No promise of a redirect that will not happen.
     expect(screen.queryByText(/Approving redirects/)).toBeNull();
-    await press("Approve payment");
+    await press("Approve subscription");
     expect(await screen.findByText("Subscription approved")).toBeTruthy();
     expect(
       screen.getByText(/return_url is PayPal Emulator's own approval page/),
@@ -77,7 +78,7 @@ describe("ApproveButtons and PayPal Emulator's own return leg", () => {
   it("settles a cancel in place inside the overlay, and says why", async () => {
     render(buttons(true, true, PAYPAL_EMULATOR_CANCEL));
     await press("Cancel and return");
-    expect(await screen.findByText("Checkout cancelled")).toBeTruthy();
+    expect(await screen.findByText("Subscription not approved")).toBeTruthy();
     expect(
       screen.getByText(/cancel_url is PayPal Emulator's own approval page/),
     ).toBeTruthy();
@@ -89,7 +90,7 @@ describe("ApproveButtons and PayPal Emulator's own return leg", () => {
     approveOrderAction.mockResolvedValueOnce({ success: true, returnUrl: app });
     render(buttons(true, false));
     expect(screen.getByText(/Approving redirects/)).toBeTruthy();
-    await press("Approve payment");
+    await press("Approve subscription");
     await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(app));
   });
 
@@ -100,7 +101,7 @@ describe("ApproveButtons and PayPal Emulator's own return leg", () => {
     });
     render(buttons(false, true));
     expect(screen.getByText(/Approving redirects/)).toBeTruthy();
-    await press("Approve payment");
+    await press("Approve subscription");
     await vi.waitFor(() =>
       expect(assign).toHaveBeenCalledWith(PAYPAL_EMULATOR_RETURN),
     );

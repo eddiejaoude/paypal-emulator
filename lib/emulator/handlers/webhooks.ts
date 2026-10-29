@@ -674,7 +674,13 @@ export async function handleDeleteWebhookEndpoint(
 /**
  * `GET /v1/notifications/webhooks-events/{id}` — the delivery as PayPal
  * stored it. PayPal Emulator keeps the exact body it signed, so this returns the
- * envelope byte-for-byte rather than rebuilding it.
+ * envelope byte-for-byte rather than rebuilding it. That holds on /api/mock
+ * only: through the recording proxy the `self`/`resend` links and the
+ * `resource.links[]` inside it move onto the proxy's base like every other API
+ * link (lib/proxy-links.ts, #1133), so a handler re-verifying the delivered
+ * signature must use the delivered bytes, not this re-read. The path is
+ * deliberately not exempt from that rewrite: following `self` or `resend`
+ * would otherwise leave the proxy.
  * https://developer.paypal.com/docs/api/webhooks/v1/#event_get
  */
 export async function handleGetWebhookEvent(
@@ -772,8 +778,17 @@ export async function handleResendWebhookEvent(
   }
 
   // Fire-and-forget, like the webhooks the money-moving endpoints emit: a
-  // slow handler must never stall the API response.
-  resendWebhookDelivery(event.id, event.rawBody).catch(() => undefined);
+  // slow handler must never stall the API response. A resend that fails
+  // still leaves a log line naming the event, never its body (#869).
+  resendWebhookDelivery(event.id, event.type, event.rawBody).catch(
+    (error: unknown) => {
+      console.warn(
+        "[paypal-emulator] emulated webhook could not be resent",
+        { eventId: event.id, eventType: event.type },
+        error,
+      );
+    },
+  );
   return { status: 202, body: null };
 }
 

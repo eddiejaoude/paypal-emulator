@@ -94,10 +94,10 @@ export async function seedOfflineData(trigger: SyncTrigger): Promise<void> {
 
   // "Reload samples" genuinely means everything, orders the developer
   // created included, so this call owns every source. The clear is INSIDE
-  // replacePayments rather than a step before it: that function reads
-  // `first_seen_at` before it writes, and clearing the table first empties
-  // what it reads, which stamps all 21 sample rows as ingested now and has
-  // the Activity badge announce them as new on every reseed.
+  // replacePayments rather than a step before it: that function upserts the
+  // sample rows it keeps, which leaves their `first_seen_at` alone, and
+  // clearing the table first would stamp all 21 sample rows as ingested now
+  // and have the Activity badge announce them as new on every reseed.
   await replacePayments(mockPayments, "emulator", PAYMENT_SOURCES);
   await setSyncMeta("transactions", mockPayments.length);
 

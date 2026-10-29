@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
+import { waitForSoftNavigation } from "./support/navigation";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -106,7 +107,7 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     await expect(observe).toHaveAttribute("aria-expanded", "true");
     await expect(drawer(page)).toBeVisible();
     await drawer(page).getByRole("link", { name: "Webhooks" }).tap();
-    await expect(page).toHaveURL(/\/dashboard\/webhooks/);
+    await waitForSoftNavigation(page, /\/dashboard\/webhooks/);
     await expect(drawer(page)).toHaveCount(0);
 
     // …and a tap on the backdrop beside the panel dismisses it again.

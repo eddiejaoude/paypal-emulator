@@ -2,6 +2,10 @@ import { expect, test } from "./support/coverage-fixture";
 import { FEATURE_AREAS, FEATURES } from "@/lib/features";
 import { HAND_MAINTAINED_ROUTES } from "../tests/support/hand-maintained-routes";
 import { appPageRoutes } from "./support/routes";
+import {
+  expectSameDocumentURL,
+  waitForSoftNavigation,
+} from "./support/navigation";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -84,7 +88,7 @@ test.describe("Docs", () => {
     await page.goto("/docs");
     const nav = page.getByRole("navigation", { name: "Documentation" });
     await nav.getByRole("link", { name: "Failure simulation" }).click();
-    await expect(page).toHaveURL(/\/docs\/failure-simulation/);
+    await waitForSoftNavigation(page, /\/docs\/failure-simulation/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Failure simulation" }),
     ).toBeVisible();
@@ -110,7 +114,7 @@ test.describe("Docs", () => {
     const first = nav.getByRole("link").first();
     await expect(first).toHaveText("Quick start");
     await first.click();
-    await expect(page).toHaveURL(/\/docs$/);
+    await waitForSoftNavigation(page, /\/docs$/);
     await expect(nav.locator("a[aria-current]")).toHaveCount(1);
     await expect(first).toHaveAttribute("aria-current", "page");
   });
@@ -197,23 +201,16 @@ test.describe("Docs", () => {
       .getByRole("article")
       .getByRole("link", { name: "patching", exact: true })
       .click();
-    await expect(page).toHaveURL(/\/docs\/emulator#patching-an-order$/);
+    await expectSameDocumentURL(page, /\/docs\/emulator#patching-an-order$/);
     await expect(heading).toBeInViewport();
     expect(context.pages()).toHaveLength(1);
   });
 
-  // The link is a `next/link`, so the click is a SOFT navigation, and the
-  // router pushes the new URL only when it commits /docs/emulator. Unless the
-  // link's prefetch won the race with the click, the router has no cached
-  // route tree and navigateToUnknownRoute awaits the server response before
-  // any commit (next's segment-cache/navigation.js), so the URL changing is
-  // the navigation finishing, the soft equivalent of the `load` that
-  // page.goto waits for. waitForURL waits for it on the same
-  // navigation budget goto gets; `expect(page).toHaveURL` gave it the 5s
-  // meant for DOM state, which a server shared with the rest of a loaded
-  // full gate did not answer inside (#816). Once the URL has moved, the
-  // commit that moved it has also rendered and scrolled to the heading, so
-  // the viewport check below is DOM state again.
+  // The link is a `next/link` to another page, so the click is a SOFT
+  // navigation whose URL moves only once the router commits /docs/emulator
+  // (waitForSoftNavigation, e2e/support/navigation.ts; #816). Once the URL
+  // has moved, the commit that moved it has also rendered and scrolled to
+  // the heading, so the viewport check below is DOM state again.
   test("a link to a heading on another docs page lands on it", async ({
     page,
   }) => {
@@ -222,7 +219,7 @@ test.describe("Docs", () => {
       .getByRole("article")
       .getByRole("link", { name: "emulator page", exact: true })
       .click();
-    await page.waitForURL(/\/docs\/emulator#idempotent-replay$/);
+    await waitForSoftNavigation(page, /\/docs\/emulator#idempotent-replay$/);
     await expect(
       page.getByRole("heading", { level: 3, name: "Idempotent replay" }),
     ).toBeInViewport();
@@ -321,10 +318,10 @@ test.describe("Docs", () => {
       .locator("aside")
       .getByRole("link", { name: "Docs", exact: true })
       .click();
-    await expect(page).toHaveURL(/\/docs$/);
+    await waitForSoftNavigation(page, /\/docs$/);
 
     await page.getByRole("link", { name: "← Back to the dashboard" }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await waitForSoftNavigation(page, /\/dashboard$/);
   });
 
   test("the feature matrix lists every feature in the shared list", async ({
@@ -357,7 +354,7 @@ test.describe("Docs", () => {
       .getByRole("navigation", { name: "Documentation" })
       .getByRole("link", { name: "Every feature" })
       .click();
-    await expect(page).toHaveURL(/\/docs\/features$/);
+    await waitForSoftNavigation(page, /\/docs\/features$/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Every feature" }),
     ).toBeVisible();
@@ -377,7 +374,7 @@ test.describe("Docs", () => {
       .getByRole("navigation", { name: "Documentation" })
       .getByRole("link", { name: "Compatibility evidence" })
       .click();
-    await expect(page).toHaveURL(/\/docs\/compatibility$/);
+    await waitForSoftNavigation(page, /\/docs\/compatibility$/);
 
     const article = page.locator("article");
     await expect(
@@ -432,7 +429,7 @@ test.describe("Docs", () => {
     const nav = page.getByRole("navigation", { name: "Documentation" });
     await expect(nav.getByText("Examples")).toBeVisible();
     await nav.getByRole("link", { name: "Next.js checkout" }).click();
-    await expect(page).toHaveURL(/\/docs\/examples\/nextjs-checkout$/);
+    await waitForSoftNavigation(page, /\/docs\/examples\/nextjs-checkout$/);
     await expect(
       page.getByRole("cell", { name: "Buyer captures", exact: true }),
     ).toBeVisible();
@@ -442,7 +439,7 @@ test.describe("Docs", () => {
       .locator("article")
       .getByRole("link", { name: "Next.js checkout" })
       .click();
-    await expect(page).toHaveURL(/\/docs\/examples\/nextjs-checkout$/);
+    await waitForSoftNavigation(page, /\/docs\/examples\/nextjs-checkout$/);
   });
 });
 
@@ -499,7 +496,7 @@ test.describe("Docs on a phone", () => {
     await expect(disclosure).toHaveAttribute("open", /.*/);
 
     await disclosure.getByRole("link", { name: "Failure simulation" }).click();
-    await expect(page).toHaveURL(/\/docs\/failure-simulation/);
+    await waitForSoftNavigation(page, /\/docs\/failure-simulation/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Failure simulation" }),
     ).toBeVisible();
@@ -531,6 +528,6 @@ test.describe("Docs on a phone", () => {
   test("the dashboard link survives the collapse", async ({ page }) => {
     await page.goto("/docs");
     await page.getByRole("link", { name: "← Dashboard" }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await waitForSoftNavigation(page, /\/dashboard$/);
   });
 });

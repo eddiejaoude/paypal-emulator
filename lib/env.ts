@@ -3,6 +3,7 @@ import "server-only";
 import type { PayPalEmulatorMode } from "@/lib/mode-copy";
 import { resolveDbEnv, storedForwardUrlSync } from "@/lib/state-store";
 import { isLocalOrigin } from "@/lib/request-origin";
+import { PROXY_PATH } from "@/lib/proxy-links";
 import { resolveUnverifiedForwardOverride } from "@/lib/webhook-policy";
 
 /**
@@ -173,9 +174,6 @@ export function getPayPalEmulatorOrigin(): string {
   }
   return `http://localhost:${getPayPalEmulatorPort()}`;
 }
-
-/** The path PayPal Emulator's recording proxy answers on, under PayPal Emulator's own origin. */
-const PROXY_PATH = "/api/paypal";
 
 /**
  * The URL a developer points `PAYPAL_API_BASE` at: PayPal Emulator's recording proxy

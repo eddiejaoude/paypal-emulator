@@ -1,5 +1,9 @@
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK, authed, createOrder, disputedCapture } from "./support/api";
+import {
+  expectSameDocumentURL,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
 
@@ -72,7 +76,7 @@ test.describe("API Explorer", () => {
         name: "GET List products /v1/catalogs/products: build request",
       })
       .click();
-    await expect(page).toHaveURL(/\?op=GET\+%2Fv1%2Fcatalogs%2Fproducts/);
+    await expectSameDocumentURL(page, /\?op=GET\+%2Fv1%2Fcatalogs%2Fproducts/);
     await expect(
       page.getByRole("heading", { name: "List products" }),
     ).toBeVisible();
@@ -98,7 +102,7 @@ test.describe("API Explorer", () => {
 
     // The selection IS the URL, so the address bar is a shareable link. The
     // body never goes in it: a draft can hold customer data.
-    await expect(page).toHaveURL(/\?op=POST\+%2Fv2%2Fcheckout%2Forders/);
+    await expectSameDocumentURL(page, /\?op=POST\+%2Fv2%2Fcheckout%2Forders/);
     await expect(
       page.getByRole("heading", { name: "Create order" }),
     ).toBeVisible();
@@ -297,7 +301,8 @@ test.describe("API Explorer", () => {
     // The call went through the recording proxy, so it is on the log, and the
     // link carries the idempotency key that finds it.
     await page.getByRole("link", { name: "Open in API Requests" }).click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/requests?requestId=${encodeURIComponent(requestId)}`,
     );
     await expect(
@@ -488,7 +493,8 @@ test.describe("API Explorer", () => {
     await expect(response).toContainText("5120");
 
     await page.getByRole("link", { name: "Open in API Requests" }).click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/requests?requestId=${encodeURIComponent(requestId)}`,
     );
     await page
@@ -500,7 +506,7 @@ test.describe("API Explorer", () => {
         name: "Open the scenario Insufficient funds in the API Explorer",
       })
       .click();
-    await expect(page).toHaveURL(/scenario=decline-CCREJECT-IF/);
+    await waitForSoftNavigation(page, /scenario=decline-CCREJECT-IF/);
     await expect(page.getByLabel("Test scenario", { exact: true })).toHaveValue(
       "decline-CCREJECT-IF",
     );

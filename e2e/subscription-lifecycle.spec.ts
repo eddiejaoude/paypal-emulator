@@ -5,6 +5,7 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { openSimulateMenu, simulate } from "./support/simulate";
 import { focusByTab } from "./support/focus";
+import { waitForSoftNavigation } from "./support/navigation";
 import {
   MOCK,
   approveOrder,
@@ -1229,7 +1230,7 @@ test.describe("Subscribers list paging", () => {
     await expect(next).toBeFocused();
     await page.keyboard.press("Enter");
 
-    await expect(page).toHaveURL(/\/dashboard\/subscriptions\?page=2$/);
+    await waitForSoftNavigation(page, /\/dashboard\/subscriptions\?page=2$/);
     await expect(pager).toContainText("101 to 150 of 150 subscribers");
     // Announced, not just drawn: the live region is what a screen reader
     // hears after Next, because focus has nowhere left to go on the last page.
@@ -1248,7 +1249,8 @@ test.describe("Subscribers list paging", () => {
       .getByRole("link", { name: rowEmail(101) });
     await focusByTab(page, link);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/customers/${encodeURIComponent(rowEmail(101))}`,
     );
   });
@@ -1278,7 +1280,8 @@ test.describe("Subscribers list paging", () => {
     await focusByTab(page, link);
     await page.keyboard.press("Enter");
 
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/subscriptions?page=2#${rowId(101)}`,
     );
     await expect(
@@ -1295,7 +1298,8 @@ test.describe("Subscribers list paging", () => {
     const entry = page.getByRole("link", { name: "Subscription active" });
     await focusByTab(page, entry);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/subscriptions?page=2#${rowId(101)}`,
     );
     await expect(page.locator(`tr[id="${rowId(101)}"]`)).toBeInViewport();
@@ -1304,14 +1308,13 @@ test.describe("Subscribers list paging", () => {
   // The same link opened as a document (new tab, pasted, bookmarked). The
   // page streams, so its redirect arrives as a meta tag that Next turns into
   // a hard location.replace(), and that load ended on the right URL and page
-  // with the window still at the top (#716).
+  // with the window still at the top (#716). That second load is one goto
+  // did not wait for, so the URL is waited for, not asserted (#930).
   test("a subscriber link opened as a document lands on the row", async ({
     page,
   }) => {
     await page.goto(`/dashboard/subscriptions?subscription=${rowId(TOTAL)}`);
-    await expect(page).toHaveURL(
-      `/dashboard/subscriptions?page=2#${rowId(TOTAL)}`,
-    );
+    await page.waitForURL(`/dashboard/subscriptions?page=2#${rowId(TOTAL)}`);
     await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeInViewport();
   });
 
@@ -1323,9 +1326,7 @@ test.describe("Subscribers list paging", () => {
     await page.goto(
       `/dashboard/subscriptions?subscription=${rowId(TOTAL)}&subscription=${rowId(101)}`,
     );
-    await expect(page).toHaveURL(
-      `/dashboard/subscriptions?page=2#${rowId(TOTAL)}`,
-    );
+    await page.waitForURL(`/dashboard/subscriptions?page=2#${rowId(TOTAL)}`);
     await expect(page.locator(`tr[id="${rowId(TOTAL)}"]`)).toBeVisible();
   });
 });

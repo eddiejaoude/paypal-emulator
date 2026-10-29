@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
 import { authed, PROXY } from "./support/api";
+import { waitForSoftNavigation } from "./support/navigation";
 import {
   expectNoSeriousA11yViolations,
   expectNoViolationsOfRule,
@@ -100,7 +101,10 @@ test("a run of failing calls moves the API count and links to those calls", asyn
   );
   await notFound.first().click();
 
-  await expect(page).toHaveURL(/\/dashboard\/requests\?health=api%3Anot-found/);
+  await waitForSoftNavigation(
+    page,
+    /\/dashboard\/requests\?health=api%3Anot-found/,
+  );
   await expect(
     page.getByText("Calls behind one health count", { exact: true }),
   ).toBeVisible();
@@ -121,7 +125,10 @@ test("a run of failing calls moves the API count and links to those calls", asyn
   const filters = page.getByRole("region", { name: "Search and filter" });
   await filters.getByLabel("Search", { exact: true }).fill(`${run}-1`);
   await filters.getByLabel("Search", { exact: true }).press("Enter");
-  await expect(page).toHaveURL(/[?&]q=.+&health=api%3Anot-found&from=.+&to=/);
+  await waitForSoftNavigation(
+    page,
+    /[?&]q=.+&health=api%3Anot-found&from=.+&to=/,
+  );
   await expect(
     page.getByText("Calls behind one health count", { exact: true }),
   ).toBeVisible();
@@ -171,7 +178,14 @@ test("a handler answering 500 counts against the handler, not the API", async ({
       .getByRole("region", { name: "Your webhook handler" })
       .getByRole("link", { name: /^5xx: \d+ attempts?$/ })
       .click({ timeout: 1_000 });
-    await expect(page).toHaveURL(/\/dashboard\/webhooks\?health=handler%3A5xx/);
+    // Bounded inside the retry: an unbounded wait would hold the test's 30s
+    // past this loop's 15s, so an attempt whose URL never moved could not
+    // fail and be retried. The skeleton wait only starts once it has moved.
+    await waitForSoftNavigation(
+      page,
+      /\/dashboard\/webhooks\?health=handler%3A5xx/,
+      { timeout: 5_000 },
+    );
     await expect(
       page.getByRole("row", { name: new RegExp(eventId) }).first(),
     ).toBeVisible({ timeout: 1_000 });
@@ -208,7 +222,7 @@ test("the window selector is keyboard reachable and says which window is shown",
   const day = selector.getByRole("link", { name: "Last 24 hours" });
   await day.focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/window=24h/);
+  await waitForSoftNavigation(page, /window=24h/);
   await expect(
     page
       .getByRole("navigation", { name: "Time window" })

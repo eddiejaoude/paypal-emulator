@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { approvedSubscription, createOrder } from "./support/api";
+import { waitForSoftNavigation } from "./support/navigation";
 import { SAMPLE_PLAN_NAMES } from "@/lib/sample-ids";
 
 /**
@@ -47,13 +48,15 @@ test.describe("Approval overlay", () => {
 
     // The consent rendered in the dialog, URL masked to /approve
     await expect(dialog(page).getByText("$81.00")).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/approve\\?token=${id}`));
+    await waitForSoftNavigation(page, new RegExp(`/approve\\?token=${id}`));
 
     // …but the Payments page is still there beneath it
     await expect(
       page.getByRole("heading", { name: "Payments", exact: true }),
     ).toBeVisible();
 
+    // Closing is router.back(): a history traversal the router restores from
+    // its own cache, so the URL is DOM state here, not a server round trip.
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/dashboard\/payments/);
@@ -105,7 +108,7 @@ test.describe("Approval overlay", () => {
     await expect(dialog(page)).toBeVisible();
     await expect(async () => {
       await dialog(page)
-        .getByRole("button", { name: "Approve payment" })
+        .getByRole("button", { name: "Approve plan change" })
         .click();
       await expect(dialog(page).getByText("Plan change approved")).toBeVisible({
         timeout: 2_000,

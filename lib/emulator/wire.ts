@@ -826,9 +826,14 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   const links: Link[] = [
     selfLink(`${getMockPublicUrl()}/v2/payments/captures/${captureId}`),
   ];
-  // Offered only while the capture still has a refundable balance: a declined
-  // capture moved no money and a fully refunded one has none left.
-  if (status !== "DECLINED" && status !== "REFUNDED") {
+  // Every capture but a DECLINED one offers `refund`, a fully REFUNDED one
+  // included, because that is what sandbox sends (measured 2026-10-29 for
+  // #771 on the contract card): a REFUNDED capture's read, and the capture
+  // inside its order's read, carry self, refund and up, and a second refund
+  // is then refused 422 CAPTURE_FULLY_REFUNDED. A capture declined by
+  // CCREJECT-REFUSED carries self and up alone, in the create and in its
+  // read. The link names the call, not a promise that it will succeed.
+  if (status !== "DECLINED") {
     links.push(
       selfLink(
         `${getMockPublicUrl()}/v2/payments/captures/${captureId}/refund`,
@@ -1806,8 +1811,8 @@ export function buildSubscriptionTransactions(input: {
 // ─── Subscriptions v1: plans and billing cycles ──────────────────────────────
 
 export interface BillingCycleInput {
-  price: number;
-  currency: string;
+  /** The REGULAR cycle's fixed price; null when the plan states none. */
+  price: PayPalEmulatorMoney | null;
   interval: string;
   intervalCount: number;
   trial?: { price: number; days: number };
@@ -1817,11 +1822,15 @@ export interface BillingCycleInput {
  * A plan's `billing_cycles[]`: the TRIAL cycle first (sequence 1) when there
  * is one, then the REGULAR cycle, each with its own pricing scheme.
  * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_get
+ *
+ * A plan with no fixed price (one a sync read from a tiered plan, #890) gets
+ * no `pricing_scheme` at all rather than one of 0 USD. Its trial, which a
+ * synced plan never carries, would have no currency to be priced in either.
  */
 export function buildBillingCycles(
   input: BillingCycleInput,
 ): Array<Record<string, unknown>> {
-  const { price, currency, interval, intervalCount, trial } = input;
+  const { price, interval, intervalCount, trial } = input;
   const cycles: Array<Record<string, unknown>> = [];
   if (trial) {
     cycles.push({
@@ -1829,7 +1838,11 @@ export function buildBillingCycles(
       sequence: 1,
       total_cycles: 1,
       frequency: { interval_unit: "DAY", interval_count: trial.days },
-      pricing_scheme: { fixed_price: money(trial.price, currency) },
+      ...(price
+        ? {
+            pricing_scheme: { fixed_price: money(trial.price, price.currency) },
+          }
+        : {}),
     });
   }
   cycles.push({
@@ -1837,7 +1850,9 @@ export function buildBillingCycles(
     sequence: trial ? 2 : 1,
     total_cycles: 0,
     frequency: { interval_unit: interval, interval_count: intervalCount },
-    pricing_scheme: { fixed_price: money(price, currency) },
+    ...(price
+      ? { pricing_scheme: { fixed_price: money(price.amount, price.currency) } }
+      : {}),
   });
   return cycles;
 }
@@ -1848,8 +1863,12 @@ export interface PlanInput {
   name: string;
   description?: string;
   status: string;
-  /** The plan's own currency, for the setup fee PayPal defaults to zero. */
-  currency: string;
+  /**
+   * The plan's own currency, for the setup fee PayPal defaults to zero; null
+   * for a plan that states no fixed price, which then names no setup fee
+   * rather than zero of a currency nobody stated (#890).
+   */
+  currency: string | null;
   billingCycles: Array<Record<string, unknown>>;
   createTime: string;
   updateTime?: string;
@@ -1915,7 +1934,7 @@ export function buildPlan(input: PlanInput): Record<string, unknown> {
       service_type: "PREPAID",
       auto_bill_outstanding: true,
       // PayPal defaults an unset setup fee to zero rather than omitting it.
-      setup_fee: money(0, currency),
+      ...(currency ? { setup_fee: money(0, currency) } : {}),
       setup_fee_failure_action: "CONTINUE",
       payment_failure_threshold: 3,
     },

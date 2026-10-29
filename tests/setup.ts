@@ -19,7 +19,8 @@
  *    synchronized so static imports receive the guarded functions too.
  * 3. The child-process launchers are patched, for the one case the
  *    quarantine cannot reach: an environment a test builds from scratch
- *    rather than inherits.
+ *    rather than inherits. That includes the launchers `util.promisify`
+ *    hands back for `exec` and `execFile` (#1138).
  * 4. An inherited `PORT` is removed. PayPal Emulator derives its own origin, its
  *    emulator URLs and its tunnel target from the port Next is bound to
  *    (lib/env.ts `getPayPalEmulatorPort`), so a `PORT` left in the developer's shell
@@ -34,6 +35,7 @@
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { promisify } from "node:util";
 import {
   QUARANTINE_DATA_DIR,
   refuseChildDataDir,
@@ -254,27 +256,59 @@ function curatedEnvironment(
   return null;
 }
 
+/** `original`, refusing a hand-built environment before it launches a child. */
+function guardEnvironmentArgument(
+  label: string,
+  original: PathFunction,
+): PathFunction {
+  return new Proxy(original, {
+    apply(method, thisArg, args) {
+      const env = curatedEnvironment(args);
+      if (env !== null) {
+        const reason = refuseChildDataDir(env.PAYPAL_EMULATOR_DATA_DIR);
+        if (reason !== null) {
+          throw refusal(
+            `Refusing to launch ${label} with a hand-built environment`,
+            `${reason}. A child inherits nothing this process was not asked to pass on, so whatever it runs would resolve its own data directory`,
+          );
+        }
+      }
+      return Reflect.apply(method, thisArg, args);
+    },
+  });
+}
+
 function guardChildProcessEnvironments(): void {
   for (const name of childProcessLaunchers) {
     const original: unknown = Reflect.get(childProcess, name);
     if (!isPathFunction(original)) continue;
 
-    const guarded = new Proxy(original, {
-      apply(method, thisArg, args) {
-        const env = curatedEnvironment(args);
-        if (env !== null) {
-          const reason = refuseChildDataDir(env.PAYPAL_EMULATOR_DATA_DIR);
-          if (reason !== null) {
-            throw refusal(
-              `Refusing to launch ${name} with a hand-built environment`,
-              `${reason}. A child inherits nothing this process was not asked to pass on, so whatever it runs would resolve its own data directory`,
-            );
-          }
-        }
-        return Reflect.apply(method, thisArg, args);
+    const guarded = guardEnvironmentArgument(name, original);
+    const custom: unknown = Reflect.get(original, promisify.custom);
+    if (!isPathFunction(custom)) {
+      Reflect.set(childProcess, name, guarded);
+      continue;
+    }
+
+    // `exec` and `execFile` carry a second launcher on
+    // `[util.promisify.custom]`, which is what `promisify(execFile)` returns
+    // and which never calls through the guarded function (#1138). Unlike
+    // `realpathSync.native` above it cannot be replaced on the original:
+    // Node defines it non-writable and non-configurable, and for such a
+    // property a Proxy `get` trap must report the target's own value. So
+    // these two are replaced by a plain function that forwards to the
+    // guarded proxy and carries a guarded copy of the custom launcher.
+    const launcher = function (this: unknown, ...args: unknown[]): unknown {
+      return Reflect.apply(guarded, this, args);
+    };
+    Object.defineProperties(launcher, {
+      name: { value: name },
+      length: { value: original.length },
+      [promisify.custom]: {
+        value: guardEnvironmentArgument(`promisify(${name})`, custom),
       },
     });
-    Reflect.set(childProcess, name, guarded);
+    Reflect.set(childProcess, name, launcher);
   }
 }
 

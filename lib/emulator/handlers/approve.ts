@@ -80,14 +80,13 @@ export async function handleApprove(
       await updateSubscriberPlan(token, {
         planId: revise.planId,
         planName: revise.planName,
-        price: { amount: revise.price, currency: revise.currency },
+        price: revise.price,
       });
       clearPendingRevise(token);
       fireWebhook(WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED, {
         id: sub.id,
         type: "subscription",
-        amount: revise.price,
-        currency: revise.currency,
+        ...revise.price,
         customer: sub.email,
         planId: revise.planId,
         planName: revise.planName,
@@ -123,7 +122,7 @@ export async function handleApprove(
       // trial end, and the first real PAYMENT.SALE.COMPLETED only fires when
       // the trial converts (the row's "End trial" button, standing in for
       // the calendar).
-      const plans = await getSyncedPlans().catch(() => []);
+      const plans = await getSyncedPlans();
       const plan = plans.find((p) => p.id === sub.planId);
       const trialDays = plan?.trial?.days;
       const nextBilling = new Date(Date.now() + (trialDays ?? 30) * 86_400_000)

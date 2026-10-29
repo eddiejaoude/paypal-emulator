@@ -2,6 +2,7 @@ import { loadCatalogView } from "@/lib/catalog/view";
 import { offlinePlanId } from "@/lib/catalog/ids";
 import { CatalogApply } from "@/components/dashboard/catalog-apply";
 import { CatalogEditor } from "@/components/dashboard/catalog";
+import { PlanPrice } from "@/components/dashboard/plan-price";
 import { fmtCurrency } from "@/lib/format";
 import { catalogTargetLabel } from "@/lib/catalog/present";
 import { LEAVE_SNAPSHOT_ACTION, SNAPSHOT_LABEL } from "@/lib/mode-copy";
@@ -382,8 +383,12 @@ export default async function CatalogPage() {
                         <td className="px-4 py-3 font-mono text-[11px] text-zinc-400">
                           {pl.id}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-zinc-300">
-                          {fmtCurrency(pl.price, pl.currency)}
+                        <td className="px-4 py-3 text-right">
+                          <PlanPrice
+                            price={pl.price}
+                            align="end"
+                            className="text-zinc-300"
+                          />
                         </td>
                         <td className="px-4 py-3 text-xs text-zinc-400">
                           {intervalLabel(pl.interval, pl.intervalCount)}

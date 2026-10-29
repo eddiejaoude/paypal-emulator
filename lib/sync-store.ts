@@ -236,6 +236,52 @@ export async function hasSyncedTransactions(): Promise<boolean> {
 }
 
 /**
+ * The columns an upsert of a payment row refreshes from the incoming record,
+ * in the order paymentInsert binds them. One list, so the SET clause and the
+ * "would this change anything" test cannot drift apart. `source` has its own
+ * rule (nextPaymentSourceSql) and `first_seen_at` is written once, so
+ * neither is here.
+ */
+const PAYMENT_REFRESHED_COLUMNS = [
+  "transaction_id",
+  "kind",
+  "event_code",
+  "status",
+  "amount",
+  "currency",
+  "fee",
+  "paypal_reference_id",
+  "paypal_reference_id_type",
+  "refunded_amount",
+  "customer",
+  "customer_name",
+  "created_at",
+  "updated_at",
+  "intent",
+  "raw",
+] as const;
+
+/** paymentInsert's target and column list, built once. */
+const PAYMENT_INSERT_SQL = `INSERT INTO synced_transactions
+            (row_key, ${PAYMENT_REFRESHED_COLUMNS.join(", ")}, source,
+             first_seen_at)`;
+
+/** One `?` per PAYMENT_REFRESHED_COLUMNS entry, built once. */
+const PAYMENT_REFRESHED_PLACEHOLDERS = PAYMENT_REFRESHED_COLUMNS.map(
+  () => "?",
+).join(", ");
+
+/** `transaction_id = excluded.transaction_id, …`, built once. */
+const PAYMENT_REFRESH_SET_SQL = PAYMENT_REFRESHED_COLUMNS.map(
+  (column) => `${column} = excluded.${column}`,
+).join(",\n            ");
+
+/** True when the incoming record differs in any refreshed column. */
+const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
+  (column) => `synced_transactions.${column} IS NOT excluded.${column}`,
+).join("\n             OR ");
+
+/**
  * The column list + values for one payment row, shared by both writers.
  *
  * Rows are keyed by `row_key` — PayPal Emulator's key, never PayPal's transaction_id.
@@ -252,10 +298,13 @@ export async function hasSyncedTransactions(): Promise<boolean> {
  * rows that still share an identity numbered apart — so a repeat at this
  * level means the caller handed us the same row twice.
  *
- * `firstSeenAt` is the row's INGEST time and is written once: the conflict
+ * `first_seen_at` is the row's INGEST time and is written once: the conflict
  * clause leaves it alone, so a re-sync that advances a payment's status does
- * not re-announce it as new activity. replacePayments empties the table
- * first, so it reads the stored values and hands each row its own back.
+ * not re-announce it as new activity. A NEW row takes it from the stored row
+ * `inheritFirstSeenFrom` names when there is one (the observation a
+ * reporting row supersedes, see replacePayments), else `firstSeenAt`. The
+ * lookup is a subquery in the statement rather than a read before it, so it
+ * sees the table the write sees.
  *
  * `source` is passed in rather than read off the record, because provenance
  * is a fact about how the row reached PayPal Emulator, not a field of the PayPal
@@ -266,46 +315,52 @@ export async function hasSyncedTransactions(): Promise<boolean> {
  * (types/index.ts): a proxied answer for an order a capture event already
  * confirmed updates the row's fields and leaves it `webhook`. The rule lives
  * in the statement rather than at the call sites so no writer can downgrade
- * a row by forgetting to check (#334).
+ * a row by forgetting to check (#334). The one exception is a row whose
+ * provenance the caller OWNS (replacePayments): that row is the caller's to
+ * replace, so it takes `source` whatever its rank.
+ *
+ * The update only runs when it would change something, which makes the
+ * statement's `rowsAffected` the answer to "did this row read differently
+ * afterwards": 1 for an insert or a real rewrite, 0 for a no-op. Every
+ * stored column is compared, not just `raw`, because the in-place setters
+ * below (setPaymentStatus and friends) move a column without touching `raw`,
+ * and a reseed has to put those back.
  */
 function paymentInsert(
   payment: PaymentRecord,
   source: PaymentSource,
-  firstSeenAt: string = nowIso(),
+  {
+    firstSeenAt = nowIso(),
+    inheritFirstSeenFrom = null,
+    owned = [],
+  }: {
+    firstSeenAt?: string;
+    inheritFirstSeenFrom?: string | null;
+    owned?: readonly PaymentSource[];
+  } = {},
 ): {
   sql: string;
   args: (string | number | null)[];
 } {
   const transaction = isPaymentTransaction(payment) ? payment : null;
+  const nextSource = nextPaymentSourceSql(owned);
+  const firstSeen =
+    inheritFirstSeenFrom === null
+      ? { sql: "?", args: [firstSeenAt] }
+      : {
+          sql: `COALESCE((SELECT first_seen_at FROM synced_transactions
+                           WHERE row_key = ?), ?)`,
+          args: [inheritFirstSeenFrom, firstSeenAt],
+        };
   return {
-    sql: `INSERT INTO synced_transactions
-            (row_key, transaction_id, kind, event_code, status, amount,
-             currency, fee, paypal_reference_id, paypal_reference_id_type,
-             refunded_amount, customer, customer_name, created_at, updated_at,
-             intent, raw, source, first_seen_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    sql: `${PAYMENT_INSERT_SQL}
+          VALUES (?, ${PAYMENT_REFRESHED_PLACEHOLDERS}, ?, ${firstSeen.sql})
           ON CONFLICT(row_key) DO UPDATE SET
-            transaction_id           = excluded.transaction_id,
-            kind                     = excluded.kind,
-            event_code               = excluded.event_code,
-            status                   = excluded.status,
-            amount                   = excluded.amount,
-            currency                 = excluded.currency,
-            fee                      = excluded.fee,
-            paypal_reference_id      = excluded.paypal_reference_id,
-            paypal_reference_id_type = excluded.paypal_reference_id_type,
-            refunded_amount          = excluded.refunded_amount,
-            customer                 = excluded.customer,
-            customer_name            = excluded.customer_name,
-            created_at               = excluded.created_at,
-            updated_at               = excluded.updated_at,
-            intent                   = excluded.intent,
-            raw                      = excluded.raw,
-            source                   = CASE
-              WHEN ${sourceRankSql("excluded.source")} >= ${sourceRankSql("synced_transactions.source")}
-              THEN excluded.source
-              ELSE synced_transactions.source
-            END`,
+            ${PAYMENT_REFRESH_SET_SQL},
+            source = ${nextSource}
+          WHERE ${PAYMENT_REFRESH_DIFFERS_SQL}
+             OR synced_transactions.source IS NOT ${nextSource}`,
+    // In PAYMENT_REFRESHED_COLUMNS order, between the key and the source.
     args: [
       // An order's row key is its Orders v2 id; a reporting row's was minted
       // by withRowKey() at the mapping boundary and travels in `id`.
@@ -335,9 +390,27 @@ function paymentInsert(
       orderIntent(payment) ?? null,
       JSON.stringify(payment),
       source,
-      firstSeenAt,
+      ...firstSeen.args,
     ],
   };
+}
+
+/**
+ * The provenance a conflicting payment upsert leaves on the row, as SQL: the
+ * incoming `source` when the stored one is `owned` or ranks no higher,
+ * otherwise the stored one (see paymentInsert).
+ */
+function nextPaymentSourceSql(owned: readonly PaymentSource[]): string {
+  // Filtered through the checked-in tuple so only its literals reach the SQL.
+  const replaced = PAYMENT_SOURCES.filter((source) => owned.includes(source));
+  const ownedRule =
+    replaced.length === 0
+      ? ""
+      : `WHEN ${sourceInSql(replaced, "synced_transactions.source")} THEN excluded.source `;
+  return `(CASE ${ownedRule}WHEN ${sourceRankSql("excluded.source")} >= ${sourceRankSql("synced_transactions.source")}
+            THEN excluded.source
+            ELSE synced_transactions.source
+          END)`;
 }
 
 /** PayPal Emulator's key for a payment row — see paymentInsert. */
@@ -367,11 +440,12 @@ function paymentRowKey(payment: PaymentRecord): string {
  * provenance, deleted it.
  *
  * The reseed's clear lives HERE rather than in a separate call before it,
- * because the read below is what carries `first_seen_at` forward: clearing
- * the table first empties that map, and every sample row is then stamped as
- * ingested now, which the Activity badge reports as two dozen new items on
- * every reseed. Inside the batch it is also one transaction, so no reader
- * ever sees the table empty.
+ * because the rows it keeps are upserted rather than deleted and written
+ * again, which is what carries `first_seen_at` forward: clearing the table
+ * first loses it, and every sample row is then stamped as ingested now,
+ * which the Activity badge reports as two dozen new items on every reseed.
+ * Inside the batch it is also one transaction, so no reader ever sees the
+ * table empty.
  *
  * An observed row IS removed when its replacement arrives: a reporting row
  * whose reference pair names an order ('ODR') supersedes the observation of
@@ -390,6 +464,17 @@ function paymentRowKey(payment: PaymentRecord): string {
  * rewritten with different content or provenance, removed, or superseded.
  * A sync whose answer matched what was stored reports 0, which is what lets
  * it stay silent instead of re-rendering every open tab (#334).
+ *
+ * Every decision is made by the statements themselves, inside the one write
+ * transaction, and the counts are their `rowsAffected` (#873). This used to
+ * read every stored row, `raw` JSON included, into memory first, outside the
+ * transaction: it cost a full copy of the table on every sync, and a capture
+ * webhook that wrote its observation between that read and the write was
+ * missed by the supersede, so the payment was listed twice until the next
+ * sync. Not an interactive `db.transaction()`: lib/db.ts pins the client to
+ * one connection, and @libsql/client 0.18 rejects every other query with
+ * TRANSACTION_ACTIVE while a transaction holds it, so each page render
+ * during a sync would fail. A batch runs start to finish without yielding.
  */
 export async function replacePayments(
   payments: PaymentRecord[],
@@ -397,10 +482,9 @@ export async function replacePayments(
   owned: readonly PaymentSource[],
 ): Promise<{ removed: number; changed: number }> {
   const db = await getDb();
-  const existing = await db.execute(
-    `SELECT row_key, first_seen_at, source, raw FROM synced_transactions`,
-  );
-  const incoming = new Set(payments.map(paymentRowKey));
+  // Bound as ONE JSON parameter and read back through json_each, so a sync
+  // of any size stays far below SQLite's bound-variable limit.
+  const incomingKeys = JSON.stringify(payments.map(paymentRowKey));
 
   // The order a reporting row is the published record OF, or null. PayPal
   // states the reference id means nothing without its type, so only 'ODR'
@@ -412,88 +496,73 @@ export async function replacePayments(
     return orderRowKey(payment.paypalReferenceId);
   };
 
-  const supersededOrderKeys = new Set(
-    payments.flatMap((payment) => referencedOrderKey(payment) ?? []),
-  );
+  const supersededOrderKeys = JSON.stringify([
+    ...new Set(
+      payments.flatMap((payment) => referencedOrderKey(payment) ?? []),
+    ),
+  ]);
+  const ownedSql = owned.map(() => "?").join(", ");
 
-  // Dynamic keys, built per call from whatever is stored.
-  const firstSeenAt = new Map<string, string>();
-  // What each stored row says now, to tell a rewrite from a no-op.
-  const storedContent = new Map<string, string>();
-  const supersededKeys: string[] = [];
-  let removed = 0;
-  for (const row of existing.rows) {
-    const key = String(row.row_key);
-    const rowSource = parseEnum(row.source, PAYMENT_SOURCES, "reporting");
-    const seen = row.first_seen_at ? String(row.first_seen_at) : null;
-    if (seen) firstSeenAt.set(key, seen);
-    storedContent.set(key, `${rowSource}\u0000${String(row.raw ?? "")}`);
-
-    if (owned.includes(rowSource)) {
-      if (!incoming.has(key)) removed += 1;
-      continue;
-    }
-    // Only an observation is superseded. An emulator row is the offline
-    // ledger, not a guess waiting to be confirmed, and no reporting row can
-    // name one anyway: the two never share a database file.
-    if (!OBSERVED_PAYMENT_SOURCES.includes(rowSource)) continue;
-    if (!supersededOrderKeys.has(key)) continue;
-    supersededKeys.push(key);
-  }
-
-  const rewritten = payments.filter(
-    (payment) =>
-      storedContent.get(paymentRowKey(payment)) !==
-      `${source}\u0000${JSON.stringify(payment)}`,
-  ).length;
-
-  // The observation's ingest time belongs to the payment, not to the row
-  // that happened to carry it, so the reporting row that replaces it starts
-  // from when PayPal Emulator first saw the payment.
-  const inheritedFirstSeen = (payment: PaymentRecord): string | null => {
-    const key = referencedOrderKey(payment);
-    return key === null ? null : (firstSeenAt.get(key) ?? null);
-  };
-
-  // One batch = one transaction: readers never see a half-replaced table,
-  // and a mid-sync failure rolls back to the previous dataset.
+  // Order matters: the upserts run first so a new reporting row can still
+  // read the ingest time off the observation it supersedes (the
+  // observation's ingest time belongs to the payment, not to the row that
+  // happened to carry it), and the deletes after it touch no incoming key.
   const now = nowIso();
-  await db.batch(
+  const results = await db.batch(
     [
+      ...payments.map((payment) =>
+        paymentInsert(payment, source, {
+          firstSeenAt: now,
+          inheritFirstSeenFrom: referencedOrderKey(payment),
+          owned,
+        }),
+      ),
+      // Only an observation is superseded. An emulator row is the offline
+      // ledger, not a guess waiting to be confirmed, and no reporting row
+      // can name one anyway: the two never share a database file. An owned
+      // row is the caller's to keep or remove, so it is counted below.
       {
         sql: `DELETE FROM synced_transactions
-               WHERE source IN (${owned.map(() => "?").join(", ")})`,
-        args: [...owned],
+               WHERE row_key IN (SELECT value FROM json_each(?))
+                 AND row_key NOT IN (SELECT value FROM json_each(?))
+                 AND ${OBSERVED_SOURCE_SQL}
+                 AND source NOT IN (${ownedSql})`,
+        args: [supersededOrderKeys, incomingKeys, ...owned],
       },
-      ...supersededKeys.map((key) => ({
-        sql: `DELETE FROM synced_transactions WHERE row_key = ?`,
-        args: [key],
-      })),
-      ...payments.map((payment) =>
-        paymentInsert(
-          payment,
-          source,
-          firstSeenAt.get(paymentRowKey(payment)) ??
-            inheritedFirstSeen(payment) ??
-            now,
-        ),
-      ),
+      {
+        sql: `DELETE FROM synced_transactions
+               WHERE source IN (${ownedSql})
+                 AND row_key NOT IN (SELECT value FROM json_each(?))`,
+        args: [...owned, incomingKeys],
+      },
     ],
     "write",
   );
-  return { removed, changed: removed + supersededKeys.length + rewritten };
+  // One result per statement, in order, so these are the two deletes; the
+  // fallback is only there for the index type.
+  const [supersede, removal] = results.slice(payments.length);
+  const superseded = supersede?.rowsAffected ?? 0;
+  const removed = removal?.rowsAffected ?? 0;
+  const rewritten = results
+    .slice(0, payments.length)
+    .reduce((sum, result) => sum + result.rowsAffected, 0);
+  return { removed, changed: removed + superseded + rewritten };
 }
 
 /**
- * A `source IN (...)` predicate over one of the checked-in source tuples.
+ * A `source IN (...)` predicate over one of the checked-in source tuples,
+ * against the bare `source` column unless a qualified one is named.
  *
  * The literals come from types/index.ts and can never be user input, which
  * is what makes interpolating them safe. One home for the quoting because
  * two predicates over the same column now exist, and a hand-written second
  * one is how a scoped query quietly stops being scoped.
  */
-function sourceInSql(sources: readonly PaymentSource[]): string {
-  return `source IN (${sources.map((source) => `'${source}'`).join(", ")})`;
+function sourceInSql(
+  sources: readonly PaymentSource[],
+  column = "source",
+): string {
+  return `${column} IN (${sources.map((source) => `'${source}'`).join(", ")})`;
 }
 
 /**
@@ -1233,6 +1302,45 @@ function swapChanges(
   return written.length + dropped.length;
 }
 
+const PLAN_COLUMNS =
+  "id, product_id, name, description, price, currency, price_known, " +
+  "interval_unit, interval_count, subscribers, status, trial_price, " +
+  "trial_days, created_at, billing_cycles";
+
+/**
+ * One plan row, written the same way by a sync and by the emulator's create.
+ * No price is written as 0 and '' with price_known 0, the way a subscriber's
+ * is: the row never names a currency PayPal did not (#890).
+ *
+ * `verb` is the caller's: a create replaces a plan of the same id, while the
+ * full swap in replacePlans keeps a plain INSERT, as replaceProducts does, so
+ * a duplicate id in PayPal's list fails the batch and leaves the stored rows.
+ */
+function planInsert(p: BillingPlan, verb: "INSERT" | "INSERT OR REPLACE") {
+  return {
+    sql: `${verb} INTO synced_plans (${PLAN_COLUMNS}, raw)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      p.id,
+      p.productId ?? null,
+      p.name,
+      p.description,
+      p.price?.amount ?? 0,
+      p.price?.currency ?? "",
+      p.price ? 1 : 0,
+      p.interval,
+      p.intervalCount,
+      p.subscribers,
+      p.status,
+      p.trial?.price ?? null,
+      p.trial?.days ?? null,
+      toUtcIso(p.createdAt),
+      p.billingCycles ? JSON.stringify(p.billingCycles) : null,
+      JSON.stringify(p),
+    ],
+  };
+}
+
 /** Swap the stored plans for `plans`; `changed` as in {@link swapChanges}. */
 export async function replacePlans(
   plans: BillingPlan[],
@@ -1245,33 +1353,7 @@ export async function replacePlans(
   );
   // Atomic swap — see replacePayments.
   await db.batch(
-    [
-      `DELETE FROM synced_plans`,
-      ...plans.map((p) => ({
-        sql: `INSERT INTO synced_plans
-                (id, product_id, name, description, price, currency,
-                 interval_unit, interval_count, subscribers, status,
-                 trial_price, trial_days, created_at, billing_cycles, raw)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [
-          p.id,
-          p.productId ?? null,
-          p.name,
-          p.description,
-          p.price,
-          p.currency,
-          p.interval,
-          p.intervalCount,
-          p.subscribers,
-          p.status,
-          p.trial?.price ?? null,
-          p.trial?.days ?? null,
-          toUtcIso(p.createdAt),
-          p.billingCycles ? JSON.stringify(p.billingCycles) : null,
-          JSON.stringify(p),
-        ],
-      })),
-    ],
+    [`DELETE FROM synced_plans`, ...plans.map((p) => planInsert(p, "INSERT"))],
     "write",
   );
   return { changed };
@@ -1281,9 +1363,7 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
   const db = await getDb();
   // Negative LIMIT = unbounded; see getSyncedPayments.
   const result = await db.execute({
-    sql: `SELECT id, product_id, name, description, price, currency,
-                 interval_unit, interval_count, subscribers, status,
-                 trial_price, trial_days, created_at, billing_cycles
+    sql: `SELECT ${PLAN_COLUMNS}
           FROM synced_plans ORDER BY created_at DESC LIMIT ?`,
     args: [limit ?? -1],
   });
@@ -1308,8 +1388,12 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
       ...(row.product_id ? { productId: String(row.product_id) } : {}),
       name: String(row.name),
       description: String(row.description),
-      price: Number(row.price),
-      currency: String(row.currency),
+      // Null where price_known says the plan states no fixed price: the
+      // price and currency columns then hold 0 and '' and mean nothing.
+      price:
+        Number(row.price_known) === 0
+          ? null
+          : { amount: Number(row.price), currency: String(row.currency) },
       interval: parseEnum(row.interval_unit, PLAN_INTERVALS, "MONTH"),
       intervalCount: Number(row.interval_count),
       subscribers: Number(row.subscribers),
@@ -1329,38 +1413,20 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
 /** Insert a single plan (emulator plan-create endpoint). */
 export async function insertPlan(plan: BillingPlan): Promise<void> {
   const db = await getDb();
-  await db.execute({
-    sql: `INSERT OR REPLACE INTO synced_plans
-            (id, product_id, name, description, price, currency,
-             interval_unit, interval_count, subscribers, status,
-             trial_price, trial_days, created_at, billing_cycles, raw)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      plan.id,
-      plan.productId ?? null,
-      plan.name,
-      plan.description,
-      plan.price,
-      plan.currency,
-      plan.interval,
-      plan.intervalCount,
-      plan.subscribers,
-      plan.status,
-      plan.trial?.price ?? null,
-      plan.trial?.days ?? null,
-      toUtcIso(plan.createdAt),
-      plan.billingCycles ? JSON.stringify(plan.billingCycles) : null,
-      JSON.stringify(plan),
-    ],
-  });
+  await db.execute(planInsert(plan, "INSERT OR REPLACE"));
 }
 
-/** Set a plan's price in place (backs the update-pricing-schemes endpoint). */
-export async function setPlanPrice(id: string, price: number): Promise<void> {
+/**
+ * Set a plan's price in place (backs the update-pricing-schemes endpoint).
+ * Amount and currency together, so a plan stored with no fixed price is
+ * priced in the currency the new scheme names rather than an older one.
+ */
+export async function setPlanPrice(id: string, price: Money): Promise<void> {
   const db = await getDb();
   await db.execute({
-    sql: `UPDATE synced_plans SET price = ? WHERE id = ?`,
-    args: [price, id],
+    sql: `UPDATE synced_plans SET price = ?, currency = ?, price_known = 1
+          WHERE id = ?`,
+    args: [price.amount, price.currency, id],
   });
 }
 

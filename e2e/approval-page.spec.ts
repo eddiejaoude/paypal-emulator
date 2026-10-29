@@ -206,7 +206,7 @@ test.describe("Buyer approval page", () => {
     expect(status).toBe("APPROVAL_PENDING");
 
     await page.goto(`/approve?token=${id}`);
-    await page.getByRole("button", { name: "Approve payment" }).click();
+    await page.getByRole("button", { name: "Approve subscription" }).click();
     await expect(page.getByText("Subscription approved")).toBeVisible();
 
     const get = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
@@ -235,7 +235,7 @@ test.describe("Buyer approval page", () => {
     const id = String((await created.json()).id);
 
     await page.goto(`/approve?token=${id}`);
-    await clickUntil(page, "Approve payment", async () => {
+    await clickUntil(page, "Save payment method", async () => {
       await expect(page.getByText("Payment method approved")).toBeVisible({
         timeout: 2_000,
       });

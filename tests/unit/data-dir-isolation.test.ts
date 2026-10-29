@@ -29,7 +29,7 @@
  * same binding is used by tests that DELETE.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
+import { exec, execFile, execFileSync } from "node:child_process";
 import {
   existsSync,
   closeSync,
@@ -45,6 +45,7 @@ import {
 import { open as openFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { join, relative } from "node:path";
 import { createClient } from "@libsql/client";
 import { createClient as createNodeClient } from "@libsql/client/node";
@@ -578,4 +579,48 @@ describe("the data dir a child process gets", () => {
       }),
     ).toThrow(/must be a throwaway one/);
   });
+
+  // `util.promisify` does not call the launcher: for `exec` and `execFile` it
+  // returns the function on `[util.promisify.custom]`, which launches the
+  // child itself. The guard used to forward that read to the unguarded
+  // original, so the promisified call ran a hand-built environment the
+  // direct call refused (#1138).
+  const promisified = {
+    exec: (env?: NodeJS.ProcessEnv) =>
+      promisify(exec)(`node ${printDataDir.map((a) => `"${a}"`).join(" ")}`, {
+        env,
+      }),
+    execFile: (env?: NodeJS.ProcessEnv) =>
+      promisify(execFile)("node", printDataDir, { env }),
+  };
+
+  it.each(Object.entries(promisified))(
+    "refuses promisify(%s) handed a hand-built environment that drops it",
+    (name, run) => {
+      expect(() =>
+        run({ PATH: process.env.PATH ?? "", NODE_ENV: process.env.NODE_ENV }),
+      ).toThrow(`Refusing to launch promisify(${name})`);
+    },
+  );
+
+  it.each(Object.entries(promisified))(
+    "refuses promisify(%s) handed a hand-built environment pointed at the real one",
+    (_name, run) => {
+      expect(() =>
+        run({ ...process.env, PAYPAL_EMULATOR_DATA_DIR: REAL_DATA_DIR }),
+      ).toThrow(/must be a throwaway one/);
+    },
+  );
+
+  it.each(Object.entries(promisified))(
+    "still runs promisify(%s) with an inherited environment, and resolves stdout and stderr",
+    async (_name, run) => {
+      // The guarded launcher must keep Node's own promisified shape: an
+      // object with both streams, not the bare stdout a generic promisify of
+      // a callback API resolves.
+      const { stdout, stderr } = await run(undefined);
+      expect(stdout.trim()).toBe(dir);
+      expect(stderr).toBe("");
+    },
+  );
 });

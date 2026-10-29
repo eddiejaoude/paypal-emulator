@@ -20,11 +20,7 @@ import { JsonBlock } from "@/components/ui/json-view";
 import { IconRefresh, IconShield } from "@/components/dashboard/webhooks/icons";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
-import {
-  FOCUSABLE_SELECTOR,
-  lockScroll,
-  nextTrapFocus,
-} from "@/lib/focus-trap";
+import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 import { useTimeout } from "@/lib/use-timeout";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -117,9 +113,9 @@ export function EventDrawer({
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-      const next = nextTrapFocus(
-        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
-        document.activeElement as HTMLElement | null,
+      const next = trapTabTarget(
+        panelRef.current,
+        document.activeElement,
         e.shiftKey,
       );
       if (!next) return;

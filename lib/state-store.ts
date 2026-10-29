@@ -334,8 +334,15 @@ function readState(): PayPalEmulatorState {
  * The rename replaces the old inode outright, so a file left at 0644 by a
  * PayPal Emulator that predates this becomes 0600 on its first write without a chmod
  * of its own.
+ *
+ * Returns the mtime of the bytes THIS call wrote, read off the tmp path
+ * after its handle is closed and before the rename. A rename keeps the
+ * inode's mtime, so this is what `statSync(file)` reports for as long as
+ * our bytes are the ones at that name. Stat'ing `file` after the rename is
+ * not the same question: a second writer renaming over it in between
+ * answers with ITS mtime (#955).
  */
-export function writeSecretFileAtomic(file: string, contents: string): void {
+export function writeSecretFileAtomic(file: string, contents: string): number {
   const tmp = `${file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   // Set once open(2) has created the tmp, and not after the write: a write
   // that fails part-way (ENOSPC) leaves a fragment that is ours to remove,
@@ -350,8 +357,17 @@ export function writeSecretFileAtomic(file: string, contents: string): void {
     } finally {
       closeSync(fd);
     }
+    // Stat the tmp by path once its handle is closed, not fstat the open
+    // one: Windows only guarantees the last-write time is current after
+    // the handle that wrote is closed, and a stale value here would key the
+    // cache on a time the renamed file never reports, so every readState
+    // would re-parse. The tmp's name is unique to this call (pid + random
+    // suffix, "wx"), so nothing else can have replaced it. The chmod below
+    // changes ctime only, and the rename keeps the inode's mtime.
+    const { mtimeMs } = statSync(tmp);
     chmodSync(tmp, 0o600);
     renameSync(tmp, file);
+    return mtimeMs;
   } catch (err) {
     // Never leave our fragment behind: it carries the secret, and a leftover
     // tmp is exactly what the fixed name turned into a mode hole.
@@ -366,8 +382,18 @@ function writeState(state: PayPalEmulatorState): void {
   // A torn state.json reads as corrupt: readState sets it aside as
   // state.json.corrupt-<ts> (preserveUnreadableState) and the next boot
   // presents the first-run wizard with no data source.
-  writeSecretFileAtomic(file, `${JSON.stringify(state, null, 2)}\n`);
-  cache = { file, mtimeMs: statSync(file).mtimeMs, state: copyOf(state) };
+  const mtimeMs = writeSecretFileAtomic(
+    file,
+    `${JSON.stringify(state, null, 2)}\n`,
+  );
+  // Keyed on the mtime of the bytes this call wrote, not on a stat of the
+  // path after the rename: another writer sharing the data dir (two
+  // `next dev` on one checkout, see writeSecretFileAtomic) can rename over
+  // the path between the two, and that stat would file OUR state under
+  // THEIR mtime. Every later readState here would then hit the cache and
+  // serve state missing their change, and the next setConfig would write
+  // it back over them (#955). With this key their file is a cache miss.
+  cache = { file, mtimeMs, state: copyOf(state) };
 }
 
 // ─── Environment resolution ────────────────────────────────────────────────
@@ -936,5 +962,113 @@ export async function removeOwnedTunnelWebhook(id: string): Promise<void> {
   await setConfig(
     TUNNEL_WEBHOOKS_KEY,
     JSON.stringify(owned.filter((entry) => entry.id !== id)),
+  );
+}
+
+// ─── Tunnel webhook registrations with no known outcome ──────────────────────
+//
+// A create whose answer was lost may still have registered an endpoint, and
+// when the follow-up lookup fails too, or runs before PayPal has committed
+// it, nothing records the id. The owned list above cannot hold it, so the
+// callback URL is held here instead, under the profile whose app was asked,
+// until a later registration under that profile can look for it (#925).
+//
+// Keyed by URL because the URL is all PayPal Emulator knows: an exact match
+// is the only proof an endpoint is the one this registration asked for.
+
+const PENDING_TUNNEL_WEBHOOKS_KEY = "paypal_emulator_pending_tunnel_webhooks";
+
+/**
+ * Pending entries kept per profile. PayPal holds at most ten endpoints per
+ * app (WEBHOOK_NUMBER_LIMIT_EXCEEDED, lib/paypal-errors.ts), so more than ten
+ * unresolved creates cannot all have registered one; past that the oldest is
+ * dropped and a run of failures cannot grow the list without limit.
+ */
+export const PENDING_TUNNEL_WEBHOOK_LIMIT = 10;
+
+/** A callback URL a create was sent for, under the profile whose app holds it. */
+export interface PendingTunnelWebhook {
+  profileId: string;
+  url: string;
+  /**
+   * Set when one successful list has already come back without an endpoint
+   * at `url`. The next list that misses it too clears the entry (see
+   * reconcileTunnelWebhooks in lib/tunnel-webhook.ts).
+   */
+  missed?: true;
+}
+
+export async function getPendingTunnelWebhooks(): Promise<
+  PendingTunnelWebhook[]
+> {
+  const v = await getConfig(PENDING_TUNNEL_WEBHOOKS_KEY, "[]");
+  try {
+    const arr: unknown = JSON.parse(v);
+    if (!Array.isArray(arr)) return [];
+    return arr.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return [];
+      const raw = entry as Record<string, unknown>;
+      if (typeof raw.profileId !== "string" || !raw.profileId) return [];
+      if (typeof raw.url !== "string" || !raw.url) return [];
+      const parsed: PendingTunnelWebhook = {
+        profileId: raw.profileId,
+        url: raw.url,
+      };
+      if (raw.missed === true) parsed.missed = true;
+      return [parsed];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Record `entry` as the newest pending registration for its profile. Adding
+ * one already held moves it to newest rather than storing it twice, and
+ * clears any miss: a new create for the URL starts its lists over.
+ */
+export async function addPendingTunnelWebhook(
+  entry: PendingTunnelWebhook,
+): Promise<void> {
+  const held = await getPendingTunnelWebhooks();
+  const others = held.filter((e) => e.profileId !== entry.profileId);
+  const mine = held.filter(
+    (e) => e.profileId === entry.profileId && e.url !== entry.url,
+  );
+  mine.push({ profileId: entry.profileId, url: entry.url });
+  await setConfig(
+    PENDING_TUNNEL_WEBHOOKS_KEY,
+    JSON.stringify([...others, ...mine.slice(-PENDING_TUNNEL_WEBHOOK_LIMIT)]),
+  );
+}
+
+/** Record that a list came back without an endpoint at `entry`'s URL. */
+export async function markPendingTunnelWebhookMissed(
+  entry: PendingTunnelWebhook,
+): Promise<void> {
+  const held = await getPendingTunnelWebhooks();
+  await setConfig(
+    PENDING_TUNNEL_WEBHOOKS_KEY,
+    JSON.stringify(
+      held.map((e) =>
+        e.profileId === entry.profileId && e.url === entry.url
+          ? { ...e, missed: true }
+          : e,
+      ),
+    ),
+  );
+}
+
+export async function removePendingTunnelWebhook(
+  entry: PendingTunnelWebhook,
+): Promise<void> {
+  const held = await getPendingTunnelWebhooks();
+  await setConfig(
+    PENDING_TUNNEL_WEBHOOKS_KEY,
+    JSON.stringify(
+      held.filter(
+        (e) => e.profileId !== entry.profileId || e.url !== entry.url,
+      ),
+    ),
   );
 }

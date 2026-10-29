@@ -413,6 +413,14 @@ export const CROSS_SERVER_SPECS: Readonly<Record<string, readonly number[]>> = {
  *
  * The other half of #175 lives in e2e/visual.spec.ts, which skips the project
  * outright — with a logged reason — when CI has no baselines for its platform.
+ *
+ * A FILE whose retry cannot pass past its opening tests sets `retries: 0` in
+ * its own `test.describe.configure` instead, which outranks both this and the
+ * top-level value: e2e/sandbox-mode.spec.ts, whose first test needs a server
+ * that has never synced, so a retry after its full sync has run always fails
+ * there (#952). It is not a "sandbox" entry here because the cause is that
+ * one file's first test, not the project, and because this map only reaches
+ * the surface projects.
  */
 const PROJECT_RETRIES: Record<string, number> = { visual: 0 };
 
@@ -600,8 +608,9 @@ const suite = defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   // Flake tolerance for the whole suite EXCEPT the "visual" project, whose
-  // screenshot comparisons are deterministic and must not be re-asked — see
-  // PROJECT_RETRIES (#175).
+  // screenshot comparisons are deterministic and must not be re-asked, and
+  // e2e/sandbox-mode.spec.ts, whose retry cannot pass once its full sync has
+  // run — see PROJECT_RETRIES (#175, #952).
   retries: process.env.CI ? 2 : 0,
   // The JSON reporter feeds the CI "retried-but-passed" flake report; keep list
   // and html as before.

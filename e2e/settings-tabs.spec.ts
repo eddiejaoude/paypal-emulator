@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { test, expect } from "./support/coverage-fixture";
+import { waitForSoftNavigation } from "./support/navigation";
 import {
   DEFAULT_SETTINGS_TAB,
   SETTINGS_TABS,
@@ -198,8 +199,12 @@ test.describe("Settings tabs", () => {
     await page.goto("/dashboard/settings?keep=me");
     await page.getByRole("tab", { name: "Testing" }).click();
 
-    await expect(page).toHaveURL(/[?&]tab=testing(&|$)/);
-    await expect(page).toHaveURL(/[?&]keep=me(&|$)/);
+    await waitForSoftNavigation(
+      page,
+      (url) =>
+        url.searchParams.get("tab") === "testing" &&
+        url.searchParams.get("keep") === "me",
+    );
     await expect(
       page.getByRole("heading", { level: 2, name: SECTION_OF.testing }),
     ).toBeVisible();
@@ -295,10 +300,12 @@ test.describe("Settings tabs", () => {
     // to the typo next to it.
     for (const query of ["?tab=nonsense", "?tab="]) {
       await page.goto(`/dashboard/settings${query}#chaos`);
+      // The correction is the page's own router.replace once it has
+      // hydrated: a soft navigation after the load goto waited for.
+      await waitForSoftNavigation(page, /[?&]tab=testing(&|#|$)/);
       await expect(
         page.getByRole("tab", { name: "Testing", selected: true }),
       ).toBeVisible();
-      await expect(page).toHaveURL(/[?&]tab=testing(&|#|$)/);
       await expect(page.locator("#chaos")).toBeVisible();
     }
   });
@@ -323,7 +330,8 @@ test.describe("Settings tabs", () => {
       .first()
       .click();
 
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       "/dashboard/settings?tab=maintenance#danger-zone",
     );
     await expect(
@@ -360,7 +368,10 @@ test.describe("Settings tabs", () => {
       await page.goto("/dashboard/payments");
       await page.getByTestId("chaos-chip").click();
 
-      await expect(page).toHaveURL(/\/dashboard\/settings\?tab=testing#chaos$/);
+      await waitForSoftNavigation(
+        page,
+        /\/dashboard\/settings\?tab=testing#chaos$/,
+      );
       await expect(
         page.getByRole("tab", { name: "Testing", selected: true }),
       ).toBeVisible();

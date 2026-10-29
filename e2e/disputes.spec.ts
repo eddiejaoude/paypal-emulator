@@ -5,6 +5,7 @@ import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { MOCK, authed, capturedOrder } from "./support/api";
 import { focusByTab } from "./support/focus";
+import { waitForSoftNavigation } from "./support/navigation";
 import { SAMPLE_DISPUTES } from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
 
@@ -694,7 +695,7 @@ test.describe("Disputes list paging", () => {
     await expect(next).toBeFocused();
     await page.keyboard.press("Enter");
 
-    await expect(page).toHaveURL(/\/dashboard\/disputes\?page=2$/);
+    await waitForSoftNavigation(page, /\/dashboard\/disputes\?page=2$/);
     await expect(pager).toContainText("101 to 150 of 150 disputes");
     // Announced, not just drawn: the live region is what a screen reader
     // hears after Next, because focus has nowhere left to go on the last page.

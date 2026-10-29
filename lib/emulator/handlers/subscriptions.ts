@@ -154,7 +154,7 @@ export async function handleCreateSubscription(
       ? subscriberObj.email_address
       : "buyer@personal.example.com";
 
-  const plans = await getSyncedPlans().catch(() => []);
+  const plans = await getSyncedPlans();
   const plan = plans.find((p) => p.id === planId);
   const id = `I-${randomId(12)}`;
   // A start_time in the future is the first billing date; anything else
@@ -175,8 +175,8 @@ export async function handleCreateSubscription(
     status: "APPROVAL_PENDING",
     nextBillingDate: futureStart ?? NEXT_BILLING_UNSET,
     // A plan the emulator does not hold states no price, and none is
-    // invented for it (#881).
-    price: plan ? { amount: plan.price, currency: plan.currency } : null,
+    // invented for it (#881); nor for one that holds no fixed price (#890).
+    price: plan?.price ?? null,
     createdAt: nowIso(),
   };
   await upsertSubscriber(subscriber);
@@ -243,7 +243,7 @@ export async function handleReviseSubscription(
       "plan_id is required to revise a subscription.",
     );
   }
-  const plans = await getSyncedPlans().catch(() => []);
+  const plans = await getSyncedPlans();
   const plan = plans.find((p) => p.id === planId);
   if (!plan) {
     return unprocessable(
@@ -256,7 +256,6 @@ export async function handleReviseSubscription(
     planId: plan.id,
     planName: plan.name,
     price: plan.price,
-    currency: plan.currency,
   });
   rememberApprovalContext(id, body.application_context);
 

@@ -39,11 +39,7 @@ import {
 } from "@/app/actions/sandbox";
 import { runJourneyAction } from "@/app/actions/journey";
 import { applyCatalogAction } from "@/app/actions/catalog";
-import {
-  FOCUSABLE_SELECTOR,
-  lockScroll,
-  nextTrapFocus,
-} from "@/lib/focus-trap";
+import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 import { SectionLabel } from "@/components/ui/section-label";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -485,9 +481,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     // behind the backdrop. The cycle comes from lib/focus-trap so a result
     // row that grows a link or a select stays inside it.
     if (e.key === "Tab" && panelRef.current) {
-      const next = nextTrapFocus(
-        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
-        document.activeElement as HTMLElement | null,
+      const next = trapTabTarget(
+        panelRef.current,
+        document.activeElement,
         e.shiftKey,
       );
       if (next) {
