@@ -31,7 +31,10 @@ type UrlMatch = string | RegExp | ((url: URL) => boolean);
  *
  * `timeout` bounds the URL wait only, for the call sites that already named
  * one. A hard navigation (a plain `<a>`) lands here as well: `waitForURL`
- * also waits for its `load`, by which point any skeleton has been replaced.
+ * also waits for its `load`, but that can come before React reveals a page
+ * behind a `loading.tsx` (measured for #923, see {@link gotoDashboard}), so
+ * the skeleton wait below still has the reveal to hold. A hard navigation the
+ * test starts itself goes through {@link gotoDashboard}.
  */
 export async function waitForSoftNavigation(
   page: Page,
