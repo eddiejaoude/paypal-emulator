@@ -978,10 +978,10 @@ test.describe("Correlating calls with a resource", () => {
       ).toHaveAttribute("href", `/dashboard/payments/${reportingRowKey}`);
 
       // A SOFT navigation: the panel above only opens once the page has
-      // hydrated, so Enter is the router's, and app/dashboard/loading.tsx
-      // commits the URL with its skeleton before the server has rendered
-      // the page. waitForSoftNavigation waits out both, so the assertions
-      // below measure the page, not the machine (#508).
+      // hydrated, so Enter is the router's, and the URL moves only once the
+      // router has the page's payload, a server round trip.
+      // waitForSoftNavigation waits that out, and any loader after it, so
+      // the assertions below measure the page, not the machine (#508).
       await timeline.press("Enter");
       await waitForSoftNavigation(
         page,

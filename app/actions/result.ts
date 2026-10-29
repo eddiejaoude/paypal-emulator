@@ -240,12 +240,14 @@ export function refuseInSnapshot(
  * Server Action refuses, the way `forbiddenLocalControl()` (lib/request-origin)
  * answers 403 for the route handlers that share these two rules.
  *
- *   1. The request must have a loopback Host and no Cloudflare edge headers.
- *      PayPal Emulator's tunnel is a Cloudflare Quick Tunnel over the WHOLE app, so
- *      without this every Server Action is reachable from the internet at the
- *      tunnel URL. proxy.ts already 404s those requests, but Next's proxy docs
- *      say to verify inside each Server Function too: the proxy is one gate,
- *      not the authorisation.
+ *   1. The request must have a loopback Host, or one the developer listed in
+ *      PAYPAL_EMULATOR_TRUSTED_HOSTS (#1186), and no Cloudflare edge headers.
+ *      PayPal Emulator's tunnel is a Cloudflare Quick Tunnel over the WHOLE
+ *      app, so without this every Server Action is reachable from the
+ *      internet at the tunnel URL. proxy.ts already refuses those requests,
+ *      but Next's proxy docs say to verify inside each Server Function too:
+ *      the proxy is one gate, not the authorisation. A trusted Host does not
+ *      help a browser page here: step 2 still wants a loopback Origin.
  *   2. Origin, when present, must be loopback. Next's built-in Server Action
  *      CSRF check compares Origin to Host, which a DNS-rebinding page
  *      controls on both sides — hence the same FIXED allowlist the endpoints

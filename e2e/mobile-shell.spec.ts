@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
+import { holdNavigation } from "./support/hold-navigation";
 import { waitForSoftNavigation } from "./support/navigation";
 import type { Locator, Page } from "@playwright/test";
 
@@ -115,6 +116,35 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     const width = page.viewportSize()!.width;
     await page.touchscreen.tap(width - 12, 420);
     await expect(drawer(page)).toHaveCount(0);
+  });
+
+  test("a slow navigation from the drawer is answered after the drawer closes", async ({
+    page,
+  }) => {
+    // The drawer closes on the tap that navigates, which unmounts the link
+    // before Next reports it pending, so the drawer's rows hand their
+    // navigation to the progress provider instead of reading their own
+    // link status (components/layout/navigation-progress.tsx, #1200).
+    const navigation = await holdNavigation(page, "/dashboard/webhooks");
+    try {
+      await page.goto("/dashboard");
+      await tapOpenDrawer(page);
+      const observe = drawer(page).getByRole("button", { name: /^Observe/ });
+      await observe.tap();
+      await expect(observe).toHaveAttribute("aria-expanded", "true");
+      await drawer(page).getByRole("link", { name: "Webhooks" }).tap();
+
+      await expect(drawer(page)).toHaveCount(0);
+      await expect(page.getByTestId("navigation-progress")).toBeVisible();
+      await expect(page.getByTestId("navigation-progress-label")).toHaveText(
+        "Loading Webhooks",
+      );
+    } finally {
+      navigation.release();
+    }
+    await waitForSoftNavigation(page, /\/dashboard\/webhooks/);
+    await expect(page.getByTestId("navigation-progress")).toBeHidden();
+    await expect(page.getByTestId("navigation-progress-label")).toHaveText("");
   });
 
   test("keeps footer actions reachable by keyboard", async ({ page }) => {

@@ -1,11 +1,11 @@
 /**
- * A status region, like the dashboard skeleton, so the visible line below is
+ * A status region, like the Accounts loader, so the visible line below is
  * what a screen reader announces while the snapshots load (#855). No
  * `aria-busy` on it, for the reason app/dashboard/accounts/loading.tsx gives.
  */
 export default function SandboxesLoading() {
   return (
-    // The id every dashboard skeleton shares, so e2e/support/navigation.ts
+    // The id every dashboard loader shares, so e2e/support/navigation.ts
     // waits out whichever one the router showed (#930).
     <div
       data-testid="dashboard-loading"

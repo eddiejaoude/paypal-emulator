@@ -40,6 +40,7 @@ import { fmtRelativeTime } from "@/lib/format";
 import type { SyncStatus } from "@/lib/sync-status";
 import type { SyncDataType } from "@/lib/sync-store";
 import { dueResumeTypes } from "@/lib/sync-data-types";
+import { useHeaderStatusAttention } from "@/components/layout/header/status-group";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -383,6 +384,10 @@ export function SyncIndicator({
   };
 
   const chipState = offline ? "mock" : snapshot ? "stale" : globalStatus;
+  // The red "never" face, so the collapsed Status button counts it while
+  // this chip is hidden behind it (#1206). The samples' violet is not a
+  // failure and is not counted.
+  useHeaderStatusAttention("sync", chipState === "never");
 
   // Find the most recent sync timestamp across all types for the chip label
   const mostRecent =

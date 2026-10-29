@@ -3,8 +3,11 @@
  * every `loading.tsx` under app/dashboard roots itself with
  * `data-testid="dashboard-loading"`. `waitForSoftNavigation` and
  * `waitForDashboardSkeleton` wait for that id to leave the page, so a
- * skeleton without it makes the wait return at once on its route and the
+ * loader without it makes the wait return at once on its route and the
  * next content assertion pays for the server render out of its 5s again.
+ *
+ * There is no dashboard-wide boundary any more (#1200): the routes that
+ * keep one of their own are the ones walked here.
  *
  * Each file is rendered, not scanned as text, so the test proves the id
  * lands on the root element the e2e locator reads.
@@ -13,11 +16,7 @@ import { readdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { ComponentType } from "react";
 import { render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard",
-}));
+import { describe, expect, it } from "vitest";
 
 const DASHBOARD = resolve(__dirname, "../../app/dashboard");
 
@@ -33,8 +32,8 @@ const LOADING_FILES = readdirSync(DASHBOARD, {
   .sort();
 
 describe("the dashboard loading boundaries", () => {
-  it("finds the dashboard-wide boundary, so the walk below is not empty", () => {
-    expect(LOADING_FILES).toContain("app/dashboard/loading.tsx");
+  it("finds the Accounts boundary, so the walk below is not empty", () => {
+    expect(LOADING_FILES).toContain("app/dashboard/accounts/loading.tsx");
   });
 
   it.each(LOADING_FILES)(

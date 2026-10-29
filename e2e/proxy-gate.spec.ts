@@ -75,11 +75,36 @@ test.describe("Tunnel host gate", () => {
   test("spoofed localhost-prefix hosts don't bypass the gate", async ({
     request,
   }) => {
+    // Not the tunnel (no edge header, no trycloudflare.com name), so the
+    // refusal says why rather than answering an empty 404 (#1221).
     const res = await request.get("/dashboard", {
       headers: { host: "localhost.evil.example.com" },
       maxRedirects: 0,
     });
-    expect(res.status()).toBe(404);
+    expect(res.status()).toBe(403);
+    const body = (await res.json()) as { name: string; message: string };
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
+    expect(body.message).toContain(
+      "This request was addressed to localhost.evil.example.com.",
+    );
+  });
+
+  test("an Android emulator's 10.0.2.2 Host is told how to reach PayPal Emulator", async ({
+    request,
+    baseURL,
+  }) => {
+    const port = new URL(baseURL as string).port;
+    const res = await request.get("/dashboard", {
+      headers: { host: `10.0.2.2:${port}` },
+      maxRedirects: 0,
+    });
+    expect(res.status()).toBe(403);
+    expect(res.headers()["content-type"]).toMatch(/^application\/json/);
+    const body = (await res.json()) as { name: string; message: string };
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
+    expect(body.message).toContain("This request was addressed to 10.0.2.2.");
+    expect(body.message).toContain(`adb reverse tcp:${port} tcp:${port}`);
+    expect(body.message).toContain(`http://localhost:${port}/docs/mobile`);
   });
 
   test("tunnel-origin webhook deliveries are refused while no webhook is registered", async ({

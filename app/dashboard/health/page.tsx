@@ -138,6 +138,8 @@ function CheckCard({ check }: { check: HealthCheck }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
+// Rendered whole, not streamed: measured for #1200 against the 300ms rule (RSC 8 to 32ms on
+// `next start`, 41 to 58ms warm on `next dev`), it did not qualify for a Suspense boundary.
 export default async function HealthPage({
   searchParams,
 }: {

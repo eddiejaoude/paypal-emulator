@@ -49,12 +49,28 @@ ${extra}
 `;
 }
 
+/**
+ * A lib/env-names.mjs listing exactly `names`, in the shape the real one
+ * has: the env-known check reads its double-quoted literals as text.
+ */
+function envNames(names: string[]): string {
+  return [
+    "export const PAYPAL_EMULATOR_ENV_NAMES = Object.freeze([",
+    ...names.map((name) => `  "${name}",`),
+    "]);",
+  ].join("\n");
+}
+
 const problemsOf = (root: string) => checkDocs({ root }).problems;
 
 describe("check:docs — env table", () => {
   it("reports an undocumented process.env read at its file and line", () => {
     const root = repo({
       "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames([
+        "PAYPAL_EMULATOR_WIDGET_URL",
+        "PAYPAL_EMULATOR_NEW_KNOB",
+      ]),
       // Read inside a function: a module-scope read is what the env-lazy
       // check refuses, and each case here is about one check.
       "lib/thing.ts": [
@@ -80,6 +96,7 @@ describe("check:docs — env table", () => {
         "PAYPAL_EMULATOR_WIDGET_URL",
         "PAYPAL_EMULATOR_GONE",
       ]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
     });
@@ -98,6 +115,7 @@ describe("check:docs — env table", () => {
   it("accepts bracket reads and platform variables from the allowlist", () => {
     const root = repo({
       "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         'export const a = () => process.env["PAYPAL_EMULATOR_WIDGET_URL"];',
       "scripts/gate.mjs": "const s = process.env.GITHUB_STEP_SUMMARY;",
@@ -113,6 +131,7 @@ describe("check:docs — env table", () => {
     // comment is prose about a variable and not a read of it.
     const root = repo({
       "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "e2e/support/thing.ts": [
         "/**",
         " * The package reads process.env.SOMEBODY_ELSES_KNOB itself.",
@@ -120,6 +139,80 @@ describe("check:docs — env table", () => {
         "// and process.env.NOR_THIS_ONE",
         "const a = process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ].join("\n"),
+    });
+
+    expect(problemsOf(root)).toEqual([]);
+  });
+});
+
+describe("check:docs — env-known", () => {
+  it("reports a PAYPAL_EMULATOR_* read missing from lib/env-names.mjs", () => {
+    const root = repo({
+      "README.md": readme([
+        "PAYPAL_EMULATOR_WIDGET_URL",
+        "PAYPAL_EMULATOR_NEW_KNOB",
+      ]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts": [
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+        "export const b = () => process.env.PAYPAL_EMULATOR_NEW_KNOB;",
+      ].join("\n"),
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env-known",
+      file: "lib/thing.ts",
+      line: 2,
+    });
+    expect(problems[0].message).toBe(
+      "PAYPAL_EMULATOR_NEW_KNOB is read here but missing from lib/env-names.mjs, so startup would warn that it is unknown. Add it to PAYPAL_EMULATOR_ENV_NAMES.",
+    );
+  });
+
+  it("reports a listed name nothing reads", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames([
+        "PAYPAL_EMULATOR_WIDGET_URL",
+        "PAYPAL_EMULATOR_GONE",
+      ]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+    });
+
+    const problems = problemsOf(root);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
+      check: "env-known",
+      file: "lib/env-names.mjs",
+      line: 3,
+    });
+    expect(problems[0].message).toContain("PAYPAL_EMULATOR_GONE");
+  });
+
+  it("treats a missing list as an empty one", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+    });
+
+    expect(problemsOf(root).map((p: { check: string }) => p.check)).toEqual([
+      "env-known",
+    ]);
+  });
+
+  it("passes when the list and the reads agree, and ignores other prefixes", () => {
+    const root = repo({
+      "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL", "E2E_PORT"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/thing.ts":
+        "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
+      "e2e/support/ports.ts": "export const p = Number(process.env.E2E_PORT);",
     });
 
     expect(problemsOf(root)).toEqual([]);
@@ -802,6 +895,7 @@ describe("check:docs — .env.example", () => {
   it("reports a documented variable the example file never offers", () => {
     const root = repo({
       "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ".env.example": "# Nothing to see here.\n",
@@ -821,6 +915,7 @@ describe("check:docs — .env.example", () => {
   it("reports a variable the example file offers with no row of its own", () => {
     const root = repo({
       "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ".env.example":
@@ -844,6 +939,7 @@ describe("check:docs — .env.example", () => {
     // can find and uncomment it.
     const root = repo({
       "README.md": readme(["PAYPAL_EMULATOR_WIDGET_URL"]),
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_WIDGET_URL"]),
       "lib/thing.ts":
         "export const a = () => process.env.PAYPAL_EMULATOR_WIDGET_URL;",
       ".env.example":
@@ -860,6 +956,7 @@ describe("check:docs — .env.example", () => {
     const root = repo({
       "README.md": readme(["PAYPAL_EMULATOR_URL"]),
       "scripts/catalog.mjs": "const u = process.env.PAYPAL_EMULATOR_URL;",
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_URL"]),
       ".env.example": "# PAYPAL_CONTRACT_CLIENT_ID=\n",
     });
 
@@ -872,6 +969,7 @@ describe("check:docs — the audited env surface", () => {
     const root = repo({
       "README.md": readme([]),
       "e2e/support/ports.ts": "export const p = Number(process.env.E2E_PORT);",
+      "lib/env-names.mjs": envNames(["PAYPAL_EMULATOR_NEW_KNOB"]),
       "playwright.config.ts": "const c = process.env.PAYPAL_EMULATOR_NEW_KNOB;",
     });
 

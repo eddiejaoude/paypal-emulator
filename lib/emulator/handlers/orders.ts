@@ -21,7 +21,11 @@ import {
   setPaymentStatus,
 } from "@/lib/sync-store";
 import { getTrackersForOrder } from "@/lib/tracking-store";
-import { fireWebhook } from "@/lib/emulator/events";
+import {
+  fireWebhook,
+  fireWebhooks,
+  orderCompletedWebhooks,
+} from "@/lib/emulator/events";
 import {
   failureScenarioFor,
   scenarioFailure,
@@ -374,12 +378,12 @@ async function chargeInCreateCall(
     customer: order.customer,
   };
   if (!authorize) {
-    fireWebhook(
-      declined
-        ? WEBHOOK_EVENTS.CAPTURE_DENIED
-        : WEBHOOK_EVENTS.CAPTURE_COMPLETED,
-      { ...resource, captureId: captureIdFor(order.id) },
-    );
+    const capture = { ...resource, captureId: captureIdFor(order.id) };
+    if (declined) {
+      fireWebhook(WEBHOOK_EVENTS.CAPTURE_DENIED, capture);
+    } else {
+      fireWebhooks(orderCompletedWebhooks(capture));
+    }
   } else if (!declined) {
     // PayPal publishes no event for a denied authorization: nothing was
     // reserved, so there is nothing for a handler to release.
@@ -1564,14 +1568,16 @@ export async function handleCaptureOrder(
       : source;
 
   // Drive the developer's webhook handler, exactly like a real capture would.
-  fireWebhook(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
-    id: order.id,
-    type: "order",
-    amount: order.amount,
-    currency: order.currency,
-    customer: order.customer,
-    captureId,
-  });
+  fireWebhooks(
+    orderCompletedWebhooks({
+      id: order.id,
+      type: "order",
+      amount: order.amount,
+      currency: order.currency,
+      customer: order.customer,
+      captureId,
+    }),
+  );
 
   // Magic .79: the buyer disputes the fresh capture immediately.
   if (scenario === "dispute") {

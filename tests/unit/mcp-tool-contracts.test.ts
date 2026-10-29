@@ -54,7 +54,12 @@ import {
 import { recordFetch } from "../support/fetch-recorder";
 import { handleMessage } from "@/lib/mcp/server";
 import { TOOLS } from "@/lib/mcp/tools";
-import { PAYMENT_SOURCES, type StoredPayment } from "@/types";
+import {
+  PAYMENT_SOURCES,
+  type StoredPayment,
+  type WebhookEvent,
+} from "@/types";
+import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 tempDataDir("mcp-tool-contracts", {
   environment: null,
@@ -341,5 +346,62 @@ describe("sync when offline is a choice and a sandbox profile is stored", () => 
     // Refused before the action ran, so the mode the developer is working in
     // is untouched.
     expect(await getDataSource()).toBe("mock");
+  });
+});
+
+// ─── list_webhook_events on the seeded samples ───────────────────────────────
+//
+// Here rather than in e2e/mcp.spec.ts (#1267): that spec shares a database
+// with every earlier spec, whose deliveries push the seeded rows (the oldest)
+// off the tool's newest-200 page. This data dir holds the samples and nothing
+// else, so the three known outcomes are always on it.
+
+/**
+ * The seeded delivery with this id, or a failure that names it. A lookup
+ * that throws rather than `?.` on every line: a missing row has to fail
+ * here, not pass every assertion below it vacuously.
+ */
+function seededDelivery(events: WebhookEvent[], id: string): WebhookEvent {
+  const row = events.find((e) => e.id === id);
+  if (!row) {
+    throw new Error(`seeded delivery ${id} is not in list_webhook_events`);
+  }
+  return row;
+}
+
+describe("list_webhook_events", () => {
+  it("keeps each delivery's own outcome: a handler 500 is FAILED, not BLOCKED, and 503 then 200 is one retry", async () => {
+    const events = payloadOf<WebhookEvent[]>(
+      await callTool("list_webhook_events", { limit: 200 }),
+    );
+
+    // Forwarded, handler answered 2xx, one attempt: DELIVERED, no retry.
+    const delivered = seededDelivery(events, SAMPLE_EVENTS.captureCompleted);
+    expect(delivered.status).toBe("DELIVERED");
+    expect(delivered.retries).toBe(0);
+
+    // Forwarded and refused by the handler (500) is FAILED, not BLOCKED:
+    // PayPal Emulator did relay it, so blockReason stays null. Reporting a handler's
+    // own 500 as "PayPal Emulator refused to forward this" sends the developer to the
+    // wrong end of the wire.
+    const failed = seededDelivery(events, SAMPLE_EVENTS.captureDenied);
+    expect(failed.status).toBe("FAILED");
+    expect(failed.blockReason).toBeNull();
+
+    // 503 then 200: the outcome is the LAST attempt's, and `retries` counts
+    // retries rather than attempts, so two attempts is one retry.
+    const retried = seededDelivery(events, SAMPLE_EVENTS.subscriptionCancelled);
+    expect(retried.status).toBe("DELIVERED");
+    expect(retried.retries).toBe(1);
+    expect(retried.attempts.map((a) => a.httpStatus)).toEqual([503, 200]);
+
+    // The other states stay independent of that outcome: a seeded delivery
+    // is paypal-emulator-signed and never reported as PayPal-verified, it was applied
+    // to PayPal Emulator's own tables, and it carries its OWN body — the envelope ids
+    // match the row, which is what a positional body lookup would break.
+    expect(delivered.verification).toBe("paypal-emulator-signed");
+    expect(delivered.processed).toBe(true);
+    expect(delivered.payload.id).toBe(SAMPLE_EVENTS.captureCompleted);
+    expect(delivered.payload.event_type).toBe(delivered.type);
   });
 });
