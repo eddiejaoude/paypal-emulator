@@ -288,7 +288,7 @@ Every library's configuration reduces to the same handful of settings. Offline, 
 | User id field         | `user_id` or `sub`: one of them, chosen once                          |
 | Provider type         | OAuth 2.0 with explicit URLs; discovery and ID tokens off             |
 
-`/api/mock` in place of `/api/paypal` works too, without the recording. The [Next.js login example](/docs/examples/nextjs-login) is this table written out for Better Auth's `genericOAuth` plugin, in `examples/nextjs-login/src/lib/paypal-login.ts`.
+`/api/mock` in place of `/api/paypal` works too, without the recording. The [Next.js login example](/docs/examples/nextjs-login) is this table written out for Better Auth's `genericOAuth` plugin, in `examples/nextjs-login/src/lib/paypal-login.ts`. For NextAuth.js v4 and Auth.js v5, the [NextAuth.js and Auth.js snippets](#nextauthjs-and-authjs) below are the same table as a custom provider.
 
 ## Switching to PayPal Sandbox
 
@@ -299,6 +299,277 @@ New credentials alone are not enough. Every row of the table above changes excep
 - **The callback** is registered with PayPal, on the sandbox app, instead of in `PAYPAL_EMULATOR_LOGIN_CLIENTS`, and Log in with PayPal has to be enabled for that app with the scopes you ask for. PayPal's [integration guide](https://developer.paypal.com/log-in/build/) covers the dashboard steps.
 - **Who signs in** is a sandbox personal account, with a password, on PayPal's own pages. Keep those users apart from the synthetic ones: a separate database or user table per target means a synthetic identity can never be linked to a real account.
 - **What is not yet verified** against Sandbox: which of `user_id` and `sub` it returns ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)), whether it accepts a PKCE challenge, and whether `expires_in` is a number. If Sandbox refuses the PKCE parameters, turn PKCE off for that target.
+
+## NextAuth.js and Auth.js
+
+One configuration snippet each for [NextAuth.js v4](#nextauthjs-v4) and [Auth.js v5](#authjs-v5), the table under [Using an OAuth 2.0 library](#using-an-oauth-20-library) written as a custom OAuth provider. They are snippets, not apps: the [Next.js login example](/docs/examples/nextjs-login), with Better Auth, stays the only full example.
+
+Both were run on 2026-10-29, with Next.js 16.4.2, each in a throwaway Next.js app against PayPal Emulator: sign in through `/connect`, read the session's user id, sign out, and sign in again as the same identity, which gave the same id. The versions, commands and results are on [#1289](https://github.com/eddiejaoude/paypal-emulator/issues/1289).
+
+### What both snippets share
+
+- **The callback URL.** Both libraries serve a provider's callback at `/api/auth/callback/<provider id>`, and the id here is `paypal`. For an app on `http://localhost:3000`, register `http://localhost:3000/api/auth/callback/paypal`. It is compared exactly, so an app on another origin registers that origin instead.
+- **The URLs, client and secret come from the environment**, so the [switch to Sandbox](#switching-the-snippets-to-paypal-sandbox) is a change of values, not of code.
+- **HTTP Basic client authentication**, set explicitly with `client: { token_endpoint_auth_method: "client_secret_basic" }`. Both libraries already default to it, and the setting keeps an upgrade from changing it.
+- **`checks: ["pkce", "state"]`, set explicitly in both**, because the defaults differ: NextAuth.js v4 sends `state` only (`normalizeOAuthOptions()` in `next-auth/src/core/lib/providers.ts`), and Auth.js v5 sends PKCE only (`normalizeOAuth()` in `@auth/core/src/lib/utils/providers.ts`, and the `checks` option in `@auth/core/src/providers/oauth.ts`). PayPal Emulator accepts either and both (see [State and PKCE](#state-and-pkce)). `state` ties the callback to the browser that started the sign-in, and PKCE ties the code to the server that exchanges it. Whether PayPal's Sandbox accepts a PKCE challenge is not verified; if it refuses one, use `["state"]` for that target.
+- **`profile()` keys the user on `user_id`** and refuses a user-info answer without one, rather than falling back to `sub`. PayPal Emulator returns both with the same value; which of them PayPal's Sandbox returns is not verified ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)). Pick one field once and keep it, because switching fields changes who an account belongs to.
+- **The session carries the PayPal id.** The snippets use each library's default session, a JWT with no database adapter, and neither library puts a user id in it. The `jwt` callback copies `account.providerAccountId`, which is the `id` that `profile()` returned, so `user_id`, and the `session` callback exposes it as `session.user.id`. They do not use `token.sub`: with no adapter, Auth.js v5 gives every sign-in a new random user id (`getUserAndAccount()` in `@auth/core/src/lib/actions/callback/oauth/callback.ts`), so `token.sub` changes each time the same person signs in.
+- **No linking by email.** Neither snippet sets `allowDangerousEmailAccountLinking`. A synthetic identity's email proves nothing about who owns it.
+
+Start PayPal Emulator with the client registered, from the repository root:
+
+```bash
+PAYPAL_EMULATOR_OFFLINE=1 \
+PAYPAL_EMULATOR_LOGIN_CLIENTS='[{"client_id":"nextjs-auth-demo","client_secret":"nextjs-auth-demo-secret","redirect_uris":["http://localhost:3000/api/auth/callback/paypal"]}]' \
+npm run dev
+```
+
+Both snippets read the three URLs from the same variables, in your app's `.env.local`:
+
+```bash
+PAYPAL_LOGIN_AUTHORIZATION_URL=http://127.0.0.1:2999/connect
+PAYPAL_LOGIN_TOKEN_URL=http://127.0.0.1:2999/api/paypal/v1/oauth2/token
+PAYPAL_LOGIN_USERINFO_URL=http://127.0.0.1:2999/api/paypal/v1/identity/openidconnect/userinfo
+```
+
+### NextAuth.js v4
+
+Verified with `next-auth` 4.24.15, the latest 4.x release, which uses `openid-client` 5.7.1. Read against its [OAuth provider options](https://next-auth.js.org/configuration/providers/oauth) and the `OAuthConfig` type in `next-auth/providers/oauth`.
+
+```bash
+npm install next-auth@4.24.15
+```
+
+Add the app's origin and the client to `.env.local`, beside the three URLs:
+
+```bash
+NEXTAUTH_URL=http://localhost:3000
+PAYPAL_CLIENT_ID=nextjs-auth-demo
+PAYPAL_CLIENT_SECRET=nextjs-auth-demo-secret
+```
+
+Then append a session secret of your own:
+
+```bash
+echo "NEXTAUTH_SECRET=$(openssl rand -base64 32)" >> .env.local
+```
+
+`lib/auth.ts`:
+
+```ts
+import type { NextAuthOptions } from "next-auth";
+import type { OAuthConfig } from "next-auth/providers/oauth";
+
+/** The user-info fields the scopes below can return (PayPal Identity v1). */
+interface PayPalUserInfo {
+  user_id?: string;
+  sub?: string;
+  name?: string;
+  email?: string;
+  email_verified?: boolean;
+}
+
+function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+const paypal: OAuthConfig<PayPalUserInfo> = {
+  id: "paypal",
+  name: "PayPal",
+  type: "oauth",
+  authorization: {
+    url: env("PAYPAL_LOGIN_AUTHORIZATION_URL"),
+    params: { scope: "openid profile email" },
+  },
+  token: env("PAYPAL_LOGIN_TOKEN_URL"),
+  userinfo: env("PAYPAL_LOGIN_USERINFO_URL"),
+  clientId: env("PAYPAL_CLIENT_ID"),
+  clientSecret: env("PAYPAL_CLIENT_SECRET"),
+  // PayPal's token endpoint takes the client id and secret as HTTP Basic.
+  client: { token_endpoint_auth_method: "client_secret_basic" },
+  // v4 expects an id_token whenever the scope includes openid. PayPal's
+  // token response has none, so read the user from user info instead.
+  idToken: false,
+  // v4 defaults to ["state"]. Ask for PKCE too.
+  checks: ["pkce", "state"],
+  profile(profile) {
+    // Key the user on user_id, and never fall back to sub (see #1172).
+    if (!profile.user_id) throw new Error("PayPal user info has no user_id");
+    return {
+      id: profile.user_id,
+      name: profile.name ?? null,
+      email: profile.email ?? null,
+    };
+  },
+};
+
+export const authOptions: NextAuthOptions = {
+  providers: [paypal],
+  callbacks: {
+    jwt({ token, account }) {
+      // `account` is set on sign-in only; providerAccountId is user_id.
+      if (account) token.paypalUserId = account.providerAccountId;
+      return token;
+    },
+    session({ session, token }) {
+      if (typeof token.paypalUserId === "string") {
+        session.user.id = token.paypalUserId;
+      }
+      return session;
+    },
+  },
+};
+```
+
+`app/api/auth/[...nextauth]/route.ts`:
+
+```ts
+import NextAuth from "next-auth";
+
+import { authOptions } from "@/lib/auth";
+
+const handler = NextAuth(authOptions);
+
+export { handler as GET, handler as POST };
+```
+
+`types/next-auth.d.ts`, so `session.user.id` type checks (v4's [module augmentation](https://next-auth.js.org/getting-started/typescript#module-augmentation)):
+
+```ts
+import type { DefaultSession } from "next-auth";
+
+declare module "next-auth" {
+  interface Session {
+    user: { id?: string } & DefaultSession["user"];
+  }
+}
+```
+
+Sign in with `signIn("paypal")` and out with `signOut()` from `next-auth/react`, and read the session on the server with `getServerSession(authOptions)`.
+
+- **`idToken: false` is required.** v4 turns `idToken` on for any provider whose scope includes `openid` (`normalizeOAuthOptions()` again), and then hands the callback to `openid-client`'s `client.callback()`, which throws `id_token not present in TokenSet` when the token response has no ID token (`validateIdToken()` in `openid-client/lib/client.js`). PayPal Emulator sends none, so by that source every sign-in without this line fails right after the code exchange. That failure was read from the source, not run.
+- **Leave out `wellKnown` and `issuer`.** There is no discovery document to read (see [compatibility limits](#compatibility-limits)).
+
+### Auth.js v5
+
+Verified with `next-auth` 5.0.0-beta.32, which uses `@auth/core` 0.41.3 and `oauth4webapi` 3.8.8. **Auth.js v5 is a beta:** npm's `latest` tag still installs 4.x, so install the version by name, and expect its options to change between betas. Read against [Configuring an OAuth provider](https://authjs.dev/guides/configuring-oauth-providers) and the `OAuth2Config` type in `@auth/core/providers/oauth`.
+
+```bash
+npm install next-auth@5.0.0-beta.32
+```
+
+Add the app's origin and the client to `.env.local`, beside the three URLs. `AUTH_PAYPAL_ID` and `AUTH_PAYPAL_SECRET` follow [Auth.js's naming](https://authjs.dev/guides/environment-variables#oauth-variables) for a provider with the id `paypal`:
+
+```bash
+AUTH_URL=http://localhost:3000
+AUTH_PAYPAL_ID=nextjs-auth-demo
+AUTH_PAYPAL_SECRET=nextjs-auth-demo-secret
+```
+
+Then append a session secret of your own:
+
+```bash
+echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env.local
+```
+
+`auth.ts`, at the project root:
+
+```ts
+import NextAuth from "next-auth";
+import type { OAuthConfig } from "next-auth/providers";
+
+/** The user-info fields the scopes below can return (PayPal Identity v1). */
+interface PayPalUserInfo {
+  user_id?: string;
+  sub?: string;
+  name?: string;
+  email?: string;
+  email_verified?: boolean;
+}
+
+function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+const paypal: OAuthConfig<PayPalUserInfo> = {
+  id: "paypal",
+  name: "PayPal",
+  type: "oauth",
+  authorization: {
+    url: env("PAYPAL_LOGIN_AUTHORIZATION_URL"),
+    params: { scope: "openid profile email" },
+  },
+  token: env("PAYPAL_LOGIN_TOKEN_URL"),
+  userinfo: env("PAYPAL_LOGIN_USERINFO_URL"),
+  clientId: env("AUTH_PAYPAL_ID"),
+  clientSecret: env("AUTH_PAYPAL_SECRET"),
+  // PayPal's token endpoint takes the client id and secret as HTTP Basic.
+  client: { token_endpoint_auth_method: "client_secret_basic" },
+  // v5 defaults to ["pkce"]. Ask for state too.
+  checks: ["pkce", "state"],
+  profile(profile) {
+    // Key the user on user_id, and never fall back to sub (see #1172).
+    if (!profile.user_id) throw new Error("PayPal user info has no user_id");
+    return {
+      id: profile.user_id,
+      name: profile.name ?? null,
+      email: profile.email ?? null,
+    };
+  },
+};
+
+export const { handlers, auth, signIn, signOut } = NextAuth({
+  providers: [paypal],
+  callbacks: {
+    jwt({ token, account }) {
+      // `account` is set on sign-in only; providerAccountId is user_id.
+      if (account) token.paypalUserId = account.providerAccountId;
+      return token;
+    },
+    session({ session, token }) {
+      if (typeof token.paypalUserId === "string") {
+        session.user.id = token.paypalUserId;
+      }
+      return session;
+    },
+  },
+});
+```
+
+`app/api/auth/[...nextauth]/route.ts`:
+
+```ts
+import { handlers } from "@/auth";
+
+export const { GET, POST } = handlers;
+```
+
+Sign in with `await signIn("paypal")` and out with `await signOut()` in a Server Action, and read the session with `await auth()`. v5's `Session` type already has an optional `user.id`, so no type augmentation is needed.
+
+- **`type: "oauth"`, not `"oidc"`.** An `oidc` provider requires an ID token from the token endpoint, and PayPal Emulator sends none.
+- **Leave out `issuer`, and do not set `AUTH_PAYPAL_ISSUER`.** An issuer makes v5 look for `/.well-known/openid-configuration`, which PayPal Emulator does not serve (see [compatibility limits](#compatibility-limits)).
+- **Run the app on `localhost`, not `127.0.0.1`.** Next.js rewrites a loopback address in a request's URL to `localhost` (`parseURL()` in `next/dist/server/web/next-url.js`). With `AUTH_URL=http://127.0.0.1:3000`, v5 sends the authorization request with a `127.0.0.1` redirect URI but the code exchange with a `localhost` one, and PayPal Emulator refuses the exchange with `invalid_grant`: "redirect_uri does not match the redirect URI the code was issued for". That is the exact match RFC 6749 asks for, so the fix is the app's origin, not the provider. NextAuth.js v4 builds both from `NEXTAUTH_URL` and signed in on either.
+
+### Switching the snippets to PayPal Sandbox
+
+Change every row, then restart your app. Credentials alone are not enough, as [Switching to PayPal Sandbox](#switching-to-paypal-sandbox) explains. The PayPal Emulator values are the ones in the `.env.local` block and the client registration above; on Sandbox they become:
+
+| Setting                          | PayPal Sandbox value                                                                                                  |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `PAYPAL_LOGIN_AUTHORIZATION_URL` | `https://www.sandbox.paypal.com/connect`                                                                              |
+| `PAYPAL_LOGIN_TOKEN_URL`         | `https://api-m.sandbox.paypal.com/v1/oauth2/token`                                                                    |
+| `PAYPAL_LOGIN_USERINFO_URL`      | `https://api-m.sandbox.paypal.com/v1/identity/openidconnect/userinfo`                                                 |
+| Client id and secret             | Your sandbox app's pair, in place of the demo pair                                                                    |
+| Callback registration            | The sandbox app's return URL, with Log in with PayPal enabled, in place of `redirect_uris`                            |
+| Who signs in                     | A sandbox personal account, with a password, on PayPal's pages                                                        |
+| `checks`                         | `["pkce", "state"]` is not verified; use `["state"]` if Sandbox refuses the PKCE challenge                            |
+| User id field                    | Whether Sandbox sends `user_id` is not verified ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)) |
+
+The client id and secret are `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` for NextAuth.js v4, and `AUTH_PAYPAL_ID` and `AUTH_PAYPAL_SECRET` for Auth.js v5. With no database, the session cookie is the only record of who signed in, and both libraries encrypt it with a key derived from `NEXTAUTH_SECRET` or `AUTH_SECRET`. Give each target its own secret, so a cookie issued for a synthetic identity cannot be read once the app points at Sandbox.
 
 ## Examples
 
