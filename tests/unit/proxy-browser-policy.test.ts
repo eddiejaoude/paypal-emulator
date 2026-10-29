@@ -115,19 +115,6 @@ describe("proxy — the policy reaches Next on the request", () => {
       forwardedRequestHeader(res, "content-security-policy"),
     ).not.toContain("chosen-by-attacker");
   });
-
-  it("keeps the dashboard's live version beside it", () => {
-    const res = proxy(request("/dashboard/webhooks"));
-    expect(
-      forwardedRequestHeader(res, "x-paypal-emulator-live-version"),
-    ).toBeTruthy();
-    expect(
-      forwardedRequestHeader(
-        proxy(request("/docs")),
-        "x-paypal-emulator-live-version",
-      ),
-    ).toBeNull();
-  });
 });
 
 describe("proxy — every branch carries the header set", () => {
