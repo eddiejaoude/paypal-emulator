@@ -448,16 +448,15 @@ test.describe("Recording API proxy", () => {
     const snippet = `PAYPAL_API_BASE=http://127.0.0.1:${port}/api/paypal`;
     await expect(page.getByText(snippet, { exact: true })).toBeHidden();
 
-    // Keyboard first: the summary is the disclosure's control. Retried,
-    // because focus given in the first moments after load does not hold:
-    // measured, the summary's focus() left document.activeElement on
-    // <body>, so the Enter after it toggled nothing (the a11y spec's chip
-    // select retries for the same reason).
-    await expect(async () => {
-      await summary.focus();
-      await page.keyboard.press("Enter");
-      await expect(setup).toHaveAttribute("open", /.*/, { timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
+    // Keyboard first: the summary is the disclosure's control. Focusing it
+    // straight after load works because the page no longer streams behind
+    // app/dashboard/loading.tsx (removed in a41d2431, #1295): it waited in
+    // React's hidden `div#S:0` until its reveal, about 300ms after `load`,
+    // and focus() on an element in a hidden container is a no-op.
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(setup).toHaveAttribute("open", /.*/);
     await expect(page.getByText(snippet, { exact: true })).toBeVisible();
     await expect(setup.getByRole("button", { name: "Copy" })).toBeVisible();
     await expect(page.getByText("the emulator", { exact: true })).toBeVisible();
@@ -475,17 +474,14 @@ test.describe("Recording API proxy", () => {
     await expect(filters.getByLabel("Method", { exact: true })).toBeHidden();
 
     // From the search box, Tab reaches its Search button and then the
-    // summary, and Enter opens it. Retried: focus given in the first
-    // moments after load does not hold (see the setup callout test above).
-    await expect(async () => {
-      await filters.getByLabel("Search", { exact: true }).focus();
-      await page.keyboard.press("Tab");
-      await expect(
-        filters.getByRole("button", { name: "Search", exact: true }),
-      ).toBeFocused({ timeout: 1_000 });
-      await page.keyboard.press("Tab");
-      await expect(summary).toBeFocused({ timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
+    // summary, and Enter opens it.
+    await filters.getByLabel("Search", { exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(
+      filters.getByRole("button", { name: "Search", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(summary).toBeFocused();
 
     // Workaround for an axe-core defect (#669, #730): the table's
     // overflow-x-auto wrapper is a scroll region inside the scrolling
@@ -672,36 +668,29 @@ test.describe("Recording API proxy", () => {
     const restingBorder = await filters
       .getByLabel("Search", { exact: true })
       .evaluate((el) => getComputedStyle(el).borderColor);
-    // The walk is retried as a whole: focus given in the first moments after
-    // load does not hold (see the setup callout test above), and a Tab from
-    // <body> starts somewhere else entirely.
-    await expect(async () => {
-      const [first, ...rest] = stops;
-      if (!first) throw new Error("no stops to walk");
-      await first.focus();
-      for (const stop of [first, ...rest]) {
-        if (stop !== first) await page.keyboard.press("Tab");
-        await expect(stop).toBeFocused({ timeout: 1_000 });
-        const box = await stop.boundingBox();
-        expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
-        expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
-        const focusStyle = () =>
-          stop.evaluate((el) => {
-            const style = getComputedStyle(el);
-            return el.localName === "input"
-              ? style.borderColor
-              : `${style.outlineStyle} ${style.outlineWidth}`;
-          });
-        if (await stop.evaluate((el) => el.localName === "input")) {
-          // Polled: the field's border eases in over a color transition.
-          await expect
-            .poll(focusStyle, { timeout: 1_000 })
-            .not.toBe(restingBorder);
-        } else {
-          expect(await focusStyle()).toBe("solid 2px");
-        }
+    const [first, ...rest] = stops;
+    if (!first) throw new Error("no stops to walk");
+    await first.focus();
+    for (const stop of [first, ...rest]) {
+      if (stop !== first) await page.keyboard.press("Tab");
+      await expect(stop).toBeFocused();
+      const box = await stop.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      const focusStyle = () =>
+        stop.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return el.localName === "input"
+            ? style.borderColor
+            : `${style.outlineStyle} ${style.outlineWidth}`;
+        });
+      if (await stop.evaluate((el) => el.localName === "input")) {
+        // Polled: the field's border eases in over a color transition.
+        await expect.poll(focusStyle).not.toBe(restingBorder);
+      } else {
+        expect(await focusStyle()).toBe("solid 2px");
       }
-    }).toPass({ timeout: 15_000 });
+    }
   });
 
   test("a page past the end of the unfiltered list says how many there are", async ({
