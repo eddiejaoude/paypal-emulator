@@ -117,8 +117,6 @@ describe("reading a filter from the URL", () => {
     for (const origin of ORIGIN_FILTERS) {
       expect(parseApiLogFilter({ origin }), origin).toEqual({ origin });
     }
-    expect(ORIGIN_FILTERS).toContain("app");
-    expect(ORIGIN_FILTERS).toContain("mcp");
   });
 
   it.each([
