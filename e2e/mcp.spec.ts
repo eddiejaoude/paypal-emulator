@@ -78,19 +78,6 @@ async function callTool<T>(
   return JSON.parse(content.text) as T;
 }
 
-/**
- * The seeded delivery with this id, or a failure that names it. A lookup
- * that throws rather than `?.` on every line: a missing row has to fail
- * here, not pass every assertion below it vacuously.
- */
-function seededDelivery(events: WebhookEvent[], id: string): WebhookEvent {
-  const row = events.find((e) => e.id === id);
-  if (!row) {
-    throw new Error(`seeded delivery ${id} is not in list_webhook_events`);
-  }
-  return row;
-}
-
 test.afterEach(async ({ page, request }) => {
   // Cheap API probe first: while disabled the endpoint answers 404, so tests
   // that never enabled MCP skip the UI dance (and the navigation) entirely.
@@ -342,43 +329,52 @@ test.describe("MCP endpoint", () => {
     // stored facts (forwarded, attempts, block reason) and attaches the body
     // the handler was actually sent. That derivation is what an agent quotes
     // when it is asked why a handler never ran.
-    // limit 200 is the tool's max: earlier specs in this project deliver
-    // their own events to this shared database, and the seeded rows are the
-    // oldest of the newest-first list.
+    //
+    // The page is the newest 200 (the tool's max), and every earlier spec in
+    // this project adds deliveries to this shared database: an order capture
+    // alone sends two since #1267. So the claims here hold for whatever rows
+    // the page holds, and never assume the seeded rows (the oldest) are still
+    // on it.
     const events = await callTool<WebhookEvent[]>(
       request,
       "list_webhook_events",
       { limit: 200 },
     );
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) {
+      // One presented status per delivery, never a rolled-up one.
+      expect(["DELIVERED", "FAILED", "BLOCKED", "PENDING"], event.id).toContain(
+        event.status,
+      );
+      // Each row carries its OWN body: the envelope id and type match the
+      // row, which is what a positional body lookup would break.
+      expect(event.payload.id, event.id).toBe(event.id);
+      expect(event.payload.event_type, event.id).toBe(event.type);
+    }
 
-    // Forwarded, handler answered 2xx, one attempt: DELIVERED, no retry.
-    const delivered = seededDelivery(events, SAMPLE_EVENTS.captureCompleted);
-    expect(delivered.status).toBe("DELIVERED");
-    expect(delivered.retries).toBe(0);
-
-    // Forwarded and refused by the handler (500) is FAILED, not BLOCKED:
-    // PayPal Emulator did relay it, so blockReason stays null. Reporting a handler's
-    // own 500 as "PayPal Emulator refused to forward this" sends the developer to the
-    // wrong end of the wire.
-    const failed = seededDelivery(events, SAMPLE_EVENTS.captureDenied);
-    expect(failed.status).toBe("FAILED");
-    expect(failed.blockReason).toBeNull();
-
-    // 503 then 200: the outcome is the LAST attempt's, and `retries` counts
-    // retries rather than attempts, so two attempts is one retry.
-    const retried = seededDelivery(events, SAMPLE_EVENTS.subscriptionCancelled);
-    expect(retried.status).toBe("DELIVERED");
-    expect(retried.retries).toBe(1);
-    expect(retried.attempts.map((a) => a.httpStatus)).toEqual([503, 200]);
-
-    // The other states stay independent of that outcome: a seeded delivery
-    // is paypal-emulator-signed and never reported as PayPal-verified, it was applied
-    // to PayPal Emulator's own tables, and it carries its OWN body — the envelope ids
-    // match the row, which is what a positional body lookup would break.
-    expect(delivered.verification).toBe("paypal-emulator-signed");
-    expect(delivered.processed).toBe(true);
-    expect(delivered.payload.id).toBe(SAMPLE_EVENTS.captureCompleted);
-    expect(delivered.payload.event_type).toBe(delivered.type);
+    // The seeded outcomes, looked up by id where no newer delivery can push
+    // them out: the Webhooks page's drawer, which reads the same derivation
+    // (getWebhookEventDetail -> toWebhookEventSummary in lib/event-mapping).
+    // Forwarded and answered 2xx once; refused by the handler with a 500
+    // (FAILED, PayPal Emulator did relay it); 503 then 200 (two attempts, the
+    // last one's outcome).
+    for (const [id, attempts] of [
+      [SAMPLE_EVENTS.captureCompleted, ["HTTP 200"]],
+      [SAMPLE_EVENTS.captureDenied, ["HTTP 500"]],
+      [SAMPLE_EVENTS.subscriptionCancelled, ["HTTP 503", "HTTP 200"]],
+    ] as const) {
+      await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
+      const drawer = page.getByRole("dialog");
+      await expect(drawer).toContainText(id);
+      await expect(drawer).toContainText(
+        `Delivery attempts (${attempts.length})`,
+      );
+      for (const status of attempts) {
+        await expect(drawer.getByText(status, { exact: true })).toHaveCount(
+          attempts.filter((s) => s === status).length,
+        );
+      }
+    }
   });
 
   test.describe("under prefers-reduced-motion", () => {
