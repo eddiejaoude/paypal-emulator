@@ -3,7 +3,7 @@
  * for the sandbox contract runner as well: vitest.contract.config.ts loads
  * this file too, because that is the one suite carrying real credentials.
  *
- * Four policies, all installed before each test file is evaluated:
+ * Five policies, all installed before each test file is evaluated:
  *
  * 1. The inherited `PAYPAL_EMULATOR_DATA_DIR` is replaced by a quarantine directory.
  *    A module alias can refuse a data dir PayPal Emulator resolves in THIS process,
@@ -26,6 +26,10 @@
  *    (lib/env.ts `getPayPalEmulatorPort`), so a `PORT` left in the developer's shell
  *    would move every expected `localhost:2999` in the suite and fail files
  *    that never mention a port (#1037). A test that needs one stubs it.
+ * 5. An inherited `PAYPAL_EMULATOR_TRUSTED_HOSTS` is removed. It widens the
+ *    Host check every gate test pins (lib/request-origin.ts), so a value in
+ *    the developer's shell would let a "refused" Host through and fail files
+ *    that never mention it (#1186). A test that needs one stubs it.
  *
  * The marker lives on the builtin object because Vitest may execute this
  * setup file more than once per worker; the environment reset is repeated
@@ -45,6 +49,7 @@ import {
 
 process.env.PAYPAL_EMULATOR_DATA_DIR = QUARANTINE_DATA_DIR;
 delete process.env.PORT;
+delete process.env.PAYPAL_EMULATOR_TRUSTED_HOSTS;
 
 const INSTALLED = Symbol.for("paypal-emulator.test-filesystem-guard");
 

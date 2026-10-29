@@ -1,7 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { testRoutesEnabled } from "@/lib/e2e-only";
 import { LIVE_VERSION_HEADER, liveVersion } from "@/lib/event-bus";
-import { isTunnelRequest } from "@/lib/request-origin";
+import {
+  hostHeaderParts,
+  isCloudflareEdgeRequest,
+  isTunnelRequest,
+  nonLoopbackHostMessage,
+} from "@/lib/request-origin";
 
 /**
  * Gate for tunnel traffic, the live version stamp on dashboard renders, and
@@ -13,13 +18,21 @@ import { isTunnelRequest } from "@/lib/request-origin";
  * with PayPal Emulator's PayPal credentials behind them.
  *
  * A request is tunnelled when a Cloudflare edge header is present or its Host
- * is not localhost / 127.0.0.1 / [::1], so:
- *   • local requests with no Cloudflare edge header continue to the route,
- *     carrying this request's Content Security Policy so Next can nonce its
- *     own scripts; a local /dashboard request also carries
+ * is neither localhost / 127.0.0.1 / [::1] nor a host the developer listed in
+ * PAYPAL_EMULATOR_TRUSTED_HOSTS (#1186), so there are three answers:
+ *   • local or trusted requests with no Cloudflare edge header continue to
+ *     the route, carrying this request's Content Security Policy so Next can
+ *     nonce its own scripts; a local /dashboard request also carries
  *     `x-paypal-emulator-live-version` (`continueLocal`, #1067)
- *   • tunnelled requests may ONLY deliver webhooks: POST /api/webhooks/paypal
- *   • every other tunnelled request gets an empty 404
+ *   • tunnelled requests may ONLY deliver webhooks: POST /api/webhooks/paypal.
+ *     Anything else that came through Cloudflare (an edge header, or a
+ *     trycloudflare.com Host), or that names no parseable Host, gets an empty
+ *     404 that tells the internet nothing
+ *   • any other Host (an Android emulator's 10.0.2.2, a phone, a container
+ *     name) gets a JSON 403 `PAYPAL_EMULATOR_FORBIDDEN_HOST` saying why and
+ *     how to reach PayPal Emulator instead (#1221). It reveals that PayPal
+ *     Emulator answers on this port, which the empty 404 did not; it carries
+ *     no data and allows nothing more
  *
  * No `config.matcher` on purpose: a matcher that skipped any path would
  * re-expose that path through the tunnel, and would ship that path without
@@ -195,5 +208,18 @@ function route(request: NextRequest, policy: string): NextResponse {
     return NextResponse.next();
   }
 
-  return new NextResponse(null, { status: 404 });
+  if (isCloudflareEdgeRequest(request.headers)) {
+    return new NextResponse(null, { status: 404 });
+  }
+
+  const host = hostHeaderParts(request.headers.get("host"));
+  if (!host) return new NextResponse(null, { status: 404 });
+
+  return NextResponse.json(
+    {
+      name: "PAYPAL_EMULATOR_FORBIDDEN_HOST",
+      message: nonLoopbackHostMessage(host.hostname, host.port),
+    },
+    { status: 403 },
+  );
 }

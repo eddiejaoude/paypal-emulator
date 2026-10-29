@@ -4,13 +4,16 @@
  *
  *   npm run check:docs
  *
- * Ten deterministic, repository-local checks. No network, no crawler, no
+ * Eleven deterministic, repository-local checks. No network, no crawler, no
  * deployment: everything is answered from the files in the working tree, so it
  * runs in CI and in a pre-push loop identically.
  *
  *   env          Every `process.env.<NAME>` read under lib/, app/, scripts/,
  *                e2e/ or a root config appears in the README Configuration
  *                table.
+ *   env-known    Every `PAYPAL_EMULATOR_*` name read on that same surface is
+ *                in lib/env-names.mjs, the list the boot checks the
+ *                environment against, and every name there is read.
  *   env-lazy     No module under lib/, app/ or components/ captures an
  *                environment answer as it loads — neither a `process.env`
  *                read nor a call to a module that answers from one — unless
@@ -970,6 +973,44 @@ export function checkDocs({ root = process.cwd() } = {}) {
         readmePath,
         line,
         `${name} is documented in the Configuration table but never read under ${ENV_SURFACE}. Is the row stale?`,
+      );
+    }
+  }
+
+  // ── env-known: PAYPAL_EMULATOR_* reads vs. lib/env-names.mjs ─────────────
+  // The boot warns about a PAYPAL_EMULATOR_* variable PayPal Emulator does
+  // not read (#1221), so the list it checks against has to be exactly the
+  // names read above: one missing would warn about a real setting, one extra
+  // would hide a typo of it. Read as text, not imported: these checks also
+  // run against throwaway repositories in their tests, and a fork without the
+  // file simply has an empty list.
+  const envNamesPath = join(root, "lib", "env-names.mjs");
+  const listed = new Map(); // NAME -> line
+  if (existsSync(envNamesPath)) {
+    readFileSync(envNamesPath, "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        for (const m of line.matchAll(/"(PAYPAL_EMULATOR_[A-Z0-9_]+)"/g)) {
+          if (!listed.has(m[1])) listed.set(m[1], i + 1);
+        }
+      });
+  }
+  for (const [name, where] of reads) {
+    if (!name.startsWith("PAYPAL_EMULATOR_") || listed.has(name)) continue;
+    fail(
+      "env-known",
+      where.file,
+      where.line,
+      `${name} is read here but missing from lib/env-names.mjs, so startup would warn that it is unknown. Add it to PAYPAL_EMULATOR_ENV_NAMES.`,
+    );
+  }
+  for (const [name, line] of listed) {
+    if (!reads.has(name)) {
+      fail(
+        "env-known",
+        envNamesPath,
+        line,
+        `${name} is listed in lib/env-names.mjs but never read under ${ENV_SURFACE}, so startup would stay quiet about a variable that does nothing. Remove it from PAYPAL_EMULATOR_ENV_NAMES.`,
       );
     }
   }

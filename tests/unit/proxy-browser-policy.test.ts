@@ -127,6 +127,10 @@ describe("proxy — every branch carries the header set", () => {
       request("/api/webhooks/paypal", { method: "POST", host: TUNNEL_HOST }),
     ],
     ["a refused tunnel request", request("/dashboard", { host: TUNNEL_HOST })],
+    [
+      "the JSON 403 for a LAN Host (#1221)",
+      request("/dashboard", { host: "10.0.2.2:2999" }),
+    ],
   ];
 
   it.each(branches)("%s", (_name, req) => {
@@ -148,5 +152,14 @@ describe("proxy — every branch carries the header set", () => {
     expect(res.status).toBe(404);
     expect(nonceOf(res)).toBeTruthy();
     expect(res.headers.get("permissions-policy")).toBeTruthy();
+  });
+
+  it("the JSON 403 for a LAN Host is the refusal, with the full policy", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const res = proxy(request("/dashboard", { host: "10.0.2.2:2999" }));
+    expect(res.status).toBe(403);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(policyOf(res).get("frame-ancestors")).toBe("'none'");
+    expect(nonceOf(res)).toBeTruthy();
   });
 });

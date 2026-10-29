@@ -596,6 +596,13 @@ export const FEATURES: Feature[] = [
     area: "Environments & operations",
   },
   {
+    title: "Phones, simulators, containers and CI",
+    summary:
+      "Reach PayPal Emulator from the Android emulator, an iOS simulator, a device on your LAN, another container or a GitHub Actions job, through a loopback route or a host name you list in PAYPAL_EMULATOR_TRUSTED_HOSTS, which widens the Host check and nothing else.",
+    href: "/docs/mobile",
+    area: "Environments & operations",
+  },
+  {
     title: "Sync history",
     summary:
       "Every sync run recorded with what it fetched and the error text if it failed.",

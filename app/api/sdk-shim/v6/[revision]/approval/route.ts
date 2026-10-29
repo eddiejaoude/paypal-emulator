@@ -11,7 +11,7 @@
  *   - any other Origin gets the 403 every gated surface sends
  *     (lib/request-origin.ts), so a page off this machine can neither read
  *     nor probe it;
- *   - a non-loopback Host or a Cloudflare edge header gets the Host gate's
+ *   - a Host that is neither loopback nor in PAYPAL_EMULATOR_TRUSTED_HOSTS, or a Cloudflare edge header, gets the Host gate's
  *     403, here and not only in proxy.ts (#944);
  *   - GET only, no credentials, and it changes nothing.
  *

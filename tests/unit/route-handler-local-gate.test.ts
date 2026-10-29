@@ -1,5 +1,13 @@
 import { join } from "node:path";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   eventBus,
   REFRESH_UI,
@@ -371,3 +379,132 @@ describe.each(Object.entries(ISSUE_944_LOOPBACK))(
     });
   },
 );
+
+/**
+ * PAYPAL_EMULATOR_TRUSTED_HOSTS (#1186): a listed Host reaches every handler
+ * exactly as a loopback one does, a Cloudflare edge header under it is still
+ * refused, and the control surfaces still refuse its Origin, because only
+ * the Host check widens.
+ */
+describe("a Host listed in PAYPAL_EMULATOR_TRUSTED_HOSTS", () => {
+  const TRUSTED = "10.0.2.2:2999";
+
+  /** `loopbackRequest`, addressed to the trusted Host instead. */
+  function trustedRequest(
+    path: string,
+    method = "GET",
+    init: Omit<RequestInit, "method"> = {},
+  ): Request {
+    const headers = new Headers(init.headers);
+    headers.set("host", TRUSTED);
+    return new Request(`http://${TRUSTED}${path}`, {
+      ...init,
+      method,
+      headers,
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("PAYPAL_EMULATOR_TRUSTED_HOSTS", "10.0.2.2,paypal-emulator");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(ISSUE_858_HANDLERS)(
+    "%s answers as from this machine",
+    async (key) => {
+      const entry = handlerFor(key);
+      const res = await call(entry, trustedRequest(entry.path, entry.verb));
+      expect(await outcome(res)).toEqual({ status: 200, name: null });
+    },
+  );
+
+  it.each(Object.entries(ISSUE_944_LOOPBACK))(
+    "%s answers as from this machine",
+    async (key, { url, params, status }) => {
+      const { handler, verb } = handlerFor(key);
+      const res = await handler(trustedRequest(url, verb), {
+        params: Promise.resolve(params ?? {}),
+      });
+      expect(await outcome(res)).toEqual({ status, name: null });
+    },
+  );
+
+  it("creates an order on the emulator: token, then POST /v2/checkout/orders answers 201", async () => {
+    const emulator = handlerFor("POST /api/mock/[...path]");
+    const minted = await call(
+      emulator,
+      trustedRequest("/api/mock/v1/oauth2/token", "POST", {
+        headers: {
+          authorization: `Basic ${Buffer.from("paypal-emulator-mock:paypal-emulator-mock").toString("base64")}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "grant_type=client_credentials",
+      }),
+    );
+    expect(minted.status).toBe(200);
+    const { access_token } = (await minted.json()) as { access_token: string };
+
+    const created = await call(
+      emulator,
+      trustedRequest("/api/mock/v2/checkout/orders", "POST", {
+        headers: {
+          authorization: `Bearer ${access_token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          intent: "CAPTURE",
+          purchase_units: [
+            { amount: { currency_code: "USD", value: "13.00" } },
+          ],
+        }),
+      }),
+    );
+    expect(created.status).toBe(201);
+  });
+
+  it("answers MCP while it is enabled", async () => {
+    const mcp = handlerFor("POST /api/mcp");
+    const res = await call(
+      mcp,
+      trustedRequest("/api/mcp", "POST", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ jsonrpc: "2.0", id: 1 });
+  });
+
+  describe.each(gated)("$key", (entry) => {
+    it("still refuses a Cloudflare edge header under the trusted Host", async () => {
+      const res = await call(
+        entry,
+        offMachineRequest(entry, { host: TRUSTED, "cf-ray": "8f2c1a3b-LHR" }),
+      );
+      expect(await outcome(res)).toEqual(REFUSED);
+    });
+  });
+
+  it.each([
+    "POST /api/mock/[...path]",
+    "POST /api/paypal/[...path]",
+    "POST /api/mcp",
+    "POST /api/paypal-emulator/activity/seen",
+  ])("%s still refuses the trusted Host's own Origin", async (key) => {
+    const entry = handlerFor(key);
+    const res = await call(
+      entry,
+      offMachineRequest(entry, {
+        host: TRUSTED,
+        origin: `http://${TRUSTED}`,
+      }),
+    );
+    expect(await outcome(res)).toEqual({
+      status: 403,
+      name: "PAYPAL_EMULATOR_FORBIDDEN_ORIGIN",
+    });
+  });
+});
