@@ -7,6 +7,7 @@ import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
 import { apiHealthSamples } from "@/lib/health-history";
 import { recordHealthSamples } from "@/lib/health-history-store";
 import { nowIso } from "@/lib/now";
+import { bodyDebugId } from "@/lib/paypal-errors";
 import type { CredentialKind } from "@/lib/setup-credentials";
 import {
   FORWARD_REQUEST_HEADERS,
@@ -79,19 +80,26 @@ export function bodyForLog(
   return `<binary ${type || "unknown type"}, ${bytes.byteLength} bytes>`;
 }
 
-/** PayPal's debug id: the `paypal-debug-id` header, else the body's `debug_id`. */
+/**
+ * PayPal's debug id: the `paypal-debug-id` header, else the body's
+ * `debug_id`. The same rule as `paypalDebugId` in lib/paypal-errors.ts, over
+ * the raw text the row stores: the body is parsed only when the header is
+ * missing, and the parsed step is `bodyDebugId`, so an empty `debug_id`
+ * counts as none here too.
+ */
 export function debugIdFrom(
   header: string | null | undefined,
   responseBody: string,
 ): string | undefined {
   if (header) return header;
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(responseBody) as { debug_id?: unknown };
-    return typeof parsed.debug_id === "string" ? parsed.debug_id : undefined;
+    parsed = JSON.parse(responseBody);
   } catch {
     // Not JSON (empty, HTML, a binary placeholder): no debug id to read.
     return undefined;
   }
+  return bodyDebugId(parsed) ?? undefined;
 }
 
 /**

@@ -857,7 +857,7 @@ test.describe("Recording API proxy", () => {
     ).toHaveAttribute("href", "/dashboard/requests");
   });
 
-  test("a rate-limited capture keeps its Retry-After on the row (#1220)", async ({
+  test("a rate-limited capture keeps its Retry-After and debug id on the row (#1220, #852)", async ({
     page,
     request,
   }) => {
@@ -899,9 +899,12 @@ test.describe("Recording API proxy", () => {
 
     const limitedHeaders = await headersOf("429");
     expect(limitedHeaders).toContain("retry-after: 1");
-    // The emulator names its debug id in the body only, so no
-    // paypal-debug-id line can appear here until it sends one (#852).
-    expect(await headersOf("201")).toContain("content-type: application/json");
+    // The emulator sends Paypal-Debug-Id on every answer (#852): the body's
+    // debug_id on the 429, a fresh id on the 201, whose body has none.
+    expect(limitedHeaders).toMatch(/^paypal-debug-id: mock-\S{12}$/m);
+    const capturedHeaders = await headersOf("201");
+    expect(capturedHeaders).toContain("content-type: application/json");
+    expect(capturedHeaders).toMatch(/^paypal-debug-id: mock-\S{12}$/m);
   });
 });
 

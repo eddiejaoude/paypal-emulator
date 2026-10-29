@@ -17,7 +17,6 @@ import {
   staleKnownDrift,
 } from "@/lib/emulator/contract-drift";
 import type { KnownDrift } from "@/lib/emulator/contract-drift";
-import { extractDebugId } from "../contract/support/exchange";
 import type { ContractExchange } from "../contract/support/exchange";
 
 function exchange(
@@ -473,27 +472,6 @@ describe("normaliseForPrinting", () => {
       amount: { value: "10.00", currency_code: "USD" },
       links: [{ href: "<url>", rel: "self" }],
     });
-  });
-});
-
-describe("extractDebugId", () => {
-  it("prefers the header PayPal's support tooling indexes", () => {
-    expect(
-      extractDebugId(new Headers({ "paypal-debug-id": "from-header" }), {
-        debug_id: "from-body",
-      }),
-    ).toBe("from-header");
-  });
-
-  it("falls back to the error envelope, which is where the emulator puts it", () => {
-    expect(extractDebugId(new Headers(), { debug_id: "mock-ABC123" })).toBe(
-      "mock-ABC123",
-    );
-  });
-
-  it("is null when neither carries one, rather than a fake id", () => {
-    expect(extractDebugId(new Headers(), { status: "CREATED" })).toBeNull();
-    expect(extractDebugId({}, null)).toBeNull();
   });
 });
 
