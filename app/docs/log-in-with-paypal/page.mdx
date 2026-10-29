@@ -449,8 +449,8 @@ declare module "next-auth" {
 
 Sign in with `signIn("paypal")` and out with `signOut()` from `next-auth/react`, and read the session on the server with `getServerSession(authOptions)`.
 
-- **`idToken: false` is required.** v4 turns `idToken` on for any provider whose scope includes `openid` (`normalizeOAuthOptions()` again), and then hands the callback to `openid-client`'s `client.callback()`, which throws `id_token not present in TokenSet` when the token response has no ID token (`validateIdToken()` in `openid-client/lib/client.js`). PayPal Emulator sends none, so by that source every sign-in without this line fails right after the code exchange. That failure was read from the source, not run.
-- **Leave out `wellKnown` and `issuer`.** There is no discovery document to read (see [compatibility limits](#compatibility-limits)).
+- **`idToken: false` is required.** v4 turns `idToken` on for any provider whose scope includes `openid` (`normalizeOAuthOptions()` again), and then hands the callback to `openid-client`'s `client.callback()`, which expects an ID token in the token response (`validateIdToken()` in `openid-client/lib/client.js`). PayPal Emulator sends none. Run without this line, the code exchange succeeds, the server logs `[next-auth][error][OAUTH_CALLBACK_ERROR]` with `id_token not present in TokenSet`, user info is never called, and the browser lands on `/api/auth/signin?error=OAuthCallback`.
+- **Leave out `wellKnown`.** It makes v4 fetch that discovery document instead of using the three URLs (`openidClient()` in `next-auth/src/core/lib/oauth/client.ts`), and PayPal Emulator serves none (see [compatibility limits](#compatibility-limits)).
 
 ### Auth.js v5
 
@@ -478,7 +478,7 @@ echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env.local
 
 ```ts
 import NextAuth from "next-auth";
-import type { OAuthConfig } from "next-auth/providers";
+import type { OAuth2Config } from "next-auth/providers";
 
 /** The user-info fields the scopes below can return (PayPal Identity v1). */
 interface PayPalUserInfo {
@@ -495,7 +495,7 @@ function env(name: string): string {
   return value;
 }
 
-const paypal: OAuthConfig<PayPalUserInfo> = {
+const paypal: OAuth2Config<PayPalUserInfo> = {
   id: "paypal",
   name: "PayPal",
   type: "oauth",
@@ -550,8 +550,8 @@ export const { GET, POST } = handlers;
 
 Sign in with `await signIn("paypal")` and out with `await signOut()` in a Server Action, and read the session with `await auth()`. v5's `Session` type already has an optional `user.id`, so no type augmentation is needed.
 
-- **`type: "oauth"`, not `"oidc"`.** An `oidc` provider requires an ID token from the token endpoint, and PayPal Emulator sends none.
-- **Leave out `issuer`, and do not set `AUTH_PAYPAL_ISSUER`.** An issuer makes v5 look for `/.well-known/openid-configuration`, which PayPal Emulator does not serve (see [compatibility limits](#compatibility-limits)).
+- **`type: "oauth"`, not `"oidc"`.** An `oidc` provider requires an ID token from the token endpoint, and PayPal Emulator sends none. Annotating the provider as `OAuth2Config`, not the `OAuthConfig` union, makes the compiler refuse `idToken` and the `"nonce"` check, which only an `oidc` provider takes.
+- **Set all three URLs, and leave out `issuer`.** v5 fetches `<issuer>/.well-known/openid-configuration` only when an endpoint URL is missing (`getAuthorizationUrl()` in `@auth/core/lib/actions/signin/authorization-url.js`, `handleOAuth()` in `@auth/core/lib/actions/callback/oauth/callback.js`). PayPal Emulator serves no discovery document (see [compatibility limits](#compatibility-limits)), so a config that leaves a URL to an issuer fails. With all three URLs set, an `issuer`, or `AUTH_PAYPAL_ISSUER`, only becomes the value an `iss` response parameter is checked against, and PayPal Emulator sends no `iss`, so it adds nothing.
 - **Run the app on `localhost`, not `127.0.0.1`.** Next.js rewrites a loopback address in a request's URL to `localhost` (`parseURL()` in `next/dist/server/web/next-url.js`). With `AUTH_URL=http://127.0.0.1:3000`, v5 sends the authorization request with a `127.0.0.1` redirect URI but the code exchange with a `localhost` one, and PayPal Emulator refuses the exchange with `invalid_grant`: "redirect_uri does not match the redirect URI the code was issued for". That is the exact match RFC 6749 asks for, so the fix is the app's origin, not the provider. NextAuth.js v4 builds both from `NEXTAUTH_URL` and signed in on either.
 
 ### Switching the snippets to PayPal Sandbox
