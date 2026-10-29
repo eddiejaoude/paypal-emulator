@@ -168,7 +168,10 @@ function parseClient(value: unknown, index: number): LoginClient | string {
  * the entry, rather than half-applied.
  */
 export function loginClients(): LoginClientRegistry {
-  const raw = process.env[LOGIN_CLIENTS_ENV]?.trim() ?? "";
+  // A literal `process.env.<NAME>` read, not `process.env[LOGIN_CLIENTS_ENV]`:
+  // check:docs audits the README Configuration table against literal reads
+  // (scripts/check-docs.mjs), and a computed one would hide this variable.
+  const raw = process.env.PAYPAL_EMULATOR_LOGIN_CLIENTS?.trim() ?? "";
   if (raw === "") return { kind: "unconfigured" };
   let parsed: unknown;
   try {
