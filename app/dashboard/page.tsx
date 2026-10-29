@@ -16,7 +16,11 @@ import { ActivityIcon } from "@/components/layout/activity-icon";
 import { ActivitySub } from "@/components/layout/activity-sub";
 import { ACTIVITY_LIMIT, getActivityItems } from "@/lib/activity";
 import { fmtCurrency, fmtDateTimeShort } from "@/lib/format";
-import { NO_REAL_DELIVERIES } from "@/lib/webhook-health";
+import {
+  acceptanceWindow,
+  NO_ANSWER,
+  NO_REAL_DELIVERIES,
+} from "@/lib/webhook-health";
 import { webhookEventHref } from "@/lib/webhook-event-href";
 import { ACTIVITY_EMPTY_HINT } from "@/lib/sync-status";
 import {
@@ -380,22 +384,23 @@ export default async function OverviewPage() {
             and a word rather than a lone dash, which reads as nothing at all
             to assistive tech (#578). The Handler Coverage strip on the
             Webhooks page uses the same phrase for the same idea; it stays
-            short so this 2xl figure fits on one line. */}
+            short so this 2xl figure fits on one line. Forwards nothing
+            answered read "No answer", never 0% (#1181), worded by the same
+            acceptanceWindow the Webhooks feed uses. */}
         <StatCard
           label="Handler Acceptance"
           value={
-            stats.webhookAcceptance.rate === null
-              ? "Not measured"
-              : `${stats.webhookAcceptance.rate}%`
+            stats.webhookAcceptance.rate !== null
+              ? `${stats.webhookAcceptance.rate}%`
+              : stats.webhookAcceptance.noAnswer > 0
+                ? NO_ANSWER
+                : "Not measured"
           }
           sub={
-            stats.webhookAcceptance.rate === null
+            stats.webhookAcceptance.rate === null &&
+            stats.webhookAcceptance.noAnswer === 0
               ? NO_REAL_DELIVERIES
-              : `Last ${stats.webhookAcceptance.measured} real ${
-                  stats.webhookAcceptance.measured === 1
-                    ? "delivery"
-                    : "deliveries"
-                }`
+              : `Last ${acceptanceWindow(stats.webhookAcceptance)}`
           }
           definition={METRIC_DEFINITIONS.handlerAcceptance}
           icon={<IconWebhook />}

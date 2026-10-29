@@ -14,6 +14,7 @@ import {
   SET_FORWARD_TARGET_NEXT_STEP,
 } from "@/lib/mode-copy";
 import { getConfig, hasStoredCredentials, setConfig } from "@/lib/state-store";
+import { hasAcceptedRealDelivery } from "@/lib/webhook-store";
 
 /**
  * The first-session card on the Overview (#1027): four rows a new install
@@ -34,7 +35,11 @@ import { getConfig, hasStoredCredentials, setConfig } from "@/lib/state-store";
  *            (savedJourneySources). Example-store and Test Lab journeys are
  *            named instead of ticked;
  *   forward  a forward target in effect, from Settings or the environment
- *            (hasForwardUrl);
+ *            (hasForwardUrl), AND a real delivery the handler accepted 2xx
+ *            (hasAcceptedRealDelivery). A target alone is not delivery: the
+ *            app behind it may not be running, and the header chip can say
+ *            so while this row claims the opposite (#1181). The card never
+ *            dials the target itself;
  *   sandbox  a stored sandbox app (hasStoredCredentials).
  */
 
@@ -61,18 +66,22 @@ export interface FirstSessionFacts {
   /** The sources of every saved journey, each named once. */
   journeySources: readonly SelectableSourceId[];
   forwardTarget: boolean;
+  /** A real delivery, not a sample or a fault test, the handler accepted. */
+  acceptedDelivery: boolean;
   sandboxApp: boolean;
 }
 
 export async function readFirstSessionFacts(): Promise<FirstSessionFacts> {
-  const [developerCall, journeySources] = await Promise.all([
+  const [developerCall, journeySources, acceptedDelivery] = await Promise.all([
     hasDeveloperProxyCall(),
     savedJourneySources(),
+    hasAcceptedRealDelivery(),
   ]);
   return {
     developerCall,
     journeySources,
     forwardTarget: hasForwardUrl(),
+    acceptedDelivery,
     sandboxApp: hasStoredCredentials(),
   };
 }
@@ -119,6 +128,7 @@ export function firstSessionSteps(
 ): FirstSessionStep[] {
   const appJourney = facts.journeySources.includes("app");
   const otherJourneys = facts.journeySources.some((source) => source !== "app");
+  const forwarded = facts.forwardTarget && facts.acceptedDelivery;
   return [
     {
       id: "connect",
@@ -144,10 +154,12 @@ export function firstSessionSteps(
       id: "forward",
       label: "Forward webhooks to your handler",
       href: FORWARD_TARGET_HREF,
-      done: facts.forwardTarget,
-      detail: facts.forwardTarget
-        ? "A forward target is set, so PayPal Emulator delivers every webhook to your handler."
-        : SET_FORWARD_TARGET_NEXT_STEP,
+      done: forwarded,
+      detail: forwarded
+        ? "Your handler has accepted a delivery from PayPal Emulator."
+        : facts.forwardTarget
+          ? "A forward target is set. This ticks when your handler answers 2xx to a delivery: send one from the Test Lab."
+          : SET_FORWARD_TARGET_NEXT_STEP,
     },
     {
       id: "sandbox",

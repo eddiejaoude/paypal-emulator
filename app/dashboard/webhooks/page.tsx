@@ -142,7 +142,8 @@ export default async function WebhooksPage({
           blocked,
           heldForVerification,
           acceptanceRate: health.rate,
-          acceptanceOf: health.attempted,
+          acceptanceOf: health.answered,
+          acceptanceNoAnswer: health.noAnswer,
           seededSamples: health.skippedSeeded,
         }}
         overrideActive={override}

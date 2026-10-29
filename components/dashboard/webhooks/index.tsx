@@ -122,10 +122,12 @@ interface Props {
     blocked: number;
     /** Deliveries PayPal Emulator is holding until PayPal answers — not rejected. */
     heldForVerification: number;
-    /** 2xx share of real forwarded deliveries; null when there are none. */
+    /** 2xx share of real deliveries the handler answered; null when none was. */
     acceptanceRate: number | null;
-    /** How many real deliveries `acceptanceRate` is measured over. */
+    /** How many real deliveries the handler answered: what the rate is over. */
     acceptanceOf: number;
+    /** Real forwarded deliveries nothing answered at all (#1181). */
+    acceptanceNoAnswer: number;
     /**
      * Seeded samples excluded from the rate. Named on screen so the tiles
      * above — which count the feed as listed — cannot read as a contradiction
@@ -222,6 +224,7 @@ export function WebhooksClient({
     heldForVerification,
     acceptanceRate,
     acceptanceOf,
+    acceptanceNoAnswer,
     seededSamples,
   } = stats;
 
@@ -304,6 +307,7 @@ export function WebhooksClient({
             pageSize={pageSize}
             acceptanceRate={acceptanceRate}
             acceptanceOf={acceptanceOf}
+            acceptanceNoAnswer={acceptanceNoAnswer}
             seededSamples={seededSamples}
             filterParams={healthFilter?.params}
             onSelect={openEvent}

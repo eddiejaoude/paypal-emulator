@@ -493,7 +493,11 @@ export interface WebhookEndpoint {
 
 export interface WebhookDeliveryAttempt {
   timestamp: string;
-  httpStatus: number;
+  /**
+   * The status the handler answered with, or null when nothing answered at
+   * all (a refused connection or a timeout). Never 0: no server sends that.
+   */
+  httpStatus: number | null;
   latencyMs: number;
   url: string;
   error?: string;
@@ -703,11 +707,16 @@ export interface DashboardStats {
   activeSubscriptions: number;
   /**
    * Handler acceptance over PayPal Emulator's recent REAL webhook deliveries — the one
-   * shared definition in lib/webhook-health. `rate` is null when there are no
-   * real deliveries to measure (seeded samples never count), and `measured`
-   * says how many deliveries it is measured over.
+   * shared definition in lib/webhook-health. `rate` is measured over the
+   * `answered` deliveries and is null when none was answered (seeded samples
+   * never count); `noAnswer` counts the forwards nothing answered at all,
+   * which are never rejections.
    */
-  webhookAcceptance: { rate: number | null; measured: number };
+  webhookAcceptance: {
+    rate: number | null;
+    answered: number;
+    noAnswer: number;
+  };
 }
 
 // ─── Activity feed ───────────────────────────────────────────────────────────

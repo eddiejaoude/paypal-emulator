@@ -19,6 +19,7 @@ import {
   PAYPAL_EMULATOR_ORIGINS,
   type PayPalEmulatorOrigin,
 } from "@/lib/proxy-headers";
+import { SET_FORWARD_TARGET_NEXT_STEP } from "@/lib/mode-copy";
 
 // The dismiss action refuses a non-local caller (assertLocalRequest), which
 // reads a Host from the request context: the dashboard's own loopback.
@@ -50,7 +51,9 @@ const { getDb } = await import("@/lib/db");
 const { ACTIVE_PROFILE_KEY, FORWARD_URL_KEY, setConfig } =
   await import("@/lib/state-store");
 const { CONNECTION_TEST_LOG_ID_PREFIX } = await import("@/lib/error-groups");
-const { MOCK_REQUEST_ID_PREFIX } = await import("@/lib/sample-ids");
+const { MOCK_EVENT_ID_PREFIX, MOCK_REQUEST_ID_PREFIX } =
+  await import("@/lib/sample-ids");
+const { addAttempt, addEvent } = await import("@/lib/webhook-store");
 const { dismissFirstSessionCard } = await import("@/app/actions/first-session");
 
 let clock = 0;
@@ -86,6 +89,47 @@ async function saveJourneyFrom(
   const open = await startRecording(source);
   await recordCall(`req-${source}-journey`, open.recordingId);
   await saveRecording(open.id);
+}
+
+/**
+ * One delivery stored the way the forward path stores it: the row first,
+ * then each attempt through addAttempt, which is what sets `forwarded` on a
+ * 2xx.
+ */
+async function deliver(
+  id: string,
+  statuses: readonly (number | null)[],
+  faultCase?: "receiver-timeout",
+): Promise<void> {
+  clock += 1;
+  const at = new Date(Date.UTC(2026, 0, 1, 13, 0, clock)).toISOString();
+  await addEvent({
+    id,
+    type: "PAYMENT.CAPTURE.COMPLETED",
+    receivedAt: at,
+    forwarded: false,
+    attempts: [],
+    headers: {},
+    rawBody: JSON.stringify({
+      id: `WH-EVT-${id}`,
+      event_type: "PAYMENT.CAPTURE.COMPLETED",
+      resource: { id: `CAP-${id}` },
+    }),
+    origin: "local",
+    ...(faultCase ? { faultCase } : {}),
+  });
+  for (const status of statuses) {
+    await addAttempt(id, {
+      timestamp: at,
+      targetUrl: "http://localhost:3000/api/webhooks/paypal",
+      status,
+      latencyMs: 5,
+      ...(status === null
+        ? { error: "connect ECONNREFUSED 127.0.0.1:3000" }
+        : {}),
+      trigger: "delivery",
+    });
+  }
 }
 
 async function doneSteps(): Promise<string[]> {
@@ -171,13 +215,57 @@ describe("the first session card", () => {
     expect(await doneSteps()).toEqual(["connect", "record"]);
   });
 
-  it("ticks the forward target and the sandbox app on the next read", async () => {
+  it("does not tick Forward webhooks on a forward target alone", async () => {
+    await setConfig(
+      FORWARD_URL_KEY,
+      "http://localhost:3000/api/webhooks/paypal",
+    );
+    expect(await doneSteps()).toEqual(["connect", "record"]);
+    expect(await stepDetail("forward")).toBe(
+      "A forward target is set. This ticks when your handler answers 2xx to a delivery: send one from the Test Lab.",
+    );
+  });
+
+  it("does not tick Forward webhooks for a sample, a fault test or a forward nothing answered", async () => {
+    // Not vacuous: the seed's samples really are stored as forwarded.
+    expect(
+      await count(
+        `SELECT COUNT(*) AS count FROM webhook_events
+          WHERE forwarded = 1 AND id LIKE '${MOCK_EVENT_ID_PREFIX}%'`,
+      ),
+    ).toBeGreaterThan(0);
+
+    await deliver("WH-MOCK-FAULT-1", [200], "receiver-timeout");
+    await deliver("WH-MOCK-UNANSWERED-1", [null, null]);
+    expect(
+      await count(
+        `SELECT COUNT(*) AS count FROM webhook_events
+          WHERE forwarded = 1 AND id = 'WH-MOCK-FAULT-1'`,
+      ),
+    ).toBe(1);
+    expect(await doneSteps()).toEqual(["connect", "record"]);
+  });
+
+  it("ticks Forward webhooks once the handler accepts a real delivery", async () => {
+    await deliver("WH-MOCK-ACCEPTED-1", [null, 200]);
+    expect(await doneSteps()).toEqual(["connect", "record", "forward"]);
+    expect(await stepDetail("forward")).toBe(
+      "Your handler has accepted a delivery from PayPal Emulator.",
+    );
+
+    // Clearing the target unticks it: nowhere to deliver the next one.
+    await setConfig(FORWARD_URL_KEY, "");
+    expect(await doneSteps()).toEqual(["connect", "record"]);
+    expect(await stepDetail("forward")).toBe(SET_FORWARD_TARGET_NEXT_STEP);
+
     await setConfig(
       FORWARD_URL_KEY,
       "http://localhost:3000/api/webhooks/paypal",
     );
     expect(await doneSteps()).toEqual(["connect", "record", "forward"]);
+  });
 
+  it("ticks the sandbox app on the next read", async () => {
     await setStoredProfiles([testProfile()]);
     expect(await doneSteps()).toEqual([
       "connect",
