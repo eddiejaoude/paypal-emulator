@@ -1205,6 +1205,16 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- never the id or the secret; NULL on every other row. Added by
         -- ALTER below as well, for a file created before it existed.
         credential_kind  TEXT,
+        -- The caller's User-Agent, masked and cut at 256 characters
+        -- (redactUserAgent, lib/redact.ts, #1243). Recorded, never
+        -- forwarded. Added by ALTER below as well, for a file created
+        -- before it existed.
+        user_agent       TEXT,
+        -- The named claims of the caller's PayPal-Auth-Assertion as JSON
+        -- (readAuthAssertion, lib/redact.ts, #1243). The token itself is
+        -- never stored, and the header is never forwarded. Added by ALTER
+        -- below as well, for a file created before it existed.
+        auth_assertion   TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
         -- The answer's headers the proxy records (RECORDED_RESPONSE_HEADERS,
         -- lib/proxy-headers.ts, #1220), as a JSON object. Nullable on
@@ -1664,6 +1674,12 @@ export async function ensureSchema(db: Client): Promise<void> {
   // masked, so an older exchange stays NULL and shows no hint. Same shape as
   // session_id above.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN credential_kind TEXT`);
+
+  // The caller's User-Agent and the claims of its PayPal-Auth-Assertion
+  // (#1243). Never backfilled: the proxy kept neither header, so an older
+  // row stays NULL and its drawer shows neither line.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN user_agent TEXT`);
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN auth_assertion TEXT`);
 
   // The journey summary columns (Decision B, #444 review). Nullable and
   // never backfilled: a journey saved before this build has them NULL, and

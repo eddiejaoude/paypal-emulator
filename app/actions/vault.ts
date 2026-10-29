@@ -17,6 +17,7 @@
  * `assertLocalRequest` (#525).
  */
 
+import { recordedEmulatorCall } from "@/lib/api-log-record";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import {
   type ActionResult,
@@ -55,10 +56,19 @@ export async function deletePaymentTokenAction(
   const refusal = await requireOffline(OFFLINE_ONLY);
   if (refusal) return refusal;
   try {
-    const response = await handleEmulatorRequest(
-      "DELETE",
-      ["v3", "vault", "payment-tokens", tokenId],
-      {},
+    // Recorded as the DELETE it stands in for (#1239): no HTTP is involved,
+    // so this call is where the write passes through.
+    const response = await recordedEmulatorCall(
+      {
+        method: "DELETE",
+        path: `/v3/vault/payment-tokens/${encodeURIComponent(tokenId)}`,
+      },
+      () =>
+        handleEmulatorRequest(
+          "DELETE",
+          ["v3", "vault", "payment-tokens", tokenId],
+          {},
+        ),
     );
     if (response.status !== 204) {
       // `details[0].description` ahead of `message` now, where this copy read

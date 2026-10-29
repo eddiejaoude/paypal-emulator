@@ -4,6 +4,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { authed, MOCK } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
+import { focusByTab } from "./support/focus";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
 import { SAMPLE_EMAILS, SAMPLE_ORDERS } from "@/lib/sample-ids";
@@ -133,6 +134,112 @@ test.describe("Forward target that is configured but down", () => {
         `${JSON.stringify({ ...readState(), config }, null, 2)}\n`,
       );
     }
+  });
+
+  // #1181: the newcomer who fires a webhook before their app is running. The
+  // forward gets no answer at all, and no surface may blame the handler for
+  // it or print a status nobody sent. Before the Reset cases below, which
+  // delete the delivery this case reads.
+  test("a delivery nothing answered reads as no answer, never as a rejection or HTTP 0", async ({
+    page,
+  }) => {
+    // A real POST to the dead forward target (a WH-MOCK-* delivery counts).
+    await page.goto("/dashboard/sandbox?tab=webhooks");
+    await page
+      .getByLabel("Event type")
+      .selectOption("PAYMENT.CAPTURE.COMPLETED");
+    await page.getByRole("button", { name: "Send mock event" }).click();
+    await expect(
+      page.getByText(/Your app did not answer that delivery\./),
+    ).toBeVisible({ timeout: 30_000 });
+
+    // Health warns, names the target, and never says "rejected".
+    await page.goto("/dashboard/health");
+    const deliveries = page.locator("div.rounded-lg.border").filter({
+      has: page.getByText("Recent webhook deliveries", { exact: true }),
+    });
+    await expect(deliveries).toContainText(
+      `got no answer from 127.0.0.1:${DEAD_FORWARD_PORT}`,
+    );
+    await expect(deliveries).not.toContainText("rejected by your handler");
+    await expect(deliveries).toContainText("Warning");
+    await expect(deliveries).not.toContainText("Fail");
+    await expect(
+      deliveries.getByRole("link", { name: "Check the forward target" }),
+    ).toHaveAttribute(
+      "href",
+      "/dashboard/settings?tab=webhooks#forward-target",
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/health with a delivery nothing answered",
+    );
+
+    // The Overview headline says "No answer", not 0%, and the first-session
+    // row stays to do: a target is set, and nothing has accepted a delivery.
+    await page.goto("/dashboard");
+    const acceptance = page.getByTestId("stat-card").filter({
+      has: page.getByText("Handler Acceptance"),
+    });
+    await expect(acceptance).toContainText("No answer");
+    await expect(acceptance).toContainText(
+      /Last \d+ real deliver(y|ies) got no answer/,
+    );
+    await expect(acceptance).not.toContainText("%");
+    const forward = page.locator(
+      '[data-testid="first-session-step"][data-step="forward"]',
+    );
+    await expect(forward).toHaveAttribute("data-done", "false");
+    await expect(forward.getByRole("link")).toHaveAccessibleName(
+      "To do: Forward webhooks to your handler",
+    );
+    await expect(forward.getByRole("link")).toHaveAccessibleDescription(
+      "A forward target is set. This ticks when your handler answers 2xx to a delivery: send one from the Test Lab.",
+    );
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard with a delivery nothing answered",
+    );
+
+    // The feed's rate line is the same no-answer state, and the drawer,
+    // opened from the keyboard, reads "No response" beside the transport
+    // error rather than "HTTP 0".
+    await page.goto("/dashboard/webhooks");
+    await expect(
+      page.getByText(
+        /^No answer · last \d+ real deliver(y|ies) got no answer$/,
+      ),
+    ).toBeVisible();
+    const row = page.getByRole("row", { name: /event WH-MOCK-/ }).first();
+    await focusByTab(page, row);
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    const noResponse = dialog.getByText("No response", { exact: true });
+    await expect(noResponse).toBeVisible();
+    // The transport's own words stay under it (undici reports a refused
+    // connection as "fetch failed").
+    await expect(
+      dialog.getByText("fetch failed", { exact: true }),
+    ).toBeVisible();
+    await expect(dialog).not.toContainText("HTTP 0");
+    // The drawer is a modal, so Tab cycles inside it: the retry, the control
+    // a developer uses once their app is running, is one of its stops.
+    await focusByTab(
+      page,
+      dialog.getByRole("button", { name: /^Retry forward/ }),
+    );
+    // The attempt row fades in on arrival (attempt-timeline.tsx): audited at
+    // rest, not half way through the fade.
+    await expect(
+      noResponse.locator(
+        "xpath=ancestor::div[contains(@class,'items-start')][1]",
+      ),
+    ).toHaveCSS("opacity", "1");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with the no-answer delivery's drawer open",
+    );
   });
 });
 

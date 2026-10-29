@@ -881,6 +881,27 @@ export async function getCoverageStats(): Promise<CoverageStat[]> {
   }));
 }
 
+/**
+ * Whether the developer's handler has ever accepted (2xx) a real delivery:
+ * the first-session card's forward tick (#1181). Real means the rows
+ * getCoverageStats counts: no seeded MOCK-RCV-* sample, whose `forwarded`
+ * is a fixture, and no Test Lab fault case. `forwarded` is only ever set by
+ * an attempt the handler answered 2xx (ReceivedEventSummary.forwarded), so a
+ * delivery nothing answered never matches.
+ */
+export async function hasAcceptedRealDelivery(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM webhook_events
+           WHERE forwarded = 1
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND fault_case IS NULL
+           LIMIT 1`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
+  });
+  return result.rows.length > 0;
+}
+
 /** Total stored events, optionally excluding seeded MOCK-RCV-* samples. */
 export async function countEvents(excludeMockSeeds = false): Promise<number> {
   const db = await getDb();

@@ -25,6 +25,7 @@ import {
 } from "@/lib/request-correlation";
 import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
 import { RECORDED_ORIGIN_LABELS } from "@/lib/proxy-headers";
+import type { AuthAssertionClaims } from "@/lib/redact";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
@@ -224,6 +225,69 @@ function ResponseHeaders({ log }: { log: ApiLogEntry }) {
   );
 }
 
+/** Where the proxy's forwarded-header list, and what it drops, is explained. */
+const FORWARDED_HEADERS_DOCS = "/docs/api-proxy#forwarded-headers";
+
+/**
+ * The sentence a recorded `PayPal-Auth-Assertion` reads as (#1243): the
+ * merchant it named, who issued it, and whether it was signed. Only the
+ * claims the recorder kept are here; the token never left the proxy.
+ */
+function authAssertionSentence(claims: AuthAssertionClaims): string {
+  if (claims.unreadable) {
+    return "Sent with a PayPal-Auth-Assertion that is not a readable JWT. The proxy does not forward this header.";
+  }
+  const merchant = claims.payer_id
+    ? `for payer_id ${claims.payer_id}`
+    : claims.email
+      ? `for email ${claims.email}`
+      : "for no merchant";
+  const issuer = claims.iss ? `, issued by ${claims.iss}` : "";
+  const signature = claims.signed
+    ? claims.alg
+      ? ` (signed, ${claims.alg})`
+      : " (signed)"
+    : " (unsigned)";
+  return (
+    `Sent with PayPal-Auth-Assertion ${merchant}${issuer}${signature}. ` +
+    "The proxy does not forward this header, so the call was answered as " +
+    "the account that owns the access token, not as that merchant."
+  );
+}
+
+/**
+ * Which client sent the call, and which merchant it meant to act for
+ * (#1243). Each line only when the row recorded it: a call PayPal Emulator
+ * sent itself, a call that carried neither header and a row recorded before
+ * the columns existed all show nothing here.
+ */
+function CallerLines({ log }: { log: ApiLogEntry }) {
+  return (
+    <>
+      {log.userAgent && (
+        <p className="text-zinc-400">
+          User-Agent:{" "}
+          <span className="font-mono break-all text-zinc-300">
+            {log.userAgent}
+          </span>
+        </p>
+      )}
+      {log.authAssertion && (
+        <p className="break-words text-zinc-400">
+          {authAssertionSentence(log.authAssertion)}{" "}
+          <ButtonLink
+            href={FORWARDED_HEADERS_DOCS}
+            variant="link"
+            className="text-blue-400 hover:text-blue-300"
+          >
+            See which headers are forwarded
+          </ButtonLink>
+        </p>
+      )}
+    </>
+  );
+}
+
 /**
  * What this call is correlated with: the id the caller sent it under, and the
  * PayPal resources it named.
@@ -324,6 +388,7 @@ function Correlation({
             card do not count it.
           </p>
         )}
+        <CallerLines log={log} />
         {refs.length === 0 ? (
           <p className="text-zinc-400">
             No order, authorization, capture, refund, subscription or reported
@@ -665,7 +730,7 @@ export function RequestsClient({
   filter: ApiLogFilter;
   page: number;
   pageSize: number;
-  /** Matches in the whole table while filtered; rows on screen otherwise. */
+  /** Matching calls in the whole table, or every recorded call unfiltered. */
   total: number;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -711,8 +776,8 @@ export function RequestsClient({
     scheduleFade(() => setFreshIds(NO_FRESH), ARRIVAL_FEEDBACK_MS);
   }, [logs, scheduleFade]);
 
-  // Which "nothing here" a filtered list is showing. A `?page=` past the end
-  // is a fault in the REQUEST and must not read as "these filters matched
+  // Which "nothing here" the list is showing. A `?page=` past the end is a
+  // fault in the REQUEST and must not read as "these filters matched
   // nothing", which is a claim about the data (the same distinction the
   // Payments table draws).
   const filtered = hasApiLogFilter(filter);
@@ -726,6 +791,12 @@ export function RequestsClient({
   // So has a Health count alone: the count outlives the rows, and the way
   // back is the Health page.
   const healthOnly = idOnly && filter.health !== undefined;
+  // What a `?page=` past the end had to choose from. Unfiltered there is no
+  // filter to have matched anything, so the count is the whole log's.
+  const calls = total === 1 ? "call" : "calls";
+  const outOfRangeCount = !filtered
+    ? `PayPal Emulator has ${total} recorded ${calls}`
+    : `${groupOnly ? "this group has" : healthOnly ? "this window has" : idOnly ? "this id matched" : "these filters matched"} ${total} ${calls}`;
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-900">
@@ -792,7 +863,7 @@ export function RequestsClient({
               (pageOutOfRange ? (
                 <EmptyRow
                   colSpan={8}
-                  message={`Page ${page} doesn't exist: ${groupOnly ? "this group has" : healthOnly ? "this window has" : idOnly ? "this id matched" : "these filters matched"} ${total} ${total === 1 ? "call" : "calls"} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
+                  message={`Page ${page} doesn't exist: ${outOfRangeCount} across ${lastPage} ${lastPage === 1 ? "page" : "pages"}.`}
                   hint={
                     <ButtonLink
                       href={filterHref}
@@ -1151,24 +1222,19 @@ export function RequestsClient({
           </tbody>
         </table>
       </div>
-      {filtered ? (
-        <Pagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          basePath={REQUESTS_PATH}
-          label="recorded calls"
-          hint="click a row for headers, bodies and what it is correlated with"
-          extraParams={apiLogFilterParams(filter)}
-        />
-      ) : (
-        <div className="border-t border-zinc-800 px-5 py-3">
-          <p className="text-xs text-zinc-400">
-            {logs.length} recorded requests (newest 100 shown, last 500 kept) ·
-            click a row for headers and bodies
-          </p>
-        </div>
-      )}
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        basePath={REQUESTS_PATH}
+        label="recorded calls"
+        hint={
+          filtered
+            ? "click a row for headers, bodies and what it is correlated with"
+            : "newest first, the newest 500 are kept, click a row for headers and bodies"
+        }
+        extraParams={apiLogFilterParams(filter)}
+      />
     </div>
   );
 }

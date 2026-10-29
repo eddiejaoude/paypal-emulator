@@ -290,6 +290,33 @@ describe("paging a filtered list", () => {
       "REQ-00",
     ]);
   });
+
+  // The API Requests page pages the unfiltered list through the same query
+  // (#1231): an empty filter is an empty WHERE, so calls 101 onward are one
+  // Next away rather than out of reach.
+  it("pages the unfiltered list past the first 100, newest first", async () => {
+    const { addApiLogs, getApiLogPage } = await import("@/lib/api-log-store");
+    await addApiLogs(
+      Array.from({ length: 150 }, (_, i) =>
+        recorded({
+          id: `ALL-${String(i).padStart(3, "0")}`,
+          createdAt: new Date(Date.UTC(2026, 8, 1, 10, 0, i)).toISOString(),
+        }),
+      ),
+    );
+    const second = await getApiLogPage({}, { limit: 100, offset: 100 });
+    expect(second.total).toBe(150);
+    // Newest is ALL-149, so the 101st newest is ALL-049 and the 150th ALL-000.
+    expect(second.logs.map((log) => log.id)).toEqual(
+      Array.from(
+        { length: 50 },
+        (_, i) => `ALL-${String(49 - i).padStart(3, "0")}`,
+      ),
+    );
+
+    const past = await getApiLogPage({}, { limit: 100, offset: 200 });
+    expect(past).toEqual({ logs: [], total: 150 });
+  });
 });
 
 describe("the time window", () => {
@@ -305,5 +332,28 @@ describe("the time window", () => {
     expect(await ids({ since: "15m" })).toEqual(["5-MIN"]);
     expect(await ids({ since: "1h" })).toEqual(["5-MIN", "30-MIN"]);
     expect(await ids({ since: "7d" })).toEqual(["5-MIN", "30-MIN", "2-DAYS"]);
+  });
+});
+
+describe("the caller's User-Agent and assertion claims (#1243)", () => {
+  it("round-trip through the store, and a row without them reads back without the keys", async () => {
+    const { addApiLog, getApiLogById } = await import("@/lib/api-log-store");
+    await addApiLog(
+      recorded({
+        id: "WITH-CALLER",
+        userAgent: "PayPal-Node-SDK/1.0",
+        authAssertion: { alg: "none", signed: false, payer_id: "P1" },
+      }),
+    );
+    await addApiLog(recorded({ id: "WITHOUT-CALLER" }));
+
+    expect(await getApiLogById("WITH-CALLER")).toMatchObject({
+      userAgent: "PayPal-Node-SDK/1.0",
+      authAssertion: { alg: "none", signed: false, payer_id: "P1" },
+    });
+    const without = await getApiLogById("WITHOUT-CALLER");
+    expect(without).toBeDefined();
+    expect(without).not.toHaveProperty("userAgent");
+    expect(without).not.toHaveProperty("authAssertion");
   });
 });

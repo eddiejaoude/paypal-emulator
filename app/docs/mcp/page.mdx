@@ -42,6 +42,8 @@ The MCP mirrors PayPal Emulator's **current mode**. Reads come from the same loc
 
 One thing worth knowing: read tools reflect the **local mirror**, which lags a mutation until a sync runs. If the agent creates something in sandbox and then lists and doesn't see it, have it call `sync` (there's a tool for exactly this), the same as clicking **Sync** in the header.
 
+When a tool changes something through a PayPal API call (creating or capturing an order, canceling a subscription, creating an invoice), that call appears on the **API Requests** page marked **MCP tool**, so you can tell the agent's calls from your app's and from your own dashboard clicks. Reads are not recorded, and neither is a step that has no PayPal endpoint, such as processing a payout batch. See [calls PayPal Emulator sends itself](/docs/api-proxy#calls-paypal-emulator-sends-itself).
+
 ## The tools
 
 | Tool                                                                                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                               |
