@@ -16,6 +16,7 @@
  */
 
 import type { ReceivedEvent } from "@/lib/webhook-store";
+import type { ForwardAttemptResponse } from "@/lib/webhook-policy";
 import { extractEventRefs, toWebhookEvent } from "@/lib/event-mapping";
 import { signWebhookDelivery } from "@/lib/emulator/signature";
 import {
@@ -68,13 +69,36 @@ function seedHeaders(
   };
 }
 
+/**
+ * A handler's JSON answer as an attempt stores it (ForwardAttemptResponse,
+ * #1220): every seeded attempt that got a status carries one, because a
+ * fresh install's samples were never recorded before answers were kept.
+ */
+function jsonAnswer(body: string): ForwardAttemptResponse {
+  return {
+    body,
+    truncated: false,
+    contentType: "application/json",
+    headers: { "content-type": "application/json" },
+  };
+}
+
+/** What the sample handler answers a delivery it accepted. */
+const ACCEPTED = jsonAnswer('{"received":true}');
+
 function ok(
   id: string,
   t: string,
   latencyMs: number,
 ): ReceivedEvent["attempts"] {
   return [
-    { timestamp: t, targetUrl: SEED_FORWARD_URL, status: 200, latencyMs },
+    {
+      timestamp: t,
+      targetUrl: SEED_FORWARD_URL,
+      status: 200,
+      latencyMs,
+      response: ACCEPTED,
+    },
   ];
 }
 
@@ -206,12 +230,7 @@ export function sampleReceivedEvents(): ReceivedEvent[] {
           latencyMs: 120,
           // What a handler's 500 really leaves behind: its answer, not an
           // error line. `error` is only ever transport text (#1220).
-          response: {
-            body: '{"error":"Internal Server Error"}',
-            truncated: false,
-            contentType: "application/json",
-            headers: { "content-type": "application/json" },
-          },
+          response: jsonAnswer('{"error":"Internal Server Error"}'),
         },
       ],
     }),
@@ -287,13 +306,16 @@ export function sampleReceivedEvents(): ReceivedEvent[] {
           targetUrl: SEED_FORWARD_URL,
           status: 503,
           latencyMs: 3000,
-          error: "Service Unavailable",
+          // The handler's own answer, not an error line: `error` is only
+          // ever transport text (#1220).
+          response: jsonAnswer('{"error":"Service Unavailable"}'),
         },
         {
           timestamp: daysAgo(6, 4, 59),
           targetUrl: SEED_FORWARD_URL,
           status: 200,
           latencyMs: 41,
+          response: ACCEPTED,
         },
       ],
     }),
