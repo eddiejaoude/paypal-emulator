@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL, SINK_URL } from "./support/ports";
+import { gotoDashboard } from "./support/navigation";
 import { openWebhookEvent } from "./support/webhook-drawer";
 import { at } from "@/tests/support/at";
 
@@ -432,14 +433,15 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
     // The drawer tells PayPal's redelivery apart from the original, and does
     // not count it as a retry: PayPal Emulator re-sent nothing.
     //
-    // The page reads a deep-linked event on the server and the drawer shows
-    // it as soon as it has hydrated (#923). It used to fetch it with a
-    // Server Action after hydration, and this test waited on that action's
-    // answer because reading the rows straight after `goto` gave the round
-    // trip the assertion's 5s (#938). There is no round trip left to wait
-    // for, so the rows are read directly.
+    // The page reads a deep-linked event on the server and renders it with
+    // the drawer (#923). It used to fetch it with a Server Action after
+    // hydration, and this test waited on that action's answer because
+    // reading the rows straight after `goto` gave the round trip the
+    // assertion's 5s (#938). There is no round trip left. What remains is
+    // the `loading.tsx` reveal, which gotoDashboard waits for on the
+    // navigation's budget, so the rows are read on the default 5s.
     const drawerEventId = `tx1-${eventId}`;
-    await page.goto(`/dashboard/webhooks?event=${drawerEventId}`);
+    await gotoDashboard(page, `/dashboard/webhooks?event=${drawerEventId}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByTestId("attempt-source")).toHaveText([
       `Delivery, transmission tx1-${eventId}`,
