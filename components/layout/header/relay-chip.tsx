@@ -11,6 +11,7 @@ import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import type { TunnelState } from "@/types";
 import type { PollerState } from "@/lib/poller";
+import { useHeaderStatusAttention } from "@/components/layout/header/status-group";
 
 /**
  * Which phase of a start/stop the chip is narrating. Owned here because the
@@ -49,6 +50,7 @@ export function RelayChip({
   pollingFailed,
   idle,
   showMenu,
+  showDetails,
   menuTriggerRef,
   chipRef,
   onStart,
@@ -66,6 +68,11 @@ export function RelayChip({
   /** Nothing running, recovering, or failed: show the split mode picker. */
   idle: boolean;
   showMenu: boolean;
+  /**
+   * The details popover behind the chip is open. Read as aria-expanded, which
+   * is also how the Status panel knows its first Escape is this popover's.
+   */
+  showDetails: boolean;
   /** Escape hands focus back to whichever control opened a popover. */
   menuTriggerRef: RefObject<HTMLButtonElement | null>;
   chipRef: RefObject<HTMLButtonElement | null>;
@@ -74,6 +81,12 @@ export function RelayChip({
   onToggleDetails: () => void;
 }) {
   const { active, webhookError, error, reconnecting } = tunnel;
+  // "Tunnel error" and "Polling error", the two red faces below, so the
+  // collapsed Status button counts them while the chip is behind it (#1206).
+  useHeaderStatusAttention(
+    "relay",
+    !idle && !isPending && (Boolean(error) || pollingFailed),
+  );
 
   return idle ? (
     /* Split control: main button starts the tunnel (the default relay);
@@ -133,6 +146,7 @@ export function RelayChip({
       }
       pill
       onClick={onToggleDetails}
+      aria-expanded={showDetails}
       disabled={isPending}
       className="toolbar-chip toolbar-enter gap-2 font-medium"
     >
