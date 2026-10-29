@@ -430,7 +430,30 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
 
     // The drawer tells PayPal's redelivery apart from the original, and does
     // not count it as a retry: PayPal Emulator re-sent nothing.
-    await page.goto(`/dashboard/webhooks?event=tx1-${eventId}`);
+    //
+    // The attempts are not in the page the navigation loads. The drawer
+    // fetches its event with a Server Action once it has hydrated
+    // (getWebhookEventDetail, components/dashboard/webhooks/payload-drawer
+    // .tsx) and shows "Loading event…" until that answers, so reading the
+    // rows straight after `goto` gave hydration plus that round trip the
+    // assertion's 5s, and a loaded gate ran out of it with no rows on screen
+    // (#938). The action's own answer is what says the event has arrived:
+    // Next sends it only after the action has run. Matched the way
+    // `modeAnswered` in e2e/cassette.spec.ts matches its action, by
+    // `next-action` on this page's path and by the id it carries. Registered
+    // before `goto`, which can resolve after the drawer has already asked.
+    const drawerEventId = `tx1-${eventId}`;
+    const detailAnswered = page.waitForResponse((response) => {
+      const sent = response.request();
+      return (
+        new URL(response.url()).pathname === "/dashboard/webhooks" &&
+        sent.method() === "POST" &&
+        sent.headers()["next-action"] !== undefined &&
+        (sent.postData() ?? "").includes(JSON.stringify(drawerEventId))
+      );
+    });
+    await page.goto(`/dashboard/webhooks?event=${drawerEventId}`);
+    expect((await detailAnswered).status()).toBe(200);
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByTestId("attempt-source")).toHaveText([
       `Delivery, transmission tx1-${eventId}`,
