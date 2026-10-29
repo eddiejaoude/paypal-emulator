@@ -14,8 +14,11 @@ import { isRecord } from "@/lib/type-guards";
  * Only the fields that say WHAT was refused, WHERE and BY WHICH directive are
  * read. `script-sample` and the referrer are not: the sample is the first
  * characters of the refused script, which is whatever a payload carried, and
- * nothing in the line needs it. The page is reduced to its path, because a
- * query string can carry an event or order id.
+ * nothing in the line needs it. The page is reduced to its path: the line is
+ * for the developer running the server, and the path is what names the page
+ * (ids included, as on /dashboard/payments/[id]). The query string is
+ * dropped because nothing in the line needs it, not because it is more
+ * sensitive than the path.
  */
 
 /** The longest any one field may run in the line. */
