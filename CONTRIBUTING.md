@@ -620,8 +620,12 @@ commits with the skeleton before the page has rendered (#508).
 A URL change that never leaves the document, a hash-only link or a control
 that rewrites the query with `window.history.pushState` (the Test Lab tabs,
 the API Explorer's `?op=`), is asserted with `expectSameDocumentURL` instead.
-ESLint refuses `expect(page).toHaveURL` as the statement right after a click,
-tap or press in `e2e/`, so one of the two has to be chosen by name (#930).
+So is a URL the action must leave in place: after a click, tap or press that
+must not move the page (a key the route ignores, a control that only opens
+something in place), the unchanged URL is a same-document URL and is asserted
+with `expectSameDocumentURL` too. ESLint refuses `expect(page).toHaveURL` as
+the statement right after a click, tap or press in `e2e/`, so one of the two
+has to be chosen by name (#930).
 
 ### Pull request evidence
 
