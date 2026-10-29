@@ -34,14 +34,15 @@
  * annotation + step summary) and passes — the next run, and the weekly
  * dependabot PR, audit again.
  *
- * Three packages are audited, each from its own lockfile (AUDITED_PACKAGES):
- * PayPal Emulator at the repository root, and the two example apps,
- * examples/nextjs-checkout and examples/nextjs-login (#983). Each example has
- * its own package.json and package-lock.json and is what a developer
- * following its README installs. The checkout demo once sat on a next release
- * with a critical advisory after PayPal Emulator had moved off it, because
- * nothing audited it (#833). Every line and step-summary section names the
- * package it is about.
+ * PayPal Emulator at the repository root is audited, and so is every example
+ * app in EXAMPLES (scripts/example-gate.mjs, the one list of them), each from
+ * its own lockfile (AUDITED_PACKAGES): examples/nextjs-checkout and
+ * examples/nextjs-login (#983) today. Each example has its own package.json
+ * and package-lock.json and is what a developer following its README
+ * installs. The checkout demo once sat on a next release with a critical
+ * advisory after PayPal Emulator had moved off it, because nothing audited
+ * it (#833). Every line and step-summary section names the package it is
+ * about.
  *
  * npm audit reads package-lock.json, never node_modules (measured with npm
  * 11.19.1: a directory with a lockfile and no node_modules audits normally,
@@ -59,6 +60,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { EXAMPLES } from "./example-gate.mjs";
 
 /** npm's severity ladder, weakest first. */
 const SEVERITY_ORDER = ["info", "low", "moderate", "high", "critical"];
@@ -68,13 +70,9 @@ export const BLOCKING_SEVERITY = "high";
 
 /**
  * The packages audited, relative to the directory the gate runs in (the
- * repository root under `npm run audit:prod`).
+ * repository root under `npm run audit:prod`): the root, then every example.
  */
-const AUDITED_PACKAGES = [
-  ".",
-  "examples/nextjs-checkout",
-  "examples/nextjs-login",
-];
+const AUDITED_PACKAGES = [".", ...EXAMPLES.map((example) => example.dir)];
 
 /** How output names a package: its path, or what "." means. */
 const packageLabel = (dir) => (dir === "." ? "repository root" : dir);

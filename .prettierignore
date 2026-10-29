@@ -23,7 +23,7 @@ examples/nextjs-login/
 # the generator does not run prettier (#303).
 docs/architecture/*.html
 
-# Playwright's own output, written by pre-push step 10 and read by nobody
+# Playwright's own output, written by pre-push step 11 and read by nobody
 # here: the HTML reporter ships a bundled trace viewer, so a second run of
 # the gate formats and lints Playwright's minified JavaScript (#245).
 playwright-report/
