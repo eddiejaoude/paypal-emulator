@@ -329,12 +329,17 @@ test.describe("catalog-as-code (offline)", () => {
     const res = await request.get("/api/catalog/status?env=offline", {
       headers: { host: "paypal-emulator.internal.example.com" },
     });
-    // The tunnel host gate (proxy.ts) answers first with an empty 404, so the
-    // endpoint is unreachable off this machine no matter how PayPal Emulator is bound.
+    // The host gate (proxy.ts) answers first, so the endpoint is unreachable
+    // off this machine no matter how PayPal Emulator is bound. A Host that is
+    // not the tunnel is told why, as JSON, and never reaches the route (#1221).
     // Its own Host refusal — the second layer, for a bind where that gate
     // isn't in front — is unit-tested (tests/unit/local-control-gate.test.ts).
-    expect(res.status()).toBe(404);
-    expect(await res.text()).toBe("");
+    expect(res.status()).toBe(403);
+    const body = (await res.json()) as { name: string; message: string };
+    expect(body.name).toBe("PAYPAL_EMULATOR_FORBIDDEN_HOST");
+    expect(body.message).toContain(
+      "This request was addressed to paypal-emulator.internal.example.com.",
+    );
   });
 
   test("rejects an env that doesn't match PayPal Emulator's mode", async ({

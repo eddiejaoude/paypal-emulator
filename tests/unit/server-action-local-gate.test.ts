@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as PollerModule from "@/lib/poller";
 import type * as TunnelModule from "@/lib/tunnel";
 import type { TunnelState } from "@/types";
@@ -174,6 +174,53 @@ describe.each(gated)("$name ($file)", ({ action }) => {
     requestHeaders = DRIVE_BY;
     await expect(action()).rejects.toThrow(
       /^The \S.* refuses cross-origin requests\.$/,
+    );
+  });
+});
+
+// Deferred like the action modules above, for the same data-dir reason.
+const { assertLocalRequest } = await import("@/app/actions/result");
+
+/**
+ * PAYPAL_EMULATOR_TRUSTED_HOSTS (#1186) widens the Host half of the gate and
+ * nothing else: a server-side caller under a listed Host passes, a browser
+ * page served from it is still refused by the Origin half, and a Cloudflare
+ * edge header still marks it as the tunnel.
+ */
+describe("assertLocalRequest with PAYPAL_EMULATOR_TRUSTED_HOSTS", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["10.0.2.2:2999", "paypal-emulator:2999", "PAYPAL-EMULATOR:2999"])(
+    "passes %s with no Origin once it is listed, and refuses it before",
+    async (host) => {
+      requestHeaders = { host };
+      await expect(assertLocalRequest("data reset")).rejects.toThrow(
+        "The data reset only accepts requests addressed to localhost.",
+      );
+
+      vi.stubEnv("PAYPAL_EMULATOR_TRUSTED_HOSTS", "10.0.2.2,paypal-emulator");
+      await expect(assertLocalRequest("data reset")).resolves.toBeUndefined();
+    },
+  );
+
+  it("still refuses the trusted Host's own Origin", async () => {
+    vi.stubEnv("PAYPAL_EMULATOR_TRUSTED_HOSTS", "10.0.2.2");
+    requestHeaders = { host: "10.0.2.2:2999", origin: "http://10.0.2.2:2999" };
+    await expect(assertLocalRequest("data reset")).rejects.toThrow(
+      "The data reset refuses cross-origin requests.",
+    );
+  });
+
+  it("still refuses a Cloudflare edge header under the trusted Host", async () => {
+    vi.stubEnv("PAYPAL_EMULATOR_TRUSTED_HOSTS", "10.0.2.2");
+    requestHeaders = {
+      host: "10.0.2.2:2999",
+      "cf-connecting-ip": "203.0.113.9",
+    };
+    await expect(assertLocalRequest("data reset")).rejects.toThrow(
+      "The data reset only accepts requests addressed to localhost.",
     );
   });
 });
