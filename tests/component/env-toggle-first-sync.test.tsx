@@ -110,6 +110,17 @@ describe("API target switch to a never-synced sandbox (#962)", () => {
     expect(screen.getByTestId("env-toggle").textContent).toContain(
       "First sync…",
     );
+    // While the sync is pending: no confirmation and no Undo that could race
+    // it, and no second switch from the toggle.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    for (const region of screen.queryAllByRole("status")) {
+      expect(region.textContent).not.toContain(
+        "Switched to the PayPal sandbox",
+      );
+    }
+    expect(screen.getByTestId("env-toggle").hasAttribute("disabled")).toBe(
+      true,
+    );
 
     await act(async () => sync.resolve({ success: true, counts: {} }));
     await waitFor(() =>
@@ -122,6 +133,7 @@ describe("API target switch to a never-synced sandbox (#962)", () => {
     expect(screen.getByRole("status").textContent).toContain(
       "Switched to the PayPal sandbox",
     );
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
   });
 
   it("boundary: a failed first sync is reported inline and the switch stays", async () => {
