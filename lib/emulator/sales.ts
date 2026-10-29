@@ -16,7 +16,11 @@
 
 import "server-only";
 
-import { getSubscriptionSaleDeliveries } from "@/lib/webhook-store";
+import { isOffline } from "@/lib/env";
+import {
+  getSaleCompletedTimes,
+  getSubscriptionSaleDeliveries,
+} from "@/lib/webhook-store";
 import { parseJson } from "@/lib/row-parse";
 import { asObject } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
@@ -31,6 +35,16 @@ export interface RecordedSale {
   time: string;
   /** Everything refunded or reversed from this sale so far. */
   refunded: number;
+}
+
+/**
+ * When a sale billed: its own `create_time`, or when it was delivered if the
+ * body carries none. The one reading of a sale's date, shared by the ledger
+ * and the batched reads below, so the transaction list, the Subscriptions
+ * page's chip and the customer timeline name the same date.
+ */
+function saleTimeOf(createTime: unknown, receivedAt: string): string {
+  return typeof createTime === "string" ? createTime : receivedAt;
 }
 
 /**
@@ -60,10 +74,7 @@ export async function recordedSales(
         saleId,
         amount,
         currency: typeof money.currency === "string" ? money.currency : "USD",
-        time:
-          typeof resource.create_time === "string"
-            ? resource.create_time
-            : delivery.receivedAt,
+        time: saleTimeOf(resource.create_time, delivery.receivedAt),
         refunded: 0,
       });
       continue;
@@ -102,4 +113,49 @@ export async function lastRecordedSale(
 ): Promise<RecordedSale | null> {
   const sales = await recordedSales(subscriptionId);
   return sales[sales.length - 1] ?? null;
+}
+
+/**
+ * When each sale recorded for any of `subscriptionIds` billed, keyed by sale
+ * id: one query for all of them (the customer timeline's "Billed" date).
+ */
+export async function recordedSaleTimes(
+  subscriptionIds: readonly string[],
+): Promise<Map<string, string>> {
+  const times = new Map<string, string>();
+  for (const row of await getSaleCompletedTimes(subscriptionIds)) {
+    if (row.saleId) {
+      times.set(row.saleId, saleTimeOf(row.createTime, row.receivedAt));
+    }
+  }
+  return times;
+}
+
+/**
+ * The subscriptions among `subscriptionIds` whose billing has been simulated
+ * past `today` (yyyy-mm-dd, UTC), each with the date its latest recorded
+ * sale is dated. Real time never bills ahead of itself, so a sale dated
+ * after today can only be an advance; one dated today or earlier is not
+ * reported. Read for a whole page in one query.
+ *
+ * Offline only. Advance to date… is an emulator simulation, and against real
+ * PayPal a sale's date is PayPal's own, so nothing there has been simulated
+ * and the map is empty without reading anything.
+ */
+export async function simulatedBillingDays(
+  subscriptionIds: readonly string[],
+  today: string,
+): Promise<Map<string, string>> {
+  const latest = new Map<string, string>();
+  if (!(await isOffline())) return latest;
+  for (const row of await getSaleCompletedTimes(subscriptionIds)) {
+    const time = Date.parse(saleTimeOf(row.createTime, row.receivedAt));
+    if (Number.isNaN(time)) continue;
+    const day = new Date(time).toISOString().slice(0, 10);
+    const seen = latest.get(row.subscriptionId);
+    if (day > today && (seen === undefined || day > seen)) {
+      latest.set(row.subscriptionId, day);
+    }
+  }
+  return latest;
 }

@@ -1184,6 +1184,49 @@ export async function getSubscriptionSaleDeliveries(
 }
 
 /**
+ * The sales half of {@link getSubscriptionSaleDeliveries}, for many
+ * subscriptions in one query: every PAYMENT.SALE.COMPLETED delivered for any
+ * of them, reduced to what dates a sale. The Subscriptions page reads its
+ * whole visible page with this rather than one ledger read per row, and the
+ * customer timeline reads a customer's subscriptions the same way.
+ *
+ * Same rows and the same rule as the ledger (a delivery whose signature
+ * failed is no payment), so a date read from here cannot disagree with
+ * `GET …/transactions`. `createTime` is the sale's own `create_time`, or
+ * null when the body carries none; `saleTimeOf` (lib/emulator/sales.ts)
+ * turns the pair into the sale's time exactly as the ledger does.
+ */
+export async function getSaleCompletedTimes(
+  subscriptionIds: readonly string[],
+): Promise<
+  Array<{
+    subscriptionId: string;
+    saleId: string;
+    createTime: string | null;
+    receivedAt: string;
+  }>
+> {
+  if (subscriptionIds.length === 0) return [];
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT related_subscription_id, resource_id,
+                 json_extract(raw_body, '$.resource.create_time') AS create_time,
+                 received_at
+            FROM webhook_events
+           WHERE type = ? AND verification != 'failed'
+             AND related_subscription_id IN (${subscriptionIds.map(() => "?").join(", ")})
+           ORDER BY received_at ASC`,
+    args: [WEBHOOK_EVENTS.SALE_COMPLETED, ...subscriptionIds],
+  });
+  return result.rows.map((row) => ({
+    subscriptionId: String(row.related_subscription_id),
+    saleId: String(row.resource_id ?? ""),
+    createTime: typeof row.create_time === "string" ? row.create_time : null,
+    receivedAt: String(row.received_at),
+  }));
+}
+
+/**
  * Resolve a delivery that was held awaiting verification, ONCE.
  *
  * The `WHERE ... AND verification = 'verification-pending'` is the whole

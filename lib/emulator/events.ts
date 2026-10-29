@@ -178,6 +178,15 @@ export interface EmulatorResource {
    */
   saleSequence?: number;
   /**
+   * When a subscription sale billed (RFC-3339), for PAYMENT.SALE.COMPLETED:
+   * the sale's `create_time`. A renewal is dated the cycle it pays for, so a
+   * run of cycles advanced in one click still lands in the transaction
+   * windows they billed in. Defaults to now. The delivery itself (its
+   * envelope `create_time`, `transmission_time`, received time) stays on the
+   * real clock: that records when the emulator sent it.
+   */
+  saleTime?: string;
+  /**
    * The sale a refund or reversal is against, for PAYMENT.SALE.REFUNDED and
    * PAYMENT.SALE.REVERSED. It is the only id those resources carry, exactly
    * like production, so the caller must name the sale it is reversing.
@@ -480,7 +489,7 @@ export function buildResourcePayload(
         ...(isSubscription
           ? { billingAgreementId: id }
           : { parentPayment: id }),
-        createTime: now,
+        createTime: resource?.saleTime ?? now,
       }),
     };
   }

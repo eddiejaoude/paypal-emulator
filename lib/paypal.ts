@@ -108,6 +108,7 @@ import {
 } from "@/lib/webhook-subscriptions";
 import { toWebhookEventSummary } from "@/lib/event-mapping";
 import { parseJson } from "@/lib/row-parse";
+import { recordedSaleTimes } from "@/lib/emulator/sales";
 import { roundMinorUnits } from "@/lib/money";
 import {
   DEFAULT_SYNC_DAYS,
@@ -835,9 +836,12 @@ export async function getCustomerTimeline(
   // reporting row's PayPal Emulator row key is not one of them.
   const orderIds = new Set(customer.payments.map(paypalIdFor));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
-  const { deliveries, total } = await customerDeliveries([
-    ...orderIds,
-    ...subIds,
+  const [{ deliveries, total }, saleTimes] = await Promise.all([
+    customerDeliveries([...orderIds, ...subIds]),
+    // When each of the customer's subscription sales billed, from the sales
+    // ledger: an advanced cycle is delivered today and dated the day it
+    // pays for, and the timeline names both.
+    recordedSaleTimes([...subIds]),
   ]);
 
   for (const we of deliveries) {
@@ -866,11 +870,26 @@ export async function getCustomerTimeline(
             ? "Blocked by PayPal Emulator: signature not verified, never forwarded"
             : "Not forwarded";
 
+    // The same date the Subscriptions page's chip and GET …/transactions
+    // name, shown only when it is not the day the sale was delivered.
+    const billedAt =
+      we.type === WEBHOOK_EVENTS.SALE_COMPLETED
+        ? Date.parse(saleTimes.get(we.resourceId) ?? "")
+        : NaN;
+    const billedDay = Number.isNaN(billedAt)
+      ? null
+      : new Date(billedAt).toISOString().slice(0, 10);
+    const billedDetail =
+      billedDay !== null &&
+      billedDay !== new Date(we.timestamp).toISOString().slice(0, 10)
+        ? ` · Billed ${billedDay}`
+        : "";
+
     events.push({
       id: `webhook-${we.id}`,
       kind: "webhook",
       label: we.type,
-      detail: deliveryDetail,
+      detail: `${deliveryDetail}${billedDetail}`,
       timestamp: we.timestamp,
       color,
       href: "/dashboard/webhooks",

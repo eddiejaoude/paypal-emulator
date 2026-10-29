@@ -448,9 +448,15 @@ test.describe("Accessibility", () => {
     await expect(payoutStatus).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("subscriber cancel, plan-change and Simulate menus have no serious violations", async ({
+  test("subscriber cancel, plan-change and Simulate menus, the Advance to date… picker and the Simulated to chip have no serious violations", async ({
     page,
+    request,
   }) => {
+    // A subscriber of this spec's own to advance, so the seeded rows the
+    // other audits read keep their real-time billing.
+    const advanced = await approvedSubscription(request, {
+      email: "a11y-advance@test.example.com",
+    });
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${SAMPLE_SUBSCRIBERS.chen}"]`);
 
@@ -478,6 +484,40 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("Escape");
     await openSimulateMenu(row);
     await expectNoSeriousA11yViolations(page, "the subscriber Simulate menu");
+
+    // The date picker shares the row's Actions cell (#1182), and its input
+    // carries a visible label.
+    await page.keyboard.press("Escape");
+    const advancedRow = page.locator(`tr[id="${advanced}"]`);
+    const picker = advancedRow.getByLabel("Advance billing to");
+    await (
+      await openSimulateMenu(advancedRow)
+    )
+      .getByRole("menuitem", { name: "Advance to date…" })
+      .click();
+    await expect(picker).toBeFocused();
+    await expect(
+      advancedRow.getByText("Advance billing to", { exact: true }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "the Advance to date… picker");
+
+    // The picker starts on the next billing date, so Advance bills that one
+    // cycle, dated after today: the row shows the chip.
+    await advancedRow.getByRole("button", { name: "Advance" }).click();
+    const chip = advancedRow.getByRole("button", { name: /^Simulated to / });
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveAccessibleName(
+      /\. Billing for this subscription has been simulated up to \d{4}-\d{2}-\d{2}\. Real date: \d{4}-\d{2}-\d{2}\.$/,
+    );
+    const measured = await paintedContrast(chip);
+    expect(
+      measured,
+      `the Simulated to chip is ${measured}:1`,
+    ).toBeGreaterThanOrEqual(4.5);
+    await expectNoSeriousA11yViolations(
+      page,
+      "a row with the Simulated to chip",
+    );
   });
 
   test("dispute forms have no serious violations", async ({ page }) => {

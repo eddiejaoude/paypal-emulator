@@ -10,6 +10,14 @@ interface ExplanationProps {
   className?: string;
   wrapperClassName?: string;
   align?: ExplanationAlign;
+  /**
+   * The trigger's whole accessible name, for a chip whose short visible text
+   * only makes sense with the explanation in it. It must start with the
+   * visible text (WCAG 2.5.3, label in name). The panel is then visual
+   * only and not referenced as a description, so a screen reader does not
+   * read the same sentence twice.
+   */
+  accessibleName?: string;
 }
 
 const PANEL_POSITION: Record<ExplanationAlign, string> = {
@@ -24,6 +32,7 @@ export function Explanation({
   className = "",
   wrapperClassName = "",
   align = "center",
+  accessibleName,
 }: ExplanationProps) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -55,7 +64,8 @@ export function Explanation({
       <button
         type="button"
         aria-expanded={open}
-        aria-describedby={panelId}
+        aria-label={accessibleName}
+        aria-describedby={accessibleName ? undefined : panelId}
         onFocus={() => setOpen(true)}
         onClick={() => {
           if (clickOpenedRef.current) {
@@ -71,6 +81,7 @@ export function Explanation({
       </button>
       <span
         id={panelId}
+        aria-hidden={accessibleName ? true : undefined}
         className={
           open
             ? `absolute bottom-full z-30 mb-2 w-max max-w-64 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-left text-xs leading-snug font-normal text-zinc-300 shadow-lg ${PANEL_POSITION[align]}`
