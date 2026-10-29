@@ -46,6 +46,11 @@ describe("rebaseLinks", () => {
       `${EMULATOR}/v1/customer/disputes?page_size=10&next_page_token=2`,
       `${PROXY}/v1/customer/disputes?page_size=10&next_page_token=2`,
     ],
+    [
+      "an emulator vault link, on its /v3/ version",
+      `${EMULATOR}/v3/vault/setup-tokens/SETUP-1`,
+      `${PROXY}/v3/vault/setup-tokens/SETUP-1`,
+    ],
   ])("moves %s onto the proxy's base", (_label, from, to) => {
     expect(rebaseLinks(href(from), BASES, PROXY)).toBe(href(to));
   });

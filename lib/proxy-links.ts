@@ -11,7 +11,8 @@
  * building the URL by hand is.
  *
  * Only API links move: an href whose path after the base starts with a version
- * segment (`/v1/`, `/v2/`). The buyer's links stay where they are. Sandbox's
+ * segment, any `/v<number>/` (`/v1/`, `/v2/`, and the vault's `/v3/`). The
+ * buyer's links stay where they are. Sandbox's
  * `approve` and `payer-action` point at www.sandbox.paypal.com, which is a
  * page, not an API; the emulator's point at its own `/approve` page, which
  * redirects a browser, and the proxy refuses to follow a redirect.
