@@ -1523,9 +1523,11 @@ const orderSteps: ScenarioStep[] = [
       });
     },
   },
-  // An authorization's capture read on its own (#916). Measured by hand on
-  // 2026-10-29 before this step existed: it links `up` to its authorization
-  // and names it in `related_ids` beside the order.
+  // An authorization's capture read on its own, and the authorization once
+  // that capture closed it (#916, #917). Measured by hand on 2026-10-29
+  // before these steps existed: the capture links `up` to its authorization
+  // and names it in `related_ids` beside the order, and the CAPTURED
+  // authorization still offers `capture` and `void`.
   {
     name: "read the authorization's capture",
     request: (context) => ({
@@ -1546,6 +1548,21 @@ const orderSteps: ScenarioStep[] = [
       });
     },
     knownDrift: knownDriftFor("read the authorization's capture"),
+  },
+  {
+    name: "read a captured authorization",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/authorizations/${context.get("cardAuthorizationId")}`,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("CAPTURED");
+      // Closed, and both calls still offered; following either is refused.
+      expect(linkRels(exchange)).toContain("capture");
+      expect(linkRels(exchange)).toContain("void");
+    },
+    knownDrift: knownDriftFor("read a captured authorization"),
   },
   // ── An authorization captured in parts (#848) ───────────────────────────
   //
@@ -1722,6 +1739,22 @@ const orderSteps: ScenarioStep[] = [
       expect(exchange.status).toBe(204);
       expect(exchange.body).toBeNull();
     },
+  },
+  {
+    // The void's 204 leaves this read (#917): sandbox's VOIDED
+    // authorization keeps `capture` and `void`, as the CAPTURED one does.
+    name: "read a voided authorization",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/authorizations/${context.get("cardVoidAuthorizationId")}`,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("VOIDED");
+      expect(linkRels(exchange)).toContain("capture");
+      expect(linkRels(exchange)).toContain("void");
+    },
+    knownDrift: knownDriftFor("read a voided authorization"),
   },
   // The void's representation, and a card create's minimal default (#847).
   // The create sends no Prefer, so it answers the order cut to its id,

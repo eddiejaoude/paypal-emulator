@@ -143,23 +143,31 @@ const AUTHORIZATION_VOID_REPRESENTATION_DRIFT: readonly KnownDrift[] = [
 ];
 
 /**
- * What a read of a card authorization adds or lacks, open or partially
- * captured: the same two lines on both reads.
+ * The link every read of a card authorization lacks, whatever its status:
+ * open, partially captured, captured or voided.
+ */
+const AUTHORIZATION_REAUTHORIZE_LINK: KnownDrift = {
+  field: "links",
+  sandbox: "only sandbox: reauthorize POST",
+  emulator: "only emulator: (nothing extra)",
+  note:
+    "Deliberate: PayPal Emulator does not serve " +
+    "`POST /v2/payments/authorizations/{id}/reauthorize` (listed as " +
+    "not served on /docs/emulator), and `buildAuthorization` in " +
+    "lib/emulator/wire.ts offers only links to calls the emulator " +
+    "answers. Measured in the credentialed runs of 2026-10-02 (#691), " +
+    "on a PARTIALLY_CAPTURED authorization on 2026-10-09 (#848), and on " +
+    "a CAPTURED and a VOIDED one on 2026-10-29 (#917), which keep " +
+    "`capture` and `void` on both surfaces. What would close it: " +
+    "serving reauthorize.",
+};
+
+/**
+ * What a read of a card authorization adds or lacks, open, partially
+ * captured or captured: the same two lines on each read.
  */
 const AUTHORIZATION_READ_DRIFT: readonly KnownDrift[] = [
-  {
-    field: "links",
-    sandbox: "only sandbox: reauthorize POST",
-    emulator: "only emulator: (nothing extra)",
-    note:
-      "Deliberate: PayPal Emulator does not serve " +
-      "`POST /v2/payments/authorizations/{id}/reauthorize` (listed as " +
-      "not served on /docs/emulator), and `buildAuthorization` in " +
-      "lib/emulator/wire.ts offers only links to calls the emulator " +
-      "answers. Measured in the credentialed runs of 2026-10-02 (#691), " +
-      "and on a PARTIALLY_CAPTURED authorization on 2026-10-09 (#848). " +
-      "What would close it: serving reauthorize.",
-  },
+  AUTHORIZATION_REAUTHORIZE_LINK,
   {
     field: "keyPaths",
     sandbox:
@@ -179,8 +187,36 @@ const AUTHORIZATION_READ_DRIFT: readonly KnownDrift[] = [
       "NOT_ELIGIBLE with no `dispute_categories` where " +
       "`buildAuthorization` answers PARTIALLY_ELIGIBLE with them " +
       "(credentialed runs of 2026-10-02, #691; the same on a " +
-      "PARTIALLY_CAPTURED authorization on 2026-10-09, #848). Not " +
-      "deliberate. What would close it: #791.",
+      "PARTIALLY_CAPTURED authorization on 2026-10-09, #848, and on a " +
+      "CAPTURED one on 2026-10-29, #917). Not deliberate. What would " +
+      "close it: #791.",
+  },
+];
+
+/**
+ * A read of a voided card authorization: the read's differences above,
+ * but sandbox's VOIDED authorization carries no
+ * `network_transaction_reference`.
+ */
+const AUTHORIZATION_VOIDED_READ_DRIFT: readonly KnownDrift[] = [
+  AUTHORIZATION_REAUTHORIZE_LINK,
+  {
+    field: "keyPaths",
+    sandbox:
+      "only sandbox: payee, payee.email_address, payee.merchant_id, " +
+      "processor_response, processor_response.avs_code, " +
+      "processor_response.cvv_code, processor_response.response_code",
+    emulator:
+      "only emulator: seller_protection.dispute_categories, " +
+      "seller_protection.dispute_categories[]",
+    note:
+      "The authorization read's differences, less the network's " +
+      "reference: sandbox's read of an authorization voided with no " +
+      "capture carries `payee` and `processor_response` and no " +
+      "`network_transaction_reference`, and answers seller protection " +
+      "NOT_ELIGIBLE where `buildAuthorization` answers " +
+      "PARTIALLY_ELIGIBLE with `dispute_categories` (credentialed run of " +
+      "2026-10-29, #917). Not deliberate. What would close it: #791.",
   },
 ];
 
@@ -405,6 +441,12 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
   },
   {
     scenario: ORDERS,
+    step: "read a captured authorization",
+    operation: "GET /v2/payments/authorizations/{id}",
+    entries: AUTHORIZATION_READ_DRIFT,
+  },
+  {
+    scenario: ORDERS,
     step: "create an AUTHORIZE order paid with a card, to capture in parts",
     operation: "POST /v2/checkout/orders",
     entries: CARD_AUTHORIZE_CREATE_DRIFT,
@@ -432,6 +474,12 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     step: "create a second AUTHORIZE order paid with a card, to void",
     operation: "POST /v2/checkout/orders",
     entries: CARD_AUTHORIZE_CREATE_DRIFT,
+  },
+  {
+    scenario: ORDERS,
+    step: "read a voided authorization",
+    operation: "GET /v2/payments/authorizations/{id}",
+    entries: AUTHORIZATION_VOIDED_READ_DRIFT,
   },
   {
     scenario: ORDERS,

@@ -269,9 +269,9 @@ export function authorizationStatusFor(
 }
 
 /**
- * The order's authorization, as every response that carries one shapes it.
- * A DENIED one carries the processor's verdict, read from the card the same
- * way `captureFor` reads it, so the create response and a later
+ * The order's authorization, as every API response that carries one shapes
+ * it. A DENIED one carries the processor's verdict, read from the card the
+ * same way `captureFor` reads it, so the create response and a later
  * `GET /v2/payments/authorizations/{id}` agree on why.
  */
 export function authorizationFor(
@@ -285,6 +285,7 @@ export function authorizationFor(
     authorizationId: authorizationIdFor(order.id),
     orderId: order.id,
     status,
+    view: "api",
     amount: order.amount,
     currency: order.currency,
     ...(verdict ? { processorResponse: verdict } : {}),

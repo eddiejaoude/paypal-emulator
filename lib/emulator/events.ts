@@ -301,7 +301,8 @@ export function buildResourcePayload(
 
   // ── Authorization events (intent=AUTHORIZE flow) ─────────────────────────
   // Like captures: resource.id is the AUTHORIZATION id; the order id travels
-  // in supplementary_data.related_ids.order_id.
+  // in supplementary_data.related_ids.order_id. The event's links are
+  // PayPal's sample's, not the API's (AuthorizationView in wire.ts).
   if (eventType.startsWith("PAYMENT.AUTHORIZATION.")) {
     return {
       resourceType: "authorization",
@@ -309,6 +310,7 @@ export function buildResourcePayload(
         authorizationId: authorizationIdFor(id),
         orderId: id,
         status: eventType.includes("VOIDED") ? "VOIDED" : "CREATED",
+        view: "event",
         amount,
         currency,
         createTime: now,

@@ -1911,6 +1911,65 @@ describe("the AUTHORIZE flow", () => {
     });
   });
 
+  it("keeps capture and void on a captured or voided authorization's read (#917)", async () => {
+    const rels = (res: EmulatorResponse) =>
+      (body(res).links as Array<{ rel: string }>).map((link) => link.rel);
+
+    const captured = await approvedOrder("53.00", "AUTHORIZE");
+    expect((await authorize(captured)).status).toBe(201);
+    const capturedAuth = `AUTH-${captured.slice(4)}`;
+    expect((await captureAuthorization(capturedAuth)).status).toBe(201);
+    const afterCapture = await call("GET", [
+      "v2",
+      "payments",
+      "authorizations",
+      capturedAuth,
+    ]);
+    expect(body(afterCapture).status).toBe("CAPTURED");
+    expect(rels(afterCapture)).toEqual(["self", "capture", "void", "up"]);
+    // The link names the call, not a promise: following it is refused.
+    expect(issue(await captureAuthorization(capturedAuth))).toBe(
+      "AUTHORIZATION_ALREADY_CAPTURED",
+    );
+
+    const voided = await approvedOrder("54.00", "AUTHORIZE");
+    expect((await authorize(voided)).status).toBe(201);
+    const voidedAuth = `AUTH-${voided.slice(4)}`;
+    expect((await voidAuthorization(voidedAuth)).status).toBe(204);
+    const afterVoid = await call("GET", [
+      "v2",
+      "payments",
+      "authorizations",
+      voidedAuth,
+    ]);
+    expect(body(afterVoid).status).toBe("VOIDED");
+    expect(rels(afterVoid)).toEqual(["self", "capture", "void", "up"]);
+
+    // The authorization inside the order's read carries the same links.
+    const order = await call("GET", ["v2", "checkout", "orders", voided]);
+    const units = body(order).purchase_units as Array<{
+      payments: { authorizations: Array<{ links: Array<{ rel: string }> }> };
+    }>;
+    expect(
+      at(at(units, 0).payments.authorizations, 0).links.map((l) => l.rel),
+    ).toEqual(["self", "capture", "void", "up"]);
+
+    // Boundary: the PAYMENT.AUTHORIZATION.VOIDED resource keeps PayPal's
+    // sample shape, without them.
+    await vi.waitFor(async () => {
+      const delivered = (
+        await webhooks.getEventsForResources([voided], 50)
+      ).find((event) => event.type === "PAYMENT.AUTHORIZATION.VOIDED");
+      expect(delivered).toBeDefined();
+      const resource = (
+        JSON.parse(String(delivered?.rawBody)) as {
+          resource: { links: Array<{ rel: string }> };
+        }
+      ).resource;
+      expect(resource.links.map((link) => link.rel)).toEqual(["self", "up"]);
+    });
+  });
+
   it("refuses to capture the same authorization twice", async () => {
     const id = await approvedOrder("47.00", "AUTHORIZE");
     expect((await authorize(id)).status).toBe(201);

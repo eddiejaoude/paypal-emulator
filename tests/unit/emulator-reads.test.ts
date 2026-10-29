@@ -160,7 +160,13 @@ describe("GET /v2/payments/authorizations/{id}", () => {
       "AUTH-RDAUT2",
     ]);
     expect(body(voided).status).toBe("VOIDED");
-    expect(links(voided).map((l) => l.rel)).toEqual(["self", "up"]);
+    // Closed, and still offering both calls, as sandbox's read does (#917).
+    expect(links(voided).map((l) => l.rel)).toEqual([
+      "self",
+      "capture",
+      "void",
+      "up",
+    ]);
   });
 
   it("404s an order with no authorization behind it", async () => {

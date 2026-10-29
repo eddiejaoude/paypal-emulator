@@ -719,7 +719,7 @@ const AUTHORIZATION_READ_RUN_848: SandboxComparison = {
     "`network_transaction_reference`, `payee` and `processor_response`: " +
     "both recorded as known drift (#791). Measured by hand the same day: " +
     "sandbox keeps those links on a CAPTURED or VOIDED authorization too, " +
-    "where the emulator offers `self` and `up` alone (#917)",
+    "as the emulator does since #917",
 };
 
 /**
@@ -890,6 +890,15 @@ const CAPTURE_READ_RUN_916 = authorizationLinksRun916(
     "both surfaces; sandbox adds `disbursement_mode`, recorded as known " +
     "drift (#1310).",
   MONEY_PATH_RUN_693,
+);
+
+const AUTHORIZATION_READ_RUN_916 = authorizationLinksRun916(
+  "A CAPTURED and a VOIDED authorization read 200 with their `capture` " +
+    "and `void` links on both surfaces; sandbox also offers " +
+    "`reauthorize`, and its voided read carries `payee` and " +
+    "`processor_response` but no `network_transaction_reference`: known " +
+    "drift (#791).",
+  AUTHORIZATION_READ_RUN_848,
 );
 
 const SUBSCRIPTION_CREATE_RUN_847 = preferRun847(
@@ -1626,7 +1635,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [],
     scenarios: [ORDERS],
     driftFields: ["keyPaths", "links"],
-    sandbox: AUTHORIZATION_READ_RUN_848,
+    sandbox: AUTHORIZATION_READ_RUN_916,
   }),
   row({
     operation: "GET /v2/payments/refunds/{id}",

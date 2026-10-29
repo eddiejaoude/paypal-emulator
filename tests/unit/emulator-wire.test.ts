@@ -276,6 +276,7 @@ describe("buildAuthorization", () => {
       authorizationId: "AUTH-AUT001",
       orderId: "ORD-AUT001",
       status: "CREATED",
+      view: "api",
       amount: 250,
       currency: "USD",
       createTime: NOW,
@@ -300,19 +301,65 @@ describe("buildAuthorization", () => {
     expect(rels(authorization)).toEqual(["self", "capture", "void", "up"]);
   });
 
-  it("drops capture and void once the authorization is closed", () => {
-    const voided = pin(
-      "authorization-voided",
+  /** An authorization of ORD-AUT002 in `status`, as `view` shapes it. */
+  function closed(
+    name: string,
+    status: "CAPTURED" | "VOIDED" | "DENIED",
+    view: "api" | "event",
+  ): Record<string, unknown> {
+    return pin(
+      name,
       buildAuthorization({
         authorizationId: "AUTH-AUT002",
         orderId: "ORD-AUT002",
-        status: "VOIDED",
+        status,
+        view,
         amount: 10,
         currency: "USD",
         createTime: NOW,
       }),
     );
-    expect(rels(voided)).toEqual(["self", "up"]);
+  }
+
+  it("keeps capture and void on a CAPTURED or VOIDED read, as sandbox does (#917)", () => {
+    // Measured on sandbox 2026-10-29: a read after a whole capture, after a
+    // partial capture and a void, and after a void alone each carried self,
+    // capture, void, reauthorize (not served, known drift) and up.
+    for (const status of ["CAPTURED", "VOIDED"] as const) {
+      const read = closed(
+        `authorization-${status.toLowerCase()}`,
+        status,
+        "api",
+      );
+      expect(rels(read)).toEqual(["self", "capture", "void", "up"]);
+      expect(at(links(read), 1)).toEqual({
+        href: `${BASE}/v2/payments/authorizations/AUTH-AUT002/capture`,
+        rel: "capture",
+        method: "POST",
+      });
+    }
+  });
+
+  it("drops capture and void from a closed authorization's event, as PayPal's sample does", () => {
+    // Boundary: the event surface keeps PAYMENT.AUTHORIZATION.VOIDED's
+    // sample shape, and an open one offers both on either surface.
+    expect(
+      rels(closed("authorization-voided-event", "VOIDED", "event")),
+    ).toEqual(["self", "up"]);
+    expect(
+      rels(closed("authorization-captured-event", "CAPTURED", "event")),
+    ).toEqual(["self", "up"]);
+    expect(rels(authorization)).toEqual(["self", "capture", "void", "up"]);
+  });
+
+  it("offers neither on a DENIED authorization, on either surface", () => {
+    expect(rels(closed("authorization-denied", "DENIED", "api"))).toEqual([
+      "self",
+      "up",
+    ]);
+    expect(
+      rels(closed("authorization-denied-event", "DENIED", "event")),
+    ).toEqual(["self", "up"]);
   });
 });
 
