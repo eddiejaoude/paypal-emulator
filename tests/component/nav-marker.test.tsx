@@ -13,6 +13,7 @@ import { render } from "@testing-library/react";
 import { Sidebar } from "@/components/layout/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
+import { NavigationProgressProvider } from "@/components/layout/navigation-progress";
 
 let currentPath = "/dashboard/payments";
 
@@ -30,7 +31,9 @@ function rail() {
   render(
     <ToastProvider>
       <NavDrawerProvider>
-        <Sidebar environment="sandbox" healthContextKey="sandbox:none" />
+        <NavigationProgressProvider>
+          <Sidebar environment="sandbox" healthContextKey="sandbox:none" />
+        </NavigationProgressProvider>
       </NavDrawerProvider>
     </ToastProvider>,
   );

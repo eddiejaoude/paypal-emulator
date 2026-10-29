@@ -17,6 +17,7 @@ import {
   within,
 } from "@testing-library/react";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
+import { NavigationProgressProvider } from "@/components/layout/navigation-progress";
 import { Sidebar } from "@/components/layout/sidebar";
 import { NAV_GROUPS_COOKIE } from "@/components/layout/nav-items";
 import { ToastProvider } from "@/components/ui/toast";
@@ -30,6 +31,7 @@ let currentPath = "/dashboard";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => currentPath,
+  useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("@/app/actions/sync", () => ({
   switchToSandbox: vi.fn(),
@@ -81,15 +83,17 @@ function Rail({
   return (
     <ToastProvider>
       <NavDrawerProvider>
-        <Sidebar
-          environment="offline"
-          credentialState="none"
-          healthContextKey="offline:none"
-          activityItems={[]}
-          activityUnseen={2}
-          requestsUnseen={requestsUnseen}
-          initialOpenNavGroups={open}
-        />
+        <NavigationProgressProvider>
+          <Sidebar
+            environment="offline"
+            credentialState="none"
+            healthContextKey="offline:none"
+            activityItems={[]}
+            activityUnseen={2}
+            requestsUnseen={requestsUnseen}
+            initialOpenNavGroups={open}
+          />
+        </NavigationProgressProvider>
       </NavDrawerProvider>
     </ToastProvider>
   );

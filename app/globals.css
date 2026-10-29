@@ -169,6 +169,19 @@
   }
 }
 
+/* The slow-navigation bar (components/layout/navigation-progress.tsx): a
+   blue segment sweeping left to right across the 2px track, for as long as
+   the navigation it answers is in flight. The segment is 40% of the track,
+   so -70% and 170% start and end it just outside either edge. */
+@keyframes navigation-progress-sweep {
+  from {
+    background-position: -70% 0;
+  }
+  to {
+    background-position: 170% 0;
+  }
+}
+
 /* The recording chip's arrival tint while a transfer passes through:
    colour only — the dot and label never move. */
 @keyframes recording-flash {
@@ -301,6 +314,21 @@
     pointer-events: none;
   }
 
+  /* Indeterminate: a navigation reports that it is in flight, never how far
+     along it is. The focus-ring blue the shell already uses. */
+  .navigation-progress {
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      var(--color-blue-500, #3b82f6) 30%,
+      var(--color-blue-500, #3b82f6) 70%,
+      transparent
+    );
+    background-repeat: no-repeat;
+    background-size: 40% 100%;
+    animation: navigation-progress-sweep 1200ms ease-in-out infinite;
+  }
+
   .recording-flash {
     animation: recording-flash var(--motion-arrival) ease-out both;
   }
@@ -422,6 +450,14 @@
      row is, it just does not slide there. */
   .nav-marker {
     transition: none;
+  }
+
+  /* The bar still says a navigation is in flight, as a still full-width
+     line rather than a sweep. */
+  .navigation-progress {
+    animation: none;
+    background-image: none;
+    background-color: var(--color-blue-500, #3b82f6);
   }
 
   /* recording-flash and transfer-tint are deliberately NOT listed: a
