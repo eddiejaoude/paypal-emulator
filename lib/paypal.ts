@@ -1527,10 +1527,18 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
       `rejected by your handler · ${health.rate}% accepted`;
   } else if (onlyNoAnswer) {
     const host = forwardTargetConfig().host ?? "your forward target";
+    // Some deliveries answered (all 2xx, or this would be a rejection): say
+    // so, or "nothing answered" is false and Health disagrees with the
+    // Overview card over the same rows.
     detail =
-      `${health.noAnswer} of ${health.attempted} forwarded events got no ` +
-      `answer from ${host}${refused}. Nothing answered at the forward ` +
-      "target: start your app, then retry the delivery.";
+      health.answered > 0
+        ? `${health.noAnswer} of ${health.attempted} forwarded events got ` +
+          `no answer from ${host} · your handler accepted the other ` +
+          `${health.accepted}${refused}. Start your app, then retry the ` +
+          "unanswered deliveries."
+        : `${health.noAnswer} of ${health.attempted} forwarded events got ` +
+          `no answer from ${host}${refused}. Nothing answered at the ` +
+          "forward target: start your app, then retry the delivery.";
   } else if (health.attempted > 0) {
     detail = `Your handler accepted all ${health.attempted} forwarded events${refused}`;
   } else if (!nothingMeasured) {

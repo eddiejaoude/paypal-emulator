@@ -113,6 +113,21 @@ describe("the recent webhook deliveries check", () => {
     expect(check.detail).not.toContain("rejected by your handler");
   });
 
+  it("names what the handler accepted beside what got no answer", async () => {
+    await deliver("WH-MOCK-4", [200]);
+
+    const check = await deliveriesCheck();
+
+    // Something did answer, so "nothing answered" would be false, and the
+    // Overview card over the same rows reads 100% of 1 answered.
+    expect(check.status).toBe("warn");
+    expect(check.detail).toBe(
+      "2 of 3 forwarded events got no answer from localhost:3001 · your handler accepted the other 1. Start your app, then retry the unanswered deliveries.",
+    );
+    expect(check.detail).not.toContain("Nothing answered");
+    expect(check.fixUrl).toBe(FORWARD_TARGET_HREF);
+  });
+
   it("fails once the handler answers with a rejection, and names both", async () => {
     await deliver("WH-MOCK-3", [null, 500]);
 
@@ -120,7 +135,7 @@ describe("the recent webhook deliveries check", () => {
 
     expect(check.status).toBe("fail");
     expect(check.detail).toBe(
-      "1 rejected by your handler · 2 got no answer · 0% of answered deliveries accepted",
+      "1 rejected by your handler · 2 got no answer · 50% of answered deliveries accepted",
     );
     expect(check.fixUrl).toBe("/dashboard/webhooks");
   });
