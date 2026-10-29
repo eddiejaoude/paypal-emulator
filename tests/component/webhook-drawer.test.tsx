@@ -30,6 +30,7 @@ import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
 import { EventDrawer } from "@/components/dashboard/webhooks/payload-drawer";
+import { renderToString } from "react-dom/server";
 
 const routing = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -922,5 +923,20 @@ describe("opening a deep-linked event (#923)", () => {
       expect(screen.getByText("Delivery attempts (2)")).toBeTruthy(),
     );
     expect(actions.detail).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a seeded event's buttons out of the server render, so no press lands before hydration", () => {
+    const html = renderToString(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    expect(html).toContain("Loading event…");
+    expect(html).not.toContain("Retry forward");
+    expect(html).not.toContain("Delivery attempts");
   });
 });

@@ -9,7 +9,14 @@
  * signature again.
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { useRouter } from "next/navigation";
 import { CopyButton } from "@/components/ui/copy-button";
 import type { WebhookEvent } from "@/types";
@@ -27,6 +34,9 @@ import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { SectionLabel } from "@/components/ui/section-label";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
+
+/** `useSyncExternalStore` needs a stable subscribe; hydration never changes. */
+const subscribeToNothing = () => () => {};
 
 /**
  * Why Retry forward is off for a forged fault test that WAS sent, once, on
@@ -63,6 +73,17 @@ export function EventDrawer({
   // A ref, read once: the prop is a fresh object on every refresh of the
   // page, and the drawer's own `load()` keeps the event current after that.
   const seededId = useRef(initialEvent === undefined ? null : eventId);
+  // False in the server render and the hydration pass, true after. A seeded
+  // event still waits for it, so the drawer's buttons never reach the page
+  // before their handlers do: a press on a server-rendered Retry or
+  // Re-verify would be lost, as it was in the four drawer specs that act
+  // straight after `goto`. What the seed removes is the Server Action round
+  // trip after hydration, not hydration itself.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
   const [reverifyState, setReverifyState] = useState<ResendState>("idle");
@@ -299,7 +320,7 @@ export function EventDrawer({
           ? null
           : reverifyOutcome;
 
-  if (loadFailed) {
+  if (loadFailed && hydrated) {
     return (
       <>
         <div
@@ -336,7 +357,7 @@ export function EventDrawer({
     );
   }
 
-  if (!event) {
+  if (!event || !hydrated) {
     return (
       <>
         <div
