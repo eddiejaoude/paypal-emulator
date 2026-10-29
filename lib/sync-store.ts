@@ -1242,10 +1242,14 @@ const PLAN_COLUMNS =
  * One plan row, written the same way by a sync and by the emulator's create.
  * No price is written as 0 and '' with price_known 0, the way a subscriber's
  * is: the row never names a currency PayPal did not (#890).
+ *
+ * `verb` is the caller's: a create replaces a plan of the same id, while the
+ * full swap in replacePlans keeps a plain INSERT, as replaceProducts does, so
+ * a duplicate id in PayPal's list fails the batch and leaves the stored rows.
  */
-function planInsert(p: BillingPlan) {
+function planInsert(p: BillingPlan, verb: "INSERT" | "INSERT OR REPLACE") {
   return {
-    sql: `INSERT OR REPLACE INTO synced_plans (${PLAN_COLUMNS}, raw)
+    sql: `${verb} INTO synced_plans (${PLAN_COLUMNS}, raw)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       p.id,
@@ -1280,7 +1284,7 @@ export async function replacePlans(
   );
   // Atomic swap — see replacePayments.
   await db.batch(
-    [`DELETE FROM synced_plans`, ...plans.map(planInsert)],
+    [`DELETE FROM synced_plans`, ...plans.map((p) => planInsert(p, "INSERT"))],
     "write",
   );
   return { changed };
@@ -1340,7 +1344,7 @@ export async function getSyncedPlans(limit?: number): Promise<BillingPlan[]> {
 /** Insert a single plan (emulator plan-create endpoint). */
 export async function insertPlan(plan: BillingPlan): Promise<void> {
   const db = await getDb();
-  await db.execute(planInsert(plan));
+  await db.execute(planInsert(plan, "INSERT OR REPLACE"));
 }
 
 /**

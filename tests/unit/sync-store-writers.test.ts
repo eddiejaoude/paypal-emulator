@@ -476,6 +476,19 @@ describe("replacePlans", () => {
     expect(byId.get("P-FIXED")).toEqual({ amount: 12, currency: "GBP" });
   });
 
+  it("fails on a duplicate id and keeps the stored plans", async () => {
+    await store.insertPlan(plan({ id: "P-KEPT" }));
+    await expect(
+      store.replacePlans([
+        plan({ id: "P-DUP", name: "First" }),
+        plan({ id: "P-DUP", name: "Second" }),
+      ]),
+    ).rejects.toThrow(/UNIQUE constraint failed/);
+
+    const ids = (await store.getSyncedPlans()).map((p) => p.id);
+    expect(ids).toEqual(["P-KEPT"]);
+  });
+
   it("empties the table when handed nothing", async () => {
     await store.insertPlan(plan({ id: "P-WIPE" }));
     await store.replacePlans([]);
