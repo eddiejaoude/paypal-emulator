@@ -514,6 +514,21 @@ test.describe("Accessibility", () => {
     await openSimulateMenu(row);
     await expectNoSeriousA11yViolations(page, "the subscriber Simulate menu");
 
+    // Expire term asks first in the row, like Cancel (#975).
+    await page.keyboard.press("Escape");
+    await (
+      await openSimulateMenu(row)
+    )
+      .getByRole("menuitem", { name: "Expire term" })
+      .click();
+    await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the subscriber expire confirmation",
+    );
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: /^Simulate/ })).toBeFocused();
+
     // The date picker shares the row's Actions cell (#1182), and its input
     // carries a visible label.
     await page.keyboard.press("Escape");

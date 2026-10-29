@@ -65,14 +65,46 @@ interface Props {
   nextChargeDate?: string | undefined;
 }
 
-type Confirmation = "cancel" | "plan" | "advance";
+/** The two ways to end a subscription for good, each asked first. */
+type Terminal = "cancel" | "expire";
+type Confirmation = Terminal | "plan" | "advance";
 type SuccessDestination = "approval" | "main" | "terminal";
+
+/**
+ * The question and the confirm for each terminal action. One shape, so
+ * Expire term asks the way Cancel subscription does: neither can be undone,
+ * and the row has one way of saying so (#975).
+ */
+const TERMINAL_QUESTIONS: Record<
+  Terminal,
+  {
+    question: string;
+    confirm: string;
+    headline: string;
+    end: (subscriptionId: string) => Promise<SubscriberActionResult>;
+  }
+> = {
+  cancel: {
+    question: "Cancel this subscription? It cannot be undone.",
+    confirm: "Yes, cancel",
+    headline: "Subscription cancelled",
+    end: (subscriptionId) => cancelSubscriber(subscriptionId),
+  },
+  expire: {
+    question:
+      "Expire the term? The subscription ends and cannot be reactivated.",
+    confirm: "Yes, expire",
+    headline: "Term expired",
+    end: (subscriptionId) => expireSubscription(subscriptionId),
+  },
+};
 
 /**
  * Per-subscriber lifecycle controls. Suspend/reactivate are reversible and
  * act immediately; "Cancel subscription" is terminal (on real PayPal there is
- * no undo) so it always takes a two-step confirm. Time-travel simulations
- * exist offline only, behind the Simulate menu.
+ * no undo) so it always takes a two-step confirm, and so does the Simulate
+ * menu's "Expire term", for the same reason. Time-travel simulations exist
+ * offline only, behind the Simulate menu.
  */
 export function SubscriberActions({
   subscriptionId,
@@ -89,7 +121,7 @@ export function SubscriberActions({
       "PayPal Emulator could not run that subscription action. Reload the page to " +
       "see the subscription's status, then try again.",
   });
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [askingTerminal, setAskingTerminal] = useState<Terminal | null>(null);
   const [changingPlan, setChangingPlan] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState("");
   const [advancing, setAdvancing] = useState(false);
@@ -98,7 +130,7 @@ export function SubscriberActions({
     useState<SuccessDestination | null>(null);
   /** Set after a successful revise — the buyer-consent step. */
   const [approveLink, setApproveLink] = useState<string | null>(null);
-  const cancelQuestionId = useId();
+  const terminalQuestionId = useId();
   const planQuestionId = useId();
   const planSelectId = useId();
   const planChoiceId = useId();
@@ -128,7 +160,7 @@ export function SubscriberActions({
   const planOptions = plans.filter((p) => p.id !== planId);
 
   useEffect(() => {
-    if (confirmingCancel) {
+    if (askingTerminal) {
       keepRef.current?.focus();
       return;
     }
@@ -160,13 +192,15 @@ export function SubscriberActions({
     returnTo.current = null;
     const triggers = {
       cancel: cancelRef,
+      // Expire term is a Simulate item: the menu's button is what is left.
+      expire: simulateRef,
       plan: changePlanRef,
       advance: simulateRef,
     };
     triggers[trigger].current?.focus();
   }, [
     approveLink,
-    confirmingCancel,
+    askingTerminal,
     changingPlan,
     advancing,
     status,
@@ -255,8 +289,9 @@ export function SubscriberActions({
 
   function dismissConfirmation(confirmation: Confirmation) {
     returnTo.current = confirmation;
-    if (confirmation === "cancel") setConfirmingCancel(false);
-    else if (confirmation === "plan") setChangingPlan(false);
+    if (confirmation === "cancel" || confirmation === "expire") {
+      setAskingTerminal(null);
+    } else if (confirmation === "plan") setChangingPlan(false);
     else setAdvancing(false);
   }
 
@@ -324,7 +359,7 @@ export function SubscriberActions({
     runAction(action, {
       onSuccess: (result) => {
         if (destination) {
-          setConfirmingCancel(false);
+          setAskingTerminal(null);
           setSuccessDestination(destination);
         }
         toast.success(actionMessage(headline, result), {
@@ -429,8 +464,10 @@ export function SubscriberActions({
       "Ends the subscription for good: BILLING.SUBSCRIPTION.EXPIRED.",
     group: "End of term",
     destructive: true,
-    onSelect: () =>
-      run("Term expired", () => expireSubscription(subscriptionId)),
+    onSelect: () => {
+      setSuccessDestination(null);
+      setAskingTerminal("expire");
+    },
   });
 
   // A confirmation must not move the table (#966, #1111, #1115). The cell
@@ -448,7 +485,8 @@ export function SubscriberActions({
   // the width the buttons already hold and wraps inside it, and the plan
   // select and the date input shrink to that width rather than past it
   // (max-w-full).
-  const confirming = confirmingCancel || changingPlan || advancing;
+  const confirming = askingTerminal !== null || changingPlan || advancing;
+  const terminal = askingTerminal ? TERMINAL_QUESTIONS[askingTerminal] : null;
   const chosenPlan = planOptions.find((p) => p.id === selectedPlan);
   return (
     <span {...focusTracking} className="inline-grid">
@@ -562,7 +600,7 @@ export function SubscriberActions({
             ref={cancelRef}
             onClick={() => {
               setSuccessDestination(null);
-              setConfirmingCancel(true);
+              setAskingTerminal("cancel");
             }}
             disabled={isPending}
             title="Cancel the subscription: terminal, cannot be undone"
@@ -689,40 +727,40 @@ export function SubscriberActions({
           </span>
         </span>
       )}
-      {confirmingCancel && (
+      {askingTerminal && terminal && (
         <span
           className="col-start-1 row-start-1 flex flex-col items-start gap-1 contain-inline-size"
-          onKeyDown={(event) => onConfirmationKeyDown(event, "cancel")}
+          onKeyDown={(event) => onConfirmationKeyDown(event, askingTerminal)}
         >
-          <span id={cancelQuestionId} className="text-[11px] text-red-400">
-            Cancel this subscription? It cannot be undone.
+          <span id={terminalQuestionId} className="text-[11px] text-red-400">
+            {terminal.question}
           </span>
           <span className="flex flex-wrap gap-1.5">
             <Button
-              key="cancel-keep"
+              key={`${askingTerminal}-keep`}
               ref={keepRef}
-              onClick={() => dismissConfirmation("cancel")}
+              onClick={() => dismissConfirmation(askingTerminal)}
               variant="default"
               size="sm"
-              aria-describedby={cancelQuestionId}
+              aria-describedby={terminalQuestionId}
             >
               Keep
             </Button>
             <Button
-              key="cancel-confirm"
+              key={`${askingTerminal}-confirm`}
               onClick={() =>
                 run(
-                  "Subscription cancelled",
-                  () => cancelSubscriber(subscriptionId),
+                  terminal.headline,
+                  () => terminal.end(subscriptionId),
                   "terminal",
                 )
               }
               disabled={isPending}
               variant="danger"
               size="sm"
-              aria-describedby={cancelQuestionId}
+              aria-describedby={terminalQuestionId}
             >
-              Yes, cancel
+              {terminal.confirm}
             </Button>
           </span>
         </span>
