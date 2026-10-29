@@ -13,7 +13,10 @@ import type { CatalogDiff } from "@/lib/catalog/diff";
 import type { CatalogStatus } from "@/lib/catalog/view";
 import type { PayPalEmulatorMode } from "@/lib/env";
 import { Button } from "@/components/ui/button";
-import { useServerAction } from "@/components/ui/use-server-action";
+import {
+  settledFocusIsFree,
+  useServerAction,
+} from "@/components/ui/use-server-action";
 import { useHydrated } from "@/lib/use-hydrated";
 
 interface Props {
@@ -49,6 +52,13 @@ export function CatalogApply({ status, mode, counts }: Props) {
   // Set when Keep or Escape closes the question: the press unmounted the
   // control that had focus, so it goes back to Apply rather than <body>.
   const returnToTrigger = useRef(false);
+  // Where focus goes once an apply settles: the result it reports on
+  // success, Apply again on a refusal. The press that started it either
+  // unmounted "Yes, apply" or disabled Apply, so without this focus is left
+  // on <body> (#1193 review). A ref like returnToTrigger: nothing renders
+  // from it, and the state that ends the pending window re-runs the effect.
+  const settleTo = useRef<"apply" | "result" | null>(null);
+  const resultRef = useRef<HTMLSpanElement>(null);
   // The e2e suite waits for `data-hydrated` before clicking Apply (#121):
   // without it there is no way to tell a live button from a dead one.
   const hydrated = useHydrated();
@@ -67,6 +77,26 @@ export function CatalogApply({ status, mode, counts }: Props) {
     applyRef.current?.focus();
   }, [confirming]);
 
+  useEffect(() => {
+    const destination = settleTo.current;
+    if (!destination || isPending) return;
+    const target =
+      destination === "apply" ? applyRef.current : resultRef.current;
+    // Not mounted yet (the refresh that renders "In sync" can land a commit
+    // after the action): the next commit runs this again.
+    if (!target) return;
+    // Taken only from nowhere, or from a disabled Apply that kept it in
+    // browsers that let a disabled control hold focus (#577).
+    if (settledFocusIsFree(applyRef.current)) target.focus();
+    // The "Applied N changes" line gives way to "In sync" once the refresh
+    // lands, which can be a later commit and unmounts the line with focus
+    // on it. So a success keeps its destination until "In sync" is the
+    // target; by then focus is on <body> again and is free to take.
+    if (destination === "apply" || status === "in-sync") {
+      settleTo.current = null;
+    }
+  }, [isPending, status, done, error]);
+
   function keep() {
     returnToTrigger.current = true;
     setConfirming(false);
@@ -81,10 +111,12 @@ export function CatalogApply({ status, mode, counts }: Props) {
   function apply() {
     setConfirming(false);
     setDone(null);
+    settleTo.current = null;
     run(applyCatalogAction, {
       onSuccess: (res) => {
         if (res.blocked) {
           setError("Nothing applied: an immutable change needs a revision.");
+          settleTo.current = "apply";
         } else {
           const n = res.applied?.length ?? 0;
           setDone(
@@ -92,14 +124,23 @@ export function CatalogApply({ status, mode, counts }: Props) {
               ? "Already in sync"
               : `Applied ${n} change${n === 1 ? "" : "s"}`,
           );
+          settleTo.current = "result";
         }
+      },
+      onError: (message) => {
+        setError(message);
+        settleTo.current = "apply";
       },
     });
   }
 
   if (status === "in-sync") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-md border border-green-900/60 bg-green-950/30 px-3 py-2 text-sm text-green-400">
+      <span
+        ref={resultRef}
+        tabIndex={-1}
+        className="inline-flex items-center gap-1.5 rounded-md border border-green-900/60 bg-green-950/30 px-3 py-2 text-sm text-green-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+      >
         <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
         In sync
       </span>
@@ -173,7 +214,15 @@ export function CatalogApply({ status, mode, counts }: Props) {
           An immutable change needs a revision (later phase).
         </span>
       )}
-      {done && <span className="text-[11px] text-green-400">{done}</span>}
+      {done && (
+        <span
+          ref={resultRef}
+          tabIndex={-1}
+          className="rounded text-[11px] text-green-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+        >
+          {done}
+        </span>
+      )}
       {error && <span className="text-[11px] text-red-400">{error}</span>}
     </div>
   );

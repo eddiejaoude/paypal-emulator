@@ -81,13 +81,13 @@ describe("Catalog Apply", () => {
     },
   );
 
-  it("applies on Yes, apply and reports what landed", async () => {
+  it("applies on Yes, apply, reports what landed and puts focus on it, then on In sync", async () => {
     vi.mocked(applyCatalogAction).mockResolvedValueOnce({
       success: true,
       applied: [{ action: "create-product", key: "acme", id: "PROD-1" }],
     });
     const user = userEvent.setup();
-    render(
+    const view = render(
       <CatalogApply
         status="drift"
         mode="sandbox"
@@ -95,11 +95,61 @@ describe("Catalog Apply", () => {
       />,
     );
 
-    await user.click(apply("Apply to sandbox"));
-    await user.click(screen.getByRole("button", { name: "Yes, apply" }));
+    await user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(apply("Apply to sandbox"));
+    await user.keyboard("{Enter}");
+    await user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Yes, apply" }),
+    );
+    await user.keyboard("{Enter}");
 
     expect(applyCatalogAction).toHaveBeenCalledOnce();
-    expect(await screen.findByText("Applied 1 change")).toBeTruthy();
+    const landed = await screen.findByText("Applied 1 change");
+    // "Yes, apply" unmounted when it was pressed; focus lands on the result
+    // rather than on <body>.
+    await waitFor(() => expect(document.activeElement).toBe(landed));
+
+    // The refresh turns the page In sync, which unmounts that line: focus
+    // follows to what replaced it.
+    view.rerender(
+      <CatalogApply
+        status="in-sync"
+        mode="sandbox"
+        counts={{ create: 0, update: 0 }}
+      />,
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByText("In sync")),
+    );
+  });
+
+  it("leaves focus where the developer moved it while the apply ran", async () => {
+    const applied = Promise.withResolvers<{ success: true; applied: [] }>();
+    vi.mocked(applyCatalogAction).mockReturnValueOnce(applied.promise);
+    const user = userEvent.setup();
+    render(
+      <>
+        <CatalogApply
+          status="drift"
+          mode="sandbox"
+          counts={{ create: 1, update: 0 }}
+        />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+
+    await user.click(apply("Apply to sandbox"));
+    await user.click(screen.getByRole("button", { name: "Yes, apply" }));
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    applied.resolve({ success: true, applied: [] });
+
+    expect(await screen.findByText("Already in sync")).toBeTruthy();
+    await waitFor(() =>
+      expect(apply("Apply to sandbox").matches(":disabled")).toBe(false),
+    );
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it("applies on one click offline, with no question", async () => {
@@ -143,10 +193,13 @@ describe("Catalog Apply", () => {
         "PayPal refused the plan: INVALID_PARAMETER_VALUE.",
       ),
     ).toBeTruthy();
+    // The refusal hands focus back to Apply, enabled again, so the next try
+    // is one key away instead of a trip from <body>.
     await waitFor(() =>
-      expect(apply("Apply to sandbox").matches(":disabled")).toBe(false),
+      expect(document.activeElement).toBe(apply("Apply to sandbox")),
     );
-    await user.click(apply("Apply to sandbox"));
+    expect(apply("Apply to sandbox").matches(":disabled")).toBe(false);
+    await user.keyboard("{Enter}");
     expect(screen.getByRole("button", { name: "Keep" })).toBeTruthy();
   });
 });
