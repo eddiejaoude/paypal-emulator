@@ -243,6 +243,38 @@ describe.each([
     }
   });
 
+  it("reads a migrated row's attempts with no handler answer, and files the next one under its index (#1220)", async () => {
+    await migratedRows(env);
+    const { withDbEnv } = await import("@/lib/db");
+    const { addAttempt, getEvent } = await import("@/lib/webhook-store");
+    const id = "old-verified";
+
+    // The column migrated in as `{}`: nothing to merge, nothing thrown.
+    const before = await withDbEnv(env, () => getEvent(id));
+    expect(before?.attempts).toHaveLength(1);
+    expect(at(before?.attempts ?? [], 0).response).toBeUndefined();
+
+    const response = {
+      body: '{"error":"boom"}',
+      truncated: false,
+      contentType: "application/json",
+      headers: { "content-type": "application/json" },
+    };
+    await withDbEnv(env, () =>
+      addAttempt(id, {
+        timestamp: "2026-08-02T10:00:00.000Z",
+        targetUrl: "http://localhost:3000/api/webhooks/paypal",
+        status: 500,
+        latencyMs: 12,
+        response,
+      }),
+    );
+    const after = await withDbEnv(env, () => getEvent(id));
+    expect(after?.attempts).toHaveLength(2);
+    expect(at(after?.attempts ?? [], 0).response).toBeUndefined();
+    expect(at(after?.attempts ?? [], 1).response).toEqual(response);
+  });
+
   it("keeps migrated failed deliveries blocked, and safe states retryable", async () => {
     const rows = await migratedRows(env);
     const { decideForward } = await import("@/lib/webhook-policy");

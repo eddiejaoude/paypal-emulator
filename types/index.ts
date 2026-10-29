@@ -3,6 +3,7 @@ import type {
   EventVerification,
   FaultCase,
   ForwardBlockReason,
+  ForwardAttemptResponse,
   ForwardTrigger,
   ProcessedReason,
 } from "@/lib/webhook-policy";
@@ -500,6 +501,12 @@ export interface WebhookDeliveryAttempt {
   transmissionId?: string;
   /** What sent it; absent on attempts recorded before PayPal Emulator tracked it. */
   trigger?: ForwardTrigger;
+  /**
+   * What the handler answered (#1220). Present only on the drawer's read,
+   * and only when an HTTP status arrived after PayPal Emulator started
+   * keeping answers: a transport error and an older attempt carry none.
+   */
+  response?: ForwardAttemptResponse;
 }
 
 export interface WebhookEvent {

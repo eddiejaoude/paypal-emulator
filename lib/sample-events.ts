@@ -204,7 +204,14 @@ export function sampleReceivedEvents(): ReceivedEvent[] {
           targetUrl: SEED_FORWARD_URL,
           status: 500,
           latencyMs: 120,
-          error: "Internal Server Error",
+          // What a handler's 500 really leaves behind: its answer, not an
+          // error line. `error` is only ever transport text (#1220).
+          response: {
+            body: '{"error":"Internal Server Error"}',
+            truncated: false,
+            contentType: "application/json",
+            headers: { "content-type": "application/json" },
+          },
         },
       ],
     }),
