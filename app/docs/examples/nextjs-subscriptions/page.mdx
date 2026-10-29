@@ -26,14 +26,14 @@ It serves [127.0.0.1:2997](http://127.0.0.1:2997). Offline needs no environment 
 
 ## What the flow exercises
 
-| Step                                 | The app does                                                                                                                                                           | PayPal Emulator shows                                                                                    |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Buyer presses **Subscribe**          | `POST /v1/oauth2/token`, then `POST /v1/billing/subscriptions` with the plan, `application_context.return_url` and `cancel_url`, and a `PayPal-Request-Id` per attempt | The subscription on [Subscriptions](http://localhost:2999/dashboard/subscriptions) as `APPROVAL_PENDING` |
-| Redirect to the `approve` link       | Checks the link first: a loopback host on PayPal Emulator's port, or PayPal's sandbox approval host. Anything else is refused                                          | PayPal Emulator's buyer page, offering **Approve subscription** and **Cancel and return**                |
-| Buyer returns to `/subscribe/return` | Reads `subscription_id` from the query, as PayPal sends it, and reads the subscription back with `GET /v1/billing/subscriptions/{id}` rather than trusting the link    | `BILLING.SUBSCRIPTION.ACTIVATED` delivered to the app's handler                                          |
-| Account page                         | Shows PayPal's status, the access the webhook handler recorded, the payments, and every event the handler applied                                                      | The same subscription, now `ACTIVE`                                                                      |
-| **Pay outstanding balance**          | `POST /v1/billing/subscriptions/{id}/capture` for `billing_info.outstanding_balance`, offered only when the balance is above zero. PayPal answers `202`                | `PAYMENT.SALE.COMPLETED` for the collected amount                                                        |
-| **Cancel subscription**              | `POST /v1/billing/subscriptions/{id}/cancel` with a reason. PayPal answers `204`                                                                                       | `BILLING.SUBSCRIPTION.CANCELLED`                                                                         |
+| Step                                 | The app does                                                                                                                                                                                                                                                                         | PayPal Emulator shows                                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Buyer presses Subscribe              | `POST /v1/oauth2/token`, then `POST /v1/billing/subscriptions` with the plan, `application_context.return_url` and `cancel_url`, and a `PayPal-Request-Id` per attempt                                                                                                               | The subscription on [Subscriptions](http://localhost:2999/dashboard/subscriptions) as `APPROVAL_PENDING` |
+| Redirect to the `approve` link       | Checks the link first: a loopback host on PayPal Emulator's port, or PayPal's sandbox approval host. Anything else is refused                                                                                                                                                        | PayPal Emulator's buyer page, offering **Approve subscription** and **Cancel and return**                |
+| Buyer returns to `/subscribe/return` | Reads `subscription_id` from the query, as PayPal sends it, and reads the subscription back with `GET /v1/billing/subscriptions/{id}` rather than trusting the link                                                                                                                  | `BILLING.SUBSCRIPTION.ACTIVATED` delivered to the app's handler                                          |
+| Account page                         | Shows PayPal's status, the access the webhook handler recorded, the payments, and every event the handler applied                                                                                                                                                                    | The same subscription, now `ACTIVE`                                                                      |
+| Pay outstanding balance              | Reads `billing_info.outstanding_balance` from PayPal (offered only when it is above zero), `POST /v1/billing/subscriptions/{id}/capture` for it (`202`), then `POST /v1/billing/subscriptions/{id}/activate` (`204`), because a captured balance leaves the subscription `SUSPENDED` | `PAYMENT.SALE.COMPLETED` for the collected amount, then `BILLING.SUBSCRIPTION.ACTIVATED`                 |
+| Cancel subscription                  | `POST /v1/billing/subscriptions/{id}/cancel` with a reason. PayPal answers `204`                                                                                                                                                                                                     | `BILLING.SUBSCRIPTION.CANCELLED`                                                                         |
 
 Leaving the approval page without approving lands on `/subscribe/cancel`: nothing billed, no access granted.
 
@@ -61,7 +61,7 @@ Real PayPal bills on the calendar. Offline, the subscriber's row on PayPal Emula
 
 - **End trial** while the 14-day trial runs, then **Renew now**: one `PAYMENT.SALE.COMPLETED` each, a new sale id each time.
 - **Advance to date…**: every cycle due by that date, in order, each its own sale.
-- **Fail payment**: `BILLING.SUBSCRIPTION.PAYMENT.FAILED` then `BILLING.SUBSCRIPTION.SUSPENDED`, with the cycle carried as the outstanding balance. The account page then offers **Pay outstanding balance**, and the payment that follows restores access.
+- **Fail payment**: `BILLING.SUBSCRIPTION.PAYMENT.FAILED` then `BILLING.SUBSCRIPTION.SUSPENDED`, with the cycle carried as the outstanding balance. The account page then offers Pay outstanding balance, which captures the balance and reactivates the subscription, so it is `ACTIVE` and billing again.
 - **Refund last payment** and **Reverse last payment**: the sale events that name only `sale_id`.
 
 `DEMO.md` Part E walks the whole sequence with what the account page shows after each step.
@@ -70,21 +70,21 @@ Real PayPal bills on the calendar. Offline, the subscriber's row on PayPal Emula
 
 - Start the app before applying the catalog. The pricing page names the missing plan and links to the Catalog page.
 - Set `PAYPAL_PLAN_ID` to a plan PayPal Emulator does not hold. The page says to fix the variable instead.
-- Open the account page in two tabs, pay the balance in one, then press **Pay outstanding balance** in the other. PayPal answers `422 ZERO_OUTSTANDING_BALANCE`, and the page says nothing is owed. The same two tabs and **Cancel subscription** show PayPal's refusal to cancel a subscription that has already ended.
+- Open the account page in two tabs, pay the balance in one, then press Pay outstanding balance in the other. The app reads PayPal's balance first and says nothing is owed; if the balance is paid between that read and the capture, PayPal answers `422 ZERO_OUTSTANDING_BALANCE` and the page says the same thing. The same two tabs and Cancel subscription show PayPal's refusal to cancel a subscription that has already ended.
 - Post to the handler yourself with `curl -X POST http://127.0.0.1:2997/api/webhooks/paypal -d '{}'`. It answers `401`, because an event with no signature is never treated as PayPal's.
 
 ## Configuration
 
 Copy `examples/nextjs-subscriptions/.env.example` to `.env.local` only to override a default.
 
-| Variable                                    | Default                                         | Why you would set it                                        |
-| ------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------- |
-| `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`              | PayPal Emulator on another port. It must stay loopback HTTP |
-| `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `paypal-emulator-mock` / `paypal-emulator-mock` | Credentials of your own                                     |
-| `PAYPAL_PLAN_ID`                            | `P-OFFLINE-PRO_MONTHLY-USD`                     | Sell a different plan                                       |
-| `DEMO_APP_URL`                              | `http://127.0.0.1:2997`                         | The origin PayPal Emulator returns the buyer to             |
-| `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-paypal-emulator-webhook-id`    | Deliveries that arrive without PayPal Emulator's header     |
-| `DEMO_DATA_DIR`                             | `data`                                          | Keep the subscription store somewhere else                  |
+| Variable                                    | Default                                         | Why you would set it                                                                                                                  |
+| ------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`              | PayPal Emulator on another port. It must stay loopback HTTP                                                                           |
+| `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `paypal-emulator-mock` / `paypal-emulator-mock` | Credentials of your own                                                                                                               |
+| `PAYPAL_PLAN_ID`                            | `P-OFFLINE-PRO_MONTHLY-USD`                     | Sell a different plan                                                                                                                 |
+| `DEMO_APP_URL`                              | `http://127.0.0.1:2997`                         | The origin PayPal Emulator returns the buyer to                                                                                       |
+| `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-paypal-emulator-webhook-id`    | Required for deliveries PayPal makes directly, which carry no PayPal Emulator header; otherwise the delivery names its own webhook id |
+| `DEMO_DATA_DIR`                             | `data`                                          | Keep the subscription store somewhere else                                                                                            |
 
 Every call carries `x-paypal-emulator-origin: example-store`, the same marker the checkout example sends, so PayPal Emulator keeps the example's calls out of what it counts as your app. Delete it when copying the client into a real integration. See [calls PayPal Emulator sends itself](/docs/api-proxy#calls-paypal-emulator-sends-itself).
 

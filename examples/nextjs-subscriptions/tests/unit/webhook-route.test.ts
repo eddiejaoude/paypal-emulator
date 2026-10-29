@@ -135,6 +135,43 @@ describe("subscription webhook handler", () => {
     ]);
   });
 
+  it("verifies the delivery's raw bytes, not a re-serialized event", async () => {
+    const fetchMock = verifier();
+    const raw =
+      '{\n  "event_type": "BILLING.SUBSCRIPTION.ACTIVATED",\n  "id": "WH-RAW",\n  "resource": {"id": "I-TESTSUB0001"}\n}';
+
+    expect(await deliver(raw)).toBe(204);
+
+    const sent = String(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(sent.endsWith(`"webhook_event":${raw}}`)).toBe(true);
+    const signed = JSON.parse(sent) as Record<string, unknown>;
+    expect(signed).toMatchObject({
+      auth_algo: "SHA256withRSA",
+      cert_url: "http://localhost:2999/certs/emulator",
+      transmission_id: "transmission-1",
+      transmission_sig: "signature",
+      transmission_time: "2026-11-01T12:00:00Z",
+      webhook_id: "WH-EMULATOR",
+    });
+    expect((await stored()).access).toBe("granted");
+  });
+
+  it("answers 503 and changes nothing when PayPal could not be asked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockRejectedValue(new TypeError("fetch failed")),
+    );
+    const before = await loadStore();
+
+    const response = await POST(
+      delivery(subscriptionEvent("BILLING.SUBSCRIPTION.ACTIVATED")),
+    );
+
+    expect(response.status).toBe(503);
+    expect(await loadStore()).toEqual(before);
+  });
+
   it("resolves PAYMENT.SALE.COMPLETED through billing_agreement_id and records each sale in order", async () => {
     verifier();
     for (const sale of ["SALE-1", "SALE-2", "SALE-3"]) {

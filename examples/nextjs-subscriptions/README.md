@@ -42,7 +42,7 @@ The app opens at [http://127.0.0.1:2997](http://127.0.0.1:2997). The offline def
 2. Select **Approve subscription** on PayPal Emulator's buyer page. PayPal Emulator activates the subscription, delivers `BILLING.SUBSCRIPTION.ACTIVATED` to this app, and returns the buyer to `/subscribe/return?subscription_id=I-…`.
 3. Open **Account**. It shows PayPal's status (`GET /v1/billing/subscriptions/{id}`), the access the webhook handler recorded, every payment, and every event the handler applied.
 4. Bill the subscription from PayPal Emulator's [Subscriptions](http://localhost:2999/dashboard/subscriptions) page. The subscriber's **Simulate** menu offers **End trial** while the trial runs, then **Renew now**, **Advance to date…**, **Fail payment**, **Refund last payment** and **Reverse last payment**. Each one reaches this app as a webhook; select **Check for updates** on the account page to see what the handler did.
-5. After **Fail payment**, the account page offers **Pay outstanding balance** (`POST /v1/billing/subscriptions/{id}/capture`). The payment that follows restores access.
+5. After **Fail payment**, the account page offers **Pay outstanding balance**. The app reads `billing_info.outstanding_balance` from PayPal, collects it with `POST /v1/billing/subscriptions/{id}/capture`, then resumes billing with `POST /v1/billing/subscriptions/{id}/activate`, because a captured balance leaves the subscription `SUSPENDED` and a suspended subscription is never billed again. The `BILLING.SUBSCRIPTION.ACTIVATED` and `PAYMENT.SALE.COMPLETED` deliveries restore access.
 6. Select **Cancel subscription** (`POST /v1/billing/subscriptions/{id}/cancel`). The `BILLING.SUBSCRIPTION.CANCELLED` delivery revokes access.
 
 Selecting **Cancel and return** on the buyer page instead lands on `/subscribe/cancel`: nothing billed, no access granted.
@@ -71,14 +71,14 @@ Every call to PayPal Emulator carries `x-paypal-emulator-origin: example-store`,
 
 ## Configuration
 
-| Variable                                    | Default                                         | Why you would set it                                        |
-| ------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------- |
-| `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`              | PayPal Emulator on another port. It must stay loopback HTTP |
-| `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `paypal-emulator-mock` / `paypal-emulator-mock` | Credentials of your own                                     |
-| `PAYPAL_PLAN_ID`                            | `P-OFFLINE-PRO_MONTHLY-USD`                     | Sell a different plan                                       |
-| `DEMO_APP_URL`                              | `http://127.0.0.1:2997`                         | The origin PayPal Emulator returns the buyer to             |
-| `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-paypal-emulator-webhook-id`    | Deliveries that arrive without PayPal Emulator's header     |
-| `DEMO_DATA_DIR`                             | `data`                                          | Keep the subscription store somewhere else                  |
+| Variable                                    | Default                                         | Why you would set it                                                                                                                  |
+| ------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`              | PayPal Emulator on another port. It must stay loopback HTTP                                                                           |
+| `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `paypal-emulator-mock` / `paypal-emulator-mock` | Credentials of your own                                                                                                               |
+| `PAYPAL_PLAN_ID`                            | `P-OFFLINE-PRO_MONTHLY-USD`                     | Sell a different plan                                                                                                                 |
+| `DEMO_APP_URL`                              | `http://127.0.0.1:2997`                         | The origin PayPal Emulator returns the buyer to                                                                                       |
+| `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-paypal-emulator-webhook-id`    | Required for deliveries PayPal makes directly, which carry no PayPal Emulator header; otherwise the delivery names its own webhook id |
+| `DEMO_DATA_DIR`                             | `data`                                          | Keep the subscription store somewhere else                                                                                            |
 
 ## Validate independently
 

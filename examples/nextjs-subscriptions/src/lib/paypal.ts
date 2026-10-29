@@ -443,6 +443,34 @@ export async function cancelSubscription(
 }
 
 /**
+ * `POST /v1/billing/subscriptions/{id}/activate`: resume billing on a
+ * `SUSPENDED` subscription. PayPal answers `204` and delivers
+ * `BILLING.SUBSCRIPTION.ACTIVATED`. Collecting the balance does not do this
+ * on its own: a suspended subscription is never billed again until it is
+ * activated.
+ */
+export async function activateSubscription(
+  subscriptionId: string,
+  requestId: string,
+): Promise<PayPalResult<true>> {
+  const result = await authorizedRequest(
+    requestId,
+    `/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}/activate`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "PayPal-Request-Id": requestId,
+      },
+      body: JSON.stringify({
+        reason: "Outstanding balance paid from the account page",
+      }),
+    },
+  );
+  return result.ok ? { ok: true, value: true } : result;
+}
+
+/**
  * `POST /v1/billing/subscriptions/{id}/capture`: collect what a failed cycle
  * left as `billing_info.outstanding_balance`. PayPal answers `202` with no
  * body, and the money arrives later as `PAYMENT.SALE.COMPLETED`.
@@ -563,6 +591,16 @@ export function missingSignatureMetadata(
 }
 
 /**
+ * What verification decided. `401` is the app's own verdict: the delivery
+ * lacks the signature inputs, or PayPal answered that the signature is not
+ * valid. `503` means nothing was verified at all (PayPal Emulator could not
+ * be reached, refused the token, or failed the call), so PayPal's retry is
+ * for the right reason and the delivery is not logged as a forgery.
+ */
+export type WebhookVerification =
+  { ok: true } | { ok: false; status: 401 | 503; message: string };
+
+/**
  * `POST /v1/notifications/verify-webhook-signature`, with the raw body as
  * `webhook_event`. The body is spliced in as received rather than parsed and
  * re-serialized, because the signature covers the exact bytes PayPal sent.
@@ -571,13 +609,12 @@ export async function verifyWebhookSignature(input: {
   eventJson: string;
   headers: Headers;
   requestId: string;
-}): Promise<PayPalResult<true>> {
+}): Promise<WebhookVerification> {
   const values = webhookSignatureInputs(input.headers);
   if (Object.values(values).some((value) => !value)) {
     return {
       ok: false,
-      status: null,
-      issue: null,
+      status: 401,
       message: "Required PayPal signature headers are missing.",
     };
   }
@@ -591,14 +628,15 @@ export async function verifyWebhookSignature(input: {
       body: `${JSON.stringify(values).slice(0, -1)},"webhook_event":${input.eventJson}}`,
     },
   );
-  if (!result.ok) return result;
+  if (!result.ok) {
+    return { ok: false, status: 503, message: result.message };
+  }
   return isRecord(result.value) &&
     result.value.verification_status === "SUCCESS"
-    ? { ok: true, value: true }
+    ? { ok: true }
     : {
         ok: false,
-        status: null,
-        issue: null,
+        status: 401,
         message: "The PayPal signature was not valid.",
       };
 }

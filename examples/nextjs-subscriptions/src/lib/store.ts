@@ -94,9 +94,13 @@ async function readStore(): Promise<StoreData> {
   return value as StoreData;
 }
 
-// One process serves the app, so a promise chain is enough to keep two
-// deliveries that arrive together from writing over each other.
-let queue: Promise<unknown> = Promise.resolve();
+// The write queue lives on globalThis, like the token cache in
+// src/lib/paypal.ts: `next dev` can load this module once per route graph, so
+// a module-level queue would give the webhook route and the Server Actions a
+// chain each, and two writers could interleave a read and a write.
+const globalForStore = globalThis as unknown as {
+  __nextjsSubscriptionsStoreQueue?: Promise<unknown>;
+};
 
 /**
  * Read, change, and write the store as one step. The file is written to a
@@ -104,6 +108,8 @@ let queue: Promise<unknown> = Promise.resolve();
  * the previous store rather than half of a new one.
  */
 export function updateStore<T>(change: (data: StoreData) => T): Promise<T> {
+  const queue =
+    globalForStore.__nextjsSubscriptionsStoreQueue ?? Promise.resolve();
   const run = queue.then(async () => {
     const data = await readStore();
     const result = change(data);
@@ -122,12 +128,12 @@ export function updateStore<T>(change: (data: StoreData) => T): Promise<T> {
     await rename(`${path}.tmp`, path);
     return result;
   });
-  queue = run.catch(() => undefined);
+  globalForStore.__nextjsSubscriptionsStoreQueue = run.catch(() => undefined);
   return run;
 }
 
 export async function loadStore(): Promise<StoreData> {
-  await queue;
+  await globalForStore.__nextjsSubscriptionsStoreQueue;
   return readStore();
 }
 

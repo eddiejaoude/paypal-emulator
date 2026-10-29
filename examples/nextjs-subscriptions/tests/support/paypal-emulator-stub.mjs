@@ -182,7 +182,7 @@ const server = createServer(async (request, response) => {
   }
 
   const match = pathname.match(
-    /^\/v1\/billing\/subscriptions\/([A-Z0-9-]+)(\/cancel|\/capture)?$/,
+    /^\/v1\/billing\/subscriptions\/([A-Z0-9-]+)(\/cancel|\/capture|\/activate)?$/,
   );
   if (match) {
     const subscription = subscriptions.get(match[1]);
@@ -202,6 +202,18 @@ const server = createServer(async (request, response) => {
       subscription.status = "CANCELLED";
       await deliverAndRemember(subscription, [
         subscriptionEvent("BILLING.SUBSCRIPTION.CANCELLED", subscription),
+      ]);
+      response.writeHead(204).end();
+      return;
+    }
+    if (request.method === "POST" && match[2] === "/activate") {
+      if (subscription.status !== "SUSPENDED") {
+        unprocessable(response, "SUBSCRIPTION_STATUS_INVALID");
+        return;
+      }
+      subscription.status = "ACTIVE";
+      await deliverAndRemember(subscription, [
+        subscriptionEvent("BILLING.SUBSCRIPTION.ACTIVATED", subscription),
       ]);
       response.writeHead(204).end();
       return;

@@ -115,8 +115,10 @@ test("records each renewal once, and recovers from a failed payment", async ({
 
   await page.getByRole("button", { name: "Pay outstanding balance" }).click();
   await expect(page.getByRole("status")).toContainText(
-    "PayPal accepted the payment of the outstanding balance.",
+    "PayPal collected the outstanding balance and resumed billing.",
   );
+  // Capture alone would leave it SUSPENDED and never billed again.
+  await expect(summary(page, "PayPal status")).toHaveText("ACTIVE");
   await expect(summary(page, "Access")).toContainText("Access granted");
   await expect(summary(page, "Outstanding balance")).toHaveText("$0.00");
   await expect(

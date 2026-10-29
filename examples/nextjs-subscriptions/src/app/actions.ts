@@ -3,10 +3,12 @@
 import { redirect } from "next/navigation";
 
 import {
+  activateSubscription,
   approvalUrl,
   cancelSubscription,
   captureOutstandingBalance,
   createSubscription,
+  getSubscription,
   isValidPayPalId,
   isValidRequestId,
   type PayPalFailure,
@@ -93,16 +95,18 @@ export async function cancelCurrentSubscription(
   redirect("/account?notice=canceled");
 }
 
+const NOTHING_OWED = `Nothing is owed on this subscription, so PayPal had no balance to collect. It may have been paid already. ${SEE_CURRENT}`;
+
 function captureRefusal(failure: PayPalFailure): string {
   switch (failure.issue) {
+    // The balance was read a moment ago; another tab or a renewal can pay it
+    // between that read and this capture.
     case "ZERO_OUTSTANDING_BALANCE":
-      return `Nothing is owed on this subscription, so PayPal had no balance to collect. It may have been paid already. ${SEE_CURRENT}`;
+      return NOTHING_OWED;
     case "AMOUNT_GREATER_THAN_OUTSTANDING_BALANCE":
-      return `Less is owed now than this page showed, because part of the balance has been paid. ${SEE_CURRENT}`;
+      return `Less is owed now than a moment ago, because part of the balance has been paid. ${SEE_CURRENT}`;
     case "SUBSCRIPTION_STATUS_INVALID":
       return "PayPal does not collect a balance on a subscription that was canceled or is still waiting for approval.";
-    case "CURRENCY_MISMATCH":
-      return `The balance is in a different currency from the one this page sent. ${SEE_CURRENT}`;
     default:
       return failure.status === 404
         ? "PayPal Emulator no longer has this subscription, so there is no balance to collect. Its data may have been reset."
@@ -110,6 +114,13 @@ function captureRefusal(failure: PayPalFailure): string {
   }
 }
 
+/**
+ * Collect what a failed cycle left owing, then resume billing. Two calls,
+ * because PayPal keeps them apart: `/capture` takes the money and leaves a
+ * `SUSPENDED` subscription suspended, and only `/activate` puts it back on
+ * its billing cycle. The amount is PayPal's own `outstanding_balance`, read
+ * here on the server, never a value the browser sent.
+ */
 export async function payOutstandingBalance(
   state: ActionState,
   formData: FormData,
@@ -118,26 +129,32 @@ export async function payOutstandingBalance(
   const subscriptionId = await ownSubscriptionId(formData);
   if (!subscriptionId) return { error: NOT_OURS, requestId };
 
-  const currencyCode = formData.get("currencyCode");
-  const value = formData.get("value");
-  if (
-    typeof currencyCode !== "string" ||
-    !/^[A-Z]{3}$/.test(currencyCode) ||
-    typeof value !== "string" ||
-    !/^\d{1,10}(\.\d{1,2})?$/.test(value)
-  ) {
-    return {
-      error:
-        "The balance on this form is not an amount PayPal accepts. Reload the account page and try again.",
-      requestId,
-    };
+  const current = await getSubscription(subscriptionId, requestId);
+  if (!current.ok) return { error: captureRefusal(current), requestId };
+  const balance = current.value.outstandingBalance;
+  if (!balance || !(Number(balance.value) > 0)) {
+    return { error: NOTHING_OWED, requestId };
   }
 
-  const result = await captureOutstandingBalance({
+  const captured = await captureOutstandingBalance({
     subscriptionId,
-    amount: { currencyCode, value },
+    amount: balance,
     requestId,
   });
-  if (!result.ok) return { error: captureRefusal(result), requestId };
+  if (!captured.ok) return { error: captureRefusal(captured), requestId };
+
+  if (current.value.status === "SUSPENDED") {
+    // Its own idempotency key: a retry must not replay the capture's answer.
+    const activated = await activateSubscription(
+      subscriptionId,
+      `${requestId.slice(0, 29)}-activate`,
+    );
+    if (!activated.ok) {
+      return {
+        error: `PayPal collected the balance but did not resume billing: ${activated.message} Check for updates, then reactivate the subscription from PayPal Emulator's Subscriptions page.`,
+        requestId: crypto.randomUUID(),
+      };
+    }
+  }
   redirect("/account?notice=paid");
 }

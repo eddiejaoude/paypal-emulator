@@ -197,73 +197,114 @@ describe("account actions", () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  function form(fields: Record<string, string>): FormData {
+  function form(subscriptionId: string): FormData {
     const data = new FormData();
-    for (const [name, value] of Object.entries(fields)) data.set(name, value);
+    data.set("subscriptionId", subscriptionId);
+    // A browser can add fields; the capture must ignore them.
+    data.set("value", "999.00");
     return data;
   }
 
   const state = { error: null, requestId: "request-1" };
-  const unprocessable = (issue: string) =>
+  const unprocessable = (issue: string) => () =>
     Response.json(
       { name: "UNPROCESSABLE_ENTITY", details: [{ issue }] },
       { status: 422 },
     );
+  const subscription = (status: string, owed: string) => () =>
+    Response.json({
+      id: "I-TESTSUB0001",
+      status,
+      billing_info: {
+        outstanding_balance: { currency_code: "USD", value: owed },
+      },
+    });
+
+  /** PayPal Emulator answering by path suffix, the token exchange included. */
+  function emulatorRoutes(routes: Record<string, () => Response>) {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation((input) => {
+      const url = String(input);
+      if (url.endsWith("/v1/oauth2/token")) {
+        return Promise.resolve(
+          Response.json({ access_token: "token", expires_in: 3_600 }),
+        );
+      }
+      const match = Object.entries(routes).find(([suffix]) =>
+        url.endsWith(suffix),
+      );
+      if (!match) throw new Error(`unexpected request to ${url}`);
+      return Promise.resolve(match[1]());
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("captures PayPal's own balance, then reactivates the suspended subscription", async () => {
+    const fetchMock = emulatorRoutes({
+      "/I-TESTSUB0001": subscription("SUSPENDED", "20.00"),
+      "/capture": () => new Response(null, { status: 202 }),
+      "/activate": () => new Response(null, { status: 204 }),
+    });
+
+    await expect(
+      payOutstandingBalance(state, form("I-TESTSUB0001")),
+    ).rejects.toMatchObject({
+      digest: expect.stringContaining("/account?notice=paid"),
+    });
+
+    const calls = fetchMock.mock.calls.slice(1).map(([url, init]) => ({
+      url: String(url).replace("http://127.0.0.1:2999/api/paypal", ""),
+      body: init?.body ? (JSON.parse(String(init.body)) as unknown) : null,
+    }));
+    expect(calls.map((call) => call.url)).toEqual([
+      "/v1/billing/subscriptions/I-TESTSUB0001",
+      "/v1/billing/subscriptions/I-TESTSUB0001/capture",
+      "/v1/billing/subscriptions/I-TESTSUB0001/activate",
+    ]);
+    expect(calls[1]?.body).toEqual({
+      note: "Collecting the outstanding balance",
+      capture_type: "OUTSTANDING_BALANCE",
+      amount: { currency_code: "USD", value: "20.00" },
+    });
+    expect(calls[2]?.body).toEqual({
+      reason: "Outstanding balance paid from the account page",
+    });
+  });
+
+  it("does not call capture when PayPal reports nothing owed", async () => {
+    const fetchMock = emulatorRoutes({
+      "/I-TESTSUB0001": subscription("ACTIVE", "0.00"),
+    });
+
+    const result = await payOutstandingBalance(state, form("I-TESTSUB0001"));
+
+    expect(result.error).toMatch(
+      /^Nothing is owed on this subscription, so PayPal had no balance to collect\./,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 
   it("says in its own words that nothing is owed when PayPal answers ZERO_OUTSTANDING_BALANCE", async () => {
-    const fetchMock = emulator(unprocessable("ZERO_OUTSTANDING_BALANCE"));
+    emulatorRoutes({
+      "/I-TESTSUB0001": subscription("SUSPENDED", "20.00"),
+      "/capture": unprocessable("ZERO_OUTSTANDING_BALANCE"),
+    });
 
-    const result = await payOutstandingBalance(
-      state,
-      form({
-        subscriptionId: "I-TESTSUB0001",
-        currencyCode: "USD",
-        value: "20.00",
-      }),
-    );
+    const result = await payOutstandingBalance(state, form("I-TESTSUB0001"));
 
     expect(result).toEqual({
       error:
         "Nothing is owed on this subscription, so PayPal had no balance to collect. It may have been paid already. Check for updates to see its current state.",
       requestId: "request-1",
     });
-    const [url, init] = fetchMock.mock.calls[1] ?? [];
-    expect(String(url)).toBe(
-      "http://127.0.0.1:2999/api/paypal/v1/billing/subscriptions/I-TESTSUB0001/capture",
-    );
-    expect(JSON.parse(String(init?.body))).toEqual({
-      note: "Collecting the outstanding balance",
-      capture_type: "OUTSTANDING_BALANCE",
-      amount: { currency_code: "USD", value: "20.00" },
-    });
-    expect(new Headers(init?.headers).get("PayPal-Request-Id")).toBe(
-      "request-1",
-    );
-  });
-
-  it("collects the balance and redirects to the account page's notice", async () => {
-    emulator(new Response(null, { status: 202 }));
-
-    await expect(
-      payOutstandingBalance(
-        state,
-        form({
-          subscriptionId: "I-TESTSUB0001",
-          currencyCode: "USD",
-          value: "20.00",
-        }),
-      ),
-    ).rejects.toMatchObject({
-      digest: expect.stringContaining("/account?notice=paid"),
-    });
   });
 
   it("shows PayPal's refusal to cancel a subscription that has already ended", async () => {
-    emulator(unprocessable("SUBSCRIPTION_STATUS_INVALID"));
+    emulatorRoutes({ "/cancel": unprocessable("SUBSCRIPTION_STATUS_INVALID") });
 
     const result = await cancelCurrentSubscription(
       state,
-      form({ subscriptionId: "I-TESTSUB0001" }),
+      form("I-TESTSUB0001"),
     );
 
     expect(result.error).toBe(
@@ -272,11 +313,11 @@ describe("account actions", () => {
   });
 
   it("refuses to act on a subscription this app did not create", async () => {
-    const fetchMock = emulator(new Response(null, { status: 204 }));
+    const fetchMock = emulatorRoutes({});
 
     const result = await cancelCurrentSubscription(
       state,
-      form({ subscriptionId: "I-SOMEONEELSE" }),
+      form("I-SOMEONEELSE"),
     );
 
     expect(result.error).toBe(

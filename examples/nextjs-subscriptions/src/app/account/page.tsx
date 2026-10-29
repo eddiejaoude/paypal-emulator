@@ -37,7 +37,7 @@ function minute(iso: string): string {
 const NOTICES: Record<string, string> = {
   canceled:
     "PayPal canceled the subscription. Access ends when its BILLING.SUBSCRIPTION.CANCELLED webhook arrives.",
-  paid: "PayPal accepted the payment of the outstanding balance. Access returns when its PAYMENT.SALE.COMPLETED webhook arrives.",
+  paid: "PayPal collected the outstanding balance and resumed billing. Access returns when its BILLING.SUBSCRIPTION.ACTIVATED and PAYMENT.SALE.COMPLETED webhooks arrive.",
 };
 
 export default async function AccountPage({
@@ -124,14 +124,10 @@ export default async function AccountPage({
         </dl>
 
         <div className="actions">
-          {owes && balance ? (
+          {owes ? (
             <ActionForm
               action={payOutstandingBalance}
-              fields={{
-                subscriptionId: stored.id,
-                currencyCode: balance.currencyCode,
-                value: balance.value,
-              }}
+              fields={{ subscriptionId: stored.id }}
               label="Pay outstanding balance"
               pendingLabel="Collecting the balance"
               requestId={crypto.randomUUID()}

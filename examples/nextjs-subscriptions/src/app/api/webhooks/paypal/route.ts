@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 /**
  * PayPal's webhook, in four steps: read the raw body, refuse what is not
  * JSON (`400`), verify the signature through PayPal (`401` when it fails,
- * before anything is stored), then apply the event and answer `204`. An
+ * `503` when PayPal could not be asked, both before anything is stored), then apply the event and answer `204`. An
  * event this app does not act on is acknowledged with `204` too, because a
  * failure status only makes PayPal deliver it again.
  */
@@ -61,7 +61,10 @@ export async function POST(request: Request): Promise<Response> {
       reason: verification.message,
       missingSignatureMetadata: missingSignatureMetadata(request.headers),
     });
-    return Response.json({ message: verification.message }, { status: 401 });
+    return Response.json(
+      { message: verification.message },
+      { status: verification.status },
+    );
   }
 
   const outcome = await applyWebhookEvent(event);
