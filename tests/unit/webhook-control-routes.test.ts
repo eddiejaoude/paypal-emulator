@@ -113,6 +113,7 @@ interface ListAnswer {
   events: Array<{
     id: string;
     type: string;
+    receivedAt: string;
     attempts: Array<{ status: number | null; error?: string }>;
   }>;
   total: number;
@@ -197,7 +198,7 @@ describe("POST /api/paypal-emulator/webhooks/fire", () => {
     expect(at(listed.events, 0).id).toBe(at(eventIds, 0));
   });
 
-  it("fires the payload the Test Lab fires for the same stored order", async () => {
+  it("resolves the named order to the stored row the Test Lab picker sends", async () => {
     const { getPaymentById } = await import("@/lib/sync-store");
     const { paymentFireResource } = await import("@/lib/fire-resource");
     const { sandboxFireMockWebhook } = await import("@/app/actions/sandbox");
@@ -406,6 +407,11 @@ describe("GET /api/paypal-emulator/webhooks", () => {
     expect(body.offset).toBe(0);
     expect(body.events.length).toBeGreaterThan(0);
     expect(body.total).toBeGreaterThanOrEqual(body.events.length);
+    // Newest first: no event was received after the one listed before it.
+    // Seeded samples and this file's fires make the page mixed and dated.
+    const received = body.events.map((event) => event.receivedAt);
+    expect(new Set(received).size).toBeGreaterThan(1);
+    expect(received).toEqual([...received].sort().reverse());
     for (const event of body.events) {
       expect(event).toHaveProperty("attempts");
       expect(event).not.toHaveProperty("rawBody");
