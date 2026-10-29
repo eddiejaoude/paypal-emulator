@@ -77,7 +77,9 @@ export default function DashboardLoading() {
     <div
       data-testid="dashboard-loading"
       role="status"
-      aria-busy="true"
+      // No `aria-busy`: Chromium fires no live-region event for a change
+      // inside a busy live root, and a fallback unmounts rather than ever
+      // clearing it, so the label below would never be spoken (#855).
       className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8"
     >
       {/* The only text in here: the bars carry no accessible name, so

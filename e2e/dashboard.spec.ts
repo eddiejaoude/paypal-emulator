@@ -630,7 +630,10 @@ test.describe("Dashboard shell & offline mode", () => {
 
     const skeleton = page.getByTestId("dashboard-loading");
     await expect(skeleton).toBeVisible();
-    await expect(skeleton).toHaveAttribute("aria-busy", "true");
+    // No `aria-busy` on the status root: Chromium fires no live-region event
+    // for a change inside a busy live root, so the label would go unspoken,
+    // and a fallback unmounts rather than clearing it (#855).
+    await expect(skeleton).not.toHaveAttribute("aria-busy");
     // A screen reader hears which page is loading, and nothing else: the
     // bars carry no name (#855).
     await expect(skeleton).toHaveRole("status");
@@ -748,7 +751,8 @@ test.describe("Dashboard shell & offline mode", () => {
 
         const loader = page.getByRole("main").getByRole("status");
         await expect(loader).toHaveText(line);
-        await expect(loader).toHaveAttribute("aria-busy", "true");
+        // Not busy, for the reason the Payments skeleton test gives.
+        await expect(loader).not.toHaveAttribute("aria-busy");
         await expectNoSeriousA11yViolations(page, `the ${link} loader`);
       } finally {
         navigation.resolve();

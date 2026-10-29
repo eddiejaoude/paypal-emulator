@@ -4,15 +4,14 @@
  * takes on a slow network.
  *
  * A status region, like the dashboard skeleton, so the visible line below is
- * what a screen reader announces for that wait (#855).
+ * what a screen reader announces for that wait (#855). No `aria-busy` on it:
+ * Chromium fires no live-region event for a change inside a busy live root,
+ * and this fallback unmounts rather than ever clearing it, so the line would
+ * never be spoken.
  */
 export default function AccountsLoading() {
   return (
-    <div
-      className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8"
-      role="status"
-      aria-busy="true"
-    >
+    <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8" role="status">
       <div>
         <div className="h-6 w-40 skeleton rounded bg-zinc-800" />
         <div className="mt-2 h-4 w-72 skeleton rounded bg-zinc-800/60" />
