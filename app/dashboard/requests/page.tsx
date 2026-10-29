@@ -456,7 +456,11 @@ export default async function RequestsPage({
         </Card>
       )}
 
+      {/* Keyed on the `?log=` id: the row it names is opened by seeded
+          state, so a soft navigation to another `?log=` link remounts the
+          list and opens that one instead. */}
       <RequestsClient
+        key={filter.log ?? ""}
         logs={logs}
         version={pkg.version}
         resourceRefs={refs}
