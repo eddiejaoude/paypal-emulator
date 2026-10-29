@@ -635,7 +635,13 @@ test.describe("Accessibility", () => {
       dialog.getByRole("button", { name: "Approve payment" }),
     ).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(dialog.getByText("Order approved")).toBeVisible();
+    // The result is announced: its heading, one level under the overlay's
+    // h2 title, takes focus inside a status region (#865).
+    await expect(
+      dialog
+        .getByRole("status")
+        .getByRole("heading", { name: "Order approved", level: 3 }),
+    ).toBeFocused();
 
     // Escape closes it and hands focus back to the control that opened it.
     await page.keyboard.press("Escape");
@@ -902,6 +908,120 @@ test.describe("Accessibility", () => {
       "/approve with no token",
       "Missing approval token",
     );
+  });
+
+  test("the buyer approval result states, by keyboard: announced, focused, no serious violations (#865)", async ({
+    page,
+    request,
+  }) => {
+    // One approvable token per kind the standalone page serves. A plan
+    // change shares the subscription's card and is covered by
+    // tests/component/approve-buttons-announce.test.tsx.
+    const kinds = [
+      {
+        kind: "order",
+        approve: "Approve payment",
+        approved: "Order approved",
+        cancelled: "Checkout cancelled",
+        token: async () => (await createOrder(request, { amount: "55.00" })).id,
+      },
+      {
+        kind: "subscription",
+        approve: "Approve subscription",
+        approved: "Subscription approved",
+        cancelled: "Subscription not approved",
+        token: async () =>
+          (
+            await createSubscription(request, {
+              email: `a11y-result-${Date.now()}@test.example.com`,
+            })
+          ).id,
+      },
+      {
+        kind: "setup token",
+        approve: "Save payment method",
+        approved: "Payment method approved",
+        cancelled: "Payment method not saved",
+        token: async () => {
+          const created = await request.post(`${MOCK}/v3/vault/setup-tokens`, {
+            headers: await authed(request),
+            data: {
+              payment_source: {
+                paypal: {
+                  usage_type: "MERCHANT",
+                  experience_context: {
+                    vault_instruction: "ON_PAYER_APPROVAL",
+                  },
+                },
+              },
+            },
+          });
+          expect(created.status()).toBe(201);
+          return String((await created.json()).id);
+        },
+      },
+    ];
+
+    for (const { kind, approve, approved, cancelled, token } of kinds) {
+      for (const outcome of ["approved", "cancelled", "failed"] as const) {
+        const label = `/approve for a ${kind}, ${outcome}`;
+        const id = await token();
+        await page.unrouteAll();
+        if (outcome === "failed") {
+          // The emulator answers every state of a known token with 200, so
+          // the one refusal a buyer meets is a token that no longer
+          // resolves (data reset in another tab). The approve Server Action
+          // POSTs its token argument to this page; renaming it in flight
+          // makes the real action meet that refusal.
+          await page.route(/\/approve\?token=/, async (route) => {
+            const sent = route.request();
+            if (sent.method() === "POST" && sent.headers()["next-action"]) {
+              await route.continue({
+                postData: (sent.postData() ?? "").replace(id, "A11Y-GONE"),
+              });
+              return;
+            }
+            await route.continue();
+          });
+        }
+        await page.goto(`/approve?token=${id}`);
+
+        // Keyboard only: Tab from the top of the page to the choice.
+        const target = page.getByRole("button", {
+          name: outcome === "cancelled" ? "Cancel and return" : approve,
+        });
+        await expect(
+          page.getByRole("button", { name: approve }),
+          `${label}: the button names what is approved`,
+        ).toBeVisible();
+        await page.keyboard.press("Tab");
+        if (outcome === "cancelled") await page.keyboard.press("Tab");
+        await expect(target).toBeFocused();
+
+        const result =
+          outcome === "failed"
+            ? page
+                .getByRole("alert")
+                .getByRole("heading", { name: "Approval failed", level: 2 })
+            : page.getByRole("status").getByRole("heading", {
+                name: outcome === "approved" ? approved : cancelled,
+                level: 2,
+              });
+        // Retried: Enter pressed before hydration is swallowed.
+        await expect(async () => {
+          await page.keyboard.press("Enter");
+          await expect(result).toBeFocused({ timeout: 1_000 });
+        }).toPass({ timeout: 10_000 });
+        if (outcome === "failed") {
+          await expect(
+            page
+              .getByRole("alert")
+              .getByRole("button", { name: "Reload page" }),
+          ).toBeVisible();
+        }
+        await expectNoSeriousA11yViolations(page, label);
+      }
+    }
   });
 
   test("the keyboard help overlay and the command palette have no serious violations", async ({
