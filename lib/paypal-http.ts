@@ -23,13 +23,24 @@
  *   • no call at all in the sandbox snapshot (#292): the refusal is thrown
  *     before a URL is built, so nothing the snapshot shows can be refreshed,
  *     re-verified or written back behind the developer's back
+ *   • every write on the API Requests page, once per call (#1239): the
+ *     final outcome, marked with the part of PayPal Emulator that sent it
+ *     (`mcp` or `dashboard`, lib/call-origin.ts), so it is never counted as
+ *     the developer's app. Reads and the token exchange are not recorded.
  */
 
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import {
+  announceSentCall,
+  newApiLogId,
+  recordApiCall,
+  recordedRequestHeaders,
+} from "@/lib/api-log-record";
+import { currentCallOrigin } from "@/lib/call-origin";
 import { CHAOS_MAX_LATENCY_MS } from "@/lib/chaos";
-import { getApiBase } from "@/lib/env";
+import { getApiBase, isOffline } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { isPayPalSideStatus } from "@/lib/paypal-errors";
 import { sandboxSnapshotActive } from "@/lib/state-store";
@@ -227,6 +238,12 @@ export interface PayPalRequestInit {
    * fence; `apiRequestUrl` still enforces that every path remains inside it.
    */
   baseUrl?: string;
+  /**
+   * `false` keeps a write off the API Requests page (#1239). Only for a call
+   * nobody sent from the dashboard or an MCP tool: the signature check of an
+   * inbound webhook delivery, whose result is already on the webhook event.
+   */
+  record?: false;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -404,8 +421,51 @@ async function reauthenticate(staleToken: string): Promise<string | null> {
 }
 
 /**
+ * What one recorded call sent and was last answered with, filled in by
+ * sendPayPalRequest as it goes. The 401 re-authentication hands the same
+ * object to its retry, so the row describes the attempt that ended the call.
+ */
+interface SentRequest {
+  /** Whether anything was dispatched; a call refused before that records nothing. */
+  dispatched: boolean;
+  headers: Record<string, string>;
+  body: string;
+  /** The last answer received, if any attempt got one. */
+  answer: {
+    status: number;
+    rawText: string;
+    debugId: string | null;
+    headers: Record<string, string>;
+  } | null;
+}
+
+/**
+ * Whether this call gets a row on the API Requests page (#1239). Writes only:
+ * a read is sync, poll and page-load traffic, and recording it would push the
+ * developer's own calls out of the 500-row log. Never the token exchange,
+ * whose answer is a credential. And never a call that asked not to be, which
+ * is the inbound webhook's signature verification: its result is already on
+ * the webhook event, and nobody sent it from the dashboard.
+ */
+function isRecordedCall(
+  method: PayPalHttpMethod,
+  path: string,
+  init: PayPalRequestInit,
+): boolean {
+  const bare = path.split("?")[0] ?? path;
+  return method !== "GET" && bare !== TOKEN_PATH && init.record !== false;
+}
+
+/**
  * Perform one PayPal API request with timeout, retries, idempotency, and
  * normalized errors. `path` is the API path incl. query string ("/v2/...").
+ *
+ * A write is recorded on the API Requests page as ONE row for the call's
+ * final outcome (#1239): the retries, the backoff and a 401 re-authentication
+ * are inside it, the way a developer reads "the call". The row names the
+ * part of PayPal Emulator that sent it (lib/call-origin.ts), so a dashboard
+ * action or an MCP tool is never counted as the developer's app. Offline this
+ * dials /api/mock, which records nothing, so the call is still one row.
  */
 export async function paypalRequest<T = unknown>(
   path: string,
@@ -418,8 +478,146 @@ export async function paypalRequest<T = unknown>(
   // property rather than a list of callers that each remembered. Thrown, not
   // returned: callers already turn a throw's message into their own refusal
   // (app/actions/result.ts thrownMessage), and this one names the state.
+  // Nothing is sent, so nothing is recorded either.
   if (sandboxSnapshotActive())
     throw new Error(snapshotRefusal("Calling PayPal"));
+  if (!isRecordedCall(method, path, init)) {
+    return sendPayPalRequest<T>(path, init, null);
+  }
+  const sent: SentRequest = {
+    dispatched: false,
+    headers: {},
+    body: "",
+    answer: null,
+  };
+  const start = Date.now();
+  try {
+    const response = await sendPayPalRequest<T>(path, init, sent);
+    await recordPayPalCall(path, init, sent, Date.now() - start, {
+      status: response.status,
+      responseBody: response.rawText,
+      debugId: response.debugId,
+      responseHeaders: sent.answer?.headers ?? {},
+    });
+    return response;
+  } catch (err) {
+    if (sent.dispatched) {
+      await recordPayPalCall(
+        path,
+        init,
+        sent,
+        Date.now() - start,
+        failureOutcome(err, sent),
+      );
+    }
+    throw err;
+  }
+}
+
+/** The outcome a failed call is recorded with. */
+function failureOutcome(
+  err: unknown,
+  sent: SentRequest,
+): {
+  status: number;
+  responseBody: string;
+  debugId: string | null;
+  responseHeaders: Record<string, string>;
+} {
+  if (err instanceof PayPalApiError && err.status !== null) {
+    return {
+      status: err.status,
+      responseBody: err.rawBody(),
+      debugId: err.debugId,
+      responseHeaders: sent.answer?.headers ?? {},
+    };
+  }
+  // A sentence PayPal Emulator wrote after PayPal answered (a refused
+  // re-exchange after a 401): the row keeps what PayPal said.
+  if (!(err instanceof PayPalApiError) && sent.answer) {
+    return {
+      status: sent.answer.status,
+      responseBody: sent.answer.rawText,
+      debugId: sent.answer.debugId,
+      responseHeaders: sent.answer.headers,
+    };
+  }
+  // No answer at all (network, timeout, a refused redirect): status 0 and
+  // the message, as the proxy records its own failed forward.
+  return {
+    status: 0,
+    responseBody: err instanceof Error ? err.message : String(err),
+    debugId: null,
+    responseHeaders: {},
+  };
+}
+
+/**
+ * Write a finished call's row. Never throws: recording observes the call,
+ * and must not be what breaks it.
+ */
+async function recordPayPalCall(
+  path: string,
+  init: PayPalRequestInit,
+  sent: SentRequest,
+  durationMs: number,
+  outcome: {
+    status: number;
+    responseBody: string;
+    debugId: string | null;
+    responseHeaders: Record<string, string>;
+  },
+): Promise<void> {
+  try {
+    const lowercase = new Map(
+      Object.entries(sent.headers).map(([name, value]) => [
+        name.toLowerCase(),
+        value,
+      ]),
+    );
+    // The base a per-call `baseUrl` names is always PayPal's sandbox (the
+    // credential proof, a named profile's sync); otherwise the mode's target,
+    // as the proxy decides it.
+    const target =
+      init.baseUrl || !(await isOffline()) ? "sandbox" : "emulator";
+    const origin = currentCallOrigin();
+    await recordApiCall({
+      id: newApiLogId(),
+      method: init.method ?? "GET",
+      path,
+      status: outcome.status,
+      durationMs,
+      target,
+      debugId: outcome.debugId ?? undefined,
+      requestId: lowercase.get("paypal-request-id"),
+      // No session and no scenario: an open recording must not claim a call
+      // PayPal Emulator sent itself (#1126 is about the proxy-side case).
+      origin,
+      requestHeaders: recordedRequestHeaders((name) => lowercase.get(name)),
+      responseHeaders: outcome.responseHeaders,
+      requestBody: sent.body,
+      responseBody: outcome.responseBody,
+    });
+    announceSentCall(origin, outcome.status);
+  } catch (error) {
+    console.warn(
+      `[paypal-emulator] could not record ${init.method ?? "GET"} ${path} on the API Requests page.`,
+      error,
+    );
+  }
+}
+
+/**
+ * The call itself: build the request once, then dial it with the timeout,
+ * retry and re-authentication rules above. `sent`, when given, is filled in
+ * for the call's row.
+ */
+async function sendPayPalRequest<T>(
+  path: string,
+  init: PayPalRequestInit,
+  sent: SentRequest | null,
+): Promise<PayPalResponse<T>> {
+  const method = init.method ?? "GET";
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const retries = init.retries ?? DEFAULT_RETRIES;
   /** Path without its query string — matched against TOKEN_PATH below. */
@@ -452,6 +650,12 @@ export async function paypalRequest<T = unknown>(
 
   const base = init.baseUrl ?? (await getApiBase());
   const url = apiRequestUrl(base, path);
+
+  if (sent) {
+    sent.dispatched = true;
+    sent.headers = headers;
+    sent.body = body ?? "";
+  }
 
   let lastError: PayPalApiError | null = null;
 
@@ -516,6 +720,14 @@ export async function paypalRequest<T = unknown>(
 
     const debugId = res.headers.get("paypal-debug-id");
     const rawText = await res.text().catch(() => "");
+    if (sent) {
+      sent.answer = {
+        status: res.status,
+        rawText,
+        debugId,
+        headers: Object.fromEntries(res.headers),
+      };
+    }
 
     // Bodies are not always JSON (204/202 empty, HTML error pages from
     // proxies) — parse defensively and keep the raw text either way.
@@ -571,14 +783,18 @@ export async function paypalRequest<T = unknown>(
       // Same token back = the cache was not the problem; retrying would only
       // repeat the 401.
       if (fresh && fresh !== init.token) {
-        return paypalRequest<T>(path, {
-          ...init,
-          token: fresh,
-          retryOn401: false,
-          // Replay the idempotency key, so a re-authenticated POST is still
-          // the same request to PayPal.
-          requestId: headers["PayPal-Request-Id"] ?? init.requestId,
-        });
+        return sendPayPalRequest<T>(
+          path,
+          {
+            ...init,
+            token: fresh,
+            retryOn401: false,
+            // Replay the idempotency key, so a re-authenticated POST is still
+            // the same request to PayPal.
+            requestId: headers["PayPal-Request-Id"] ?? init.requestId,
+          },
+          sent,
+        );
       }
       throw lastError;
     }

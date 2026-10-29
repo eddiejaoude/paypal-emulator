@@ -512,22 +512,15 @@ export async function activeReportingScopeRefused(): Promise<boolean> {
   );
 }
 
-/** What `endActivePayPalToken` did, for the caller to record and report. */
+/**
+ * What `endActivePayPalToken` did, for the caller to report. The call itself
+ * is recorded on API Requests by paypalRequest (#1239).
+ */
 export interface TokenTermination {
   /** The active profile's label. */
   label: string;
-  /** When the terminate call was sent (ISO). */
-  startedAt: string;
-  durationMs: number;
   /** PayPal's status, or 0 when PayPal never answered. */
   status: number;
-  /**
-   * The form body sent, bearer token included. Only ever stored through
-   * `redactForStorage` (lib/redact.ts), which masks it.
-   */
-  requestBody: string;
-  /** PayPal's answer as text, redacted only on its way to storage. */
-  responseBody: string;
   /** PayPal's refusal, or null when it ended the token. */
   error: PayPalApiError | null;
   /**
@@ -577,41 +570,31 @@ export async function endActivePayPalToken(): Promise<TokenTermination> {
     apiBase,
   );
 
-  const requestBody = `token=${encodeURIComponent(token)}`;
-  const startedAt = Date.now();
+  const formBody = `token=${encodeURIComponent(token)}`;
   let status = 0;
-  let responseBody = "";
   let error: PayPalApiError | null = null;
   try {
+    // Recorded on API Requests by paypalRequest itself, as a dashboard
+    // action's call with the `token` field masked (#1239).
     const res = await paypalRequest(TOKEN_TERMINATE_PATH, {
       method: "POST",
       baseUrl: apiBase,
       basicAuth: Buffer.from(`${active.clientId}:${active.secret}`).toString(
         "base64",
       ),
-      formBody: requestBody,
+      formBody,
       // One attempt: a refusal is the answer to report, and a basic-auth
       // call has no bearer for the 401 re-authentication to replace.
       retries: 0,
       retryOn401: false,
     });
     status = res.status;
-    responseBody = res.rawText;
   } catch (err) {
     if (!(err instanceof PayPalApiError)) throw err;
     error = err;
     status = err.status ?? 0;
-    responseBody = err.rawBody();
   }
-  const termination = {
-    label: active.label,
-    startedAt: new Date(startedAt).toISOString(),
-    durationMs: Date.now() - startedAt,
-    status,
-    requestBody,
-    responseBody,
-    error,
-  };
+  const termination = { label: active.label, status, error };
   if (error) return { ...termination, scopes: null, mintError: null };
 
   // PayPal ended it, so PayPal Emulator's copy is dead too: drop it and mint the
@@ -619,8 +602,8 @@ export async function endActivePayPalToken(): Promise<TokenTermination> {
   const key = tokenCacheKey(apiBase, active.clientId, active.secret);
   const ended = globalForToken.__paypalEmulatorTokenCache?.get(key);
   if (ended) ended.expiresAt = 0;
-  // A failure here must not lose the terminate: the caller still records it
-  // and says the old token was ended.
+  // A failure here must not lose the terminate: the caller still says the
+  // old token was ended.
   try {
     await exchangeToken(active.clientId, active.secret, active.label, apiBase);
   } catch (err) {
@@ -2031,18 +2014,24 @@ const REJECTED_STATUSES = new Set([400, 422]);
  * draw a 400 every time, and holding them would let any internet sender grow
  * an unresolvable held queue behind a retryable 503.
  *
- * `budget` bounds the call for callers that answer on a clock. The receive
+ * `timeoutMs` and `retries` bound the call for callers that answer on a clock. The receive
  * route has PayPal's ~30s acknowledgement window to fit in, so it asks once
  * with a short timeout and lets "no answer" become the recoverable pending
  * state; omitted, the shared client's default 15s × 3 attempts apply, which
  * is what an operator-driven re-verify wants.
+ *
+ * `record: false` keeps the call off API Requests (#1239), for the receive
+ * route: verifying an inbound delivery is not something anyone clicked, and
+ * its verdict is already on the webhook event. The Webhooks page's
+ * "Re-verify signature" button leaves it on, so that click is recorded as a
+ * dashboard action like every other.
  */
 export async function verifyPayPalWebhookSignature(
   token: string,
   webhookId: string,
   headers: Record<string, string>,
   rawBody: string,
-  budget: { timeoutMs?: number; retries?: number } = {},
+  options: { timeoutMs?: number; retries?: number; record?: false } = {},
 ): Promise<WebhookSignatureCheck> {
   try {
     JSON.parse(rawBody);
@@ -2078,8 +2067,9 @@ export async function verifyPayPalWebhookSignature(
         method: "POST",
         token,
         rawJsonBody: requestBody,
-        timeoutMs: budget.timeoutMs,
-        retries: budget.retries,
+        timeoutMs: options.timeoutMs,
+        retries: options.retries,
+        ...(options.record === false ? { record: false } : {}),
       },
     );
     data = res.data;

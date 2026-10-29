@@ -31,6 +31,11 @@
  * are pinned here because this is the file with the token-exchange harness,
  * and because the rotated-secret case, a refused re-exchange inside the 401
  * re-authentication above, is this file's own territory.
+ *
+ * The API Requests row (#1239): a write PayPal Emulator sends itself is one
+ * row for the call's final outcome, retries and re-authentication included,
+ * and a read, the token exchange or an opted-out call is none. Pinned here
+ * because the retries it must collapse are this file's harness.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
@@ -44,12 +49,13 @@ import {
 
 const env = vi.hoisted(() => ({
   API_BASE: "https://api-m.sandbox.paypal.com",
+  offline: false,
 }));
 
 vi.mock("@/lib/env", () => ({
   getApiBase: async () => env.API_BASE,
   getSandboxApiBase: () => env.API_BASE,
-  isOffline: async () => false,
+  isOffline: async () => env.offline,
   getApprovalReturnUrls: () => ({
     returnUrl: "http://localhost:2999/approve",
     cancelUrl: "http://localhost:2999/approve?cancelled=1",
@@ -77,6 +83,9 @@ import {
   paypalRequest,
   type PayPalRequestInit,
 } from "@/lib/paypal-http";
+import { getApiLogs } from "@/lib/api-log-store";
+import { withCallOrigin } from "@/lib/call-origin";
+import { getDb } from "@/lib/db";
 import {
   clearPayPalToken,
   getPayPalToken,
@@ -139,6 +148,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   clearPayPalToken();
+  env.offline = false;
 });
 
 /** Send one request against a peer that answers 200, and record it. */
@@ -746,5 +756,192 @@ describe("the retry budget for a transient status", () => {
     expect(failure.message).toContain(
       "Too many requests from this app. Not retried",
     );
+  });
+});
+
+describe("the API Requests row (#1239)", () => {
+  beforeEach(async () => {
+    const db = await getDb();
+    await db.batch(
+      ["DELETE FROM api_logs", "DELETE FROM api_log_resources"],
+      "write",
+    );
+  });
+
+  it("records one row per write, with the masked credential and the key it sent", async () => {
+    stubFetch(() => json(201, { id: "ORD-ROW-1", status: "CREATED" }));
+    await paypalRequest("/v2/checkout/orders", {
+      method: "POST",
+      token: "TOKEN-SECRET-1",
+      requestId: "key-1239",
+      jsonBody: { intent: "CAPTURE" },
+    });
+
+    const logs = await getApiLogs(10);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      method: "POST",
+      path: "/v2/checkout/orders",
+      status: 201,
+      target: "sandbox",
+      origin: "dashboard",
+      requestId: "key-1239",
+      requestHeaders: {
+        authorization: "Bearer ••••••••",
+        "content-type": "application/json",
+        "paypal-request-id": "key-1239",
+      },
+      responseHeaders: { "content-type": "application/json" },
+      requestBody: JSON.stringify({ intent: "CAPTURE" }),
+      responseBody: JSON.stringify({ id: "ORD-ROW-1", status: "CREATED" }),
+    });
+    expect(JSON.stringify(logs)).not.toContain("TOKEN-SECRET-1");
+    expect(logs[0]).not.toHaveProperty("sessionId");
+  });
+
+  it("records nothing for a read, the token exchange or a call that opted out", async () => {
+    stubFetch(() => json(200, { access_token: "A", expires_in: 1 }));
+    await paypalRequest("/v1/billing/plans", { token: "TOKEN-1" });
+    await paypalRequest("/v1/oauth2/token", {
+      method: "POST",
+      basicAuth: "Y2xpZW50OnNlY3JldA==",
+      formBody: "grant_type=client_credentials",
+    });
+    await paypalRequest("/v1/notifications/verify-webhook-signature", {
+      method: "POST",
+      token: "TOKEN-1",
+      rawJsonBody: "{}",
+      record: false,
+    });
+
+    expect(await getApiLogs(10)).toEqual([]);
+  });
+
+  it("records Forget token, with the token it ends masked", async () => {
+    stubFetch(() => new Response(null, { status: 200 }));
+    await paypalRequest("/v1/oauth2/token/terminate", {
+      method: "POST",
+      basicAuth: "Y2xpZW50OnNlY3JldA==",
+      formBody: "token=TOKEN-TO-FORGET&token_type_hint=ACCESS_TOKEN",
+    });
+
+    const [row] = await getApiLogs(10);
+    expect(row?.path).toBe("/v1/oauth2/token/terminate");
+    expect(row?.requestHeaders.authorization).toBe("Basic ••••••••");
+    expect(row?.requestBody).toBe(
+      "token=••••••••&token_type_hint=ACCESS_TOKEN",
+    );
+  });
+
+  it("records a call retried after two rate limits as one row with the final status", async () => {
+    vi.useFakeTimers();
+    const calls = stubFetch(() =>
+      calls.length <= 2
+        ? json(429, { name: "RATE_LIMIT_REACHED" }, { "retry-after": "1" })
+        : json(201, { id: "ORD-RETRIED" }),
+    );
+    const pending = paypalRequest("/v2/checkout/orders", {
+      method: "POST",
+      token: "TOKEN-1",
+      jsonBody: {},
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await pending).status).toBe(201);
+    vi.useRealTimers();
+
+    expect(calls).toHaveLength(3);
+    const logs = await getApiLogs(10);
+    expect(logs.map((log) => log.status)).toEqual([201]);
+    // The key every attempt carried, generated once.
+    expect(logs[0]?.requestId).toBe(at(calls, 0).headers["PayPal-Request-Id"]);
+  });
+
+  it("records a 401 and its re-authenticated retry as one row with the retry's status", async () => {
+    const calls = stubFetch((call) => {
+      if (call.path === "/v1/oauth2/token") return tokenReply(calls);
+      return call.headers.Authorization === "Bearer TOKEN-1"
+        ? json(401, { name: "AUTHENTICATION_FAILURE" })
+        : json(201, { id: "ORD-REAUTH" });
+    });
+    await getPayPalToken();
+    await paypalRequest("/v2/checkout/orders", {
+      method: "POST",
+      token: "TOKEN-1",
+      jsonBody: {},
+    });
+
+    const logs = await getApiLogs(10);
+    expect(logs.map((log) => [log.path, log.status])).toEqual([
+      ["/v2/checkout/orders", 201],
+    ]);
+  });
+
+  it("records a network failure as status 0 with the message, and still throws it", async () => {
+    stubFetch(() => {
+      throw new TypeError("fetch failed");
+    });
+    const failure = await paypalRequest("/v2/checkout/orders", {
+      method: "POST",
+      token: "TOKEN-1",
+      jsonBody: {},
+      retries: 0,
+    }).catch((err: unknown) => err);
+
+    expect(failure).toBeInstanceOf(PayPalApiError);
+    const [row] = await getApiLogs(10);
+    expect(row).toMatchObject({ status: 0, responseHeaders: {} });
+    expect(row?.responseBody).toBe((failure as PayPalApiError).message);
+  });
+
+  it("records a refusal with its status and PayPal's body", async () => {
+    stubFetch(() =>
+      json(
+        422,
+        { name: "UNPROCESSABLE_ENTITY", debug_id: "dbg-422" },
+        { "paypal-debug-id": "dbg-422" },
+      ),
+    );
+    await paypalRequest("/v2/checkout/orders/ORD-1/capture", {
+      method: "POST",
+      token: "TOKEN-1",
+    }).catch((err: unknown) => err);
+
+    const [row] = await getApiLogs(10);
+    expect(row).toMatchObject({
+      status: 422,
+      debugId: "dbg-422",
+      responseHeaders: {
+        "content-type": "application/json",
+        "paypal-debug-id": "dbg-422",
+      },
+    });
+    expect(row?.responseBody).toContain("UNPROCESSABLE_ENTITY");
+  });
+
+  it("names the emulator offline, the sandbox for an explicit base, and an MCP tool's call as mcp", async () => {
+    env.offline = true;
+    stubFetch(() => json(201, {}));
+    await withCallOrigin("mcp", () =>
+      paypalRequest("/v2/checkout/orders", {
+        method: "POST",
+        token: "TOKEN-1",
+        jsonBody: {},
+      }),
+    );
+    await paypalRequest("/v1/catalogs/products", {
+      method: "POST",
+      token: "TOKEN-1",
+      jsonBody: {},
+      baseUrl: env.API_BASE,
+    });
+
+    const logs = await getApiLogs(10);
+    // Both may share a millisecond, so the order is not the claim.
+    expect(
+      logs.map((log) => [log.path, log.target, log.origin]).sort(),
+    ).toEqual([
+      ["/v1/catalogs/products", "sandbox", "dashboard"],
+      ["/v2/checkout/orders", "emulator", "mcp"],
+    ]);
   });
 });

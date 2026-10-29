@@ -334,3 +334,26 @@ describe("the time window", () => {
     expect(await ids({ since: "7d" })).toEqual(["5-MIN", "30-MIN", "2-DAYS"]);
   });
 });
+
+describe("the caller's User-Agent and assertion claims (#1243)", () => {
+  it("round-trip through the store, and a row without them reads back without the keys", async () => {
+    const { addApiLog, getApiLogById } = await import("@/lib/api-log-store");
+    await addApiLog(
+      recorded({
+        id: "WITH-CALLER",
+        userAgent: "PayPal-Node-SDK/1.0",
+        authAssertion: { alg: "none", signed: false, payer_id: "P1" },
+      }),
+    );
+    await addApiLog(recorded({ id: "WITHOUT-CALLER" }));
+
+    expect(await getApiLogById("WITH-CALLER")).toMatchObject({
+      userAgent: "PayPal-Node-SDK/1.0",
+      authAssertion: { alg: "none", signed: false, payer_id: "P1" },
+    });
+    const without = await getApiLogById("WITHOUT-CALLER");
+    expect(without).toBeDefined();
+    expect(without).not.toHaveProperty("userAgent");
+    expect(without).not.toHaveProperty("authAssertion");
+  });
+});
