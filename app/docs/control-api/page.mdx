@@ -8,10 +8,10 @@ The same reset is the MCP tool `reset_data` for an agent connected to the [MCP s
 
 PayPal Emulator binds `127.0.0.1`, and every control route checks the request itself as well:
 
-- **Host.** The `Host` header must be loopback (`localhost`, `127.0.0.1` or `[::1]`) and no Cloudflare edge header may be present. A request through the webhook tunnel, or to a server started with `-H 0.0.0.0` from another machine, is refused with `403 PAYPAL_EMULATOR_FORBIDDEN_HOST`.
-- **Origin, for a route that changes anything.** `POST` routes also refuse an `Origin` header that is not loopback, with `403 PAYPAL_EMULATOR_FORBIDDEN_ORIGIN`, so a web page open in your browser cannot reset your data. `curl`, a test runner and server-side code send no `Origin` and pass.
+- **Host.** The `Host` header must be localhost (`localhost`, `127.0.0.1` or `[::1]`) or a host listed in `PAYPAL_EMULATOR_TRUSTED_HOSTS`, and no Cloudflare edge header may be present. A request through the webhook tunnel, or one that reaches a server started with `-H 0.0.0.0` under any other name, is refused with `403 PAYPAL_EMULATOR_FORBIDDEN_HOST`. A host you list gets the same access to these routes as localhost, the reset included.
+- **Origin, for a route that changes anything.** `POST` routes also refuse an `Origin` header that is not loopback, with `403 PAYPAL_EMULATOR_FORBIDDEN_ORIGIN`, so a web page open in your browser cannot reset your data. `PAYPAL_EMULATOR_TRUSTED_HOSTS` does not widen this check: a page served from a trusted host still cannot `POST` a reset. `curl`, a test runner and server-side code send no `Origin` and pass.
 
-There is no token: anything on your machine that can reach the port is trusted, as it is for the dashboard.
+There is no token: anything that can reach the port under an accepted Host is trusted, as it is for the dashboard.
 
 ## Errors
 

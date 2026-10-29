@@ -12,9 +12,10 @@
  *
  *   1. `runtime = "nodejs"`: the store is SQLite on disk.
  *   2. The gate is the first statement. `forbiddenLocalControl` for a route
- *      that changes anything (loopback Host, loopback or absent Origin),
- *      `forbiddenTunnel` for a read. The Server Action behind it runs
- *      `assertLocalRequest` as well.
+ *      that changes anything (a loopback Host or one listed in
+ *      PAYPAL_EMULATOR_TRUSTED_HOSTS, and a loopback or absent Origin: the
+ *      trusted hosts never widen the Origin check), `forbiddenTunnel` for a
+ *      read. The Server Action behind it runs `assertLocalRequest` as well.
  *   3. Input is parsed here and refused with a 400 before anything changes.
  *   4. The work is the Server Action the dashboard already calls, never a
  *      second implementation.
