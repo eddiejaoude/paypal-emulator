@@ -371,7 +371,12 @@ const dedicatedProjects = [
   {
     name: "destructive",
     port: DESTRUCTIVE_PORT,
-    testMatch: /destructive\.spec\.ts/,
+    // header-status rides this server because its forward target is
+    // configured and dead: the widest chip state, the one that wrapped the
+    // header at 1024px, and the red state the collapsed "Status" button has
+    // to count (#1206). Offline, so the other chips are in their resting
+    // states too.
+    testMatch: /(destructive|header-status)\.spec\.ts/,
   },
   {
     name: "cassette",
