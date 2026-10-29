@@ -617,9 +617,9 @@ lost (#816). So a spec waits for a navigation it caused with
 `app/dashboard` loader to leave. There is no dashboard-wide loading fallback
 (#1200), so under `/dashboard` the URL commits with the page itself, except on
 the routes that keep a loader of their own: Accounts and Sandboxes, whose
-`loading.tsx` commits the URL before the page has rendered (#508), and Health,
-whose checks stream in behind a `Suspense` fallback. A slow navigation
-elsewhere shows the delayed progress bar above `<main>`
+`loading.tsx` commits the URL before the page has rendered (#508). A slow
+navigation
+anywhere shows the delayed progress bar above `<main>`
 (`components/layout/navigation-progress.tsx`), which is not a loader and is not
 waited for.
 

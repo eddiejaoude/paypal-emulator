@@ -15,11 +15,10 @@ import {
  * #855 asked of the generic skeleton it replaced: a click on a slow page is
  * acknowledged, and a screen reader hears which page is loading.
  *
- * Every navigation in the first group is held at the server with
- * `holdNavigation`, so the pending state is what the assertions read rather
- * than a race against a fast `next start` render. Each test installs the
- * hold before the `page.goto` that prefetches the rail, for the reason that
- * helper gives. Health, which streams, is held differently (its own group).
+ * Every navigation here is held at the server with `holdNavigation`, so the
+ * pending state is what the assertions read rather than a race against a
+ * fast `next start` render. Each test installs the hold before the
+ * `page.goto` that prefetches the rail, for the reason that helper gives.
  * The fast case, where nothing may appear at all, is
  * tests/component/navigation-progress.test.tsx, with fake timers.
  */
@@ -241,79 +240,5 @@ test.describe("Slow navigation feedback", () => {
       navigation.release();
     }
     await expectPaymentsLanded(page);
-  });
-});
-
-/**
- * Health is the one page slow enough on `npm run dev` to stream (596ms,
- * #99): its checks make a real token request to the emulator, so the
- * header ships first and the checks follow behind a `Suspense` fallback.
- *
- * Nothing on the test's side of the wire can hold that token request (it
- * is server to server, and chaos exempts the token endpoint), and
- * `holdNavigation` holds the whole payload, header included. What the test
- * can hold is the ORDER the payload arrives in: the page's own row, with the
- * header, is written before the checks' rows, which wait on that request.
- * So the download is throttled to a trickle before the click, which lands
- * the header long before the checks, and lifted once the fallback has been
- * read and audited. Chromium only (a CDP session), which is this project.
- */
-test.describe("Health streams its checks", () => {
-  test("the header shows before the checks, behind a named status region", async ({
-    page,
-    baseURL,
-  }) => {
-    if (!baseURL) throw new Error("playwright.config.ts sets a baseURL");
-    await page.context().addCookies([
-      {
-        name: NAV_GROUPS_COOKIE,
-        value: serializeOpenNavGroups(new Set(["Observe"])),
-        url: baseURL,
-      },
-    ]);
-    await page.goto("/dashboard");
-    await waitForRailHydrated(page);
-
-    const cdp = await page.context().newCDPSession(page);
-    const throttle = (downloadThroughput: number) =>
-      cdp.send("Network.emulateNetworkConditions", {
-        offline: false,
-        latency: 0,
-        downloadThroughput,
-        uploadThroughput: -1,
-      });
-    await cdp.send("Network.enable");
-    // Bytes per second. The payload is about 7KB on the wire; measured on
-    // `next start` at this rate, the header landed 1.5s after the click and
-    // the checks 8s after that, which is the window the assertions and the
-    // audit below run in. Lower, and the header alone outlasts its wait.
-    await throttle(2_000);
-    try {
-      // Its accessible name carries the rail's health verdict after the word.
-      await page
-        .locator("aside")
-        .getByRole("link", { name: /^Health\b/ })
-        .click();
-
-      const main = page.getByRole("main");
-      const loader = main.getByRole("status");
-      await expect(
-        main.getByRole("heading", { name: "Health Check", level: 1 }),
-      ).toBeVisible({ timeout: 15_000 });
-      await expect(loader).toHaveText("Loading health checks");
-      // Not busy, for the reason app/dashboard/accounts/loading.tsx gives.
-      await expect(loader).not.toHaveAttribute("aria-busy");
-      await expect(main.getByText("PayPal API emulator")).toHaveCount(0);
-      await expectNoSeriousA11yViolations(page, "the health checks loader");
-      // Still the fallback after the audit, so the audit read the held state.
-      await expect(loader).toHaveText("Loading health checks");
-
-      // The checks arrive behind it once the payload can.
-      await throttle(-1);
-      await expect(main.getByText("PayPal API emulator")).toBeVisible();
-      await expect(loader).toHaveCount(0);
-    } finally {
-      await throttle(-1).catch(() => undefined);
-    }
   });
 });
