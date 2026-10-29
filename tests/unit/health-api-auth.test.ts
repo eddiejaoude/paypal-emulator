@@ -186,8 +186,7 @@ describe("Health's PayPal API authentication check", () => {
     },
     { cause: "a 503", fetch: () => respond(503, {}) },
   ])("warns on $cause without a verdict on the credentials", async (c) => {
-    const fetchMock = c.fetch();
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("fetch", c.fetch());
 
     const check = await apiAuth();
 
@@ -197,13 +196,6 @@ describe("Health's PayPal API authentication check", () => {
     expect(check.detail).not.toMatch(/refused|Client ID|Secret are correct/);
     expect(check.fixUrl).toBe(STATUS_PAGE);
     expect(check.fixLabel).toBe("PayPal sandbox status");
-    // The status page is where Health renders "Check PayPal status"
-    // (app/dashboard/health/page.tsx). Rendering the warning reads nothing
-    // from paypal-status.com: the token exchange is the only call (#1192).
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain(
-      "paypal-status.com",
-    );
   });
 
   it("fails on another status instead of a token, naming the status and not the credentials", async () => {

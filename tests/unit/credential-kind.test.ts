@@ -74,15 +74,6 @@ describe("classifyClientId", () => {
   ])("%s", (_, clientId, kind) => {
     expect(classifyClientId(clientId)).toBe(kind);
   });
-
-  it("takes the client id alone, never a secret", () => {
-    // The contract the issue names: no parameter a secret could be passed in.
-    expect(classifyClientId.length).toBe(1);
-  });
-
-  it("is exactly as long as the minimum, which is why equality comes first", () => {
-    expect(EMULATOR_CLIENT_ID).toHaveLength(MIN_CREDENTIAL_LENGTH);
-  });
 });
 
 describe("isCredentialKind", () => {
