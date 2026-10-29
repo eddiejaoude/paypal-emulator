@@ -40,6 +40,20 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "127.0.0.1:2999" }),
 }));
 
+// One row below needs the emulator's plan read to fail (#869). A pass-through
+// with a switch, so every other row reads the real store.
+const planReads = vi.hoisted(() => ({ fail: false }));
+vi.mock("@/lib/sync-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof SyncStore>();
+  return {
+    ...actual,
+    getSyncedPlans: (...args: Parameters<typeof actual.getSyncedPlans>) =>
+      planReads.fail
+        ? Promise.reject(new Error("SQLITE_BUSY: database is locked"))
+        : actual.getSyncedPlans(...args),
+  };
+});
+
 tempDataDir("offline-guards", {
   environment: "sandbox",
   credentials: true,
@@ -463,6 +477,35 @@ describe("dispute and buyer approval offline", () => {
     const result = await approval.approveOrderAction("ORD-NO-SUCH-TOKEN");
     expect(result.success).toBe(false);
     expect(typeof result.error).toBe("string");
+  });
+
+  it("approveOrderAction returns a failed result when the plan read fails", async () => {
+    // A subscription token reaches the trial lookup, the one plan read on the
+    // approve path. A rejection there must come back as the ActionResult the
+    // approval page renders inline, not escape into app/error.tsx.
+    await store.upsertSubscriber({
+      id: "I-APPR0001",
+      planId: "P-TT000001",
+      planName: "Pro Monthly",
+      email: "plan.read.fails@example.com",
+      status: "APPROVAL_PENDING",
+      nextBillingDate: "—",
+      price: { amount: 29, currency: "USD" },
+      createdAt: "2026-06-01T00:00:00Z",
+    });
+    planReads.fail = true;
+    try {
+      await expect(approval.approveOrderAction("I-APPR0001")).resolves.toEqual({
+        success: false,
+        error: expect.any(String),
+      });
+    } finally {
+      planReads.fail = false;
+    }
+    // Refused before any write: the subscription is still awaiting approval.
+    expect((await store.getSubscriberById("I-APPR0001"))?.status).toBe(
+      "APPROVAL_PENDING",
+    );
   });
 
   it("simulateDispute opens a dispute against a captured payment", async () => {

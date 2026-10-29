@@ -154,7 +154,7 @@ export async function handleCreateSubscription(
       ? subscriberObj.email_address
       : "buyer@personal.example.com";
 
-  const plans = await getSyncedPlans().catch(() => []);
+  const plans = await getSyncedPlans();
   const plan = plans.find((p) => p.id === planId);
   const id = `I-${randomId(12)}`;
   // A start_time in the future is the first billing date; anything else
@@ -243,7 +243,7 @@ export async function handleReviseSubscription(
       "plan_id is required to revise a subscription.",
     );
   }
-  const plans = await getSyncedPlans().catch(() => []);
+  const plans = await getSyncedPlans();
   const plan = plans.find((p) => p.id === planId);
   if (!plan) {
     return unprocessable(
