@@ -1,38 +1,8 @@
 import type { NextConfig } from "next";
 import createMDX from "@next/mdx";
 
-/**
- * PayPal Emulator renders internet-supplied strings — webhook bodies, and the headers
- * a delivery arrived with — on an unauthenticated loopback origin. A CSP is
- * the backstop that keeps a stored payload from ever executing, and costs
- * nothing to carry.
- *
- *   script-src   'unsafe-inline' is required: Next inlines the RSC flight
- *                payload as <script> tags. 'unsafe-eval' is required only by
- *                Turbopack's dev HMR runtime, so it is gated on the dev build
- *                and never shipped by `next build`.
- *   style-src    'unsafe-inline' is required: Tailwind's runtime style
- *                element and React's inline `style` props.
- *   img-src      data: and blob: cover inline SVG data URIs and the payload
- *                drawer's client-side fixture downloads.
- *   connect-src  'self' is sufficient — the SSE stream, server actions and
- *                the emulator are all same-origin, and dev HMR's websocket
- *                counts as 'self' too.
- *   frame-ancestors 'none' — nothing legitimately embeds a local dev tool.
- */
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${
-    process.env.NODE_ENV !== "production" ? " 'unsafe-eval'" : ""
-  }`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "connect-src 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-].join("; ");
-
+// Security headers and the Content Security Policy are set per request in
+// proxy.ts, because the policy carries a per-request nonce (#870).
 const nextConfig: NextConfig = {
   // The dev-only route indicator sits bottom-LEFT by default, on top of the
   // sidebar footer — where PayPal Emulator's Settings link lives, so in `next dev` the
@@ -58,25 +28,6 @@ const nextConfig: NextConfig = {
         source: "/dashboard/orders/:path*",
         destination: "/dashboard/payments/:path*",
         permanent: true,
-      },
-    ];
-  },
-  async headers() {
-    return [
-      {
-        source: "/(.*)",
-        headers: [
-          {
-            key: "Content-Security-Policy",
-            value: CONTENT_SECURITY_POLICY,
-          },
-          // Webhook bodies and fixture downloads are served as text/JSON;
-          // never let a browser sniff one into something executable.
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          // PayPal Emulator's URLs carry event and order ids. Nothing off-origin needs
-          // to know which one the developer was looking at.
-          { key: "Referrer-Policy", value: "no-referrer" },
-        ],
       },
     ];
   },

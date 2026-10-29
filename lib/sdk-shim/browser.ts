@@ -78,7 +78,7 @@ export function installPayPalShim(config: ShimConfig): void {
     "paypal-subscriptions": true,
   };
   // "modal" opens the same popup: PayPal Emulator's pages refuse to be framed
-  // (frame-ancestors 'none' in next.config.ts), and PayPal's own "auto"
+  // (frame-ancestors 'none' in proxy.ts), and PayPal's own "auto"
   // already chooses between the two.
   const POPUP_MODES: Record<string, true> = {
     auto: true,

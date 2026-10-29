@@ -77,6 +77,12 @@ const AUDITED_ELSEWHERE: Record<string, string> = {
   // e2e/error-boundary.spec.ts.
   "/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",
   "/dashboard/paypal-emulator-throw": "audited in e2e/error-boundary.spec.ts",
+  // Renders a stored payload as markup to prove the CSP blocks it (#870),
+  // and 404s here for the same reason as the throw routes. It is not UI: its
+  // body is whatever hostile markup e2e/csp.spec.ts stored, so there is
+  // nothing a user would read to audit.
+  "/paypal-emulator-csp-probe":
+    "not audited: test-only, renders a hostile payload (e2e/csp.spec.ts)",
 };
 
 test.describe("Accessibility", () => {

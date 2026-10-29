@@ -1061,8 +1061,9 @@ a page added under `app/` is audited whether or not anything links to it. Each
 route runs as its own test named after the route, so a failure says which page
 broke. Routes in `AUDITED_ELSEWHERE` in `e2e/a11y.spec.ts` are skipped by that
 loop because the loop cannot open them as shipped (`/approve` needs an order
-to exist; the two `paypal-emulator-throw` routes 404 unless the server sets
-`PAYPAL_EMULATOR_E2E`), and each entry says where the route is audited instead.
+to exist; the two `paypal-emulator-throw` routes and `paypal-emulator-csp-probe`
+404 unless the server sets `PAYPAL_EMULATOR_E2E`), and each entry says where the
+route is audited instead, or why it is not.
 Dynamic routes (a segment such as `[id]`) are not in the list at all:
 dedicated tests in the same spec open them on seeded sample records,
 following a row where that is how a user arrives. The spec also audits the
