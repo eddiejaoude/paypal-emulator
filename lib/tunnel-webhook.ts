@@ -13,9 +13,12 @@ import "server-only";
 import { isOffline } from "@/lib/env";
 import {
   activeProfileIdSync,
+  addPendingTunnelWebhook,
+  getPendingTunnelWebhooks,
   hasStoredCredentials,
   profileListAuthoritative,
   readCredentialProfiles,
+  removePendingTunnelWebhook,
 } from "@/lib/state-store";
 import {
   getPayPalToken,
@@ -72,19 +75,46 @@ export interface RegisteredTunnelWebhook {
  * legitimately absent from it. Judging those against this list would delete
  * the only record that they are PayPal Emulator's to clean up, leaking them against
  * the other app's cap for good.
+ *
+ * Pending registrations come first (#925): a create whose outcome was never
+ * established left only its callback URL behind, under this profile. An
+ * endpoint this app lists at EXACTLY that URL is the one it asked for, so it
+ * is recorded as owned and then judged like every other owned endpoint below:
+ * deleted when the tunnel has moved on, adopted when it has not. Exact for
+ * the reason endpointAt gives. The entry is cleared once the list has been
+ * read, found or not: by then PayPal has had a whole tunnel session to commit
+ * the endpoint, and an entry PayPal does not list would otherwise be asked
+ * about on every start. A list that fails keeps every entry for the next try.
  */
 async function reconcileTunnelWebhooks(
   token: string,
   currentUrl: string,
   profileId: string,
 ): Promise<string | null> {
+  const pending = (await getPendingTunnelWebhooks()).filter(
+    (entry) => entry.profileId === profileId,
+  );
+  const ownedBefore = (await getOwnedTunnelWebhooks()).filter(
+    (entry) => entry.profileId === null || entry.profileId === profileId,
+  );
+  if (ownedBefore.length === 0 && pending.length === 0) return null;
+
+  const endpoints = await fetchPayPalWebhookEndpoints(token);
+  for (const entry of pending) {
+    // Owned before the entry is cleared, so a crash between the two leaves
+    // an owned endpoint for the next sweep rather than nothing at all.
+    for (const ep of endpoints) {
+      if (ep.url === entry.url) await addOwnedTunnelWebhook(ep.id, profileId);
+    }
+    await removePendingTunnelWebhook(entry);
+  }
+
+  // Read again: the loop above may have added to it.
   const owned = (await getOwnedTunnelWebhooks()).filter(
     (entry) => entry.profileId === null || entry.profileId === profileId,
   );
-  if (owned.length === 0) return null;
 
   const ownedIds = new Set(owned.map((entry) => entry.id));
-  const endpoints = await fetchPayPalWebhookEndpoints(token);
   let adoptable: string | null = null;
   for (const ep of endpoints) {
     if (!ownedIds.has(ep.id)) continue;
@@ -177,11 +207,14 @@ async function endpointAt(
  * slots with no owner for the sweep to delete it as, and blocked this URL
  * from registering again (#860).
  *
- * One window stays open: the answer is lost AND the lookup fails, or runs
- * before PayPal has committed the endpoint. The create's error is reported
- * and nothing is owned, and the restart the failure copy suggests gets a new
- * tunnel URL, so this adoption never meets that endpoint again. It holds a
- * slot until deleted by hand on the Webhooks page (#925).
+ * When neither settles it (the answer is lost AND the lookup fails, or runs
+ * before PayPal has committed the endpoint) the create's error is reported,
+ * and the restart the failure copy suggests gets a new tunnel URL, so this
+ * adoption never meets that endpoint again. The callback URL is therefore
+ * held as a pending registration from before the create goes out until its
+ * outcome is known: created, adopted, or refused in a way that says PayPal
+ * did not act. The next registration under this profile, at any tunnel URL,
+ * looks for an endpoint at exactly that URL and sweeps it (#925).
  *
  * The profile is part of the answer because the endpoint lives inside that
  * one PayPal app: its deliveries belong to that app's database file for as
@@ -211,19 +244,30 @@ export async function registerTunnelWebhook(
   }
 
   const callbackUrl = `${url}${WEBHOOK_PATH}`;
+  const pending = { profileId, url: callbackUrl };
+  // Before the create, so a process that dies with it in flight still leaves
+  // the URL behind for the next registration to look for.
+  await addPendingTunnelWebhook(pending);
   let id: string;
   try {
     ({ id } = await createPayPalWebhookEndpoint(token, callbackUrl, [
       ...TRACKED_EVENT_TYPES,
     ]));
   } catch (err) {
-    const adopted = endpointMayExistAfter(err)
-      ? await endpointAt(token, callbackUrl)
-      : null;
-    if (!adopted) throw err;
+    const mayExist = endpointMayExistAfter(err);
+    const adopted = mayExist ? await endpointAt(token, callbackUrl) : null;
+    if (!adopted) {
+      // Written again rather than trusted to still be there: a registration
+      // that ran while this create was in flight cleared it when its own list
+      // came back without the endpoint.
+      if (mayExist) await addPendingTunnelWebhook(pending);
+      else await removePendingTunnelWebhook(pending);
+      throw err;
+    }
     id = adopted;
   }
   await addOwnedTunnelWebhook(id, profileId);
+  await removePendingTunnelWebhook(pending);
   return { id, profileId };
 }
 
