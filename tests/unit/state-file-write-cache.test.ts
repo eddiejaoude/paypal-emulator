@@ -10,11 +10,11 @@
  * every read, and wrote it back over the other writer on its next
  * `setConfig`.
  *
- * The key is now the mtime of the bytes this process wrote, read off the
- * tmp's descriptor before the rename. These tests pin both halves of that:
- * the key still matches our own file (or every read after a write would
- * re-parse), and a foreign file landing in the window is never mistaken for
- * ours.
+ * The key is now the mtime of the bytes this process wrote, read with
+ * `statSync(tmp)` after the tmp's handle is closed and before the rename.
+ * These tests pin both halves of that: the key still matches our own file
+ * (or every read after a write would re-parse), and a foreign file landing
+ * in the window is never mistaken for ours.
  */
 import fs, { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -48,8 +48,9 @@ describe("writeState's read cache", () => {
 
     expect(await getConfig("sync_days", "7")).toBe("14");
     expect(await getConfig("sync_days", "7")).toBe("14");
-    // The mtime taken from the tmp's descriptor is the one stat reports for
-    // the renamed file, so the write primed a key that actually hits.
+    // The mtime `statSync(tmp)` reports once the handle is closed is the one
+    // stat reports for the renamed file, so the write primed a key that
+    // actually hits.
     expect(reads.mock.calls.filter(([path]) => path === STATE_FILE)).toEqual(
       [],
     );
