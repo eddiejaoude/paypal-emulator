@@ -86,6 +86,14 @@ export interface ApiLogEntry {
   origin?: RecordedOrigin;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
+  /**
+   * The answer's headers the proxy records (RECORDED_RESPONSE_HEADERS in
+   * lib/proxy-headers.ts, #1220), lowercased. Two different absences:
+   * `undefined` is "not recorded" (a row from before the column existed, or
+   * a writer that never saw the answer's headers), and `{}` is "recorded,
+   * and none of the listed headers were sent".
+   */
+  responseHeaders?: Record<string, string>;
   requestBody: string;
   responseBody: string;
   createdAt: string;
@@ -108,13 +116,6 @@ const MAX_LOGS = 500;
 /** How many inserts pass between trims. */
 const PRUNE_EVERY = 50;
 
-/**
- * What the recording proxy appends to a body it cut at its storage cap, so a
- * reader can tell a stored body was truncated before trying to parse it
- * (the sandbox comparison refuses one by name, lib/emulator/contract-compare.ts).
- */
-export const TRUNCATED_SUFFIX = "… [truncated]";
-
 function rowToEntry(row: Row): ApiLogEntry {
   return {
     id: String(row.id),
@@ -126,6 +127,15 @@ function rowToEntry(row: Row): ApiLogEntry {
     debugId: row.debug_id ? String(row.debug_id) : undefined,
     requestId: row.request_id ? String(row.request_id) : undefined,
     requestHeaders: parseJson<Record<string, string>>(row.request_headers, {}),
+    // NULL stays undefined: "not recorded" is not "none were sent".
+    ...(row.response_headers == null
+      ? {}
+      : {
+          responseHeaders: parseJson<Record<string, string>>(
+            row.response_headers,
+            {},
+          ),
+        }),
     requestBody: String(row.request_body),
     responseBody: String(row.response_body),
     createdAt: String(row.created_at),
@@ -206,8 +216,8 @@ function apiLogStatements(entry: ApiLogEntry) {
       sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
              request_headers, request_body, response_body, created_at,
-             request_id, session_id, scenario_id, origin)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             request_id, session_id, scenario_id, origin, response_headers)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         entry.id,
         entry.method,
@@ -224,6 +234,7 @@ function apiLogStatements(entry: ApiLogEntry) {
         entry.sessionId ?? null,
         entry.scenarioId ?? null,
         entry.origin ?? null,
+        entry.responseHeaders ? JSON.stringify(entry.responseHeaders) : null,
       ],
     },
     ...refs.map((ref, position) => ({

@@ -374,6 +374,50 @@ describe("the test scenario a call was sent under (#351)", () => {
   });
 });
 
+describe("the answer's recorded headers (#1220)", () => {
+  function expanded(entry: ApiLogEntry): string {
+    table([entry]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand request GET /v2/checkout/orders/${entry.id}`,
+      }),
+    );
+    const label = screen.getByText("Response headers");
+    return label.closest("section")?.querySelector("pre")?.textContent ?? "";
+  }
+
+  it("lists the headers the row recorded, right after the request's", () => {
+    const text = expanded(
+      log("ORD-429", {
+        status: 429,
+        responseHeaders: {
+          "content-type": "application/json",
+          "retry-after": "1",
+        },
+      }),
+    );
+    expect(text).toBe("content-type: application/json\nretry-after: 1");
+
+    // Directly after the request headers, as the section beside it.
+    const request = screen.getByText("Request headers").closest("section");
+    expect(request?.nextElementSibling).toBe(
+      screen.getByText("Response headers").closest("section"),
+    );
+  });
+
+  it("says an answer carried none of them", () => {
+    expect(expanded(log("ORD-NONE", { responseHeaders: {} }))).toBe(
+      "(none of the recorded headers were sent)",
+    );
+  });
+
+  it("says an older row never recorded them", () => {
+    expect(expanded(log("ORD-OLD"))).toBe(
+      "Not recorded: this call was logged before PayPal Emulator stored response headers.",
+    );
+  });
+});
+
 describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)", () => {
   const STATUS_PAGE = "https://www.paypal-status.com/product/sandbox";
   const statusLink = () =>

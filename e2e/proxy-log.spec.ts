@@ -426,6 +426,53 @@ test.describe("Recording API proxy", () => {
     await expect(page.getByText(snippet, { exact: true })).toBeVisible();
     await expect(page.getByText("the emulator", { exact: true })).toBeVisible();
   });
+
+  test("a rate-limited capture keeps its Retry-After on the row (#1220)", async ({
+    page,
+    request,
+  }) => {
+    // `.29`: the emulator's first capture answers 429 with Retry-After, the
+    // retry succeeds (lib/emulator/failures.ts).
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "12.29",
+    });
+    expect((await request.get(`${PROXY}/approve?token=${id}`)).status()).toBe(
+      200,
+    );
+    const capturePath = `${PROXY}/v2/checkout/orders/${id}/capture`;
+    const limited = await request.post(capturePath, {
+      headers: await authed(request),
+    });
+    expect(limited.status()).toBe(429);
+    const retried = await request.post(capturePath, {
+      headers: await authed(request),
+    });
+    expect(retried.status()).toBe(201);
+
+    await page.goto(`/dashboard/requests?resource=${id}`);
+    const headersOf = async (status: string) => {
+      const row = page
+        .locator("tbody tr")
+        .filter({ hasText: `/v2/checkout/orders/${id}/capture` })
+        .filter({ has: page.getByText(status, { exact: true }) });
+      await row.getByRole("button", { name: /Expand request POST/ }).click();
+      const block = page
+        .locator("section")
+        .filter({ has: page.getByText("Response headers", { exact: true }) })
+        .locator("pre");
+      await expect(block).toBeVisible();
+      const text = await block.innerText();
+      await row.getByRole("button", { name: /Collapse request POST/ }).click();
+      return text;
+    };
+
+    const limitedHeaders = await headersOf("429");
+    expect(limitedHeaders).toContain("retry-after: 1");
+    // The emulator names its debug id in the body only, so no
+    // paypal-debug-id line can appear here until it sends one (#852).
+    expect(await headersOf("201")).toContain("content-type: application/json");
+  });
 });
 
 /**

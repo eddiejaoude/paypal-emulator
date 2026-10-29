@@ -8,12 +8,12 @@ import {
 import { rebaseLinkBytes, SANDBOX_LINK_ORIGINS } from "@/lib/proxy-links";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { sandboxSnapshotActive } from "@/lib/state-store";
-import { addApiLog, TRUNCATED_SUFFIX } from "@/lib/api-log-store";
+import { addApiLog } from "@/lib/api-log-store";
 import { apiHealthSamples } from "@/lib/health-history";
 import { recordHealthSamples } from "@/lib/health-history-store";
 import { activeRecordingId, noteFocusOrder } from "@/lib/journey-store";
 import { extractResourceRefs } from "@/lib/request-correlation";
-import { redactForStorage } from "@/lib/redact";
+import { redactForStorage, TRUNCATED_SUFFIX } from "@/lib/redact";
 import {
   verifyWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
@@ -25,6 +25,7 @@ import {
   LOG_ID_HEADER,
   ORIGIN_HEADER,
   parsePayPalEmulatorOrigin,
+  recordedResponseHeaders,
 } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
@@ -359,6 +360,14 @@ async function handle(req: Request): Promise<Response> {
      * (#353); a call PayPal Emulator answered itself has no round trip to report.
      */
     targetMs?: number;
+    /**
+     * The headers this answer goes back to the caller with, exactly as the
+     * branch hands them to its Response (#1220). Required, so no branch can
+     * record without answering for them; filtered to
+     * RECORDED_RESPONSE_HEADERS on the way into the row, which is also what
+     * keeps LOG_ID_HEADER out of the row it names.
+     */
+    responseHeaders: Record<string, string>;
   }): Promise<void> => {
     const redacted = redactForStorage({
       path: pathWithQuery,
@@ -413,6 +422,7 @@ async function handle(req: Request): Promise<Response> {
       ...(scenarioId ? { scenarioId } : {}),
       ...(origin ? { origin } : {}),
       requestHeaders: redactedHeaders(req),
+      responseHeaders: recordedResponseHeaders(outcome.responseHeaders),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
       responseBody: storedResponseBody,
       resourceRefs,
@@ -542,11 +552,17 @@ async function handle(req: Request): Promise<Response> {
       name: "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
       message,
     });
-    await record({ status: 413, durationMs: 0, responseBody });
-    return new NextResponse(responseBody, {
+    const headers = {
+      "content-type": "application/json",
+      [LOG_ID_HEADER]: logId,
+    };
+    await record({
       status: 413,
-      headers: { "content-type": "application/json", [LOG_ID_HEADER]: logId },
+      durationMs: 0,
+      responseBody,
+      responseHeaders: headers,
     });
+    return new NextResponse(responseBody, { status: 413, headers });
   }
   requestLogBody = bodyForLog(
     new Uint8Array(requestBytes),
@@ -583,21 +599,20 @@ async function handle(req: Request): Promise<Response> {
       const responseBody = JSON.stringify({
         verification_status: ok ? "SUCCESS" : "FAILURE",
       });
+      const headers = {
+        "content-type": "application/json",
+        "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
+        [LOG_ID_HEADER]: logId,
+      };
       await record({
         status: 200,
         durationMs: 0,
         responseBody,
         // Verified by PayPal Emulator's signing contract, not by the mode's target
         target: "emulator",
+        responseHeaders: headers,
       });
-      return new NextResponse(responseBody, {
-        status: 200,
-        headers: {
-          "content-type": "application/json",
-          "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
-          [LOG_ID_HEADER]: logId,
-        },
-      });
+      return new NextResponse(responseBody, { status: 200, headers });
     }
   }
 
@@ -634,6 +649,10 @@ async function handle(req: Request): Promise<Response> {
         contentType,
       );
       const replayBody = bodyForLog(bytes, contentType);
+      const headers: Record<string, string> = { ...hit.headers };
+      setCassetteHeader(headers, "replay");
+      noteUnreadableCassettes(headers);
+      headers[LOG_ID_HEADER] = logId;
       await record({
         status: hit.status,
         durationMs: 0,
@@ -642,11 +661,8 @@ async function handle(req: Request): Promise<Response> {
         // Not the emulator: this answer came off a recording, and the
         // Requests page must say so.
         target: "cassette",
+        responseHeaders: headers,
       });
-      const headers: Record<string, string> = { ...hit.headers };
-      setCassetteHeader(headers, "replay");
-      noteUnreadableCassettes(headers);
-      headers[LOG_ID_HEADER] = logId;
       if (hit.status === 204 || bytes.byteLength === 0) {
         return new NextResponse(null, { status: hit.status, headers });
       }
@@ -660,18 +676,19 @@ async function handle(req: Request): Promise<Response> {
           key: cassetteKey,
         }),
       );
-      await record({
-        status: CASSETTE_MISS_STATUS,
-        durationMs: 0,
-        responseBody,
-        target: "cassette",
-      });
       const headers: Record<string, string> = {
         "content-type": "application/json",
         [LOG_ID_HEADER]: logId,
       };
       setCassetteHeader(headers, "miss");
       noteUnreadableCassettes(headers);
+      await record({
+        status: CASSETTE_MISS_STATUS,
+        durationMs: 0,
+        responseBody,
+        target: "cassette",
+        responseHeaders: headers,
+      });
       return new NextResponse(responseBody, {
         status: CASSETTE_MISS_STATUS,
         headers,
@@ -723,10 +740,14 @@ async function handle(req: Request): Promise<Response> {
         : err instanceof Error
           ? err.message
           : "Network error";
+    // The proxy's own answer, so none of PayPal's headers are on it: the
+    // row records exactly the header object the answer is built with.
+    const headers = { [LOG_ID_HEADER]: logId };
     await record({
       status: 0,
       durationMs: Date.now() - start,
       responseBody: message,
+      responseHeaders: headers,
     });
     return NextResponse.json(
       {
@@ -735,7 +756,7 @@ async function handle(req: Request): Promise<Response> {
           : "PAYPAL_EMULATOR_PROXY_ERROR",
         message,
       },
-      { status: 502, headers: { [LOG_ID_HEADER]: logId } },
+      { status: 502, headers },
     );
   }
   const durationMs = Date.now() - start;
@@ -748,14 +769,6 @@ async function handle(req: Request): Promise<Response> {
     answerBytes,
     res.headers.get("content-type"),
   );
-  await record({
-    status: res.status,
-    durationMs,
-    targetMs: durationMs,
-    responseBody: responseLogBody,
-    debugId: extractDebugId(responseLogBody, res),
-  });
-
   const responseHeaders: Record<string, string> = {};
   for (const name of PASSTHROUGH_RESPONSE_HEADERS) {
     const value = res.headers.get(name);
@@ -770,6 +783,12 @@ async function handle(req: Request): Promise<Response> {
 
   // Recording is only meaningful against a real account: what makes a cassette
   // worth having is that it holds PayPal's own answers, not the emulator's.
+  //
+  // Before `record()` rather than after it (#1220): the row stores the
+  // answer's headers, and the cassette outcome is one of them, so the row
+  // can only carry the final outcome once the cassette write has decided it.
+  // `durationMs` was measured above, so the clock still stops at the
+  // target's answer and the cassette write is no more in it than the log is.
   if (cassetteMode === "record" && target !== "emulator") {
     const outcome = await recordExchange({
       exchange,
@@ -797,6 +816,15 @@ async function handle(req: Request): Promise<Response> {
     });
     setCassetteHeader(responseHeaders, outcome);
   }
+
+  await record({
+    status: res.status,
+    durationMs,
+    targetMs: durationMs,
+    responseBody: responseLogBody,
+    debugId: extractDebugId(responseLogBody, res),
+    responseHeaders,
+  });
 
   if (res.status === 204 || answerBytes.byteLength === 0) {
     return new NextResponse(null, {

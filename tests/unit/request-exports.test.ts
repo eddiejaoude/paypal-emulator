@@ -182,6 +182,31 @@ describe("buildHar — shape", () => {
     expect(first.request.postData).toBeUndefined();
     expect(first.request.bodySize).toBe(0);
   });
+
+  it("exports the answer headers a row recorded, and the debug id fallback for one that recorded none (#1220)", () => {
+    const har = buildHar(
+      [
+        entry({
+          id: "with-headers",
+          createdAt: "2026-03-17T14:00:00.000Z",
+          status: 429,
+          responseHeaders: {
+            "content-type": "application/json",
+            "retry-after": "1",
+          },
+        }),
+        entry({ id: "older", createdAt: "2026-03-17T14:30:00.000Z" }),
+      ],
+      { origin: ORIGIN, version: "0.1.0" },
+    );
+    expect(at(har.log.entries, 0).response.headers).toEqual([
+      { name: "content-type", value: "application/json" },
+      { name: "retry-after", value: "1" },
+    ]);
+    expect(at(har.log.entries, 1).response.headers).toEqual([
+      { name: "paypal-debug-id", value: "mock-abc123" },
+    ]);
+  });
 });
 
 describe("buildPostmanCollection — shape", () => {
