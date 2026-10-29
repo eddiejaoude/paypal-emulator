@@ -21,6 +21,7 @@ import { cache } from "react";
 
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { subscriberHref } from "@/lib/subscriber-href";
+import { webhookEventHref } from "@/lib/webhook-event-href";
 import {
   paymentIdsNamedBy,
   resourceRefKey,
@@ -892,7 +893,7 @@ export async function getCustomerTimeline(
       detail: `${deliveryDetail}${billedDetail}`,
       timestamp: we.timestamp,
       color,
-      href: "/dashboard/webhooks",
+      href: webhookEventHref(we.id),
     });
   }
 
@@ -1387,6 +1388,7 @@ function buildTimeline(
       detail: `${we.type} → ${we.status}${latency ? ` (${latency}ms)` : ""}`,
       timestamp: we.timestamp,
       type: "webhook",
+      href: webhookEventHref(we.id),
     });
   }
 
