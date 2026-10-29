@@ -1247,6 +1247,25 @@ describe("POST /v2/payments/captures/{id}/refund", () => {
     expect(linkShape(res)).toStrictEqual({ rel: "information_link" });
   });
 
+  it("keeps offering the refund link on a fully refunded capture, as sandbox does (#771)", async () => {
+    // Measured on sandbox 2026-10-29: the REFUNDED capture's read and the
+    // capture inside its order's read both carry self, refund and up, and
+    // following `refund` is then refused. The link names the call.
+    const [id, captureId] = await captured("33.00");
+    expect((await refund(captureId)).status).toBe(201);
+
+    const rels = (resource: Record<string, unknown>): string[] =>
+      (resource.links as Array<{ rel: string }>).map((link) => link.rel);
+    const read = await call("GET", ["v2", "payments", "captures", captureId]);
+    expect(read.status).toBe(200);
+    expect(body(read).status).toBe("REFUNDED");
+    expect(rels(body(read))).toEqual(["self", "refund", "up"]);
+    const order = await call("GET", ["v2", "checkout", "orders", id]);
+    expect(rels(firstCapture(order))).toEqual(["self", "refund", "up"]);
+
+    expect(issue(await refund(captureId))).toBe("CAPTURE_FULLY_REFUNDED");
+  });
+
   it("refuses a zero or negative refund amount", async () => {
     const [, captureId] = await captured("32.00");
     for (const value of ["0.00", "-5.00"]) {

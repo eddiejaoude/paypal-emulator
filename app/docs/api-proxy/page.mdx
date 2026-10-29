@@ -98,7 +98,7 @@ When a call behaves one way offline and another way in the sandbox, **Compare sa
 
 It reads two recordings and sends nothing. PayPal Emulator forwards to one target at a time, and sending a write to both would create state on each that neither can roll back, so the comparison works from what your app already recorded. The page reads both environments' files whichever mode PayPal Emulator is in. A write is compared only when the two recordings sent the same request body; otherwise the page says so rather than comparing answers to different inputs. A call the emulator does not serve, a call that never reached PayPal, and a body cut at the storage limit each say why they cannot be compared.
 
-Values that differ by construction are normalized first: timestamps, PayPal and PayPal Emulator resource ids, the host of every link (its path is kept, and the emulator's `/api/mock` prefix is dropped), and `debug_id`. The two answers' ids are listed apart, because a sandbox order and an emulator order are different resources, and PayPal Emulator never matches one against the other.
+Values that differ by construction are normalized first: timestamps, PayPal and PayPal Emulator resource ids, the host of every link (its path is kept, and PayPal Emulator's `/api/mock` and `/api/paypal` prefixes are dropped), and `debug_id`. The two answers' ids are listed apart, because a sandbox order and an emulator order are different resources, and PayPal Emulator never matches one against the other.
 
 Each difference is classified from evidence the repository already holds:
 
@@ -179,7 +179,7 @@ Some requests read a collection variable that nothing sets until you do. **PayPa
 
 ## Recording a session for later: cassettes
 
-The log answers "what happened". A **cassette** goes further: record a sandbox session to a file and replay it offline, byte-for-byte, so your tests run against your own account's real response shapes with no sandbox in the loop. See [cassettes](/docs/cassettes).
+The log answers "what happened". A **cassette** goes further: record a sandbox session to a file and replay it offline, byte-for-byte except for the API links a JSON answer carries, which come back on the proxy's own base (see [links in an answer](#links-in-an-answer)), so your tests run against your own account's real response shapes with no sandbox in the loop. See [cassettes](/docs/cassettes).
 
 ## What never gets recorded
 
@@ -197,3 +197,13 @@ Like everything in PayPal Emulator, the proxy is localhost-only: the tunnel host
 > Calls made directly to `/api/mock` skip recording, and that route is emulator-only: point PayPal Emulator at PayPal's sandbox and it answers `409 PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED` instead of serving sample records. `/api/paypal` is the base URL that keeps working across both targets. PayPal Emulator's own sync traffic is deliberately not logged either. The API Requests page shows _your app's_ behaviour, plus the [calls PayPal Emulator sends itself](#calls-paypal-emulator-sends-itself) through the proxy, each marked as PayPal Emulator's, and, on the local emulator, a small pre-seeded sample session (so the page and the error explainer demo themselves), which is swept on your first real sync while your own recorded requests are kept.
 
 > The proxy is the only thing that records, on either target: offline it forwards to the emulator and writes one row with the `emulator` badge, and the emulator route itself writes nothing. So the request id and the resource links come from calls that went through `/api/paypal`, and a call sent straight to `/api/mock` has neither. Recording in both places would count every offline call twice and would log PayPal Emulator's own sync traffic as your app's.
+
+### Links in an answer
+
+PayPal answers an order, a capture, a refund or a subscription with HATEOAS `links`, and its docs recommend following them rather than building the next URL by hand. Each target writes those links on its own address: the emulator on `/api/mock`, PayPal's sandbox on `https://api.sandbox.paypal.com`. Followed as they came, they would leave the proxy after the first call, and nothing after it would be recorded.
+
+So the proxy answers with every API link moved onto its own base. Create an order through `http://localhost:2999/api/paypal` and its `self`, `update` and `capture` links read `http://localhost:2999/api/paypal/v2/checkout/orders/…`, on the emulator and on the sandbox alike, and following them is recorded like any other call. The API Requests row shows the answer exactly as your app received it.
+
+That includes `GET /v1/notifications/webhooks-events/{id}`, the event a delivery's `self` link points at. Straight from `/api/mock` it returns the envelope PayPal Emulator signed, byte-for-byte. Through the proxy, the `self` and `resend` links inside it and inside its `resource` move like every other API link, so the bytes differ from the delivery your app received: verify a delivery's signature over the body that was delivered, not over the copy you read back.
+
+Only API links move, meaning a link whose path starts with a version (`/v1/`, `/v2/`). The buyer's links stay where the target put them: the sandbox's `approve` and `payer-action` links open PayPal's checkout on `www.sandbox.paypal.com`, and the emulator's open its own approval page.

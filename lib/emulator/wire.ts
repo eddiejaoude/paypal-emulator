@@ -826,9 +826,14 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   const links: Link[] = [
     selfLink(`${getMockPublicUrl()}/v2/payments/captures/${captureId}`),
   ];
-  // Offered only while the capture still has a refundable balance: a declined
-  // capture moved no money and a fully refunded one has none left.
-  if (status !== "DECLINED" && status !== "REFUNDED") {
+  // Every capture but a DECLINED one offers `refund`, a fully REFUNDED one
+  // included, because that is what sandbox sends (measured 2026-10-29 for
+  // #771 on the contract card): a REFUNDED capture's read, and the capture
+  // inside its order's read, carry self, refund and up, and a second refund
+  // is then refused 422 CAPTURE_FULLY_REFUNDED. A capture declined by
+  // CCREJECT-REFUSED carries self and up alone, in the create and in its
+  // read. The link names the call, not a promise that it will succeed.
+  if (status !== "DECLINED") {
     links.push(
       selfLink(
         `${getMockPublicUrl()}/v2/payments/captures/${captureId}/refund`,

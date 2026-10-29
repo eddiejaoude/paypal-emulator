@@ -674,7 +674,13 @@ export async function handleDeleteWebhookEndpoint(
 /**
  * `GET /v1/notifications/webhooks-events/{id}` — the delivery as PayPal
  * stored it. PayPal Emulator keeps the exact body it signed, so this returns the
- * envelope byte-for-byte rather than rebuilding it.
+ * envelope byte-for-byte rather than rebuilding it. That holds on /api/mock
+ * only: through the recording proxy the `self`/`resend` links and the
+ * `resource.links[]` inside it move onto the proxy's base like every other API
+ * link (lib/proxy-links.ts, #1133), so a handler re-verifying the delivered
+ * signature must use the delivered bytes, not this re-read. The path is
+ * deliberately not exempt from that rewrite: following `self` or `resend`
+ * would otherwise leave the proxy.
  * https://developer.paypal.com/docs/api/webhooks/v1/#event_get
  */
 export async function handleGetWebhookEvent(

@@ -344,6 +344,80 @@ describe("replaying", () => {
   });
 });
 
+/**
+ * Links on the proxy's base (#1133): a cassette is PayPal's answer as PayPal
+ * sent it, and the caller gets the links on the proxy whether the answer came
+ * from PayPal or off the cassette.
+ */
+describe("links in a recorded answer", () => {
+  const SANDBOX_ORDER = (id: string) =>
+    JSON.stringify({
+      id,
+      status: "CREATED",
+      links: [
+        {
+          href: `https://api.sandbox.paypal.com/v2/checkout/orders/${id}`,
+          rel: "self",
+          method: "GET",
+        },
+        {
+          href: `https://www.sandbox.paypal.com/checkoutnow?token=${id}`,
+          rel: "approve",
+          method: "GET",
+        },
+      ],
+    });
+
+  it("keeps PayPal's links in the cassette and answers them on the proxy, recorded and replayed", async () => {
+    // Deferred like the route above, so the data dir is in place first.
+    const { getProxyBaseUrl } = await import("@/lib/env");
+    const proxied = `${getProxyBaseUrl()}/v2/checkout/orders/ORD-LINKS-1`;
+    const path = "v2/checkout/orders/ORD-LINKS-1";
+    hoisted.offline = false;
+    await store.setCassetteMode("off");
+    const { session } = await store.setCassetteMode("record");
+    if (!session) throw new Error("Expected an open recording session.");
+    try {
+      fetchMock.mockResolvedValue(
+        new Response(SANDBOX_ORDER("ORD-LINKS-1"), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      const recorded = (await (await route.GET(proxyRequest(path))).json()) as {
+        links: { href: string; rel: string }[];
+      };
+      expect(recorded.links.map((link) => link.href)).toEqual([
+        proxied,
+        "https://www.sandbox.paypal.com/checkoutnow?token=ORD-LINKS-1",
+      ]);
+      const cassette = JSON.parse(
+        fs.readFileSync(join(DATA_DIR, "cassettes", session), "utf8"),
+      ) as { entries: { path: string; body: string }[] };
+      const entry = cassette.entries.find(
+        (candidate) => candidate.path === `/${path}`,
+      );
+      expect(entry?.body).toBe(SANDBOX_ORDER("ORD-LINKS-1"));
+
+      hoisted.offline = true;
+      await store.setCassetteMode("replay");
+      await store.setStrictReplay(false);
+      fetchMock.mockClear();
+      const replay = await route.GET(proxyRequest(path));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(replay.headers.get("x-paypal-emulator-cassette")).toBe("replay");
+      expect(await replay.text()).toBe(
+        SANDBOX_ORDER("ORD-LINKS-1").replace(
+          "https://api.sandbox.paypal.com/v2/checkout/orders/ORD-LINKS-1",
+          proxied,
+        ),
+      );
+    } finally {
+      await store.deleteCassette(session);
+    }
+  });
+});
+
 describe("strict replay", () => {
   beforeEach(async () => {
     hoisted.offline = true;
