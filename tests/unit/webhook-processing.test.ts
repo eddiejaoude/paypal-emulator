@@ -15,8 +15,10 @@
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../support/temp-data-dir";
+import type { InStatement } from "@libsql/client";
 
 import { WEBHOOK_EVENTS } from "@/types";
+import { eventBus, REFRESH_UI } from "@/lib/event-bus";
 import { NEXT_BILLING_UNSET } from "@/lib/subscription-status";
 import { withRowKey } from "@/lib/payment-key";
 import type { BillingPlan, Subscriber } from "@/types";
@@ -1106,6 +1108,19 @@ describe("a capture event confirms the order it belongs to", () => {
     );
   }
 
+  /** How many REFRESH_UI broadcasts `run` caused. */
+  async function refreshesDuring(run: () => Promise<unknown>): Promise<number> {
+    let refreshes = 0;
+    const count = (): void => void refreshes++;
+    eventBus.on(REFRESH_UI, count);
+    try {
+      await run();
+    } finally {
+      eventBus.off(REFRESH_UI, count);
+    }
+    return refreshes;
+  }
+
   it("confirms an order observed through the proxy: one row, the event's status and PayPal's fee", async () => {
     const { insertPayment, getPaymentById } = await store;
     const id = orderId();
@@ -1153,10 +1168,11 @@ describe("a capture event confirms the order it belongs to", () => {
     const id = orderId();
     const rows = await paymentRows();
 
-    await deliver(
-      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
-      body(capture(namingOrder(id))),
+    const refreshes = await refreshesDuring(() =>
+      deliver(WEBHOOK_EVENTS.CAPTURE_COMPLETED, body(capture(namingOrder(id)))),
     );
+
+    expect(refreshes).toBe(1);
 
     expect(await paymentRows()).toBe(rows + 1);
     expect(await getPaymentById(id)).toMatchObject({
@@ -1205,13 +1221,69 @@ describe("a capture event confirms the order it belongs to", () => {
     await reportingRowNaming(id, "ODR");
     const rows = await paymentRows();
 
-    await deliver(
-      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
-      body(capture(namingOrder(id))),
+    const refreshes = await refreshesDuring(() =>
+      deliver(WEBHOOK_EVENTS.CAPTURE_COMPLETED, body(capture(namingOrder(id)))),
     );
+
+    expect(refreshes).toBe(0);
 
     expect(await paymentRows()).toBe(rows);
     expect(await getPaymentById(id)).toBeNull();
+  });
+
+  it("boundary: a sync that reports the order while the capture is being confirmed leaves only its own row (#1159)", async () => {
+    // Processing is fire-and-forget, so a payments sync can commit between
+    // confirmCapture's reads and its write. The client's `execute` is
+    // wrapped in a pass-through spy that stores the reporting row naming the
+    // order just before the first write to synced_transactions reaches
+    // SQLite: the last moment a separate check could have answered "not
+    // reported".
+    const { getPaymentById } = await store;
+    const { getDb } = await import("@/lib/db");
+    const db = await getDb();
+    const id = orderId();
+    const rows = await paymentRows();
+    const execute = db.execute.bind(db);
+    let raced = false;
+    const spy = vi
+      .spyOn(db, "execute")
+      .mockImplementation(async (statement: InStatement) => {
+        const sql = typeof statement === "string" ? statement : statement.sql;
+        if (
+          !raced &&
+          sql.trimStart().startsWith("INSERT INTO synced_transactions")
+        ) {
+          raced = true;
+          await reportingRowNaming(id, "ODR");
+        }
+        return execute(statement);
+      });
+    let refreshes: number;
+    try {
+      refreshes = await refreshesDuring(() =>
+        deliver(
+          WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+          body(capture(namingOrder(id))),
+        ),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(raced).toBe(true);
+    expect(refreshes).toBe(0);
+
+    // Exactly one row for the order: the reporting row, no observation.
+    expect(await paymentRows()).toBe(rows + 1);
+    expect(await getPaymentById(id)).toBeNull();
+    const reported = await execute({
+      sql: `SELECT source FROM synced_transactions
+             WHERE row_key = ? OR paypal_reference_id = ?`,
+      args: [id, id],
+    });
+    expect(reported.rows.map((row) => String(row.source))).toEqual([
+      "reporting",
+    ]);
   });
 
   it("boundary: a reporting row naming the id as another type (TXN) does not hold the order back", async () => {
