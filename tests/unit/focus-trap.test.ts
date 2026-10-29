@@ -47,8 +47,8 @@ describe("nextTrapFocus", () => {
   it("matches the elements every dialog agrees are focusable", () => {
     // The selector is part of the contract: a dialog whose only control is a
     // link, a select or a textarea must still trap Tab. That it skips
-    // disabled controls (#806) is a DOM question, answered in
-    // tests/component/route-modal.test.tsx.
+    // disabled controls and hidden inputs (#806) is a DOM question, answered
+    // in tests/component/route-modal.test.tsx.
     for (const fragment of [
       "button",
       "a[href]",

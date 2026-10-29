@@ -205,6 +205,18 @@ describe("RouteModal", () => {
       last: <textarea aria-label="Note" disabled />,
     },
     {
+      kind: "a disabled button placed in the tab order",
+      last: (
+        <button type="button" disabled tabIndex={0}>
+          Retry
+        </button>
+      ),
+    },
+    {
+      kind: "a hidden input",
+      last: <input type="hidden" name="id" value="sbx-1" />,
+    },
+    {
       kind: "a button in a disabled fieldset",
       last: (
         <fieldset disabled>
