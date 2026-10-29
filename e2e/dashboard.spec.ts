@@ -4,6 +4,7 @@ import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
 import { unfoldNavGroup } from "./support/nav-groups";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { waitForSoftNavigation } from "./support/navigation";
 import {
   collapsibleNavGroups,
   NAV_GROUPS_COOKIE,
@@ -329,7 +330,8 @@ test.describe("Dashboard shell & offline mode", () => {
     await storeLink.click();
     const store = await popupPromise;
 
-    await expect(store).toHaveURL("http://127.0.0.1:2998/");
+    // The popup's own load, which no earlier call waited for.
+    await store.waitForURL("http://127.0.0.1:2998/");
     await expect(page).toHaveURL(paypalEmulatorUrl);
     await store.close();
   });
@@ -858,7 +860,7 @@ test.describe("Dashboard shell & offline mode", () => {
     await page.goto("/definitely-not-a-page");
     await expect(page.getByText("This page doesn't exist")).toBeVisible();
     await page.getByRole("link", { name: "Back to the dashboard" }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await waitForSoftNavigation(page, /\/dashboard$/);
   });
 
   test("the metric labels state the sync window they came from", async ({

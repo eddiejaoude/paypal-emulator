@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { waitForSoftNavigation } from "./support/navigation";
 
 /**
  * The sync chip (#73 §2.7.4) — the control every sync a person asks for
@@ -119,7 +120,7 @@ test.describe("Sync indicator, offline", () => {
     await page.getByRole("button", { name: /Sample data/ }).click();
     await expect(page.getByText(/Window: last \d+ days/)).toBeVisible();
     await page.getByRole("link", { name: "Settings →" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/settings/);
+    await waitForSoftNavigation(page, /\/dashboard\/settings/);
   });
 });
 

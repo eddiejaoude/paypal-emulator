@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { unfoldNavGroup } from "./support/nav-groups";
+import { waitForSoftNavigation } from "./support/navigation";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
@@ -163,7 +164,7 @@ test.describe("WebKit", () => {
     await unfoldNavGroup(rail, "Observe");
     await rail.getByRole("link", { name: "Webhooks" }).click();
 
-    await expect(page).toHaveURL(/\/dashboard\/webhooks/);
+    await waitForSoftNavigation(page, /\/dashboard\/webhooks/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Webhooks" }).first(),
     ).toBeVisible();

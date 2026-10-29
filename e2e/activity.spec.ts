@@ -2,6 +2,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { advanceEvidenceClock } from "./support/pr-evidence";
 import { capturedOrder } from "./support/api";
 import { unfoldNavGroup } from "./support/nav-groups";
+import { waitForSoftNavigation } from "./support/navigation";
 import { collapsibleNavGroups, navItems } from "@/components/layout/nav-items";
 import type { Page } from "@playwright/test";
 import type { ActivityItem } from "@/types";
@@ -405,7 +406,8 @@ test.describe("Activity page and the unseen badge", () => {
     const href = await firstLink.getAttribute("href");
     expect(href).toMatch(/^\/dashboard\/(payments|webhooks|subscriptions)\b/);
     await firstLink.click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       (url) => `${url.pathname}${url.search}` === href,
     );
   });

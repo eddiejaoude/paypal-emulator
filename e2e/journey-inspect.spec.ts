@@ -10,6 +10,7 @@ import {
   type CreatedResource,
 } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { waitForSoftNavigation } from "./support/navigation";
 import { SAMPLE_PLANS } from "@/lib/sample-ids";
 import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 
@@ -237,7 +238,10 @@ test.describe("Inspecting a journey from a recorded id", () => {
     await page
       .getByRole("link", { name: `Inspect journey for ${orderId}` })
       .click();
-    await expect(page).toHaveURL(new RegExp(`/dashboard/journeys/${orderId}$`));
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`/dashboard/journeys/${orderId}$`),
+    );
     await expect(
       page.getByRole("heading", {
         level: 1,
@@ -251,7 +255,10 @@ test.describe("Inspecting a journey from a recorded id", () => {
     await page
       .getByRole("link", { name: `Inspect journey for ${orderId}` })
       .click();
-    await expect(page).toHaveURL(new RegExp(`/dashboard/journeys/${orderId}$`));
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`/dashboard/journeys/${orderId}$`),
+    );
     await expect(
       page.getByRole("button", {
         name: /^Create order, POST \/v2\/checkout\/orders, via PayPal Emulator/,
@@ -268,7 +275,8 @@ test.describe("Inspecting a journey from a recorded id", () => {
     await drawer
       .getByRole("link", { name: `Inspect journey for ${captureId}` })
       .click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       new RegExp(`/dashboard/journeys/${captureId}$`),
     );
     await expect(

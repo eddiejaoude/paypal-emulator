@@ -4,6 +4,7 @@ import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { focusByTab } from "./support/focus";
+import { waitForSoftNavigation } from "./support/navigation";
 import { MOCK, authed } from "./support/api";
 import { SAMPLE_INVOICES, SAMPLE_INVOICE_NUMBERS } from "@/lib/sample-ids";
 
@@ -271,7 +272,8 @@ test.describe("Invoices page", () => {
       .locator("tbody tr")
       .filter({ hasText: SAMPLE_INVOICE_NUMBERS.partiallyPaid })
       .click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       new RegExp(`/dashboard/invoices/${SAMPLE_INVOICES.partiallyPaid}`),
     );
     await expect(page.getByTitle(PARTLY_PAID_TITLE)).toBeVisible();
@@ -429,7 +431,7 @@ test.describe("Invoices list paging", () => {
     await expect(next).toBeFocused();
     await page.keyboard.press("Enter");
 
-    await expect(page).toHaveURL(/\/dashboard\/invoices\?page=2$/);
+    await waitForSoftNavigation(page, /\/dashboard\/invoices\?page=2$/);
     await expect(pager).toContainText("101 to 150 of 150 invoices");
     // Announced, not just drawn: the live region is what a screen reader
     // hears after Next, because focus has nowhere left to go on the last page.
@@ -449,7 +451,8 @@ test.describe("Invoices list paging", () => {
 
     await focusByTab(page, first);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       `/dashboard/invoices/${encodeURIComponent(rowId(PAGE_SIZE + 1))}`,
     );
     await expect(page.getByTitle(PAID_TITLE)).toBeVisible();

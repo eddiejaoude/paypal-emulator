@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { PROXY, approveOrder, authed, createOrder } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { waitForSoftNavigation } from "./support/navigation";
 
 /**
  * Guided journey recording, end to end (#444, #356).
@@ -153,7 +154,8 @@ test.describe("Guided journey recording", () => {
 
     // Save: the journey becomes read-only history at its own URL.
     await page.getByRole("button", { name: "Save journey" }).click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       /\/dashboard\/journeys\/jr_[a-f0-9]+\?saved=1/,
     );
     await expect(
@@ -168,7 +170,7 @@ test.describe("Guided journey recording", () => {
     // 84.00" would pass while linking to the wrong one.
     const savedPath = new URL(page.url()).pathname;
     await page.getByRole("link", { name: "Back to journeys" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/journeys$/);
+    await waitForSoftNavigation(page, /\/dashboard\/journeys$/);
     await expect(page.locator(`a[href="${savedPath}"]`)).toContainText(
       "Checkout for 84.00 USD, captured",
     );
@@ -293,7 +295,8 @@ test.describe("Guided journey recording", () => {
     });
 
     await page.getByRole("button", { name: "Save journey" }).click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       /\/dashboard\/journeys\/jr_[a-f0-9]+\?saved=1/,
     );
 

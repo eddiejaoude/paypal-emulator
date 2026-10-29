@@ -3,6 +3,10 @@ import { test, expect } from "./support/coverage-fixture";
 import { approveOrder, authed, createOrder } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { focusByTab } from "./support/focus";
+import {
+  expectSameDocumentURL,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import { envBase } from "./support/snippet-card";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import {
@@ -154,7 +158,7 @@ test.describe("Test Lab", () => {
       await focusByTab(page, connect);
       await expect(connect).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL("/dashboard/connect");
+      await waitForSoftNavigation(page, "/dashboard/connect");
     }
 
     // Created, then read back by id, through the card's URL: the read names
@@ -202,20 +206,20 @@ test.describe("Test Lab", () => {
     // partially completed request survives moving to another task.
     await page.getByLabel("Amount").fill("45.67");
     await subscriptions.click();
-    await expect(page).toHaveURL("/dashboard/sandbox?tab=subscriptions");
+    await expectSameDocumentURL(page, "/dashboard/sandbox?tab=subscriptions");
     await expect(subscriptions).toHaveAttribute("aria-selected", "true");
     await expect(page.getByLabel("Amount")).toBeHidden();
     await expect(page.getByLabel("Billing plan")).toBeVisible();
 
     // Selection follows focus through the shared tab keyboard contract.
     await subscriptions.press("ArrowRight");
-    await expect(page).toHaveURL("/dashboard/sandbox?tab=webhooks");
+    await expectSameDocumentURL(page, "/dashboard/sandbox?tab=webhooks");
     await expect(webhooks).toBeFocused();
     await expect(webhooks).toHaveAttribute("aria-selected", "true");
     await expect(page.getByLabel("Event type").first()).toBeVisible();
 
     await webhooks.press("End");
-    await expect(page).toHaveURL("/dashboard/sandbox?tab=reference");
+    await expectSameDocumentURL(page, "/dashboard/sandbox?tab=reference");
     await expect(reference).toBeFocused();
     await expect(
       page.getByRole("heading", { name: /Magic Amounts/ }),
@@ -306,7 +310,7 @@ test.describe("Test Lab", () => {
     ).toContainText("5400 (EXPIRED_CARD)");
 
     await page.getByRole("link", { name: "Open in API Explorer" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/explorer\?op=/);
+    await waitForSoftNavigation(page, /\/dashboard\/explorer\?op=/);
     await expect(page.getByLabel("Test scenario", { exact: true })).toHaveValue(
       "decline-CCREJECT-EC",
     );
@@ -363,7 +367,10 @@ test.describe("Test Lab", () => {
 
     // The consent opens over the Test Lab, not in a new tab, URL masked.
     await expect(approvalDialog(page).getByText("$12.35")).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/approve\\?token=${orderId}$`));
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`/approve\\?token=${orderId}$`),
+    );
     await expect(
       page.getByRole("main").getByRole("heading", { level: 1 }),
     ).toHaveText("Test Lab");

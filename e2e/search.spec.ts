@@ -9,6 +9,7 @@ import {
 } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { SINK_URL } from "./support/ports";
+import { waitForSoftNavigation } from "./support/navigation";
 import { FOCUSABLE_SELECTOR } from "@/lib/focus-trap";
 import { at } from "@/tests/support/at";
 
@@ -179,7 +180,7 @@ test.describe("Command palette", () => {
     await page.goto("/dashboard");
     await openPalette(page);
     await runCommand(page, "webhooks", "Webhooks");
-    await expect(page).toHaveURL(/\/dashboard\/webhooks$/);
+    await waitForSoftNavigation(page, /\/dashboard\/webhooks$/);
   });
 
   test("Tab stays inside the open palette instead of reaching the page", async ({
@@ -238,8 +239,12 @@ test.describe("Command palette", () => {
     await openPalette(page);
     // The id is unique, so it selects exactly this record.
     await runCommand(page, payment!.id, payment!.label);
-    await expect(page).toHaveURL(new RegExp(`/dashboard/payments/`));
-    await expect(page).toHaveURL(new RegExp(encodeURIComponent(payment!.id)));
+    await waitForSoftNavigation(
+      page,
+      (url) =>
+        url.pathname.startsWith("/dashboard/payments/") &&
+        url.href.includes(encodeURIComponent(payment!.id)),
+    );
   });
 
   test("an action fires a webhook that lands in the feed", async ({

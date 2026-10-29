@@ -6,6 +6,7 @@ import {
   expectPageOutline,
 } from "./support/axe";
 import { focusByTab } from "./support/focus";
+import { waitForSoftNavigation } from "./support/navigation";
 import { UNKNOWN_PRICE_EXPLANATION } from "@/lib/format";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
@@ -81,7 +82,7 @@ test.describe("Buyer approval — real PayPal return", () => {
     // passed a goto-based assertion but 404s a click), and that the fetched
     // subscription was upserted where that page reads from.
     await page.getByRole("link", { name: "Subscriptions" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/subscriptions$/);
+    await waitForSoftNavigation(page, /\/dashboard\/subscriptions$/);
     await expect(page.getByText(id).first()).toBeVisible();
     await expect(
       page.getByText("real.subscriber@example.com").first(),
