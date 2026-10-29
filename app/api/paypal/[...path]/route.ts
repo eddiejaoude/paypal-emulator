@@ -7,7 +7,7 @@ import { apiHealthSamples } from "@/lib/health-history";
 import { recordHealthSamples } from "@/lib/health-history-store";
 import { activeRecordingId, noteFocusOrder } from "@/lib/journey-store";
 import { extractResourceRefs } from "@/lib/request-correlation";
-import { redactForStorage } from "@/lib/redact";
+import { redactForStorage, redactUrl } from "@/lib/redact";
 import {
   verifyWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
@@ -260,7 +260,12 @@ async function handle(req: Request): Promise<Response> {
 
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/paypal\/?/, "");
-  const pathWithQuery = `/${path}${url.search}`;
+  // The path as PayPal Emulator RECORDS it: the API log row and the cassette
+  // entry. A credential in the query (a Log in with PayPal `code`, a token)
+  // is masked here, once, before anything stores it (#983). The forward
+  // below builds its own URL from `url.search`, so the target still gets
+  // exactly what the caller sent.
+  const pathWithQuery = redactUrl(`/${path}${url.search}`);
 
   const target = (await isOffline()) ? "emulator" : "sandbox";
   const targetUrl = `${await getApiBase()}/${path}${url.search}`;

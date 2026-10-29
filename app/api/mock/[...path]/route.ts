@@ -278,9 +278,11 @@ async function voidReplayRepresentation(
  * renders rather than through a second renderer that could drift from it.
  *
  * It carries no headers, because the caller has already passed the bearer
- * check that guards this replay — and because nothing in the emulator is
- * caller-scoped for a header to reach: tokenStore() maps a token to its expiry
- * and nothing else (lib/emulator/auth.ts), and the idempotency key above is
+ * check that guards this replay — and because nothing a replay re-reads is
+ * caller-scoped for a header to reach: a merchant token's record in
+ * tokenStore() is its kind and expiry and nothing else (lib/emulator/auth.ts;
+ * only a login token carries a user, and the router refuses one on every
+ * route a replay re-reads), and the idempotency key above is
  * method + path + id with no caller in it. So this GET reads nothing the
  * caller could not have read itself with the bearer it just presented. If
  * per-caller scoping ever arrives it has to land on the KEY first, because a
@@ -342,7 +344,10 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /**
  * PayPal specifies its OAuth endpoint as form-encoded and every server SDK
  * posts it that way, so it is the one emulator POST that cannot demand JSON.
- * It mints a token and mutates nothing.
+ * It mints a token, or redeems a Log in with PayPal code for one, and writes
+ * nothing to the store. A drive-by page cannot reach it either way: Gate 1
+ * refuses its Origin, and a code exchange also needs the registered client's
+ * secret (lib/emulator/login.ts).
  */
 const FORM_ENCODED_PATHS = new Set(["v1/oauth2/token"]);
 
