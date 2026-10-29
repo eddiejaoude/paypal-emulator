@@ -624,6 +624,16 @@ test.describe("Recording API proxy", () => {
 
     await trigger.hover();
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    // The panel opens below the line (side="bottom"), wholly on screen: above
+    // it, it was drawn under the sticky header and banner and lost its first
+    // lines.
+    const panel = page.getByText(/^Duration is the round trip/);
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    const triggerBox = await trigger.boundingBox();
+    const panelBox = await panel.boundingBox();
+    if (!triggerBox || !panelBox)
+      throw new Error("the explanation did not render");
+    expect(panelBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
     await page.mouse.move(0, 0);
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
