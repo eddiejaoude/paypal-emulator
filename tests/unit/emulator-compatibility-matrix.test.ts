@@ -201,6 +201,27 @@ describe("the cells the matrix derives", () => {
     expect(read?.differences.join(" ")).not.toContain("PayPal-Request-Id");
   });
 
+  it("records CHECKOUT.ORDER.COMPLETED on the two orders rows that send it, and no other", () => {
+    // #1267: sent after every completed order capture, where PayPal
+    // documents it for marketplaces and platforms only.
+    const sending = [
+      matrixRowFor("POST", ["v2", "checkout", "orders"]),
+      matrixRowFor("POST", ["v2", "checkout", "orders", "ORD-1", "capture"]),
+    ];
+    for (const row of sending) {
+      expect(row?.differences.join(" "), row?.operation).toContain(
+        "sends CHECKOUT.ORDER.COMPLETED after PAYMENT.CAPTURE.COMPLETED",
+      );
+    }
+    // An authorization's capture is Payments v2 and does not send it.
+    const others = COMPATIBILITY_MATRIX.filter((row) => !sending.includes(row));
+    for (const row of others) {
+      expect(row.differences.join(" "), row.operation).not.toContain(
+        "CHECKOUT.ORDER.COMPLETED",
+      );
+    }
+  });
+
   it("groups every row under a family, and leaves no family empty", () => {
     expect(MATRIX_BY_FAMILY.map(({ family }) => family)).toEqual([
       ...MATRIX_FAMILIES,

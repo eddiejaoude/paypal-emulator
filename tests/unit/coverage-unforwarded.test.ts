@@ -21,7 +21,17 @@ import type { CoverageReport } from "@/lib/coverage";
 tempDataDir("coverage", { environment: "offline", credentials: false });
 const AT = new Date().toISOString();
 
-function event(id: string, type: string, forwarded: boolean) {
+/**
+ * A stored delivery. `forwarded` is the handler's 2xx; `refusedWith` records
+ * an attempt the handler answered with that non-2xx status instead.
+ */
+function event(
+  id: string,
+  type: string,
+  forwarded: boolean,
+  refusedWith?: number,
+) {
+  const status = forwarded ? 200 : refusedWith;
   return {
     id,
     type,
@@ -29,16 +39,17 @@ function event(id: string, type: string, forwarded: boolean) {
     headers: { "paypal-transmission-id": id },
     rawBody: JSON.stringify({ id, event_type: type, resource: { id: "R-1" } }),
     forwarded,
-    attempts: forwarded
-      ? [
-          {
-            timestamp: AT,
-            targetUrl: "http://127.0.0.1:9/hook",
-            status: 200,
-            latencyMs: 4,
-          },
-        ]
-      : [],
+    attempts:
+      status === undefined
+        ? []
+        : [
+            {
+              timestamp: AT,
+              targetUrl: "http://127.0.0.1:9/hook",
+              status,
+              latencyMs: 4,
+            },
+          ],
   };
 }
 
@@ -55,6 +66,9 @@ beforeAll(async () => {
   await addEvent(event("WH-MOCK-1", "CHECKOUT.ORDER.APPROVED", false));
   // A real delivery the handler accepted.
   await addEvent(event("WH-MOCK-2", "PAYMENT.CAPTURE.REFUNDED", true));
+  // A real delivery the handler refused: CHECKOUT.ORDER.COMPLETED answered
+  // 500 (#1267).
+  await addEvent(event("WH-MOCK-3", "CHECKOUT.ORDER.COMPLETED", false, 500));
 
   const { getCoverageReport } = await import("@/lib/coverage");
   report = await getCoverageReport();
@@ -86,6 +100,25 @@ describe("a real delivery the handler accepted", () => {
   it("is the only thing that marks a type covered", () => {
     expect(rowFor("PAYMENT.CAPTURE.REFUNDED")?.status).toBe("covered");
     expect(rowFor("PAYMENT.CAPTURE.REFUNDED")?.accepted).toBe(1);
+  });
+});
+
+describe("a handler that refuses CHECKOUT.ORDER.COMPLETED", () => {
+  it("shows that non-critical row as failing", () => {
+    expect(rowFor("CHECKOUT.ORDER.COMPLETED")).toMatchObject({
+      status: "failing",
+      critical: false,
+      attempted: 1,
+      accepted: 0,
+    });
+  });
+
+  it("boundary: leaves the critical capture row and the covered count alone", () => {
+    expect(rowFor("PAYMENT.CAPTURE.COMPLETED")).toMatchObject({
+      status: "unforwarded",
+      critical: true,
+    });
+    expect(report.coveredCount).toBe(1);
   });
 });
 

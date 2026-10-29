@@ -98,6 +98,17 @@ describe("TRACKED_EVENTS", () => {
     expect(types).toContain("PAYMENT.CAPTURE.DENIED");
   });
 
+  it("tracks CHECKOUT.ORDER.COMPLETED as simulatable but not critical, beside the critical capture row", () => {
+    // PayPal documents it for marketplaces and platforms only, and the
+    // capture event stays the money signal (#1267).
+    const byType = new Map(TRACKED_EVENTS.map((t) => [t.type, t]));
+    expect(byType.get(WEBHOOK_EVENTS.ORDER_COMPLETED)).toMatchObject({
+      critical: false,
+      simulatable: true,
+    });
+    expect(byType.get(WEBHOOK_EVENTS.CAPTURE_COMPLETED)?.critical).toBe(true);
+  });
+
   it("explains how every non-simulatable event arrives", () => {
     // The coverage panel shows the hint in place of the Simulate link, so a
     // row that can never leave "Never seen" must say why.
