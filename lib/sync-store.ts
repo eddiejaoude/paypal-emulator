@@ -98,6 +98,36 @@ export const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "PENDING_SETTLEMENT",
   "DECLINED",
 ];
+
+/**
+ * The Orders v2 statuses a reporting row cannot hold. rowToPayment shows a
+ * reporting row stored with one as PENDING, so the status filter and the
+ * chips read them the same way.
+ */
+const ORDER_ONLY_STATUSES: readonly PaymentStatus[] = [
+  "APPROVED",
+  "AUTHORIZED",
+  "VOIDED",
+];
+
+/** The statuses a reporting row can hold: every status but the order-only. */
+const REPORTING_STATUSES = PAYMENT_STATUSES.filter(
+  (st) => !ORDER_ONLY_STATUSES.includes(st),
+) as PaymentTransaction["status"][];
+
+/**
+ * The status the Status column's badge shows for a stored row: what
+ * rowToPayment parses it to. A status outside {@link PAYMENT_STATUSES}, and
+ * an order-only status on a reporting row, both read PENDING.
+ */
+function shownStatus(status: string, kind: string): PaymentStatus {
+  const known = PAYMENT_STATUSES.find((st) => st === status);
+  if (!known) return "PENDING";
+  return kind !== "order" && ORDER_ONLY_STATUSES.includes(known)
+    ? "PENDING"
+    : known;
+}
+
 const ORDER_INTENTS: readonly Order["intent"][] = ["CAPTURE", "AUTHORIZE"];
 const PLAN_STATUSES: readonly BillingPlan["status"][] = ["ACTIVE", "INACTIVE"];
 const PLAN_INTERVALS: readonly BillingPlan["interval"][] = [
@@ -652,13 +682,7 @@ function rowToPayment(row: Row): StoredPayment {
       updatedAt: row.updated_at ? String(row.updated_at) : undefined,
       // A row can only reach an Orders-v2-only status by being an order, so
       // fall back rather than let a bad value widen the reporting type.
-      status: parseEnum(
-        row.status,
-        PAYMENT_STATUSES.filter(
-          (st) => st !== "APPROVED" && st !== "AUTHORIZED" && st !== "VOIDED",
-        ) as PaymentTransaction["status"][],
-        "PENDING",
-      ),
+      status: parseEnum(row.status, REPORTING_STATUSES, "PENDING"),
       paypalReferenceId: row.paypal_reference_id
         ? String(row.paypal_reference_id)
         : undefined,
@@ -766,7 +790,10 @@ export interface PaymentFilters {
   /** Inclusive ISO dates (yyyy-mm-dd). */
   from?: string;
   to?: string;
-  /** The row's status exactly, as the Status column's badge shows it. */
+  /**
+   * The status the Status column's badge shows, which is not always the
+   * stored text: see {@link shownStatus}.
+   */
   status?: PaymentStatus;
   /** An Orders v2 order or a Transaction Search reporting row. */
   kind?: PaymentKind;
@@ -780,6 +807,16 @@ export type PaymentKind = PaymentRecord["kind"];
 /** Both payment kinds, in the order the Payments page offers them. */
 export const PAYMENT_KINDS: readonly PaymentKind[] = ["order", "transaction"];
 
+/**
+ * The WHERE clause for {@link PaymentFilters}.
+ *
+ * Deliberately NOT indexed: status, kind and currency have two to nine
+ * values each over a table bounded by a 31-day Transaction Search window
+ * plus the emulator's own orders, so an index on any of them would select a
+ * large share of the table and SQLite would rightly scan instead, as the
+ * page's COUNT(*) already does. The same call as the API log's filters
+ * (lib/api-log-store.ts).
+ */
 function paymentWhere(filters: PaymentFilters): {
   where: string;
   args: (string | number)[];
@@ -817,8 +854,24 @@ function paymentWhere(filters: PaymentFilters): {
         : new Date(midnight + 24 * 60 * 60 * 1000).toISOString(),
     );
   }
-  if (filters.status) {
-    clauses.push("status = ?");
+  if (filters.status === "PENDING") {
+    // Every row the badge shows as PENDING (shownStatus): stored PENDING,
+    // stored as something this build does not know, or an order-only
+    // status on a reporting row. Without the last two arms a row reading
+    // PENDING is missing under the PENDING chip.
+    clauses.push(
+      `(status = 'PENDING' OR status NOT IN (${PAYMENT_STATUSES.map(() => "?").join(", ")}) ` +
+        `OR (kind <> 'order' AND status IN (${ORDER_ONLY_STATUSES.map(() => "?").join(", ")})))`,
+    );
+    args.push(...PAYMENT_STATUSES, ...ORDER_ONLY_STATUSES);
+  } else if (filters.status) {
+    // An order-only status matches orders only: a reporting row stored
+    // with one reads PENDING, so it belongs to that chip instead.
+    clauses.push(
+      ORDER_ONLY_STATUSES.includes(filters.status)
+        ? "status = ? AND kind = 'order'"
+        : "status = ?",
+    );
     args.push(filters.status);
   }
   if (filters.kind) {
@@ -990,18 +1043,18 @@ export interface PaymentFacets {
 
 /**
  * The facets of a set of rows, in the order the chips list them
- * ({@link PAYMENT_STATUSES}, {@link PAYMENT_KINDS}). A status outside the
- * known list is left out rather than offered: rowToPayment shows such a row
- * as PENDING, so a chip named after the stored text would match a row the
- * table labels differently. A kind is read the way rowToPayment reads it.
+ * ({@link PAYMENT_STATUSES}, {@link PAYMENT_KINDS}). A status is read the
+ * way the badge shows it ({@link shownStatus}), so a chip never names
+ * stored text the table labels differently, and a kind the way rowToPayment
+ * reads it.
  */
 export function paymentFacetsOf(
   rows: Iterable<{ status: string; kind: string }>,
 ): PaymentFacets {
-  const statuses = new Set<string>();
+  const statuses = new Set<PaymentStatus>();
   const kinds = new Set<PaymentKind>();
   for (const row of rows) {
-    statuses.add(row.status);
+    statuses.add(shownStatus(row.status, row.kind));
     kinds.add(row.kind === "order" ? "order" : "transaction");
   }
   return {

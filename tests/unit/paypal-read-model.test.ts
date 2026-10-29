@@ -74,6 +74,7 @@ const {
   listPaymentsWithTimelinePage,
 } = await import("@/lib/paypal");
 const store = await import("@/lib/sync-store");
+const { getDb } = await import("@/lib/db");
 const webhooks = await import("@/lib/webhook-store");
 const { GET: searchGet } =
   await import("@/app/api/paypal-emulator/search/route");
@@ -1040,12 +1041,17 @@ describe("the status, type and currency chips", () => {
   it("offers the statuses and kinds of the sample set before the first sync, in chip order", async () => {
     const facets = await listPaymentFacets();
 
-    expect(facets.statuses).toEqual(
-      store.PAYMENT_STATUSES.filter((status) =>
-        mockPayments.some((p) => p.status === status),
-      ),
-    );
-    expect(facets.statuses.length).toBeGreaterThan(1);
+    // Written out rather than re-derived, so a dropped sample status or a
+    // change to the chip order fails here (lib/mock.ts is fixed).
+    expect(facets.statuses).toEqual([
+      "COMPLETED",
+      "PENDING",
+      "APPROVED",
+      "AUTHORIZED",
+      "VOIDED",
+      "REFUNDED",
+      "DECLINED",
+    ]);
     expect(facets.kinds).toEqual(["order", "transaction"]);
   });
 
@@ -1064,15 +1070,64 @@ describe("the status, type and currency chips", () => {
     expect(await listPaymentFacets()).toEqual({ statuses: [], kinds: [] });
   });
 
-  it("leaves out a stored status the table cannot show, and reads any non-order kind as a transaction", () => {
-    // rowToPayment shows an unknown status as PENDING and anything not
-    // stored as an order as a reporting row; a chip named after the raw
-    // text would match a row the table labels differently.
+  it("reads a stored status the way the badge shows it, and any non-order kind as a transaction", () => {
+    // rowToPayment shows an unknown status, and an order-only status on a
+    // reporting row, as PENDING; a chip named after the raw text would
+    // match a row the table labels differently.
     expect(
       store.paymentFacetsOf([
         { status: "SETTLING", kind: "legacy" },
-        { status: "PENDING", kind: "transaction" },
+        { status: "VOIDED", kind: "transaction" },
+        { status: "COMPLETED", kind: "transaction" },
       ]),
-    ).toEqual({ statuses: ["PENDING"], kinds: ["transaction"] });
+    ).toEqual({ statuses: ["COMPLETED", "PENDING"], kinds: ["transaction"] });
+  });
+
+  it("lists under PENDING every row whose badge reads PENDING, and only those", async () => {
+    // Rows only a legacy build or a hand edit can leave behind, since
+    // paymentInsert takes a typed record: written to the column directly.
+    await afterSync(
+      [
+        storedRow("R-PENDING", "T-1", 10, "USD", { status: "PENDING" }),
+        storedRow("R-UNKNOWN", "T-2"),
+        storedRow("R-VOIDED", "T-3"),
+        storedOrder("O-VOIDED", "VOIDED"),
+        storedRow("R-DONE", "T-4"),
+      ],
+      "emulator",
+    );
+    const db = await getDb();
+    await db.execute({
+      sql: "UPDATE synced_transactions SET status = ? WHERE row_key = ?",
+      args: ["SETTLING", "R-UNKNOWN"],
+    });
+    await db.execute({
+      sql: "UPDATE synced_transactions SET status = ? WHERE row_key = ?",
+      args: ["VOIDED", "R-VOIDED"],
+    });
+
+    const pending = await listPaymentsWithTimelinePage(1, 20, {
+      status: "PENDING",
+    });
+    const voided = await listPaymentsWithTimelinePage(1, 20, {
+      status: "VOIDED",
+    });
+
+    expect(pending.payments.map((p) => p.id).sort()).toEqual([
+      "R-PENDING",
+      "R-UNKNOWN",
+      "R-VOIDED",
+    ]);
+    // The badge is the contract: every row the chip lists reads PENDING.
+    expect(pending.payments.map((p) => p.status)).toEqual([
+      "PENDING",
+      "PENDING",
+      "PENDING",
+    ]);
+    expect(pending.total).toBe(3);
+    // An order-only status matches the orders that hold it, not a
+    // reporting row whose badge reads PENDING.
+    expect(voided.payments.map((p) => p.id)).toEqual(["O-VOIDED"]);
+    expect(voided.total).toBe(1);
   });
 });
