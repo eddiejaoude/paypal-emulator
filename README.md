@@ -421,7 +421,7 @@ paypal-emulator/
 │   │   └── health/              # forward-target and example-store: is your app, or the bundled store, up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 25 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 26 pages
 │   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
 │   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
 │   └── dashboard/
@@ -494,7 +494,7 @@ paypal-emulator/
 ├── scripts/
 │   ├── check-docs.mjs           # npm run check:docs — the documentation drift gate
 │   ├── populated-data-dir-gate.mjs  # npm run test:unit:populated: the unit suite against a data dir with data in it
-│   ├── audit-gate.mjs           # npm run audit:prod: production dependency advisories, PayPal Emulator and the checkout demo
+│   ├── audit-gate.mjs           # npm run audit:prod: production dependency advisories, PayPal Emulator and both example apps
 │   ├── coverage-merge.mjs       # npm run coverage:merge — unit + e2e into one report
 │   ├── coverage-gate.mjs        # npm run coverage:gate — the floors and the patch gate
 │   ├── git-env.mjs              # Child environment without inherited GIT_* variables
