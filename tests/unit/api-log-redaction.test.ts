@@ -420,6 +420,20 @@ describe("redactForStorage — a handler's answer (#1220)", () => {
     expect(body.startsWith("<html>")).toBe(true);
   });
 
+  it("stops the mask at markup, so the page keeps its structure", () => {
+    expect(
+      stored("<html><pre>Authorization: Bearer abc</pre><p>x=1&y=2</p></html>"),
+    ).toBe(
+      `<html><pre>Authorization: Bearer ${MASK}</pre><p>x=1&y=2</p></html>`,
+    );
+    expect(stored("<r><a>Authorization: Basic zzz</a></r>")).toBe(
+      `<r><a>Authorization: Basic ${MASK}</a></r>`,
+    );
+    expect(stored("Bearer seen: Authorization: Bearer xyz<br>next")).toBe(
+      `Bearer seen: Authorization: Bearer ${MASK}<br>next`,
+    );
+  });
+
   it("masks a secret whose value the end of the text cut off", () => {
     const body = stored('{"ok":false,"access_token":"paypal-emulator-mock');
     expect(body).not.toContain("paypal-emulator-mock");

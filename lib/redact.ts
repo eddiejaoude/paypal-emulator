@@ -163,8 +163,14 @@ const SECRET_JSON_PAIR =
 const SECRET_JSON_PAIR_OPEN =
   /("(?:access_token|refresh_token|id_token|client_secret|password|security_code|account_number|routing_number|iban|national_number)"\s*:\s*)"[^"]*$/i;
 
-/** `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text. */
-const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;
+/**
+ * `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text.
+ * The value stops at `<` too: an HTML error page prints the token as
+ * `Bearer abc<br>`, and `<` never occurs in a credential, so the markup after
+ * it survives the mask (#1220).
+ */
+const AUTH_CREDENTIAL =
+  /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}<]+/gi;
 
 /**
  * Last line of defence for bodies no parser claimed — a truncated JSON, one
