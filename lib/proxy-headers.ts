@@ -158,8 +158,16 @@ export type PayPalEmulatorOrigin = (typeof PAYPAL_EMULATOR_ORIGINS)[number];
  */
 export type RecordedOrigin = PayPalEmulatorOrigin | "unlisted";
 
-/** How each sender is named wherever a recorded call says who sent it. */
-export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
+/**
+ * How each known sender is named. Its own map, without `unlisted`, so a list
+ * of the senders a developer can pick (the Requests page's "Sent by" filter,
+ * lib/request-filters.ts) can be built from it without a value no filter
+ * offers riding along.
+ */
+export const PAYPAL_EMULATOR_ORIGIN_LABELS: Record<
+  PayPalEmulatorOrigin,
+  string
+> = {
   explorer: "API Explorer",
   replay: "Request replay",
   workflow: "Workflow run",
@@ -167,6 +175,11 @@ export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
   "example-store": "Example store",
   mcp: "MCP tool",
   dashboard: "Dashboard action",
+};
+
+/** How each sender is named wherever a recorded call says who sent it. */
+export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
+  ...PAYPAL_EMULATOR_ORIGIN_LABELS,
   unlisted: "Unlisted PayPal Emulator sender",
 };
 
