@@ -44,12 +44,12 @@ const NO_ANSWER =
 export function ConsentForm({ params, users }: Props) {
   const [userId, setUserId] = useState(users[0]?.id ?? "");
   // Which choice was pressed, so only its button says it is working.
+  // Nothing is held across `window.location.assign`, as in
+  // approve-buttons.tsx: the choices are disabled while the action runs and
+  // no longer, so a page restored from the back-forward cache, whose React
+  // state is the state it left with, comes back usable rather than stuck
+  // saying it is returning to the app.
   const [choice, setChoice] = useState<"approve" | "deny" | null>(null);
-  // Set once the action answered with the app's URL: the page is leaving,
-  // so the choices stay disabled after pending falls and until it has gone.
-  // Set bare from `onSuccess`, a commit ahead of pending falling, which
-  // shows nothing new because pending already disables everything.
-  const [leaving, setLeaving] = useState(false);
   const { run, isPending, error } = useServerAction({
     fallbackError: NO_ANSWER,
   });
@@ -69,15 +69,10 @@ export function ConsentForm({ params, users }: Props) {
           ? approveLoginAction(params, userId)
           : denyLoginAction(params),
       {
-        onSuccess: ({ redirectUrl }) => {
-          setLeaving(true);
-          window.location.assign(redirectUrl);
-        },
+        onSuccess: ({ redirectUrl }) => window.location.assign(redirectUrl),
       },
     );
   }
-
-  const busy = isPending || leaving;
 
   return (
     <form
@@ -103,7 +98,7 @@ export function ConsentForm({ params, users }: Props) {
         </div>
       )}
 
-      <fieldset disabled={busy}>
+      <fieldset disabled={isPending}>
         <legend className="text-sm font-semibold text-zinc-100">
           Synthetic identity
         </legend>
@@ -142,21 +137,21 @@ export function ConsentForm({ params, users }: Props) {
           type="submit"
           variant="primary"
           size="lg"
-          disabled={busy}
+          disabled={isPending}
           className="min-h-11 w-full font-semibold"
         >
-          {busy && choice === "approve"
+          {isPending && choice === "approve"
             ? "Returning to your app…"
             : "Share identity and continue"}
         </Button>
         <Button
           variant="default"
           size="lg"
-          disabled={busy}
+          disabled={isPending}
           onClick={() => choose("deny")}
           className="min-h-11 w-full"
         >
-          {busy && choice === "deny"
+          {isPending && choice === "deny"
             ? "Returning to your app…"
             : "Deny and return to app"}
         </Button>
