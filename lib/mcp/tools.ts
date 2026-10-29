@@ -47,6 +47,7 @@ import {
   MONEY_RE,
 } from "@/lib/mcp/validate";
 import { CURRENCY_CODE } from "@/lib/money";
+import { DELIVERY_MODE_NAMES, FIRE_RESOURCE_TYPES } from "@/lib/mock-fire";
 
 // ─── Schema helpers ────────────────────────────────────────────────────────────
 //
@@ -694,19 +695,66 @@ export const TOOLS: McpTool[] = [
     description:
       "Deliver a PayPal Emulator-signed webhook event straight to the forward target " +
       "(set in PayPal Emulator's Settings, or by PAYPAL_EMULATOR_FORWARD_URL): no tunnel, no " +
-      "PayPal account. Works offline. Needs a forward target set.",
+      "PayPal account. Works offline. Needs a forward target set. Optional " +
+      "`resource` names a stored order or subscription by id: the payload " +
+      "carries its amount, currency and customer, and its stored state moves " +
+      "as the event says. Optional `delivery` makes it arrive the way PayPal " +
+      "sometimes does (twice, out of order, late) or as a fault case. Same " +
+      "path as POST /api/paypal-emulator/webhooks/fire.",
     inputSchema: object(
       {
         eventType: {
           type: "string",
           description: "e.g. PAYMENT.CAPTURE.COMPLETED",
         },
+        resource: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "e.g. an order id" },
+            type: { type: "string", enum: [...FIRE_RESOURCE_TYPES] },
+          },
+          required: ["id", "type"],
+          additionalProperties: false,
+        },
+        delivery: {
+          type: "object",
+          properties: {
+            mode: { type: "string", enum: DELIVERY_MODE_NAMES },
+            secondEventType: {
+              type: "string",
+              description:
+                "out-of-order only: the event that happened second and is delivered first.",
+            },
+            delaySeconds: {
+              type: "number",
+              description: "delayed only: seconds to hold the delivery back.",
+            },
+            timeoutSeconds: {
+              type: "number",
+              description:
+                "receiver-timeout only: seconds to wait for your app's answer.",
+            },
+          },
+          required: ["mode"],
+          additionalProperties: false,
+        },
       },
       ["eventType"],
     ),
     handler: async (args) => {
+      const { parseFireRequest, resolveFireResource } =
+        await import("@/lib/webhook-fire");
+      const parsed = parseFireRequest(args);
+      if (!parsed.ok) throw new Error(parsed.message);
+      const { eventType, resource, delivery } = parsed.request;
       const { sandboxFireMockWebhook } = await import("@/app/actions/sandbox");
-      return unwrap(await sandboxFireMockWebhook(reqStr(args, "eventType")));
+      return unwrap(
+        await sandboxFireMockWebhook(
+          eventType,
+          resource ? await resolveFireResource(resource) : undefined,
+          delivery,
+        ),
+      );
     },
   },
 

@@ -498,7 +498,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Control API",
     summary:
-      "HTTP routes for a test suite, for localhost and the hosts in PAYPAL_EMULATOR_TRUSTED_HOSTS: reset the current environment (after saving a backup copy, optionally leaving it empty), wait until PayPal Emulator is ready, and read its wiring as JSON. The reset refuses any non-loopback browser Origin. It is also the MCP tool reset_data.",
+      "HTTP routes for a test suite, for localhost and the hosts in PAYPAL_EMULATOR_TRUSTED_HOSTS: reset the current environment (after saving a backup copy, optionally leaving it empty), wait until PayPal Emulator is ready, read its wiring as JSON, fire a signed webhook at your handler, and list the webhook deliveries with what your handler answered, filtered by type, resource and time. The two POST routes refuse any non-loopback browser Origin. The reset is also the MCP tool reset_data, and the fire is fire_mock_webhook.",
     href: "/docs/control-api",
     area: "Tooling & automation",
   },
