@@ -12,7 +12,7 @@
  * exit code is tests/unit/pre-push-hook.test.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -342,7 +342,10 @@ describe("example-gate lock: one Playwright run at a time, as safe-e2e.sh takes 
   it("takes a free lock, writes its pid, and releases it", async () => {
     const lock = lockPath();
 
-    expect(await acquireLock(lock, quiet)).toEqual({ ok: true });
+    expect(await acquireLock(lock, quiet)).toEqual({
+      ok: true,
+      inherited: false,
+    });
     expect(readFileSync(join(lock, "pid"), "utf8").trim()).toBe(
       String(process.pid),
     );
@@ -358,7 +361,7 @@ describe("example-gate lock: one Playwright run at a time, as safe-e2e.sh takes 
 
     expect(
       await acquireLock(lock, { log: (line) => lines.push(line) }),
-    ).toEqual({ ok: true });
+    ).toEqual({ ok: true, inherited: false });
     expect(lines.join("\n")).toContain("clearing a stale lock left by pid");
     releaseLock(lock);
   });
@@ -366,16 +369,37 @@ describe("example-gate lock: one Playwright run at a time, as safe-e2e.sh takes 
   it("waits for a live owner, then gives up naming it, and leaves its lock alone", async () => {
     const lock = lockPath();
     mkdirSync(lock);
-    // The test runner's parent: alive for the whole test, and not this pid.
+    // Alive until killed (it reads a stdin nobody closes), and not this
+    // process or an ancestor of it.
+    const other = spawn(process.execPath, ["-e", "process.stdin.resume()"]);
+    const holder = String(other.pid);
+    writeFileSync(join(lock, "pid"), `${holder}\n`);
+
+    try {
+      const result = await acquireLock(lock, {
+        ...quiet,
+        waitSeconds: 0.2,
+        pollMs: 20,
+      });
+
+      expect(result).toEqual({ ok: false, holder });
+      releaseLock(lock);
+      expect(readFileSync(join(lock, "pid"), "utf8").trim()).toBe(holder);
+    } finally {
+      other.kill();
+    }
+  });
+
+  it("runs under a lock an ancestor holds, and leaves it to that ancestor", async () => {
+    // What gated-push.sh does: take the lock, then `git push`, whose hook
+    // runs this script. Waiting on it would wait on itself for an hour.
+    const lock = lockPath();
+    mkdirSync(lock);
     writeFileSync(join(lock, "pid"), `${process.ppid}\n`);
 
-    const result = await acquireLock(lock, {
-      ...quiet,
-      waitSeconds: 0.2,
-      pollMs: 20,
-    });
-
-    expect(result).toEqual({ ok: false, holder: String(process.ppid) });
+    expect(
+      await acquireLock(lock, { ...quiet, waitSeconds: 0.2, pollMs: 20 }),
+    ).toEqual({ ok: true, inherited: true });
     releaseLock(lock);
     expect(readFileSync(join(lock, "pid"), "utf8").trim()).toBe(
       String(process.ppid),
@@ -390,7 +414,10 @@ describe("example-gate lock: one Playwright run at a time, as safe-e2e.sh takes 
     const fresh = lockPath();
     mkdirSync(fresh);
 
-    expect(await acquireLock(old, quiet)).toEqual({ ok: true });
+    expect(await acquireLock(old, quiet)).toEqual({
+      ok: true,
+      inherited: false,
+    });
     expect(
       await acquireLock(fresh, { ...quiet, waitSeconds: 0.1, pollMs: 20 }),
     ).toEqual({ ok: false, holder: "" });

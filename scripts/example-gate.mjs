@@ -53,10 +53,13 @@
  *     a lock whose pid is dead is cleared, as is one with no pid after 30s),
  *     so a gate run and a guarded run queue behind each other instead of
  *     starting servers side by side. It waits up to an hour, saying so once a
- *     minute, and then fails naming the pid that holds it. Installs happen
- *     before it is taken. The suite runs in a process group of its own, and
- *     an interrupted run stops it the way the runner's `stop_run` does (TERM,
- *     up to 3 seconds, KILL to the group) before the lock is released.
+ *     minute, and then fails naming the pid that holds it. A lock held by an
+ *     ancestor of this run (a wrapper that took it, then ran `git push`)
+ *     counts as held, since that wrapper already serialized the run.
+ *     Installs happen before it is taken. The suite runs in a process group
+ *     of its own, and an interrupted run stops it the way the runner's
+ *     `stop_run` does (TERM, up to 3 seconds, KILL to the group) before the
+ *     lock is released.
  *   * A fresh build: the example's `.next` and `.next-test` are deleted
  *     before its suite runs, and the suite's own `pretest:e2e` builds it
  *     again. The emulator nextjs-login signs in against is built by its
@@ -305,12 +308,20 @@ export function changedPaths(base, cwd = process.cwd()) {
 let running = null;
 
 /**
+ * Set once a signal has asked the run to stop, so nothing new starts while
+ * the current command is being stopped: its exit resolves the loop that
+ * started it before the handler gets to exit.
+ */
+let stopping = false;
+
+/**
  * Run one command with the terminal attached; resolves to its exit code.
  * Asynchronous so a signal handler can still run while it is going. With
  * `group`, the command leads a process group of its own (safe-e2e.sh's
- * `set -m`), so stopRunning reaches the servers it started, not only npm.
+ * `set -m`), so stopRunning can signal it without signalling this process.
  */
 function runCommand(command, args, cwd, { group = false } = {}) {
+  if (stopping) return Promise.resolve(1);
   return new Promise((done) => {
     const child = spawn(command, args, {
       cwd,
@@ -329,30 +340,68 @@ function runCommand(command, args, cwd, { group = false } = {}) {
   });
 }
 
-/** Send `signal` to the running command, or its whole group; gone is fine. */
-function signalRunning(target, signal) {
-  const pid = target.child.pid;
-  if (pid === undefined) return;
-  try {
-    process.kill(target.group ? -pid : pid, signal);
-  } catch (error) {
-    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ESRCH")
-      throw error;
+/**
+ * The process groups of `rootPid` and everything below it, read once from
+ * `ps`. Playwright starts each webServer in a process group of its own, so
+ * signalling the suite's group alone leaves the servers running (measured:
+ * both nextjs-login servers outlived a TERM and KILL to npm's group), and
+ * once Playwright is gone they are re-parented to init and no longer look
+ * like the suite's at all. So the groups are collected before anything is
+ * signalled. This process's own group is never in the answer.
+ */
+function descendantGroups(rootPid) {
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+    encoding: "utf8",
+  });
+  /** @type {Map<number, number[]>} */
+  const children = new Map();
+  /** @type {Map<number, number>} */
+  const groupOf = new Map();
+  for (const line of ps.stdout.split("\n")) {
+    const [pid, ppid, pgid] = line.trim().split(/\s+/).map(Number);
+    if (pid === undefined || ppid === undefined || pgid === undefined) continue;
+    if (!Number.isInteger(pid) || !Number.isInteger(pgid)) continue;
+    groupOf.set(pid, pgid);
+    children.set(ppid, [...(children.get(ppid) ?? []), pid]);
+  }
+  const own = groupOf.get(process.pid);
+  const groups = new Set();
+  const queue = [rootPid];
+  while (queue.length > 0) {
+    const pid = /** @type {number} */ (queue.pop());
+    const group = groupOf.get(pid);
+    if (group !== undefined && group !== own) groups.add(group);
+    queue.push(...(children.get(pid) ?? []));
+  }
+  return [...groups];
+}
+
+/** Send `signal` to each process group; one already gone is fine. */
+function signalGroups(groups, signal) {
+  for (const group of groups) {
+    try {
+      process.kill(-group, signal);
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ESRCH")
+        throw error;
+    }
   }
 }
 
 /**
- * Stop the running command the way safe-e2e.sh's `stop_run` does: TERM,
- * up to 3 seconds for it to exit, then KILL to the whole group, so the lock
- * is released only once no server it started can still hold a port.
+ * Stop the running suite the way safe-e2e.sh's `stop_run` does: TERM to
+ * the suite and its servers, 3 seconds to shut down, then KILL to all of
+ * them, so the lock is released only once nothing it started can still hold
+ * a port.
  */
 async function stopRunning() {
   const target = running;
-  if (!target) return;
-  const exited = new Promise((done) => target.child.once("exit", done));
-  signalRunning(target, "SIGTERM");
-  await Promise.race([exited, sleep(3000)]);
-  signalRunning(target, "SIGKILL");
+  const pid = target?.child.pid;
+  if (!target || pid === undefined) return;
+  const groups = descendantGroups(pid);
+  signalGroups(groups, "SIGTERM");
+  await sleep(3000);
+  signalGroups(groups, "SIGKILL");
 }
 
 /**
@@ -416,14 +465,37 @@ function alive(pid) {
 }
 
 /**
+ * Is `pid` this process or one of its ancestors? A wrapper that took the lock
+ * and then ran `git push` (the batch's gated-push.sh does exactly that) has
+ * already serialized this run, and waiting on it would wait on itself for
+ * the full hour. Walks parent pids with `ps`, which macOS and Linux both have.
+ */
+function isSelfOrAncestor(pid) {
+  let current = process.pid;
+  for (let depth = 0; depth < 64 && current > 1; depth += 1) {
+    if (current === pid) return true;
+    const ps = spawnSync("ps", ["-o", "ppid=", "-p", String(current)], {
+      encoding: "utf8",
+    });
+    const parent = Number(ps.stdout.trim());
+    if (ps.status !== 0 || !Number.isInteger(parent)) return false;
+    current = parent;
+  }
+  return false;
+}
+
+/**
  * Take the machine-wide Playwright lock, with safe-e2e.sh's protocol: the
  * lock is a directory made with mkdir, its owner's pid in `pid` inside it.
  * A lock whose pid is not running is cleared, and so is one with no pid that
  * is older than 30 seconds (an owner killed between the mkdir and the write).
+ * A lock this process's own ancestor holds counts as held (`inherited`);
+ * releaseLock leaves it to that ancestor, because it removes only a lock
+ * whose pid is this process.
  *
  * @param {string} lockDir
  * @param {{ waitSeconds?: number, pollMs?: number, log?: (line: string) => void }} [options]
- * @returns {Promise<{ ok: true } | { ok: false, holder: string }>}
+ * @returns {Promise<{ ok: true, inherited: boolean } | { ok: false, holder: string }>}
  */
 export async function acquireLock(
   lockDir,
@@ -435,7 +507,7 @@ export async function acquireLock(
     try {
       mkdirSync(lockDir);
       writeFileSync(join(lockDir, "pid"), `${process.pid}\n`);
-      return { ok: true };
+      return { ok: true, inherited: false };
     } catch (error) {
       if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST")
         throw error;
@@ -448,6 +520,12 @@ export async function acquireLock(
       log(`  -> clearing a stale lock left by pid ${owner}`);
       rmSync(lockDir, { recursive: true, force: true });
       continue;
+    }
+    if (owner && isSelfOrAncestor(Number(owner))) {
+      log(
+        `  -> the lock is held by pid ${owner}, which started this run: running under it`,
+      );
+      return { ok: true, inherited: true };
     }
     if (!owner && Date.now() - statSync(lockDir).mtimeMs > 30_000) {
       log(`  -> clearing a stale lock with no owner`);
@@ -544,18 +622,26 @@ async function e2e(root, base) {
       return 1;
     }
     const release = () => releaseLock(LOCK_DIR);
-    let stopping = false;
+    // On a signal the handler owns the ending: stop the suite's whole group,
+    // then release, then exit. The suite's exit wakes the loop below first,
+    // so the loop must neither start the next suite, nor release the lock,
+    // nor return (main would exit before the group is killed).
+    /** @type {Promise<void> | null} */
+    let stopped = null;
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
-      process.on(signal, async () => {
+      process.on(signal, () => {
         if (stopping) return;
         stopping = true;
-        await stopRunning();
-        release();
-        process.exit(signal === "SIGINT" ? 130 : 143);
+        stopped = (async () => {
+          await stopRunning();
+          release();
+          process.exit(signal === "SIGINT" ? 130 : 143);
+        })();
       });
 
     try {
       for (const dir of ready) {
+        if (stopping) break;
         console.log(`\n${dir}: e2e`);
         for (const build of [".next", ".next-test"]) {
           console.log(`  -> rm -rf ${dir}/${build} (a fresh build every run)`);
@@ -565,8 +651,9 @@ async function e2e(root, base) {
           failed.push(`${dir}: npm run ${E2E_SCRIPT.script}`);
       }
     } finally {
-      release();
+      if (!stopping) release();
     }
+    if (stopped) await stopped;
   }
 
   console.log("");

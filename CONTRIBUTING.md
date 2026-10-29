@@ -121,9 +121,11 @@ changes is under its triggers (…)`). A base that cannot be read runs every
 suite, saying why. Before a suite runs, the step takes the machine-wide lock
 `/tmp/playwright-e2e.lock`, the one the maintainers' guarded Playwright runner
 (`safe-e2e.sh`) takes, so a gate run waits for another guarded Playwright run
-on the machine rather than starting servers beside it, and it deletes the
-example's `.next` and `.next-test` so the suite builds fresh. A new example
-joins both steps and `audit:prod` by being added to `EXAMPLES` in
+on the machine rather than starting servers beside it (a wrapper that took
+the lock and then ran `git push` counts as the holder), and it deletes the
+example's `.next` and `.next-test` so the suite builds fresh. Ctrl+C stops
+the suite and every server it started before the lock is released. A new
+example joins both steps and `audit:prod` by being added to `EXAMPLES` in
 `scripts/example-gate.mjs` with its triggers; both steps refuse while a
 directory under `examples/` with a `package.json` is missing from that list.
 `tests/unit/pre-push-hook.test.ts` holds each example's workflow to the same
