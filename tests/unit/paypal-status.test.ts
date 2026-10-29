@@ -164,6 +164,47 @@ describe("sandboxStatusOf", () => {
     expect(sandboxStatusOf(body).state).toBe("unknown");
   });
 
+  /** A component as the feed brands it (2026-10-29: 13 brandName values). */
+  const branded = (brandName: string, name: string, sandbox: string) => ({
+    ...component(name, sandbox),
+    brandName,
+  });
+
+  it("counts PayPal's own brands and skips another brand's sandbox outage", () => {
+    expect(
+      sandboxStatusOf({
+        result: [
+          branded("Venmo", "Venmo Sandbox", "Major Outage"),
+          branded("Hyperwallet", "Payouts", "Degraded Performance"),
+          branded("PayPal APIs", "Orders", "Operational"),
+          branded("PayPal", "Checkout", "Operational"),
+        ],
+      }),
+    ).toEqual({ state: "operational", problems: [] });
+    expect(
+      sandboxStatusOf({
+        result: [
+          branded("Venmo", "Venmo Sandbox", "Major Outage"),
+          branded("PayPal APIs", "Orders", "Partial Outage"),
+        ],
+      }),
+    ).toEqual({
+      state: "problem",
+      problems: [{ name: "Orders", status: "Partial Outage" }],
+    });
+  });
+
+  it("boundary: only other brands reporting is unknown, never operational", () => {
+    expect(
+      sandboxStatusOf({
+        result: [
+          branded("Venmo", "Venmo Sandbox", "Operational"),
+          branded("Braintree Sandbox", "Gateway", "Major Outage"),
+        ],
+      }).state,
+    ).toBe("unknown");
+  });
+
   it("boundary: trims and caps the feed's text before it reaches a sentence", () => {
     const long = "x".repeat(500);
     const { problems } = sandboxStatusOf({

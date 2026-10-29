@@ -42,6 +42,15 @@ export interface PayPalStatusReport {
 const OPERATIONAL = "Operational";
 
 /**
+ * The `brandName` values whose components are the APIs the proxy forwards
+ * (Orders, Payments, Captures, Refunds, Webhooks, Identity, Vault). The feed
+ * also lists Venmo, Hyperwallet, Xoom, Zettle, Honey, Braintree and others
+ * (13 brands on 2026-10-29), and their sandbox incidents say nothing about
+ * `api-m.sandbox.paypal.com`.
+ */
+const PAYPAL_BRANDS: ReadonlySet<string> = new Set(["PayPal", "PayPal APIs"]);
+
+/**
  * Longest name or status kept from the feed. The feed is third-party text
  * rendered in a sentence; a value past this is not a component name.
  */
@@ -56,10 +65,16 @@ function feedText(value: string): string {
 
 /**
  * The sandbox verdict for one parsed feed body, or `unknown` when the body is
- * not the shape this build knows: `{ result: [{ name, status: { sandbox } }] }`.
- * A component whose sandbox status is `null` or missing reports nothing
- * (the feed gives `null` for components with no sandbox), so a feed where
- * none reports is `unknown` rather than an empty "operational".
+ * not the shape this build knows:
+ * `{ result: [{ name, brandName?, status: { sandbox } }] }`.
+ *
+ * Only PayPal's own components count: one whose `brandName` is a string
+ * other than "PayPal" or "PayPal APIs" is skipped, and one with no
+ * `brandName` keeps counting. A component whose sandbox status is `null` or
+ * missing reports nothing (the feed gives `null` for components with no
+ * sandbox). Both rules can only shrink what reports, so a feed where nothing
+ * PayPal's reports, including one whose brands were renamed, is `unknown`
+ * rather than an empty "operational".
  */
 export function sandboxStatusOf(
   body: unknown,
@@ -81,6 +96,8 @@ export function sandboxStatusOf(
         ? status.sandbox
         : undefined;
     if (typeof sandbox !== "string" || typeof name !== "string") continue;
+    const brand = "brandName" in component ? component.brandName : undefined;
+    if (typeof brand === "string" && !PAYPAL_BRANDS.has(brand)) continue;
     reporting++;
     if (sandbox !== OPERATIONAL) {
       problems.push({ name: feedText(name), status: feedText(sandbox) });
