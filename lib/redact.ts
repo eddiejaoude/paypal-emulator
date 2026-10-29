@@ -17,6 +17,16 @@
 export const MASK = "••••••••";
 
 /**
+ * What a recorder appends to a body it cut at its storage cap, so a reader
+ * can tell a stored body was truncated before trying to parse it (the
+ * sandbox comparison refuses one by name, lib/emulator/contract-compare.ts).
+ * The recording proxy's API log and a forward attempt's handler answer
+ * (lib/forward.ts) both end a cut body with it. Here, client-safe, because
+ * the webhook drawer reads it to say how much of an answer it is showing.
+ */
+export const TRUNCATED_SUFFIX = "… [truncated]";
+
+/**
  * Keys whose value is a credential — or a person — wherever it turns up in a
  * recorded body.
  *
@@ -83,7 +93,14 @@ function isSecretKey(key: string, parentKey: string | null): boolean {
   return name === "number" && parentKey?.toLowerCase() === "card";
 }
 
-/** Recursively replace credential-bearing values, leaving the shape intact. */
+/**
+ * Recursively replace credential-bearing values, leaving the shape intact.
+ *
+ * A string leaf goes through the loose-text rule as well: a handler's error
+ * object that echoes the request (`{"error":"Authorization: Bearer abc
+ * rejected"}`) carries the credential in a VALUE whose key says nothing
+ * (#1220). Idempotent like the rest, so a masked leaf is left alone.
+ */
 function maskJsonValue(value: unknown, parentKey: string | null): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => maskJsonValue(item, parentKey));
@@ -97,6 +114,7 @@ function maskJsonValue(value: unknown, parentKey: string | null): unknown {
     }
     return out;
   }
+  if (typeof value === "string") return maskLooseText(value);
   return value;
 }
 
@@ -136,8 +154,23 @@ function maskFormBody(body: string, alsoSecret: string | null): string {
 const SECRET_JSON_PAIR =
   /("(?:access_token|refresh_token|id_token|client_secret|password|security_code|account_number|routing_number|iban|national_number)"\s*:\s*)"[^"]*"/gi;
 
-/** `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text. */
-const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;
+/**
+ * The same pair with its value cut off by the end of the text: a body
+ * stored as its first few kilobytes can stop inside a secret, and the rule
+ * above needs the closing quote to match. Without this the tail of a token
+ * survives every cap that lands inside it (#1220).
+ */
+const SECRET_JSON_PAIR_OPEN =
+  /("(?:access_token|refresh_token|id_token|client_secret|password|security_code|account_number|routing_number|iban|national_number)"\s*:\s*)"[^"]*$/i;
+
+/**
+ * `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text.
+ * The value stops at `<` too: an HTML error page prints the token as
+ * `Bearer abc<br>`, and `<` never occurs in a credential, so the markup after
+ * it survives the mask (#1220).
+ */
+const AUTH_CREDENTIAL =
+  /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}<]+/gi;
 
 /**
  * Last line of defence for bodies no parser claimed — a truncated JSON, one
@@ -147,6 +180,7 @@ const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;
 function maskLooseText(text: string): string {
   return text
     .replace(SECRET_JSON_PAIR, `$1"${MASK}"`)
+    .replace(SECRET_JSON_PAIR_OPEN, `$1"${MASK}`)
     .replace(
       AUTH_CREDENTIAL,
       (match: string, prefix: string, scheme?: string) =>
@@ -185,8 +219,11 @@ function maskBody(
   }
 
   // A placeholder the proxy wrote for a body it did not decode ("<binary …>")
-  // holds no credentials and must survive verbatim.
-  if (body.startsWith("<")) return body;
+  // holds no credentials, and an HTML or XML body is not a form: neither may
+  // be split on `&`, so both skip the form rule. Both still get the loose
+  // rule, which leaves a placeholder byte for byte as it was and catches a
+  // credential a handler's error page printed (#1220).
+  if (body.startsWith("<")) return maskLooseText(body);
   return maskLooseText(
     body.includes("=") ? maskFormBody(body, alsoSecret) : body,
   );
@@ -227,14 +264,40 @@ export function redactForStorage(entry: {
   };
 }
 
+/** `https://user:pass@host/…`: the userinfo of an absolute URL. */
+const URL_USERINFO = /^([a-z][a-z\d+.-]*:\/\/)[^/?#@]*@/i;
+
+/** One `key=value` pair of a query string or a fragment. */
+const URL_PARAM = /([?&#;])([^=&#;]*)=([^&#;]*)/g;
+
+/**
+ * A URL with its credentials masked: the userinfo, and any query or
+ * fragment parameter named like a credential (an implicit-flow redirect's
+ * `#access_token=…`). Everything else keeps its exact bytes, so the
+ * recorded redirect still says where it pointed.
+ */
+function maskUrlCredentials(value: string): string {
+  return value
+    .replace(URL_USERINFO, `$1${MASK}@`)
+    .replace(URL_PARAM, (match: string, separator: string, key: string) =>
+      isSecretKey(key, null) ? `${separator}${key}=${MASK}` : match,
+    );
+}
+
 /**
  * A recorded header value that carries a credential — `Bearer ••••••••` as
  * the proxy stored it, or an unmasked value that reached an export some other
  * way. The scheme survives (a handler's auth branch reads it); the secret
  * does not.
+ *
+ * `location` is the other header a credential rides in: a handler that
+ * answers a webhook with a redirect can name a URL with a password or a
+ * token in it, and the forward attempt records that header (#1220).
  */
 export function maskHeaderValue(name: string, value: string): string {
-  if (name.toLowerCase() !== "authorization") return value;
+  const header = name.toLowerCase();
+  if (header === "location") return maskUrlCredentials(value);
+  if (header !== "authorization") return value;
   const scheme = value.trim().split(/\s+/)[0] || "Bearer";
   return `${scheme} ${MASK}`;
 }

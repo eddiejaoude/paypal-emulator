@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 import { Button } from "@/components/ui/button";
 import { useOutsideClick } from "@/lib/use-outside-click";
@@ -105,12 +106,20 @@ function visibleArea(el: HTMLElement) {
 export function SimulateMenu({
   simulations,
   disabled,
+  triggerRef: givenTriggerRef,
 }: {
   simulations: Simulation[];
   disabled: boolean;
+  /**
+   * The Simulate button itself, for a row whose simulation opens its own
+   * inline form (Advance to date…): dismissing that form hands focus back
+   * here, where the menu left it.
+   */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const wrapRef = useRef<HTMLSpanElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const ownTriggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = givenTriggerRef ?? ownTriggerRef;
   const panelRef = useRef<HTMLSpanElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [open, setOpen] = useState(false);
@@ -197,7 +206,7 @@ export function SimulateMenu({
   }, [open, placed, activeIndex]);
 
   // The items can change under an open menu: a trial ending by webhook
-  // swaps Renew now and Renew ×3 for End trial in the live refresh. The
+  // swaps Renew now for End trial in the live refresh. The
   // focused item may be gone and `activeIndex` past the end, which leaves
   // the menu open with nothing focused in it, so arrows and Escape do
   // nothing. It closes to its button instead, where Escape would have put

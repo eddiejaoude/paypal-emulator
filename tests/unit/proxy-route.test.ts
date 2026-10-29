@@ -86,7 +86,16 @@ const RESPONSE_BODY_ARG = 9;
 const REQUEST_ID_ARG = 11;
 const SCENARIO_ARG = 13;
 const ORIGIN_ARG = 14;
-const CREDENTIAL_KIND_ARG = 15;
+const RESPONSE_HEADERS_ARG = 15;
+
+/** The answer headers the recorded api_logs row stored (#1220). */
+function loggedResponseHeaders(): Record<string, string> {
+  return JSON.parse(
+    String(loggedInsert().args[RESPONSE_HEADERS_ARG]),
+  ) as Record<string, string>;
+}
+
+const CREDENTIAL_KIND_ARG = 16;
 
 /** A Basic header for a pair, built at run time so no fixture holds one. */
 function basic(clientId: string, secret: string): string {
@@ -688,6 +697,59 @@ describe("what gets recorded", () => {
   });
 });
 
+describe("the answer's headers on the recorded row (#1220)", () => {
+  it("stores PayPal's debug id and rate-limit wait, and nothing off the list", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ name: "RATE_LIMIT_REACHED" }), {
+        status: 429,
+        headers: {
+          "content-type": "application/json",
+          "Paypal-Debug-Id": "f00dbeef1220",
+          "Retry-After": "7",
+          "set-cookie": "tsrce=checkoutnodeweb; Path=/",
+          "x-unlisted": "nope",
+        },
+      }),
+    );
+
+    const res = await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ intent: "CAPTURE" }),
+      }),
+    );
+
+    expect(res.status).toBe(429);
+    // Lowercased, filtered, and without the log id the answer also carries.
+    expect(loggedResponseHeaders()).toEqual({
+      "content-type": "application/json",
+      "paypal-debug-id": "f00dbeef1220",
+      "retry-after": "7",
+    });
+  });
+
+  it("stores the poll-mode verification marker on the answer PayPal Emulator gives itself", async () => {
+    const res = await post(
+      proxyRequest("v1/notifications/verify-webhook-signature", {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          transmission_id: "PAYPAL-EMULATOR-POLL-1220",
+          transmission_time: new Date().toISOString(),
+          transmission_sig: "forged",
+          webhook_event: { id: "WH-1220" },
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loggedResponseHeaders()).toEqual({
+      "content-type": "application/json",
+      "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
+    });
+  });
+});
+
 describe("the recorded row, named on the answer", () => {
   it("puts the api_logs id it wrote in x-paypal-emulator-log-id, forwarded or refused", async () => {
     // A workflow step links to exactly the row its call produced (#361),
@@ -740,6 +802,9 @@ describe("limits", () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(storedLog().requestBody).toContain("over the proxy limit");
+    expect(loggedResponseHeaders()).toEqual({
+      "content-type": "application/json",
+    });
   });
 
   it("puts a deadline on the target and surfaces it as a 502", async () => {

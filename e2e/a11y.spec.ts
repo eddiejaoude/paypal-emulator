@@ -368,21 +368,52 @@ test.describe("Accessibility", () => {
       page,
     }) => {
       // The ?event= deep link, not a row click: it opens the same drawer on a
-      // named seeded delivery, so the audit is of one known payload.
+      // named seeded delivery, so the audit is of one known payload. The
+      // failing one, with its handler's answer open, so the Response
+      // disclosure and the blocks inside it are audited too (#1220).
       await page.goto(
-        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureDenied}`,
       );
 
       const drawer = page.getByRole("dialog", { name: /Webhook event/ });
       await expect(drawer).toBeVisible();
-      await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
+      await expect(drawer).toContainText(SAMPLE_EVENTS.captureDenied);
+      const response = drawer.getByRole("button", { name: /^Response \(/ });
+      await response.click();
+      await expect(response).toHaveAttribute("aria-expanded", "true");
+      await expect(
+        drawer.getByRole("group", { name: "Response body" }),
+      ).toBeVisible();
       // The same axe-core workaround as the test above (#669).
       await fitToViewport(page, drawer);
       await expectNoSeriousA11yViolations(
         page,
-        "/dashboard/webhooks with the payload drawer open",
+        "/dashboard/webhooks with the payload drawer and a handler's answer open",
       );
     });
+  });
+
+  test("an API Requests row with its response headers open has no serious violations (#1220)", async ({
+    page,
+  }) => {
+    // The seeded rate-limited create: its row carries a Retry-After. Reduced
+    // motion, so the trace panel is audited at rest rather than mid-fade
+    // (its enter transition is motion-safe gated, requests-client.tsx).
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ has: page.getByText("429", { exact: true }) })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(
+      page.getByText("Response headers", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/retry-after: 1/)).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with a row's response headers open",
+    );
   });
 
   test("a subscription status reason meets text contrast", async ({
@@ -446,9 +477,15 @@ test.describe("Accessibility", () => {
     await expect(payoutStatus).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("subscriber cancel, plan-change and Simulate menus have no serious violations", async ({
+  test("subscriber cancel, plan-change and Simulate menus, the Advance to date… picker and the Simulated to chip have no serious violations", async ({
     page,
+    request,
   }) => {
+    // A subscriber of this spec's own to advance, so the seeded rows the
+    // other audits read keep their real-time billing.
+    const advanced = await approvedSubscription(request, {
+      email: "a11y-advance@test.example.com",
+    });
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${SAMPLE_SUBSCRIBERS.chen}"]`);
 
@@ -476,6 +513,40 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("Escape");
     await openSimulateMenu(row);
     await expectNoSeriousA11yViolations(page, "the subscriber Simulate menu");
+
+    // The date picker shares the row's Actions cell (#1182), and its input
+    // carries a visible label.
+    await page.keyboard.press("Escape");
+    const advancedRow = page.locator(`tr[id="${advanced}"]`);
+    const picker = advancedRow.getByLabel("Advance billing to");
+    await (
+      await openSimulateMenu(advancedRow)
+    )
+      .getByRole("menuitem", { name: "Advance to date…" })
+      .click();
+    await expect(picker).toBeFocused();
+    await expect(
+      advancedRow.getByText("Advance billing to", { exact: true }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, "the Advance to date… picker");
+
+    // The picker starts on the next billing date, so Advance bills that one
+    // cycle, dated after today: the row shows the chip.
+    await advancedRow.getByRole("button", { name: "Advance" }).click();
+    const chip = advancedRow.getByRole("button", { name: /^Simulated to / });
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveAccessibleName(
+      /\. Billing for this subscription has been simulated up to \d{4}-\d{2}-\d{2}\. Real date: \d{4}-\d{2}-\d{2}\.$/,
+    );
+    const measured = await paintedContrast(chip);
+    expect(
+      measured,
+      `the Simulated to chip is ${measured}:1`,
+    ).toBeGreaterThanOrEqual(4.5);
+    await expectNoSeriousA11yViolations(
+      page,
+      "a row with the Simulated to chip",
+    );
   });
 
   test("dispute forms have no serious violations", async ({ page }) => {

@@ -57,6 +57,52 @@ export type ForwardedRequestHeader = (typeof FORWARD_REQUEST_HEADERS)[number];
 export const LOG_ID_HEADER = "x-paypal-emulator-log-id";
 
 /**
+ * The RESPONSE headers the proxy records on the API Requests row (#1220):
+ * the ones that drive rate-limit, idempotency and cassette debugging after
+ * the fact. PayPal's correlation id, its rate-limit wait, and PayPal
+ * Emulator's own markers for an idempotent replay, a cassette outcome, an
+ * unreadable cassette entry and a poll-mode verification it answered.
+ * https://developer.paypal.com/api/rest/responses/
+ * https://developer.paypal.com/api/rest/reference/rate-limiting/
+ * https://developer.paypal.com/api/rest/reference/idempotency/
+ *
+ * Recording them changes nothing on the wire: the proxy already hands every
+ * one back to the caller. LOG_ID_HEADER is deliberately absent, because it
+ * names the row it would be stored in.
+ *
+ * Widening this list is a decision, like FORWARD_REQUEST_HEADERS above:
+ * every entry is stored and shown on the Requests page and in its exports,
+ * so a header that can carry a credential or a cookie never belongs here.
+ */
+export const RECORDED_RESPONSE_HEADERS = [
+  "content-type",
+  "paypal-debug-id",
+  "retry-after",
+  "x-paypal-emulator-idempotent-replay",
+  "x-paypal-emulator-cassette",
+  "x-paypal-emulator-cassette-unreadable",
+  "x-paypal-emulator-verified-by",
+] as const;
+
+/**
+ * The recorded subset of an answer's headers, names lowercased. Takes the
+ * plain object the proxy builds its answer from, whatever case its keys
+ * arrived in (a cassette stores PayPal's headers as PayPal sent them).
+ */
+export function recordedResponseHeaders(
+  headers: Record<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const key = name.toLowerCase();
+    if ((RECORDED_RESPONSE_HEADERS as readonly string[]).includes(key)) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
  * The REQUEST header a sender inside PayPal Emulator names itself with when it calls
  * the recording proxy (#1052). The proxy records the value in
  * `api_logs.origin`, the way it records `x-paypal-emulator-scenario` in

@@ -82,6 +82,44 @@ export type DeliveryOrigin = "tunnel" | "local" | "unknown";
  */
 export type ForwardTrigger = "delivery" | "retry";
 
+/**
+ * The most of a handler's answer body one forward attempt keeps (#1220).
+ * Enough for a stack trace's first frames, a JSON error object or the top of
+ * a framework's error page; small enough that a handler answering with a
+ * megabyte of HTML costs the store nothing. Here rather than in
+ * lib/forward.ts, which is server-only, because the drawer states the cap.
+ */
+export const HANDLER_RESPONSE_BODY_MAX_BYTES = 4096;
+
+/**
+ * What a handler body that is not text is stored as: its bytes are never
+ * kept. Client-safe beside the cap, so the drawer can tell this stand-in
+ * from a body it shows.
+ */
+export const NON_TEXT_BODY_PLACEHOLDER = "(non-text body, not stored)";
+
+/**
+ * What the developer's handler answered on one forward attempt, as stored
+ * (lib/forward.ts, readHandlerResponse). Present only when an HTTP status
+ * arrived: a transport error, a timeout before any status, and every attempt
+ * recorded before #1220 carry none.
+ *
+ *   body         the first HANDLER_RESPONSE_BODY_MAX_BYTES of the body,
+ *                credentials masked by lib/redact.ts. "" for an empty body,
+ *                a placeholder for a body that is not text.
+ *   truncated    true when the body shown is not the whole answer: it ran
+ *                past the cap, or stopped arriving before it ended.
+ *   contentType  the answer's content-type, when it sent one.
+ *   headers      the allow-listed answer headers (HANDLER_RESPONSE_HEADERS
+ *                in lib/forward.ts), lowercased, values masked and capped.
+ */
+export interface ForwardAttemptResponse {
+  body: string;
+  truncated: boolean;
+  contentType?: string;
+  headers: Record<string, string>;
+}
+
 /** Why the policy refused to relay a delivery. */
 export type ForwardBlockReason =
   | "signature-failed"

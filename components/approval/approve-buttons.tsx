@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type ReactNode,
   useContext,
   useEffect,
   useRef,
@@ -15,6 +16,13 @@ import {
   approveOrderAction,
   type ApproveOrderResult,
 } from "@/app/actions/approval";
+import {
+  approvalRedirectUrl,
+  classifyReturnUrl,
+  type IgnoredReturnUrl,
+  ignoredReturnUrl,
+  type FollowedReturnUrl,
+} from "@/lib/approval-redirect";
 import {
   SDK_SHIM_MESSAGE_SOURCE,
   type SdkShimMessage,
@@ -33,8 +41,13 @@ interface Props {
    * standalone page (`h1` → `h2`) and in the overlay (`h2` → `h3`).
    */
   cardTitleAs: ApprovalTitleTag;
-  /** The order's cancel_url from application_context, if one was supplied. */
+  /**
+   * The cancel_url the create (or revise) call supplied, already through
+   * classifyReturnUrl on the server (lib/emulator/approval-context.ts).
+   */
   cancelUrl?: string;
+  /** A cancel_url the call sent and PayPal Emulator refused to follow. */
+  ignoredCancelUrl?: IgnoredReturnUrl;
   /** Whether a return_url exists — shown in the post-approve explainer. */
   hasReturnUrl: boolean;
   /**
@@ -118,9 +131,98 @@ const COPY: Record<
 const FOCUS_RING =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500";
 
-function withQuery(url: string, params: Record<string, string>): string {
-  const joined = new URLSearchParams(params).toString();
-  return `${url}${url.includes("?") ? "&" : "?"}${joined}`;
+/** Inline code in the end-state sentences. */
+const CODE = "font-mono text-zinc-300";
+/**
+ * A URL as text: wrapped anywhere, so a long return_url cannot overflow the
+ * card at 320 px. Never a link: a refused value must not become clickable.
+ */
+const URL_CODE = `${CODE} break-all`;
+
+/** The two redirect legs, named by the create field that sets each. */
+type Leg = "return_url" | "cancel_url";
+
+/**
+ * The end-state sentence about where the buyer goes next, for every kind
+ * but a setup token, which keeps its own sentence (#1191):
+ *
+ * - a custom-scheme URL was followed: name it, and what silence means;
+ * - a URL was sent and refused: name it, and why, rather than telling the
+ *   developer to pass a field they already passed;
+ * - nothing was sent: the query real PayPal appends for this kind, and the
+ *   field that names the URL for this kind, on create or (for a plan
+ *   change) revise. An order names PayPal's current field first, so an
+ *   order created with experience_context is never told to use the
+ *   deprecated one alone.
+ */
+function ReturnLegSentence({
+  kind,
+  leg,
+  sentTo,
+  refused,
+}: {
+  kind: Exclude<Kind, "setup-token">;
+  leg: Leg;
+  sentTo?: FollowedReturnUrl;
+  refused?: IgnoredReturnUrl;
+}): ReactNode {
+  if (sentTo) {
+    return (
+      <>
+        PayPal Emulator sent the buyer to{" "}
+        <code className={URL_CODE}>{sentTo.ok}</code>. If no app opened, nothing
+        on this device is registered for{" "}
+        <code className={CODE}>{sentTo.scheme}</code>.
+      </>
+    );
+  }
+  if (refused) {
+    return (
+      <>
+        Your <code className={CODE}>{leg}</code>{" "}
+        <code className={URL_CODE}>{refused.value}</code> was ignored:{" "}
+        {refused.reason === "scheme" ? (
+          <>
+            PayPal Emulator does not redirect to{" "}
+            <code className={CODE}>{refused.scheme}</code> URLs.
+          </>
+        ) : (
+          "it is not an absolute URL."
+        )}
+      </>
+    );
+  }
+  const query =
+    kind !== "order"
+      ? "?subscription_id=&ba_token=&token="
+      : leg === "return_url"
+        ? "?token=&PayerID="
+        : "?token=";
+  return (
+    <>
+      {leg === "return_url"
+        ? "With real PayPal the buyer would be redirected to your "
+        : "With real PayPal the buyer would land on your "}
+      <code className={CODE}>{leg}</code>
+      {leg === "cancel_url" && " (your onCancel path)"} with{" "}
+      <code className={CODE}>{query}</code>. Pass{" "}
+      {kind === "order" ? (
+        <>
+          <code className={URL_CODE}>
+            payment_source.paypal.experience_context.{leg}
+          </code>{" "}
+          (or the deprecated{" "}
+          <code className={CODE}>application_context.{leg}</code>) on create
+        </>
+      ) : (
+        <>
+          <code className={CODE}>application_context.{leg}</code> on{" "}
+          {kind === "plan-change" ? "revise" : "create"}
+        </>
+      )}{" "}
+      to test that redirect here too.
+    </>
+  );
 }
 
 /** Subscribing to nothing: `window.opener` is fixed for the page's life. */
@@ -128,10 +230,18 @@ const noSubscribe = () => () => {};
 
 /**
  * The buyer's two real choices. Approve drives the emulator's approve
- * endpoint and then follows the order's return_url (with ?token=&PayerID=
- * appended, like production); Cancel follows cancel_url with ?token= — the
- * exact redirect an app's onCancel handling must survive. Without
- * application_context URLs, both settle into an explanatory end state.
+ * endpoint and then follows the return_url; Cancel follows the cancel_url.
+ * Both carry the query real PayPal appends (lib/approval-redirect.ts):
+ * ?token=&PayerID= (approve) or ?token= (cancel) for an order,
+ * ?subscription_id=&ba_token=&token= on either leg for a subscription or a
+ * plan change. That is the exact redirect an app's return and onCancel
+ * handling must survive.
+ *
+ * A custom-scheme URL (`myapp://…`) is followed too, so a mobile auth
+ * session can be tested offline. The page does not unload for one, so the
+ * card settles into its end state and names where the buyer was sent. A
+ * refused URL is never navigated to; the end state names it and why.
+ * Without either URL, both settle into an explanatory end state.
  *
  * In the SDK shim's popup there is no redirect, as in PayPal's own popup:
  * the page tells the window that opened it and closes, and the shim reads
@@ -143,6 +253,7 @@ export function ApproveButtons({
   kind = "order",
   cardTitleAs,
   cancelUrl,
+  ignoredCancelUrl,
   hasReturnUrl,
   returnsToPayPalEmulator = false,
   cancelsToPayPalEmulator = false,
@@ -150,12 +261,17 @@ export function ApproveButtons({
 }: Props) {
   const [state, setState] = useState<State>("idle");
   const [error, setError] = useState("");
+  // Where a custom-scheme redirect sent the buyer, or the URL refused
+  // instead: what the end state's last sentence names (ReturnLegSentence).
+  const [sentTo, setSentTo] = useState<FollowedReturnUrl>();
+  const [refused, setRefused] = useState<IgnoredReturnUrl>();
   const [isPending, startTransition] = useTransition();
   const copy = COPY[kind];
   // The result card replaces the buttons, so the button that held focus is
   // gone and focus would fall to <body>, telling a screen reader nothing.
   // Focus moves to the result's heading instead, which has it read (#865).
-  // A redirect never gets here: `state` stays idle while the page navigates.
+  // A web redirect never gets here: `state` stays idle while the page
+  // navigates. A custom-scheme redirect does, because the page stays.
   const ResultHeading = cardTitleAs === "h1" ? "h2" : "h3";
   const resultHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -206,6 +322,30 @@ export function ApproveButtons({
     return true;
   }
 
+  /**
+   * Send the buyer to `target`, a return_url or cancel_url with PayPal's
+   * query appended, then settle into `end` unless the page is leaving.
+   *
+   * The server keeps only URLs classifyReturnUrl follows
+   * (lib/emulator/approval-context.ts). This is the layer that navigates,
+   * so it holds the same line itself rather than trusting every caller: a
+   * refused target is reported, never assigned.
+   */
+  function redirect(target: string, end: "approved" | "cancelled") {
+    const verdict = classifyReturnUrl(target);
+    if (verdict && "ok" in verdict) {
+      window.location.assign(verdict.ok);
+      // http(s) unloads the page. Any other scheme hands off to an app, or
+      // to nothing when no app is registered for it, so the card settles
+      // and names where the buyer was sent.
+      if (verdict.scheme === "http:" || verdict.scheme === "https:") return;
+      setSentTo(verdict);
+    } else if (verdict) {
+      setRefused(ignoredReturnUrl(verdict));
+    }
+    setState(end);
+  }
+
   function handleApprove() {
     startTransition(async () => {
       const result: ApproveOrderResult = await approveOrderAction(token);
@@ -226,9 +366,10 @@ export function ApproveButtons({
         return;
       }
       if (result.returnUrl && !settleApprove) {
-        window.location.assign(result.returnUrl);
+        redirect(result.returnUrl, "approved");
         return;
       }
+      setRefused(result.ignoredReturnUrl);
       setState("approved");
     });
   }
@@ -241,9 +382,10 @@ export function ApproveButtons({
       return;
     }
     if (cancelUrl && !settleCancel) {
-      window.location.assign(withQuery(cancelUrl, { token }));
+      redirect(approvalRedirectUrl(cancelUrl, token, "cancelled"), "cancelled");
       return;
     }
+    setRefused(ignoredCancelUrl);
     setState("cancelled");
   }
 
@@ -282,15 +424,12 @@ export function ApproveButtons({
           ) : kind === "setup-token" ? (
             "With real PayPal the buyer would return to the setup token's return_url."
           ) : (
-            <>
-              With real PayPal the buyer would be redirected to your{" "}
-              <code className="font-mono text-zinc-300">return_url</code> with{" "}
-              <code className="font-mono text-zinc-300">
-                ?token=&amp;PayerID=
-              </code>
-              . Pass <code className="font-mono">application_context</code> on
-              create to test that redirect here too.
-            </>
+            <ReturnLegSentence
+              kind={kind}
+              leg="return_url"
+              sentTo={sentTo}
+              refused={refused}
+            />
           )}
         </p>
       </div>
@@ -325,13 +464,12 @@ export function ApproveButtons({
           ) : kind === "setup-token" ? (
             "With real PayPal the buyer would land on the setup token's cancel_url."
           ) : (
-            <>
-              With real PayPal the buyer would land on your{" "}
-              <code className="font-mono text-zinc-300">cancel_url</code> (your
-              onCancel path). Pass{" "}
-              <code className="font-mono">application_context.cancel_url</code>{" "}
-              on create to test that redirect here.
-            </>
+            <ReturnLegSentence
+              kind={kind}
+              leg="cancel_url"
+              sentTo={sentTo}
+              refused={refused}
+            />
           )}
         </p>
       </div>

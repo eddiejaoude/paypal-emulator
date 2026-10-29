@@ -28,7 +28,10 @@ import { RECORDED_ORIGIN_LABELS } from "@/lib/proxy-headers";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
 import { buildPostmanCollection } from "@/lib/postman";
-import { ERROR_INBOX_HREF } from "@/lib/error-groups";
+import {
+  CONNECTION_TEST_LOG_ID_PREFIX,
+  ERROR_INBOX_HREF,
+} from "@/lib/error-groups";
 import {
   explainPayPalError,
   linksSandboxStatus,
@@ -189,6 +192,34 @@ function Body({ title, text }: { title: string; text: string }) {
         label={title}
         className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
       />
+    </section>
+  );
+}
+
+/**
+ * The answer's headers the row recorded (#1220), in the request headers'
+ * style. Two absences read differently: `{}` is an answer that carried none
+ * of the recorded headers, and no field at all is a row written without
+ * them, either before PayPal Emulator kept them or by its own credential
+ * check, which reads PayPal's answer through its HTTP client rather than
+ * the proxy.
+ */
+function ResponseHeaders({ log }: { log: ApiLogEntry }) {
+  const text = log.responseHeaders
+    ? Object.entries(log.responseHeaders)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join("\n") || "(none of the recorded headers were sent)"
+    : log.id.startsWith(CONNECTION_TEST_LOG_ID_PREFIX)
+      ? "Not recorded: PayPal Emulator's own credential checks do not store response headers."
+      : "Not recorded: this call was logged before PayPal Emulator stored response headers.";
+  return (
+    <section>
+      <SectionLabel as="p" className="mb-1.5">
+        Response headers
+      </SectionLabel>
+      <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-zinc-400">
+        {text}
+      </pre>
     </section>
   );
 }
@@ -1069,6 +1100,7 @@ export function RequestsClient({
                                   .join("\n") || "(none)"}
                               </pre>
                             </section>
+                            <ResponseHeaders log={log} />
                             {codeId === log.id && (
                               <section id={`request-code-${log.id}`}>
                                 <SectionLabel as="p" className="mb-1.5">

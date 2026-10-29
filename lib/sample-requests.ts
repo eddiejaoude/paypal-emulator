@@ -33,6 +33,12 @@ const JSON_POST = {
   ...AUTH_BEARER,
   "content-type": "application/json",
 };
+/**
+ * What the emulator answers every one of these with, as the proxy records
+ * it (RECORDED_RESPONSE_HEADERS, #1220). No paypal-debug-id: the emulator
+ * names its debug id in the body only (#852).
+ */
+const JSON_ANSWER = { "content-type": "application/json" };
 
 export function buildSampleApiLogs(): ApiLogEntry[] {
   return [
@@ -47,6 +53,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
         authorization: "Basic ••••••••",
         "content-type": "application/x-www-form-urlencoded",
       },
+      responseHeaders: JSON_ANSWER,
       requestBody: "grant_type=client_credentials",
       responseBody: JSON.stringify({
         access_token: "MOCK-ACCESS-TOKEN",
@@ -68,6 +75,9 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
         ...JSON_POST,
         "paypal-request-id": SAMPLE_RETRY_REQUEST_ID,
       },
+      // The wait a rate-limited caller is told to honour, as the emulator's
+      // own 429 sends it (lib/emulator/wire.ts).
+      responseHeaders: { ...JSON_ANSWER, "retry-after": "1" },
       requestBody: JSON.stringify({
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "149.99" } }],
@@ -93,6 +103,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
         ...JSON_POST,
         "paypal-request-id": SAMPLE_RETRY_REQUEST_ID,
       },
+      responseHeaders: JSON_ANSWER,
       requestBody: JSON.stringify({
         intent: "CAPTURE",
         purchase_units: [{ amount: { currency_code: "USD", value: "149.99" } }],
@@ -119,6 +130,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       target: "emulator",
       debugId: "mock-SAMPLE0422",
       requestHeaders: JSON_POST,
+      responseHeaders: JSON_ANSWER,
       requestBody: "",
       responseBody: JSON.stringify({
         name: "UNPROCESSABLE_ENTITY",
@@ -142,6 +154,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       durationMs: 64,
       target: "emulator",
       requestHeaders: JSON_POST,
+      responseHeaders: JSON_ANSWER,
       requestBody: "",
       responseBody: JSON.stringify({
         id: SAMPLE_ORDERS.chenCaptured,
@@ -171,6 +184,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       target: "emulator",
       debugId: "mock-SAMPLE0404",
       requestHeaders: AUTH_BEARER,
+      responseHeaders: JSON_ANSWER,
       requestBody: "",
       responseBody: JSON.stringify({
         name: "RESOURCE_NOT_FOUND",
@@ -187,6 +201,7 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
       durationMs: 22,
       target: "emulator",
       requestHeaders: AUTH_BEARER,
+      responseHeaders: JSON_ANSWER,
       requestBody: "",
       responseBody: JSON.stringify({
         webhooks: [

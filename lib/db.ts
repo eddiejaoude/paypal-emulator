@@ -788,7 +788,15 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- The Test Lab fault case this delivery was deliberately made to
         -- exercise (FaultCase in lib/webhook-policy.ts, #359). NULL for every
         -- ordinary delivery, which is every row stored before it existed.
-        fault_case TEXT
+        fault_case TEXT,
+        -- What the developer's handler answered on each forward attempt
+        -- (ForwardAttemptResponse, #1220), as a JSON object keyed by the
+        -- attempt's index in attempts ("0", "1", ...). Its own column, not
+        -- a field of each attempt, so the list, feed and stat reads, which
+        -- all read attempts, never load a handler's body. An attempt with no
+        -- key (a transport error, or one recorded before this column) has
+        -- no answer to show.
+        attempt_responses TEXT NOT NULL DEFAULT '{}'
       )`,
       `CREATE INDEX IF NOT EXISTS idx_we_received_at ON webhook_events (received_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_we_type        ON webhook_events (type)`,
@@ -1044,6 +1052,13 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- ALTER below as well, for a file created before it existed.
         credential_kind  TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
+        -- The answer's headers the proxy records (RECORDED_RESPONSE_HEADERS,
+        -- lib/proxy-headers.ts, #1220), as a JSON object. Nullable on
+        -- purpose: NULL is "not recorded" (a row from before this column,
+        -- or a writer that never saw the answer's headers), while '{}' is
+        -- "recorded, none of the listed headers were sent". Added by ALTER
+        -- below as well, for a file created before it existed.
+        response_headers TEXT,
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
         created_at       TEXT NOT NULL
@@ -1485,6 +1500,11 @@ export async function ensureSchema(db: Client): Promise<void> {
   // counts. Same shape as session_id above.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN origin TEXT`);
 
+  // The answer's recorded headers (#1220). Never backfilled: the proxy
+  // passed them back to the caller and kept none, so an older row stays
+  // NULL and the Requests page says they were not recorded.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN response_headers TEXT`);
+
   // The client id kind a developer's token exchange sent (#1192). Never
   // backfilled, and nothing could be: the stored Authorization value is
   // masked, so an older exchange stays NULL and shows no hint. Same shape as
@@ -1563,6 +1583,11 @@ export async function ensureSchema(db: Client): Promise<void> {
   // Nullable and never backfilled: nothing stored before this build was a
   // fault case, so NULL is the true answer for every existing row (#359).
   await addColumn(`ALTER TABLE webhook_events ADD COLUMN fault_case TEXT`);
+  // Never backfilled: an answer nobody read cannot be recovered, so every
+  // existing row reads `{}` and its attempts show no response (#1220).
+  await addColumn(
+    `ALTER TABLE webhook_events ADD COLUMN attempt_responses TEXT NOT NULL DEFAULT '{}'`,
+  );
 
   // The activity watermark starts at the moment this file first opens under
   // a build that has the column, so nothing already stored counts as unseen:

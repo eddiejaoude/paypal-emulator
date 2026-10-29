@@ -9,6 +9,7 @@ import {
   type DeliveryOrigin,
   type EventVerification,
   type FaultCase,
+  type ForwardAttemptResponse,
   type ForwardBlockReason,
   type ForwardTrigger,
   type ProcessedReason,
@@ -56,6 +57,16 @@ export interface ForwardAttempt {
    * #345.
    */
   trigger?: ForwardTrigger;
+  /**
+   * What the handler answered (#1220). Absent on a transport error, on a
+   * timeout before any status arrived, and on every attempt recorded before
+   * the answer was kept.
+   *
+   * Stored in its own column, `attempt_responses`, not in `attempts`: every
+   * list, feed, stat and timeline reads `attempts` and shows none of this,
+   * so only the reads that go through rowToEvent (the drawer's) carry it.
+   */
+  response?: ForwardAttemptResponse;
 }
 
 /**
@@ -299,10 +310,60 @@ function rowToEventSummary(row: Row): ReceivedEventSummary {
   };
 }
 
-/** Only for the reads that SELECT * — the drawer, the poller, the re-base. */
-function rowToEvent(row: Row): ReceivedEvent {
+/**
+ * The attempts with each one's stored answer merged back in (#1220).
+ * `attempt_responses` is keyed by attempt index; an index with no entry (a
+ * transport error, or an attempt recorded before the column existed) reads
+ * back with no `response`, and so does every attempt of a row whose column
+ * is the migrated-in `{}`.
+ */
+function withResponses(
+  attempts: ForwardAttempt[],
+  stored: unknown,
+): ForwardAttempt[] {
+  const responses = parseJson<Record<string, ForwardAttemptResponse>>(
+    stored,
+    {},
+  );
+  return attempts.map((attempt, index) => {
+    const key = String(index);
+    // Own keys only, as isSecretKey in lib/redact.ts reads them.
+    return Object.hasOwn(responses, key)
+      ? { ...attempt, response: responses[key] }
+      : attempt;
+  });
+}
+
+/**
+ * The two columns a list of attempts is stored as: `attempts` without any
+ * answer, and `attempt_responses` holding each answer under its attempt's
+ * index. The reverse of withResponses.
+ */
+function splitAttempts(attempts: readonly ForwardAttempt[]): {
+  attempts: string;
+  responses: string;
+} {
+  const responses: Record<string, ForwardAttemptResponse> = {};
+  const bare = attempts.map(({ response, ...attempt }, index) => {
+    if (response) responses[String(index)] = response;
+    return attempt;
+  });
   return {
-    ...rowToEventSummary(row),
+    attempts: JSON.stringify(bare),
+    responses: JSON.stringify(responses),
+  };
+}
+
+/**
+ * Only for the reads that SELECT * — the drawer, the poller, the re-base.
+ * The one mapper that reads `attempt_responses`: the summary reads list
+ * `attempts` alone, so a feed never loads a handler's answer.
+ */
+function rowToEvent(row: Row): ReceivedEvent {
+  const summary = rowToEventSummary(row);
+  return {
+    ...summary,
+    attempts: withResponses(summary.attempts, row.attempt_responses),
     headers: parseJson<Record<string, string>>(row.headers, {}),
     rawBody: String(row.raw_body ?? ""),
     verificationProfileId: row.verification_profile_id
@@ -359,6 +420,7 @@ const INSERT_COLUMN_NAMES = [
   "related_subscription_id",
   "first_seen_at",
   "fault_case",
+  "attempt_responses",
 ] as const;
 
 const INSERT_COLUMNS = `(${INSERT_COLUMN_NAMES.join(", ")})`;
@@ -396,6 +458,7 @@ function eventInsertArgs(event: ReceivedEvent) {
   // The body is read for its ids HERE and nowhere else: every read takes them
   // from the columns below instead of parsing raw_body again.
   const refs = extractEventRefs(event.rawBody);
+  const attempts = splitAttempts(event.attempts);
   return [
     event.id,
     event.type,
@@ -403,7 +466,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     JSON.stringify(event.headers),
     event.rawBody,
     event.forwarded ? 1 : 0,
-    JSON.stringify(event.attempts),
+    attempts.attempts,
     event.verification ?? "unverified",
     // "unknown" is a read-time reading of a missing value, never a written
     // one: a row PayPal Emulator writes today always knows where it came from.
@@ -429,6 +492,7 @@ function eventInsertArgs(event: ReceivedEvent) {
     // re-base; this is not (see PRESERVED_ON_UPSERT).
     nowIso(),
     event.faultCase ?? null,
+    attempts.responses,
   ];
 }
 
@@ -1014,6 +1078,13 @@ export async function getSampleDeliveries(): Promise<ReceivedEvent[]> {
  * of one event can land together (a tunnel redelivery relayed while an
  * earlier attempt is still in flight, #345), and a read-modify-write keeps
  * only the last of them.
+ *
+ * The handler's answer goes into `attempt_responses` in the SAME statement,
+ * keyed by the new attempt's index (#1220). SQLite evaluates every SET
+ * expression against the row as it was before the UPDATE, so
+ * `json_array_length(attempts)` there is the index the attempt is appended
+ * at, and two concurrent appends can never file an answer under the other's
+ * attempt.
  */
 export async function addAttempt(
   id: string,
@@ -1022,12 +1093,20 @@ export async function addAttempt(
   const db = await getDb();
   const accepted =
     attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
+  const { response, ...bare } = attempt;
+  const answer = response ? JSON.stringify(response) : null;
   const result = await db.execute({
     sql: `UPDATE webhook_events
              SET attempts = json_insert(attempts, '$[#]', json(?)),
+                 attempt_responses = CASE WHEN ? IS NULL
+                   THEN attempt_responses
+                   ELSE json_set(attempt_responses,
+                                 '$."' || json_array_length(attempts) || '"',
+                                 json(?))
+                 END,
                  forwarded = CASE WHEN ? THEN 1 ELSE forwarded END
            WHERE id = ?`,
-    args: [JSON.stringify(attempt), accepted ? 1 : 0, id],
+    args: [JSON.stringify(bare), answer, answer, accepted ? 1 : 0, id],
   });
   // Every attempt is one handler answer in the health history (#353), in the
   // bucket of the attempt itself: a retry an hour later is evidence about
@@ -1179,6 +1258,49 @@ export async function getSubscriptionSaleDeliveries(
   return result.rows.map((row) => ({
     type: String(row.type),
     rawBody: String(row.raw_body),
+    receivedAt: String(row.received_at),
+  }));
+}
+
+/**
+ * The sales half of {@link getSubscriptionSaleDeliveries}, for many
+ * subscriptions in one query: every PAYMENT.SALE.COMPLETED delivered for any
+ * of them, reduced to what dates a sale. The Subscriptions page reads its
+ * whole visible page with this rather than one ledger read per row, and the
+ * customer timeline reads a customer's subscriptions the same way.
+ *
+ * Same rows and the same rule as the ledger (a delivery whose signature
+ * failed is no payment), so a date read from here cannot disagree with
+ * `GET …/transactions`. `createTime` is the sale's own `create_time`, or
+ * null when the body carries none; `saleTimeOf` (lib/emulator/sales.ts)
+ * turns the pair into the sale's time exactly as the ledger does.
+ */
+export async function getSaleCompletedTimes(
+  subscriptionIds: readonly string[],
+): Promise<
+  Array<{
+    subscriptionId: string;
+    saleId: string;
+    createTime: string | null;
+    receivedAt: string;
+  }>
+> {
+  if (subscriptionIds.length === 0) return [];
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT related_subscription_id, resource_id,
+                 json_extract(raw_body, '$.resource.create_time') AS create_time,
+                 received_at
+            FROM webhook_events
+           WHERE type = ? AND verification != 'failed'
+             AND related_subscription_id IN (${subscriptionIds.map(() => "?").join(", ")})
+           ORDER BY received_at ASC`,
+    args: [WEBHOOK_EVENTS.SALE_COMPLETED, ...subscriptionIds],
+  });
+  return result.rows.map((row) => ({
+    subscriptionId: String(row.related_subscription_id),
+    saleId: String(row.resource_id ?? ""),
+    createTime: typeof row.create_time === "string" ? row.create_time : null,
     receivedAt: String(row.received_at),
   }));
 }

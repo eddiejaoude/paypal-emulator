@@ -162,15 +162,23 @@ function buildHarEntry(entry: ApiLogEntry, options: HarOptions): HarEntry {
       statusText: STATUS_TEXT[entry.status] ?? "",
       httpVersion: "HTTP/1.1",
       cookies: [],
-      // The proxy passes response headers back to the caller but stores only
-      // the debug id, so the export states that one rather than inventing a
-      // header set the exchange may not have had.
-      headers: entry.debugId
-        ? [{ name: "paypal-debug-id", value: entry.debugId }]
-        : [],
+      // The headers the row recorded (#1220), masked again on the way out
+      // like the request's. A row recorded before they were kept stores
+      // only the debug id, so the export states that one rather than
+      // inventing a header set the exchange may not have had.
+      headers: entry.responseHeaders
+        ? Object.entries(entry.responseHeaders).map(([name, value]) => ({
+            name,
+            value: maskHeaderValue(name, value),
+          }))
+        : entry.debugId
+          ? [{ name: "paypal-debug-id", value: entry.debugId }]
+          : [],
       content: {
         size: redacted.responseBody.length,
-        mimeType: "application/json",
+        // What the answer said it was when the row recorded it, like the
+        // request's postData; JSON for an older row, as before (#1220).
+        mimeType: mediaType(entry.responseHeaders ?? {}, "application/json"),
         text: redacted.responseBody,
       },
       redirectURL: "",

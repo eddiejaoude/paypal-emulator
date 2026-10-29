@@ -1,7 +1,7 @@
 import { createClient } from "@libsql/client";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { openSimulateMenu, simulate } from "./support/simulate";
 import { focusByTab } from "./support/focus";
@@ -19,6 +19,7 @@ import {
   SAMPLE_SUBSCRIBERS,
 } from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
+import { fmtDate } from "@/lib/format";
 
 /**
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
@@ -31,7 +32,7 @@ import { at } from "@/tests/support/at";
  * @action reactivateSubscriber
  * @action reviseSubscriber
  * @action fireRenewal
- * @action advanceCycles
+ * @action advanceSubscriptionTo
  * @action failNextPayment
  * @action startBillingNow
  * @action expireSubscription
@@ -332,7 +333,7 @@ test.describe("Subscriptions page actions", () => {
   }) => {
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(SARAH_ROW);
-    const trigger = row.getByRole("button", { name: "Simulate" });
+    const trigger = row.getByRole("button", { name: "Simulate", exact: true });
 
     await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
@@ -388,7 +389,7 @@ test.describe("Subscriptions page actions", () => {
     const items = menu.getByRole("menuitem");
     const names = [
       "Renew now",
-      "Renew ×3",
+      "Advance to date…",
       "Fail payment",
       "Refund last payment",
       "Reverse last payment",
@@ -656,39 +657,173 @@ test.describe("Subscriptions page actions", () => {
     await expect(dismiss).toHaveCount(0);
   });
 
-  test("Renew ×3 advances exactly three billing cycles in one click", async ({
+  /** The subscription's next billing day (yyyy-mm-dd), as the API reports it. */
+  async function nextBillingDay(
+    request: APIRequestContext,
+    id: string,
+  ): Promise<string> {
+    const res = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
+    expect(res.status()).toBe(200);
+    const body = (await res.json()) as {
+      billing_info?: { next_billing_time?: string };
+    };
+    const next = body.billing_info?.next_billing_time;
+    expect(next).toBeTruthy();
+    return new Date(next ?? "").toISOString().slice(0, 10);
+  }
+
+  /** `day` (yyyy-mm-dd) moved `days` calendar days, in UTC. */
+  function addDays(day: string, days: number): string {
+    const at = new Date(`${day}T00:00:00Z`);
+    at.setUTCDate(at.getUTCDate() + days);
+    return at.toISOString().slice(0, 10);
+  }
+
+  /** How the Next billing cell writes a day: the page's own formatter. */
+  const billingCellText = (day: string) => fmtDate(`${day}T00:00:00Z`);
+
+  test("Advance to date… bills every weekly cycle due by the date, each sale dated its cycle", async ({
     page,
     request,
   }) => {
-    // A WEEKLY subscriber makes the arithmetic exact: 3 cycles = 21 days.
+    // A WEEKLY subscriber makes the arithmetic exact: 20 days after the next
+    // billing date holds three cycles, and the next one is 21 days on.
+    const email = "advance-to-date@test.example.com";
     const id = await approvedSubscription(request, {
       planId: SAMPLE_PLANS.snackBoxWeekly,
-      email: "renew-x3@test.example.com",
+      email,
     });
+    const first = await nextBillingDay(request, id);
+    const target = addDays(first, 20);
+    const third = addDays(first, 14);
 
     await page.goto("/dashboard/subscriptions");
     const row = page.locator(`tr[id="${id}"]`);
     const billingCell = row.locator("td").nth(5);
-    const beforeText = await billingCell.innerText();
+    await expect(billingCell).toHaveText(billingCellText(first));
 
-    // Renew ×3 is NOT idempotent, so prove hydration with a harmless
-    // client-state interaction first, then click it exactly once.
-    await expect(async () => {
-      await row.getByRole("button", { name: "Change plan" }).click();
-      await expect(
-        row.getByRole("combobox", { name: "Choose a new plan." }),
-      ).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
-    await row.getByRole("button", { name: "Keep" }).click();
+    await simulate(row, "Advance to date…");
+    const input = row.getByLabel("Advance billing to");
+    await expect(input).toBeFocused();
+    // The picker starts on the first date anything bills by.
+    await expect(input).toHaveValue(first);
+    await expect(input).toHaveAttribute("min", first);
+    await input.fill(target);
+    await row.getByRole("button", { name: "Advance" }).click();
 
-    await simulate(row, "Renew ×3");
-    await expect(billingCell).not.toHaveText(beforeText, { timeout: 10_000 });
-
-    const expected = new Date(beforeText);
-    expected.setDate(expected.getDate() + 21);
-    expect(new Date(await billingCell.innerText()).getTime()).toBe(
-      expected.getTime(),
+    const announced = page.getByRole("status", { name: "Action updates" });
+    await expect(announced).toContainText(`3 renewals billed through ${third}`);
+    await expect(announced).toContainText("PAYMENT.SALE.COMPLETED sent");
+    await expect(billingCell).toContainText(
+      billingCellText(addDays(first, 21)),
     );
+    // The chip names the third cycle's date and says, in full, what it means.
+    const chip = row.getByRole("button", { name: /^Simulated to / });
+    await expect(chip).toHaveText(`Simulated to ${third}`);
+    await expect(chip).toHaveAccessibleName(
+      new RegExp(
+        `^Simulated to ${third}\\. Billing for this subscription has been simulated up to ${third}\\. Real date: \\d{4}-\\d{2}-\\d{2}\\.$`,
+      ),
+    );
+
+    // Every sale is dated the cycle it billed, so the transaction list over
+    // the advanced window finds all three.
+    const transactions = await request.get(
+      `${MOCK}/v1/billing/subscriptions/${id}/transactions?start_time=${first}T00:00:00Z&end_time=${target}T23:59:59Z`,
+      { headers: await authed(request) },
+    );
+    expect(transactions.status()).toBe(200);
+    const listed = (await transactions.json()) as {
+      transactions: Array<{ time: string }>;
+    };
+    expect(listed.transactions.map((t) => t.time.slice(0, 10))).toEqual([
+      first,
+      addDays(first, 7),
+      third,
+    ]);
+
+    // And the customer's timeline names the same dates.
+    await page.goto(`/dashboard/customers/${encodeURIComponent(email)}`);
+    for (const day of [first, addDays(first, 7), third]) {
+      await expect(page.getByText(new RegExp(`Billed ${day}`))).toBeVisible();
+    }
+  });
+
+  test("Advance to date… by keyboard: Escape bills nothing, Advance bills, the table never moves", async ({
+    page,
+    request,
+  }) => {
+    const id = await approvedSubscription(request, {
+      planId: SAMPLE_PLANS.snackBoxWeekly,
+      email: "advance-keyboard@test.example.com",
+    });
+    const first = await nextBillingDay(request, id);
+
+    await page.goto("/dashboard/subscriptions");
+    const row = page.locator(`tr[id="${id}"]`);
+    const trigger = row.getByRole("button", { name: "Simulate", exact: true });
+    const menu = row.getByRole("menu", { name: "Simulate" });
+    const advanceItem = menu.getByRole("menuitem", {
+      name: "Advance to date…",
+    });
+    const input = row.getByLabel("Advance billing to");
+    const billingCell = row.locator("td").nth(5);
+    await expect(
+      page.getByRole("columnheader", { name: "Plan", exact: true }),
+    ).toBeVisible();
+    await expect(billingCell).toHaveText(billingCellText(first));
+    // Exact widths, as for the cancel question and the plan picker: the
+    // hidden row buttons keep asking for the same widths while the picker
+    // shares their cell.
+    const columnWidths = await headerWidths(page);
+
+    // Down from the trigger opens the menu on its first item; a press that
+    // lands before hydration opens nothing, so it is retried until it does.
+    await expect(async () => {
+      await trigger.focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await page.keyboard.press("ArrowDown");
+    await expect(advanceItem).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    expect(await headerWidths(page)).toEqual(columnWidths);
+
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(billingCell).toHaveText(billingCellText(first));
+    await expect(
+      row.getByRole("button", { name: /^Simulated to / }),
+    ).toHaveCount(0);
+
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(advanceItem).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(input).toBeFocused();
+    await input.fill(addDays(first, 6));
+    // Tab walks out of the date's own fields (Chromium tabs through month,
+    // day and year) to Keep, then Advance: the picker's buttons are next in
+    // the tab order and nothing hidden under it is.
+    const keep = row.getByRole("button", { name: "Keep" });
+    const advance = row.getByRole("button", { name: "Advance" });
+    const focused = (target: typeof keep) =>
+      target.evaluate((el) => el === document.activeElement);
+    for (let presses = 0; presses < 4 && !(await focused(keep)); presses++) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(keep).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(advance).toBeFocused();
+    expect(await headerWidths(page)).toEqual(columnWidths);
+    await page.keyboard.press("Enter");
+
+    await expect(billingCell).toContainText(billingCellText(addDays(first, 7)));
+    await expect(trigger).toBeFocused();
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
   });
 
@@ -865,7 +1000,7 @@ test.describe("Subscriptions page actions", () => {
     // place a keyboard or screen-reader user is when the row changes under
     // them. Retried for the same reason openSimulateMenu retries its click,
     // a key pressed before hydration does nothing.
-    const trigger = row.getByRole("button", { name: "Simulate" });
+    const trigger = row.getByRole("button", { name: "Simulate", exact: true });
     const menu = row.getByRole("menu", { name: "Simulate" });
     await expect(async () => {
       await trigger.focus();
@@ -906,6 +1041,13 @@ test.describe("Subscriptions page actions", () => {
           : "before the row";
       }),
     ).toBe("after the row");
+    // Workaround for an axe-core defect (#669, #730): by this point the
+    // serial group has added enough rows that the table's horizontal
+    // scroller, a scroll region inside the scrolling <main>, has its
+    // midpoint past the fold at 1280 by 720, and color-contrast throws on the
+    // first header instead of checking the page. Upstream and the
+    // measurement are on fitToViewport.
+    await fitToViewport(page, page.locator("main"));
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/subscriptions after a live cancel",

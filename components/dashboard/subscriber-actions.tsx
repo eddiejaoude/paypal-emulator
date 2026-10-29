@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  startTransition,
   useEffect,
   useId,
   useRef,
@@ -15,7 +16,7 @@ import {
   cancelSubscriber,
   reactivateSubscriber,
   fireRenewal,
-  advanceCycles,
+  advanceSubscriptionTo,
   failNextPayment,
   endTrialNow,
   startBillingNow,
@@ -55,9 +56,16 @@ interface Props {
   inTrial?: boolean;
   /** Offline mode enables the time-travel simulations. */
   offline: boolean;
+  /**
+   * The day (yyyy-mm-dd) the subscription next charges: its trial end while
+   * in a trial, otherwise its next billing date. Nothing bills before it, so
+   * the Advance to date… picker starts there. Absent when nothing is
+   * scheduled.
+   */
+  nextChargeDate?: string | undefined;
 }
 
-type Confirmation = "cancel" | "plan";
+type Confirmation = "cancel" | "plan" | "advance";
 type SuccessDestination = "approval" | "main" | "terminal";
 
 /**
@@ -73,6 +81,7 @@ export function SubscriberActions({
   plans,
   inTrial = false,
   offline,
+  nextChargeDate,
 }: Props) {
   const toast = useToast();
   const { run: runAction, isPending } = useServerAction({
@@ -83,6 +92,8 @@ export function SubscriberActions({
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [changingPlan, setChangingPlan] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState("");
+  const [advancing, setAdvancing] = useState(false);
+  const [advanceDate, setAdvanceDate] = useState("");
   const [successDestination, setSuccessDestination] =
     useState<SuccessDestination | null>(null);
   /** Set after a successful revise — the buyer-consent step. */
@@ -91,8 +102,12 @@ export function SubscriberActions({
   const planQuestionId = useId();
   const planSelectId = useId();
   const planChoiceId = useId();
+  const advanceQuestionId = useId();
+  const advanceInputId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
   const planSelectRef = useRef<HTMLSelectElement>(null);
+  const advanceInputRef = useRef<HTMLInputElement>(null);
+  const simulateRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const changePlanRef = useRef<HTMLButtonElement>(null);
   const approveRef = useRef<HTMLAnchorElement>(null);
@@ -121,6 +136,10 @@ export function SubscriberActions({
       planSelectRef.current?.focus();
       return;
     }
+    if (advancing) {
+      advanceInputRef.current?.focus();
+      return;
+    }
     if (successDestination) {
       const target =
         successDestination === "approval"
@@ -139,9 +158,20 @@ export function SubscriberActions({
     const trigger = returnTo.current;
     if (!trigger) return;
     returnTo.current = null;
-    const triggers = { cancel: cancelRef, plan: changePlanRef };
+    const triggers = {
+      cancel: cancelRef,
+      plan: changePlanRef,
+      advance: simulateRef,
+    };
     triggers[trigger].current?.focus();
-  }, [approveLink, confirmingCancel, changingPlan, status, successDestination]);
+  }, [
+    approveLink,
+    confirmingCancel,
+    changingPlan,
+    advancing,
+    status,
+    successDestination,
+  ]);
 
   // A refresh the developer did not ask for can take the focused control
   // away: the header's live listener re-renders the page for every webhook,
@@ -226,7 +256,8 @@ export function SubscriberActions({
   function dismissConfirmation(confirmation: Confirmation) {
     returnTo.current = confirmation;
     if (confirmation === "cancel") setConfirmingCancel(false);
-    else setChangingPlan(false);
+    else if (confirmation === "plan") setChangingPlan(false);
+    else setAdvancing(false);
   }
 
   function onConfirmationKeyDown(
@@ -250,6 +281,29 @@ export function SubscriberActions({
         toast.success(
           "Plan change requested: the buyer must approve it before BILLING.SUBSCRIPTION.UPDATED fires",
         );
+      },
+      onError: (message) => toast.error(message),
+    });
+  }
+
+  /**
+   * Bill every cycle due by the chosen date. The picker closes on success
+   * and focus goes back to the Simulate button it was opened from, where
+   * every other simulation leaves it; a refusal keeps it open, so the next
+   * date is one edit away. The close is a transition so it commits with
+   * the end of pending (see useServerAction's RunHandlers): a commit ahead
+   * of it would hand focus to a Simulate button still disabled.
+   */
+  function requestAdvance() {
+    const target = advanceDate;
+    runAction(() => advanceSubscriptionTo(subscriptionId, target), {
+      onSuccess: (result) => {
+        startTransition(() => dismissConfirmation("advance"));
+        const cycles = result.cyclesBilled ?? 0;
+        const headline = `${cycles} ${cycles === 1 ? "renewal" : "renewals"} billed through ${result.billedThrough ?? target}`;
+        toast.success(actionMessage(headline, result), {
+          link: actionLink(result),
+        });
       },
       onError: (message) => toast.error(message),
     });
@@ -302,8 +356,21 @@ export function SubscriberActions({
     );
   }
 
-  // The offline simulations for an ACTIVE subscriber. A trial has exactly one
-  // interesting jump (its end); a billing subscription has the renewals.
+  // The offline simulations for an ACTIVE subscriber. A trial has one
+  // interesting jump (its end), or a run of billing from it; a billing
+  // subscription has the renewals.
+  const advanceToDate: Simulation = {
+    label: "Advance to date…",
+    description: inTrial
+      ? "Ends the trial on its date, then bills every cycle due by a date you choose: PAYMENT.SALE.COMPLETED for each."
+      : "Bills every cycle due by a date you choose, each dated its cycle: PAYMENT.SALE.COMPLETED for each.",
+    group: "Billing",
+    onSelect: () => {
+      setSuccessDestination(null);
+      setAdvanceDate(nextChargeDate ?? "");
+      setAdvancing(true);
+    },
+  };
   const simulations: Simulation[] = inTrial
     ? [
         {
@@ -316,6 +383,7 @@ export function SubscriberActions({
               endTrialNow(subscriptionId),
             ),
         },
+        advanceToDate,
       ]
     : [
         {
@@ -325,14 +393,7 @@ export function SubscriberActions({
           onSelect: () =>
             run("Renewal fired", () => fireRenewal(subscriptionId)),
         },
-        {
-          label: "Renew ×3",
-          description:
-            "Bills three cycles in order: PAYMENT.SALE.COMPLETED ×3.",
-          group: "Billing",
-          onSelect: () =>
-            run("3 renewals fired", () => advanceCycles(subscriptionId, 3)),
-        },
+        advanceToDate,
       ];
   simulations.push({
     label: "Fail payment",
@@ -382,11 +443,12 @@ export function SubscriberActions({
   // plan picker laid out on one line that could not wrap more than doubled
   // the column and pushed the table 200px past its container. So the buttons
   // stay mounted in place, hidden and inert, and keep asking for the same
-  // widths, while the cancel question or the plan picker shares their grid
-  // cell and asks for none (contain-inline-size): it takes the width the
-  // buttons already hold and wraps inside it, and the plan select shrinks to
-  // that width rather than past it (max-w-full).
-  const confirming = confirmingCancel || changingPlan;
+  // widths, while the cancel question, the plan picker or the date picker
+  // shares their grid cell and asks for none (contain-inline-size): it takes
+  // the width the buttons already hold and wraps inside it, and the plan
+  // select and the date input shrink to that width rather than past it
+  // (max-w-full).
+  const confirming = confirmingCancel || changingPlan || advancing;
   const chosenPlan = planOptions.find((p) => p.id === selectedPlan);
   return (
     <span {...focusTracking} className="inline-grid">
@@ -488,7 +550,11 @@ export function SubscriberActions({
           </Button>
         )}
         {status === "ACTIVE" && offline && (
-          <SimulateMenu simulations={simulations} disabled={isPending} />
+          <SimulateMenu
+            simulations={simulations}
+            disabled={isPending}
+            triggerRef={simulateRef}
+          />
         )}
         {canCancel && (
           <Button
@@ -575,6 +641,50 @@ export function SubscriberActions({
               aria-describedby={planQuestionId}
             >
               Request change
+            </Button>
+          </span>
+        </span>
+      )}
+      {advancing && (
+        <span
+          className="col-start-1 row-start-1 flex flex-col items-start gap-1 contain-inline-size"
+          onKeyDown={(event) => onConfirmationKeyDown(event, "advance")}
+        >
+          <label
+            id={advanceQuestionId}
+            htmlFor={advanceInputId}
+            className="text-[11px] text-zinc-400"
+          >
+            Advance billing to
+          </label>
+          <input
+            id={advanceInputId}
+            ref={advanceInputRef}
+            type="date"
+            value={advanceDate}
+            min={nextChargeDate}
+            onChange={(e) => setAdvanceDate(e.target.value)}
+            className="max-w-full rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] text-zinc-200 [color-scheme:dark] focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
+          <span className="flex flex-wrap gap-1.5">
+            <Button
+              key="advance-keep"
+              onClick={() => dismissConfirmation("advance")}
+              variant="default"
+              size="sm"
+              aria-describedby={advanceQuestionId}
+            >
+              Keep
+            </Button>
+            <Button
+              key="advance-confirm"
+              onClick={requestAdvance}
+              disabled={isPending || !advanceDate}
+              variant="default"
+              size="sm"
+              aria-describedby={advanceQuestionId}
+            >
+              Advance
             </Button>
           </span>
         </span>

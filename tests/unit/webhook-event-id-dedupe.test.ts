@@ -331,3 +331,92 @@ describe("addAttempt — every attempt of one event is kept", () => {
     expect(stored?.forwarded).toBe(false);
   });
 });
+
+/**
+ * The handler's answer to each attempt (#1220) is stored beside `attempts`,
+ * keyed by index, so a feed read never loads it. These pin that the two
+ * columns cannot drift apart under the same race the append above guards,
+ * and that only the drawer's read merges them.
+ */
+describe("addAttempt — each attempt keeps its own handler answer", () => {
+  const answer = (body: string) => ({
+    body,
+    truncated: false,
+    contentType: "text/plain",
+    headers: { "content-type": "text/plain" },
+  });
+
+  it("files every answer under its own attempt when they land at once", async () => {
+    const eventId = `WH-ANSWERS-${Date.now()}`;
+    const transmissionId = `tx-answers-${eventId}`;
+    const { addEventIfNew, addAttempt, getEvent } = await openStore();
+    await addEventIfNew(delivery({ eventId, transmissionId }));
+    // A transport error in the middle carries no answer, and must not shift
+    // the answers after it onto the wrong attempt.
+    const statuses = [500, 502, null, 200, 404, null, 503, 204];
+
+    await Promise.all(
+      statuses.map((status, i) =>
+        addAttempt(transmissionId, {
+          timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+          targetUrl: "http://127.0.0.1:4599/hooks/paypal",
+          status,
+          latencyMs: i,
+          ...(status === null
+            ? { error: "fetch failed" }
+            : { response: answer(`answer-${i}`) }),
+        }),
+      ),
+    );
+
+    const stored = await getEvent(transmissionId);
+    expect(stored?.attempts).toHaveLength(statuses.length);
+    for (const attempt of stored?.attempts ?? []) {
+      // latencyMs carries the index the attempt was issued with.
+      if (attempt.status === null) {
+        expect(attempt.response).toBeUndefined();
+      } else {
+        expect(attempt.response?.body).toBe(`answer-${attempt.latencyMs}`);
+      }
+    }
+  });
+
+  it("keeps answers out of the list reads and the attempts column", async () => {
+    const eventId = `WH-ANSWERS-LIST-${Date.now()}`;
+    const transmissionId = `tx-answers-list-${eventId}`;
+    const { addEventIfNew, getEvent, getEvents } = await openStore();
+    // Stored with an answered attempt at insert, the way the emulator's
+    // own deliveries arrive (eventInsertArgs splits them the same way).
+    await addEventIfNew({
+      ...delivery({ eventId, transmissionId }),
+      attempts: [
+        {
+          timestamp: new Date().toISOString(),
+          targetUrl: "http://127.0.0.1:4599/hooks/paypal",
+          status: 500,
+          latencyMs: 7,
+          response: answer('{"error":"boom"}'),
+        },
+      ],
+    });
+
+    const listed = (await getEvents()).find((e) => e.id === transmissionId);
+    expect(listed?.attempts).toHaveLength(1);
+    expect(at(listed?.attempts ?? [], 0).response).toBeUndefined();
+
+    const db = await openDb();
+    const raw = await db.execute({
+      sql: `SELECT attempts, attempt_responses FROM webhook_events WHERE id = ?`,
+      args: [transmissionId],
+    });
+    expect(String(at(raw.rows, 0).attempts)).not.toContain("boom");
+    expect(
+      JSON.parse(String(at(raw.rows, 0).attempt_responses)) as unknown,
+    ).toEqual({ "0": answer('{"error":"boom"}') });
+
+    const drawer = await getEvent(transmissionId);
+    expect(at(drawer?.attempts ?? [], 0).response).toEqual(
+      answer('{"error":"boom"}'),
+    );
+  });
+});
