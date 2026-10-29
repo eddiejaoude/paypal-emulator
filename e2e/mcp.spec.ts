@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import type { DashboardStats, HealthCheck } from "@/types";
 import { OFFLINE_PIN_HINT } from "@/lib/mode-copy";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 
 /**
  * The MCP endpoint + its toolbar toggle.
@@ -349,6 +350,44 @@ test.describe("MCP endpoint", () => {
         );
       }
     }
+  });
+
+  test("an MCP tool's write is listed on API Requests as sent by an MCP tool (#1239)", async ({
+    page,
+    request,
+  }) => {
+    await enableMcp(page);
+    const created = await callTool<{ meta: { orderId: string } }>(
+      request,
+      "create_order",
+      { amount: "73.19" },
+    );
+    const orderId = created.meta.orderId;
+
+    // The order's own create, found by the id its answer carries: the MCP
+    // tool sends no HTTP through the proxy, so this row exists only because
+    // the call was recorded where PayPal Emulator sent it. Reduced motion,
+    // so the trace panel is audited at rest rather than mid-fade (its enter
+    // transition is motion-safe gated, requests-client.tsx), as a11y.spec.ts
+    // audits an open row.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/dashboard/requests?q=${encodeURIComponent(orderId)}`);
+    const row = page
+      .locator("tbody tr")
+      .filter({ hasText: "/v2/checkout/orders" })
+      .filter({ hasText: "POST" })
+      .first();
+    await expect(row.getByText("201", { exact: true })).toBeVisible();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(
+      page.getByText(
+        "Sent by PayPal Emulator (MCP tool), not by your app, so Health and the Overview's first session card do not count it.",
+      ),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with an MCP tool's row expanded",
+    );
   });
 
   test.describe("under prefers-reduced-motion", () => {

@@ -2080,6 +2080,9 @@ export async function verifyPayPalWebhookSignature(
         rawJsonBody: requestBody,
         timeoutMs: budget.timeoutMs,
         retries: budget.retries,
+        // Not a dashboard action: this verifies an inbound delivery, and its
+        // verdict is already on the webhook event (#1239).
+        record: false,
       },
     );
     data = res.data;

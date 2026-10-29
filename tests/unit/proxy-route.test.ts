@@ -87,6 +87,8 @@ const REQUEST_ID_ARG = 11;
 const SCENARIO_ARG = 13;
 const ORIGIN_ARG = 14;
 const RESPONSE_HEADERS_ARG = 15;
+const USER_AGENT_ARG = 17;
+const AUTH_ASSERTION_ARG = 18;
 
 /** The answer headers the recorded api_logs row stored (#1220). */
 function loggedResponseHeaders(): Record<string, string> {
@@ -694,6 +696,49 @@ describe("what gets recorded", () => {
         spy.mockRestore();
       }
     });
+  });
+
+  it("records the caller's User-Agent and assertion claims, and forwards neither (#1243)", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
+    // PayPal's documented example assertion: unsigned, payer_id named.
+    const assertion =
+      "ew0KICAiYWxnIjogIm5vbmUiDQp9.ew0KICAiaXNzIjogImNsaWVudF9pZCIsDQogICJwYXllcl9pZCI6ICJtZXJjaGFudF9wYXllcl9pZCINCn0=.";
+
+    await post(
+      proxyRequest("v2/checkout/orders", {
+        headers: {
+          "content-type": "application/json",
+          "user-agent": "PayPal-Node-SDK/1.0",
+          "paypal-auth-assertion": assertion,
+        },
+        body: "{}",
+      }),
+    );
+
+    const forwarded = fetchMock.mock.calls[0]?.[1] as {
+      headers: Record<string, string>;
+    };
+    expect(Object.keys(forwarded.headers)).not.toContain("user-agent");
+    expect(Object.keys(forwarded.headers)).not.toContain(
+      "paypal-auth-assertion",
+    );
+    const insert = loggedInsert();
+    expect(insert.args[USER_AGENT_ARG]).toBe("PayPal-Node-SDK/1.0");
+    expect(JSON.parse(String(insert.args[AUTH_ASSERTION_ARG]))).toEqual({
+      alg: "none",
+      signed: false,
+      iss: "client_id",
+      payer_id: "merchant_payer_id",
+    });
+    // The token itself is in no column of the row.
+    expect(JSON.stringify(insert.args)).not.toContain(assertion);
+  });
+
+  it("stores neither caller field for a call that sent neither header (#1243)", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    await post(proxyRequest("v1/catalogs/products", { method: "GET" }));
+    expect(loggedInsert().args[USER_AGENT_ARG]).toBeNull();
+    expect(loggedInsert().args[AUTH_ASSERTION_ARG]).toBeNull();
   });
 });
 

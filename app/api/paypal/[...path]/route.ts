@@ -8,24 +8,26 @@ import {
 import { rebaseLinkBytes, SANDBOX_LINK_ORIGINS } from "@/lib/proxy-links";
 import { snapshotRefusal } from "@/lib/mode-copy";
 import { sandboxSnapshotActive } from "@/lib/state-store";
-import { addApiLog } from "@/lib/api-log-store";
-import { apiHealthSamples } from "@/lib/health-history";
-import { recordHealthSamples } from "@/lib/health-history-store";
+import {
+  announceApiCall,
+  bodyForLog,
+  debugIdFrom,
+  mediaType,
+  newApiLogId,
+  recordApiCall,
+  recordedRequestHeaders,
+} from "@/lib/api-log-record";
 import { activeRecordingId, noteFocusOrder } from "@/lib/journey-store";
-import { extractResourceRefs } from "@/lib/request-correlation";
-import { redactForStorage, TRUNCATED_SUFFIX } from "@/lib/redact";
 import {
   verifyWebhookDelivery,
   POLL_TRANSMISSION_PREFIX,
 } from "@/lib/emulator/signature";
-import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
 import { forbiddenLocalControl } from "@/lib/request-origin";
 import {
   FORWARD_REQUEST_HEADERS,
   LOG_ID_HEADER,
   ORIGIN_HEADER,
   parsePayPalEmulatorOrigin,
-  recordedResponseHeaders,
 } from "@/lib/proxy-headers";
 import { CASSETTE_MISS_STATUS, cassetteMissBody } from "@/lib/cassette";
 import {
@@ -39,7 +41,6 @@ import {
   recordExchange,
   unreadableCassettes,
 } from "@/lib/cassette-store";
-import { nowIso } from "@/lib/now";
 import {
   isTimeout,
   isUnexpectedRedirect,
@@ -94,11 +95,6 @@ import { classifyClientId, type CredentialKind } from "@/lib/setup-credentials";
  * browser page sent it, and CORS gates reading the answer, not making the
  * call. Server-side clients send no Origin at all.
  */
-
-export const runtime = "nodejs";
-
-const MAX_REQUEST_BODY_STORED = 10_000;
-const MAX_RESPONSE_BODY_STORED = 20_000;
 
 /**
  * The proxy is a debugging tap, not an upload service. The same 1MB ceiling
@@ -158,11 +154,6 @@ function developerCredentialKind(
   const pair = basicCredentials(req.headers);
   return pair ? classifyClientId(pair.clientId) : undefined;
 }
-
-function truncate(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}${TRUNCATED_SUFFIX}` : text;
-}
-
 /**
  * Names the cassette-directory entries replay could not read, on the answer
  * that request got.
@@ -185,20 +176,6 @@ function setCassetteHeader(
   value: CassetteHeaderValue,
 ): void {
   headers["x-paypal-emulator-cassette"] = value;
-}
-
-/** The interesting request headers, with credential values redacted. */
-function redactedHeaders(req: Request): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const name of FORWARD_REQUEST_HEADERS) {
-    const value = req.headers.get(name);
-    if (!value) continue;
-    out[name] =
-      name === "authorization"
-        ? `${value.split(" ")[0] ?? "Bearer"} ••••••••`
-        : value;
-  }
-  return out;
 }
 
 /**
@@ -235,42 +212,6 @@ async function readBodyCapped(
     offset += chunk.byteLength;
   }
   return body.buffer;
-}
-
-/** The media type alone: "application/json; charset=utf-8" → "application/json". */
-function mediaType(contentType: string | null): string {
-  return (contentType?.split(";")[0] ?? "").trim().toLowerCase();
-}
-
-/**
- * The body as the log should hold it. Text is decoded; anything else is
- * described, because a PNG forced through a UTF-8 decoder is neither
- * readable nor recoverable — and the bytes the target got were fine.
- */
-function bodyForLog(bytes: Uint8Array, contentType: string | null): string {
-  if (bytes.byteLength === 0) return "";
-  const type = mediaType(contentType);
-  const textual =
-    type === "application/json" ||
-    type === "application/x-www-form-urlencoded" ||
-    type.endsWith("+json") ||
-    type.startsWith("text/");
-  if (textual) return new TextDecoder().decode(bytes);
-  return `<binary ${type || "unknown type"}, ${bytes.byteLength} bytes>`;
-}
-
-function extractDebugId(
-  responseBody: string,
-  res: Response,
-): string | undefined {
-  const headerId = res.headers.get("paypal-debug-id");
-  if (headerId) return headerId;
-  try {
-    const parsed = JSON.parse(responseBody) as { debug_id?: string };
-    return typeof parsed.debug_id === "string" ? parsed.debug_id : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 async function handle(req: Request): Promise<Response> {
@@ -340,7 +281,7 @@ async function handle(req: Request): Promise<Response> {
   const sessionId = await activeRecordingId().catch(() => null);
 
   /** The row every `record()` below writes, named on the answer too. */
-  const logId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const logId = newApiLogId();
   /**
    * The API Explorer test scenario this call was sent under (#351), from
    * PayPal Emulator's own `x-paypal-emulator-scenario` header. Like the session id it is
@@ -371,7 +312,10 @@ async function handle(req: Request): Promise<Response> {
 
   /**
    * The single way this route records anything: same id, same masked headers,
-   * same redaction pass, same UI nudge, whatever the outcome was.
+   * same redaction pass, same UI nudge, whatever the outcome was. The shared
+   * steps are lib/api-log-record.ts's, which MCP tools and dashboard actions
+   * record through too (#1239); the observed-order write and the focus stamp
+   * below are the proxy's alone.
    */
   const record = async (outcome: {
     status: number;
@@ -395,29 +339,8 @@ async function handle(req: Request): Promise<Response> {
      */
     responseHeaders: Record<string, string>;
   }): Promise<void> => {
-    const redacted = redactForStorage({
-      path: pathWithQuery,
-      requestBody: requestLogBody,
-      responseBody: outcome.responseBody,
-    });
-    // Extracted from the WHOLE redacted answer, before the storage
-    // truncation below. A Transaction Search page runs to tens of kilobytes
-    // and the stored copy stops mid-string, so JSON.parse of it fails and
-    // the ids in it are lost rather than partly kept (found in review).
     // Read once here because the focus stamp below reads the same order id.
-    const resourceRefs = extractResourceRefs({
-      path: pathWithQuery,
-      responseBody: redacted.responseBody,
-    });
-    const createdAt = nowIso();
-    // The copy the log stores, and the copy the health history classifies:
-    // the same string, so a call's counted class and the class a later read
-    // of its row gives can never disagree.
-    const storedResponseBody = truncate(
-      redacted.responseBody,
-      MAX_RESPONSE_BODY_STORED,
-    );
-    await addApiLog({
+    const { resourceRefs } = await recordApiCall({
       id: logId,
       method: req.method,
       path: pathWithQuery,
@@ -425,9 +348,8 @@ async function handle(req: Request): Promise<Response> {
       durationMs: outcome.durationMs,
       target: outcome.target ?? target,
       debugId: outcome.debugId,
-      // The caller's own idempotency key, stored in a column of its own so
-      // "which calls carried this id" is an indexed lookup rather than a
-      // LIKE over the stored header blob. Sent as-is or not at all: a
+      targetMs: outcome.targetMs,
+      // The caller's own idempotency key. Sent as-is or not at all: a
       // request with no header records none, never a placeholder, because a
       // placeholder is a value a later reader would match on (issue #283
       // item 14). Trimmed only, never truncated — an id cut short is a
@@ -441,9 +363,7 @@ async function handle(req: Request): Promise<Response> {
       // every proxied offline call and log PayPal Emulator's own calls as the
       // developer's.
       requestId: req.headers.get("paypal-request-id")?.trim() || undefined,
-      // The recording this call belongs to, resolved above. Spread rather
-      // than written as `undefined`, so a call recorded with no recording
-      // open stores NULL: the absence is the answer (#444).
+      // The recording this call belongs to, resolved above (#444).
       ...(sessionId ? { sessionId } : {}),
       ...(scenarioId ? { scenarioId } : {}),
       ...(origin ? { origin } : {}),
@@ -452,29 +372,17 @@ async function handle(req: Request): Promise<Response> {
       ...(credentialKind && (outcome.target ?? target) !== "cassette"
         ? { credentialKind }
         : {}),
-      requestHeaders: redactedHeaders(req),
-      responseHeaders: recordedResponseHeaders(outcome.responseHeaders),
-      requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),
-      responseBody: storedResponseBody,
-      resourceRefs,
-      createdAt,
-    }).catch(() => undefined);
-    // The health history counts what the developer's app did through the
-    // proxy (#353), so a call PayPal Emulator sent itself adds no sample, the same
-    // way its credential test never does (#1052). The row above is still
-    // written: the call happened and the log is where it is inspected.
-    if (!origin) {
-      await recordHealthSamples(
-        apiHealthSamples({
-          at: createdAt,
-          status: outcome.status,
-          responseBody: storedResponseBody,
-          ...(outcome.targetMs === undefined
-            ? {}
-            : { targetMs: outcome.targetMs }),
-        }),
-      );
-    }
+      requestHeaders: recordedRequestHeaders((name) => req.headers.get(name)),
+      responseHeaders: outcome.responseHeaders,
+      requestBody: requestLogBody,
+      responseBody: outcome.responseBody,
+      // Recorded, never forwarded (#1243): neither is in
+      // FORWARD_REQUEST_HEADERS, and the recorder keeps only the masked agent
+      // and the assertion's named claims, never the token.
+      userAgentHeader: req.headers.get("user-agent") ?? undefined,
+      authAssertionHeader:
+        req.headers.get("paypal-auth-assertion") ?? undefined,
+    });
 
     // An order PayPal Emulator watched pass through on its way back to the developer's
     // app is real, and Transaction Search will not report it for hours yet —
@@ -550,17 +458,7 @@ async function handle(req: Request): Promise<Response> {
       }
     }
 
-    eventBus.emit(REFRESH_UI);
-
-    // The typed half of the same nudge (#523): the generic frame above
-    // still drives the refresh; this one says WHAT moved — a call from the
-    // developer's app out through the proxy — so listeners can paint the
-    // transfer rather than re-reading to find it.
-    emitTransfer({
-      kind: "api-request",
-      direction: "outbound",
-      outcome: outcome.status >= 200 && outcome.status < 400 ? "ok" : "failed",
-    });
+    announceApiCall(outcome.status);
   };
 
   // Forward the request as-is (selected headers only, no hop-by-hop noise).
@@ -853,7 +751,7 @@ async function handle(req: Request): Promise<Response> {
     durationMs,
     targetMs: durationMs,
     responseBody: responseLogBody,
-    debugId: extractDebugId(responseLogBody, res),
+    debugId: debugIdFrom(res.headers.get("paypal-debug-id"), responseLogBody),
     responseHeaders,
   });
 
