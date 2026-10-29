@@ -56,10 +56,13 @@ function PanelWithLinkAndSelect() {
 }
 
 /**
- * A panel whose last control is `last`, with a control on the page behind
- * the dialog to escape to (#806). A natively disabled control can never be
- * the active element, so a cycle that counted one as its end never saw Tab
- * leave the real last control, and focus walked out of the dialog.
+ * A panel whose last element is `last`, with a control on the page behind
+ * the dialog to escape to. A natively disabled control can never be the
+ * active element, so a cycle that counted one as its end never saw Tab
+ * leave the real last control, and focus walked out of the dialog (#806).
+ * `last` is a control for the #806 cases and a `tabIndex={-1}` heading for
+ * the #865 ones; either way the Page behind button is what Tab escapes to
+ * when the trap is wrong.
  */
 function PanelEndingWith({ last }: { last: React.ReactNode }) {
   return (

@@ -8,8 +8,9 @@
  * dialog.
  *
  * Called directly rather than through a dialog so both ends can be put
- * around the heading: every real dialog starts with its Close button, so a
- * heading before the first control only exists here.
+ * around the heading: every real dialog opens with a control in its cycle
+ * (a Close button, or the command palette's search input), so a heading
+ * before the first control only exists here.
  */
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
