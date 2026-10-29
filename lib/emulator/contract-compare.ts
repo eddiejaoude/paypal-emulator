@@ -37,7 +37,7 @@
 
 import pkg from "@/package.json";
 import upstream from "@/lib/emulator/openapi/specs/upstream.json";
-import { TRUNCATED_SUFFIX } from "@/lib/api-log-store";
+import { TRUNCATED_SUFFIX } from "@/lib/redact";
 import { CASSETTE_MISS_STATUS } from "@/lib/cassette";
 import { scrub } from "@/lib/scrub";
 import { VENDORED_SPECS } from "@/lib/emulator/openapi";

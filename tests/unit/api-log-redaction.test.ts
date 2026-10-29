@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redactForStorage } from "@/lib/redact";
+import { maskHeaderValue, redactForStorage } from "@/lib/redact";
 
 /**
  * redactForStorage is the one gate between a recorded exchange and the SQLite
@@ -389,5 +389,69 @@ describe("redactForStorage — every other path", () => {
         }).requestBody,
       ).toBe(requestBody);
     }
+  });
+});
+
+/**
+ * What a webhook handler answers is stored too (#1220), through the same
+ * rule, and it is less tidy than PayPal's answers: an error object that
+ * echoes a header, an HTML error page, a body cut off at the cap.
+ */
+describe("redactForStorage — a handler's answer (#1220)", () => {
+  const stored = (responseBody: string) =>
+    redactForStorage({ path: "", requestBody: "", responseBody }).responseBody;
+
+  it("masks a credential inside a JSON string value", () => {
+    const body = stored(
+      JSON.stringify({ error: "Authorization: Bearer abc.def rejected" }),
+    );
+    expect(body).not.toContain("abc.def");
+    expect(JSON.parse(body)).toEqual({
+      error: `Authorization: Bearer ${MASK} rejected`,
+    });
+  });
+
+  it("masks a credential an HTML error page printed", () => {
+    const body = stored(
+      '<html><pre>Authorization: Basic dXNlcjpwYXNz\n"refresh_token":"r-1"</pre></html>',
+    );
+    expect(body).not.toContain("dXNlcjpwYXNz");
+    expect(body).not.toContain("r-1");
+    expect(body.startsWith("<html>")).toBe(true);
+  });
+
+  it("masks a secret whose value the end of the text cut off", () => {
+    const body = stored('{"ok":false,"access_token":"paypal-emulator-mock');
+    expect(body).not.toContain("paypal-emulator-mock");
+    expect(body).toBe(`{"ok":false,"access_token":"${MASK}`);
+    // Idempotent like every other rule here.
+    expect(stored(body)).toBe(body);
+  });
+});
+
+describe("maskHeaderValue", () => {
+  it("keeps an authorization scheme and masks its credential", () => {
+    expect(maskHeaderValue("Authorization", "Bearer abc")).toBe(
+      `Bearer ${MASK}`,
+    );
+  });
+
+  it("masks the userinfo and credential parameters of a location", () => {
+    expect(
+      maskHeaderValue(
+        "location",
+        "https://u:pw@app.test/cb?state=s&access_token=t#id_token=i",
+      ),
+    ).toBe(
+      `https://${MASK}@app.test/cb?state=s&access_token=${MASK}#id_token=${MASK}`,
+    );
+    // An ordinary redirect keeps every byte.
+    expect(maskHeaderValue("Location", "/thanks?order=ORD-1")).toBe(
+      "/thanks?order=ORD-1",
+    );
+  });
+
+  it("leaves every other header alone", () => {
+    expect(maskHeaderValue("retry-after", "30")).toBe("30");
   });
 });
