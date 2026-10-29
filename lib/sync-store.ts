@@ -1560,7 +1560,9 @@ export async function insertProduct(product: Product): Promise<void> {
       product.description,
       product.type,
       product.category,
-      product.createdAt,
+      // Normalised as planInsert's is: getSyncedProducts orders this column
+      // as TEXT, and `raw` keeps the value as it arrived (#911).
+      toUtcIso(product.createdAt),
       JSON.stringify(product),
     ],
   });
@@ -1588,7 +1590,7 @@ export async function replaceProducts(products: Product[]): Promise<void> {
           product.description,
           product.type,
           product.category,
-          product.createdAt,
+          toUtcIso(product.createdAt),
           JSON.stringify(product),
         ],
       })),
@@ -1631,7 +1633,9 @@ export async function replaceWebhookEndpoints(
           e.id,
           e.url,
           JSON.stringify(e.events),
-          e.createdAt,
+          // Normalised as planInsert's is: getSyncedWebhookEndpoints orders
+          // this column as TEXT, and `raw` keeps the value as it arrived (#911).
+          toUtcIso(e.createdAt),
           JSON.stringify(e),
         ],
       })),
@@ -1667,7 +1671,7 @@ export async function insertWebhookEndpoint(
       endpoint.id,
       endpoint.url,
       JSON.stringify(endpoint.events),
-      endpoint.createdAt,
+      toUtcIso(endpoint.createdAt),
       JSON.stringify(endpoint),
     ],
   });
