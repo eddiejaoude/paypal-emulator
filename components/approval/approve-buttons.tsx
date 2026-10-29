@@ -65,9 +65,10 @@ type State = "idle" | "approved" | "cancelled" | "error";
  * purpose: `approveOrderAction` is reached from the interstitial with a
  * token, and a token does not say what it approves. This component is the
  * layer where that objection does not hold. It is handed `kind`, and
- * components/approval/approval-card.tsx mounts it with `subscription` and
- * `plan-change`, so a hard-coded "that order" was wrong on two of the three
- * surfaces (#495 review, 4046799964).
+ * components/approval/approval-card.tsx mounts it with `setup-token`,
+ * `plan-change` and `subscription` as well as `order`, so a hard-coded
+ * "that order" is wrong on three of the four surfaces (#495 review,
+ * 4046799964).
  */
 const COPY: Record<
   Kind,
