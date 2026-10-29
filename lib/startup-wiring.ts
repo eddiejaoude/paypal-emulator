@@ -125,8 +125,8 @@ export function wiringJson(wiring: StartupWiring): WiringJson {
     ...wiringUrls(wiring.origin),
     ...(wiring.target.kind === "emulator" && {
       emulatorCredentials: {
-        clientId: EMULATOR_CREDENTIAL,
-        clientSecret: EMULATOR_CREDENTIAL,
+        clientId: EMULATOR_CLIENT_ID,
+        clientSecret: EMULATOR_CLIENT_ID,
       },
     }),
   };
