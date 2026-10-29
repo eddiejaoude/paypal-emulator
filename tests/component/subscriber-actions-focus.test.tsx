@@ -19,8 +19,9 @@ import {
   waitFor,
   type RenderResult,
 } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import {
+  advanceSubscriptionTo,
   cancelSubscriber,
   reviseSubscriber,
   type ReviseSubscriberResult,
@@ -36,7 +37,7 @@ vi.mock("@/app/actions/subscription", () => ({
   cancelSubscriber: vi.fn(),
   reactivateSubscriber: vi.fn(),
   fireRenewal: vi.fn(),
-  advanceCycles: vi.fn(),
+  advanceSubscriptionTo: vi.fn(),
   failNextPayment: vi.fn(),
   endTrialNow: vi.fn(),
   startBillingNow: vi.fn(),
@@ -320,5 +321,96 @@ describe("subscriber row focus when a refresh removes its controls (#1096)", () 
     await refresh(view, { status: "CANCELLED" });
 
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+/**
+ * Advance to date… opens an inline date picker in the row, with the plan
+ * picker's focus contract (#1182): the input takes focus, and Keep or
+ * Escape hands it back to the Simulate button the picker came from.
+ */
+describe("the Advance to date… picker", () => {
+  let layout: { mockRestore: () => void };
+  beforeEach(() => {
+    layout = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ x: 600, y: 100, width: 80 }));
+  });
+  afterEach(() => layout.mockRestore());
+
+  /** Opens the picker from the keyboard: Simulate, down to the item, Enter. */
+  async function openPicker(user: UserEvent): Promise<HTMLInputElement> {
+    screen.getByRole("button", { name: /Simulate/ }).focus();
+    await user.keyboard("{ArrowDown}");
+    const item = await screen.findByRole("menuitem", {
+      name: "Advance to date…",
+    });
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(document.activeElement).toBe(item));
+    await user.keyboard("{Enter}");
+    const input = await screen.findByLabelText("Advance billing to");
+    if (!(input instanceof HTMLInputElement)) throw new Error("no date input");
+    return input;
+  }
+
+  it("happy path: focus moves to the date, which starts at the next charge date", async () => {
+    render(row({ nextChargeDate: "2026-11-01" }));
+    const input = await openPicker(userEvent.setup());
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.type).toBe("date");
+    expect(input.value).toBe("2026-11-01");
+    expect(input.min).toBe("2026-11-01");
+  });
+
+  it.each([
+    ["Escape", (user: UserEvent) => user.keyboard("{Escape}")],
+    [
+      "Keep",
+      (user: UserEvent) =>
+        user.click(screen.getByRole("button", { name: "Keep" })),
+    ],
+  ])(
+    "boundary: %s closes it, bills nothing and returns focus to Simulate",
+    async (_name, dismiss) => {
+      const user = userEvent.setup();
+      render(row({ nextChargeDate: "2026-11-01" }));
+      const input = await openPicker(user);
+      await waitFor(() => expect(document.activeElement).toBe(input));
+      await dismiss(user);
+
+      expect(screen.queryByLabelText("Advance billing to")).toBeNull();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("button", { name: /Simulate/ }),
+        ),
+      );
+      expect(advanceSubscriptionTo).not.toHaveBeenCalled();
+    },
+  );
+
+  it("happy path: Advance bills to the chosen date and reports how far", async () => {
+    vi.mocked(advanceSubscriptionTo).mockResolvedValueOnce({
+      success: true,
+      firedEvent: "PAYMENT.SALE.COMPLETED",
+      nextBillingDate: "2027-03-01",
+      cyclesBilled: 4,
+      billedThrough: "2027-02-01",
+    });
+    const user = userEvent.setup();
+    render(row({ nextChargeDate: "2026-11-01" }));
+    const input = await openPicker(user);
+    fireEvent.change(input, { target: { value: "2027-02-15" } });
+    await user.click(screen.getByRole("button", { name: "Advance" }));
+
+    expect(advanceSubscriptionTo).toHaveBeenCalledWith("I-FOCUS", "2027-02-15");
+    expect(
+      await screen.findByText(/4 renewals billed through 2027-02-01/),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Advance billing to")).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: /Simulate/ }),
+      ),
+    );
   });
 });

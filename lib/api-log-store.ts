@@ -30,6 +30,7 @@ import {
 } from "./error-groups";
 import type { ApiOutcome, TimeRange } from "./health-history";
 import { parseRecordedOrigin, type RecordedOrigin } from "./proxy-headers";
+import { isCredentialKind, type CredentialKind } from "./setup-credentials";
 
 /**
  * Recorded API requests — everything that flows through the /api/paypal
@@ -84,8 +85,26 @@ export interface ApiLogEntry {
    * sender), still PayPal Emulator's (parseRecordedOrigin).
    */
   origin?: RecordedOrigin;
+  /**
+   * What kind of client id the developer's app sent on this token exchange
+   * (lib/setup-credentials.ts `classifyClientId`, #1192): never the id
+   * itself and never the secret. Set by the proxy only on `POST
+   * /v1/oauth2/token` with no `origin` and a Basic header that parses.
+   * Absent on every other row and on a row recorded before the column
+   * existed: neither can be classified after the fact, because the stored
+   * Authorization value is masked (lib/db.ts).
+   */
+  credentialKind?: CredentialKind;
   /** Redacted, interesting-only request headers. */
   requestHeaders: Record<string, string>;
+  /**
+   * The answer's headers the proxy records (RECORDED_RESPONSE_HEADERS in
+   * lib/proxy-headers.ts, #1220), lowercased. Two different absences:
+   * `undefined` is "not recorded" (a row from before the column existed, or
+   * a writer that never saw the answer's headers), and `{}` is "recorded,
+   * and none of the listed headers were sent".
+   */
+  responseHeaders?: Record<string, string>;
   requestBody: string;
   responseBody: string;
   createdAt: string;
@@ -108,13 +127,6 @@ const MAX_LOGS = 500;
 /** How many inserts pass between trims. */
 const PRUNE_EVERY = 50;
 
-/**
- * What the recording proxy appends to a body it cut at its storage cap, so a
- * reader can tell a stored body was truncated before trying to parse it
- * (the sandbox comparison refuses one by name, lib/emulator/contract-compare.ts).
- */
-export const TRUNCATED_SUFFIX = "… [truncated]";
-
 function rowToEntry(row: Row): ApiLogEntry {
   return {
     id: String(row.id),
@@ -126,12 +138,24 @@ function rowToEntry(row: Row): ApiLogEntry {
     debugId: row.debug_id ? String(row.debug_id) : undefined,
     requestId: row.request_id ? String(row.request_id) : undefined,
     requestHeaders: parseJson<Record<string, string>>(row.request_headers, {}),
+    // NULL stays undefined: "not recorded" is not "none were sent".
+    ...(row.response_headers == null
+      ? {}
+      : {
+          responseHeaders: parseJson<Record<string, string>>(
+            row.response_headers,
+            {},
+          ),
+        }),
     requestBody: String(row.request_body),
     responseBody: String(row.response_body),
     createdAt: String(row.created_at),
     ...(row.session_id ? { sessionId: String(row.session_id) } : {}),
     ...(row.scenario_id ? { scenarioId: String(row.scenario_id) } : {}),
     ...withOrigin(row.origin),
+    ...(isCredentialKind(row.credential_kind)
+      ? { credentialKind: row.credential_kind }
+      : {}),
   };
 }
 
@@ -206,8 +230,9 @@ function apiLogStatements(entry: ApiLogEntry) {
       sql: `INSERT OR REPLACE INTO api_logs
             (id, method, path, status, duration_ms, target, debug_id,
              request_headers, request_body, response_body, created_at,
-             request_id, session_id, scenario_id, origin)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             request_id, session_id, scenario_id, origin, response_headers,
+             credential_kind)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         entry.id,
         entry.method,
@@ -224,6 +249,8 @@ function apiLogStatements(entry: ApiLogEntry) {
         entry.sessionId ?? null,
         entry.scenarioId ?? null,
         entry.origin ?? null,
+        entry.responseHeaders ? JSON.stringify(entry.responseHeaders) : null,
+        entry.credentialKind ?? null,
       ],
     },
     ...refs.map((ref, position) => ({
@@ -736,6 +763,40 @@ export async function hasDeveloperProxyCall(): Promise<boolean> {
     ],
   });
   return result.rows.length > 0;
+}
+
+/** The newest token exchange the developer's app sent, as the hint reads it. */
+export interface DeveloperTokenExchange {
+  id: string;
+  target: string;
+  credentialKind: CredentialKind;
+  createdAt: string;
+}
+
+/**
+ * The newest token exchange the developer's app sent through the proxy with
+ * a classified client id (#1192), or null when there is none in the
+ * retained window. A row PayPal Emulator sent itself carries an `origin`
+ * and no stamp, and both are asked for anyway so the rule reads here. A
+ * stored kind this build does not know reads as none: the hint has nothing
+ * true to say about it.
+ */
+export async function latestDeveloperTokenExchange(): Promise<DeveloperTokenExchange | null> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT id, target, credential_kind, created_at FROM api_logs
+      WHERE credential_kind IS NOT NULL AND origin IS NULL
+      ORDER BY created_at DESC, id DESC
+      LIMIT 1`,
+  );
+  const row = result.rows[0];
+  if (!row || !isCredentialKind(row.credential_kind)) return null;
+  return {
+    id: String(row.id),
+    target: String(row.target),
+    credentialKind: row.credential_kind,
+    createdAt: String(row.created_at),
+  };
 }
 
 /** Enough of a recorded call to list it beside the resource it named. */

@@ -48,6 +48,8 @@ import { RequestsFilter } from "@/components/dashboard/requests-filter";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
 import pkg from "@/package.json";
 import { firstParam } from "@/lib/search-params";
+import { CredentialTargetHint } from "@/components/dashboard/credential-target-hint";
+import { credentialHintForRender } from "@/lib/credential-hint";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -148,16 +150,22 @@ export default async function RequestsPage({
   // An empty filter is an empty WHERE clause (filterWhere in
   // lib/api-log-store.ts), so the unfiltered list pages through the same
   // query and count as a filtered one.
-  const [{ logs, total }, mode, savedViews, developerCall] = await Promise.all([
-    getApiLogPage(filter, { limit: pageSize, offset: (page - 1) * pageSize }),
-    getMode(),
-    getSavedRequestViews(),
-    // Whether the developer's own app has called the proxy, the Overview's
-    // Connect your app tick (#1027): seeded samples, the credential test and
-    // calls PayPal Emulator sent itself are left out. Until it has, the setup
-    // card is the page's first instruction; after, it folds away (#1231).
-    hasDeveloperProxyCall(),
-  ]);
+  const [{ logs, total }, mode, savedViews, developerCall, credentialHint] =
+    await Promise.all([
+      getApiLogPage(filter, {
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
+      }),
+      getMode(),
+      getSavedRequestViews(),
+      // Whether the developer's own app has called the proxy, the Overview's
+      // Connect your app tick (#1027): seeded samples, the credential test
+      // and calls PayPal Emulator sent itself are left out. Until it has, the
+      // setup card is the page's first instruction; after, it folds away
+      // (#1231).
+      hasDeveloperProxyCall(),
+      credentialHintForRender(),
+    ]);
   // Every kind this id has been named as, asked of the whole table rather
   // than read off the rows on screen: an id with 24 calls said one kind on
   // page 1 and two on page 2, and offered a timeline link on the page where
@@ -292,6 +300,10 @@ export default async function RequestsPage({
           </div>
         )}
       </div>
+
+      {/* The app's credentials and the API target disagree (#1192): above
+          the list it explains, filtered or not. */}
+      {credentialHint && <CredentialTargetHint hint={credentialHint} />}
 
       <SetupCallout envSnippet={envSnippet} folded={developerCall} />
 

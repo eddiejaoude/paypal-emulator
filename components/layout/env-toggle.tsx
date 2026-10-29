@@ -1,6 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { switchToSandbox, loadMockData, syncAll } from "@/app/actions/sync";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -74,42 +80,113 @@ export function EnvToggle({
 }: Props) {
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
+  const [isSyncing, startSyncTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  /**
+   * Set by a forward switch to a never-synced sandbox once the switch has
+   * landed, and read when the layout it revalidated commits: the first sync
+   * starts from there, outside the switch's transition (see the effect).
+   */
+  const firstSyncDue = useRef(false);
 
   const target: PayPalEmulatorMode = mode === "offline" ? "sandbox" : "offline";
   const willSync = mode === "offline" && targetNeverSynced;
 
   /**
-   * The flip itself. `firstSync` pulls sandbox's first batch so one click
-   * lands on data instead of empty dashboards; Undo passes false — reversing
-   * a switch must never fetch anything the developer didn't ask for, and on
-   * the way back to the emulator there is nothing to fetch at all.
+   * The flip itself, and nothing after it. Returns false when the switch was
+   * refused, having set the inline error.
    *
-   * Returns false when the switch was refused, having set the inline error.
+   * The first sync is NOT run here (#962). Next resolves the action before
+   * it commits the layout the action revalidated, and that commit is a
+   * transition update made while this async transition is pending, so React
+   * entangles the two and holds the layout until this function settles.
+   * Awaiting the sync here kept the badge on the emulator for the whole
+   * first sync.
    */
-  async function flip(
-    to: PayPalEmulatorMode,
-    firstSync: boolean,
-  ): Promise<boolean> {
+  async function flip(to: PayPalEmulatorMode): Promise<boolean> {
     if (to === "sandbox") {
       const res = await switchToSandbox();
       if (!res.success) {
         setError(res.error ?? "Switch failed");
         return false;
       }
-      // The switch is NOT on screen yet. Next resolves the action before it
-      // commits the layout the action revalidated, and that commit is a
-      // transition update made inside this one (`switchTo` runs `flip` in
-      // `startTransition`), so React holds it until this whole function
-      // settles: with `firstSync`, the badge keeps naming the emulator until
-      // the first sync below returns (#934; the ordering is shown in
-      // tests/component/settings-sync-restore.test.tsx).
-      window.dispatchEvent(new Event("paypal:synced"));
-      if (firstSync) {
-        setSyncing(true);
-        // PayPal Emulator's call, not one the developer asked for: they asked for a
-        // mode, so Sync History records this first sync as automatic.
+    } else {
+      await loadMockData();
+    }
+    // Nudge the sync chip + activity feed to re-fetch. The mode flip commits
+    // with this transition, once this function returns.
+    window.dispatchEvent(new Event("paypal:synced"));
+    return true;
+  }
+
+  /**
+   * The confirmation carries the reversal instead of a confirm gate: a gate
+   * would tax every deliberate switch to guard the accidental one, and the
+   * view changes completely, so the only way back is the control that caused
+   * it.
+   *
+   * `undoable` is false for the Undo itself: one step back, no ping-pong and
+   * no second sync.
+   */
+  function confirmSwitch(to: PayPalEmulatorMode, undoable: boolean) {
+    toast.success(
+      undoable
+        ? `Switched to the ${MODE_LABEL[to]}`
+        : `Restored the ${MODE_LABEL[to]}`,
+      undoable
+        ? {
+            action: {
+              label: "Undo",
+              run: () =>
+                switchTo(to === "sandbox" ? "offline" : "sandbox", {
+                  undoable: false,
+                }),
+            },
+          }
+        : undefined,
+    );
+  }
+
+  function switchTo(
+    to: PayPalEmulatorMode,
+    { undoable }: { undoable: boolean },
+  ) {
+    setError(null);
+    // Only the forward switch to a never-synced sandbox syncs. Undo passes
+    // false: reversing a switch must never fetch anything the developer
+    // didn't ask for, and on the way back to the emulator there is nothing
+    // to fetch at all.
+    const firstSync = undoable && to === "sandbox" && targetNeverSynced;
+    startTransition(async () => {
+      try {
+        if (!(await flip(to))) return;
+        if (firstSync) {
+          // The toast waits for the sync (runFirstSync), so its Undo can
+          // never race a sync still writing the sandbox's first batch.
+          firstSyncDue.current = true;
+          return;
+        }
+        confirmSwitch(to, undoable);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Switch failed");
+      }
+    });
+  }
+
+  /**
+   * The first sync after a forward switch to a never-synced sandbox, so one
+   * click lands on data instead of empty dashboards. PayPal Emulator's call,
+   * not one the developer asked for: they asked for a mode, so Sync History
+   * records it as automatic.
+   *
+   * Its own transition, started once the switch is on screen, so the sync
+   * holds nothing but its own result and the "First sync…" line. An effect
+   * event, because the effect below starts it and must not re-run when the
+   * toast API or the toggle's other props change.
+   */
+  const runFirstSync = useEffectEvent(() => {
+    startSyncTransition(async () => {
+      try {
         const sync = await syncAll("auto");
         if (!sync.success) {
           setError(
@@ -118,68 +195,39 @@ export function EnvToggle({
               `${SYNC_SANDBOX_ACTION} in the header's sync menu.`,
           );
         } else if (sync.failures && sync.failures.length > 0) {
-          // The first sync attempts every type independently, so it can leave
-          // the switch working and one dashboard empty. Reported as its own
-          // sentence: the switch itself succeeded, which the failure copy
-          // above would deny.
+          // The first sync attempts every type independently, so it can
+          // leave the switch working and one dashboard empty. Reported as its
+          // own sentence: the switch itself succeeded, which the failure
+          // copy above would deny.
           setError(
             `Switched to the ${MODE_LABEL.sandbox} and synced. ` +
               describeSyncPartial(sync.failures),
           );
         }
-      }
-    } else {
-      await loadMockData();
-    }
-    // Nudge the sync chip + activity feed to re-fetch. The mode flip commits
-    // with this transition, once this function returns (see above).
-    window.dispatchEvent(new Event("paypal:synced"));
-    return true;
-  }
-
-  /**
-   * A confirm gate would tax every deliberate switch to guard the accidental
-   * one, so the confirmation carries the reversal instead — the view changes
-   * completely and the only way back is the control that caused it.
-   *
-   * `undoable` is false for the Undo itself: one step back, no ping-pong and
-   * no second sync.
-   */
-  function switchTo(
-    to: PayPalEmulatorMode,
-    { undoable }: { undoable: boolean },
-  ) {
-    setError(null);
-    startTransition(async () => {
-      try {
-        // Only the forward switch to a never-synced sandbox syncs.
-        if (
-          !(await flip(to, undoable && to === "sandbox" && targetNeverSynced))
-        )
-          return;
-        toast.success(
-          undoable
-            ? `Switched to the ${MODE_LABEL[to]}`
-            : `Restored the ${MODE_LABEL[to]}`,
-          undoable
-            ? {
-                action: {
-                  label: "Undo",
-                  run: () =>
-                    switchTo(to === "sandbox" ? "offline" : "sandbox", {
-                      undoable: false,
-                    }),
-                },
-              }
-            : undefined,
-        );
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Switch failed");
-      } finally {
-        setSyncing(false);
+        setError(
+          `Switched to the ${MODE_LABEL.sandbox}, but the first sync ` +
+            `failed: ${err instanceof Error ? err.message : "unknown error"}. ` +
+            `Retry with ${SYNC_SANDBOX_ACTION} in the header's sync menu.`,
+        );
       }
+      window.dispatchEvent(new Event("paypal:synced"));
+      // The switch itself landed whatever the sync did, so it is confirmed,
+      // with its Undo, either way.
+      confirmSwitch("sandbox", true);
     });
-  }
+  });
+
+  // The first sync starts when the switch's layout has COMMITTED: this
+  // effect runs after the render that brought `mode` to "sandbox". Starting
+  // it any earlier, even from a transition of its own, would put the sync's
+  // router update in the same batch as the switch's and hold the layout
+  // again (#962).
+  useEffect(() => {
+    if (mode !== "sandbox" || !firstSyncDue.current) return;
+    firstSyncDue.current = false;
+    runFirstSync();
+  }, [mode]);
 
   // Both labels are two words, so `whitespace-nowrap`; 11px rather than 12px
   // because the badge shares one 176px line with the heading in a 14rem rail,
@@ -237,7 +285,7 @@ export function EnvToggle({
         size="none"
         data-testid="env-toggle"
         onClick={() => switchTo(target, { undoable: true })}
-        disabled={isPending}
+        disabled={isPending || isSyncing}
         title={action}
         className="group w-full flex-col items-stretch gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-left hover:border-zinc-600 disabled:opacity-60"
       >
@@ -251,7 +299,7 @@ export function EnvToggle({
           <span aria-hidden className="flex-shrink-0">
             ⇄
           </span>
-          {syncing
+          {isSyncing
             ? "First sync…"
             : isPending
               ? `Switching to the ${MODE_LABEL[target]}…`

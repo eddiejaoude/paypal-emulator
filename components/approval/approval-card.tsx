@@ -189,6 +189,7 @@ export async function ApprovalCard({
               kind="plan-change"
               cardTitleAs={titleAs}
               cancelUrl={subContext.cancelUrl}
+              ignoredCancelUrl={subContext.ignoredCancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
               returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
                 subContext.returnUrl,
@@ -236,6 +237,7 @@ export async function ApprovalCard({
               kind="subscription"
               cardTitleAs={titleAs}
               cancelUrl={subContext.cancelUrl}
+              ignoredCancelUrl={subContext.ignoredCancelUrl}
               hasReturnUrl={!!subContext.returnUrl}
               returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
                 subContext.returnUrl,
@@ -310,6 +312,7 @@ export async function ApprovalCard({
             token={order.id}
             cardTitleAs={titleAs}
             cancelUrl={context.cancelUrl}
+            ignoredCancelUrl={context.ignoredCancelUrl}
             hasReturnUrl={!!context.returnUrl}
             returnsToPayPalEmulator={isPayPalEmulatorApprovalPage(
               context.returnUrl,

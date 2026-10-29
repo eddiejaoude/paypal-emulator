@@ -25,7 +25,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { WebhookDeliveryAttempt, WebhookEvent } from "@/types";
+import { TRUNCATED_SUFFIX } from "@/lib/redact";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
@@ -408,6 +410,158 @@ describe("the attempt timeline", () => {
       "Delivery, transmission tx-paypal-2",
       "Retry forward from PayPal Emulator, transmission tx-paypal-1",
     ]);
+  });
+});
+
+describe("the handler's answer under each attempt (#1220)", () => {
+  const answered = (
+    response: NonNullable<WebhookDeliveryAttempt["response"]>,
+  ) => attempt({ httpStatus: 500, response });
+
+  it("opens and closes the answer from a button that keeps focus, by click, Enter and Space", async () => {
+    const user = userEvent.setup();
+    render(
+      <AttemptTimeline
+        attempts={[
+          answered({
+            body: '{"error":"boom"}',
+            truncated: false,
+            contentType: "application/json",
+            headers: { "content-type": "application/json" },
+          }),
+        ]}
+      />,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "Response (application/json, 16 bytes shown)",
+    });
+    const panel = document.getElementById(
+      button.getAttribute("aria-controls") ?? "",
+    );
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(panel?.hidden).toBe(true);
+
+    await user.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(panel?.hidden).toBe(false);
+    expect(document.activeElement).toBe(button);
+    expect(
+      screen.getByRole("group", { name: "Response headers" }).textContent,
+    ).toBe("content-type: application/json");
+    // Pretty-printed, like the payload below it.
+    expect(
+      screen.getByRole("group", { name: "Response body" }).textContent,
+    ).toBe('{\n  "error": "boom"\n}');
+    expect(
+      screen.getByRole("button", { name: "Copy response body" }),
+    ).toBeTruthy();
+
+    await user.keyboard("{Enter}");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    await user.keyboard(" ");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("says when the cap cut the body, and when the rest never arrived", () => {
+    render(
+      <AttemptTimeline
+        attempts={[
+          answered({
+            body: `${"x".repeat(4096)}${TRUNCATED_SUFFIX}`,
+            truncated: true,
+            contentType: "text/plain",
+            headers: {},
+          }),
+          answered({
+            body: `partial${TRUNCATED_SUFFIX}`,
+            truncated: true,
+            headers: {},
+          }),
+        ]}
+      />,
+    );
+
+    // The label counts the body's own bytes, not the marker after them.
+    expect(
+      screen.getByRole("button", {
+        name: "Response (text/plain, 4096 bytes shown)",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Response (no content type, 7 bytes shown)",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Showing the first 4 KB of the response."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "The rest of the response did not arrive. Showing the part that did.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("names an empty answer and a body it did not keep, with nothing to copy", () => {
+    render(
+      <AttemptTimeline
+        attempts={[
+          answered({ body: "", truncated: false, headers: {} }),
+          answered({
+            body: "(non-text body, not stored)",
+            truncated: false,
+            contentType: "image/png",
+            headers: { "content-type": "image/png" },
+          }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("The response had no body.")).toBeTruthy();
+    expect(screen.getByText("(non-text body, not stored)")).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Response (image/png, 0 bytes shown)",
+      }),
+    ).toBeTruthy();
+    // Queried with the panels still closed, so hidden elements count.
+    expect(
+      screen.queryByRole("button", {
+        name: "Copy response body",
+        hidden: true,
+      }),
+    ).toBeNull();
+    expect(
+      screen
+        .getAllByRole("group", { name: "Response headers", hidden: true })
+        .map((block) => block.textContent),
+    ).toEqual([
+      "(none of the recorded headers were sent)",
+      "content-type: image/png",
+    ]);
+  });
+
+  it("says an older attempt's answer was not recorded, and gives a transport error no disclosure", () => {
+    render(
+      <AttemptTimeline
+        attempts={[
+          attempt({ httpStatus: 500 }),
+          attempt({
+            timestamp: "2026-09-01T12:01:00.000Z",
+            httpStatus: 0,
+            error: "fetch failed: ECONNREFUSED",
+          }),
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getAllByText("Response body not recorded for this attempt."),
+    ).toHaveLength(1);
+    expect(screen.getByText("fetch failed: ECONNREFUSED")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Response/ })).toBeNull();
   });
 });
 

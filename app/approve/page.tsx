@@ -81,8 +81,13 @@ export default async function ApprovePage({
           }
         >
           {ret.kind === "emulator" ? (
+            // A subscription returns with PayPal's query
+            // (lib/approval-redirect.ts), where `token` is a placeholder EC
+            // token and `subscription_id` names it. Offline, a return to this
+            // page (what the Test Lab's subscriptions send) must still find
+            // the subscription rather than an order called EC-….
             <ApprovalCard
-              token={params.token}
+              token={params.subscription_id ?? params.token}
               shimOpenerOrigin={shimOpenerOrigin}
               titleAs="h1"
             />

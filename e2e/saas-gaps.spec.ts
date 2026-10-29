@@ -38,11 +38,17 @@ test.describe("Trial cycles", () => {
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
     await expect(row.getByText(/TRIAL until/)).toBeVisible();
 
-    // In trial the menu offers End trial, and no renewal at all
+    // In trial the menu offers End trial, then Advance to date… (which ends
+    // the trial on its own date first), and no renewal at all
     const menu = await openSimulateMenu(row);
-    await expect(
-      menu.getByRole("menuitem", { name: "End trial" }),
-    ).toBeVisible();
+    await expect(menu.getByRole("menuitem")).toHaveText([
+      "End trial",
+      "Advance to date…",
+      "Fail payment",
+      "Refund last payment",
+      "Reverse last payment",
+      "Expire term",
+    ]);
     await expect(menu.getByRole("menuitem", { name: "Renew now" })).toHaveCount(
       0,
     );

@@ -12,6 +12,13 @@
  * `fetch` is stubbed; the module under test is not.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
 import { at } from "../support/at";
 import {
   fakeDelay,
@@ -27,6 +34,7 @@ import {
   receiverTimeoutSeconds,
   type DeliveryMode,
 } from "@/lib/forward";
+import { MASK, TRUNCATED_SUFFIX } from "@/lib/redact";
 
 const MODES: DeliveryMode[] = [
   "normal",
@@ -325,6 +333,227 @@ describe("forwardToApp", () => {
     const result = await forwardToApp(TARGET, {}, BODY);
     expect(result.ok).toBe(false);
     expect(result.attempt.error).toBe("Network error");
+  });
+});
+
+/**
+ * The handler's answer on each attempt (#1220), against a real local HTTP
+ * server rather than a stubbed fetch: the cap, the deadline and the stream
+ * reads are behaviour of the body stream itself, which a canned Response
+ * does not have.
+ */
+describe("forwardToApp records the handler's answer", () => {
+  const servers: Server[] = [];
+
+  async function close(server: Server): Promise<void> {
+    const closed = Promise.withResolvers<void>();
+    server.closeAllConnections();
+    server.close(() => closed.resolve());
+    await closed.promise;
+  }
+
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map(close));
+  });
+
+  /** A handler on a free loopback port; resolves to its URL. */
+  async function handler(
+    answer: (req: IncomingMessage, res: ServerResponse) => void,
+  ): Promise<string> {
+    const server = createServer((req, res) => {
+      // Drain the delivery first, as a real handler's body parser would.
+      req.resume();
+      req.on("end", () => answer(req, res));
+    });
+    servers.push(server);
+    const listening = Promise.withResolvers<void>();
+    server.listen(0, "127.0.0.1", listening.resolve);
+    await listening.promise;
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
+  }
+
+  it("keeps a 500's JSON body, content type and headers", async () => {
+    const url = await handler((_req, res) => {
+      res.writeHead(500, {
+        "content-type": "application/json",
+        "content-length": "16",
+      });
+      res.end('{"error":"boom"}');
+    });
+
+    const result = await forwardToApp(url, {}, BODY);
+
+    expect(result.ok).toBe(false);
+    expect(result.attempt.status).toBe(500);
+    expect(result.attempt.error).toBeUndefined();
+    expect(result.attempt.response).toEqual({
+      body: '{"error":"boom"}',
+      truncated: false,
+      contentType: "application/json",
+      headers: {
+        "content-type": "application/json",
+        "content-length": "16",
+      },
+    });
+  });
+
+  it("stores the first 4096 bytes of a long body, and says it was cut", async () => {
+    const url = await handler((_req, res) => {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("x".repeat(10 * 1024));
+    });
+
+    const { response } = (await forwardToApp(url, {}, BODY)).attempt;
+
+    expect(response?.truncated).toBe(true);
+    expect(response?.body).toBe(`${"x".repeat(4096)}${TRUNCATED_SUFFIX}`);
+  });
+
+  it("never splits a multi-byte character at the cut", async () => {
+    // 4095 ASCII bytes, then a two-byte "é" straddling the 4096-byte cap.
+    const url = await handler((_req, res) => {
+      res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+      res.end(`${"a".repeat(4095)}é${"b".repeat(5000)}`);
+    });
+
+    const { response } = (await forwardToApp(url, {}, BODY)).attempt;
+
+    expect(response?.body).toBe(`${"a".repeat(4095)}${TRUNCATED_SUFFIX}`);
+    expect(response?.body).not.toContain("\uFFFD");
+  });
+
+  it("masks credentials in the body, JSON or text, before it is stored", async () => {
+    const bodies = [
+      // Free text: an error page echoing the request.
+      'token exchange said "access_token":"abc" for Authorization: Bearer xyz',
+      // A JSON error object whose value names the credential.
+      JSON.stringify({
+        access_token: "abc",
+        error: "Authorization: Bearer xyz rejected",
+      }),
+      // An HTML page, which no form or JSON rule claims.
+      '<html><pre>Authorization: Bearer xyz\n"access_token":"abc"</pre></html>',
+    ];
+    for (const text of bodies) {
+      const url = await handler((_req, res) => {
+        res.writeHead(401, { "content-type": "text/html" });
+        res.end(text);
+      });
+      const { response } = (await forwardToApp(url, {}, BODY)).attempt;
+      expect(response?.body, text).toContain(MASK);
+      expect(response?.body, text).not.toContain("abc");
+      expect(response?.body, text).not.toContain("xyz");
+    }
+  });
+
+  it("masks a secret the cap cut in half", async () => {
+    // The token starts before the cap and runs past it, so the stored copy
+    // ends inside the value with no closing quote for a rule to match.
+    const url = await handler((_req, res) => {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(
+        `{"pad":"${"p".repeat(4060)}","access_token":"${"S".repeat(200)}"}`,
+      );
+    });
+
+    const { response } = (await forwardToApp(url, {}, BODY)).attempt;
+
+    expect(response?.truncated).toBe(true);
+    expect(response?.body).not.toContain("SSS");
+  });
+
+  it("records only the listed headers, masked and capped", async () => {
+    const url = await handler((_req, res) => {
+      res.writeHead(500, {
+        "content-type": "text/plain",
+        "set-cookie": "session=secret-cookie",
+        authorization: "Bearer echoed-token",
+        "x-powered-by": "Express",
+        "x-request-id": "r".repeat(300),
+        "retry-after": "30",
+        location:
+          "https://user:hunter2@example.test/cb?state=s1&access_token=tok",
+        "www-authenticate": 'Bearer realm="hook"',
+      });
+      res.end("no");
+    });
+
+    const { response } = (await forwardToApp(url, {}, BODY)).attempt;
+
+    expect(Object.keys(response?.headers ?? {}).sort()).toEqual([
+      // No content-length: writeHead without one answers chunked.
+      "content-type",
+      "location",
+      "retry-after",
+      "www-authenticate",
+      "x-request-id",
+    ]);
+    expect(response?.headers["x-request-id"]).toBe("r".repeat(256));
+    expect(response?.headers.location).toBe(
+      `https://${MASK}@example.test/cb?state=s1&access_token=${MASK}`,
+    );
+    expect(JSON.stringify(response)).not.toContain("secret-cookie");
+    expect(JSON.stringify(response)).not.toContain("echoed-token");
+  });
+
+  it("notes a body that is not text instead of storing it", async () => {
+    const url = await handler((_req, res) => {
+      res.writeHead(500, { "content-type": "image/png" });
+      res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    });
+
+    const { response } = (await forwardToApp(url, {}, BODY)).attempt;
+
+    expect(response?.body).toBe("(non-text body, not stored)");
+    expect(response?.truncated).toBe(false);
+    expect(response?.contentType).toBe("image/png");
+  });
+
+  it("stores an empty body for a 204", async () => {
+    const url = await handler((_req, res) => {
+      res.writeHead(204);
+      res.end();
+    });
+
+    const result = await forwardToApp(url, {}, BODY);
+
+    expect(result.ok).toBe(true);
+    expect(result.attempt.response).toEqual({
+      body: "",
+      truncated: false,
+      headers: {},
+    });
+  });
+
+  it("keeps the status of a handler that stalls its body past the deadline", async () => {
+    const url = await handler((_req, res) => {
+      res.writeHead(500, { "content-type": "text/plain" });
+      // Headers and a first chunk go out, then the handler never finishes.
+      res.write("partial stack trace");
+    });
+
+    const result = await forwardToApp(url, {}, BODY, 300);
+
+    expect(result.status).toBe(500);
+    expect(result.timedOut).toBe(false);
+    expect(result.attempt.status).toBe(500);
+    expect(result.attempt.error).toBeUndefined();
+    expect(result.attempt.response?.truncated).toBe(true);
+    expect(result.attempt.response?.body).toBe(
+      `partial stack trace${TRUNCATED_SUFFIX}`,
+    );
+  });
+
+  it("records a refused connection with no answer", async () => {
+    // A port that was listening a moment ago and is not now.
+    const url = await handler((_req, res) => res.end());
+    await Promise.all(servers.splice(0).map(close));
+
+    const result = await forwardToApp(url, {}, BODY);
+
+    expect(result.attempt.status).toBeNull();
+    expect(result.attempt.error).toBeTruthy();
+    expect(result.attempt.response).toBeUndefined();
   });
 });
 
