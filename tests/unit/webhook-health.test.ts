@@ -6,12 +6,17 @@
  * the coverage rail and "Failing" on Health — because each surface counted
  * different rows. These assertions pin the rules the shared function applies:
  * seeded samples never count, success means a 2xx from the handler, the rate
- * covers only what PayPal Emulator offered to the handler, and with nothing real to
- * measure there is no percentage at all.
+ * covers only what PayPal Emulator offered to the handler and the handler
+ * answered, a forward nothing answered is "no answer" rather than a
+ * rejection (#1181), and with nothing real to measure there is no
+ * percentage at all.
  */
 import { describe, expect, it } from "vitest";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
+import { toWebhookEventSummary } from "@/lib/event-mapping";
+import type { ForwardAttempt, ReceivedEventSummary } from "@/lib/webhook-store";
 import {
+  acceptanceWindow,
   outcomeOfStored,
   outcomeOfWebhookEvent,
   webhookHealth,
@@ -28,6 +33,7 @@ function delivery(
     attempted: false,
     refused: false,
     faultCase: false,
+    noAnswer: false,
     ...facts,
   };
 }
@@ -35,6 +41,39 @@ function delivery(
 const accepted = (id: string) =>
   delivery(id, { accepted: true, attempted: true });
 const rejected = (id: string) => delivery(id, { attempted: true });
+
+/** One forward attempt as lib/forward.ts stores it. */
+function attempt(status: number | null, minute = 0): ForwardAttempt {
+  return {
+    timestamp: new Date(Date.UTC(2026, 9, 1, 12, minute)).toISOString(),
+    targetUrl: "http://localhost:3001/api/webhooks/paypal",
+    status,
+    latencyMs: 12,
+    ...(status === null
+      ? { error: "connect ECONNREFUSED 127.0.0.1:3001" }
+      : {}),
+    trigger: "delivery",
+  };
+}
+
+/**
+ * A stored delivery whose attempts answered `statuses` in order. `forwarded`
+ * is what addAttempt leaves behind: set by any 2xx, never cleared.
+ */
+function stored(
+  id: string,
+  statuses: readonly (number | null)[],
+  over: Partial<ReceivedEventSummary> = {},
+): ReceivedEventSummary {
+  return {
+    id,
+    type: "PAYMENT.CAPTURE.COMPLETED",
+    receivedAt: "2026-10-01T12:00:00.000Z",
+    forwarded: statuses.some((s) => s !== null && s >= 200 && s < 300),
+    attempts: statuses.map((s, i) => attempt(s, i)),
+    ...over,
+  };
+}
 
 describe("webhookHealth", () => {
   it("has no rate to report when there are no deliveries at all", () => {
@@ -153,13 +192,145 @@ describe("webhookHealth", () => {
   });
 });
 
+describe("a forward nothing answered (#1181)", () => {
+  it("is no answer, not a rejection, and leaves no rate", () => {
+    // The newcomer's first webhook, fired before their app was running.
+    const health = webhookHealth([
+      outcomeOfStored(stored("WH-MOCK-1", [null])),
+    ]);
+
+    expect(health).toMatchObject({
+      attempted: 1,
+      accepted: 0,
+      noAnswer: 1,
+      answered: 0,
+      rejected: 0,
+      rate: null,
+    });
+  });
+
+  it("measures the rate over the answered deliveries only", () => {
+    const health = webhookHealth(
+      [
+        stored("WH-1", [200]),
+        stored("WH-2", [500]),
+        stored("WH-3", [null]),
+      ].map(outcomeOfStored),
+    );
+
+    expect(health).toMatchObject({
+      attempted: 3,
+      answered: 2,
+      accepted: 1,
+      rejected: 1,
+      noAnswer: 1,
+      rate: 50,
+    });
+  });
+
+  it("is judged on the latest attempt", () => {
+    const outcome = (statuses: (number | null)[]) =>
+      outcomeOfStored(stored("WH-1", statuses));
+
+    // The handler answered on retry: its answer decides.
+    expect(outcome([null, 500])).toMatchObject({
+      accepted: false,
+      noAnswer: false,
+    });
+    expect(outcome([null, 200])).toMatchObject({
+      accepted: true,
+      noAnswer: false,
+    });
+    // It answered once, then stopped answering.
+    expect(outcome([500, null])).toMatchObject({
+      accepted: false,
+      noAnswer: true,
+    });
+
+    const health = webhookHealth(
+      [
+        [null, 500],
+        [null, 200],
+        [500, null],
+      ].map(outcome),
+    );
+    expect(health).toMatchObject({
+      rejected: 1,
+      accepted: 1,
+      noAnswer: 1,
+      rate: 50,
+    });
+  });
+
+  it("still drops seeded samples and fault tests before the window", () => {
+    const health = webhookHealth(
+      [
+        stored(SAMPLE_EVENTS.captureCompleted, [null]),
+        stored("WH-MOCK-FAULT-1", [null], { faultCase: "receiver-timeout" }),
+        stored("WH-1", [null]),
+        stored("WH-2", [200]),
+        stored("WH-3", [null]),
+      ].map(outcomeOfStored),
+      2,
+    );
+
+    expect(health).toMatchObject({
+      skippedSeeded: 1,
+      considered: 2,
+      attempted: 2,
+      noAnswer: 1,
+      answered: 1,
+      accepted: 1,
+      rejected: 0,
+      rate: 100,
+    });
+  });
+
+  it("reads the same from the stored row and from the presented event", () => {
+    for (const statuses of [
+      [null],
+      [200],
+      [500],
+      [null, 500],
+      [null, 200],
+      [500, null],
+      [],
+    ] as (number | null)[][]) {
+      const row = stored("WH-1", statuses);
+      expect(outcomeOfWebhookEvent(toWebhookEventSummary(row))).toEqual(
+        outcomeOfStored(row),
+      );
+    }
+  });
+});
+
+describe("acceptanceWindow", () => {
+  it("words the three measured states the Overview and the feed share", () => {
+    expect(acceptanceWindow({ answered: 0, noAnswer: 1 })).toBe(
+      "1 real delivery got no answer",
+    );
+    expect(acceptanceWindow({ answered: 0, noAnswer: 2 })).toBe(
+      "2 real deliveries got no answer",
+    );
+    expect(acceptanceWindow({ answered: 2, noAnswer: 1 })).toBe(
+      "2 answered · 1 no answer",
+    );
+    expect(acceptanceWindow({ answered: 1, noAnswer: 0 })).toBe(
+      "1 real delivery",
+    );
+    expect(acceptanceWindow({ answered: 3, noAnswer: 0 })).toBe(
+      "3 real deliveries",
+    );
+  });
+});
+
 describe("mapping deliveries onto the shared facts", () => {
   it("reads a stored event's forward outcome", () => {
     expect(
       outcomeOfStored({
         id: "WH-1",
         forwarded: true,
-        attempts: [{}],
+        attempts: [{ status: 200 }],
         forwardBlockReason: null,
       }),
     ).toEqual({
@@ -168,6 +339,7 @@ describe("mapping deliveries onto the shared facts", () => {
       attempted: true,
       refused: false,
       faultCase: false,
+      noAnswer: false,
     });
 
     // Refused before any attempt — the handler never saw it.
@@ -184,6 +356,7 @@ describe("mapping deliveries onto the shared facts", () => {
       attempted: false,
       refused: true,
       faultCase: false,
+      noAnswer: false,
     });
 
     // The development bypass relayed a refused delivery: it HAS attempts, so
@@ -192,7 +365,7 @@ describe("mapping deliveries onto the shared facts", () => {
       outcomeOfStored({
         id: "WH-3",
         forwarded: true,
-        attempts: [{}],
+        attempts: [{ status: 200 }],
         forwardBlockReason: "signature-failed",
       }),
     ).toEqual({
@@ -201,38 +374,73 @@ describe("mapping deliveries onto the shared facts", () => {
       attempted: true,
       refused: false,
       faultCase: false,
+      noAnswer: false,
     });
   });
 
   it("reads the same facts back out of a presented event", () => {
-    expect(outcomeOfWebhookEvent({ id: "WH-1", status: "DELIVERED" })).toEqual({
+    expect(
+      outcomeOfWebhookEvent({
+        id: "WH-1",
+        status: "DELIVERED",
+        attempts: [{ httpStatus: 200 }],
+      }),
+    ).toEqual({
       id: "WH-1",
       accepted: true,
       attempted: true,
       refused: false,
       faultCase: false,
+      noAnswer: false,
     });
-    expect(outcomeOfWebhookEvent({ id: "WH-2", status: "FAILED" })).toEqual({
+    expect(
+      outcomeOfWebhookEvent({
+        id: "WH-2",
+        status: "FAILED",
+        attempts: [{ httpStatus: 500 }],
+      }),
+    ).toEqual({
       id: "WH-2",
       accepted: false,
       attempted: true,
       refused: false,
       faultCase: false,
+      noAnswer: false,
     });
-    expect(outcomeOfWebhookEvent({ id: "WH-3", status: "BLOCKED" })).toEqual({
+    expect(
+      outcomeOfWebhookEvent({
+        id: "WH-2b",
+        status: "FAILED",
+        attempts: [{ httpStatus: null }],
+      }),
+    ).toEqual({
+      id: "WH-2b",
+      accepted: false,
+      attempted: true,
+      refused: false,
+      faultCase: false,
+      noAnswer: true,
+    });
+    expect(
+      outcomeOfWebhookEvent({ id: "WH-3", status: "BLOCKED", attempts: [] }),
+    ).toEqual({
       id: "WH-3",
       accepted: false,
       attempted: false,
       refused: true,
       faultCase: false,
+      noAnswer: false,
     });
     // Received, nowhere to send it: not evidence about the handler.
-    expect(outcomeOfWebhookEvent({ id: "WH-4", status: "PENDING" })).toEqual({
+    expect(
+      outcomeOfWebhookEvent({ id: "WH-4", status: "PENDING", attempts: [] }),
+    ).toEqual({
       id: "WH-4",
       accepted: false,
       attempted: false,
       refused: false,
       faultCase: false,
+      noAnswer: false,
     });
   });
 });
