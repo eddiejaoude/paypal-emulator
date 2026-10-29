@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redactForStorage } from "@/lib/redact";
+import { redactForStorage, redactUrl } from "@/lib/redact";
 
 /**
  * redactForStorage is the one gate between a recorded exchange and the SQLite
@@ -389,5 +389,187 @@ describe("redactForStorage — every other path", () => {
         }).requestBody,
       ).toBe(requestBody);
     }
+  });
+});
+
+/**
+ * Log in with PayPal (#983): the authorization code and the PKCE verifier are
+ * credentials wherever they travel, and the user-info answer is a person.
+ */
+describe("redactForStorage — Log in with PayPal", () => {
+  const CODE = "C21AA-OFFLINE-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
+  const VERIFIER = "v".repeat(43);
+
+  it("masks code and code_verifier in a form-encoded code exchange, and keeps the rest byte for byte", () => {
+    const requestBody =
+      `grant_type=authorization_code&code=${CODE}` +
+      "&redirect_uri=http%3A%2F%2F127.0.0.1%3A2997%2Fcb" +
+      `&code_verifier=${VERIFIER}`;
+    const masked = redactForStorage({
+      path: "/v1/oauth2/token",
+      requestBody,
+      responseBody: "",
+    }).requestBody;
+    expect(masked).not.toContain(CODE);
+    expect(masked).not.toContain(VERIFIER);
+    expect(masked).toBe(
+      `grant_type=authorization_code&code=${MASK}` +
+        "&redirect_uri=http%3A%2F%2F127.0.0.1%3A2997%2Fcb" +
+        `&code_verifier=${MASK}`,
+    );
+  });
+
+  it("masks code and code_verifier in a JSON body sent to the token endpoint", () => {
+    const masked = JSON.parse(
+      redactForStorage({
+        path: "/v1/oauth2/token",
+        requestBody: JSON.stringify({
+          grant_type: "authorization_code",
+          code: CODE,
+          code_verifier: VERIFIER,
+        }),
+        responseBody: "",
+      }).requestBody,
+    ) as Record<string, unknown>;
+    expect(masked).toEqual({
+      grant_type: "authorization_code",
+      code: MASK,
+      code_verifier: MASK,
+    });
+  });
+
+  it("boundary: a `code` field off the token path is ordinary data, a code_verifier never is", () => {
+    const body = JSON.stringify({ code: "INSTRUMENT_DECLINED", code_verifier: VERIFIER });
+    const masked = JSON.parse(
+      redactForStorage({
+        path: "/v2/checkout/orders",
+        requestBody: body,
+        responseBody: "",
+      }).requestBody,
+    ) as Record<string, unknown>;
+    expect(masked.code).toBe("INSTRUMENT_DECLINED");
+    expect(masked.code_verifier).toBe(MASK);
+  });
+
+  it("masks a truncated body's code_verifier by pattern", () => {
+    const masked = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: `{"code_verifier": "${VERIFIER}", "cut`,
+      responseBody: "",
+    }).requestBody;
+    expect(masked).not.toContain(VERIFIER);
+  });
+
+  it("masks the code exchange's refresh_token and access_token by the token allow-list", () => {
+    const parsed = JSON.parse(
+      redactForStorage({
+        path: "/v1/oauth2/token",
+        requestBody: "",
+        responseBody: JSON.stringify({
+          scope: "openid email",
+          access_token: "A21AA-LOGIN-OFFLINE-secret",
+          token_type: "Bearer",
+          expires_in: 28800,
+          refresh_token: "R23AA-LOGIN-OFFLINE-secret",
+          nonce: "2026-10-29T00:00:00.000Z",
+        }),
+      }).responseBody,
+    ) as Record<string, unknown>;
+    expect(parsed).toMatchObject({
+      scope: "openid email",
+      access_token: MASK,
+      refresh_token: MASK,
+      token_type: "Bearer",
+      expires_in: 28800,
+    });
+  });
+
+  it.each([
+    "/v1/identity/openidconnect/userinfo",
+    "/v1/identity/oauth2/userinfo?schema=openid",
+  ])("keeps the identifiers and flags of %s and masks the person", (path) => {
+    const parsed = JSON.parse(
+      redactForStorage({
+        path,
+        requestBody: "",
+        responseBody: JSON.stringify({
+          user_id: "emulator-user-avery",
+          sub: "emulator-user-avery",
+          name: "Avery Moss",
+          given_name: "Avery",
+          family_name: "Moss",
+          email: "avery.moss@example.com",
+          email_verified: true,
+          address: { street_address: "1 Example Way", country: "US" },
+          verified_account: true,
+          account_type: "PERSONAL",
+          some_future_field: "a person's detail",
+        }),
+      }).responseBody,
+    ) as Record<string, unknown>;
+    expect(parsed).toEqual({
+      user_id: "emulator-user-avery",
+      sub: "emulator-user-avery",
+      name: MASK,
+      given_name: MASK,
+      family_name: MASK,
+      email: MASK,
+      email_verified: true,
+      address: MASK,
+      verified_account: true,
+      account_type: "PERSONAL",
+      some_future_field: MASK,
+    });
+  });
+
+  it("boundary: keeps an error envelope's name beside its message, and masks a user-info body no parser claims", () => {
+    const envelope = JSON.parse(
+      redactForStorage({
+        path: "/v1/identity/openidconnect/userinfo",
+        requestBody: "",
+        responseBody: JSON.stringify({
+          name: "AUTHENTICATION_FAILURE",
+          message: "Authentication failed.",
+        }),
+      }).responseBody,
+    ) as Record<string, unknown>;
+    expect(envelope.name).toBe("AUTHENTICATION_FAILURE");
+
+    const truncated = redactForStorage({
+      path: "/v1/identity/openidconnect/userinfo",
+      requestBody: "",
+      responseBody: '{"user_id":"x","email":"avery.moss@example.com","na',
+    }).responseBody;
+    expect(truncated).toBe(MASK);
+  });
+});
+
+describe("redactUrl", () => {
+  it("masks code and code_verifier in a callback URL and keeps state and everything else", () => {
+    expect(
+      redactUrl(
+        "http://127.0.0.1:2997/api/auth/callback/paypal?code=C21AA-OFFLINE-xyz&scope=openid%20email&state=abc#frag",
+      ),
+    ).toBe(
+      `http://127.0.0.1:2997/api/auth/callback/paypal?code=${MASK}&scope=openid%20email&state=abc#frag`,
+    );
+    expect(redactUrl(`/v1/oauth2/token?code_verifier=${"v".repeat(43)}`)).toBe(
+      `/v1/oauth2/token?code_verifier=${MASK}`,
+    );
+  });
+
+  it("boundary: no query, an empty query and an already masked URL come back unchanged", () => {
+    expect(redactUrl("/v2/checkout/orders/ORD-1")).toBe(
+      "/v2/checkout/orders/ORD-1",
+    );
+    expect(redactUrl("/v2/checkout/orders?")).toBe("/v2/checkout/orders?");
+    const masked = `/cb?code=${MASK}&state=s`;
+    expect(redactUrl(masked)).toBe(masked);
+  });
+
+  it("masks a token in a query, as the body rules would", () => {
+    expect(redactUrl("/x?access_token=A21AA-secret&page=2")).toBe(
+      `/x?access_token=${MASK}&page=2`,
+    );
   });
 });

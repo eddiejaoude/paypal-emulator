@@ -1658,4 +1658,25 @@ test.describe("Sandbox mode", () => {
     await page.goto("/dashboard/subscriptions");
     await expect(page.getByText("Fake Sandbox Plan").first()).toBeVisible();
   });
+
+  test("the mock Log in with PayPal page answers only offline (#983)", async ({
+    page,
+  }) => {
+    // Whatever the request says, on the sandbox target the consent page
+    // explains itself and offers no choice, so no synthetic identity can be
+    // handed to an app while PayPal Emulator shows real PayPal data.
+    await page.goto(
+      "/connect?flowEntry=static&client_id=any-app&response_type=code" +
+        "&scope=openid&redirect_uri=http%3A%2F%2F127.0.0.1%3A1%2Fcb&state=s",
+    );
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Log in with PayPal is offline only",
+      }),
+    ).toBeVisible();
+    await expect(page.getByRole("button")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/connect\?/);
+    await expectNoSeriousA11yViolations(page, "/connect on the sandbox target");
+  });
 });
