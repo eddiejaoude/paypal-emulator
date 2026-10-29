@@ -3,8 +3,8 @@
 /**
  * Buyer-approval Server Action backing the /approve interstitial page.
  * Dogfoods the emulator's own approve endpoint, then resolves where the
- * "buyer" should be sent next (the order's return_url, if the create-order
- * call supplied one — with ?token=&PayerID= appended like real PayPal).
+ * "buyer" should be sent next: the return_url the create (or revise) call
+ * supplied, with the query real PayPal appends (lib/approval-redirect.ts).
  *
  * Offline-only gates the mode, not the caller, so the action also goes
  * through `assertLocalRequest`: approving an order is a state change in the
@@ -22,17 +22,13 @@ import {
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
+import { approvalRedirectUrl } from "@/lib/approval-redirect";
 import { errorBodyMessage } from "@/lib/paypal-errors";
 
 export type ApproveOrderResult = ActionResult<{
   /** Where to send the buyer after approval (return_url flow), if anywhere. */
   returnUrl?: string;
 }>;
-
-function withQuery(url: string, params: Record<string, string>): string {
-  const joined = new URLSearchParams(params).toString();
-  return `${url}${url.includes("?") ? "&" : "?"}${joined}`;
-}
 
 /**
  * What the emulator said, or the sentence for when it said nothing at all.
@@ -84,7 +80,7 @@ export async function approveOrderAction(
   return {
     success: true,
     returnUrl: returnUrl
-      ? withQuery(returnUrl, { token, PayerID: "MOCKPAYER123" })
+      ? approvalRedirectUrl(returnUrl, token, "approved")
       : undefined,
   };
 }

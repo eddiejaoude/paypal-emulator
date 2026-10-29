@@ -220,6 +220,8 @@ export interface CreateSubscriptionOptions {
   email?: string;
   /** ISO start time; a future one lands APPROVED instead of ACTIVE. */
   startTime?: string;
+  /** `application_context` (return_url / cancel_url) for the buyer's return. */
+  applicationContext?: Record<string, string>;
   /**
    * Base path to create through: the emulator (default) or `PROXY`. The
    * emulator route records nothing by design, so a spec that needs the
@@ -238,6 +240,7 @@ export async function createSubscription(
     planId = SAMPLE_PLANS.proMonthly,
     email = "e2e-subscriber@test.example.com",
     startTime,
+    applicationContext,
     base = MOCK,
   } = options;
   const res = await request.post(`${base}/v1/billing/subscriptions`, {
@@ -246,6 +249,7 @@ export async function createSubscription(
       plan_id: planId,
       subscriber: { email_address: email },
       ...(startTime && { start_time: startTime }),
+      ...(applicationContext && { application_context: applicationContext }),
     },
   });
   expect(res.status()).toBe(201);

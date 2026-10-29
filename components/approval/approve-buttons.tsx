@@ -15,6 +15,7 @@ import {
   approveOrderAction,
   type ApproveOrderResult,
 } from "@/app/actions/approval";
+import { approvalRedirectUrl } from "@/lib/approval-redirect";
 import {
   SDK_SHIM_MESSAGE_SOURCE,
   type SdkShimMessage,
@@ -118,20 +119,18 @@ const COPY: Record<
 const FOCUS_RING =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500";
 
-function withQuery(url: string, params: Record<string, string>): string {
-  const joined = new URLSearchParams(params).toString();
-  return `${url}${url.includes("?") ? "&" : "?"}${joined}`;
-}
-
 /** Subscribing to nothing: `window.opener` is fixed for the page's life. */
 const noSubscribe = () => () => {};
 
 /**
  * The buyer's two real choices. Approve drives the emulator's approve
- * endpoint and then follows the order's return_url (with ?token=&PayerID=
- * appended, like production); Cancel follows cancel_url with ?token= — the
- * exact redirect an app's onCancel handling must survive. Without
- * application_context URLs, both settle into an explanatory end state.
+ * endpoint and then follows the return_url; Cancel follows the cancel_url.
+ * Both carry the query real PayPal appends (lib/approval-redirect.ts):
+ * ?token=&PayerID= (approve) or ?token= (cancel) for an order,
+ * ?subscription_id=&ba_token=&token= on either leg for a subscription or a
+ * plan change. That is the exact redirect an app's return and onCancel
+ * handling must survive. Without application_context URLs, both settle
+ * into an explanatory end state.
  *
  * In the SDK shim's popup there is no redirect, as in PayPal's own popup:
  * the page tells the window that opened it and closes, and the shim reads
@@ -241,7 +240,9 @@ export function ApproveButtons({
       return;
     }
     if (cancelUrl && !settleCancel) {
-      window.location.assign(withQuery(cancelUrl, { token }));
+      window.location.assign(
+        approvalRedirectUrl(cancelUrl, token, "cancelled"),
+      );
       return;
     }
     setState("cancelled");

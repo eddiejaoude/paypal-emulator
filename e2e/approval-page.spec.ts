@@ -281,4 +281,94 @@ test.describe("Buyer approval page", () => {
     expect(landed.searchParams.get("token")).toBe(id);
     expect(landed.searchParams.get("PayerID")).toBe("MOCKPAYER123");
   });
+
+  test("a subscription's Approve follows return_url with subscription_id, ba_token and token, and no PayerID", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id } = await createSubscription(request, {
+      email: "return-query@test.example.com",
+      applicationContext: {
+        return_url: `${baseURL}/dashboard/payments?e2e=sub-return`,
+        cancel_url: `${baseURL}/dashboard/payments?e2e=sub-cancel`,
+      },
+    });
+
+    await page.goto(`/approve?token=${id}`);
+    await clickUntil(page, "Approve subscription", async () => {
+      await page.waitForURL(/e2e=sub-return/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.searchParams.get("subscription_id")).toBe(id);
+    expect(landed.searchParams.get("ba_token")).toMatch(/^BA-/);
+    expect(landed.searchParams.get("token")).toMatch(/^EC-/);
+    expect(landed.searchParams.has("PayerID")).toBe(false);
+  });
+
+  test("a subscription's Cancel follows cancel_url with the same three parameters", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const { id } = await createSubscription(request, {
+      email: "cancel-query@test.example.com",
+      applicationContext: {
+        return_url: `${baseURL}/dashboard/payments?e2e=sub-return`,
+        cancel_url: `${baseURL}/dashboard/payments?e2e=sub-cancel`,
+      },
+    });
+
+    await page.goto(`/approve?token=${id}`);
+    await clickUntil(page, "Cancel and return", async () => {
+      await page.waitForURL(/e2e=sub-cancel/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.searchParams.get("subscription_id")).toBe(id);
+    expect(landed.searchParams.get("ba_token")).toMatch(/^BA-/);
+    expect(landed.searchParams.get("token")).toMatch(/^EC-/);
+    expect(landed.searchParams.has("PayerID")).toBe(false);
+
+    const get = await request.get(`${MOCK}/v1/billing/subscriptions/${id}`, {
+      headers: await authed(request),
+    });
+    expect(((await get.json()) as { status: string }).status).toBe(
+      "APPROVAL_PENDING",
+    );
+  });
+
+  test("a Test Lab subscription returning to PayPal Emulator's own /approve shows it already approved", async ({
+    page,
+  }) => {
+    // The Test Lab sends PayPal Emulator's own /approve as return_url
+    // (lib/env.ts getApprovalReturnUrls). The standalone page follows it,
+    // and the return carries PayPal's subscription query, where token is a
+    // placeholder EC token: the page must find the subscription by
+    // subscription_id rather than look up an order called EC-….
+    await page.goto("/dashboard/sandbox?tab=subscriptions");
+    await page
+      .getByLabel("Subscriber email")
+      .fill("test-lab-return@personal.example.com");
+    await page
+      .getByRole("button", { name: "POST /v1/billing/subscriptions" })
+      .click();
+    const link = page
+      .getByRole("region", { name: "Response" })
+      .getByRole("link", { name: /^I-/ });
+    await expect(link).toBeVisible();
+    // The link reads "I-… →": the id is the part before the arrow.
+    const id = (await link.textContent())?.match(/I-[A-Z0-9]+/)?.[0] ?? "";
+    expect(id).toMatch(/^I-/);
+
+    await page.goto(`/approve?token=${id}`);
+    await clickUntil(page, "Approve subscription", async () => {
+      await page.waitForURL(/subscription_id=/, { timeout: 2_000 });
+    });
+    const landed = new URL(page.url());
+    expect(landed.pathname).toBe("/approve");
+    expect(landed.searchParams.get("subscription_id")).toBe(id);
+    await expect(
+      page.getByText("Already approved: this subscription is active."),
+    ).toBeVisible();
+  });
 });
