@@ -83,19 +83,24 @@ function isSecretKey(key: string, parentKey: string | null): boolean {
   return name === "number" && parentKey?.toLowerCase() === "card";
 }
 
-/** Recursively replace credential-bearing values, leaving the shape intact. */
+/**
+ * Recursively replace credential-bearing values, leaving the shape intact.
+ *
+ * Copies go through Object.fromEntries, which defines own properties: a
+ * parsed `__proto__` field stays data. `out[key] = …` would hit
+ * Object.prototype's setter instead and silently drop the field.
+ */
 function maskJsonValue(value: unknown, parentKey: string | null): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => maskJsonValue(item, parentKey));
   }
   if (typeof value === "object" && value !== null) {
-    const out: Record<string, unknown> = {};
-    for (const [key, child] of Object.entries(
-      value as Record<string, unknown>,
-    )) {
-      out[key] = isSecretKey(key, parentKey) ? MASK : maskJsonValue(child, key);
-    }
-    return out;
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, child]) => [
+        key,
+        isSecretKey(key, parentKey) ? MASK : maskJsonValue(child, key),
+      ]),
+    );
   }
   return value;
 }
@@ -169,16 +174,19 @@ function maskBody(
   }
   if (typeof parsed === "object" && parsed !== null) {
     if (tokenResponse && !Array.isArray(parsed)) {
-      const out: Record<string, unknown> = {};
-      for (const [key, child] of Object.entries(
-        parsed as Record<string, unknown>,
-      )) {
-        // Own keys only, as in isSecretKey: a bare index found Object's
-        // `constructor` and let that field through unmasked.
-        out[key] = Object.hasOwn(TOKEN_RESPONSE_VISIBLE_KEYS, key.toLowerCase())
-          ? maskJsonValue(child, key)
-          : MASK;
-      }
+      // Own keys only, as in isSecretKey: a bare index found Object's
+      // `constructor` and let that field through unmasked. fromEntries for
+      // the same reason as maskJsonValue.
+      const out = Object.fromEntries(
+        Object.entries(parsed as Record<string, unknown>).map(
+          ([key, child]) => [
+            key,
+            Object.hasOwn(TOKEN_RESPONSE_VISIBLE_KEYS, key.toLowerCase())
+              ? maskJsonValue(child, key)
+              : MASK,
+          ],
+        ),
+      );
       return JSON.stringify(out);
     }
     return JSON.stringify(maskJsonValue(parsed, null));
