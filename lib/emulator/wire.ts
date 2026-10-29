@@ -832,10 +832,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   } = input;
   const fee = paypalFee(amount);
   const namesOrder = !!orderId && orderId !== captureId;
-  const authorization =
-    namesOrder && authorizationId !== undefined && authorizationId !== orderId
-      ? authorizationId
-      : undefined;
+  const authorization = namesOrder ? authorizationId : undefined;
 
   const links: Link[] = [
     selfLink(`${getMockPublicUrl()}/v2/payments/captures/${captureId}`),
