@@ -150,14 +150,14 @@ test.describe("Seeded showcase data", () => {
   test("sample API requests populate the inspector and demo the explainer", async ({
     page,
   }) => {
-    // The unfiltered page is the newest 100 calls, and every spec that ran
-    // before this one on the same server proxied calls of its own, so the
-    // seeded rows sink past that window as the suite grows (the
-    // integration/batch-13 gate had the seeded 422 at 102nd). Each seeded row
-    // is reached through the filter a timeline links with instead, which
-    // names it however many calls came after it. The seeded token exchange
-    // carries neither a resource nor a PayPal-Request-Id, so no filter names
-    // it and this test does not look for it.
+    // Every spec that ran before this one on the same server proxied calls
+    // of its own, newest first, so which page of the unfiltered list a
+    // seeded row lands on (100 a page, #1231) depends on the run: the
+    // integration/batch-13 gate had the seeded 422 at 102nd, on page 2.
+    // Each seeded row is reached through the filter a timeline links with
+    // instead, which names it whichever page it fell to. The seeded token
+    // exchange carries neither a resource nor a PayPal-Request-Id, so no
+    // filter names it and this test does not look for it.
     await page.goto(
       `/dashboard/requests?resource=${SAMPLE_ORDERS.chenCaptured}`,
     );

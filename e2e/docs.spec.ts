@@ -31,6 +31,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/api-proxy", "Recording API proxy"],
   ["/docs/cassettes", "Cassettes: record & replay"],
   ["/docs/mcp", "MCP server"],
+  ["/docs/control-api", "Control API"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
 ];

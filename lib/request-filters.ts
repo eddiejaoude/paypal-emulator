@@ -292,6 +292,42 @@ export function hasApiLogFilter(filter: ApiLogFilter): boolean {
 }
 
 /**
+ * The keys the API Requests page folds into its Filters disclosure (#1231):
+ * every typed or picked filter except the search, which has a row of its own
+ * above it. The id keys that arrive only from another page (`kind`, `log`,
+ * `errorGroup`, `health` and its window) are hidden inputs the header card
+ * describes, so they are not in it and do not open it.
+ */
+export const DISCLOSED_FILTER_KEYS = [
+  "method",
+  "status",
+  "target",
+  "since",
+  "endpoint",
+  "errorCode",
+  "debugId",
+  "resource",
+  "requestId",
+] as const satisfies readonly ApiLogFilterKey[];
+
+/**
+ * One field inside the Filters disclosure. The form's own field lists are
+ * typed with it, so a field added to the form but not to
+ * DISCLOSED_FILTER_KEYS fails the typecheck rather than rendering inside the
+ * disclosure without ever counting or opening it.
+ */
+export type DisclosedFilterKey = (typeof DISCLOSED_FILTER_KEYS)[number];
+
+/**
+ * How many fields inside the Filters disclosure hold a value: the N of its
+ * "Filters (N active)" summary, and whether it opens on arrival.
+ */
+export function disclosedFilterCount(filter: ApiLogFilter): number {
+  return DISCLOSED_FILTER_KEYS.filter((key) => filter[key] !== undefined)
+    .length;
+}
+
+/**
  * The lookup the page describes in its own header, with the links that belong
  * to it, rather than as a chip: the one id a payment timeline, a journey, a
  * workflow run, a Correlation panel or the recurring-error inbox links here

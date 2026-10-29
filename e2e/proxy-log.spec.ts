@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createClient } from "@libsql/client";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
-import { expectNoSeriousA11yViolations } from "./support/axe";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
 import { waitForSoftNavigation } from "./support/navigation";
 import { focusByTab } from "./support/focus";
 import {
@@ -46,6 +46,19 @@ const BASIC = Buffer.from("e2e-proxy-client:e2e-proxy-secret").toString(
 const COLLISION_PAYER = "collision.reported@example.com";
 const COLLISION_REPORTED_AT = "2026-09-02T09:00:00.000Z";
 const COLLISION_DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
+
+/**
+ * One call through the proxy from the developer's side, which is what
+ * hasDeveloperProxyCall (lib/api-log-store.ts) counts and what folds the
+ * page's setup callout (#1231): no `x-paypal-emulator-origin`, not a seeded
+ * sample, not the credential test.
+ */
+async function recordDeveloperCall(request: APIRequestContext): Promise<void> {
+  const proxied = await request.get(`${PROXY}/v1/reporting/balances`, {
+    headers: await authed(request),
+  });
+  expect(proxied.status()).toBeLessThan(500);
+}
 
 test.describe("Recording API proxy", () => {
   test("forwards to the emulator and behaves identically", async ({
@@ -561,18 +574,285 @@ test.describe("Recording API proxy", () => {
     ).toHaveAttribute("href", "/dashboard/requests/errors");
   });
 
-  test("the setup callout shows the one-URL config on PayPal Emulator's own port", async ({
+  test("the setup callout folds once the app has called the proxy, and opens to the one-URL config on PayPal Emulator's own port", async ({
     page,
+    request,
   }) => {
+    // The server is shared, so earlier specs have usually called the proxy
+    // already; this one makes its own call so the folded state is not a
+    // matter of run order (#1231). The same call the Overview's Connect
+    // your app tick reads (e2e/first-session.spec.ts).
+    await recordDeveloperCall(request);
     await page.goto("/dashboard/requests");
+    const setup = page.getByTestId("requests-setup-disclosure");
+    const summary = setup.locator("summary");
+    await expect(summary).toHaveText("Point your app at the proxy");
+    await expect(setup).not.toHaveAttribute("open", /.*/);
     // This server is not on 2999: PAYPAL_EMULATOR_MOCK_URL names its own port
     // (playwright.config.ts), and the callout is composed from it by
     // getProxyBaseUrl (lib/env.ts) rather than written as a literal (#1020).
     const port = new URL(page.url()).port;
     expect(port).not.toBe("2999");
     const snippet = `PAYPAL_API_BASE=http://127.0.0.1:${port}/api/paypal`;
+    await expect(page.getByText(snippet, { exact: true })).toBeHidden();
+
+    // Keyboard first: the summary is the disclosure's control. Focusing it
+    // straight after load works because the page no longer streams behind
+    // app/dashboard/loading.tsx (removed in a41d2431, #1295): it waited in
+    // React's hidden `div#S:0` until its reveal, about 300ms after `load`,
+    // and focus() on an element in a hidden container is a no-op.
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(setup).toHaveAttribute("open", /.*/);
     await expect(page.getByText(snippet, { exact: true })).toBeVisible();
+    await expect(setup.getByRole("button", { name: "Copy" })).toBeVisible();
     await expect(page.getByText("the emulator", { exact: true })).toBeVisible();
+  });
+
+  test("the filters fold behind one disclosure that opens from the keyboard, and axe passes either way", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    const summary = disclosure.locator("summary");
+    await expect(summary).toHaveText("Filters");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+    await expect(filters.getByLabel("Method", { exact: true })).toBeHidden();
+
+    // From the search box, Tab reaches its Search button and then the
+    // summary, and Enter opens it.
+    await filters.getByLabel("Search", { exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(
+      filters.getByRole("button", { name: "Search", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(summary).toBeFocused();
+
+    // Workaround for an axe-core defect (#669, #730): the table's
+    // overflow-x-auto wrapper is a scroll region inside the scrolling
+    // <main>, and color-contrast throws on it below the fold instead of
+    // checking the page. Upstream and the measurement are on fitToViewport.
+    await fitToViewport(page, page.getByRole("main"));
+    await expectNoSeriousA11yViolations(page, "/dashboard/requests");
+
+    await page.keyboard.press("Enter");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    await expect(filters.getByLabel("Method", { exact: true })).toBeVisible();
+    await fitToViewport(page, page.getByRole("main"));
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with the filters open",
+    );
+  });
+
+  test("a filter inside the disclosure opens it on arrival, and a search or a lookup alone does not", async ({
+    page,
+  }) => {
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    const summary = disclosure.locator("summary");
+    const chips = filters.getByRole("list", { name: "Active filters" });
+
+    await page.goto("/dashboard/requests?status=failed&target=sandbox");
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    await expect(summary).toHaveText("Filters (2 active)");
+    await expect(filters.getByLabel("Status", { exact: true })).toHaveValue(
+      "failed",
+    );
+    await expect(filters.getByLabel("Target", { exact: true })).toHaveValue(
+      "sandbox",
+    );
+    await expect(chips.getByRole("listitem")).toHaveCount(2);
+    await expect(chips).toContainText("Status:");
+    await expect(chips).toContainText("Target:");
+
+    await page.goto("/dashboard/requests?q=capture");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+    await expect(summary).toHaveText("Filters");
+    await expect(filters.getByLabel("Search", { exact: true })).toHaveValue(
+      "capture",
+    );
+    await expect(chips).toContainText("Search:");
+
+    // A resource id is a field inside the disclosure, so it opens it, and
+    // the header card still describes the lookup.
+    await page.goto(`/dashboard/requests?resource=${SAMPLE_ORDERS.euro}`);
+    await expect(disclosure).toHaveAttribute("open", /.*/);
+    await expect(summary).toHaveText("Filters (1 active)");
+    await expect(
+      filters.getByLabel("Resource ID", { exact: true }),
+    ).toHaveValue(SAMPLE_ORDERS.euro);
+    await expect(page.getByText("Calls that named one resource")).toBeVisible();
+
+    // A recorded call's id rides as a hidden input the header describes,
+    // so it leaves the disclosure shut.
+    await page.goto("/dashboard/requests?log=req-not-recorded-1231");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+    await expect(page.getByText("One recorded call")).toBeVisible();
+  });
+
+  test("a search keeps a filter already set inside the closed disclosure", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?status=failed");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    await disclosure.locator("summary").click();
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+
+    const search = filters.getByLabel("Search", { exact: true });
+    await search.fill("capture");
+    await search.press("Enter");
+    await waitForSoftNavigation(
+      page,
+      "/dashboard/requests?q=capture&status=failed",
+    );
+
+    await filters.getByLabel("Search", { exact: true }).fill("orders");
+    await filters.getByRole("button", { name: "Search", exact: true }).click();
+    await waitForSoftNavigation(
+      page,
+      "/dashboard/requests?q=orders&status=failed",
+    );
+  });
+
+  test("the table is on screen without scrolling, and the search shares one row with its button on a phone", async ({
+    page,
+    request,
+  }) => {
+    // The folded setup card is what makes the room, so the state the
+    // criterion names is set up here: one developer call recorded.
+    await recordDeveloperCall(request);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/dashboard/requests");
+    const header = page.getByRole("columnheader", {
+      name: "Request",
+      exact: true,
+    });
+    // The whole header cell, not part of it: the row is read without
+    // scrolling.
+    await expect(header).toBeInViewport({ ratio: 1 });
+    const disclosure = page.getByTestId("requests-filters-disclosure");
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    await expect(filters.getByLabel("Method", { exact: true })).toBeHidden();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const search = filters.getByLabel("Search", { exact: true });
+    const button = filters.getByRole("button", { name: "Search", exact: true });
+    const field = await search.boundingBox();
+    const submit = await button.boundingBox();
+    if (!field || !submit) throw new Error("the search row did not render");
+    // One row: the button sits beside the field, its top and bottom edges
+    // on the field's.
+    expect(submit.x).toBeGreaterThan(field.x + field.width - 1);
+    expect(Math.abs(submit.y - field.y)).toBeLessThan(1);
+    expect(Math.abs(submit.height - field.height)).toBeLessThan(1);
+    await expect(disclosure).not.toHaveAttribute("open", /.*/);
+  });
+
+  test("the duration explanation opens on hover, focus and click, and Escape closes it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests");
+    const trigger = page.getByRole("button", {
+      name: "How duration is measured",
+    });
+    await expect(trigger).toHaveAccessibleDescription(
+      "Duration is the round trip to that target, and zero when PayPal Emulator answered the call itself: a cassette, a refusal, or a signature it verified on its own. PayPal Emulator's own recording is not counted in it.",
+    );
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await trigger.hover();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    // The panel opens below the line (side="bottom"), wholly on screen: above
+    // it, it was drawn under the sticky header and banner and lost its first
+    // lines.
+    const panel = page.getByText(/^Duration is the round trip/);
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    const triggerBox = await trigger.boundingBox();
+    const panelBox = await panel.boundingBox();
+    if (!triggerBox || !panelBox)
+      throw new Error("the explanation did not render");
+    expect(panelBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
+    await page.mouse.move(0, 0);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await trigger.focus();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the keyboard reaches the page's controls in visual order, each with a visible focus and a 24px target", async ({
+    page,
+    request,
+  }) => {
+    await recordDeveloperCall(request);
+    await page.goto("/dashboard/requests");
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const stops = [
+      page.getByRole("button", { name: "How duration is measured" }),
+      page.getByRole("link", { name: "Group recurring errors" }),
+      page.getByRole("link", {
+        name: "Compare sandbox answers with the emulator",
+      }),
+      page.getByTestId("requests-setup-disclosure").locator("summary"),
+      filters.getByLabel("Search", { exact: true }),
+      filters.getByRole("button", { name: "Search", exact: true }),
+      page.getByTestId("requests-filters-disclosure").locator("summary"),
+    ];
+    // The search field draws focus with the shared field border rather than
+    // an outline (components/ui/input.tsx), so its resting border is what a
+    // focused one has to differ from.
+    const restingBorder = await filters
+      .getByLabel("Search", { exact: true })
+      .evaluate((el) => getComputedStyle(el).borderColor);
+    const [first, ...rest] = stops;
+    if (!first) throw new Error("no stops to walk");
+    await first.focus();
+    for (const stop of [first, ...rest]) {
+      if (stop !== first) await page.keyboard.press("Tab");
+      await expect(stop).toBeFocused();
+      const box = await stop.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+      const focusStyle = () =>
+        stop.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return el.localName === "input"
+            ? style.borderColor
+            : `${style.outlineStyle} ${style.outlineWidth}`;
+        });
+      if (await stop.evaluate((el) => el.localName === "input")) {
+        // Polled: the field's border eases in over a color transition.
+        await expect.poll(focusStyle).not.toBe(restingBorder);
+      } else {
+        expect(await focusStyle()).toBe("solid 2px");
+      }
+    }
+  });
+
+  test("a page past the end of the unfiltered list says how many there are", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?page=999999");
+    await expect(
+      page.getByText(
+        /^Page 999999 doesn't exist: PayPal Emulator has \d+ recorded calls? across \d+ pages?\.$/,
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Go to page 1" }),
+    ).toHaveAttribute("href", "/dashboard/requests");
   });
 
   test("a rate-limited capture keeps its Retry-After on the row (#1220)", async ({
@@ -1052,6 +1332,11 @@ test.describe("Searching and filtering the request log", () => {
   }) => {
     await page.goto("/dashboard/requests");
     const filters = page.getByRole("region", { name: "Search and filter" });
+    // Unfiltered, everything but the search is folded away (#1231).
+    await page
+      .getByTestId("requests-filters-disclosure")
+      .locator("summary")
+      .click();
     await filters.getByLabel("Status", { exact: true }).selectOption("failed");
     await filters
       .getByLabel("Error code", { exact: true })
