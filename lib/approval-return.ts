@@ -5,12 +5,18 @@
  * return_url/cancel_url. Offline that lands back on the emulator flow, whose
  * ids are deterministic (lib/emulator/wire.ts). In sandbox a REAL PayPal
  * buyer is redirected here after approving on paypal.com, and the query shape
- * PayPal appends is how we tell the two apart:
+ * PayPal appends is how we tell the two apart. Only the parameters the
+ * classifier reads are drawn here:
  *
- *   subscription approved  →  ?subscription_id=I-…&ba_token=BA-…&token=EC-…
- *   subscription cancelled →  ?cancelled=1&subscription_id=I-…&ba_token=BA-…
+ *   subscription approved  →  ?subscription_id=I-…
+ *   subscription cancelled →  ?cancelled=1&subscription_id=I-…
  *   order approved         →  ?token=<order id>&PayerID=…
  *   order cancelled        →  ?cancelled=1&token=<order id>
+ *
+ * A subscription return carries `ba_token` and `token` beside
+ * `subscription_id`, which this module does not read. The full subscription
+ * query, and what of it is measured, is stated once, in
+ * lib/approval-redirect.ts.
  *
  * This module is pure (no I/O, no PayPal call): it maps the query alone to a
  * decision the page then acts on. In sandbox mode `subscription_id` is a
@@ -24,7 +30,7 @@ import { isEmulatorApprovalId } from "@/lib/emulator/wire";
 
 /** The subset of /approve query params the classifier reads. */
 export interface ApprovalReturnParams {
-  /** Orders: the order id. Subscriptions: PayPal's EC token (not the id). */
+  /** Orders: the order id. Subscriptions: PayPal's opaque token (not the id). */
   token?: string;
   /** Subscriptions: the subscription id (in sandbox, only real PayPal's). */
   subscription_id?: string;

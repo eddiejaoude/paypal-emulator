@@ -10,16 +10,21 @@
  * (lib/emulator/approval-context.ts). One module, so the three cannot
  * disagree about the query or the trust boundary.
  *
- * The query is the one PayPal appends, which lib/approval-return.ts already
- * reads on a real sandbox return:
+ * The query carries the parameter names PayPal appends, which
+ * lib/approval-return.ts reads on a real sandbox return:
  *
  *   subscription or plan change  →  ?subscription_id=I-…&ba_token=BA-…&token=EC-…
  *   order approved               →  ?token=<order id>&PayerID=MOCKPAYER123
  *   order cancelled              →  ?token=<order id>
  *
- * PayPal's reference does not spell out the subscription cancel query, and
- * sandbox's has not been measured (it needs a signed-in buyer), so cancel
- * sends the same three parameters as approve.
+ * This module is the one place that states the subscription shape and what
+ * of it is measured. The names are PayPal's; the `ba_token` and `token`
+ * values are PayPal Emulator placeholders, and real PayPal's are opaque (a
+ * sandbox subscription return has been seen with `token=66576892AP560221M`,
+ * no `EC-` prefix: https://stackoverflow.com/questions/61581436). PayPal's
+ * reference does not spell out the subscription cancel query, and sandbox's
+ * has not been measured (it needs a signed-in buyer), so cancel sends the
+ * same three parameters as approve.
  */
 
 /** The buyer's two choices on the approval page. */
@@ -29,29 +34,59 @@ export type ApprovalOutcome = "approved" | "cancelled";
 const MOCK_PAYER_ID = "MOCKPAYER123";
 
 /**
- * Schemes that run code or read local data when navigated to. Everything
- * else that parses as an absolute URL is followed, custom app schemes
- * (`myapp:`, Expo's `exp:`, `com.example.app:`) included: a mobile auth
- * session ends when the browser navigates to its callback scheme, and
+ * A deny-list: the schemes PayPal Emulator knows run code, open browser or
+ * system internals, or read local data when a page navigates to them.
+ * Everything else that parses as an absolute URL is followed, custom app
+ * schemes (`myapp:`, Expo's `exp:`, `com.example.app:`) included: a mobile
+ * auth session ends when the browser navigates to its callback scheme, and
  * PayPal's own schema types return_url as any URI.
  * https://developer.paypal.com/api/orders/v2/definitions/paypal_wallet_experience_context/
+ *
+ * It cannot be complete. An allow-list cannot replace it either: `ms-msdt:`
+ * and `myapp:` have the same shape, so the only allow-list that refuses the
+ * first is `http:`/`https:` alone, which drops every deep link. For a scheme
+ * not named here, the remaining line is the browser's own external-protocol
+ * handling, which usually asks before opening an app.
+ *
+ * - script and inline content: `javascript:`, `vbscript:`, `data:`
+ * - local data: `file:`, `blob:`, `filesystem:`, `jar:`
+ * - browser internals: `about:`, `view-source:`, `chrome:`,
+ *   `chrome-extension:`, `edge:`, `moz-extension:`, `resource:`
+ * - Windows handlers that launch tools from a link, such as `ms-msdt:`
+ *   (CVE-2022-30190) and `search-ms:`: every `ms-` scheme (REFUSED_PREFIXES)
+ *   plus `search-ms:`
  */
 const REFUSED_SCHEMES = new Set([
   "javascript:",
-  "data:",
   "vbscript:",
+  "data:",
   "file:",
   "blob:",
-  "about:",
   "filesystem:",
+  "jar:",
+  "about:",
+  "view-source:",
+  "chrome:",
+  "chrome-extension:",
+  "edge:",
+  "moz-extension:",
+  "resource:",
+  "search-ms:",
 ]);
+
+/**
+ * Scheme prefixes refused whole: Windows registers `ms-` handlers that
+ * launch system tools and Office from a link (`ms-msdt:`, `ms-officecmd:`,
+ * `ms-search:`, `ms-word:`), and no app returns a buyer to one.
+ */
+const REFUSED_PREFIXES = ["ms-"];
 
 /** The longest refused value PayPal Emulator keeps and shows, in characters. */
 export const MAX_REFUSED_URL_LENGTH = 200;
 
 /** Why a return_url / cancel_url is not followed. */
 export type ReturnUrlRefusal =
-  /** It parses, but its scheme runs code or reads local data. */
+  /** It parses, but its scheme is on the deny-list above. */
   | { reason: "scheme"; scheme: string }
   /** It does not parse as an absolute URL (a relative path, plain text). */
   | { reason: "not-absolute" };
@@ -73,7 +108,9 @@ export type ReturnUrlVerdict =
  *
  * The scheme is read from the WHATWG parse, the same one the browser's
  * navigation uses, so case (`JavaScript:`), surrounding spaces and an
- * embedded tab (`java\tscript:`) cannot slip a refused scheme past it.
+ * embedded tab (`java\tscript:`) cannot slip a refused scheme past it. A
+ * value is never resolved against a base, so a protocol-relative
+ * `//evil.example` or a relative path is refused rather than followed.
  */
 export function classifyReturnUrl(
   value: unknown,
@@ -85,22 +122,30 @@ export function classifyReturnUrl(
   } catch {
     return { ignored: value, reason: "not-absolute" };
   }
-  if (REFUSED_SCHEMES.has(url.protocol)) {
-    return { ignored: value, reason: "scheme", scheme: url.protocol };
+  const scheme = url.protocol;
+  if (
+    REFUSED_SCHEMES.has(scheme) ||
+    REFUSED_PREFIXES.some((prefix) => scheme.startsWith(prefix))
+  ) {
+    return { ignored: value, reason: "scheme", scheme };
   }
-  return { ok: value, scheme: url.protocol };
+  return { ok: value, scheme };
 }
+
+/** Splits text into what a reader sees as one character each. */
+const graphemes = new Intl.Segmenter();
 
 /**
  * A refused value capped for keeping and showing: at most
- * {@link MAX_REFUSED_URL_LENGTH} characters (code points, so an emoji is
- * never split), then an ellipsis, so a reader can tell it was cut.
+ * {@link MAX_REFUSED_URL_LENGTH} grapheme clusters (so a flag, a ZWJ emoji
+ * or a letter with its combining mark is never cut in half), then an
+ * ellipsis, so a reader can tell it was cut.
  */
 export function ignoredReturnUrl(
   verdict: { ignored: string } & ReturnUrlRefusal,
 ): IgnoredReturnUrl {
   const { ignored, ...refusal } = verdict;
-  const chars = Array.from(ignored);
+  const chars = Array.from(graphemes.segment(ignored), (s) => s.segment);
   const value =
     chars.length > MAX_REFUSED_URL_LENGTH
       ? `${chars.slice(0, MAX_REFUSED_URL_LENGTH).join("")}…`
@@ -116,6 +161,11 @@ export function ignoredReturnUrl(
  * approves the same subscription id. Its `ba_token` and `token` are PayPal
  * Emulator placeholders derived from the id, so one subscription always
  * returns the same values; they are not PayPal tokens.
+ *
+ * Built on the parsed URL rather than by string concatenation, so a base
+ * with a query gets `&`, a fragment stays after the query (`/#/return`
+ * keeps the query where a server reads it), and spaces the parse trims do
+ * not end up in the path. `base` is a value classifyReturnUrl followed.
  */
 export function approvalRedirectUrl(
   base: string,
@@ -135,6 +185,10 @@ export function approvalRedirectUrl(
   } else {
     params = { token: id };
   }
+  // Setting `search` keeps the developer's own query exactly as sent;
+  // `searchParams.append` would re-encode it (`%20` becomes `+`).
+  const url = new URL(base);
   const joined = new URLSearchParams(params).toString();
-  return `${base}${base.includes("?") ? "&" : "?"}${joined}`;
+  url.search = url.search ? `${url.search}&${joined}` : joined;
+  return url.href;
 }
