@@ -7,10 +7,12 @@
 
 import type { WebhookEventSummary, WebhookDeliveryStatus } from "@/types";
 import {
+  NO_ANSWER,
   NO_REAL_DELIVERIES,
   SAMPLE_ATTEMPT_EXPLANATION,
   SAMPLE_EXPLANATION,
   SAMPLE_LABEL,
+  acceptanceWindow,
   isMockEvent,
   isUntouchedSample,
 } from "@/lib/webhook-health";
@@ -32,6 +34,7 @@ export function EventFeed({
   pageSize,
   acceptanceRate,
   acceptanceOf,
+  acceptanceNoAnswer,
   seededSamples,
   filterParams,
   onSelect,
@@ -42,10 +45,15 @@ export function EventFeed({
   total: number;
   page: number;
   pageSize: number;
-  /** 2xx share of real forwarded deliveries; null when there are none. */
+  /** 2xx share of real deliveries the handler answered; null when none was. */
   acceptanceRate: number | null;
-  /** How many real deliveries `acceptanceRate` is measured over. */
+  /** How many real deliveries the handler answered: what the rate is over. */
   acceptanceOf: number;
+  /**
+   * Real forwarded deliveries nothing answered at all (#1181): counted
+   * apart, never as rejections, and worded as the Overview card words them.
+   */
+  acceptanceNoAnswer: number;
   /**
    * Seeded samples excluded from the rate. Named on screen so the tiles
    * above — which count the feed as listed — cannot read as a contradiction
@@ -60,6 +68,13 @@ export function EventFeed({
   /** Open this event in the payload drawer. */
   onSelect: (id: string) => void;
 }) {
+  const measured = acceptanceRate !== null || acceptanceNoAnswer > 0;
+  const scope = acceptanceWindow({
+    answered: acceptanceOf,
+    noAnswer: acceptanceNoAnswer,
+  });
+  const real = (n: number) =>
+    `${n} real ${n === 1 ? "delivery" : "deliveries"}`;
   return (
     <section>
       <div className="mb-3 flex items-center justify-between">
@@ -68,18 +83,22 @@ export function EventFeed({
           align="end"
           className="text-xs text-zinc-400"
           explanation={
-            acceptanceRate === null
+            !measured
               ? "Seeded sample deliveries don't count because their outcomes are fixtures. Capture an order from the Test Lab to measure your handler."
-              : `Share of the ${acceptanceOf} real ${acceptanceOf === 1 ? "delivery" : "deliveries"} PayPal Emulator forwarded that your handler answered 2xx. Seeded samples and Test Lab fault tests excluded.`
+              : acceptanceRate === null
+                ? `Nothing answered at the forward target for the ${real(acceptanceNoAnswer)} PayPal Emulator forwarded, so there is no acceptance to measure yet. Start your app, then retry the delivery.`
+                : `Share of the ${real(acceptanceOf)} your handler answered that were 2xx.${
+                    acceptanceNoAnswer > 0
+                      ? ` ${acceptanceNoAnswer} more got no answer at all and ${acceptanceNoAnswer === 1 ? "is" : "are"} not counted as rejections.`
+                      : ""
+                  } Seeded samples and Test Lab fault tests excluded.`
           }
         >
-          {acceptanceRate === null
+          {!measured
             ? seededSamples > 0
               ? `${NO_REAL_DELIVERIES} · ${seededSamples} seeded ${seededSamples === 1 ? "sample" : "samples"}`
               : NO_REAL_DELIVERIES
-            : `${acceptanceRate}% handler acceptance · last ${acceptanceOf} real ${
-                acceptanceOf === 1 ? "delivery" : "deliveries"
-              }`}
+            : `${acceptanceRate === null ? NO_ANSWER : `${acceptanceRate}% handler acceptance`} · last ${scope}`}
         </Explanation>
       </div>
       <div className="rounded-lg border border-zinc-800 bg-zinc-900">

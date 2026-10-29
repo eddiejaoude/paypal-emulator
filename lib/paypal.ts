@@ -107,6 +107,7 @@ import {
   missingEventTypes,
 } from "@/lib/webhook-subscriptions";
 import { toWebhookEventSummary } from "@/lib/event-mapping";
+import { forwardTargetConfig } from "@/lib/forward-target";
 import { parseJson } from "@/lib/row-parse";
 import { recordedSaleTimes } from "@/lib/emulator/sales";
 import { roundMinorUnits } from "@/lib/money";
@@ -1053,7 +1054,11 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
     webhookEvents.map(outcomeOfStored),
     WEBHOOK_HEALTH_WINDOW,
   );
-  const webhookAcceptance = { rate: health.rate, measured: health.attempted };
+  const webhookAcceptance = {
+    rate: health.rate,
+    answered: health.answered,
+    noAnswer: health.noAnswer,
+  };
 
   // The emulator before its seed has run: sample money figures, but the real
   // webhook verdict. The seeded 98.2% was one of the four different answers
@@ -1482,6 +1487,12 @@ export async function listPaymentsWithTimelinePage(
  * nothing, and PASSES: it exists to surface handler failures, and fixtures
  * are not one. Blaming the developer's handler for sample data was the bug
  * this check had (#30).
+ *
+ * A forward nothing answered is not a handler failure either (#1181): it
+ * warns, names the forward target's host, and links to the target, because
+ * the usual cause is an app that is not running yet. Only an answer that
+ * was not 2xx fails the check. The host comes from forwardTargetConfig, so
+ * this check never dials the target itself.
  */
 async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
   const recentEvents = await getEvents().catch(() => []);
@@ -1493,17 +1504,41 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
   );
 
   const status: HealthStatus =
-    health.rejected > 0 ? "fail" : health.refused > 0 ? "warn" : "pass";
+    health.rejected > 0
+      ? "fail"
+      : health.noAnswer > 0 || health.refused > 0
+        ? "warn"
+        : "pass";
 
   const refused = health.refused
     ? ` · ${health.refused} refused by PayPal Emulator (failed verification)`
     : "";
   const nothingMeasured = health.considered === 0;
+  const onlyNoAnswer = health.rejected === 0 && health.noAnswer > 0;
   let detail: string;
-  if (health.rejected > 0) {
+  if (health.rejected > 0 && health.noAnswer > 0) {
     detail =
-      `${health.rejected} of ${health.attempted} forwarded events were ` +
+      `${health.rejected} rejected by your handler · ` +
+      `${health.noAnswer} got no answer · ` +
+      `${health.rate}% of answered deliveries accepted`;
+  } else if (health.rejected > 0) {
+    detail =
+      `${health.rejected} of ${health.answered} forwarded events were ` +
       `rejected by your handler · ${health.rate}% accepted`;
+  } else if (onlyNoAnswer) {
+    const host = forwardTargetConfig().host ?? "your forward target";
+    // Some deliveries answered (all 2xx, or this would be a rejection): say
+    // so, or "nothing answered" is false and Health disagrees with the
+    // Overview card over the same rows.
+    detail =
+      health.answered > 0
+        ? `${health.noAnswer} of ${health.attempted} forwarded events got ` +
+          `no answer from ${host} · your handler accepted the other ` +
+          `${health.accepted}${refused}. Start your app, then retry the ` +
+          "unanswered deliveries."
+        : `${health.noAnswer} of ${health.attempted} forwarded events got ` +
+          `no answer from ${host}${refused}. Nothing answered at the ` +
+          "forward target: start your app, then retry the delivery.";
   } else if (health.attempted > 0) {
     detail = `Your handler accepted all ${health.attempted} forwarded events${refused}`;
   } else if (!nothingMeasured) {
@@ -1521,20 +1556,26 @@ async function recentDeliveriesCheck(): Promise<HealthCheck | null> {
     label: "Recent webhook deliveries",
     description:
       `Of your last ${WEBHOOK_HEALTH_WINDOW} real deliveries, how many your ` +
-      "handler accepted, and how many PayPal Emulator refused to forward. Seeded " +
-      "sample events are never counted.",
+      "handler accepted, how many got no answer at the forward target, and " +
+      "how many PayPal Emulator refused to forward. A delivery that got no " +
+      "answer is counted apart, never as a rejection. Seeded sample events " +
+      "are never counted.",
     status,
     detail,
-    fixUrl: needsAttention
-      ? "/dashboard/webhooks"
-      : nothingMeasured
-        ? "/dashboard/sandbox"
-        : undefined,
-    fixLabel: needsAttention
-      ? "View in Webhooks"
-      : nothingMeasured
-        ? "Capture an order"
-        : undefined,
+    fixUrl: onlyNoAnswer
+      ? FORWARD_TARGET_HREF
+      : needsAttention
+        ? "/dashboard/webhooks"
+        : nothingMeasured
+          ? "/dashboard/sandbox"
+          : undefined,
+    fixLabel: onlyNoAnswer
+      ? "Check the forward target"
+      : needsAttention
+        ? "View in Webhooks"
+        : nothingMeasured
+          ? "Capture an order"
+          : undefined,
   };
 }
 
