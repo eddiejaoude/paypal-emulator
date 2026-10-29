@@ -31,6 +31,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/api-proxy", "Recording API proxy"],
   ["/docs/cassettes", "Cassettes: record & replay"],
   ["/docs/mcp", "MCP server"],
+  ["/docs/control-api", "Control API"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
 ];
@@ -137,6 +138,7 @@ test.describe("Docs", () => {
     const entries = article.locator("h2#troubleshooting ~ h3");
     await expect(entries).toHaveText([
       "Saving a sandbox app says the credentials were refused",
+      "My app gets invalid_client after switching to the sandbox",
       "My app's calls do not appear on API Requests",
       "Payments is empty after enabling Transaction Search",
       "Webhook verification says FAILURE",

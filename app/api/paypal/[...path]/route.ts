@@ -52,6 +52,8 @@ import {
   scenarioById,
   scenarioOperationFor,
 } from "@/lib/sandbox-scenarios";
+import { basicCredentials } from "@/lib/emulator/auth";
+import { classifyClientId, type CredentialKind } from "@/lib/setup-credentials";
 
 /**
  * Recording API proxy — point your app here instead of directly at PayPal:
@@ -133,6 +135,29 @@ const ORDER_WRITE_PATH =
  * create-only evidence in memory).
  */
 const CREATE_ORDER_PATH = /^v2\/checkout\/orders$/;
+
+/** The OAuth token exchange, the one call whose Basic pair is classified. */
+const TOKEN_EXCHANGE_PATH = /^v1\/oauth2\/token\/?$/;
+
+/**
+ * What kind of client id the developer's own token exchange sent (#1192),
+ * or undefined for every other call. Only the CLASS leaves this function:
+ * the decoded pair goes out of scope here, and neither half is logged,
+ * stored, returned or put in an error. A call PayPal Emulator sent itself
+ * (`origin`), any other path, a Bearer call and a header that does not
+ * parse get no stamp.
+ */
+function developerCredentialKind(
+  req: Request,
+  path: string,
+  origin: string | undefined,
+): CredentialKind | undefined {
+  if (origin || req.method !== "POST" || !TOKEN_EXCHANGE_PATH.test(path)) {
+    return undefined;
+  }
+  const pair = basicCredentials(req.headers);
+  return pair ? classifyClientId(pair.clientId) : undefined;
+}
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}${TRUNCATED_SUFFIX}` : text;
@@ -339,6 +364,7 @@ async function handle(req: Request): Promise<Response> {
    * PAYPAL_EMULATOR_ORIGINS is not recorded.
    */
   const origin = parsePayPalEmulatorOrigin(req.headers.get(ORIGIN_HEADER));
+  const credentialKind = developerCredentialKind(req, path, origin);
 
   /** Set once the body has been read — every recording below reads it. */
   let requestLogBody = "";
@@ -421,6 +447,11 @@ async function handle(req: Request): Promise<Response> {
       ...(sessionId ? { sessionId } : {}),
       ...(scenarioId ? { scenarioId } : {}),
       ...(origin ? { origin } : {}),
+      // A cassette answer is a recording, not the target this exchange was
+      // meant for, so it carries no stamp and can never raise the hint.
+      ...(credentialKind && (outcome.target ?? target) !== "cassette"
+        ? { credentialKind }
+        : {}),
       requestHeaders: redactedHeaders(req),
       responseHeaders: recordedResponseHeaders(outcome.responseHeaders),
       requestBody: truncate(redacted.requestBody, MAX_REQUEST_BODY_STORED),

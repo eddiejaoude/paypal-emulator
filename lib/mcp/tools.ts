@@ -29,6 +29,12 @@ import type { McpTool } from "@/lib/mcp/server";
 import type { StoredPayment } from "@/types";
 import { SYNC_DATA_TYPES } from "@/lib/sync-data-types";
 import {
+  RESET_BACKUPS_KEPT,
+  RESET_CATEGORIES,
+  RESET_KEEPS,
+  RESET_SEEDS,
+} from "@/lib/data-reset";
+import {
   reqStr,
   reqEnum,
   reqMoney,
@@ -421,6 +427,35 @@ export const TOOLS: McpTool[] = [
         return { success: true, mode: "offline" };
       }
       return unwrap(await sync.switchToSandbox());
+    },
+  },
+  {
+    name: "reset_data",
+    description:
+      "Delete the current environment's data (the one get_status " +
+      `names): ${Object.values(RESET_CATEGORIES).join(", ")}. It keeps ` +
+      `${RESET_KEEPS.join(", ")}. Before deleting, it writes a backup copy ` +
+      "of the environment's database as a .bak file in the data directory " +
+      `and keeps the ${RESET_BACKUPS_KEPT} newest. Offline, seed 'samples' ` +
+      "(the default) reloads the sample dataset and 'none' leaves the store " +
+      "empty until the next plain reset or Reload samples; a sandbox reset " +
+      "never seeds. Refused while the sandbox snapshot is showing. Same " +
+      "report as POST /api/paypal-emulator/reset.",
+    inputSchema: object({
+      seed: {
+        type: "string",
+        enum: [...RESET_SEEDS],
+        description:
+          "What an offline store holds afterwards: 'samples' (default) or 'none'.",
+      },
+    }),
+    handler: async (args) => {
+      const seed =
+        args.seed === undefined
+          ? undefined
+          : reqEnum(args, "seed", RESET_SEEDS);
+      const { resetAllData } = await import("@/app/actions/reset");
+      return unwrap(await resetAllData({ seed }));
     },
   },
 

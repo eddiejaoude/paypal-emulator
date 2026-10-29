@@ -44,6 +44,7 @@ import {
   ErrorExplanationCard,
   SandboxStatusLink,
 } from "@/components/dashboard/error-explanation-card";
+import { CheckPayPalStatusButton } from "@/components/dashboard/check-paypal-status";
 import { methodStyle } from "@/components/dashboard/request-styles";
 import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
@@ -154,6 +155,7 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
   const explanations = explainPayPalError(log.status, log.responseBody, {
     path: log.path,
     target: log.target,
+    credentialKind: log.credentialKind,
   });
   if (explanations.length === 0) return null;
 
@@ -168,9 +170,10 @@ function ErrorExplainer({ log }: { log: ApiLogEntry }) {
         ))}
       </div>
       {linksSandboxStatus(log.target, log.status) && (
-        <p className="mt-2">
+        <div className="mt-2">
           <SandboxStatusLink />
-        </p>
+          <CheckPayPalStatusButton />
+        </div>
       )}
     </section>
   );

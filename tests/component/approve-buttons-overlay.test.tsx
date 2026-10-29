@@ -22,7 +22,7 @@ vi.mock("@/app/actions/approval", () => ({ approveOrderAction }));
 
 const assign = vi.fn();
 const PAYPAL_EMULATOR_RETURN =
-  "http://localhost:2999/approve?token=I-OVERLAY1&PayerID=MOCKPAYER123";
+  "http://localhost:2999/approve?subscription_id=I-OVERLAY1&ba_token=BA-OVERLAY1&token=EC-OVERLAY1";
 const PAYPAL_EMULATOR_CANCEL = "http://localhost:2999/approve?cancelled=1";
 
 beforeEach(() => {
@@ -86,7 +86,8 @@ describe("ApproveButtons and PayPal Emulator's own return leg", () => {
   });
 
   it("boundary: follows an app's loopback /approve inside the overlay", async () => {
-    const app = "http://localhost:3000/approve?token=I-OVERLAY1&PayerID=X";
+    const app =
+      "http://localhost:3000/approve?subscription_id=I-OVERLAY1&ba_token=BA-OVERLAY1&token=EC-OVERLAY1";
     approveOrderAction.mockResolvedValueOnce({ success: true, returnUrl: app });
     render(buttons(true, false));
     expect(screen.getByText(/Approving redirects/)).toBeTruthy();

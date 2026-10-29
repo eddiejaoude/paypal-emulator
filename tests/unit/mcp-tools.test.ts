@@ -58,6 +58,7 @@ describe("MCP tool registry", () => {
       "get_diagnostics",
       "sync",
       "set_mode",
+      "reset_data",
       "start_tunnel",
       "stop_tunnel",
       "start_polling",
@@ -142,6 +143,21 @@ describe("advertised constraints match what the validators enforce", () => {
   it("advertises the subscriber email as an email", () => {
     expect(schemaOf("create_subscription")).toMatchObject({
       properties: { email: { type: "string", format: "email" } },
+    });
+  });
+
+  it("advertises reset_data's optional seed as the two values the reset accepts", () => {
+    expect(schemaOf("reset_data")).toEqual({
+      type: "object",
+      properties: {
+        seed: {
+          type: "string",
+          enum: ["samples", "none"],
+          description: expect.any(String),
+        },
+      },
+      required: [],
+      additionalProperties: false,
     });
   });
 });

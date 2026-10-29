@@ -1119,7 +1119,9 @@ const ORDERS_PATCH_CURRENCIES =
 export const PAYPAL_EMULATOR_APPROVAL =
   "Buyer approval is PayPal Emulator's own checkout, not paypal.com: approve, cancel, " +
   "the return and cancel redirects and the supported 3D Secure outcomes are " +
-  "simulated, and a sandbox personal account's wallet is not.";
+  "simulated, and a sandbox personal account's wallet is not. A subscription's " +
+  "cancel redirect carries the same subscription_id, ba_token and token query " +
+  "as its approve redirect, which is not measured against sandbox.";
 
 const NO_CREDENTIAL_CHECK =
   "Any non-empty client id and secret mint a token: PayPal validates the " +

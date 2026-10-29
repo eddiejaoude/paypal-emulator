@@ -47,6 +47,8 @@ import { RequestsFilter } from "@/components/dashboard/requests-filter";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
 import pkg from "@/package.json";
 import { firstParam } from "@/lib/search-params";
+import { CredentialTargetHint } from "@/components/dashboard/credential-target-hint";
+import { credentialHintForRender } from "@/lib/credential-hint";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -138,16 +140,19 @@ export default async function RequestsPage({
   const lookup = idLookup(filter);
   const page = pageParam(params.page);
 
-  const [{ logs, total }, mode, savedViews] = await Promise.all([
-    filtered
-      ? getApiLogPage(filter, {
-          limit: FILTERED_PAGE_SIZE,
-          offset: (page - 1) * FILTERED_PAGE_SIZE,
-        })
-      : recentLogs(),
-    getMode(),
-    getSavedRequestViews(),
-  ]);
+  const [{ logs, total }, mode, savedViews, credentialHint] = await Promise.all(
+    [
+      filtered
+        ? getApiLogPage(filter, {
+            limit: FILTERED_PAGE_SIZE,
+            offset: (page - 1) * FILTERED_PAGE_SIZE,
+          })
+        : recentLogs(),
+      getMode(),
+      getSavedRequestViews(),
+      credentialHintForRender(),
+    ],
+  );
   // Every kind this id has been named as, asked of the whole table rather
   // than read off the rows on screen: an id with 24 calls said one kind on
   // page 1 and two on page 2, and offered a timeline link on the page where
@@ -280,6 +285,10 @@ export default async function RequestsPage({
           </p>
         )}
       </div>
+
+      {/* The app's credentials and the API target disagree (#1192): above
+          the list it explains, filtered or not. */}
+      {credentialHint && <CredentialTargetHint hint={credentialHint} />}
 
       {/* Setup callout */}
       <Card>

@@ -17,6 +17,7 @@ import {
   MODE_LABEL,
   SNAPSHOT_LABEL,
 } from "@/lib/mode-copy";
+import { EMULATOR_CLIENT_ID } from "@/lib/setup-credentials";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 
 /**
@@ -52,12 +53,6 @@ export interface StartupWiring {
   mcpEnabled: boolean;
 }
 
-/**
- * The credential pair the emulator documents (README "Run offline"). Not a
- * secret: the token handler accepts any non-empty pair.
- */
-const EMULATOR_CREDENTIAL = "paypal-emulator-mock";
-
 /** Where the dashboard lives under PayPal Emulator's origin. */
 const DASHBOARD_PATH = "/dashboard";
 
@@ -91,6 +86,52 @@ export async function readStartupWiring(): Promise<StartupWiring> {
   };
 }
 
+/** The two URLs a developer opens or connects to, under the origin. */
+export interface WiringUrls {
+  dashboardUrl: string;
+  mcpUrl: string;
+}
+
+/**
+ * The dashboard and MCP URLs under PayPal Emulator's origin. The one place
+ * they are composed: the printed block and `GET /api/paypal-emulator/wiring`
+ * both read them from here, so the terminal and the JSON cannot disagree.
+ */
+export function wiringUrls(origin: string): WiringUrls {
+  return {
+    dashboardUrl: `${origin}${DASHBOARD_PATH}`,
+    mcpUrl: `${origin}${MCP_PATH}`,
+  };
+}
+
+/** What `GET /api/paypal-emulator/wiring` answers (#1258). */
+export type WiringJson = StartupWiring &
+  WiringUrls & {
+    /**
+     * The documented emulator pair, present only while the API target is the
+     * emulator. Never a stored sandbox credential: on the sandbox target the
+     * caller already holds its own app's pair.
+     */
+    emulatorCredentials?: { clientId: string; clientSecret: string };
+  };
+
+/**
+ * The block's values as data, for a script or an agent that cannot read the
+ * terminal (and on CI, where the block is not printed at all).
+ */
+export function wiringJson(wiring: StartupWiring): WiringJson {
+  return {
+    ...wiring,
+    ...wiringUrls(wiring.origin),
+    ...(wiring.target.kind === "emulator" && {
+      emulatorCredentials: {
+        clientId: EMULATOR_CLIENT_ID,
+        clientSecret: EMULATOR_CLIENT_ID,
+      },
+    }),
+  };
+}
+
 function targetLine(target: StartupApiTarget): string {
   if (target.kind === "emulator") {
     return target.pinned
@@ -113,13 +154,14 @@ function forwardLine(forward: StartupWiring["forward"]): string {
 /** The block itself: one header line, then one aligned row per value. */
 export function formatStartupWiring(wiring: StartupWiring): string {
   const onEmulator = wiring.target.kind === "emulator";
+  const { dashboardUrl, mcpUrl } = wiringUrls(wiring.origin);
   const rows: [label: string, value: string][] = [
-    ["Dashboard", `${wiring.origin}${DASHBOARD_PATH}`],
+    ["Dashboard", dashboardUrl],
     ["Point your app at", `PAYPAL_API_BASE=${wiring.proxyBaseUrl}`],
     [
       "Credentials",
       onEmulator
-        ? `PAYPAL_CLIENT_ID=${EMULATOR_CREDENTIAL} PAYPAL_CLIENT_SECRET=${EMULATOR_CREDENTIAL}`
+        ? `PAYPAL_CLIENT_ID=${EMULATOR_CLIENT_ID} PAYPAL_CLIENT_SECRET=${EMULATOR_CLIENT_ID}`
         : "your sandbox app's client id and secret, from developer.paypal.com under Apps & Credentials",
     ],
     [
@@ -132,7 +174,7 @@ export function formatStartupWiring(wiring: StartupWiring): string {
     ["Forward target", forwardLine(wiring.forward)],
     [
       "MCP",
-      `${wiring.origin}${MCP_PATH} (${
+      `${mcpUrl} (${
         wiring.mcpEnabled ? "on" : "off: turn it on with MCP in the toolbar"
       })`,
     ],

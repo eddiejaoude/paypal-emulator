@@ -35,7 +35,10 @@ export function ExternalLink({
 /**
  * PayPal's sandbox status page, for a failure that may be PayPal's rather
  * than the developer's (#1033). A plain link: the page is never fetched, so
- * nothing reaches paypal-status.com until it is followed.
+ * nothing reaches paypal-status.com until it is followed. The "Check PayPal
+ * status" button that sits beside it (components/dashboard/
+ * check-paypal-status.tsx, #1192) reads PayPal's status feed only when it is
+ * pressed.
  *
  * It belongs to the CALL, not to any one explanation of it (its target and
  * status decide it, linksSandboxStatus), so each surface renders it once:

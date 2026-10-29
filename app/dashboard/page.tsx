@@ -39,6 +39,8 @@ import { navLabel } from "@/components/layout/nav-items";
 import { Card } from "@/components/ui/card";
 import { FirstSessionCard } from "@/components/dashboard/first-session-card";
 import { firstSessionForRender } from "@/lib/first-session";
+import { CredentialTargetHint } from "@/components/dashboard/credential-target-hint";
+import { credentialHintForRender } from "@/lib/credential-hint";
 
 export const metadata: Metadata = { title: navLabel("overview") };
 
@@ -286,6 +288,7 @@ export default async function OverviewPage() {
     balance,
     activity,
     firstSession,
+    credentialHint,
   ] = await Promise.all([
     getDashboardStats(),
     getPaymentDataScope(),
@@ -294,6 +297,7 @@ export default async function OverviewPage() {
     getBalanceCard(),
     getActivityItems(ACTIVITY_LIMIT),
     firstSessionForRender(),
+    credentialHintForRender(),
   ]);
 
   return (
@@ -305,6 +309,11 @@ export default async function OverviewPage() {
           Your PayPal integration at a glance.
         </p>
       </div>
+
+      {/* The app's credentials and the API target disagree (#1192). Above
+          the first-session card: it explains why the app's calls are going
+          somewhere other than where the developer thinks. */}
+      {credentialHint && <CredentialTargetHint hint={credentialHint} />}
 
       {/* What is left to do on this install, until it is dismissed (#1027).
           Above the figures because it is the page's first instruction; the
