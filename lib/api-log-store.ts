@@ -511,11 +511,17 @@ const ERROR_CODE_SQL = `(CASE WHEN response_body LIKE ? ${LIKE_ESCAPE}
  * seeded sample (MOCK_REQUEST_ID_PREFIX), and not PayPal Emulator's
  * credential test (CONNECTION_TEST_LOG_ID_PREFIX).
  *
- * One definition for every reader that means "your app": Health's API counts
+ * One definition for the readers that mean "your app": Health's API counts
  * and the rows behind them (healthMemberIds), the Overview's Connect your
  * app tick (hasDeveloperProxyCall) and the Requests page's "Sent by: Your
  * app" filter (filterWhere, #1249). Written once so the three cannot drift
  * into answering the same question differently.
+ *
+ * One deliberate exception: latestDeveloperTokenExchange (the credential
+ * hint, #1192) reads `origin IS NULL` on its own. Its `credential_kind IS
+ * NOT NULL` already rules out the seeded samples and the credential test,
+ * which are recorded without a kind (lib/sample-requests.ts,
+ * lib/credential-exchange.ts), so this predicate would add nothing there.
  */
 const APP_CALL_SQL = `(id NOT LIKE ? ${LIKE_ESCAPE}
                       AND id NOT LIKE ? ${LIKE_ESCAPE}
