@@ -161,12 +161,13 @@ describe("the activity watermark", () => {
 
   it("does not re-announce the sample payments on a second Reload samples", async () => {
     // Through the real seed, because that is where this broke: the reseed
-    // cleared the table in a call BEFORE replacePayments, which is what
-    // reads `first_seen_at` and carries it forward. All 21 sample payments
-    // were then stamped as ingested now and the badge announced them again
-    // on every reload. Nothing shorter shows it: the carry-forward only
-    // matters when a caller replaces rows it already owns, and the reseed
-    // is the only caller offline that does.
+    // cleared the table in a call BEFORE replacePayments, which carries
+    // `first_seen_at` forward by upserting the rows it keeps instead of
+    // deleting and rewriting them. Clearing first left nothing to upsert
+    // onto, so all 21 sample payments were stamped as ingested now and the
+    // badge announced them again on every reload. Nothing shorter shows it:
+    // the carry-forward only matters when a caller replaces rows it already
+    // owns, and the reseed is the only caller offline that does.
     const { seedOfflineData } = await import("@/lib/emulator/seed");
     const { countActivityIngestedSince, getActivitySeenAt, markActivitySeen } =
       await import("@/lib/activity-store");

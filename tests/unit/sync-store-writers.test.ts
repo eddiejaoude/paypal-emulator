@@ -11,9 +11,16 @@
  * or the "Reset all data" button leaves ghosts behind.
  *
  * Real SQLite in a temp dir; the guarantees are about SQL, so they are
- * asserted in SQL. Nothing is mocked. The one exception is the reset's
- * deletion of a pre-#274 `live.db`, which is a file on disk rather than a
- * table — asserted on the disk, for the same reason.
+ * asserted in SQL. Nothing is mocked, with two exceptions. The reset's
+ * deletion of a pre-#274 `live.db` is a file on disk rather than a table,
+ * so it is asserted on the disk, for the same reason. And two #873 tests
+ * wrap the client's `execute` and `batch` in a pass-through spy: the call
+ * still reaches the real SQLite, but one test records the rows each call
+ * hands back (to prove no stored row is read into the process) and the
+ * other writes a late webhook observation just before the sync's batch
+ * runs (to prove the batch sees it). Neither changes what SQLite does;
+ * they only observe the store's calls or reach the moment between the
+ * start of a sync and its write.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, writeFileSync } from "node:fs";
@@ -30,6 +37,7 @@ import type {
   Subscriber,
   WebhookEndpoint,
 } from "@/types";
+import { PAYMENT_SOURCES } from "@/types";
 import { at } from "../support/at";
 
 const dataDir = tempDataDir("writers", {
@@ -164,6 +172,149 @@ describe("setPaymentRefund", () => {
   it("leaves an unrefunded row with no refunded amount at all", async () => {
     await store.insertPayment(order({ id: "ORD-REF4" }), "emulator");
     expect((await store.getOrderById("ORD-REF4"))?.refundedAmount).toBeFalsy();
+  });
+});
+
+describe("replacePayments decides and writes in one transaction (#873)", () => {
+  const sync = (rows: PaymentTransaction[]) =>
+    store.replacePayments(rows, "reporting", ["reporting"]);
+
+  /** Every column of one stored row, or undefined when it is gone. */
+  async function storedRow(rowKey: string) {
+    const db = await dbModule.getDb();
+    const result = await db.execute({
+      sql: `SELECT * FROM synced_transactions WHERE row_key = ?`,
+      args: [rowKey],
+    });
+    return result.rows[0];
+  }
+
+  it("happy path: a sync with no differences reports changed 0 and removed 0", async () => {
+    const rows = [reportingRow({ id: "TXN-1" }), reportingRow({ id: "TXN-2" })];
+    expect(await sync(rows)).toEqual({ removed: 0, changed: 2 });
+
+    expect(await sync(rows)).toEqual({ removed: 0, changed: 0 });
+  });
+
+  it("happy path: a sync with one new row reports changed 1", async () => {
+    await sync([reportingRow({ id: "TXN-1" })]);
+
+    expect(
+      await sync([
+        reportingRow({ id: "TXN-1" }),
+        reportingRow({ id: "TXN-2" }),
+      ]),
+    ).toEqual({ removed: 0, changed: 1 });
+  });
+
+  it("boundary: a reporting row naming an observed order (ODR) removes it and inherits its first_seen_at", async () => {
+    await store.insertPayment(order({ id: "ORD-SEEN" }), "proxy");
+    const db = await dbModule.getDb();
+    await db.execute({
+      sql: `UPDATE synced_transactions SET first_seen_at = ? WHERE row_key = ?`,
+      args: ["2026-01-02T03:04:05.000Z", "ORD-SEEN"],
+    });
+
+    const result = await sync([
+      reportingRow({
+        id: "TXN-PUB",
+        paypalReferenceId: "ORD-SEEN",
+        paypalReferenceType: "ODR",
+      }),
+    ]);
+
+    // One row written, one observation superseded; a supersede is not a loss.
+    expect(result).toEqual({ removed: 0, changed: 2 });
+    expect(await storedRow("ORD-SEEN")).toBeUndefined();
+    expect((await storedRow("TXN-PUB"))?.first_seen_at).toBe(
+      "2026-01-02T03:04:05.000Z",
+    );
+  });
+
+  it("boundary: an emulator row and an unsuperseded observed row are not read into memory and stay unchanged", async () => {
+    await store.insertPayment(order({ id: "ORD-EMU" }), "emulator");
+    await store.insertPayment(order({ id: "ORD-OBS" }), "proxy");
+    await sync([reportingRow({ id: "TXN-OLD" })]);
+    const before = {
+      emulator: await storedRow("ORD-EMU"),
+      observed: await storedRow("ORD-OBS"),
+    };
+
+    // Every row the sync's own statements hand back to this process.
+    const db = await dbModule.getDb();
+    const returned: unknown[] = [];
+    const execute = db.execute.bind(db);
+    const batch = db.batch.bind(db);
+    const executeSpy = vi
+      .spyOn(db, "execute")
+      .mockImplementation(async (...args: Parameters<Client["execute"]>) => {
+        const result = await execute(...args);
+        returned.push(...result.rows);
+        return result;
+      });
+    const batchSpy = vi
+      .spyOn(db, "batch")
+      .mockImplementation(async (...args: Parameters<Client["batch"]>) => {
+        const results = await batch(...args);
+        for (const result of results) returned.push(...result.rows);
+        return results;
+      });
+    try {
+      await sync([reportingRow({ id: "TXN-NEW" })]);
+    } finally {
+      executeSpy.mockRestore();
+      batchSpy.mockRestore();
+    }
+
+    const read = JSON.stringify(returned);
+    expect(read).not.toContain("ORD-EMU");
+    expect(read).not.toContain("ORD-OBS");
+    expect(await storedRow("ORD-EMU")).toEqual(before.emulator);
+    expect(await storedRow("ORD-OBS")).toEqual(before.observed);
+  });
+
+  it("boundary: an observed row written between the start of the sync and its write is superseded in the same run", async () => {
+    const db = await dbModule.getDb();
+    const batch = db.batch.bind(db);
+    // A capture webhook landing after the sync was called but before it
+    // writes: the moment a read taken outside the write used to miss.
+    const batchSpy = vi
+      .spyOn(db, "batch")
+      .mockImplementationOnce(async (...args: Parameters<Client["batch"]>) => {
+        await store.insertPayment(order({ id: "ORD-LATE" }), "webhook");
+        return batch(...args);
+      });
+    let result: { removed: number; changed: number };
+    try {
+      result = await sync([
+        reportingRow({
+          id: "TXN-LATE",
+          paypalReferenceId: "ORD-LATE",
+          paypalReferenceType: "ODR",
+        }),
+      ]);
+    } finally {
+      batchSpy.mockRestore();
+    }
+
+    expect(result).toEqual({ removed: 0, changed: 2 });
+    expect(await storedRow("ORD-LATE")).toBeUndefined();
+    expect(await store.countPayments()).toBe(1);
+  });
+
+  it("boundary: a reseed rewrites a row an in-place setter changed although its raw JSON did not", async () => {
+    const sample = order({ id: "ORD-SAMPLE", status: "PENDING" });
+    await store.replacePayments([sample], "emulator", PAYMENT_SOURCES);
+    await store.setPaymentStatus("ORD-SAMPLE", "COMPLETED");
+
+    const result = await store.replacePayments(
+      [sample],
+      "emulator",
+      PAYMENT_SOURCES,
+    );
+
+    expect(result).toEqual({ removed: 0, changed: 1 });
+    expect((await store.getOrderById("ORD-SAMPLE"))?.status).toBe("PENDING");
   });
 });
 
