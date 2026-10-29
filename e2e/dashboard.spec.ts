@@ -1,5 +1,5 @@
-import type { Request } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { holdNavigation } from "./support/hold-navigation";
 import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
 import { unfoldNavGroup } from "./support/nav-groups";
@@ -523,11 +523,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // real page already on screen. The gate makes the window a consequence of
     // the assertions instead of a race against them, and it saves the suite
     // the two seconds it used to spend waiting.
-    let releaseNavigation = () => {};
-    const navigationHeld = new Promise<void>((resolve) => {
-      releaseNavigation = resolve;
-    });
-
+    //
     // Installed BEFORE the navigation below, and that order is load bearing
     // rather than incidental: with it installed afterwards the wait below
     // hung in 15 of 30 runs under load, and moving it up here made the same
@@ -538,17 +534,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // explanation, because the shell response carries `Cache-Control:
     // private, no-cache, no-store`. So leave this where it is rather than
     // tidying it back down beside the click it reads as belonging to.
-    await page.route(
-      (url) => url.pathname === "/dashboard/payments",
-      async (route) => {
-        if (route.request().headers()["next-router-prefetch"]) {
-          await route.continue();
-          return;
-        }
-        await navigationHeld;
-        await route.continue();
-      },
-    );
+    const navigation = await holdNavigation(page, "/dashboard/payments");
 
     // The click below can only paint a fallback that is already on the
     // client, so the rail's prefetch of /dashboard/payments has to have
@@ -576,10 +562,10 @@ test.describe("Dashboard shell & offline mode", () => {
     // that renames these headers makes this time out here, naming the
     // prefetch, instead of failing as an absent skeleton three lines later.
     //
-    // That measurement is this route's. Accounts, which has its
-    // own loading.tsx, sees a different second prefetch, and waiting on its
-    // `/_tree` alone committed an empty main: see "the Accounts loading
-    // state meets text contrast" in e2e/a11y.spec.ts (#864).
+    // That measurement is this route's. Accounts and Sandboxes, which have
+    // their own loading.tsx, see a different second prefetch, and waiting on
+    // their `/_tree` alone committed an empty main: see `loadingShellLanded`
+    // in e2e/support/hold-navigation.ts (#864).
     const paymentsShell = page.waitForResponse(
       (response) => {
         const headers = response.request().headers();
@@ -667,7 +653,7 @@ test.describe("Dashboard shell & offline mode", () => {
 
     // …and it gives way to the page it stood in for, once the payload it has
     // been standing in for is allowed through.
-    releaseNavigation();
+    navigation.release();
     await expect(
       page.getByRole("main").getByRole("heading", { name: "Payments" }),
     ).toBeVisible({ timeout: 15_000 });
@@ -679,16 +665,9 @@ test.describe("Dashboard shell & offline mode", () => {
   // in that state, with the navigation held the way the Payments test above
   // holds it. The click can only paint a loader a prefetch already brought,
   // and Next prefetches only a row it can see, so the row is scrolled into the
-  // rail's view first: Sandboxes sits in Observe, below the rail's fold. The
-  // prefetch waited on is the one e2e/a11y.spec.ts measured for Accounts, the
-  // one with no segment header; Sandboxes, which also has its own
-  // loading.tsx, sends the same one.
+  // rail's view first: Sandboxes sits in Observe, below the rail's fold.
   for (const { link, path, line } of [
-    {
-      link: "Accounts",
-      path: "/dashboard/accounts",
-      line: "Loading Accounts",
-    },
+    { link: "Accounts", path: "/dashboard/accounts", line: "Loading Accounts" },
     {
       link: "Sandboxes",
       path: "/dashboard/sandboxes",
@@ -699,31 +678,7 @@ test.describe("Dashboard shell & offline mode", () => {
       page,
       baseURL,
     }) => {
-      const navigation = Promise.withResolvers<void>();
-      await page.route(
-        (url) => url.pathname === path,
-        async (route) => {
-          if (route.request().headers()["next-router-prefetch"]) {
-            await route.continue();
-            return;
-          }
-          await navigation.promise;
-          await route.continue();
-        },
-      );
-      let shellLanded = false;
-      const landed = (request: Request) => {
-        const headers = request.headers();
-        if (
-          new URL(request.url()).pathname === path &&
-          headers["next-router-prefetch"] === "1" &&
-          !headers["next-router-segment-prefetch"]
-        )
-          shellLanded = true;
-      };
-      page.on("requestfinished", landed);
-      page.on("requestfailed", landed);
-
+      const navigation = await holdNavigation(page, path);
       if (!baseURL) throw new Error("playwright.config.ts sets a baseURL");
       await page.context().addCookies([
         {
@@ -742,7 +697,7 @@ test.describe("Dashboard shell & offline mode", () => {
           .getByRole("link", { name: link, exact: true });
         await row.scrollIntoViewIfNeeded();
         await expect
-          .poll(() => shellLanded, {
+          .poll(navigation.loadingShellLanded, {
             message: `the ${link} loading shell was prefetched`,
             timeout: 15_000,
           })
@@ -755,7 +710,7 @@ test.describe("Dashboard shell & offline mode", () => {
         await expect(loader).not.toHaveAttribute("aria-busy");
         await expectNoSeriousA11yViolations(page, `the ${link} loader`);
       } finally {
-        navigation.resolve();
+        navigation.release();
       }
     });
   }
