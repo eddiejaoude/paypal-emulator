@@ -336,9 +336,12 @@ const throwOnce =
   };
 
 /**
- * Every `failThrown` call site in the branch, as "break its seam, then press
- * its button". The second element is the phrase that call site passes, and
- * the sentence the reader gets is asserted from it in full.
+ * Every `failThrown` call site in the branch whose seam is not the emulator's
+ * request handler, as "break its seam, then press its button". The second
+ * element is the phrase that call site passes, and the sentence the reader
+ * gets is asserted from it in full. The handler's own call sites are
+ * HANDLER_SITES below: a throw out of the handler is a fault, and answered as
+ * one (#1164).
  */
 const CALL_SITES: readonly (readonly [
   string,
@@ -351,12 +354,6 @@ const CALL_SITES: readonly (readonly [
     "update that invoice",
     (thrown) => throwOnce(vi.mocked(invoicing.handleSendInvoice))(thrown),
     () => invoice.sendInvoiceAction("INV2-COPY-0001"),
-  ],
-  [
-    "vault delete",
-    "forget that payment method",
-    (thrown) => throwOnce(vi.mocked(handlers.handleEmulatorRequest))(thrown),
-    () => vault.deletePaymentTokenAction("8kk8451t"),
   ],
   [
     "payout processing",
@@ -394,24 +391,6 @@ const CALL_SITES: readonly (readonly [
     "settle that capture",
     (thrown) => throwOnce(vi.mocked(store.setPaymentStatus))(thrown),
     () => order.settleCaptureAction(SETTLE_ID, "complete"),
-  ],
-  [
-    "subscription lifecycle",
-    "run that subscription action",
-    (thrown) => throwOnce(vi.mocked(handlers.handleEmulatorRequest))(thrown),
-    () => subscription.suspendSubscriber(SUB_ACTIVE),
-  ],
-  [
-    "subscription plan change",
-    "change that subscription's plan",
-    (thrown) => throwOnce(vi.mocked(handlers.handleEmulatorRequest))(thrown),
-    () => subscription.reviseSubscriber(SUB_ACTIVE, "P-COPY00002"),
-  ],
-  [
-    "subscription approval",
-    "approve that subscription",
-    (thrown) => throwOnce(vi.mocked(handlers.handleEmulatorRequest))(thrown),
-    () => subscription.approveSubscriber(SUB_APPROVED),
   ],
   [
     "subscription renewal",
@@ -501,6 +480,46 @@ const CALL_SITES: readonly (readonly [
 ];
 
 /**
+ * Every call site that runs the emulator's request handler through
+ * `handlerAnswer`, as "make the handler throw, then press its button". A
+ * handler phrases its refusals as answers and throws only on a fault, such as
+ * a store read under write contention (#869), so whatever it throws is
+ * answered with the surface's sentence and a reference, never its own
+ * message (#1164).
+ */
+const HANDLER_SITES: readonly (readonly [
+  string,
+  string,
+  () => Promise<Failure>,
+])[] = [
+  [
+    "order approval",
+    "approve that",
+    () => approval.approveOrderAction("EC-COPY0001"),
+  ],
+  [
+    "vault delete",
+    "forget that payment method",
+    () => vault.deletePaymentTokenAction("8kk8451t"),
+  ],
+  [
+    "subscription lifecycle",
+    "run that subscription action",
+    () => subscription.suspendSubscriber(SUB_ACTIVE),
+  ],
+  [
+    "subscription plan change",
+    "change that subscription's plan",
+    () => subscription.reviseSubscriber(SUB_ACTIVE, "P-COPY00002"),
+  ],
+  [
+    "subscription approval",
+    "approve that subscription",
+    () => subscription.approveSubscriber(SUB_APPROVED),
+  ],
+];
+
+/**
  * A payment for the reversal actions to act on. Answered from the mock rather
  * than seeded: the sale is read from recorded webhook DELIVERIES, so seeding
  * one means firing a renewal first, and that would put the run's outcome
@@ -542,15 +561,15 @@ describe("a throw with no message in it names the surface that failed", () => {
     // Before this branch the empty string came back as `error: ""`, and
     // useServerAction passes a returned error through `??`, so the reader got
     // a failure card with nothing in it.
-    vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(() => {
+    vi.mocked(invoicing.handleSendInvoice).mockImplementationOnce(() => {
       throw new Error("");
     });
 
-    const result = await vault.deletePaymentTokenAction("8kk8451t");
+    const result = await invoice.sendInvoiceAction("INV2-COPY-0001");
 
     expect(result).toEqual({
       success: false,
-      error: sentenceFor("forget that payment method"),
+      error: sentenceFor("update that invoice"),
     });
   });
 
@@ -568,18 +587,109 @@ describe("a throw with no message in it names the surface that failed", () => {
   });
 
   it("logs the thrown value it could not report", async () => {
-    vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(() => {
+    vi.mocked(invoicing.handleSendInvoice).mockImplementationOnce(() => {
       throw "the store exploded";
     });
 
-    await vault.deletePaymentTokenAction("8kk8451t");
+    await invoice.sendInvoiceAction("INV2-COPY-0001");
 
     // Two audiences: the reader got one sentence, the terminal keeps the
     // value, which is the only surviving record of what was thrown.
     expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining("update that invoice"),
+      "the store exploded",
+    );
+  });
+});
+
+/** The reference a handler-fault sentence ends on, or null. */
+function referenceIn(error: string | undefined): string | null {
+  return /under reference ([0-9a-f]{8})\.$/.exec(error ?? "")?.[1] ?? null;
+}
+
+describe("a throw out of the emulator handler is a fault, not the reader's message", () => {
+  it.each(HANDLER_SITES)(
+    "%s: a store fault reads as a sentence, a next step and a reference",
+    async (_site, surface, act) => {
+      const cause = new Error("SQLITE_BUSY: database is locked");
+      // Rejected, as a real handler's store read rejects (#869).
+      vi.mocked(handlers.handleEmulatorRequest).mockRejectedValueOnce(cause);
+
+      const result = await act();
+
+      const reference = referenceIn(result.error);
+      expect(reference).not.toBeNull();
+      expect(result).toEqual({
+        success: false,
+        error:
+          `PayPal Emulator could not ${surface}. Reload the page to see what ` +
+          `changed, then try again. What went wrong is in the terminal running ` +
+          `PayPal Emulator, under reference ${String(reference)}.`,
+      });
+      expect(result.error).not.toMatch(/SQLITE|locked|[—–]/);
+      // Logged once, under the reference the reader was given, with the
+      // cause itself, which is the only record of what was thrown.
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `reference ${String(reference)}: could not ${surface}`,
+        ),
+        cause,
+      );
+    },
+  );
+
+  it("boundary: a handler throw with no message is still a fault with a reference", async () => {
+    vi.mocked(handlers.handleEmulatorRequest).mockImplementationOnce(() => {
+      throw "the store exploded";
+    });
+
+    const result = await vault.deletePaymentTokenAction("8kk8451t");
+
+    expect(referenceIn(result.error)).not.toBeNull();
+    expect(logged).toHaveBeenCalledWith(
       expect.stringContaining("forget that payment method"),
       "the store exploded",
     );
+  });
+
+  it("boundary: two faults get two references", async () => {
+    vi.mocked(handlers.handleEmulatorRequest)
+      .mockRejectedValueOnce(new Error("SQLITE_BUSY: database is locked"))
+      .mockRejectedValueOnce(new Error("SQLITE_BUSY: database is locked"));
+
+    const first = referenceIn(
+      (await subscription.approveSubscriber(SUB_APPROVED)).error,
+    );
+    const second = referenceIn(
+      (await subscription.approveSubscriber(SUB_APPROVED)).error,
+    );
+
+    expect(first).not.toBeNull();
+    expect(second).not.toBe(first);
+  });
+
+  it("happy path: a refusal the handler answered keeps its own words", async () => {
+    // Answered, not thrown: the handler's phrased refusal is the reader's
+    // message, exactly as before.
+    vi.mocked(handlers.handleEmulatorRequest).mockResolvedValueOnce({
+      status: 422,
+      body: {
+        name: "UNPROCESSABLE_ENTITY",
+        details: [
+          {
+            issue: "SUBSCRIPTION_STATUS_INVALID",
+            description: "Subscription is not awaiting approval.",
+          },
+        ],
+      },
+    });
+
+    expect(await subscription.approveSubscriber(SUB_APPROVED)).toEqual({
+      success: false,
+      error: "Subscription is not awaiting approval.",
+    });
+    expect(logged).not.toHaveBeenCalled();
   });
 });
 

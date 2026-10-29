@@ -16,6 +16,7 @@ import {
   assertLocalRequest,
   fail,
   failThrown,
+  handlerAnswer,
   requireOffline,
   refuseInSnapshot,
 } from "@/app/actions/result";
@@ -58,14 +59,18 @@ export async function approveOrderAction(
   // The handler throws when a store read fails (#869): a plan read that
   // cannot be answered is not an empty catalog. The approval page renders
   // this result inline, so the throw becomes a failed result here rather
-  // than escaping the Server Action into app/error.tsx.
+  // than escaping the Server Action into app/error.tsx, and handlerAnswer
+  // marks it so the buyer reads a sentence and a reference rather than the
+  // store's own message (#1164).
   let res: EmulatorResponse;
   try {
-    res = await handleEmulatorRequest(
-      "GET",
-      ["approve"],
-      {},
-      new URLSearchParams({ token }),
+    res = await handlerAnswer(() =>
+      handleEmulatorRequest(
+        "GET",
+        ["approve"],
+        {},
+        new URLSearchParams({ token }),
+      ),
     );
   } catch (err) {
     return failThrown("approve that", err);

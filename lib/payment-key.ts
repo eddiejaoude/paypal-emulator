@@ -118,8 +118,10 @@ const ABSENT = "NA";
 
 /**
  * A timestamp as the store keeps it: UTC, ISO 8601, milliseconds always
- * present (`2026-08-01T10:00:00.000Z`). The payment, subscriber and plan
- * writers in lib/sync-store.ts apply it to `created_at` (#862).
+ * present (`2026-08-01T10:00:00.000Z`). Every `created_at` writer in
+ * lib/sync-store.ts applies it: payments, subscribers and plans (#862),
+ * products and webhook endpoints (#911). TIMESTAMP_TABLES in lib/db.ts lists
+ * the tables whose older rows ensureSchema rewrites into this form.
  *
  * Transaction Search reports `transaction_initiation_date` "in the time zone
  * of the account", and the store orders by and date-filters on that column as

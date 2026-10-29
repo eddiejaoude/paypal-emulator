@@ -320,9 +320,9 @@ export const VOID_OPERATION =
  * The void's 200 for `return=representation`, from the authorization read
  * its 204 leaves behind. Measured: the authorization, VOIDED, with `amount`,
  * `seller_protection`, the three times and a `self` link alone. The read
- * PayPal Emulator answers carries `supplementary_data` and an `up` link to the order
- * beside those, which sandbox's void does not send, so they are dropped here
- * rather than taught.
+ * carries `supplementary_data` and the `capture`, `void` and `up` links
+ * beside those, as sandbox's read does (#917), and sandbox's void sends none
+ * of them, so they are dropped here rather than taught.
  */
 export function voidRepresentation(read: EmulatorResponse): EmulatorResponse {
   const body = asObject(read.body);
