@@ -74,6 +74,13 @@ export type SandboxResult = ActionResult<{
    * route there (#1091).
    */
   meta?: Record<string, string>;
+  /**
+   * A mock webhook fire's event ids, one per POST in the order they went
+   * out (a duplicate repeats its id), or the ids queued for a `delayed`
+   * delivery. Typed for a caller that reads them (the fire control route,
+   * #1263), where `meta.deliveryOrder` is the console's chip text.
+   */
+  eventIds?: readonly string[];
 }>;
 
 /**
@@ -570,6 +577,7 @@ export async function sandboxFireMockWebhook(
       endpoint: forwardUrl,
       method: "POST",
       requestBody,
+      eventIds: envelopes.map((envelope) => envelope.id),
       responseBody: {
         message: `Queued: delivering in ${seconds}s. PayPal Emulator's stored data already moved.`,
       },
@@ -589,6 +597,7 @@ export async function sandboxFireMockWebhook(
       endpoint: forwardUrl,
       method: "POST",
       requestBody,
+      eventIds: outcomes.map((outcome) => outcome.eventId),
       error: unansweredError(failed.error),
     };
   }
@@ -602,6 +611,7 @@ export async function sandboxFireMockWebhook(
     endpoint: forwardUrl,
     method: "POST",
     requestBody,
+    eventIds: outcomes.map((outcome) => outcome.eventId),
     statusCode: last?.status ?? undefined,
     // On failure, also set `error` — programmatic callers (the MCP tool's
     // unwrap) surface that field, and without it a 500 from the handler
@@ -696,6 +706,8 @@ async function fireFaultCase(
     method: "POST" as const,
     // What the handler was given, tampering included.
     requestBody: JSON.parse(outcome.wireBody) as unknown,
+    // The id it was stored under, even when the case tampered with the body.
+    eventIds: [outcome.eventId],
     ...(outcome.status === null ? {} : { statusCode: outcome.status }),
     meta: {
       delivery: fault,

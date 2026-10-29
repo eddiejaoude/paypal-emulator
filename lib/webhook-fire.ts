@@ -196,14 +196,6 @@ export interface FireAnswer {
 export type FireOutcome =
   { kind: "refused"; message: string } | { kind: "fired"; answer: FireAnswer };
 
-/** The `id` of each envelope in the action's request body. */
-function envelopeIds(requestBody: unknown): string[] {
-  const envelopes = Array.isArray(requestBody) ? requestBody : [requestBody];
-  return envelopes.flatMap((envelope) =>
-    isRecord(envelope) && typeof envelope.id === "string" ? [envelope.id] : [],
-  );
-}
-
 /**
  * Read the action's result as the route answers it. A refusal is a result
  * with no request body: the action refused before it built an envelope, so
@@ -220,14 +212,6 @@ export function fireOutcome(result: SandboxResult): FireOutcome {
     };
   }
   const meta = result.meta ?? {};
-  // `deliveryOrder` is the ids as they went out ("A → B"); a fault case
-  // names its one event in `eventId`, which is the id it was stored under
-  // even when the case tampered with the body.
-  const ordered = meta.deliveryOrder
-    ? meta.deliveryOrder.split(" → ")
-    : meta.eventId
-      ? [meta.eventId]
-      : envelopeIds(result.requestBody);
   const responseBody = result.responseBody;
   const message =
     isRecord(responseBody) && typeof responseBody.message === "string"
@@ -238,7 +222,8 @@ export function fireOutcome(result: SandboxResult): FireOutcome {
     answer: {
       delivered: result.success,
       status: result.statusCode ?? null,
-      eventIds: [...new Set(ordered)],
+      // One per POST in the action's order; a duplicate's repeat is one id.
+      eventIds: [...new Set(result.eventIds ?? [])],
       forwardUrl: result.endpoint,
       ...(message === undefined ? {} : { message }),
       ...(Object.keys(meta).length === 0 ? {} : { meta }),
