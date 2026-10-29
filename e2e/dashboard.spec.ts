@@ -687,7 +687,7 @@ test.describe("Dashboard shell & offline mode", () => {
     {
       link: "Accounts",
       path: "/dashboard/accounts",
-      line: "Fetching sandbox accounts…",
+      line: "Loading Accounts",
     },
     {
       link: "Sandboxes",

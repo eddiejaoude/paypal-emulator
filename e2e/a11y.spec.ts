@@ -237,7 +237,7 @@ test.describe("Accessibility", () => {
         .locator("aside")
         .getByRole("link", { name: "Accounts", exact: true })
         .click();
-      await expect(page.getByText("Fetching sandbox accounts")).toBeVisible();
+      await expect(page.getByText("Loading Accounts")).toBeVisible();
 
       const results = await expectNoViolationsOfRule(
         page,
@@ -249,7 +249,7 @@ test.describe("Accessibility", () => {
       expect(
         results.passes
           .flatMap((rule) => rule.nodes)
-          .some((node) => node.html.includes("Fetching sandbox accounts")),
+          .some((node) => node.html.includes("Loading Accounts")),
       ).toBe(true);
     } finally {
       releaseNavigation();
