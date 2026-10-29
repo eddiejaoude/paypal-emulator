@@ -31,6 +31,7 @@ import { openSyncPanel } from "./support/sync-chip";
  * the first test puts it there itself rather than trusting that it is (#952).
  *
  * @action enterSandboxSnapshot
+ * @action checkPayPalSandboxStatus
  */
 
 test.describe.configure({ mode: "serial" });
@@ -112,6 +113,13 @@ test.beforeAll(async ({ request }) => {
   expect(res.ok()).toBe(true);
 });
 
+/**
+ * The request id of a sandbox token exchange PayPal answered 500, recorded
+ * before the snapshot opens so the snapshot's API Requests page has a
+ * failure that offers "Check PayPal status" (#1192).
+ */
+const OUTAGE_ID = `e2e-1192-snapshot-outage-${Date.now()}`;
+
 test.describe("Sandbox snapshot", () => {
   test("opens from the sync menu once something is synced", async ({
     page,
@@ -129,6 +137,26 @@ test.describe("Sandbox snapshot", () => {
       })
       .toBe("recent");
 
+    // A failure that may be PayPal's, recorded while online: the snapshot
+    // shows it, and with it the status check that must refuse there.
+    await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+      data: { mode: "TOKEN_ERROR" },
+    });
+    try {
+      const exchange = await request.post("/api/paypal/v1/oauth2/token", {
+        headers: {
+          authorization: `Basic ${Buffer.from("e2e-client:e2e-secret").toString("base64")}`,
+          "content-type": "application/x-www-form-urlencoded",
+          "paypal-request-id": OUTAGE_ID,
+        },
+        data: "grant_type=client_credentials",
+      });
+      expect(exchange.status()).toBe(500);
+    } finally {
+      await request.post(`${SANDBOX_FAKE_PAYPAL_URL}/_mode`, {
+        data: { mode: "SUCCESS" },
+      });
+    }
     await page.goto("/dashboard");
     await openSyncPanel(page);
     await page.getByRole("button", { name: ENTER_SNAPSHOT_ACTION }).click();
@@ -218,7 +246,32 @@ test.describe("Sandbox snapshot", () => {
     await expect(
       page.getByRole("button", { name: SYNC_SANDBOX_ACTION }),
     ).toHaveCount(0);
+    expect(await paypalCalls(request)).toBe(before);
 
+    // "Check PayPal status" refuses too (#1192): the snapshot makes no
+    // PayPal calls, and the refusal is read out in the button's status line.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/dashboard/requests?requestId=${encodeURIComponent(OUTAGE_ID)}`,
+    );
+    await page
+      .getByRole("button", { name: "Expand request POST /v1/oauth2/token" })
+      .click();
+    const explainer = page.locator("section", {
+      hasText: "What this error means",
+    });
+    const check = explainer.getByRole("button", {
+      name: "Check PayPal status",
+    });
+    await check.focus();
+    await page.keyboard.press("Enter");
+    await expect(explainer.getByTestId("paypal-status-result")).toHaveText(
+      /^Checking PayPal status is off in the sandbox snapshot: .* Click Go back online first\. PayPal sandbox status/,
+    );
+    await expect(explainer.getByTestId("paypal-status-result")).toHaveAttribute(
+      "role",
+      "status",
+    );
     expect(await paypalCalls(request)).toBe(before);
   });
 

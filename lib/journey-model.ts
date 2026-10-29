@@ -15,6 +15,7 @@ import {
   type ResourceKind,
   type ResourceRefSource,
 } from "./request-correlation";
+import type { CredentialKind } from "./setup-credentials";
 
 /**
  * The journey model — recorded evidence projected into one story.
@@ -505,6 +506,12 @@ export interface JourneyCall {
   target: string;
   debugId?: string;
   requestId?: string;
+  /**
+   * What kind of client id a token exchange sent, as the proxy stamped it
+   * (ApiLogEntry's `credentialKind`, #1192). The debugging session export
+   * passes it to the error explainer; absent on every other call.
+   */
+  credentialKind?: CredentialKind;
   createdAt: string;
   /**
    * The forwarded request headers as the proxy stored them, credential

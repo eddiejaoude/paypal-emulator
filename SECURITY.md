@@ -384,19 +384,24 @@ NOTHING`, so the gate is one atomic statement: two redeliveries arriving at
 "Local" is a claim worth being precise about, because it is only
 unconditionally true of the local emulator, and only of _working_ with it:
 
-| Where you are      | Talks to                                                                  | What crosses the wire                                                                                                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Local emulator** | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal; see the exception below                                                                                                                             |
-| **PayPal sandbox** | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token. **Mint a new token** in the sync menu also sends the current token to `/v1/oauth2/token/terminate` to end it; API Requests records that call with the token masked |
-| **Tunnel**         | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                         |
-| **Poll mode**      | PayPal, on an interval                                                    | A request for new webhook events every `PAYPAL_EMULATOR_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                        |
+| Where you are           | Talks to                                                                  | What crosses the wire                                                                                                                                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Local emulator**      | Nothing, for normal work                                                  | Nothing. No PayPal account is needed and no dashboard, emulator or integration call reaches PayPal; see the exception below                                                                                                                             |
+| **PayPal sandbox**      | PayPal (`api-m.sandbox.paypal.com`)                                       | The API data your integration sends, plus your client id and secret to mint a token. **Mint a new token** in the sync menu also sends the current token to `/v1/oauth2/token/terminate` to end it; API Requests records that call with the token masked |
+| **Tunnel**              | Cloudflare, and PayPal to register the URL when the sandbox target is set | `cloudflared` holds an outbound connection to Cloudflare's edge; PayPal's webhook deliveries come back through it, to one route                                                                                                                         |
+| **Poll mode**           | PayPal, on an interval                                                    | A request for new webhook events every `PAYPAL_EMULATOR_POLL_INTERVAL_MS`, outbound only, no public URL. Refuses to start off the sandbox target                                                                                                        |
+| **Check PayPal status** | paypal-status.com, only when pressed                                      | One GET for the public component list; no credentials, no API data                                                                                                                                                                                      |
 
 The exception, stated because a table that hid it would be the wrong kind of
 precise: **saving a sandbox app exchanges the pair for a real token against
 `api-m.sandbox.paypal.com` before it stores anything, whichever API target is
 current.** That call is the check that refuses a Live-tab credential on the
-spot, and it is the only thing the local emulator does not prevent. Tunnel and
-poll mode are the other two ways out, and both are explicit controls.
+spot, and it is the only thing the local emulator does not prevent. Tunnel,
+poll mode and **Check PayPal status** are the other ways out, and all three
+are explicit controls. The status check is a button beside the PayPal
+sandbox status link on a failure that may be PayPal's: one GET to
+`https://www.paypal-status.com/api/v1/components` with a 5 second timeout,
+no retries and no cache, and nothing reads it on render or on a timer.
 
 In every mode the database is local, credentials are read server-side only and
 sent nowhere but PayPal's API, and nothing is deployed. The same table is in

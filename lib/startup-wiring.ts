@@ -17,6 +17,7 @@ import {
   MODE_LABEL,
   SNAPSHOT_LABEL,
 } from "@/lib/mode-copy";
+import { EMULATOR_CLIENT_ID } from "@/lib/setup-credentials";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 
 /**
@@ -51,12 +52,6 @@ export interface StartupWiring {
   forward: { url: string; source: ForwardUrlSource } | null;
   mcpEnabled: boolean;
 }
-
-/**
- * The credential pair the emulator documents (README "Run offline"). Not a
- * secret: the token handler accepts any non-empty pair.
- */
-const EMULATOR_CREDENTIAL = "paypal-emulator-mock";
 
 /** Where the dashboard lives under PayPal Emulator's origin. */
 const DASHBOARD_PATH = "/dashboard";
@@ -119,7 +114,7 @@ export function formatStartupWiring(wiring: StartupWiring): string {
     [
       "Credentials",
       onEmulator
-        ? `PAYPAL_CLIENT_ID=${EMULATOR_CREDENTIAL} PAYPAL_CLIENT_SECRET=${EMULATOR_CREDENTIAL}`
+        ? `PAYPAL_CLIENT_ID=${EMULATOR_CLIENT_ID} PAYPAL_CLIENT_SECRET=${EMULATOR_CLIENT_ID}`
         : "your sandbox app's client id and secret, from developer.paypal.com under Apps & Credentials",
     ],
     [

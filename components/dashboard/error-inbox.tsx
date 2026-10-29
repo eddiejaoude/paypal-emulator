@@ -3,6 +3,7 @@ import {
   ExternalLink,
   SandboxStatusLink,
 } from "@/components/dashboard/error-explanation-card";
+import { CheckPayPalStatusButton } from "@/components/dashboard/check-paypal-status";
 import { methodStyle } from "@/components/dashboard/request-styles";
 import { EnvironmentChip } from "@/components/ui/environment-chip";
 import { ButtonLink } from "@/components/ui/button";
@@ -123,9 +124,10 @@ function Guidance({ group }: { group: ErrorGroup }) {
           ))}
         </div>
         {statusLink && (
-          <p className="mt-2">
+          <div className="mt-2">
             <SandboxStatusLink />
-          </p>
+            <CheckPayPalStatusButton />
+          </div>
         )}
       </section>
     );
@@ -151,6 +153,7 @@ function Guidance({ group }: { group: ErrorGroup }) {
           {statusLink && <SandboxStatusLink />}
         </p>
       )}
+      {statusLink && <CheckPayPalStatusButton />}
     </section>
   );
 }

@@ -1038,6 +1038,11 @@ export async function ensureSchema(db: Client): Promise<void> {
         -- lib/proxy-headers.ts, #1052); NULL is the developer's app. Added
         -- by ALTER below as well, for a file created before it existed.
         origin           TEXT,
+        -- What kind of client id the developer's app sent on a token
+        -- exchange (classifyClientId, lib/setup-credentials.ts, #1192),
+        -- never the id or the secret; NULL on every other row. Added by
+        -- ALTER below as well, for a file created before it existed.
+        credential_kind  TEXT,
         request_headers  TEXT NOT NULL DEFAULT '{}',
         request_body     TEXT NOT NULL DEFAULT '',
         response_body    TEXT NOT NULL DEFAULT '',
@@ -1479,6 +1484,12 @@ export async function ensureSchema(db: Client): Promise<void> {
   // from a path or a body would move a developer's own call out of their
   // counts. Same shape as session_id above.
   await addColumn(`ALTER TABLE api_logs ADD COLUMN origin TEXT`);
+
+  // The client id kind a developer's token exchange sent (#1192). Never
+  // backfilled, and nothing could be: the stored Authorization value is
+  // masked, so an older exchange stays NULL and shows no hint. Same shape as
+  // session_id above.
+  await addColumn(`ALTER TABLE api_logs ADD COLUMN credential_kind TEXT`);
 
   // The journey summary columns (Decision B, #444 review). Nullable and
   // never backfilled: a journey saved before this build has them NULL, and

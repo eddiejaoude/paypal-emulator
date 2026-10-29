@@ -24,6 +24,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { replayRecordedRequest } from "@/app/actions/requests";
+import { checkPayPalSandboxStatus } from "@/app/actions/paypal-status";
 
 // The replay editor imports the Server Action module eagerly; it pulls in
 // next/headers, which does not exist in jsdom. Only the replay test below
@@ -34,6 +35,11 @@ vi.mock("@/app/actions/requests", () => ({
 // The same for the row's "Add to workflow" form (#361).
 vi.mock("@/app/actions/workflow", () => ({
   addStepToWorkflow: vi.fn(),
+}));
+// "Check PayPal status" (#1192): mocked, so a press is counted and a render
+// that called it would be caught. Nothing here may reach the network.
+vi.mock("@/app/actions/paypal-status", () => ({
+  checkPayPalSandboxStatus: vi.fn(),
 }));
 
 /** A recorded call, with the fields the table reads filled in. */
@@ -409,6 +415,11 @@ describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)
       expect(link?.getAttribute("href")).toBe(STATUS_PAGE);
       expect(link?.getAttribute("target")).toBe("_blank");
       expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+      // The button sits beside the link, and rendering it asks nothing.
+      expect(
+        screen.getAllByRole("button", { name: "Check PayPal status" }),
+      ).toHaveLength(1);
+      expect(checkPayPalSandboxStatus).not.toHaveBeenCalled();
     },
   );
 
@@ -452,6 +463,53 @@ describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)
       expandFailed({ target, status, responseBody: "{}" });
 
       expect(statusLink()).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Check PayPal status" }),
+      ).toBeNull();
     },
   );
+});
+
+describe("the inspector's invalid_client card on a sandbox exchange (#1192)", () => {
+  function expandExchange(over: Partial<ApiLogEntry>) {
+    table([
+      log("T", {
+        method: "POST",
+        path: "/v1/oauth2/token",
+        status: 401,
+        target: "sandbox",
+        responseBody: JSON.stringify({
+          error: "invalid_client",
+          error_description: "Client Authentication failed",
+        }),
+        ...over,
+      }),
+    ]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand request POST /v1/oauth2/token",
+      }),
+    );
+  }
+
+  it("names the emulator pair in its cause and fix when the row was stamped with it", () => {
+    expandExchange({ credentialKind: "emulator-pair" });
+    expect(
+      screen.getByText(
+        "Your app sent PayPal Emulator's paypal-emulator-mock pair, which only the local emulator accepts.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Put your sandbox app's client id and secret in your app's .env, restart it, and mint a new token through the proxy.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("boundary: a row recorded before the stamp keeps the catalog's cause", () => {
+    expandExchange({});
+    expect(
+      screen.getByText(/or the emulator's paypal-emulator-mock pair still in/),
+    ).toBeTruthy();
+  });
 });
