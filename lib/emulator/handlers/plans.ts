@@ -107,8 +107,13 @@ function unbillablePrice(value: unknown): boolean {
  * router hands every handler the body with undeclared fields removed
  * (documentedBody in lib/emulator/openapi, #378), so it is neither stored
  * nor echoed.
+ *
+ * `currency` is null for a plan none of whose cycles states a fixed price
+ * (a tiered plan with no priced trial, #1156). Such a cycle has no fixed
+ * price to rewrite, because the schema gate refuses a `fixed_price` with no
+ * `currency_code`, and its tiers are kept as sent.
  */
-function storedCycle(cycle: Json, currency: string): Json {
+function storedCycle(cycle: Json, currency: string | null): Json {
   if (!cycle.pricing_scheme || typeof cycle.pricing_scheme !== "object") {
     return cycle;
   }
@@ -119,7 +124,11 @@ function storedCycle(cycle: Json, currency: string): Json {
   // The caller's own string, not a float made from it: toCents rounds the
   // decimal the request carried.
   const declared = asObject(scheme.fixed_price).value;
-  if (declared !== undefined && Number.isFinite(Number(declared))) {
+  if (
+    currency !== null &&
+    declared !== undefined &&
+    Number.isFinite(Number(declared))
+  ) {
     scheme.fixed_price = money(toCents(declared), currency);
   }
   return { ...cycle, pricing_scheme: scheme };
@@ -230,6 +239,10 @@ export async function handleGetPlan(id: string): Promise<EmulatorResponse> {
  * they carry what the flattened ones cannot: a trial's own frequency, and a
  * fixed `total_cycles` as against the 0 that means "until cancelled". The
  * create, the read and the list all answer that stored list (issue #370).
+ *
+ * The plan's price is the REGULAR cycle's fixed price. A tiered or volume
+ * plan states none, so it is stored with no price and no currency, and its
+ * read serves the tiers it was sent (#1156).
  */
 export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
   // Real PayPal validates the whole plan shape up front — product_id, name,
@@ -273,7 +286,10 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     );
   }
 
-  const regular = cycles.map(asObject).find((c) => c.tenure_type === "REGULAR");
+  const regularIndex = cycles.findIndex(
+    (c) => asObject(c).tenure_type === "REGULAR",
+  );
+  const regular = regularIndex === -1 ? null : asObject(cycles[regularIndex]);
   if (!regular) {
     return unprocessable(
       "INVALID_PARAMETER_VALUE",
@@ -281,10 +297,28 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
       { field: "/billing_cycles", location: "body" },
     );
   }
+  // A REGULAR cycle with no pricing scheme at all is refused, as sandbox
+  // refuses it (measured 2026-10-29 for #1156: 422 MISSING_REQUIRED_PARAMETER
+  // at `/billing_cycles/<position>/pricing_scheme`, a zero-based list
+  // position rather than the `@sequence==` form the schema refusals use).
+  // Only a TRIAL cycle may be free by leaving its scheme out
+  // (https://developer.paypal.com/docs/api/subscriptions/v1/#plans_create,
+  // `billing_cycle.pricing_scheme`).
+  if (regular.pricing_scheme === undefined) {
+    return unprocessable(
+      "MISSING_REQUIRED_PARAMETER",
+      "Regular billing cycle of a plan should have a pricing scheme.",
+      {
+        field: `/billing_cycles/${regularIndex}/pricing_scheme`,
+        location: "body",
+      },
+    );
+  }
 
   // The value as the caller wrote it, so toCents rounds their decimal
-  // rather than a float made from it. Zero when a cycle declares no price:
-  // a free trial is a cycle PayPal's schema allows.
+  // rather than a float made from it. Zero when a TRIAL cycle declares no
+  // price: a free trial is a cycle PayPal's schema allows. The REGULAR
+  // cycle's price is read only where it states one (`price` below).
   const declaredValue = (c: Json): unknown =>
     asObject(asObject(c.pricing_scheme).fixed_price).value ?? 0;
   const cycleFrequency = (c: Json): { unit: string; count: number } => {
@@ -298,8 +332,9 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
 
   // One currency per plan, and one it was actually sent: the REGULAR
   // cycle's, or the first cycle that declares one when the regular cycle
-  // declares none (a free regular cycle carries no pricing scheme, and
-  // refusing a trial against a currency nobody sent would be an invention).
+  // declares none (a tiered or volume REGULAR cycle prices by `tiers`, not
+  // by a fixed price, and refusing a trial against a currency nobody sent
+  // would be an invention).
   // Every other declared currency has to agree with it. PayPal refuses a
   // create whose cycles disagree
   // (https://developer.paypal.com/docs/api/subscriptions/v1/#plans_create,
@@ -335,12 +370,14 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     .map(asObject)
     .map(declaredCurrency)
     .filter((code): code is string => typeof code === "string");
+  const regularCurrency = declaredCurrency(regular);
+  // Null when no cycle declares one: the plan then states no fixed price in
+  // any currency, and naming USD for it would be a currency nobody sent
+  // (#1156).
   const currency =
-    typeof declaredCurrency(regular) === "string"
-      ? String(declaredCurrency(regular))
-      : // No cycle declared one at all, which is a plan of free cycles.
-        // USD is what this emulator has always called that.
-        (declared[0] ?? "USD");
+    typeof regularCurrency === "string"
+      ? regularCurrency
+      : (declared[0] ?? null);
   const foreign = cycles.map(asObject).find((c) => {
     const code = declaredCurrency(c);
     return typeof code === "string" && code !== currency;
@@ -415,7 +452,16 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     productId,
     name,
     description: typeof body.description === "string" ? body.description : "",
-    price: { amount: toCents(declaredValue(regular)), currency },
+    // The REGULAR cycle's fixed price, or null where it states none: a
+    // tiered or volume plan prices by `tiers`, and it is stored unpriced the
+    // way plan sync stores the same plan (#890), so a subscriber on it reads
+    // Unknown rather than 0 of a currency the tiers may not name (#1156).
+    // The schema gate refuses a `fixed_price` missing either member, so a
+    // currency code here means a value too.
+    price:
+      typeof regularCurrency === "string"
+        ? { amount: toCents(declaredValue(regular)), currency: regularCurrency }
+        : null,
     interval,
     intervalCount: regularFreq.count,
     subscribers: 0,
