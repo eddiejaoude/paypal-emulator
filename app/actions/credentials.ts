@@ -15,8 +15,6 @@
  * while every call it made came back 401.
  */
 
-import { randomUUID } from "node:crypto";
-
 import {
   type ActionResult,
   assertLocalRequest,
@@ -25,9 +23,6 @@ import {
   thrownMessage,
   refuseInSnapshot,
 } from "@/app/actions/result";
-import { addApiLog } from "@/lib/api-log-store";
-import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
-import { redactForStorage } from "@/lib/redact";
 import {
   addCredentialProfile,
   deleteCredentialProfile,
@@ -60,7 +55,7 @@ import {
   type TokenTermination,
 } from "@/lib/paypal-api";
 import { MINT_TOKEN_ACTION } from "@/lib/mode-copy";
-import { REPORTING_SCOPE, TOKEN_TERMINATE_PATH } from "@/lib/token-exchange";
+import { REPORTING_SCOPE } from "@/lib/token-exchange";
 import { logRefusal, PayPalApiError } from "@/lib/paypal-http";
 import {
   readCredentialProfilesForWrite,
@@ -289,10 +284,10 @@ export type MintTokenResult = ActionResult<{
  * change. Sandbox only: `endActivePayPalToken` refuses the emulator before
  * anything is sent.
  *
- * The terminate call is recorded on API Requests like the credential test's
- * exchange, through the same `redactForStorage` the recording proxy uses,
- * which masks the bearer token in its body. The Basic header is never
- * stored at all.
+ * The terminate call is recorded on API Requests by `paypalRequest` itself
+ * (#1239), once, as a dashboard action's call: the Basic header is masked
+ * and the bearer token in the `token` form field goes through the same
+ * `redactForStorage` the recording proxy uses.
  */
 export async function mintNewToken(): Promise<MintTokenResult> {
   await assertLocalRequest("token mint");
@@ -312,28 +307,6 @@ export async function mintNewToken(): Promise<MintTokenResult> {
     );
   }
 
-  const redacted = redactForStorage({
-    path: TOKEN_TERMINATE_PATH,
-    requestBody: ended.requestBody,
-    responseBody: ended.responseBody,
-  });
-  await addApiLog({
-    // PayPal Emulator's own call, not the developer's app: the same prefix keeps it
-    // out of the app's health counts (lib/error-groups.ts).
-    id: `${CONNECTION_TEST_LOG_ID_PREFIX}${randomUUID()}`,
-    method: "POST",
-    path: TOKEN_TERMINATE_PATH,
-    status: ended.status,
-    durationMs: ended.durationMs,
-    target: "sandbox",
-    requestHeaders: {
-      authorization: "Basic ••••••••",
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    requestBody: redacted.requestBody,
-    responseBody: redacted.responseBody,
-    createdAt: nowIso(),
-  }).catch(() => undefined);
   refreshDashboard({ paths: ["/dashboard/requests"] });
 
   const profile = `"${ended.label}"`;

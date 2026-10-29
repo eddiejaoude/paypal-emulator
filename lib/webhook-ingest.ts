@@ -251,7 +251,9 @@ export async function resolveVerification(opts: {
         opts.tunnelWebhookId,
         opts.headers,
         opts.rawBody,
-        opts.verifyBudget,
+        // Not on API Requests: nobody clicked anything, and the verdict is
+        // on the event this delivery becomes (#1239).
+        { ...opts.verifyBudget, record: false },
       );
     } catch {
       // Token exchange failed — no verdict, same as an unreachable API.
