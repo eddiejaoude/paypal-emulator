@@ -16,13 +16,18 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = resolve(__dirname, "../..");
 const RULE = "no-restricted-syntax";
+/**
+ * One instance for every probe: loading the flat config (eslint-config-next,
+ * the TypeScript parser) is the slow part, `lintText` keeps no state between
+ * calls, and its `filePath` still picks the config block per probe.
+ */
+const eslint = new ESLint({ cwd: ROOT });
 
 /** The rule's findings for `body` linted as if it were the file at `path`. */
 async function guardFindings(
   body: string,
   path = "e2e/guard-probe.spec.ts",
 ): Promise<number[]> {
-  const eslint = new ESLint({ cwd: ROOT });
   const source = `import { test, expect } from "./support/coverage-fixture";
 import {
   expectSameDocumentURL,
