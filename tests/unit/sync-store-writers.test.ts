@@ -954,34 +954,41 @@ describe("created_at is written in one fixed-width UTC form (#862)", () => {
 });
 
 describe("product and webhook endpoint created_at use the same form (#911)", () => {
+  type Row = { id: string; createdAt: string };
+
+  // `write` hands every row to the writer under test: one call per row for
+  // a single-row writer, one call with all of them for a replace, which is
+  // how the seeder hands its `…:00Z` rows over (lib/emulator/seed.ts).
   const writers = [
     {
       title: "insertProduct",
       table: "synced_products",
-      write: (id: string, createdAt: string) =>
-        store.insertProduct(product({ id, createdAt })),
+      write: async (rows: readonly Row[]) => {
+        for (const row of rows) await store.insertProduct(product(row));
+      },
       list: async () => (await store.getSyncedProducts()).map((p) => p.id),
     },
     {
       title: "replaceProducts",
       table: "synced_products",
-      write: (id: string, createdAt: string) =>
-        store.replaceProducts([product({ id, createdAt })]),
+      write: (rows: readonly Row[]) => store.replaceProducts(rows.map(product)),
       list: async () => (await store.getSyncedProducts()).map((p) => p.id),
     },
     {
       title: "insertWebhookEndpoint",
       table: "synced_webhook_endpoints",
-      write: (id: string, createdAt: string) =>
-        store.insertWebhookEndpoint(endpoint({ id, createdAt })),
+      write: async (rows: readonly Row[]) => {
+        for (const row of rows)
+          await store.insertWebhookEndpoint(endpoint(row));
+      },
       list: async () =>
         (await store.getSyncedWebhookEndpoints()).map((e) => e.id),
     },
     {
       title: "replaceWebhookEndpoints",
       table: "synced_webhook_endpoints",
-      write: (id: string, createdAt: string) =>
-        store.replaceWebhookEndpoints([endpoint({ id, createdAt })]),
+      write: (rows: readonly Row[]) =>
+        store.replaceWebhookEndpoints(rows.map(endpoint)),
       list: async () =>
         (await store.getSyncedWebhookEndpoints()).map((e) => e.id),
     },
@@ -989,37 +996,33 @@ describe("product and webhook endpoint created_at use the same form (#911)", () 
 
   for (const { title, table, write } of writers) {
     it(`happy path: ${title} stores \`…:37Z\` as \`…:37.000Z\``, async () => {
-      await write("ROW-Z", "2026-08-01T10:00:37Z");
+      await write([{ id: "ROW-Z", createdAt: "2026-08-01T10:00:37Z" }]);
       expect(await storedCreatedAt(table, "ROW-Z")).toBe(
         "2026-08-01T10:00:37.000Z",
       );
     });
 
     it(`boundary, +05:30 offset: ${title} stores the UTC instant`, async () => {
-      await write("ROW-IST", "2026-08-01T15:30:37+05:30");
+      await write([{ id: "ROW-IST", createdAt: "2026-08-01T15:30:37+05:30" }]);
       expect(await storedCreatedAt(table, "ROW-IST")).toBe(
         "2026-08-01T10:00:37.000Z",
       );
     });
 
     it(`boundary, unparseable: ${title} stores a value Date cannot read unchanged`, async () => {
-      await write("ROW-BAD", "not a date");
+      await write([{ id: "ROW-BAD", createdAt: "not a date" }]);
       expect(await storedCreatedAt(table, "ROW-BAD")).toBe("not a date");
     });
   }
 
-  // The two single-row writers, since a replace keeps only what it is handed.
-  // Both insertion orders, so neither order nor a lucky tie decides it.
-  for (const { title, write, list } of [writers[0], writers[2]]) {
+  // Both orders, so neither the order the rows arrive in nor a lucky tie
+  // decides the listing.
+  const older: Row = { id: "ROW-OLDER", createdAt: "2026-08-01T10:00:37Z" };
+  const newer: Row = { id: "ROW-NEWER", createdAt: "2026-08-01T10:00:37.500Z" };
+  for (const { title, write, list } of writers) {
     for (const olderFirst of [true, false]) {
       it(`boundary, same second: ${title} lists \`…:37.500Z\` before \`…:37Z\` (older written ${olderFirst ? "first" : "second"})`, async () => {
-        const writes = [
-          () => write("ROW-OLDER", "2026-08-01T10:00:37Z"),
-          () => write("ROW-NEWER", "2026-08-01T10:00:37.500Z"),
-        ];
-        for (const step of olderFirst ? writes : writes.toReversed()) {
-          await step();
-        }
+        await write(olderFirst ? [older, newer] : [newer, older]);
         expect(await list()).toEqual(["ROW-NEWER", "ROW-OLDER"]);
       });
     }
