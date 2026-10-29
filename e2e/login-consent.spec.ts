@@ -1,18 +1,27 @@
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
+import { createServer, type Server } from "node:http";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { focusByTab } from "./support/focus";
-import { E2E_LOGIN_CALLBACK, E2E_LOGIN_CLIENT } from "./support/login";
+import {
+  E2E_LOGIN_CALLBACK,
+  E2E_LOGIN_CLIENT,
+  E2E_LOGIN_ORIGIN,
+} from "./support/login";
+import { LOGIN_CALLBACK_PORT } from "./support/ports";
 
 /**
  * The mock Log in with PayPal consent page (#983), driven the way a browser
  * meets it: an app sends the browser to `/connect`, the developer picks a
  * synthetic identity and approves or denies, and the browser lands back on
- * the app's callback. The app here is the test: Playwright fulfils the
- * registered callback (e2e/support/login.ts) and the spec then exchanges the
- * code and reads user info exactly as a server would.
+ * the app's callback. The app here is the test: a listener this file starts
+ * on the registered callback's port (e2e/support/login.ts) answers the
+ * landing, and the spec then exchanges the code and reads user info exactly
+ * as a server would. A real listener rather than a Playwright route, because
+ * a route never sees the far end of a redirect, and an OAuth error on
+ * `/connect` reaches the app by a server redirect.
  *
  * Every request the browser makes is held to loopback: anything else is
  * aborted and fails the test, which is "works with non-local network access
@@ -34,10 +43,10 @@ function isLoopback(url: string): boolean {
 }
 
 /**
- * Abort every non-loopback request and fulfil the app's callback; returns the
- * list of aborted URLs, which a test expects to stay empty.
+ * Abort every non-loopback request; returns the list of aborted URLs, which a
+ * test expects to stay empty.
  */
-async function offlineWithCallback(context: BrowserContext): Promise<string[]> {
+async function holdToLoopback(context: BrowserContext): Promise<string[]> {
   const blocked: string[] = [];
   await context.route(
     (url) => !isLoopback(url.toString()),
@@ -46,14 +55,28 @@ async function offlineWithCallback(context: BrowserContext): Promise<string[]> {
       await route.abort("internetdisconnected");
     },
   );
-  await context.route(`${E2E_LOGIN_CALLBACK}**`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "text/html",
-      body: "<!doctype html><title>App callback</title><main><h1>App callback</h1></main>",
-    }),
-  );
   return blocked;
+}
+
+/** The app: its callback page, and nothing else. */
+function startApp(): Promise<Server> {
+  const callbackPath = new URL(E2E_LOGIN_CALLBACK).pathname;
+  const app = createServer((req, res) => {
+    const path = new URL(req.url ?? "/", E2E_LOGIN_ORIGIN).pathname;
+    if (req.method === "GET" && path === callbackPath) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(
+        "<!doctype html><title>App callback</title><main><h1>App callback</h1></main>",
+      );
+      return;
+    }
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Not the app's callback");
+  });
+  const listening = Promise.withResolvers<Server>();
+  app.once("error", (err) => listening.reject(err));
+  app.listen(LOGIN_CALLBACK_PORT, "127.0.0.1", () => listening.resolve(app));
+  return listening.promise;
 }
 
 function pkce(): { verifier: string; challenge: string } {
@@ -64,7 +87,9 @@ function pkce(): { verifier: string; challenge: string } {
   };
 }
 
-function connectUrl(overrides: Record<string, string | undefined> = {}): string {
+function connectUrl(
+  overrides: Record<string, string | undefined> = {},
+): string {
   const params = new URLSearchParams();
   const all: Record<string, string | undefined> = {
     flowEntry: "static",
@@ -102,12 +127,25 @@ async function exchange(
 }
 
 test.describe("Log in with PayPal consent page", () => {
+  let app: Server;
+
+  test.beforeAll(async () => {
+    app = await startApp();
+  });
+
+  test.afterAll(async () => {
+    const closed = Promise.withResolvers<void>();
+    app.close(() => closed.resolve());
+    app.closeAllConnections();
+    await closed.promise;
+  });
+
   test("approve: the chosen identity comes back as a code that exchanges for that identity", async ({
     page,
     context,
     request,
   }) => {
-    const blocked = await offlineWithCallback(context);
+    const blocked = await holdToLoopback(context);
     const { verifier, challenge } = pkce();
     await page.goto(
       connectUrl({ code_challenge: challenge, code_challenge_method: "S256" }),
@@ -122,12 +160,16 @@ test.describe("Log in with PayPal consent page", () => {
     await expect(page.getByText("Local mock sign-in")).toBeVisible();
     await expect(page.getByText(E2E_LOGIN_CLIENT.client_id)).toBeVisible();
     // The scopes asked for, in words, and nothing that asks for a password.
-    await expect(page.getByText("Email address and whether it is verified")).toBeVisible();
+    await expect(
+      page.getByText("Email address and whether it is verified"),
+    ).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
     await expectNoSeriousA11yViolations(page, "/connect consent");
 
     await page.getByRole("radio", { name: /Blake Okoro/ }).check();
-    await page.getByRole("button", { name: "Share identity and continue" }).click();
+    await page
+      .getByRole("button", { name: "Share identity and continue" })
+      .click();
     const landed = await landedOnCallback(page);
     expect(landed.searchParams.get("state")).toBe("e2e-state");
     expect(landed.searchParams.get("scope")).toBe("openid profile email");
@@ -141,9 +183,14 @@ test.describe("Log in with PayPal consent page", () => {
       code_verifier: verifier,
     });
     expect(minted.status).toBe(200);
-    const info = await request.get(`${MOCK}/v1/identity/openidconnect/userinfo`, {
-      headers: { Authorization: `Bearer ${String(minted.body.access_token)}` },
-    });
+    const info = await request.get(
+      `${MOCK}/v1/identity/openidconnect/userinfo`,
+      {
+        headers: {
+          Authorization: `Bearer ${String(minted.body.access_token)}`,
+        },
+      },
+    );
     expect(info.status()).toBe(200);
     expect(await info.json()).toMatchObject({
       user_id: "emulator-user-blake",
@@ -166,7 +213,7 @@ test.describe("Log in with PayPal consent page", () => {
     page,
     context,
   }) => {
-    const blocked = await offlineWithCallback(context);
+    const blocked = await holdToLoopback(context);
     await page.goto(connectUrl());
     await page.getByRole("button", { name: "Deny and return to app" }).click();
     const landed = await landedOnCallback(page);
@@ -180,7 +227,7 @@ test.describe("Log in with PayPal consent page", () => {
     page,
     context,
   }) => {
-    await offlineWithCallback(context);
+    await holdToLoopback(context);
     await page.goto(connectUrl({ state: undefined }));
 
     const avery = page.getByRole("radio", { name: /Avery Moss/ });
@@ -193,7 +240,9 @@ test.describe("Log in with PayPal consent page", () => {
     await expect(blake).toBeFocused();
     await expect(blake).toBeChecked();
 
-    const share = page.getByRole("button", { name: "Share identity and continue" });
+    const share = page.getByRole("button", {
+      name: "Share identity and continue",
+    });
     await page.keyboard.press("Tab");
     await expect(share).toBeFocused();
     // The focus indicator is drawn, not left to the browser's whim.
@@ -216,33 +265,39 @@ test.describe("Log in with PayPal consent page", () => {
     page,
     context,
   }) => {
-    await offlineWithCallback(context);
+    await holdToLoopback(context);
     await page.goto(connectUrl());
-    const share = page.getByRole("button", { name: "Share identity and continue" });
+    const share = page.getByRole("button", {
+      name: "Share identity and continue",
+    });
     await expect(share).toBeEnabled();
 
     // The Server Action is a POST to this same page; fail it at the network,
-    // as a stopped PayPal Emulator would.
-    await page.route(
-      (url) => url.pathname === "/connect",
-      async (route) => {
-        if (route.request().method() === "POST") {
-          await route.abort("connectionrefused");
-          return;
-        }
-        await route.continue();
-      },
-    );
+    // as a stopped PayPal Emulator would. The matcher is held, not repeated:
+    // `unroute` matches a function by identity, so a lookalike removes nothing
+    // and the retry below would be refused too.
+    const consentPage = (url: URL) => url.pathname === "/connect";
+    await page.route(consentPage, async (route) => {
+      if (route.request().method() === "POST") {
+        await route.abort("connectionrefused");
+        return;
+      }
+      await route.continue();
+    });
     await focusByTab(page, share);
     await page.keyboard.press("Enter");
-    const alert = page.getByRole("alert");
+    // Scoped to the page's own landmark: Next's route announcer is an alert too.
+    const alert = page.getByRole("main").getByRole("alert");
     await expect(alert).toContainText("Sign-in could not continue");
     await expect(alert).toContainText("nothing was sent to your app");
     await expect(alert).toBeFocused();
     await expect(page).toHaveURL(/\/connect\?/);
-    await expectNoSeriousA11yViolations(page, "/connect after a failed consent");
+    await expectNoSeriousA11yViolations(
+      page,
+      "/connect after a failed consent",
+    );
 
-    await page.unroute((url) => url.pathname === "/connect");
+    await page.unroute(consentPage);
     await focusByTab(page, share);
     await page.keyboard.press("Enter");
     const landed = await landedOnCallback(page);
@@ -253,15 +308,18 @@ test.describe("Log in with PayPal consent page", () => {
     page,
     context,
   }) => {
-    const blocked = await offlineWithCallback(context);
+    const blocked = await holdToLoopback(context);
     const callbacks: string[] = [];
     page.on("request", (req) => {
-      if (!isLoopback(req.url()) || req.url().startsWith("http://127.0.0.1:1/")) {
+      if (
+        !isLoopback(req.url()) ||
+        req.url().startsWith(`${E2E_LOGIN_ORIGIN}/`)
+      ) {
         callbacks.push(req.url());
       }
     });
     await page.goto(
-      connectUrl({ redirect_uri: "http://127.0.0.1:1/not-registered" }),
+      connectUrl({ redirect_uri: `${E2E_LOGIN_ORIGIN}/not-registered` }),
     );
     await expect(
       page.getByRole("heading", {
@@ -269,11 +327,15 @@ test.describe("Log in with PayPal consent page", () => {
         name: "This sign-in request's return address is not registered",
       }),
     ).toBeVisible();
-    await expect(page.getByText("Nothing was sent back to the app")).toBeVisible();
+    await expect(
+      page.getByText("Nothing was sent back to the app"),
+    ).toBeVisible();
     await expect(page.getByRole("button")).toHaveCount(0);
     await expectNoSeriousA11yViolations(page, "/connect unregistered redirect");
     // The only control is the way to the guide, and the keyboard reaches it.
-    const guide = page.getByRole("link", { name: "Read the Log in with PayPal guide" });
+    const guide = page.getByRole("link", {
+      name: "Read the Log in with PayPal guide",
+    });
     await focusByTab(page, guide);
     await expect(guide).toBeFocused();
     expect(callbacks).toEqual([]);
@@ -295,7 +357,7 @@ test.describe("Log in with PayPal consent page", () => {
     page,
     context,
   }) => {
-    await offlineWithCallback(context);
+    await holdToLoopback(context);
     await page.goto(connectUrl({ scope: "openid payments" }));
     const landed = await landedOnCallback(page);
     expect(landed.searchParams.get("error")).toBe("invalid_scope");
@@ -308,11 +370,16 @@ test.describe("Log in with PayPal consent page", () => {
     context,
     request,
   }) => {
-    await offlineWithCallback(context);
+    await holdToLoopback(context);
     await page.goto(connectUrl());
-    await page.getByRole("button", { name: "Share identity and continue" }).click();
+    await page
+      .getByRole("button", { name: "Share identity and continue" })
+      .click();
     const code = (await landedOnCallback(page)).searchParams.get("code") ?? "";
-    const minted = await exchange(request, { grant_type: "authorization_code", code });
+    const minted = await exchange(request, {
+      grant_type: "authorization_code",
+      code,
+    });
     const order = await request.post(`${MOCK}/v2/checkout/orders`, {
       headers: { Authorization: `Bearer ${String(minted.body.access_token)}` },
       data: {
