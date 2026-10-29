@@ -12,10 +12,18 @@
  */
 import { resolve } from "node:path";
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 const ROOT = resolve(__dirname, "../..");
 const RULE = "no-restricted-syntax";
+const PROBE_PATH = "e2e/guard-probe.spec.ts";
+/**
+ * The first `lintText` pays ESLint's cold start (config, plugins, parser),
+ * measured at 6.0 s on a loaded machine (#1308): past vitest's 5 s per-test
+ * default. The warm-up in `beforeAll` takes that cost under its own budget,
+ * so every case below times the rule alone.
+ */
+const COLD_START_TIMEOUT_MS = 60_000;
 /**
  * One instance for every probe: loading the flat config (eslint-config-next,
  * the TypeScript parser) is the slow part, `lintText` keeps no state between
@@ -26,7 +34,7 @@ const eslint = new ESLint({ cwd: ROOT });
 /** The rule's findings for `body` linted as if it were the file at `path`. */
 async function guardFindings(
   body: string,
-  path = "e2e/guard-probe.spec.ts",
+  path = PROBE_PATH,
 ): Promise<number[]> {
   const source = `import { test, expect } from "./support/coverage-fixture";
 import {
@@ -51,6 +59,12 @@ ${body}
 }
 
 describe("the e2e soft-navigation guard", () => {
+  beforeAll(async () => {
+    await eslint.lintText("export {};\n", {
+      filePath: resolve(ROOT, PROBE_PATH),
+    });
+  }, COLD_START_TIMEOUT_MS);
+
   it.each([
     ["a click", `await page.getByRole("link").click();`],
     ["a tap", `await page.getByRole("link").tap();`],
