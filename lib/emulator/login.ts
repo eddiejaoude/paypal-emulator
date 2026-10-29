@@ -415,7 +415,7 @@ const S256_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const CODE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
 /** The parameters the provider reads; anything else is ignored, as PayPal does. */
-const READ_PARAMS = [
+export const READ_PARAMS = [
   "client_id",
   "redirect_uri",
   "response_type",

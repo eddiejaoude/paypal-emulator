@@ -6,6 +6,7 @@ import { ConsentForm } from "@/components/login/consent-form";
 import { isOffline } from "@/lib/env";
 import {
   LOGIN_CLIENTS_ENV,
+  READ_PARAMS,
   SCOPE_DESCRIPTIONS,
   SYNTHETIC_USERS,
   validateAuthorizationRequest,
@@ -84,7 +85,8 @@ export default async function ConnectPage({
   // Only the parameters the provider reads go back to the actions, as plain
   // strings: the actions validate them again and trust nothing else.
   const forwarded: Record<string, string> = {};
-  for (const [key, value] of Object.entries(params)) {
+  for (const key of READ_PARAMS) {
+    const value = params[key];
     if (typeof value === "string") forwarded[key] = value;
   }
 
