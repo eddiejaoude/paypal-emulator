@@ -26,8 +26,8 @@ import {
 } from "@/lib/health-history";
 import { isResourceKind, type ResourceKind } from "@/lib/request-correlation";
 import {
+  PAYPAL_EMULATOR_ORIGIN_LABELS,
   PAYPAL_EMULATOR_ORIGINS,
-  RECORDED_ORIGIN_LABELS,
 } from "@/lib/proxy-headers";
 import { firstParam } from "@/lib/search-params";
 
@@ -45,10 +45,13 @@ export type RequestTarget = (typeof REQUEST_TARGETS)[number];
 export const ORIGIN_FILTERS = ["app", ...PAYPAL_EMULATOR_ORIGINS] as const;
 export type OriginFilter = (typeof ORIGIN_FILTERS)[number];
 
-/** How each sender reads in the form and on its chip. */
+/**
+ * How each sender reads in the form and on its chip: exactly the keys of
+ * ORIGIN_FILTERS, so iterating it never offers `unlisted`.
+ */
 export const ORIGIN_FILTER_LABELS: Record<OriginFilter, string> = {
   app: "Your app",
-  ...RECORDED_ORIGIN_LABELS,
+  ...PAYPAL_EMULATOR_ORIGIN_LABELS,
 };
 
 /**
