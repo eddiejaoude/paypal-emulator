@@ -45,7 +45,9 @@ export async function waitForSoftNavigation(
 /**
  * Waits for every dashboard loading skeleton to leave the page. Each
  * `loading.tsx` under app/dashboard marks its root `dashboard-loading`, so
- * this holds whichever boundary the router showed.
+ * this holds whichever boundary the router showed. That is a contract, not a
+ * habit: tests/component/dashboard-loading-testid.test.tsx renders every one
+ * of them and fails on a root without the id.
  *
  * For a retry loop that waits on the URL itself (a keypress that only counts
  * once React has hydrated): the loop keeps `waitForURL` and its short
