@@ -205,7 +205,7 @@
         },
         {
           "path": "app/dashboard/page.tsx",
-          "line": 272,
+          "line": 276,
           "label": "Dashboard entry"
         }
       ]
