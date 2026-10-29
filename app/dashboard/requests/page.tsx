@@ -2,11 +2,10 @@ import { ButtonLink } from "@/components/ui/button";
 import {
   ERROR_INBOX_WINDOW,
   getApiLogPage,
-  getApiLogs,
   getErrorGroup,
   getResourceRefsForLogs,
+  hasDeveloperProxyCall,
   resourceKindsForId,
-  type ApiLogEntry,
 } from "@/lib/api-log-store";
 import {
   apiHealthFilter,
@@ -42,6 +41,8 @@ import {
 } from "@/lib/request-correlation";
 import { resolveTimelineRowKeys } from "@/lib/paypal";
 import { CopyButton } from "@/components/ui/copy-button";
+import { Explanation } from "@/components/ui/explanation";
+import { IconChevron } from "@/components/ui/icons";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { RequestsFilter } from "@/components/dashboard/requests-filter";
 import { SeenMarker } from "@/components/dashboard/seen-marker";
@@ -50,15 +51,20 @@ import { firstParam } from "@/lib/search-params";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
-import { Card } from "@/components/ui/card";
+import { Card, CARD } from "@/components/ui/card";
+import { cn } from "@/lib/cn";
 
 export const metadata: Metadata = { title: navLabel("requests") };
 
 /** Rows per page while the list is filtered. */
 const FILTERED_PAGE_SIZE = 20;
 
-/** Rows shown unfiltered, as the footer says. */
-const RECENT_LIMIT = 100;
+/**
+ * Rows per page unfiltered: the newest first, a page at a time through every
+ * call PayPal Emulator keeps (MAX_LOGS, 500), so call 101 is one Next away
+ * rather than reachable only through a filter that happens to match it.
+ */
+const UNFILTERED_PAGE_SIZE = 100;
 
 /**
  * The page number a URL asks for, clamped to one SQLite can offset by.
@@ -137,16 +143,20 @@ export default async function RequestsPage({
   const filtered = hasApiLogFilter(filter);
   const lookup = idLookup(filter);
   const page = pageParam(params.page);
+  const pageSize = filtered ? FILTERED_PAGE_SIZE : UNFILTERED_PAGE_SIZE;
 
-  const [{ logs, total }, mode, savedViews] = await Promise.all([
-    filtered
-      ? getApiLogPage(filter, {
-          limit: FILTERED_PAGE_SIZE,
-          offset: (page - 1) * FILTERED_PAGE_SIZE,
-        })
-      : recentLogs(),
+  // An empty filter is an empty WHERE clause (filterWhere in
+  // lib/api-log-store.ts), so the unfiltered list pages through the same
+  // query and count as a filtered one.
+  const [{ logs, total }, mode, savedViews, developerCall] = await Promise.all([
+    getApiLogPage(filter, { limit: pageSize, offset: (page - 1) * pageSize }),
     getMode(),
     getSavedRequestViews(),
+    // Whether the developer's own app has called the proxy, the Overview's
+    // Connect your app tick (#1027): seeded samples, the credential test and
+    // calls PayPal Emulator sent itself are left out. Until it has, the setup
+    // card is the page's first instruction; after, it folds away (#1231).
+    hasDeveloperProxyCall(),
   ]);
   // Every kind this id has been named as, asked of the whole table rather
   // than read off the rows on screen: an id with 24 calls said one kind on
@@ -237,75 +247,50 @@ export default async function RequestsPage({
           >
             {mode === "offline" ? "the emulator" : `PayPal ${mode}`}
           </span>
-          .
+          .{" "}
+          {/* What the Duration column is, one hover, focus or click away
+              rather than a paragraph above the table on every visit (#1231).
+              The clock in the proxy route wraps the forward and nothing
+              else, so PayPal Emulator's own writes are outside it: that is
+              the right figure for judging PayPal, and a number whose scope
+              is unstated is one a developer cannot use (#339). Zero is its
+              own answer, and a real one: a cassette replay, a strict-replay
+              miss, a refused body and a poll relay's own signature check are
+              all answered by PayPal Emulator with no call to make. */}
+          <Explanation
+            align="start"
+            // Below: the line sits at the top of the scrolling page, and a
+            // panel above it opened under the sticky header and banner.
+            side="bottom"
+            explanation="Duration is the round trip to that target, and zero when PayPal Emulator answered the call itself: a cassette, a refusal, or a signature it verified on its own. PayPal Emulator's own recording is not counted in it."
+            className="text-blue-400 underline underline-offset-2 hover:text-blue-300"
+          >
+            How duration is measured
+          </Explanation>
         </p>
-        {/* What the Duration column is, where it is read. The clock in the
-            proxy route wraps the forward and nothing else, so PayPal Emulator's own
-            writes are outside it: that is the right figure for judging
-            PayPal, and a number whose scope is unstated is one a developer
-            cannot use (#339). Zero is its own answer, and a real one: a
-            cassette replay, a strict-replay miss, a refused body and a poll
-            relay's own signature check are all answered by PayPal Emulator with no
-            call to make. */}
-        <p className="mt-1 text-sm text-zinc-400">
-          Duration is the round trip to that target, and zero when PayPal
-          Emulator answered the call itself: a cassette, a refusal, or a
-          signature it verified on its own. PayPal Emulator&apos;s own recording
-          is not counted in it.
-        </p>
-        {!filtered && (
-          <p className="mt-1 text-sm text-zinc-400">
-            Seeing the same failure again and again?{" "}
-            <ButtonLink
-              href={ERROR_INBOX_HREF}
-              variant="link"
-              className="text-blue-400 hover:text-blue-300"
-            >
-              Group recurring errors
-            </ButtonLink>
-          </p>
-        )}
         {/* The comparison reads both environments' files whatever mode this
             page is in, so it is offered either way (#358). */}
         {!filtered && (
-          <p className="mt-1 text-sm text-zinc-400">
-            Seeing different behavior offline and in the sandbox?{" "}
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <ButtonLink
+              href={ERROR_INBOX_HREF}
+              variant="link"
+              className="min-h-6 text-blue-400 hover:text-blue-300"
+            >
+              Group recurring errors
+            </ButtonLink>
             <ButtonLink
               href={COMPARE_WITH_EMULATOR_HREF}
               variant="link"
-              className="text-blue-400 hover:text-blue-300"
+              className="min-h-6 text-blue-400 hover:text-blue-300"
             >
               Compare sandbox answers with the emulator
             </ButtonLink>
-          </p>
+          </div>
         )}
       </div>
 
-      {/* Setup callout */}
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-zinc-100">
-              Point your app at the proxy
-            </p>
-            <p className="mt-0.5 text-xs text-zinc-400">
-              One base URL for every mode: offline it hits the emulator, with
-              credentials it forwards to real PayPal. Requests are recorded
-              either way; Authorization values are never stored.
-            </p>
-          </div>
-          {/* min-w-0 + break-all: the env line is about 50 characters,
-              however getProxyBaseUrl composes the origin, and would otherwise
-              hold this box at its max-content width, pushing the callout
-              past a 390px viewport. */}
-          <div className="flex min-w-0 items-center gap-2 rounded border border-zinc-700 bg-zinc-950 px-3 py-2">
-            <code className="font-mono text-xs break-all text-zinc-300">
-              {envSnippet}
-            </code>
-            <CopyButton text={envSnippet} label="Copy" size="md" />
-          </div>
-        </div>
-      </Card>
+      <SetupCallout envSnippet={envSnippet} folded={developerCall} />
 
       <RequestsFilter
         filter={filter}
@@ -463,7 +448,7 @@ export default async function RequestsPage({
         timelineRowKeys={timelineRowKeys}
         filter={filter}
         page={page}
-        pageSize={FILTERED_PAGE_SIZE}
+        pageSize={pageSize}
         total={total}
       />
     </div>
@@ -471,13 +456,76 @@ export default async function RequestsPage({
 }
 
 /**
- * The unfiltered list: the newest rows, with no count query behind them.
- * `total` is the number on screen, because the footer's claim there is "newest
- * 100 shown" and not a page of anything.
+ * "Point your app at the proxy": the one base URL and its Copy button.
+ *
+ * Open, as the page's first instruction, until the developer's own app has
+ * called the proxy (hasDeveloperProxyCall). After that it is setup they have
+ * already done, so it folds into a closed disclosure under the same title
+ * (#1231), one click from the same snippet. A native `<details>`, so the
+ * summary is a focusable control Enter and Space toggle, and a server
+ * refresh leaves the developer's open or closed choice alone: React renders
+ * no `open` attribute here, so it never resets one.
  */
-async function recentLogs(): Promise<{ logs: ApiLogEntry[]; total: number }> {
-  const logs = await getApiLogs(RECENT_LIMIT);
-  return { logs, total: logs.length };
+function SetupCallout({
+  envSnippet,
+  folded,
+}: {
+  envSnippet: string;
+  folded: boolean;
+}) {
+  const description = (
+    <p className="mt-0.5 text-xs text-zinc-400">
+      One base URL for every mode: offline it hits the emulator, with
+      credentials it forwards to real PayPal. Requests are recorded either way;
+      Authorization values are never stored.
+    </p>
+  );
+  // min-w-0 + break-all: the env line is about 50 characters, however
+  // getProxyBaseUrl composes the origin, and would otherwise hold this box at
+  // its max-content width, pushing the callout past a 390px viewport.
+  const snippet = (
+    <div className="flex min-w-0 items-center gap-2 rounded border border-zinc-700 bg-zinc-950 px-3 py-2">
+      <code className="font-mono text-xs break-all text-zinc-300">
+        {envSnippet}
+      </code>
+      <CopyButton text={envSnippet} label="Copy" size="md" />
+    </div>
+  );
+
+  if (folded) {
+    return (
+      <details
+        data-testid="requests-setup-disclosure"
+        className={cn("group", CARD, "py-2")}
+      >
+        <summary className="flex min-h-6 cursor-pointer list-none items-center gap-2 rounded py-1 text-sm font-semibold text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 [&::-webkit-details-marker]:hidden">
+          <IconChevron
+            open={false}
+            className="text-zinc-400 group-open:rotate-90"
+          />
+          Point your app at the proxy
+        </summary>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 pb-2">
+          <div>{description}</div>
+          {snippet}
+        </div>
+      </details>
+    );
+  }
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold text-zinc-100">
+            Point your app at the proxy
+          </p>
+          {description}
+        </div>
+        {snippet}
+      </div>
+    </Card>
+  );
 }
 
 /**
