@@ -111,19 +111,23 @@ export function StatusGroup({ children }: { children: ReactNode }) {
   // Escape closes the panel and gives focus back to the trigger. A chip's own
   // popover comes first: while one is open (its control reads
   // aria-expanded="true"), this Escape is that chip's, which closes its
-  // popover and refocuses itself, and the next one is the panel's. This
-  // listener is added when the panel opens, before any chip inside it can
-  // open a popover, so it runs before the chip's and sees it still open.
+  // popover and refocuses itself, and the next one is the panel's. The chips
+  // listen on `window` in the bubble phase; this listener is a capture one,
+  // which runs before every bubble listener on `window` whatever order they
+  // were added in, so it always sees a chip's popover still open.
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
+      // Incomplete by design for the MCP chip: its popover has neither
+      // aria-expanded nor an Escape of its own, so this closes the whole
+      // panel over it (#1301).
       if (panelRef.current?.querySelector('[aria-expanded="true"]')) return;
       setOpen(false);
       triggerRef.current?.focus();
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   // Focus moving to something outside the trigger and the panel closes it.

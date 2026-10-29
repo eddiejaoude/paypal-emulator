@@ -231,6 +231,41 @@ test.describe("Status collapses the four status chips below 1280px", () => {
     await expect(status).toBeFocused();
   });
 
+  test("a popover opened inline before narrowing still takes the first Escape", async ({
+    page,
+  }) => {
+    // The sync chip's Escape listener is added when its popover opens, here
+    // BEFORE the panel's, so only a capture listener lets the panel see the
+    // popover still open (review of #1299).
+    await page.setViewportSize({ width: INLINE[0], height: HEIGHT });
+    await openWithProbe(page, "/dashboard");
+    const sync = statusChips(page).sync;
+    const syncPopover = page.getByText("Data source & sync", { exact: true });
+    await expect(async () => {
+      await sync.click();
+      await expect(syncPopover).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+
+    await page.setViewportSize({ width: COLLAPSED[0], height: HEIGHT });
+    // By keyboard: a click on Status would close the popover as an outside
+    // click before the panel ever opened.
+    const status = page.getByRole("button", { name: ATTENTION_NAME });
+    await status.focus();
+    await page.keyboard.press("Enter");
+    const panel = statusPanel(page);
+    await expect(panel).toBeVisible();
+    await expect(syncPopover).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(syncPopover).toHaveCount(0);
+    await expect(panel).toBeVisible();
+    await expect(sync).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(status).toBeFocused();
+  });
+
   test("the open panel keeps every chip on one line, and a click outside closes it", async ({
     page,
   }) => {
