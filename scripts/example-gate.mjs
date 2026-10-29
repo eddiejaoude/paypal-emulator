@@ -300,10 +300,9 @@ export function changedPaths(base, cwd = process.cwd()) {
 }
 
 /**
- * The command running now, so a signal handler can stop it, and whether it
- * leads its own process group.
+ * The command running now, so a signal handler can stop it.
  *
- * @type {{ child: import("node:child_process").ChildProcess, group: boolean } | null}
+ * @type {import("node:child_process").ChildProcess | null}
  */
 let running = null;
 
@@ -328,7 +327,7 @@ function runCommand(command, args, cwd, { group = false } = {}) {
       stdio: "inherit",
       detached: group,
     });
-    running = { child, group };
+    running = child;
     child.on("error", (error) => {
       console.error(`  ✗ ${command} could not start: ${error.message}`);
       done(1);
@@ -348,8 +347,11 @@ function runCommand(command, args, cwd, { group = false } = {}) {
  * once Playwright is gone they are re-parented to init and no longer look
  * like the suite's at all. So the groups are collected before anything is
  * signalled. This process's own group is never in the answer.
+ *
+ * @param {number} rootPid
+ * @returns {number[]}
  */
-function descendantGroups(rootPid) {
+export function descendantGroups(rootPid) {
   const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
     encoding: "utf8",
   });
@@ -395,9 +397,8 @@ function signalGroups(groups, signal) {
  * a port.
  */
 async function stopRunning() {
-  const target = running;
-  const pid = target?.child.pid;
-  if (!target || pid === undefined) return;
+  const pid = running?.pid;
+  if (pid === undefined) return;
   const groups = descendantGroups(pid);
   signalGroups(groups, "SIGTERM");
   await sleep(3000);
@@ -492,6 +493,13 @@ function isSelfOrAncestor(pid) {
  * A lock this process's own ancestor holds counts as held (`inherited`);
  * releaseLock leaves it to that ancestor, because it removes only a lock
  * whose pid is this process.
+ *
+ * A stale lock whose dead owner's pid has since been reused by one of this
+ * run's ancestors also reads as inherited. That widens nothing: `alive()`
+ * already treats a reused pid as live, so every other run keeps waiting on
+ * the lock exactly as before, and only this run, which that pid really did
+ * start, goes ahead. The stale directory stays until that ancestor exits and
+ * the next waiter clears it by its dead pid.
  *
  * @param {string} lockDir
  * @param {{ waitSeconds?: number, pollMs?: number, log?: (line: string) => void }} [options]

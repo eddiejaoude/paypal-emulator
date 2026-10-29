@@ -11,7 +11,7 @@
  * suites themselves prove is theirs; what the hook does with the script's
  * exit code is tests/unit/pre-push-hook.test.ts.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -29,6 +29,7 @@ import {
   EXAMPLES,
   acquireLock,
   changedPaths,
+  descendantGroups,
   exampleListProblems,
   planE2e,
   releaseLock,
@@ -422,5 +423,72 @@ describe("example-gate lock: one Playwright run at a time, as safe-e2e.sh takes 
       await acquireLock(fresh, { ...quiet, waitSeconds: 0.1, pollMs: 20 }),
     ).toEqual({ ok: false, holder: "" });
     releaseLock(old);
+  });
+});
+
+/**
+ * What an interrupted suite is stopped by. Playwright starts each webServer
+ * in a process group of its own, so the stop has to find every group under
+ * the suite, not only the suite's: a detached child that starts a detached
+ * grandchild is that shape in two processes.
+ */
+describe("example-gate stop: every process group under the suite, never this one", () => {
+  /** Groups this spec started, killed after each case whether it passed or not. */
+  const started: number[] = [];
+  afterEach(() => {
+    for (const group of started.splice(0)) {
+      try {
+        process.kill(-group, "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    }
+  });
+
+  it("returns the suite's group and a server's group below it, and not the caller's", async () => {
+    // The child leads its own group and starts a grandchild that leads
+    // another, then prints the grandchild's pid. Both stay alive reading a
+    // stdin nobody closes.
+    const child = spawn(
+      process.execPath,
+      [
+        "-e",
+        [
+          'const { spawn } = require("node:child_process");',
+          'const g = spawn(process.execPath, ["-e", "process.stdin.resume()"], { detached: true, stdio: ["pipe", "ignore", "ignore"] });',
+          'process.stdout.write(g.pid + "\\n");',
+          "process.stdin.resume();",
+        ].join("\n"),
+      ],
+      { detached: true, stdio: ["pipe", "pipe", "ignore"] },
+    );
+    const childPid = child.pid;
+    if (childPid === undefined) throw new Error("the child did not start");
+    started.push(childPid);
+    const printed = Promise.withResolvers<number>();
+    child.stdout?.once("data", (chunk: Buffer) =>
+      printed.resolve(Number(chunk.toString().trim())),
+    );
+    child.once("exit", () =>
+      printed.reject(new Error("the child exited early")),
+    );
+    const grandchild = await printed.promise;
+    started.push(grandchild);
+    const ownGroup = Number(
+      spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)], {
+        encoding: "utf8",
+      }).stdout.trim(),
+    );
+
+    const groups = descendantGroups(childPid);
+
+    expect([...groups].sort()).toEqual([childPid, grandchild].sort());
+    expect(groups).not.toContain(ownGroup);
+  });
+
+  it("returns nothing for a pid that is not running", () => {
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+
+    expect(descendantGroups(gone)).toEqual([]);
   });
 });
