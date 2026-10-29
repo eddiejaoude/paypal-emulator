@@ -1,12 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import {
-  approveLoginAction,
-  denyLoginAction,
-  type LoginConsentResult,
-} from "@/app/actions/login";
+import { useEffect, useRef, useState } from "react";
+import { approveLoginAction, denyLoginAction } from "@/app/actions/login";
 import { Button } from "@/components/ui/button";
+import { useServerAction } from "@/components/ui/use-server-action";
 
 /** One synthetic identity, as the radio list shows it. */
 export interface ConsentUser {
@@ -23,7 +20,10 @@ interface Props {
   users: readonly ConsentUser[];
 }
 
-/** What the page says when an action answered without a sentence of its own. */
+/**
+ * What the page says when an action threw (a refused `assertLocalRequest`, or
+ * a server that went away) rather than answering with a sentence of its own.
+ */
 const NO_ANSWER =
   "PayPal Emulator did not answer the sign-in request, so nothing was sent to " +
   "your app. Try again, or start the sign-in again from your app.";
@@ -37,13 +37,22 @@ const NO_ANSWER =
  * another origin and `form-action 'self'` governs a form's redirects.
  *
  * A refusal keeps both buttons, so the reader can retry, and moves focus to
- * the error, which is announced as an alert.
+ * the error, which is announced as an alert. `useServerAction` owns the
+ * pending state and the error, so the refusal and the end of pending land in
+ * one commit (#910).
  */
 export function ConsentForm({ params, users }: Props) {
   const [userId, setUserId] = useState(users[0]?.id ?? "");
-  const [error, setError] = useState("");
+  // Which choice was pressed, so only its button says it is working.
   const [choice, setChoice] = useState<"approve" | "deny" | null>(null);
-  const [isPending, startTransition] = useTransition();
+  // Set once the action answered with the app's URL: the page is leaving,
+  // so the choices stay disabled after pending falls and until it has gone.
+  // Set bare from `onSuccess`, a commit ahead of pending falling, which
+  // shows nothing new because pending already disables everything.
+  const [leaving, setLeaving] = useState(false);
+  const { run, isPending, error } = useServerAction({
+    fallbackError: NO_ANSWER,
+  });
   const errorRef = useRef<HTMLDivElement>(null);
 
   // Focus follows a new refusal to the summary that explains it. Focus is
@@ -52,36 +61,23 @@ export function ConsentForm({ params, users }: Props) {
     if (error) errorRef.current?.focus();
   }, [error]);
 
-  function settle(result: LoginConsentResult) {
-    if (result.success && result.redirectUrl) {
-      window.location.assign(result.redirectUrl);
-      return;
-    }
-    setError(result.error ?? NO_ANSWER);
-    setChoice(null);
-  }
-
-  function run(next: "approve" | "deny") {
-    setError("");
+  function choose(next: "approve" | "deny") {
     setChoice(next);
-    startTransition(async () => {
-      try {
-        settle(
-          next === "approve"
-            ? await approveLoginAction(params, userId)
-            : await denyLoginAction(params),
-        );
-      } catch (thrown) {
-        // A refused action (assertLocalRequest) or a server that went away.
-        // The detail is in PayPal Emulator's terminal; the reader gets the
-        // next step.
-        console.warn("[paypal-emulator] consent action failed", thrown);
-        settle({ success: false, error: NO_ANSWER });
-      }
-    });
+    run(
+      () =>
+        next === "approve"
+          ? approveLoginAction(params, userId)
+          : denyLoginAction(params),
+      {
+        onSuccess: ({ redirectUrl }) => {
+          setLeaving(true);
+          window.location.assign(redirectUrl);
+        },
+      },
+    );
   }
 
-  const busy = isPending || choice !== null;
+  const busy = isPending || leaving;
 
   return (
     <form
@@ -89,7 +85,7 @@ export function ConsentForm({ params, users }: Props) {
       aria-describedby={error ? "consent-error" : undefined}
       onSubmit={(event) => {
         event.preventDefault();
-        run("approve");
+        choose("approve");
       }}
     >
       {error && (
@@ -149,7 +145,7 @@ export function ConsentForm({ params, users }: Props) {
           disabled={busy}
           className="min-h-11 w-full font-semibold"
         >
-          {choice === "approve"
+          {busy && choice === "approve"
             ? "Returning to your app…"
             : "Share identity and continue"}
         </Button>
@@ -157,10 +153,10 @@ export function ConsentForm({ params, users }: Props) {
           variant="default"
           size="lg"
           disabled={busy}
-          onClick={() => run("deny")}
+          onClick={() => choose("deny")}
           className="min-h-11 w-full"
         >
-          {choice === "deny"
+          {busy && choice === "deny"
             ? "Returning to your app…"
             : "Deny and return to app"}
         </Button>

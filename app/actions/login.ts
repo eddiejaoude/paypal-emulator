@@ -22,7 +22,6 @@ import {
   fail,
   refuseInSnapshot,
   requireOffline,
-  type ActionResult,
 } from "@/app/actions/result";
 import {
   clientRedirect,
@@ -34,7 +33,12 @@ import {
   type AuthorizationRequest,
 } from "@/lib/emulator/login";
 
-export type LoginConsentResult = ActionResult<{ redirectUrl?: string }>;
+/**
+ * Split on `success`, so a success always carries the URL the browser goes
+ * to next and the consent form's `onSuccess` needs no guard for a missing one.
+ */
+export type LoginConsentResult =
+  { success: true; redirectUrl: string } | { success: false; error: string };
 
 const OFFLINE_ONLY =
   "Log in with PayPal is offline only, and PayPal Emulator is on the PayPal " +

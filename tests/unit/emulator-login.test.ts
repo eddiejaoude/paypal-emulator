@@ -119,8 +119,7 @@ async function approve(
   userId = AVERY,
 ): Promise<URL> {
   const result = await actions.approveLoginAction(params, userId);
-  expect(result).toMatchObject({ success: true });
-  if (!result.redirectUrl) throw new Error("approve gave no redirect URL");
+  if (!result.success) throw new Error(`approve refused: ${result.error}`);
   return new URL(result.redirectUrl);
 }
 
@@ -441,8 +440,8 @@ describe("consent: approval and denial", () => {
 
   it("denial returns access_denied with the state, and no code", async () => {
     const result = await actions.denyLoginAction(authParams());
-    expect(result.success).toBe(true);
-    const landed = new URL(result.redirectUrl ?? "");
+    if (!result.success) throw new Error(`deny refused: ${result.error}`);
+    const landed = new URL(result.redirectUrl);
     expect(landed.searchParams.get("error")).toBe("access_denied");
     expect(landed.searchParams.get("state")).toBe("state-123");
     expect(landed.searchParams.has("code")).toBe(false);
@@ -461,8 +460,7 @@ describe("consent: approval and denial", () => {
         await actions.approveLoginAction(authParams(override), AVERY),
         await actions.denyLoginAction(authParams(override)),
       ]) {
-        expect(result.success).toBe(false);
-        expect(result.redirectUrl).toBeUndefined();
+        expect(result).toEqual({ success: false, error: expect.any(String) });
       }
     },
   );
@@ -482,8 +480,7 @@ describe("consent: approval and denial", () => {
     ["a non-string identity", 42],
   ])("boundary: approving as %s mints nothing", async (_label, userId) => {
     const result = await actions.approveLoginAction(authParams(), userId);
-    expect(result.success).toBe(false);
-    expect(result.redirectUrl).toBeUndefined();
+    expect(result).toEqual({ success: false, error: expect.any(String) });
   });
 
   it("a request that fails a later rule goes back to the app instead of minting a code", async () => {
@@ -491,8 +488,8 @@ describe("consent: approval and denial", () => {
       authParams({ scope: "openid payments" }),
       AVERY,
     );
-    expect(result.success).toBe(true);
-    const landed = new URL(result.redirectUrl ?? "");
+    if (!result.success) throw new Error(`approve refused: ${result.error}`);
+    const landed = new URL(result.redirectUrl);
     expect(landed.searchParams.get("error")).toBe("invalid_scope");
     expect(landed.searchParams.has("code")).toBe(false);
   });

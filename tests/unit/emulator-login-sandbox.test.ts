@@ -87,9 +87,10 @@ describe("Log in with PayPal on the sandbox target", () => {
       await actions.approveLoginAction(PARAMS, "emulator-user-avery"),
       await actions.denyLoginAction(PARAMS),
     ]) {
-      expect(result.success).toBe(false);
-      expect(result.redirectUrl).toBeUndefined();
-      expect(result.error).toMatch(/offline only/);
+      expect(result).toEqual({
+        success: false,
+        error: expect.stringMatching(/offline only/),
+      });
     }
   });
 });
