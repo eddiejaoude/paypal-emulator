@@ -289,7 +289,7 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
               name="origin"
               defaultValue={filter.origin ?? ""}
             >
-              <option value="">Anyone</option>
+              <option value="">Any sender</option>
               {ORIGIN_FILTERS.map((origin) => (
                 <option key={origin} value={origin}>
                   {ORIGIN_FILTER_LABELS[origin]}
