@@ -439,7 +439,10 @@ describe("redactForStorage — Log in with PayPal", () => {
   });
 
   it("boundary: a `code` field off the token path is ordinary data, a code_verifier never is", () => {
-    const body = JSON.stringify({ code: "INSTRUMENT_DECLINED", code_verifier: VERIFIER });
+    const body = JSON.stringify({
+      code: "INSTRUMENT_DECLINED",
+      code_verifier: VERIFIER,
+    });
     const masked = JSON.parse(
       redactForStorage({
         path: "/v2/checkout/orders",

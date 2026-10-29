@@ -319,7 +319,10 @@ describe("authorization request validation", () => {
     ],
     [
       "a challenge with no method",
-      { code_challenge: pkcePair().challenge, code_challenge_method: undefined },
+      {
+        code_challenge: pkcePair().challenge,
+        code_challenge_method: undefined,
+      },
     ],
     ["a method with no challenge", { code_challenge_method: "S256" }],
     [
@@ -350,9 +353,10 @@ describe("the login client registry", () => {
       if (value === undefined) delete process.env[ENV];
       else process.env[ENV] = value;
       expect(login.loginClients()).toEqual({ kind: "unconfigured" });
-      expect(
-        login.validateAuthorizationRequest(authParams()),
-      ).toMatchObject({ kind: "page-error", error: { kind: "unconfigured" } });
+      expect(login.validateAuthorizationRequest(authParams())).toMatchObject({
+        kind: "page-error",
+        error: { kind: "unconfigured" },
+      });
     }
   });
 
@@ -445,7 +449,10 @@ describe("consent: approval and denial", () => {
   });
 
   it.each([
-    ["an unregistered redirect URI", { redirect_uri: "http://evil.example/cb" }],
+    [
+      "an unregistered redirect URI",
+      { redirect_uri: "http://evil.example/cb" },
+    ],
     ["an unknown client", { client_id: "nobody" }],
   ])(
     "boundary: a tampered request with %s is refused with no URL to follow",
@@ -677,14 +684,25 @@ describe("code exchange: grant_type=authorization_code", () => {
   it.each([
     ["no code_verifier", undefined, "invalid_grant"],
     ["the wrong code_verifier", pkcePair().verifier, "invalid_grant"],
-    ["a code_verifier shorter than 43 characters", "a".repeat(42), "invalid_request"],
-    ["a code_verifier longer than 128 characters", "a".repeat(129), "invalid_request"],
+    [
+      "a code_verifier shorter than 43 characters",
+      "a".repeat(42),
+      "invalid_request",
+    ],
+    [
+      "a code_verifier longer than 128 characters",
+      "a".repeat(129),
+      "invalid_request",
+    ],
   ])(
     "boundary: a code bound to a challenge with %s is %s",
     async (_label, verifier, error) => {
       const { challenge } = pkcePair();
       const code = await codeFor(
-        authParams({ code_challenge: challenge, code_challenge_method: "S256" }),
+        authParams({
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        }),
       );
       const res = await exchange({
         grant_type: "authorization_code",
@@ -792,7 +810,12 @@ describe("user info", () => {
 
   it.each([
     ["no Authorization header", null, 401, "AUTHENTICATION_FAILURE"],
-    ["a token never issued", "Bearer A21AA-LOGIN-OFFLINE-nope", 401, "invalid_token"],
+    [
+      "a token never issued",
+      "Bearer A21AA-LOGIN-OFFLINE-nope",
+      401,
+      "invalid_token",
+    ],
     ["Basic credentials", basic(CLIENT_A), 401, "invalid_client"],
   ])(
     "boundary: %s is refused",
@@ -890,11 +913,18 @@ describe("local-only gates on the login routes", () => {
       for (const headers of tunnelled) {
         const request = new Request(`http://localhost:2999/api/mock/${path}`, {
           method,
-          headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
-          ...(method === "POST" ? { body: "grant_type=authorization_code" } : {}),
+          headers: {
+            ...headers,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          ...(method === "POST"
+            ? { body: "grant_type=authorization_code" }
+            : {}),
         });
         const res =
-          method === "POST" ? await route.POST(request) : await route.GET(request);
+          method === "POST"
+            ? await route.POST(request)
+            : await route.GET(request);
         expect(res.status).toBe(403);
         expect(await res.json()).toMatchObject({
           name: "PAYPAL_EMULATOR_FORBIDDEN_HOST",
