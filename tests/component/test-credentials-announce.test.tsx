@@ -77,6 +77,30 @@ describe("Test credentials result announcement (#1171)", () => {
     expect(within(card).queryByRole("alert")).toBeNull();
   });
 
+  // The sentence is read aloud now, so "1 scopes" is heard as well as seen.
+  // Zero scopes is a token PayPal granted nothing on: no count is better
+  // than "with 0 scopes" beside a success.
+  it.each([
+    [1, " with 1 scope"],
+    [2, " with 2 scopes"],
+    [0, ""],
+  ])("reads a scope count of %i as %j", async (scopeCount, clause) => {
+    const card = panel();
+
+    await pressTest({
+      success: true,
+      profile: "E2E sandbox",
+      mode: "sandbox",
+      scopeCount,
+      appId: "APP-FAKE",
+    });
+
+    const sentence = await within(card).findByText(SUCCESS);
+    expect(sentence.textContent).toBe(
+      `E2E sandbox works against sandbox: PayPal returned a token${clause} for app APP-FAKE.`,
+    );
+  });
+
   it("keeps a refusal in its own alert, outside the polite region", async () => {
     const card = panel();
 

@@ -290,7 +290,9 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
               {result.expiresInSeconds
                 ? ` valid for ${result.expiresInSeconds}s`
                 : ""}
-              {result.scopeCount ? ` with ${result.scopeCount} scopes` : ""}
+              {result.scopeCount
+                ? ` with ${result.scopeCount} scope${result.scopeCount === 1 ? "" : "s"}`
+                : ""}
               {result.appId ? ` for app ${result.appId}` : ""}.
             </p>
           </div>
