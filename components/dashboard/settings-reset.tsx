@@ -79,9 +79,12 @@ const BACKUP_SENTENCE =
   ' copies. The README section "Syncing your data" explains how to restore' +
   " one.";
 
-/** How long the done panel stays: longer when it names a file to note down. */
+/**
+ * How long the done panel stays when it carries only a status. A panel that
+ * names the backup file stays until the developer dismisses it: content they
+ * are meant to note down must not vanish on a timer (WCAG 2.2.1).
+ */
 const DONE_MS = 3000;
-const DONE_WITH_BACKUP_MS = 10_000;
 
 type State = "idle" | "confirming" | "loading" | "done";
 
@@ -90,6 +93,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [backup, setBackup] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
   // The "Reset complete" panel reverts itself; navigating away mid-banner
   // used to leave the timer running against an unmounted tree.
   const scheduleIdle = useTimeout();
@@ -98,9 +102,11 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
   // The confirm REPLACES the button that opened it, so focus would otherwise
   // fall to <body> — leaving a keyboard user tabbing from the top of the page
   // to reach a destructive prompt they were never told about. Land on the
-  // safe choice, never on "Yes, delete".
+  // safe choice, never on "Yes, delete". The done panel replaces the confirm
+  // the same way, so focus moves to its Done button when it has one.
   useEffect(() => {
     if (state === "confirming") cancelRef.current?.focus();
+    if (state === "done") doneRef.current?.focus();
   }, [state]);
 
   async function handleConfirm() {
@@ -119,10 +125,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
       }
       setBackup(result.backup);
       setState("done");
-      scheduleIdle(
-        () => setState("idle"),
-        result.backup ? DONE_WITH_BACKUP_MS : DONE_MS,
-      );
+      if (!result.backup) scheduleIdle(() => setState("idle"), DONE_MS);
     } catch (err) {
       // A silent snap back to idle left the user unable to tell whether
       // their data was actually deleted — say what happened.
@@ -137,7 +140,10 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
 
   if (state === "done") {
     return (
-      <div className="flex items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-4 py-3">
+      <div
+        role="status"
+        className="flex flex-wrap items-center gap-2 rounded-md border border-green-900/40 bg-green-950/20 px-4 py-3"
+      >
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden>
           <circle cx="8" cy="8" r="7" stroke="#4ade80" strokeWidth="1.5" />
           <path
@@ -148,7 +154,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
             strokeLinejoin="round"
           />
         </svg>
-        <p className="min-w-0 text-xs text-green-400">
+        <p className="min-w-0 flex-1 text-xs text-green-400">
           {mode.charAt(0).toUpperCase() + mode.slice(1)} data cleared.
           {backup && (
             <>
@@ -158,6 +164,11 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
             </>
           )}
         </p>
+        {backup && (
+          <Button ref={doneRef} onClick={() => setState("idle")}>
+            Dismiss
+          </Button>
+        )}
       </div>
     );
   }
@@ -169,7 +180,7 @@ export function ResetButton({ eventCount, mode, orphaned }: Props) {
             the prompt is silent and only the buttons change. */}
         <div role="alert">
           <p className="text-xs font-medium text-red-300">
-            This will permanently delete the{" "}
+            This will delete the{" "}
             <span className="font-semibold">
               {mode} environment&apos;s data
             </span>

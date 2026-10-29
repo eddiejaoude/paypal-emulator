@@ -430,7 +430,7 @@ export const TOOLS: McpTool[] = [
   {
     name: "reset_data",
     description:
-      "Permanently delete the current environment's data (the one get_status " +
+      "Delete the current environment's data (the one get_status " +
       `names): ${Object.values(RESET_CATEGORIES).join(", ")}. It keeps ` +
       `${RESET_KEEPS.join(", ")}. Before deleting, it writes a backup copy ` +
       "of the environment's database as a .bak file in the data directory " +

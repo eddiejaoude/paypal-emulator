@@ -192,22 +192,32 @@ test.describe("Reset all data", () => {
     await page.getByRole("button", { name: "Reset all data" }).click();
     // The confirm names the environment whose file is about to be deleted.
     await expect(
-      page.getByRole("alert").filter({ hasText: /permanently delete/ }),
+      page.getByRole("alert").filter({ hasText: /This will delete the/ }),
     ).toContainText("offline environment's data");
     await page
       .getByRole("button", { name: "Yes, delete offline data" })
       .click();
 
-    const done = page.getByText("Offline data cleared.");
+    const done = page
+      .getByRole("status")
+      .filter({ hasText: "Offline data cleared." });
     await expect(done).toBeVisible({ timeout: 30_000 });
 
     // The panel names the copy the reset saved first (#1258), and the copy
-    // is really there, beside the database it was taken from.
-    const backup = /offline\.db\.\d{8}T\d{6}\.\d{3}Z\.bak/.exec(
+    // is really there, beside the database it was taken from. `-<n>` appears
+    // only when the clock repeats a stamp (the frozen evidence clock).
+    const backup = /offline\.db\.\d{8}T\d{6}\.\d{3}Z(?:-\d+)?\.bak/.exec(
       (await done.textContent()) ?? "",
     )?.[0];
     expect(backup, "the done panel names a .bak file").toBeDefined();
     expect(existsSync(`${DATA_DIR}/${backup}`)).toBe(true);
+    // It stays until dismissed, and the keyboard lands on the dismissal.
+    const dismiss = done.getByRole("button", { name: "Dismiss" });
+    await expect(dismiss).toBeFocused();
+    await dismiss.click();
+    await expect(
+      page.getByRole("button", { name: "Reset all data" }),
+    ).toBeVisible();
 
     // The stored delivery is gone — this is the claim the danger zone makes.
     await page.goto("/dashboard/webhooks");
@@ -251,7 +261,7 @@ test.describe("Reset all data", () => {
 
     const confirm = page
       .getByRole("alert")
-      .filter({ hasText: /permanently delete/ });
+      .filter({ hasText: /This will delete the/ });
     await expect(confirm).toContainText("live.db");
     await expect(confirm).not.toContainText("other environments");
     // The refusal is stated before the click, not discovered after it.
@@ -283,7 +293,7 @@ test.describe("Reset all data", () => {
 
     const strip = page
       .getByRole("alert")
-      .filter({ hasText: /permanently delete/ });
+      .filter({ hasText: /This will delete the/ });
     await expect(strip).toContainText("health history");
     await expect(strip).toContainText("keeps the two newest copies");
     await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();

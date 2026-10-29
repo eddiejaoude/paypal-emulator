@@ -80,7 +80,8 @@ describe("the confirm strip", () => {
     expect(text).toContain(".bak file in the data directory");
     expect(text).toContain("keeps the two newest copies");
     expect(text).toContain('"Syncing your data"');
-    expect(text).not.toMatch(/cannot be undone/i);
+    // A copy is saved first, so neither claim of irreversibility is true.
+    expect(text).not.toMatch(/cannot be undone|permanently/i);
   });
 
   it("lands focus on Cancel, never on the delete", async () => {
@@ -112,6 +113,16 @@ describe("the done panel", () => {
     expect(done.textContent).toBe(
       `Offline data cleared. The deleted data is saved in the data directory as ${BACKUP}.`,
     );
+    // Announced, and kept until the developer dismisses it: a file name to
+    // note down must not vanish on a timer.
+    expect(screen.getByRole("status").contains(done)).toBe(true);
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+    expect(document.activeElement).toBe(dismiss);
+
+    await user.click(dismiss);
+
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset all data" })).toBeTruthy();
   });
 
   it("names no copy when the store held nothing to copy", async () => {
@@ -131,6 +142,8 @@ describe("the done panel", () => {
 
     const done = await screen.findByText(/^Offline data cleared\./);
     expect(done.textContent).toBe("Offline data cleared.");
+    expect(screen.getByRole("status").contains(done)).toBe(true);
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   });
 
   it("shows a refusal's own sentence instead", async () => {
