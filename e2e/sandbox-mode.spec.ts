@@ -17,6 +17,7 @@ import {
 } from "./support/axe";
 import { focusByTab, tabStops } from "./support/focus";
 import { settingsUrl } from "./support/settings";
+import { waitForSoftNavigation } from "./support/navigation";
 import { openSyncPanel } from "./support/sync-chip";
 import { at } from "@/tests/support/at";
 
@@ -1603,7 +1604,7 @@ test.describe("Sandbox mode", () => {
     await page.getByRole("button", { name: "Remove" }).click();
     await page.getByRole("button", { name: "Yes, remove" }).click();
 
-    await expect(page).toHaveURL(/\/dashboard\/payments$/);
+    await waitForSoftNavigation(page, /\/dashboard\/payments$/);
     // No notice: the developer knows what they did, and nothing blames a
     // sync for it.
     await expect(page.getByText(/isn't in the current dataset/)).toHaveCount(0);

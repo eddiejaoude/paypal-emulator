@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { authed } from "./support/api";
+import { waitForSoftNavigation } from "./support/navigation";
 import {
   SAMPLE_NAMES,
   SAMPLE_ORDERS,
@@ -54,7 +55,8 @@ test.describe("Payments", () => {
     await page
       .getByRole("link", { name: SAMPLE_ORDERS.chenCaptured, exact: true })
       .click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       new RegExp(`/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}`),
     );
     await expect(
@@ -68,7 +70,10 @@ test.describe("Payments", () => {
     page,
   }) => {
     await page.goto("/dashboard/payments/ORD-DOESNOTEXIST");
-    await expect(page).toHaveURL(/\/dashboard\/payments\?missing=/);
+    // The page streams under app/dashboard/loading.tsx, so its redirect is a
+    // second load after the one goto waited for (a meta refresh Next turns
+    // into location.replace()): waited for, not asserted (#930).
+    await page.waitForURL(/\/dashboard\/payments\?missing=/);
     await expect(page.getByText(/ORD-DOESNOTEXIST/)).toBeVisible();
   });
 
@@ -187,7 +192,7 @@ test.describe("Payments", () => {
     await row
       .getByRole("link", { name: SAMPLE_TRANSACTIONS.completed })
       .click();
-    await page.waitForURL(/\/dashboard\/payments\/.+/);
+    await waitForSoftNavigation(page, /\/dashboard\/payments\/.+/);
     const rowKey = decodeURIComponent(
       new URL(page.url()).pathname.split("/").pop() ?? "",
     );
@@ -257,7 +262,7 @@ test.describe("Payments", () => {
 
     // The way out is on the state itself, and it lands on real rows.
     await page.getByRole("link", { name: "Go to page 1" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/payments$/);
+    await waitForSoftNavigation(page, /\/dashboard\/payments$/);
     await expect(page.locator("tbody tr").first()).toBeVisible();
   });
 
@@ -269,7 +274,8 @@ test.describe("Payments", () => {
     );
     await expect(page.getByText(/Page 42 doesn't exist/)).toBeVisible();
     await page.getByRole("link", { name: "Go to page 1" }).click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       new RegExp(`/dashboard/payments\\?q=${SAMPLE_ORDERS.chenCaptured}$`),
     );
     await expect(

@@ -1,5 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import { SAMPLE_EMAILS } from "@/lib/sample-ids";
+import { waitForSoftNavigation } from "./support/navigation";
 
 test.describe("Customers", () => {
   test("lists customers derived from orders + subscribers", async ({
@@ -23,7 +24,7 @@ test.describe("Customers", () => {
     });
     await row.focus();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/dashboard\/customers\/sarah\.chen/);
+    await waitForSoftNavigation(page, /\/dashboard\/customers\/sarah\.chen/);
     await expect(page.getByText(SAMPLE_EMAILS.chen).first()).toBeVisible();
   });
 
@@ -31,6 +32,9 @@ test.describe("Customers", () => {
     page,
   }) => {
     await page.goto("/dashboard/customers/ghost%40nowhere.example");
-    await expect(page).toHaveURL(/\/dashboard\/customers\?missing=/);
+    // The page streams under app/dashboard/loading.tsx, so its redirect is a
+    // second load after the one goto waited for (a meta refresh Next turns
+    // into location.replace()): waited for, not asserted (#930).
+    await page.waitForURL(/\/dashboard\/customers\?missing=/);
   });
 });

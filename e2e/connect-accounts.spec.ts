@@ -7,6 +7,7 @@ import {
   expectNoViolationsOfRule,
 } from "./support/axe";
 import { snippetCard } from "./support/snippet-card";
+import { waitForSoftNavigation } from "./support/navigation";
 
 /**
  * The two onboarding pages no spec ever opened (#73 §2.5): the Connect wizard
@@ -427,7 +428,7 @@ test.describe("Sandbox Accounts page", () => {
     // than covered by a test that would pass without rendering it.
     await page.goto("/dashboard");
     await page.getByRole("link", { name: "Accounts" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/accounts/);
+    await waitForSoftNavigation(page, /\/dashboard\/accounts/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Sandbox Accounts" }),
     ).toBeVisible();

@@ -1,6 +1,7 @@
 import { expect, test } from "./support/coverage-fixture";
 import { FEATURES, LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
+import { waitForSoftNavigation } from "./support/navigation";
 
 /**
  * The public landing page at `/`: hero + CTAs render, the locality claims are
@@ -31,7 +32,7 @@ test.describe("Landing page", () => {
     await expect(page.getByText("Open source · MIT licensed")).toBeVisible();
 
     await page.getByRole("link", { name: "Open the dashboard →" }).click();
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await waitForSoftNavigation(page, /\/dashboard$/);
   });
 
   test("feature cards link into the docs", async ({ page }) => {
@@ -39,7 +40,7 @@ test.describe("Landing page", () => {
     const card = page.getByRole("link", { name: /Failure simulation/ });
     await expect(card).toBeVisible();
     await card.click();
-    await expect(page).toHaveURL(/\/docs\/failure-simulation/);
+    await waitForSoftNavigation(page, /\/docs\/failure-simulation/);
     await expect(
       page.getByRole("heading", { level: 1, name: "Failure simulation" }),
     ).toBeVisible();
@@ -380,7 +381,7 @@ test.describe("Landing page locality claims", () => {
 
     // The detail lives with the mode documentation, one click away.
     await page.getByRole("link", { name: "Modes, in detail →" }).click();
-    await expect(page).toHaveURL(/\/docs\/modes$/);
+    await waitForSoftNavigation(page, /\/docs\/modes$/);
     await expect(
       page.getByRole("heading", { level: 2, name: "What leaves your machine" }),
     ).toBeVisible();
@@ -425,7 +426,7 @@ test.describe("Landing page feature inventory", () => {
   }) => {
     await page.goto("/");
     await page.getByRole("link", { name: "View all features →" }).click();
-    await expect(page).toHaveURL(/\/docs\/features$/);
+    await waitForSoftNavigation(page, /\/docs\/features$/);
 
     // The page's own sentence counts the cards from the same list, so the
     // prose cannot drift from the grid ("nine cards", once a tenth existed).

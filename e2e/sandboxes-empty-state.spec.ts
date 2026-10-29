@@ -1,6 +1,7 @@
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { focusByTab } from "./support/focus";
+import { waitForSoftNavigation } from "./support/navigation";
 
 /**
  * The Sandboxes page with no sandbox app stored (#1053): its one control has
@@ -35,7 +36,8 @@ test.describe("Sandboxes empty state", () => {
     await expect(link).toHaveCSS("outline-style", "solid");
     await page.keyboard.press("Enter");
 
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       "/dashboard/settings?tab=sandbox#sandbox-profiles",
     );
     await expect(

@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { PROXY, approveOrder, authed } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { waitForSoftNavigation } from "./support/navigation";
 import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
 
 /**
@@ -116,7 +117,7 @@ test.describe("Workflows", () => {
     await page
       .getByRole("button", { name: "Add the checkout example" })
       .click();
-    await expect(page).toHaveURL(/\/dashboard\/workflows\/wf-/);
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
     await expect(
       page.getByRole("heading", {
         level: 1,
@@ -134,7 +135,7 @@ test.describe("Workflows", () => {
     ]);
 
     await page.getByRole("button", { name: "Run workflow" }).click();
-    await expect(page).toHaveURL(/\?run=wr-[0-9a-f]{12}/);
+    await waitForSoftNavigation(page, /\?run=wr-[0-9a-f]{12}/);
     await expect(runSummary(page)).toContainText("Waiting for approval");
     await expect(stepRecord(page, 1)).toContainText("Passed");
     await expect(stepRecord(page, 1)).toContainText("{{order_id}}");
@@ -194,7 +195,7 @@ test.describe("Workflows", () => {
       flakyCaptureDefinition("Capture that fails once (e2e)"),
     );
     await page.getByRole("button", { name: "Import workflow" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/workflows\/wf-/);
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
 
     await page.getByRole("button", { name: "Run workflow" }).click();
     await expect(runSummary(page)).toContainText("Waiting for approval");
@@ -234,7 +235,7 @@ test.describe("Workflows", () => {
     await failure
       .getByRole("link", { name: "Open the API request that failed" })
       .click();
-    await expect(page).toHaveURL(/\/dashboard\/requests\?log=req-/);
+    await waitForSoftNavigation(page, /\/dashboard\/requests\?log=req-/);
     await expect(page.getByText("One recorded call")).toBeVisible();
     await expect(page.getByRole("main")).toContainText(
       `/v2/checkout/orders/${orderId}/capture`,
@@ -245,7 +246,7 @@ test.describe("Workflows", () => {
     const filters = page.getByRole("region", { name: "Search and filter" });
     await filters.getByLabel("Status", { exact: true }).selectOption("failed");
     await filters.getByRole("button", { name: "Apply filters" }).click();
-    await expect(page).toHaveURL(/\?status=failed&log=req-/);
+    await waitForSoftNavigation(page, /\?status=failed&log=req-/);
     await expect(
       page.getByText(/1 call that matches every active filter/),
     ).toBeVisible();
@@ -286,7 +287,7 @@ test.describe("Workflows", () => {
 
     await page.getByLabel("Workflow name").fill("Edit and delete (e2e)");
     await page.getByRole("button", { name: "Create workflow" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/workflows\/wf-/);
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
     await expect(
       page.getByText("No steps yet. Add a request from API Requests"),
     ).toBeVisible();
@@ -308,7 +309,7 @@ test.describe("Workflows", () => {
       page.getByText("Delete this workflow and its runs in this mode?"),
     ).toBeVisible();
     await page.getByRole("button", { name: "Delete workflow" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/workflows$/);
+    await waitForSoftNavigation(page, /\/dashboard\/workflows$/);
     await expect(
       page.getByRole("link", { name: "Edited workflow (e2e)" }),
     ).toHaveCount(0);

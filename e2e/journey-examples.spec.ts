@@ -1,6 +1,7 @@
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { waitForSoftNavigation } from "./support/navigation";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 
 const DATA_DIR = E2E_DATA_DIRS.offline;
@@ -99,7 +100,8 @@ test.describe("Illustrative journey references", () => {
     await page
       .getByRole("link", { name: "Record with the example store" })
       .click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       /\/dashboard\/journeys\/record\?source=example$/,
     );
     await expect(
@@ -133,7 +135,8 @@ test.describe("Illustrative journey references", () => {
     );
 
     await scenarios.click();
-    await expect(page).toHaveURL(
+    await waitForSoftNavigation(
+      page,
       /\/dashboard\/sandbox\?tab=scenarios#journey-failure-recovery$/,
     );
     const failureScenario = page.locator('[data-journey="failure-recovery"]');

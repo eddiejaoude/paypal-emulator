@@ -7,6 +7,7 @@ import {
   fitToViewport,
 } from "./support/axe";
 import { paintedContrast } from "./support/contrast";
+import { waitForSoftNavigation } from "./support/navigation";
 import { SETTINGS_TABS, settingsUrl } from "./support/settings";
 import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form";
 import {
@@ -823,13 +824,13 @@ test.describe("Accessibility", () => {
     // waits for that title itself (e2e/support/axe.ts, #508).
     await page.goto("/dashboard/payments");
     await page.locator('a[href^="/dashboard/payments/"]').first().click();
-    await page.waitForURL(/\/dashboard\/payments\/.+/);
+    await waitForSoftNavigation(page, /\/dashboard\/payments\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
     await expectNoSeriousA11yViolations(page, page.url());
 
     await page.goto("/dashboard/customers");
     await page.locator('a[href^="/dashboard/customers/"]').first().click();
-    await page.waitForURL(/\/dashboard\/customers\/.+/);
+    await waitForSoftNavigation(page, /\/dashboard\/customers\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
     await expectNoSeriousA11yViolations(page, page.url());
   });
