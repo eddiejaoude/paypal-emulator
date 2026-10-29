@@ -39,7 +39,7 @@ vi.mock("@/app/actions/explorer", () => ({
   loadExplorerOperation: actions.load,
   sendExplorerRequest: actions.send,
 }));
-// The rail's "Save as a workflow step" form (#361) imports its action.
+// The "Save as a workflow step" form under Send (#361) imports its action.
 vi.mock("@/app/actions/workflow", () => ({
   addStepToWorkflow: vi.fn(),
 }));
