@@ -184,6 +184,25 @@ const AUTHORIZATION_READ_DRIFT: readonly KnownDrift[] = [
   },
 ];
 
+/**
+ * A card authorization's capture read on its own (#916): its parent and
+ * `related_ids` agree, and sandbox adds one field.
+ */
+const AUTHORIZATION_CAPTURE_READ_DRIFT: readonly KnownDrift[] = [
+  {
+    field: "keyPaths",
+    sandbox: "only sandbox: disbursement_mode",
+    emulator: "only emulator: (nothing extra)",
+    note:
+      "Sandbox's read of a card authorization's capture carries " +
+      '`disbursement_mode: "INSTANT"`, which `buildCapture` in ' +
+      "lib/emulator/wire.ts sends on no capture; the `up` link to the " +
+      "authorization and `related_ids` naming the order and the " +
+      "authorization agree (credentialed run of 2026-10-29, #916). Not " +
+      "deliberate. What would close it: #1310.",
+  },
+];
+
 /** Every successful capture of a card authorization, whole or in parts. */
 const AUTHORIZATION_CAPTURE_EXCHANGE_RATE: KnownDrift = {
   field: "keyPaths",
@@ -377,6 +396,12 @@ export const KNOWN_DRIFT: readonly KnownDriftRecord[] = [
     step: "read the authorization",
     operation: "GET /v2/payments/authorizations/{id}",
     entries: AUTHORIZATION_READ_DRIFT,
+  },
+  {
+    scenario: ORDERS,
+    step: "read the authorization's capture",
+    operation: "GET /v2/payments/captures/{id}",
+    entries: AUTHORIZATION_CAPTURE_READ_DRIFT,
   },
   {
     scenario: ORDERS,

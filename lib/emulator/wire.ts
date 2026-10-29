@@ -743,6 +743,15 @@ export interface CaptureInput {
   captureId: string;
   /** The order this capture belongs to, when it has one. */
   orderId?: string;
+  /**
+   * The authorization this capture settled, for a capture of an AUTHORIZE
+   * order. Sandbox links such a capture `up` to its authorization rather
+   * than its order, on the 201, on `GET /v2/payments/captures/{id}` and on
+   * the capture inside the order's read, and the read names it in
+   * `related_ids` beside the order (measured 2026-10-29, #916). Only read
+   * when the capture names an order too.
+   */
+  authorizationId?: string;
   status: CaptureStatus;
   amount: number;
   currency: string;
@@ -806,6 +815,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   const {
     captureId,
     orderId,
+    authorizationId,
     status,
     amount,
     currency,
@@ -822,6 +832,10 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   } = input;
   const fee = paypalFee(amount);
   const namesOrder = !!orderId && orderId !== captureId;
+  const authorization =
+    namesOrder && authorizationId !== undefined && authorizationId !== orderId
+      ? authorizationId
+      : undefined;
 
   const links: Link[] = [
     selfLink(`${getMockPublicUrl()}/v2/payments/captures/${captureId}`),
@@ -842,7 +856,15 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
       ),
     );
   }
-  if (namesOrder) {
+  if (authorization !== undefined) {
+    links.push(
+      selfLink(
+        `${getMockPublicUrl()}/v2/payments/authorizations/${authorization}`,
+        "up",
+        "GET",
+      ),
+    );
+  } else if (namesOrder) {
     links.push(
       selfLink(
         `${getMockPublicUrl()}/v2/checkout/orders/${orderId}`,
@@ -870,7 +892,16 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
           },
         }),
     ...(namesOrder && view === "payments"
-      ? { supplementary_data: { related_ids: { order_id: orderId } } }
+      ? {
+          supplementary_data: {
+            related_ids: {
+              order_id: orderId,
+              ...(authorization !== undefined
+                ? { authorization_id: authorization }
+                : {}),
+            },
+          },
+        }
       : {}),
     ...(payee && view === "payments" ? { payee } : {}),
     ...(networkTransactionReference

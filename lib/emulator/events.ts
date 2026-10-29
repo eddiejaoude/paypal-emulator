@@ -546,7 +546,9 @@ export function buildResourcePayload(
 
   // ── Default: PAYMENT.CAPTURE.COMPLETED / DECLINED / DENIED / PENDING ──────
   // A failed capture is DECLINED in Payments v2 and DENIED in v1; either name
-  // describes the same capture, whose own status field reads DECLINED.
+  // describes the same capture, whose own status field reads DECLINED. A
+  // capture of an AUTHORIZE order names its authorization, as its read does
+  // (captureFor in lib/emulator/handlers/payment-objects.ts).
   const isPending = eventType === WEBHOOK_EVENTS.CAPTURE_PENDING;
   const captureId = resource?.captureId ?? captureIdFor(id);
 
@@ -555,6 +557,9 @@ export function buildResourcePayload(
     payload: buildCapture({
       captureId,
       orderId: id,
+      ...(resource?.intent === "AUTHORIZE"
+        ? { authorizationId: authorizationIdFor(id) }
+        : {}),
       status:
         eventType.includes("DECLINED") || eventType.includes("DENIED")
           ? "DECLINED"

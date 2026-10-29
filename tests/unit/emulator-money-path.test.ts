@@ -1854,26 +1854,61 @@ describe("the AUTHORIZE flow", () => {
     expect((await store.getOrderById(id))?.status).toBe("APPROVED");
   });
 
-  it("captures the authorization, returning a Capture that names its order", async () => {
+  it("captures the authorization, returning a Capture that links up to its authorization (#916)", async () => {
     const id = await approvedOrder("46.00", "AUTHORIZE");
     expect((await authorize(id)).status).toBe(201);
+    const authId = `AUTH-${id.slice(4)}`;
+    const captureId = `CAP-${id.slice(4)}`;
+    const authorizationUp = expect.objectContaining({
+      rel: "up",
+      href: expect.stringMatching(
+        new RegExp(`/v2/payments/authorizations/${authId}$`),
+      ),
+    });
 
-    const res = await captureAuthorization(`AUTH-${id.slice(4)}`);
+    const res = await captureAuthorization(authId);
     expect(res.status).toBe(201);
     // A Capture object, not an order.
-    expect(body(res).id).toBe(`CAP-${id.slice(4)}`);
+    expect(body(res).id).toBe(captureId);
     expect(body(res).status).toBe("COMPLETED");
     expect(body(res).final_capture).toBe(true);
-    // It names its order through the `up` link, not `supplementary_data`,
-    // which sandbox leaves off this response (#691's runs, recorded on #693).
+    // Sandbox leaves supplementary_data off this response (#691's runs,
+    // recorded on #693) and links `up` to the authorization, not the order
+    // (measured 2026-10-29, #916).
     expect(body(res)).not.toHaveProperty("supplementary_data");
-    expect(body(res).links).toContainEqual(
-      expect.objectContaining({
-        rel: "up",
-        href: expect.stringContaining(`/v2/checkout/orders/${id}`),
-      }),
-    );
+    expect(body(res).links).toContainEqual(authorizationUp);
     expect((await store.getOrderById(id))?.status).toBe("COMPLETED");
+
+    // The read links the same way and names both ids in related_ids.
+    const read = await call("GET", ["v2", "payments", "captures", captureId]);
+    expect(read.status).toBe(200);
+    expect(body(read).links).toContainEqual(authorizationUp);
+    expect(body(read).supplementary_data).toEqual({
+      related_ids: { order_id: id, authorization_id: authId },
+    });
+
+    // So does the capture inside the order's read.
+    const order = await call("GET", ["v2", "checkout", "orders", id]);
+    expect(firstCapture(order).links).toContainEqual(authorizationUp);
+
+    // The webhook resource is the read's capture, and its order id is what
+    // still files the delivery under the order (extractRelatedOrderId in
+    // lib/event-mapping.ts): this lookup matches on that column.
+    await vi.waitFor(async () => {
+      const delivered = (await webhooks.getEventsForResources([id], 50)).find(
+        (event) => event.type === "PAYMENT.CAPTURE.COMPLETED",
+      );
+      expect(delivered).toBeDefined();
+      const resource = (
+        JSON.parse(String(delivered?.rawBody)) as {
+          resource: Record<string, unknown>;
+        }
+      ).resource;
+      expect(resource.links).toContainEqual(authorizationUp);
+      expect(resource.supplementary_data).toEqual({
+        related_ids: { order_id: id, authorization_id: authId },
+      });
+    });
   });
 
   it("refuses to capture the same authorization twice", async () => {
