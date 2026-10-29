@@ -80,14 +80,35 @@ describe("normaliseBody", () => {
 
   it("boundary: keeps an instant under a key every object inherits", () => {
     // CLOCK_KEYS is an object literal, so a bare index found Object's own
-    // members and flattened these as clock fields (#719). `__proto__` is not
-    // here: the copy in normaliseClock drops that field before the lookup
-    // can be observed (#777).
+    // members and flattened these as clock fields (#719).
     const body =
-      '{"constructor":"2026-03-17T14:23:45Z",' +
+      '{"__proto__":"2026-03-17T14:23:45Z",' +
+      '"constructor":"2026-03-17T14:23:45Z",' +
       '"hasOwnProperty":"2026-03-17T14:23:45Z",' +
       '"toString":"2026-03-17T14:23:45Z"}';
     expect(normaliseBody(body, "application/json")).toBe(body);
+  });
+
+  it("boundary: keeps a __proto__ field as data, so it stays in the key", () => {
+    // The copy assigned `out[k] = …`, which hit Object.prototype's setter:
+    // the field vanished and these two bodies shared one key (#777).
+    const a = normaliseBody('{"__proto__":"a","id":"1"}', "application/json");
+    const b = normaliseBody('{"__proto__":"b","id":"1"}', "application/json");
+    expect(a).toBe('{"__proto__":"a","id":"1"}');
+    expect(b).toBe('{"__proto__":"b","id":"1"}');
+    expect(cassetteKey({ method: "POST", path: "/v1/x", bodyKey: a })).not.toBe(
+      cassetteKey({ method: "POST", path: "/v1/x", bodyKey: b }),
+    );
+  });
+
+  it("boundary: keeps an object-valued __proto__ as data, never as a prototype", () => {
+    const body =
+      '{"__proto__":{"polluted":"yes","create_time":"2026-03-17T14:23:45Z"},' +
+      '"id":"1"}';
+    expect(normaliseBody(body, "application/json")).toBe(
+      `{"__proto__":{"create_time":"${NORMALISED_TIME}","polluted":"yes"},"id":"1"}`,
+    );
+    expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
   });
 
   it("keeps ids — a capture of order A is not a capture of order B", () => {
