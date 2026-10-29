@@ -2402,7 +2402,7 @@ describe("the billing cycles a plan declared", () => {
     expect((await store.getSubscriberById(subscriptionId))?.price).toBeNull();
   });
 
-  it("boundary, a priced trial on a tiered plan keeps its own currency, and the plan stays unpriced (#1156)", async () => {
+  it("boundary, a priced trial on a volume plan keeps its own currency, and the plan stays unpriced (#1156)", async () => {
     // The trial's currency is the only one a fixed price was sent in, so
     // the trial is served in it; the REGULAR cycle still states no fixed
     // price, so the plan's price is not taken from the trial either.
@@ -2440,6 +2440,90 @@ describe("the billing cycles a plan declared", () => {
       pricing_scheme: { fixed_price: { value: "1.00", currency_code: "EUR" } },
     });
   });
+
+  it.each([
+    [
+      "a EUR trial before GBP tiers",
+      [
+        {
+          ...TRIAL_WEEKLY,
+          pricing_scheme: {
+            fixed_price: { value: "1.00", currency_code: "EUR" },
+          },
+        },
+        {
+          sequence: 2,
+          tenure_type: "REGULAR",
+          total_cycles: 0,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            pricing_model: "TIERED",
+            tiers: [
+              {
+                starting_quantity: "1",
+                amount: { value: "5.00", currency_code: "GBP" },
+              },
+            ],
+          },
+        },
+      ],
+    ],
+    [
+      "GBP and EUR tiers on one cycle",
+      [
+        {
+          sequence: 1,
+          tenure_type: "REGULAR",
+          total_cycles: 0,
+          frequency: { interval_unit: "MONTH", interval_count: 1 },
+          pricing_scheme: {
+            pricing_model: "TIERED",
+            tiers: [
+              {
+                starting_quantity: "1",
+                ending_quantity: "10",
+                amount: { value: "5.00", currency_code: "GBP" },
+              },
+              {
+                starting_quantity: "11",
+                amount: { value: "4.00", currency_code: "EUR" },
+              },
+            ],
+          },
+        },
+      ],
+    ],
+  ])(
+    "boundary, %s: refused CURRENCY_MISMATCH, as sandbox refuses it (#1156)",
+    async (name, declared) => {
+      // Measured on sandbox on 2026-10-29: both bodies answer 422 with this
+      // detail. Accepted, the plan would hold one currency and serve its
+      // tiers in another.
+      const product = await call("POST", ["v1", "catalogs", "products"], {
+        type: "SERVICE",
+        name: `${name} product`,
+      });
+      const res = await call("POST", ["v1", "billing", "plans"], {
+        product_id: body(product).id,
+        name,
+        payment_preferences: {},
+        billing_cycles: declared,
+      });
+
+      expect(res.status).toBe(422);
+      expect(details(res)).toEqual([
+        {
+          issue: "CURRENCY_MISMATCH",
+          description: "The currency code across plan mismatch",
+          field: "/",
+          location: "body",
+        },
+      ]);
+      expect((await store.getSyncedPlans()).some((p) => p.name === name)).toBe(
+        false,
+      );
+    },
+  );
 
   it("boundary, cycles that disagree on currency are refused at create", async () => {
     // A plan holds one currency, which is what the reprice guard rests on.

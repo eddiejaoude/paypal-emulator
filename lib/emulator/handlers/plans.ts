@@ -390,6 +390,29 @@ export async function handleCreatePlan(body: Json): Promise<EmulatorResponse> {
     );
   }
 
+  // A tier's amount names a currency too, and it takes part in the same
+  // rule: every tier, on every cycle, in the plan's currency, or in the
+  // first tier's when no cycle states a fixed price. Measured on sandbox on
+  // 2026-10-29 (#1156 review): a EUR trial before GBP tiers, and GBP and EUR
+  // tiers on one cycle, both answer 422 CURRENCY_MISMATCH at `/` with this
+  // description, a different pointer and sentence from the fixed-price
+  // refusal above. Unrefused, the plan would hold one currency and serve
+  // its tiers in another.
+  const tierCurrencies = cycles.map(asObject).flatMap((c) => {
+    const tiers = asObject(c.pricing_scheme).tiers;
+    return Array.isArray(tiers)
+      ? tiers.map((tier) => asObject(asObject(tier).amount).currency_code)
+      : [];
+  });
+  const tierCurrency = currency ?? tierCurrencies[0];
+  if (tierCurrencies.some((code) => code !== tierCurrency)) {
+    return unprocessable(
+      "CURRENCY_MISMATCH",
+      "The currency code across plan mismatch",
+      { field: "/", location: "body" },
+    );
+  }
+
   // The same refusal the reprice makes, over the prices the create
   // declares: an amount this emulator cannot bill must not be stored, and
   // the docstring on toCents rests on that being true of both paths.
