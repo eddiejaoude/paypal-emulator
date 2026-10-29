@@ -178,9 +178,13 @@ test("a handler answering 500 counts against the handler, not the API", async ({
       .getByRole("region", { name: "Your webhook handler" })
       .getByRole("link", { name: /^5xx: \d+ attempts?$/ })
       .click({ timeout: 1_000 });
+    // Bounded inside the retry: an unbounded wait would hold the test's 30s
+    // past this loop's 15s, so an attempt whose URL never moved could not
+    // fail and be retried. The skeleton wait only starts once it has moved.
     await waitForSoftNavigation(
       page,
       /\/dashboard\/webhooks\?health=handler%3A5xx/,
+      { timeout: 5_000 },
     );
     await expect(
       page.getByRole("row", { name: new RegExp(eventId) }).first(),
