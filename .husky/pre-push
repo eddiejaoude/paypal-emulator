@@ -37,7 +37,7 @@
 # a push of anything but HEAD is refused rather than green-lit.
 set -e
 step=0
-total=11
+total=13
 started=$(date +%s)
 head_sha=$(git rev-parse HEAD)
 
@@ -373,7 +373,7 @@ node_pin=$(node scripts/check-node-version.mjs) ||
 # is a reviewed spec refresh — read the diff, run the offline suite, resolve
 # any disagreement against sandbox — which is days of somebody else's work,
 # not something this commit can carry. A gate whose only escape is
-# `--no-verify` teaches `--no-verify`, and then the other eleven gates lose
+# `--no-verify` teaches `--no-verify`, and then the other thirteen gates lose
 # their authority too. Same reasoning as the untracked-files note above.
 # The hard failure belongs to .github/workflows/openapi-drift.yml, where a red
 # run blocks nobody's work.
@@ -464,6 +464,15 @@ run npm run test:unit:populated
 run npm run build
 run npm run audit:prod
 
+# ---------------------------------------------------- example apps: static
+# Every package under examples/ is its own npm project, and its workflow
+# (.github/workflows/nextjs-*.yml) is off with the rest of Actions, so this is
+# the only place its format:check, lint, typecheck and test:unit run (#1288).
+# Seconds for both, on every push. scripts/example-gate.mjs holds the one list
+# of examples, refuses an example missing from it, and runs `npm ci` in one
+# whose node_modules was not installed from its committed lockfile.
+run npm run examples:check
+
 # -------------------------------------------------------------- Playwright job
 # pretest:e2e:coverage rebuilds with COVERAGE=1 and clears coverage/e2e; the
 # run writes coverage/e2e/raw, which the coverage step merges with the
@@ -511,6 +520,17 @@ coverage_merge_and_gate() {
 	npm run coverage:gate -- origin/main
 }
 run coverage_merge_and_gate
+
+# ------------------------------------------------------- example apps: e2e
+# Each example's Playwright suite, only when origin/main...HEAD (fetched and
+# verified by the step above) changes a path that suite depends on: the
+# example itself, and for nextjs-login the emulator's provider code. Every
+# skipped suite is named with the triggers nothing matched, and a base that
+# cannot be read runs them all. Last, because the suites take minutes and
+# nextjs-login's rebuilds the root .next, which nothing after it reads. It
+# takes the machine-wide Playwright lock and deletes the example's build
+# first; scripts/example-gate.mjs says why it is not the guarded runner.
+run npm run examples:e2e -- origin/main
 
 elapsed=$(($(date +%s) - started))
 printf '\n\033[1m[pre-push]\033[0m All %d gates passed for %s in %dm%02ds.\n' \

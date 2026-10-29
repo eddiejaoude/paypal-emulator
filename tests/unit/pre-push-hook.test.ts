@@ -56,6 +56,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
+import { CHECKS, E2E_SCRIPT, EXAMPLES } from "../../scripts/example-gate.mjs";
 
 const ROOT = resolve(__dirname, "../..");
 
@@ -90,7 +91,7 @@ const CI_WORKFLOW = fileUnderTest(
 );
 
 /**
- * Every command the hook runs, in order, with the step it belongs to. Step 11
+ * Every command the hook runs, in order, with the step it belongs to. Step 12
  * is two commands because `coverage_merge_and_gate` chains merge into gate.
  * This list is not documentation: the happy-path case asserts the invocation
  * log EQUALS the advisory below plus this list, so a gate added, removed,
@@ -106,9 +107,11 @@ const GATES = [
   { step: 7, command: "npm run test:unit:populated" },
   { step: 8, command: "npm run build" },
   { step: 9, command: "npm run audit:prod" },
-  { step: 10, command: "npm run test:e2e:coverage" },
-  { step: 11, command: "npm run coverage:merge" },
-  { step: 11, command: "npm run coverage:gate -- origin/main" },
+  { step: 10, command: "npm run examples:check" },
+  { step: 11, command: "npm run test:e2e:coverage" },
+  { step: 12, command: "npm run coverage:merge" },
+  { step: 12, command: "npm run coverage:gate -- origin/main" },
+  { step: 13, command: "npm run examples:e2e -- origin/main" },
 ] as const;
 
 const ALL_GATES = GATES.map((g) => g.command);
@@ -907,13 +910,13 @@ describe("pre-push fail-closed: a failing step aborts the push", () => {
   // "The hook's pinned order" — this asserts the GATES list above, which is
   // the hook's own sequence. Nothing here enforces ci.yml's ordering; parity
   // below only requires that every CI command is present.
-  it("runs all eleven steps, in the hook's pinned order, when every one passes", () => {
+  it("runs all thirteen steps, in the hook's pinned order, when every one passes", () => {
     for (const shell of SHELLS) {
       const run = outcome(`pre:${shell}:a ref line at HEAD`);
       expect(run.code).toBe(0);
       expect(run.log).toEqual(ALL_INVOCATIONS);
     }
-    expect(new Set(GATES.map((g) => g.step)).size).toBe(11);
+    expect(new Set(GATES.map((g) => g.step)).size).toBe(13);
   });
 });
 
@@ -953,7 +956,7 @@ describe("pre-push Node pin: a major .nvmrc does not pin is refused first (#836)
  *
  * Upstream drift is not a property of the commit being pushed: PayPal moved,
  * and the remedy is a reviewed spec refresh. A gate whose only escape is
- * `--no-verify` teaches `--no-verify`, and the eleven gates that DO speak for
+ * `--no-verify` teaches `--no-verify`, and the thirteen gates that DO speak for
  * the commit lose their authority with it. The hard failure lives in
  * .github/workflows/openapi-drift.yml instead.
  *
@@ -2176,6 +2179,31 @@ describe("pre-push parity: every gate ci.yml runs", () => {
   });
 });
 
+// ─────────────────────────────── parity with the example apps' workflows
+
+/**
+ * The hook runs the examples through scripts/example-gate.mjs (steps 10 and
+ * 13), and each example's own workflow is off with the rest of Actions. When
+ * Actions comes back, turning a workflow on must change nothing about what
+ * runs (#1288), so each workflow's commands are held equal to the script's:
+ * its static checks in order, then its Playwright suite. `npm ci` and
+ * `npx playwright install` are setup, and not collected.
+ */
+describe("pre-push parity: each example's workflow runs what the gate runs for it (#1288)", () => {
+  for (const example of EXAMPLES)
+    it(`${example.workflow} runs ${example.dir}'s checks, then its e2e suite`, () => {
+      const yaml = readFileSync(join(ROOT, example.workflow), "utf8");
+      const jobs = workflowCommands(yaml);
+
+      expect([...jobs.keys()]).toEqual(["verify"]);
+      expect(jobs.get("verify")).toEqual(
+        [...CHECKS, E2E_SCRIPT].map(({ script }) => `npm run ${script}`),
+      );
+      // The same commands in another package would be a different check.
+      expect(yaml).toContain(`working-directory: ${example.dir}\n`);
+    });
+});
+
 // ───────────────────────────────────── delivery: does git run this hook at all?
 //
 // Everything above runs the hook directly, which answers "does it decide
@@ -2195,7 +2223,7 @@ describe("pre-push parity: every gate ci.yml runs", () => {
 // Nothing inside a hook can catch that; the hook is what did not run. So this
 // section pushes FOR REAL — from a scratch clone and from a linked worktree
 // of it that was never installed — and reads the stub log to see whether the
-// eleven gates ran. The husky layout is kept as the seeded fault: same
+// thirteen gates ran. The husky layout is kept as the seeded fault: same
 // repository, same push, and the log stays empty.
 
 /**
@@ -2385,7 +2413,7 @@ describe("hook delivery: this checkout's hooks are the tracked ones", () => {
 });
 
 describe("hook delivery: a real push", () => {
-  it("runs the advisory and the eleven gates from the checkout that was set up", async () => {
+  it("runs the advisory and the thirteen gates from the checkout that was set up", async () => {
     const { checkout } = await deliveryRepo("tracked");
 
     const push = await pushFrom(checkout);
