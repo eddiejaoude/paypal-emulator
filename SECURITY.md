@@ -158,22 +158,24 @@ machine, by mode" below. Understanding both helps you judge what matters:
   escaping it.** PayPal Emulator renders internet-supplied strings: webhook
   bodies and the headers they arrived with, and recorded API responses, on
   an origin that can reveal a stored sandbox secret. React escapes them, and
-  no component uses `dangerouslySetInnerHTML`. The Content Security Policy is
-  the second line. `proxy.ts` mints a fresh nonce for every request and sends
-  `script-src 'self' 'nonce-<n>' 'strict-dynamic'`, so only the scripts Next
-  wrote into that response run: an inline `<script>` or `onerror` handler in
-  a payload is refused, and the browser reports it to the terminal running
-  PayPal Emulator as a `[csp]` line. A production build allows neither
-  `'unsafe-inline'` nor `'unsafe-eval'` for scripts; `next dev` adds
-  `'unsafe-eval'` only, which React uses in development to rebuild server
-  error stacks in the browser. The
-  policy also sets `object-src 'none'`, `frame-ancestors 'none'`, and
-  `base-uri` and `form-action` to `'self'`, and every response carries
-  `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(),
-usb=()`, `X-Content-Type-Options: nosniff` and `Referrer-Policy:
-no-referrer`, all set in `proxy.ts` and nowhere else.
-  `e2e/csp.spec.ts` stores a payload carrying both kinds of inline script
-  and renders it unescaped through a test-only page to prove neither runs.
+  no component or page uses `dangerouslySetInnerHTML` except the test-only
+  CSP probe below, which `next dev` serves like the throw routes and a
+  production build answers with 404 unless `PAYPAL_EMULATOR_E2E=1`. The
+  Content Security Policy is the second line. `proxy.ts` mints a fresh nonce
+  for every request and sends `script-src 'self' 'nonce-<n>' 'strict-dynamic'`,
+  so only the scripts Next wrote into that response run: an inline `<script>`
+  or `onerror` handler in a payload is refused, and the browser reports it to
+  the terminal running PayPal Emulator as a `[paypal-emulator] CSP:` line. A
+  production build allows neither `'unsafe-inline'` nor `'unsafe-eval'` for
+  scripts; `next dev` adds `'unsafe-eval'` only, which React uses in
+  development to rebuild server error stacks in the browser. The policy also
+  sets `object-src 'none'`, `frame-ancestors 'none'`, and `base-uri` and
+  `form-action` to `'self'`, and every response carries
+  `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()`,
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, all
+  set in `proxy.ts` and nowhere else. `e2e/csp.spec.ts` stores a payload
+  carrying both kinds of inline script and renders it unescaped through that
+  test-only probe page to prove neither runs.
   Residual risk: `style-src` still allows `'unsafe-inline'`, because React's
   `style` props are attributes a nonce cannot cover, so injected markup
   could still restyle a page, for example to dress up a fake form. It could
