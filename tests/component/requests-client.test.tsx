@@ -431,6 +431,100 @@ describe("the answer's recorded headers (#1220)", () => {
   });
 });
 
+describe("who sent the call (#1239, #1243)", () => {
+  function correlation(entry: ApiLogEntry): string {
+    table([entry]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand request GET /v2/checkout/orders/${entry.id}`,
+      }),
+    );
+    const label = screen.getByText("Correlation");
+    return label.closest("section")?.textContent ?? "";
+  }
+
+  it.each([
+    ["mcp", "MCP tool"],
+    ["dashboard", "Dashboard action"],
+  ] as const)("names a %s row as PayPal Emulator's own", (origin, label) => {
+    expect(correlation(log("ORD-SENDER", { origin }))).toContain(
+      `Sent by PayPal Emulator (${label}), not by your app, so Health and the Overview's first session card do not count it.`,
+    );
+  });
+
+  it("shows the User-Agent the caller sent", () => {
+    expect(
+      correlation(log("ORD-UA", { userAgent: "PayPal-Node-SDK/1.0" })),
+    ).toContain("User-Agent: PayPal-Node-SDK/1.0");
+  });
+
+  it("reads a readable assertion back as the merchant it named, and links the forwarded headers", () => {
+    const text = correlation(
+      log("ORD-ASSERT", {
+        authAssertion: {
+          alg: "none",
+          signed: false,
+          iss: "client_id",
+          payer_id: "merchant_payer_id",
+        },
+      }),
+    );
+    expect(text).toContain(
+      "Sent with PayPal-Auth-Assertion for payer_id merchant_payer_id, issued by client_id (unsigned). The proxy does not forward this header, so the call was answered as the account that owns the access token, not as that merchant.",
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "See which headers are forwarded" })
+        .getAttribute("href"),
+    ).toBe("/docs/api-proxy#forwarded-headers");
+  });
+
+  it("names the email when the assertion carries no payer_id, and a signed one's alg", () => {
+    expect(
+      correlation(
+        log("ORD-EMAIL", {
+          authAssertion: {
+            alg: "HS256",
+            signed: true,
+            email: "merchant@example.com",
+          },
+        }),
+      ),
+    ).toContain(
+      "Sent with PayPal-Auth-Assertion for email merchant@example.com (signed, HS256).",
+    );
+  });
+
+  it("says for no merchant when the assertion names neither", () => {
+    expect(
+      correlation(
+        log("ORD-NOBODY", { authAssertion: { alg: "none", signed: false } }),
+      ),
+    ).toContain("Sent with PayPal-Auth-Assertion for no merchant (unsigned).");
+  });
+
+  it("says an unreadable assertion is not a readable JWT", () => {
+    const text = correlation(
+      log("ORD-GARBLED", { authAssertion: { unreadable: true } }),
+    );
+    expect(text).toContain(
+      "Sent with a PayPal-Auth-Assertion that is not a readable JWT. The proxy does not forward this header.",
+    );
+    expect(
+      screen.getByRole("link", { name: "See which headers are forwarded" }),
+    ).toBeTruthy();
+  });
+
+  it("shows neither line for a row that recorded neither", () => {
+    const text = correlation(log("ORD-PLAIN"));
+    expect(text).not.toContain("User-Agent");
+    expect(text).not.toContain("PayPal-Auth-Assertion");
+    expect(
+      screen.queryByRole("link", { name: "See which headers are forwarded" }),
+    ).toBeNull();
+  });
+});
+
 describe("PayPal's sandbox status page on a failure that may be PayPal's (#1033)", () => {
   const STATUS_PAGE = "https://www.paypal-status.com/product/sandbox";
   const statusLink = () =>

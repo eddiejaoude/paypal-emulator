@@ -124,6 +124,29 @@ describe("the answer headers on an API Requests row", () => {
     );
   });
 
+  it("passes the emulator's Paypal-Debug-Id back and stores it on the row (#852)", async () => {
+    const orderId = await approvedOrder("11.29");
+    const limited = await proxiedCapture(orderId);
+    const { debug_id: bodyId } = (await limited.res.json()) as {
+      debug_id: string;
+    };
+    const captured = await proxiedCapture(orderId);
+
+    // The error: header, body, stored header and the row's debug id agree.
+    expect(limited.res.status).toBe(429);
+    expect(limited.res.headers.get("paypal-debug-id")).toBe(bodyId);
+    expect(limited.row?.responseHeaders?.["paypal-debug-id"]).toBe(bodyId);
+    expect(limited.row?.debugId).toBe(bodyId);
+
+    // The success has no debug_id in its body, so the header is the only
+    // place the row's id can have come from.
+    const successId = captured.res.headers.get("paypal-debug-id");
+    expect(captured.res.status).toBe(201);
+    expect(successId).toMatch(/^mock-/);
+    expect(captured.row?.responseHeaders?.["paypal-debug-id"]).toBe(successId);
+    expect(captured.row?.debugId).toBe(successId);
+  });
+
   it("stores the idempotent-replay marker on a replayed PayPal-Request-Id", async () => {
     const orderId = await approvedOrder("10.00");
     const requestId = `idem-1220-${Date.now()}`;

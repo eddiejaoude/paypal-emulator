@@ -81,6 +81,34 @@ test.describe("Payments page actions", () => {
     });
     await row.getByRole("button", { name: "Yes, refund" }).click();
     await expect(row.getByText("REFUNDED", { exact: true })).toBeVisible();
+
+    // Both clicks are on API Requests (#1239), each as a dashboard action:
+    // neither went through the recording proxy, and neither is the app's.
+    // One row opens at a time, so each sentence below is that row's.
+    await page.goto("/dashboard/requests");
+    const captureRow = page
+      .locator("tbody tr")
+      .filter({ hasText: `/v2/checkout/orders/${id}/capture` })
+      .first();
+    await captureRow
+      .getByRole("button", { name: /Expand request POST/ })
+      .click();
+    await expect(
+      page.getByText(/^Sent by PayPal Emulator \(Dashboard action\)/),
+    ).toBeVisible();
+    const refundRow = page
+      .locator("tbody tr")
+      .filter({ hasText: /\/v2\/payments\/captures\/[^/]+\/refund/ })
+      .first();
+    await refundRow
+      .getByRole("button", { name: /Expand request POST/ })
+      .click();
+    await expect(
+      refundRow.getByRole("button", { name: /Collapse request POST/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/^Sent by PayPal Emulator \(Dashboard action\)/),
+    ).toBeVisible();
   });
 
   test("a capture costs exactly one server render", async ({

@@ -1151,7 +1151,7 @@ export async function countPaymentsByTransactionId(
  * One round trip per kind for the whole page, because the Correlation panel
  * asks about every id every listed call named: a lookup per ref would be an
  * N+1 over a page of up to 100 rows. Bounded by the rows a page shows
- * (RECENT_LIMIT unfiltered, FILTERED_PAGE_SIZE otherwise, both in
+ * (UNFILTERED_PAGE_SIZE unfiltered, FILTERED_PAGE_SIZE otherwise, both in
  * app/dashboard/requests/page.tsx) times MAX_RESOURCE_REFS
  * (lib/request-correlation.ts), so 2,000 distinct ids at the very most.
  *

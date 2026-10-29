@@ -43,7 +43,9 @@ import {
   cancelPayPalSubscription,
   activatePayPalSubscription,
 } from "@/lib/paypal-api";
+import { recordedEmulatorCall } from "@/lib/api-log-record";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { emitWebhook } from "@/lib/emulator/events";
 import { lastRecordedSale, nextSaleSequence } from "@/lib/emulator/sales";
 import { SUBSCRIPTION_STATUSES, WEBHOOK_EVENTS } from "@/types";
@@ -133,6 +135,32 @@ const LIFECYCLE: Record<
   },
 };
 
+/**
+ * One Subscriptions v1 write on the emulator, recorded as the POST it stands
+ * in for (#1239): the handler is called in-process, so this is where the
+ * write passes through. Online the same action goes through paypalRequest,
+ * which records it there.
+ */
+function subscriptionCall(
+  subscriptionId: string,
+  action: string,
+  body: Record<string, unknown>,
+): Promise<EmulatorResponse> {
+  return recordedEmulatorCall(
+    {
+      method: "POST",
+      path: `/v1/billing/subscriptions/${encodeURIComponent(subscriptionId)}/${action}`,
+      body,
+    },
+    () =>
+      handleEmulatorRequest(
+        "POST",
+        ["v1", "billing", "subscriptions", subscriptionId, action],
+        body,
+      ),
+  );
+}
+
 async function lifecycleAction(
   subscriptionId: string,
   action: "suspend" | "cancel" | "activate",
@@ -142,11 +170,9 @@ async function lifecycleAction(
       // Dogfood the emulator's own endpoint — same guards and webhooks a
       // developer's SDK call would hit, including the `reason` PayPal
       // requires on suspend and cancel (mirrors lib/paypal-api's defaults).
-      const res = await handleEmulatorRequest(
-        "POST",
-        ["v1", "billing", "subscriptions", subscriptionId, action],
-        { reason: LIFECYCLE[action].reason },
-      );
+      const res = await subscriptionCall(subscriptionId, action, {
+        reason: LIFECYCLE[action].reason,
+      });
       if (res.status !== 204) {
         return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
       }
@@ -190,11 +216,9 @@ export async function reviseSubscriber(
   if (frozen) return frozen;
   try {
     if (await isOffline()) {
-      const res = await handleEmulatorRequest(
-        "POST",
-        ["v1", "billing", "subscriptions", subscriptionId, "revise"],
-        { plan_id: planId },
-      );
+      const res = await subscriptionCall(subscriptionId, "revise", {
+        plan_id: planId,
+      });
       if (res.status !== 200) {
         return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
       }

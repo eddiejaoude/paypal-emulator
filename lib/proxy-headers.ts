@@ -127,6 +127,14 @@ export const ORIGIN_HEADER = "x-paypal-emulator-origin";
  * store (examples/nextjs-checkout), which is not the developer's app either.
  * A value outside this list is not recorded: a stored origin is a claim about
  * who sent the call, and an unknown word claims nothing a reader can name.
+ *
+ * The last two never arrive as a header. `mcp` and `dashboard` are the
+ * writes an MCP tool or a dashboard action sends itself without passing
+ * through the proxy, recorded in-process by lib/api-log-record.ts with the
+ * origin lib/call-origin.ts answers (#1239). They are listed here so the
+ * stored value reads back as a known sender with its own label; a local
+ * caller that sends one as a header only takes its own call out of the
+ * "your app" counts, like any other value.
  */
 export const PAYPAL_EMULATOR_ORIGINS = [
   "explorer",
@@ -134,6 +142,8 @@ export const PAYPAL_EMULATOR_ORIGINS = [
   "workflow",
   "test-lab",
   "example-store",
+  "mcp",
+  "dashboard",
 ] as const;
 
 export type PayPalEmulatorOrigin = (typeof PAYPAL_EMULATOR_ORIGINS)[number];
@@ -148,13 +158,28 @@ export type PayPalEmulatorOrigin = (typeof PAYPAL_EMULATOR_ORIGINS)[number];
  */
 export type RecordedOrigin = PayPalEmulatorOrigin | "unlisted";
 
-/** How each sender is named wherever a recorded call says who sent it. */
-export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
+/**
+ * How each known sender is named. Its own map, without `unlisted`, so a list
+ * of the senders a developer can pick (the Requests page's "Sent by" filter,
+ * lib/request-filters.ts) can be built from it without a value no filter
+ * offers riding along.
+ */
+export const PAYPAL_EMULATOR_ORIGIN_LABELS: Record<
+  PayPalEmulatorOrigin,
+  string
+> = {
   explorer: "API Explorer",
   replay: "Request replay",
   workflow: "Workflow run",
   "test-lab": "Test Lab scenario",
   "example-store": "Example store",
+  mcp: "MCP tool",
+  dashboard: "Dashboard action",
+};
+
+/** How each sender is named wherever a recorded call says who sent it. */
+export const RECORDED_ORIGIN_LABELS: Record<RecordedOrigin, string> = {
+  ...PAYPAL_EMULATOR_ORIGIN_LABELS,
   unlisted: "Unlisted PayPal Emulator sender",
 };
 

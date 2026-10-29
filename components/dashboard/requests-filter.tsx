@@ -9,8 +9,11 @@ import {
   apiLogFilterHref,
   apiLogFilterQuery,
   BUILT_IN_VIEWS,
+  disclosedFilterCount,
   FILTER_LABELS,
   MAX_VIEW_NAME,
+  ORIGIN_FILTER_LABELS,
+  ORIGIN_FILTERS,
   parseApiLogFilter,
   REQUEST_TARGETS,
   REQUESTS_PATH,
@@ -20,6 +23,7 @@ import {
   STATUS_FILTERS,
   type ApiLogFilter,
   type ApiLogFilterKey,
+  type DisclosedFilterKey,
   type RequestView,
 } from "@/lib/request-filters";
 import {
@@ -28,14 +32,19 @@ import {
 } from "@/app/actions/requests";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IconChevron } from "@/components/ui/icons";
 import { Select } from "@/components/ui/select";
 import { useServerAction } from "@/components/ui/use-server-action";
 
 const LABEL = "text-xs font-medium text-zinc-400";
 
-/** The free-text fields, in the order the form shows them after the selects. */
+/**
+ * The free-text fields, in the order the form shows them after the selects.
+ * Typed as disclosed keys, so a field here always counts toward and opens
+ * the Filters disclosure it renders in (disclosedFilterCount).
+ */
 const TEXT_FIELDS: ReadonlyArray<{
-  key: ApiLogFilterKey;
+  key: DisclosedFilterKey;
   placeholder: string;
 }> = [
   // Hints in words rather than sample values: a placeholder that looks like
@@ -73,7 +82,7 @@ export function RequestsFilter({
   return (
     <section
       aria-labelledby="requests-filter-heading"
-      className="flex flex-col gap-4 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
+      className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
     >
       <h2
         id="requests-filter-heading"
@@ -136,8 +145,28 @@ export function RequestsFilter({
   );
 }
 
+/**
+ * One search row, then everything else behind a "Filters" disclosure (#1231).
+ * The page's first question is "did my call arrive?", so the table should be
+ * on screen without scrolling past a ten-field form the developer has not
+ * used. The disclosure opens on arrival only when a field inside it holds a
+ * value, so a filtered URL still shows what narrowed the list.
+ *
+ * One `<form>` wraps both halves: "Search", Enter in any field and "Apply
+ * filters" all submit every field, including those inside a closed
+ * disclosure (a closed `<details>` hides its content, it does not take it out
+ * of the form), so a search never drops a filter already set.
+ *
+ * The open state lives in `useState` with `onToggle`, the
+ * coverage-disclosure.tsx pattern, so a server refresh (the header's SSE
+ * listener calls router.refresh()) does not snap a disclosure the developer
+ * opened back shut. The form is keyed on the query string, so a chip's
+ * Remove link, a view link or Back remounts it and recomputes the state.
+ */
 function FilterForm({ filter }: { filter: ApiLogFilter }) {
   const router = useRouter();
+  const activeInside = disclosedFilterCount(filter);
+  const [open, setOpen] = useState(activeInside > 0);
 
   function apply(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -153,113 +182,163 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
   }
 
   return (
-    <form
-      onSubmit={apply}
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
-    >
-      <div className="sm:col-span-2 lg:col-span-4">
+    <form onSubmit={apply} className="flex flex-col gap-3">
+      <div>
         <label htmlFor="requests-filter-q" className={LABEL}>
           {FILTER_LABELS.q}
         </label>
-        <Input
-          id="requests-filter-q"
-          name="q"
-          type="search"
-          defaultValue={filter.q ?? ""}
-          placeholder="Any text in the path, a body, a debug id or a request id"
-          aria-describedby="requests-filter-q-hint"
-          // `/` from anywhere on the page focuses this box (#102).
-          {...{ [PAGE_SEARCH_ATTR]: "" }}
-        />
+        {/* The button stretches to the row and carries the field's own
+            `mt-1`, so the two share a top and a bottom edge at every width;
+            `min-w-0` lets the field, not the button, give way on a phone. */}
+        <div className="flex gap-2">
+          <div className="min-w-0 flex-1">
+            <Input
+              id="requests-filter-q"
+              name="q"
+              type="search"
+              defaultValue={filter.q ?? ""}
+              placeholder="Any text in the path, a body, a debug id or a request id"
+              aria-describedby="requests-filter-q-hint"
+              // `/` from anywhere on the page focuses this box (#102).
+              {...{ [PAGE_SEARCH_ATTR]: "" }}
+            />
+          </div>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            className="mt-1 shrink-0"
+          >
+            Search
+          </Button>
+        </div>
         <p id="requests-filter-q-hint" className="mt-1 text-xs text-zinc-400">
           Searches every recorded call PayPal Emulator keeps (the newest 500),
           not only this page. Values PayPal Emulator redacted when it recorded a
           call are not stored, so they cannot be found.
         </p>
       </div>
-      <div>
-        <label htmlFor="requests-filter-method" className={LABEL}>
-          {FILTER_LABELS.method}
-        </label>
-        <Select
-          id="requests-filter-method"
-          name="method"
-          defaultValue={filter.method ?? ""}
-        >
-          <option value="">Any method</option>
-          {REPLAY_METHODS.map((method) => (
-            <option key={method} value={method}>
-              {method}
-            </option>
+      <details
+        data-testid="requests-filters-disclosure"
+        open={open}
+        onToggle={(e) => setOpen(e.currentTarget.open)}
+        className="rounded border border-zinc-800"
+      >
+        <summary className="flex min-h-6 cursor-pointer list-none items-center gap-2 rounded px-3 py-1.5 text-sm font-medium text-zinc-300 transition-colors hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 [&::-webkit-details-marker]:hidden">
+          <IconChevron open={open} className="text-zinc-400" />
+          {activeInside > 0 ? `Filters (${activeInside} active)` : "Filters"}
+        </summary>
+        <div className="grid grid-cols-1 gap-3 border-t border-zinc-800 px-3 pt-3 pb-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label htmlFor="requests-filter-method" className={LABEL}>
+              {FILTER_LABELS.method}
+            </label>
+            <Select
+              id="requests-filter-method"
+              name="method"
+              defaultValue={filter.method ?? ""}
+            >
+              <option value="">Any method</option>
+              {REPLAY_METHODS.map((method) => (
+                <option key={method} value={method}>
+                  {method}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label htmlFor="requests-filter-status" className={LABEL}>
+              {FILTER_LABELS.status}
+            </label>
+            <Select
+              id="requests-filter-status"
+              name="status"
+              defaultValue={filter.status ?? ""}
+            >
+              <option value="">Any status</option>
+              {STATUS_FILTERS.map((status) => (
+                <option key={status} value={status}>
+                  {STATUS_FILTER_LABELS[status]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label htmlFor="requests-filter-target" className={LABEL}>
+              {FILTER_LABELS.target}
+            </label>
+            <Select
+              id="requests-filter-target"
+              name="target"
+              defaultValue={filter.target ?? ""}
+            >
+              <option value="">Any target</option>
+              {REQUEST_TARGETS.map((target) => (
+                <option key={target} value={target}>
+                  {target}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label htmlFor="requests-filter-origin" className={LABEL}>
+              {FILTER_LABELS.origin}
+            </label>
+            <Select
+              id="requests-filter-origin"
+              name="origin"
+              defaultValue={filter.origin ?? ""}
+            >
+              <option value="">Any sender</option>
+              {ORIGIN_FILTERS.map((origin) => (
+                <option key={origin} value={origin}>
+                  {ORIGIN_FILTER_LABELS[origin]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label htmlFor="requests-filter-since" className={LABEL}>
+              {FILTER_LABELS.since}
+            </label>
+            <Select
+              id="requests-filter-since"
+              name="since"
+              defaultValue={filter.since ?? ""}
+            >
+              <option value="">Any time</option>
+              {SINCE_OPTIONS.map((since) => (
+                <option key={since} value={since}>
+                  {SINCE_LABELS[since]}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {TEXT_FIELDS.map(({ key, placeholder }) => (
+            <div key={key}>
+              <label htmlFor={`requests-filter-${key}`} className={LABEL}>
+                {FILTER_LABELS[key]}
+              </label>
+              <Input
+                id={`requests-filter-${key}`}
+                name={key}
+                type="text"
+                defaultValue={filter[key] ?? ""}
+                placeholder={placeholder}
+                autoComplete="off"
+              />
+            </div>
           ))}
-        </Select>
-      </div>
-      <div>
-        <label htmlFor="requests-filter-status" className={LABEL}>
-          {FILTER_LABELS.status}
-        </label>
-        <Select
-          id="requests-filter-status"
-          name="status"
-          defaultValue={filter.status ?? ""}
-        >
-          <option value="">Any status</option>
-          {STATUS_FILTERS.map((status) => (
-            <option key={status} value={status}>
-              {STATUS_FILTER_LABELS[status]}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <div>
-        <label htmlFor="requests-filter-target" className={LABEL}>
-          {FILTER_LABELS.target}
-        </label>
-        <Select
-          id="requests-filter-target"
-          name="target"
-          defaultValue={filter.target ?? ""}
-        >
-          <option value="">Any target</option>
-          {REQUEST_TARGETS.map((target) => (
-            <option key={target} value={target}>
-              {target}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <div>
-        <label htmlFor="requests-filter-since" className={LABEL}>
-          {FILTER_LABELS.since}
-        </label>
-        <Select
-          id="requests-filter-since"
-          name="since"
-          defaultValue={filter.since ?? ""}
-        >
-          <option value="">Any time</option>
-          {SINCE_OPTIONS.map((since) => (
-            <option key={since} value={since}>
-              {SINCE_LABELS[since]}
-            </option>
-          ))}
-        </Select>
-      </div>
-      {TEXT_FIELDS.map(({ key, placeholder }) => (
-        <div key={key}>
-          <label htmlFor={`requests-filter-${key}`} className={LABEL}>
-            {FILTER_LABELS[key]}
-          </label>
-          <Input
-            id={`requests-filter-${key}`}
-            name={key}
-            type="text"
-            defaultValue={filter[key] ?? ""}
-            placeholder={placeholder}
-            autoComplete="off"
-          />
+          <div className="flex items-end">
+            <Button type="submit" variant="primary">
+              Apply filters
+            </Button>
+          </div>
         </div>
-      ))}
+      </details>
+      {/* The keys below arrive from another page and the header card
+          describes them, so they ride along outside the disclosure and never
+          open it. */}
       {filter.kind && <input type="hidden" name="kind" value={filter.kind} />}
       {/* A group handle is not typed, it arrives from the recurring-error
           inbox, so it rides along until the header or its chip removes it. */}
@@ -278,11 +357,6 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
           <input type="hidden" name="to" value={filter.to} />
         </>
       )}
-      <div className="flex items-end">
-        <Button type="submit" variant="primary">
-          Apply filters
-        </Button>
-      </div>
     </form>
   );
 }

@@ -143,6 +143,18 @@ describe("the network fence", () => {
     ).rejects.toThrow(/sandbox snapshot/);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it("records nothing on API Requests for a write it refused (#1239)", async () => {
+    await setSource("snapshot");
+    const { paypalRequest } = await import("@/lib/paypal-http");
+    const { countApiLogs } = await import("@/lib/api-log-store");
+    const before = await countApiLogs();
+    await expect(
+      paypalRequest("/v2/checkout/orders", { method: "POST", jsonBody: {} }),
+    ).rejects.toThrow(/sandbox snapshot/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await countApiLogs()).toBe(before);
+  });
 });
 
 describe("Health in the snapshot", () => {
@@ -216,6 +228,8 @@ describe("the snapshot's file", () => {
       }),
     );
     expect(created.status).toBe(409);
+    // The offline gate answers through respond() too (#852).
+    expect(created.headers.get("paypal-debug-id")).toMatch(/^mock-/);
     expect(await created.json()).toMatchObject({
       name: "PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED",
       message: expect.stringMatching(

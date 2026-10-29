@@ -55,6 +55,26 @@ describe("Explanation", () => {
     expect(panel().className).toBe("sr-only");
   });
 
+  it("opens above the trigger by default, and below it when asked", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderExplanation();
+    await user.tab();
+    expect(panel().classList).toContain("bottom-full");
+    expect(panel().classList).not.toContain("top-full");
+    unmount();
+
+    // A trigger near the top of the page opens downwards, so the panel is
+    // not drawn under the sticky header (#1231).
+    render(
+      <Explanation explanation={COPY} side="bottom">
+        DELIVERED
+      </Explanation>,
+    );
+    await user.tab();
+    expect(panel().classList).toContain("top-full");
+    expect(panel().classList).not.toContain("bottom-full");
+  });
+
   it("opens on click and closes on a second click", async () => {
     const user = userEvent.setup();
     renderExplanation();

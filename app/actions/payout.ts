@@ -36,6 +36,7 @@ import {
   updatePayoutBatch,
   updatePayoutItem,
 } from "@/lib/payout-store";
+import { recordedEmulatorCall } from "@/lib/api-log-record";
 import { emitWebhook } from "@/lib/emulator/events";
 import {
   deniesPayoutBatch,
@@ -255,7 +256,15 @@ export async function cancelPayoutItemAction(
         "That payout item is not in PayPal Emulator's offline database. Open it " +
           "from the batch's item list and try again.",
       );
-    const response = await handleCancelPayoutItem(itemId);
+    // Recorded as the POST it stands in for (#1239): the handler is called
+    // in-process, so this is where the write passes through.
+    const response = await recordedEmulatorCall(
+      {
+        method: "POST",
+        path: `/v1/payments/payouts-item/${encodeURIComponent(itemId)}/cancel`,
+      },
+      () => handleCancelPayoutItem(itemId),
+    );
     if (response.status >= 400) {
       return fail(errorBodyMessage(response.body, ITEM_CANCEL_REFUSED));
     }

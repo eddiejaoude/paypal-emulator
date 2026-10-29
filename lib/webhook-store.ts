@@ -881,6 +881,27 @@ export async function getCoverageStats(): Promise<CoverageStat[]> {
   }));
 }
 
+/**
+ * Whether the developer's handler has ever accepted (2xx) a real delivery:
+ * the first-session card's forward tick (#1181). Real means the rows
+ * getCoverageStats counts: no seeded MOCK-RCV-* sample, whose `forwarded`
+ * is a fixture, and no Test Lab fault case. `forwarded` is only ever set by
+ * an attempt the handler answered 2xx (ReceivedEventSummary.forwarded), so a
+ * delivery nothing answered never matches.
+ */
+export async function hasAcceptedRealDelivery(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM webhook_events
+           WHERE forwarded = 1
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND fault_case IS NULL
+           LIMIT 1`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
+  });
+  return result.rows.length > 0;
+}
+
 /** Total stored events, optionally excluding seeded MOCK-RCV-* samples. */
 export async function countEvents(excludeMockSeeds = false): Promise<number> {
   const db = await getDb();
@@ -986,6 +1007,84 @@ export async function getEventSummariesForResources(
   });
   const events = result.rows.map(rowToEventSummary);
   if (events.length < opts.limit) return { events, total: events.length };
+  const count = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+    args: whereArgs,
+  });
+  return { events, total: Number(count.rows[0]?.count ?? 0) };
+}
+
+/** What `findEvents` narrows by. Every filter is optional; `limit` is not. */
+export interface EventFilter {
+  /** An exact event name, e.g. PAYMENT.CAPTURE.COMPLETED. */
+  type?: string;
+  /** A PayPal id the delivery names: what it is about, or its order or subscription. */
+  resource?: string;
+  /** A UTC ISO instant: only deliveries PayPal Emulator stored at or after it. */
+  since?: string;
+  limit: number;
+  /** Rows to skip, for the next page. Defaults to 0. */
+  offset?: number;
+}
+
+/**
+ * The deliveries matching a filter, newest first and payload-free: the
+ * control route's list (GET /api/paypal-emulator/webhooks, #1263) and the
+ * workflow runner's webhook assertion (#854) read the same predicate.
+ *
+ * `resource` matches the three id columns getEventSummariesForResources
+ * matches, each indexed, so a delivery that names an order only through
+ * `related_order_id`, or a subscription only through
+ * `related_subscription_id`, is found. `type` is an exact match on the
+ * indexed column.
+ *
+ * `since` compares when PayPal Emulator STORED the delivery
+ * (`first_seen_at`), not the instant the delivery claims (`received_at`): a
+ * polled delivery carries PayPal's own, earlier time, and it is still new to
+ * a caller who asked "what arrived after I started". A row stored before
+ * `first_seen_at` existed falls back to `received_at`.
+ *
+ * Ordered `received_at DESC, id DESC` with the LIMIT in SQL, so the newest
+ * match is the first row however many older ones the store holds. The
+ * runner used to read the OLDEST 50 rows for a resource and pick its match
+ * out of those, which missed the delivery a run had just caused (#854).
+ *
+ * `total` is how many deliveries match. It is counted only when the rows
+ * cannot say it themselves: a short first page IS the total, and a short
+ * later page is the offset plus its rows (the getEventSummariesForResources
+ * rule, extended to pages).
+ */
+export async function findEvents(
+  filter: EventFilter,
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  const clauses: string[] = [];
+  const whereArgs: string[] = [];
+  if (filter.type !== undefined) {
+    clauses.push("type = ?");
+    whereArgs.push(filter.type);
+  }
+  if (filter.resource !== undefined) {
+    clauses.push(`(resource_id = ? OR related_order_id = ?
+                   OR related_subscription_id = ?)`);
+    whereArgs.push(filter.resource, filter.resource, filter.resource);
+  }
+  if (filter.since !== undefined) {
+    clauses.push("COALESCE(first_seen_at, received_at) >= ?");
+    whereArgs.push(filter.since);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+  const offset = filter.offset ?? 0;
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
+           ORDER BY received_at DESC, id DESC
+           LIMIT ? OFFSET ?`,
+    args: [...whereArgs, filter.limit, offset],
+  });
+  const events = result.rows.map(rowToEventSummary);
+  if (events.length < filter.limit && (offset === 0 || events.length > 0)) {
+    return { events, total: offset + events.length };
+  }
   const count = await db.execute({
     sql: `SELECT COUNT(*) AS count FROM webhook_events ${where}`,
     args: whereArgs,

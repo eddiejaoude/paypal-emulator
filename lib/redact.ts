@@ -301,3 +301,110 @@ export function maskHeaderValue(name: string, value: string): string {
   const scheme = value.trim().split(/\s+/)[0] || "Bearer";
   return `${scheme} ${MASK}`;
 }
+
+/** The longest User-Agent or assertion claim a recorded call keeps. */
+const MAX_CALLER_FIELD = 256;
+
+function cutCallerField(value: string): string {
+  return value.length > MAX_CALLER_FIELD
+    ? `${value.slice(0, MAX_CALLER_FIELD)}${TRUNCATED_SUFFIX}`
+    : value;
+}
+
+/**
+ * The `User-Agent` a caller sent, as a recorded call keeps it (#1243): the
+ * loose credential rule first, because a client can be configured to put
+ * anything there, then cut at 256 characters with the storage truncation's
+ * own suffix. Never forwarded: the proxy forwards FORWARD_REQUEST_HEADERS
+ * only (lib/proxy-headers.ts).
+ */
+export function redactUserAgent(value: string): string {
+  return cutCallerField(maskLooseText(value));
+}
+
+/**
+ * What a recorded call keeps of a `PayPal-Auth-Assertion` (#1243). The token
+ * is a credential-bearing header and is never stored; these named claims
+ * are, because they say which merchant the caller meant to act for, which
+ * PayPal does not treat as secret.
+ * https://developer.paypal.com/api/rest/requests/#paypal-auth-assertion
+ *
+ * A union, so an unreadable assertion cannot also claim a merchant.
+ */
+export type AuthAssertionClaims =
+  | { unreadable: true }
+  | {
+      unreadable?: never;
+      /** The header's `alg`: PayPal recommends `none`. */
+      alg?: string;
+      /** Whether the token carried a signature part. The signature is never kept. */
+      signed: boolean;
+      /** The caller's client id. */
+      iss?: string;
+      /** The merchant the call acts for, by payer id (PayPal's preference). */
+      payer_id?: string;
+      /** The merchant the call acts for, by email. */
+      email?: string;
+    };
+
+/**
+ * One JWT part as a JSON object, or null. Base64url and standard base64 are
+ * both accepted, padded or not: PayPal's own documented example is standard
+ * base64 with `=` padding, and a JWT library writes unpadded base64url.
+ * `atob` and TextDecoder, not Buffer, because this module is client-safe.
+ */
+function jwtPart(part: string): Record<string, unknown> | null {
+  const base64 = part.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+  if (!base64 || !/^[A-Za-z0-9+/]*$/.test(base64) || base64.length % 4 === 1) {
+    return null;
+  }
+  try {
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const parsed: unknown = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    );
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    // Not base64, not UTF-8 or not JSON: the caller answers "unreadable".
+    return null;
+  }
+}
+
+/** A claim kept only when it is a string, cut like a User-Agent. */
+function stringClaim(
+  claims: Record<string, unknown>,
+  name: string,
+): string | undefined {
+  const value = claims[name];
+  return typeof value === "string" ? cutCallerField(value) : undefined;
+}
+
+/**
+ * The named claims of a `PayPal-Auth-Assertion`, and nothing else: `alg`,
+ * whether it was signed, `iss`, `payer_id` and `email`. Every other claim is
+ * dropped, and a value that does not decode to two JSON objects is
+ * `{ unreadable: true }`. The input is never returned, logged or echoed.
+ */
+export function readAuthAssertion(value: string): AuthAssertionClaims {
+  const parts = value.trim().split(".");
+  if (parts.length < 2 || parts.length > 3) return { unreadable: true };
+  const header = jwtPart(parts[0] ?? "");
+  const payload = jwtPart(parts[1] ?? "");
+  if (!header || !payload) return { unreadable: true };
+  const alg = stringClaim(header, "alg");
+  const iss = stringClaim(payload, "iss");
+  const payerId = stringClaim(payload, "payer_id");
+  const email = stringClaim(payload, "email");
+  return {
+    ...(alg === undefined ? {} : { alg }),
+    signed: (parts[2] ?? "") !== "",
+    ...(iss === undefined ? {} : { iss }),
+    ...(payerId === undefined ? {} : { payer_id: payerId }),
+    ...(email === undefined ? {} : { email }),
+  };
+}

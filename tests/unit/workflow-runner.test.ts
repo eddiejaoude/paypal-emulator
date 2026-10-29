@@ -8,6 +8,7 @@
  * of any credential) as well as what the run recorded.
  */
 import { describe, expect, it } from "vitest";
+import { at } from "../support/at";
 import {
   advanceRun,
   beginAdvance,
@@ -45,6 +46,10 @@ interface Fake {
   saved: WorkflowRun[];
   /** How many times findWebhook was asked. */
   polls: () => number;
+  /** What each findWebhook call asked for, in order. */
+  lookups: Array<{ eventType: string; resourceId: string; since: string }>;
+  /** The fake clock's ISO instant at each `send`, in order. */
+  sendInstants: string[];
 }
 
 const APPROVE = "http://127.0.0.1:2999/api/mock/approve?token=ORD-1";
@@ -109,16 +114,20 @@ function fake(
 ): Fake {
   const sent: OutgoingRequest[] = [];
   const saved: WorkflowRun[] = [];
+  const lookups: Fake["lookups"] = [];
+  const sendInstants: string[] = [];
   let clock = 1_000;
   let polls = 0;
   let keys = 0;
   const ports: RunnerPorts = {
     async send(request) {
       sent.push(request);
+      sendInstants.push(new Date(clock).toISOString());
       return (options.answer ?? checkoutTarget)(request);
     },
-    async findWebhook() {
+    async findWebhook(eventType, resourceId, since) {
       polls += 1;
+      lookups.push({ eventType, resourceId, since });
       return (
         options.webhook ??
         (() => ({
@@ -144,7 +153,7 @@ function fake(
       saved.push(structuredClone(run));
     },
   };
-  return { ports, sent, saved, polls: () => polls };
+  return { ports, sent, saved, polls: () => polls, lookups, sendInstants };
 }
 
 function start(
@@ -683,6 +692,129 @@ describe("webhook assertions", () => {
     const run = await advanceRun(start(definition), ports);
     expect(polls()).toBe(0);
     expect(run.steps[0]?.assertions[1]?.observed).toMatch(/not checked/);
+  });
+
+  it("asks only for deliveries stored since the instant before the step's request went out (#1263)", async () => {
+    const { ports, lookups, sendInstants } = fake({
+      answer,
+      webhook: () => null,
+    });
+    const run = await advanceRun(start(webhookStep("any")), ports);
+    const since = run.steps[0]?.sentAt;
+    expect(since).toBe(sendInstants[0]);
+    expect(lookups).toHaveLength(5);
+    for (const lookup of lookups) {
+      expect(lookup).toEqual({
+        eventType: "PAYMENT.CAPTURE.COMPLETED",
+        resourceId: "CAP-9",
+        since,
+      });
+    }
+  });
+
+  it("asks from each step's own send, so an earlier step's delivery cannot answer a later one", async () => {
+    const definition = webhookStep("any");
+    const first = definition.steps[0] as RequestStep;
+    definition.steps.push({ ...structuredClone(first), name: "Again" });
+    const { ports, lookups, sendInstants } = fake({
+      answer,
+      // The first step's delivery shows up on its third look, after two
+      // sleeps have moved the clock on.
+      webhook: (poll) =>
+        poll < 3
+          ? null
+          : {
+              id: "WH-9",
+              type: "x",
+              forwarded: true,
+              attempts: 1,
+              lastStatus: 200,
+            },
+    });
+    const run = await advanceRun(start(definition), ports);
+    expect(run.status).toBe("passed");
+    expect(sendInstants).toHaveLength(2);
+    expect(lookups.map((lookup) => lookup.since)).toEqual([
+      sendInstants[0],
+      sendInstants[0],
+      sendInstants[0],
+      sendInstants[1],
+    ]);
+    expect(at(sendInstants, 1) > at(sendInstants, 0)).toBe(true);
+  });
+
+  it("keeps the first attempt's since on a retry, so a replayed call's delivery still counts", async () => {
+    const { ports, lookups, sendInstants } = fake({
+      answer,
+      webhook: () => null,
+    });
+    const failed = await advanceRun(start(webhookStep("any")), ports);
+    expect(failed.status).toBe("failed");
+    const firstSince = failed.steps[0]?.sentAt;
+    const retried = retryRun(failed, "2026-09-30T12:05:00.000Z");
+    if (!retried.ok) throw new Error(retried.error);
+    const again = await advanceRun(retried.run, ports);
+    expect(sendInstants).toHaveLength(2);
+    expect(at(sendInstants, 1) > at(sendInstants, 0)).toBe(true);
+    expect(again.steps[0]?.sentAt).toBe(firstSince);
+    expect(lookups.at(-1)?.since).toBe(firstSince);
+  });
+
+  it("keeps a later step's since across a retry that resets it, so its replayed call's delivery still counts", async () => {
+    // Step 1 fails but continues; step 2 runs, sends, and its webhook
+    // arrives. Retrying from step 1 resets step 2, which then replays its
+    // key and causes no new delivery: it must still look from its first send.
+    const definition = oneStep(
+      {
+        name: "Fails and continues",
+        assert: [{ kind: "status", equals: 200 }],
+        continueOnFailure: true,
+      },
+      webhookStep("any").steps,
+    );
+    const { ports, lookups, sendInstants } = fake({
+      answer,
+      webhook: () => ({
+        id: "WH-9",
+        type: "x",
+        forwarded: true,
+        attempts: 1,
+        lastStatus: 200,
+      }),
+    });
+    const failed = await advanceRun(start(definition), ports);
+    expect(failed.status).toBe("failed");
+    expect(failed.firstFailure?.index).toBe(0);
+    const firstSince = failed.steps[1]?.sentAt;
+    expect(firstSince).toBe(sendInstants[1]);
+    const retried = retryRun(failed, "2026-09-30T12:05:00.000Z");
+    if (!retried.ok) throw new Error(retried.error);
+    expect(retried.run.steps[1]?.status).toBe("not-run");
+    expect(retried.run.steps[1]?.sentAt).toBe(firstSince);
+    // The fake clock only moves on a sleep, so make the retry's sends later.
+    await ports.sleep(1_000);
+    const again = await advanceRun(retried.run, ports);
+    expect(sendInstants).toHaveLength(4);
+    expect(at(sendInstants, 3) > at(sendInstants, 1)).toBe(true);
+    expect(again.steps[1]?.sentAt).toBe(firstSince);
+    expect(lookups.at(-1)?.since).toBe(firstSince);
+  });
+
+  it("keeps the in-flight step's sentAt when a stale run is settled", async () => {
+    const { ports, saved } = fake({ answer, webhook: () => null });
+    await advanceRun(start(webhookStep("any")), ports);
+    // The run as stored just before the call went out.
+    const inFlight = structuredClone(
+      at(
+        saved.filter((run) => run.steps[0]?.sentAt && !run.steps[0].response),
+        0,
+      ),
+    );
+    inFlight.status = "running";
+    inFlight.staleAfter = "1970-01-01T00:00:00.000Z";
+    const settled = settleStaleRun(inFlight, Date.now());
+    expect(settled.status).toBe("failed");
+    expect(settled.steps[0]?.sentAt).toBe(inFlight.steps[0]?.sentAt);
   });
 });
 
