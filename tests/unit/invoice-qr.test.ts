@@ -277,6 +277,8 @@ describe("the QR code on the wire", () => {
     const first = await route.POST(request(path, config, "qr-once"));
     expect(first.status).toBe(200);
     expect(first.headers.get("content-type")).toBe("image/png");
+    // Bytes carry PayPal's correlation header like every other answer (#852).
+    expect(first.headers.get("paypal-debug-id")).toMatch(/^mock-/);
     const bytes = new Uint8Array(await first.arrayBuffer());
     expect(scan(bytes)).toBe(`${BASE}/${id}`);
 
@@ -285,6 +287,7 @@ describe("the QR code on the wire", () => {
     expect(replay.status).toBe(200);
     expect(replay.headers.get("content-type")).toBe("image/png");
     expect(replay.headers.get("x-paypal-emulator-idempotent-replay")).toBe("1");
+    expect(replay.headers.get("paypal-debug-id")).toMatch(/^mock-/);
     expect(new Uint8Array(await replay.arrayBuffer())).toEqual(bytes);
   });
 

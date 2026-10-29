@@ -7,7 +7,11 @@ import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { focusByTab } from "./support/focus";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
-import { SAMPLE_EMAILS, SAMPLE_ORDERS } from "@/lib/sample-ids";
+import {
+  MOCK_EVENT_ID_PREFIX,
+  SAMPLE_EMAILS,
+  SAMPLE_ORDERS,
+} from "@/lib/sample-ids";
 import {
   FORWARD_TARGET_ENV_LOCKED,
   shadowedTargetNotice,
@@ -31,6 +35,9 @@ import { at } from "@/tests/support/at";
  * @action resetAllData
  * @action updateSyncDays
  * @action loadMockData
+ * @action sandboxFireMockWebhook
+ * @route /api/paypal-emulator/webhooks
+ * @route /api/paypal-emulator/webhooks/fire
  */
 
 /** This server's data dir — its own, which is why it may delete everything. */
@@ -457,6 +464,70 @@ test.describe("Control API", () => {
     expect((await page.request.get(sampleOrder, { headers })).status()).toBe(
       200,
     );
+  });
+
+  test("the webhook routes over real HTTP: the verbs, a seeded delivery, and a fire at a dead forward target", async ({
+    page,
+  }) => {
+    // Next answers the verb each route does not export.
+    expect(
+      (await page.request.post("/api/paypal-emulator/webhooks")).status(),
+    ).toBe(405);
+    expect(
+      (await page.request.get("/api/paypal-emulator/webhooks/fire")).status(),
+    ).toBe(405);
+
+    // A plain reset seeds the samples, whatever ran before this test.
+    expect(
+      (await page.request.post("/api/paypal-emulator/reset")).status(),
+    ).toBe(200);
+    const seeded = await page.request.get(
+      `/api/paypal-emulator/webhooks?limit=1&resource=${SAMPLE_ORDERS.chenCaptured}`,
+    );
+    expect(seeded.status()).toBe(200);
+    const page1 = (await seeded.json()) as {
+      events: Array<{ id: string; attempts: unknown[] }>;
+      total: number;
+      limit: number;
+    };
+    expect(page1.limit).toBe(1);
+    expect(page1.events).toHaveLength(1);
+    expect(at(page1.events, 0).id.startsWith(MOCK_EVENT_ID_PREFIX)).toBe(true);
+    expect(page1.total).toBeGreaterThanOrEqual(1);
+
+    // This server's forward target is a port nothing binds, so the action
+    // behind the route (assertLocalRequest on a real request included)
+    // delivers and records that nobody answered.
+    const fired = await page.request.post(
+      "/api/paypal-emulator/webhooks/fire",
+      { data: { eventType: "PAYMENT.CAPTURE.COMPLETED" } },
+    );
+    expect(fired.status()).toBe(200);
+    const answer = (await fired.json()) as {
+      delivered: boolean;
+      status: number | null;
+      eventIds: string[];
+      forwardUrl: string;
+      error?: string;
+    };
+    expect(answer).toMatchObject({
+      delivered: false,
+      status: null,
+      forwardUrl: DEAD_FORWARD_URL,
+    });
+    expect(answer.error).toMatch(/Your app did not answer that delivery/);
+    expect(answer.eventIds).toHaveLength(1);
+
+    const listed = await page.request.get(
+      "/api/paypal-emulator/webhooks?type=PAYMENT.CAPTURE.COMPLETED&limit=1",
+    );
+    const latest = (await listed.json()) as {
+      events: Array<{ id: string; attempts: Array<{ status: number | null }> }>;
+    };
+    expect(at(latest.events, 0).id).toBe(at(answer.eventIds, 0));
+    expect(at(latest.events, 0).attempts).toEqual([
+      expect.objectContaining({ status: null }),
+    ]);
   });
 });
 

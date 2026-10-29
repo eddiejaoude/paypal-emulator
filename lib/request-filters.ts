@@ -25,11 +25,34 @@ import {
   type HealthFilter,
 } from "@/lib/health-history";
 import { isResourceKind, type ResourceKind } from "@/lib/request-correlation";
+import {
+  PAYPAL_EMULATOR_ORIGIN_LABELS,
+  PAYPAL_EMULATOR_ORIGINS,
+} from "@/lib/proxy-headers";
 import { firstParam } from "@/lib/search-params";
 
 /** Where the proxy forwarded a call (app/api/paypal/[...path]/route.ts). */
 export const REQUEST_TARGETS = ["emulator", "sandbox", "cassette"] as const;
 export type RequestTarget = (typeof REQUEST_TARGETS)[number];
+
+/**
+ * Who sent a call (#1249): `app` is the developer's own app, and every other
+ * value is one sender inside PayPal Emulator, as `api_logs.origin` stores it
+ * (lib/proxy-headers.ts). `unlisted`, a stored value this build does not
+ * know, is deliberately not one: it names no sender a developer could pick,
+ * so a URL asking for it is dropped like any other unknown value.
+ */
+export const ORIGIN_FILTERS = ["app", ...PAYPAL_EMULATOR_ORIGINS] as const;
+export type OriginFilter = (typeof ORIGIN_FILTERS)[number];
+
+/**
+ * How each sender reads in the form and on its chip: exactly the keys of
+ * ORIGIN_FILTERS, so iterating it never offers `unlisted`.
+ */
+export const ORIGIN_FILTER_LABELS: Record<OriginFilter, string> = {
+  app: "Your app",
+  ...PAYPAL_EMULATOR_ORIGIN_LABELS,
+};
 
 /**
  * The status groups a developer filters by. `failed` is the one asked most:
@@ -96,6 +119,14 @@ export interface ApiLogFilter {
   method?: ReplayMethod;
   status?: StatusFilter;
   target?: RequestTarget;
+  /**
+   * Who sent the call. `app` is the developer's app: a call recorded with no
+   * origin that is neither a seeded sample nor PayPal Emulator's credential
+   * test, the same rule Health's API counts use (APP_CALL_SQL in
+   * lib/api-log-store.ts). Any other value is one sender inside PayPal
+   * Emulator, matched exactly against the stored origin.
+   */
+  origin?: OriginFilter;
   /** A substring of the path, e.g. "/capture". */
   endpoint?: string;
   /**
@@ -170,6 +201,7 @@ export const FILTER_KEYS = [
   "method",
   "status",
   "target",
+  "origin",
   "endpoint",
   "errorCode",
   "debugId",
@@ -232,6 +264,7 @@ export function parseApiLogFilter(params: SearchParamsRecord): ApiLogFilter {
     method: oneOf(REPLAY_METHODS, text("method")?.toUpperCase()),
     status: oneOf(STATUS_FILTERS, text("status")),
     target: oneOf(REQUEST_TARGETS, text("target")),
+    origin: oneOf(ORIGIN_FILTERS, text("origin")),
     endpoint: text("endpoint"),
     errorCode: text("errorCode"),
     debugId: text("debugId"),
@@ -302,6 +335,7 @@ export const DISCLOSED_FILTER_KEYS = [
   "method",
   "status",
   "target",
+  "origin",
   "since",
   "endpoint",
   "errorCode",
@@ -382,6 +416,7 @@ export const FILTER_LABELS: Record<ApiLogFilterKey, string> = {
   method: "Method",
   status: "Status",
   target: "Target",
+  origin: "Sent by",
   endpoint: "Endpoint",
   errorCode: "Error code",
   debugId: "Debug ID",
@@ -451,6 +486,8 @@ function displayValue(
   if (status) return STATUS_FILTER_LABELS[status];
   const since = key === "since" ? oneOf(SINCE_OPTIONS, value) : undefined;
   if (since) return SINCE_LABELS[since];
+  const origin = key === "origin" ? oneOf(ORIGIN_FILTERS, value) : undefined;
+  if (origin) return ORIGIN_FILTER_LABELS[origin];
   const health = key === "health" ? apiHealthFilter(filter) : undefined;
   if (health) return healthCountLabel(health);
   return value;
@@ -504,6 +541,16 @@ export const BUILT_IN_VIEWS: readonly RequestView[] = [
       target: "sandbox",
       endpoint: "/capture",
     }),
+  },
+  {
+    id: "builtin-my-app",
+    name: "My app only",
+    query: apiLogFilterQuery({ origin: "app" }),
+  },
+  {
+    id: "builtin-agent-calls",
+    name: "Agent calls",
+    query: apiLogFilterQuery({ origin: "mcp" }),
   },
 ];
 

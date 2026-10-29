@@ -9,6 +9,8 @@ import {
   showsLegacyPaymentsV1Chip,
   isLegacyPaymentsV1Segments,
   linksSandboxStatus,
+  paypalDebugId,
+  bodyDebugId,
 } from "@/lib/paypal-errors";
 import { notFound } from "@/lib/emulator/wire";
 import { at } from "../support/at";
@@ -534,6 +536,54 @@ describe("linksSandboxStatus (#1033)", () => {
     ["", 503, "no target recorded"],
   ])("boundary: no link for a %s call answered %d: %s", (target, status) => {
     expect(linksSandboxStatus(target, status)).toBe(false);
+  });
+});
+
+describe("paypalDebugId (#852)", () => {
+  it("prefers the header PayPal's support tooling indexes", () => {
+    expect(
+      paypalDebugId(new Headers({ "Paypal-Debug-Id": "from-header" }), {
+        debug_id: "from-body",
+      }),
+    ).toBe("from-header");
+    expect(
+      paypalDebugId({ "paypal-debug-id": "from-record" }, { status: "OK" }),
+    ).toBe("from-record");
+  });
+
+  it("falls back to the error envelope when the header is missing", () => {
+    expect(paypalDebugId(new Headers(), { debug_id: "mock-ABC123" })).toBe(
+      "mock-ABC123",
+    );
+  });
+
+  it("boundary: an empty header falls back to the body", () => {
+    expect(
+      paypalDebugId(new Headers({ "paypal-debug-id": "" }), {
+        debug_id: "mock-BODY",
+      }),
+    ).toBe("mock-BODY");
+  });
+
+  it("is null when neither carries one, rather than a fake id", () => {
+    expect(paypalDebugId(new Headers(), { status: "CREATED" })).toBeNull();
+    expect(paypalDebugId({}, null)).toBeNull();
+  });
+});
+
+describe("bodyDebugId (#852)", () => {
+  it("reads the error envelope's debug_id", () => {
+    expect(bodyDebugId({ name: "X", debug_id: "mock-1" })).toBe("mock-1");
+  });
+
+  it.each([
+    ["no body", null],
+    ["a scalar", "debug_id"],
+    ["a success with no debug_id", { id: "ORDER-1" }],
+    ["an empty debug_id", { debug_id: "" }],
+    ["a debug_id that is not a string", { debug_id: 42 }],
+  ])("boundary: null for %s", (_label, body) => {
+    expect(bodyDebugId(body)).toBeNull();
   });
 });
 

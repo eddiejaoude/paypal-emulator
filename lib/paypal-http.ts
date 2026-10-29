@@ -42,7 +42,7 @@ import { currentCallOrigin } from "@/lib/call-origin";
 import { CHAOS_MAX_LATENCY_MS } from "@/lib/chaos";
 import { getApiBase, isOffline } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
-import { isPayPalSideStatus } from "@/lib/paypal-errors";
+import { isPayPalSideStatus, paypalDebugId } from "@/lib/paypal-errors";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import { sleep } from "@/lib/sleep";
 
@@ -73,7 +73,11 @@ export class PayPalApiError extends Error {
   readonly body: unknown;
   readonly method: PayPalHttpMethod;
   readonly path: string;
-  /** PayPal's correlation id (paypal-debug-id header), for support tickets. */
+  /**
+   * PayPal's correlation id, for support tickets: the paypal-debug-id
+   * header, or the error body's debug_id when the header is missing
+   * (paypalDebugId). Null when neither carries one.
+   */
   readonly debugId: string | null;
   /**
    * The Retry-After the response carried, in ms — null when there was none.
@@ -718,16 +722,7 @@ async function sendPayPalRequest<T>(
       continue;
     }
 
-    const debugId = res.headers.get("paypal-debug-id");
     const rawText = await res.text().catch(() => "");
-    if (sent) {
-      sent.answer = {
-        status: res.status,
-        rawText,
-        debugId,
-        headers: Object.fromEntries(res.headers),
-      };
-    }
 
     // Bodies are not always JSON (204/202 empty, HTML error pages from
     // proxies) — parse defensively and keep the raw text either way.
@@ -738,6 +733,17 @@ async function sendPayPalRequest<T>(
       } catch {
         data = rawText;
       }
+    }
+    // Read before the answer is recorded, so the recorded row gets the same
+    // body fallback the thrown PayPalApiError does (#852).
+    const debugId = paypalDebugId(res.headers, data);
+    if (sent) {
+      sent.answer = {
+        status: res.status,
+        rawText,
+        debugId,
+        headers: Object.fromEntries(res.headers),
+      };
     }
 
     if (res.ok || init.allowStatuses?.includes(res.status)) {
