@@ -157,7 +157,12 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(stepTabs.nth(1)).toBeFocused();
     await expect(stepTabs.first()).toHaveAttribute("aria-selected", "false");
 
-    const panel = page.getByRole("tabpanel");
+    // By the selected step's name: step 2 nests its handler framework
+    // tabpanel (#1240), so the page holds two.
+    const panel = page.getByRole("tabpanel", {
+      name: "2. Receive webhooks",
+      exact: true,
+    });
     await expect(panel).toHaveAttribute(
       "aria-labelledby",
       (await stepTabs.nth(1).getAttribute("id"))!,

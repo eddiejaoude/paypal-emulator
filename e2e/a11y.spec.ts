@@ -613,6 +613,35 @@ test.describe("Accessibility", () => {
     }
   });
 
+  test("Connect step 2 has no serious violations on any handler framework tab", async ({
+    page,
+  }) => {
+    // The route loop audits /dashboard/connect on step 1, the only step it
+    // renders. Step 2 holds the forward target field, the handler tabs
+    // (#1240), the verification values (#1244) and the fire control
+    // (#1248), so each framework tab is audited here, text contrast
+    // included.
+    await page.goto("/dashboard/connect");
+    const step = page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "2. Receive webhooks" });
+    await step.click();
+    await expect(step).toHaveAttribute("aria-selected", "true");
+    const frameworks = page.getByRole("tablist", { name: "Handler framework" });
+    for (const name of ["Next.js", "Laravel (PHP)", "Django (Python)"]) {
+      const tab = frameworks.getByRole("tab", { name });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(
+        page.getByText("No PayPal SDK ships a verify method"),
+      ).toBeVisible();
+      await expectNoSeriousA11yViolations(
+        page,
+        `/dashboard/connect step 2, ${name}`,
+      );
+    }
+  });
+
   test("every Test Lab task has no serious violations", async ({ page }) => {
     for (const { id, label } of TEST_LAB_TABS) {
       const url = `/dashboard/sandbox?tab=${id}`;

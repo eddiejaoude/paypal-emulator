@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { createServer, type Server } from "node:http";
 import { test, expect } from "./support/coverage-fixture";
 import { MODE_LABEL } from "@/lib/mode-copy";
 import { authed, createOrder } from "./support/api";
@@ -6,6 +7,7 @@ import {
   expectNoSeriousA11yViolations,
   expectNoViolationsOfRule,
 } from "./support/axe";
+import { settingsUrl } from "./support/settings";
 import { snippetCard } from "./support/snippet-card";
 import { waitForSoftNavigation } from "./support/navigation";
 
@@ -74,6 +76,40 @@ async function copyButtonsReachedByTab(
   }
   throw new Error("Tab never left the Connect panel");
 }
+
+/** Select a Connect step by its tab, and hand back the panel it names. */
+async function openStep(page: Page, name: string): Promise<Locator> {
+  const tab = page
+    .getByRole("tablist", { name: "Connect steps" })
+    .getByRole("tab", { name });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  return page.getByRole("tabpanel", { name, exact: true });
+}
+
+/**
+ * Step 2's handler frameworks in order (#1240), each with its cards and a
+ * line only its handler carries.
+ */
+const FRAMEWORKS = [
+  {
+    name: "Next.js",
+    cards: ["app/api/webhooks/paypal/route.ts"],
+    marker: "await req.text()",
+  },
+  {
+    name: "Laravel (PHP)",
+    cards: ["routes/web.php", "bootstrap/app.php"],
+    marker: "validateCsrfTokens",
+  },
+  {
+    name: "Django (Python)",
+    cards: ["views.py", "urls.py"],
+    marker: "csrf_exempt",
+  },
+] as const;
+
+const FIRE = "Fire PAYMENT.CAPTURE.COMPLETED at my handler";
 
 test.describe("Connect wizard", () => {
   test("every step tab selects its own panel", async ({ page }) => {
@@ -198,19 +234,23 @@ test.describe("Connect wizard", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/dashboard/connect");
 
-    // Step 2's forward-URL block: the one snippet a developer must paste into
-    // their own .env for webhooks to arrive at all.
-    await page
-      .getByRole("tablist", { name: "Connect steps" })
-      .getByRole("tab", { name: "2. Receive webhooks" })
+    // Step 2's environment alternative: the block a scripted start pastes
+    // into PayPal Emulator's own environment (#1244). With no target set it
+    // names none, so nothing on the page claims one.
+    await openStep(page, "2. Receive webhooks");
+    const block = snippetCard(
+      page,
+      "PayPal Emulator's environment (alternative)",
+    );
+    await block
+      .getByRole("button", {
+        name: "Copy PayPal Emulator's environment (alternative)",
+      })
       .click();
-
-    const block = snippetCard(page, ".env (PayPal Emulator)");
-    await block.getByRole("button", { name: "Copy" }).click();
-    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(block.getByRole("button", { name: "Copied" })).toBeVisible();
 
     const clip = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clip).toContain("PAYPAL_EMULATOR_FORWARD_URL=");
+    expect(clip).toContain("PAYPAL_EMULATOR_FORWARD_URL=<your handler URL>");
   });
 
   test("every tab and step hands out the recording proxy on PayPal Emulator's own port, and a call made with it is recorded", async ({
@@ -378,6 +418,310 @@ test.describe("Connect wizard", () => {
     await step3Copy.focus();
     await page.keyboard.press("Enter");
     await expect(step3.getByRole("button", { name: "Copied" })).toBeVisible();
+
+    // Step 2 once per handler framework (#1240), arrowed to like the
+    // flavors: the route-level audit only ever sees step 1.
+    await steps.getByRole("tab", { name: "2. Receive webhooks" }).click();
+    const step2 = stepPanel("2. Receive webhooks");
+    const frameworkTabs = step2
+      .getByRole("tablist", { name: "Handler framework" })
+      .getByRole("tab");
+    for (const [i, { name }] of FRAMEWORKS.entries()) {
+      if (i > 0) {
+        await frameworkTabs.nth(i - 1).press("ArrowRight");
+        await expect(frameworkTabs.nth(i)).toBeFocused();
+      }
+      await expect(frameworkTabs.nth(i)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await steps.getByRole("tab", { selected: true }).focus();
+      const copyButtons = await step2
+        .getByRole("button", { name: "Copy" })
+        .count();
+      expect(await copyButtonsReachedByTab(page, step2)).toBe(copyButtons);
+      await expectNoSeriousA11yViolations(
+        page,
+        `/dashboard/connect step 2, ${name}`,
+      );
+    }
+  });
+});
+
+/**
+ * Connect step 2 (#1240, #1244, #1248): the inline forward target, the
+ * handler per framework, the values a handler verifies with, and the fire
+ * control's refusal. This server starts with no forward target, and is
+ * shared: handler-coverage.spec.ts asserts the no-target zero state and
+ * dashboard.spec.ts that no real delivery exists, so every test that saves
+ * a target clears it, pass or fail, and none fires one. The fires that
+ * reach a handler run on their own servers: e2e/connect-fire.spec.ts
+ * (answered) and e2e/connect-unanswered.spec.ts (nobody listening).
+ */
+test.describe("Connect step 2", () => {
+  let hook: Server;
+  let hookUrl = "";
+
+  test.beforeAll(async () => {
+    // A listening handler, so the header chip's probe of the saved target
+    // finds one.
+    hook = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end('{"received":true}');
+      });
+    });
+    const listening = Promise.withResolvers<void>();
+    hook.listen(0, "127.0.0.1", () => listening.resolve());
+    await listening.promise;
+    const address = hook.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("the test listener has no TCP port");
+    }
+    hookUrl = `http://127.0.0.1:${address.port}/api/webhooks/paypal`;
+  });
+
+  test.afterAll(async () => {
+    const closed = Promise.withResolvers<void>();
+    hook.close(() => closed.resolve());
+    await closed.promise;
+  });
+
+  test.afterEach(async ({ page }) => {
+    await page.goto(settingsUrl("webhooks"));
+    await page.getByRole("button", { name: "Clear target" }).click();
+    await expect(page.getByText("Webhooks: off")).toBeVisible();
+  });
+
+  test("the forward target field comes first, empty, and nothing claims a target", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/connect");
+    const step = await openStep(page, "2. Receive webhooks");
+
+    const field = step.getByLabel("Forward target URL");
+    await expect(field).toHaveValue("");
+    await expect(field).toHaveAttribute(
+      "placeholder",
+      "http://localhost:3000/api/webhooks/paypal",
+    );
+    // First in the panel's Tab order, before any snippet.
+    await page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { selected: true })
+      .focus();
+    await page.keyboard.press("Tab");
+    await expect(field).toBeFocused();
+    // The env var is the alternative, said under the field.
+    await expect(
+      step.getByText(
+        /Set PAYPAL_EMULATOR_FORWARD_URL in PayPal Emulator's environment instead\. It outranks this field\./,
+      ),
+    ).toBeVisible();
+    await expect(step).not.toContainText(
+      "PAYPAL_EMULATOR_FORWARD_URL=http://localhost:3000",
+    );
+  });
+
+  test("a target saved inline applies with no restart, the chip follows, and Settings shows it", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/connect");
+    const step = await openStep(page, "2. Receive webhooks");
+
+    await step.getByLabel("Forward target URL").fill(hookUrl);
+    await step.getByRole("button", { name: "Save target" }).click();
+    await expect(
+      step.getByTestId("forward-target-form").getByRole("status"),
+    ).toContainText("Forward target saved");
+    // The header chip is server-rendered by the layout the save revalidated.
+    const host = new URL(hookUrl).host;
+    await expect(page.getByText("Webhooks: off")).toHaveCount(0);
+    await expect(page.getByText(host).first()).toBeVisible();
+
+    // The verification values, each copied exactly (#1244). The certificate
+    // URL serves a PEM certificate with no credentials; that a delivery
+    // carries the same URL is asserted in e2e/connect-fire.spec.ts.
+    await step.getByRole("button", { name: "Copy certificate URL" }).click();
+    const certUrl = await page.evaluate(() => navigator.clipboard.readText());
+    expect(certUrl).toMatch(/\/api\/mock\/v1\/notifications\/certs\/CERT-/);
+    const cert = await request.get(certUrl);
+    expect(cert.status()).toBe(200);
+    expect(await cert.text()).toMatch(/^-----BEGIN CERTIFICATE-----/);
+    await step.getByRole("button", { name: "Copy webhook id" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      "PAYPAL_WEBHOOK_ID=WH-MOCK-EP-EMULATOR",
+    );
+
+    // Saved on Connect, shown on Settings.
+    await page.goto(settingsUrl("webhooks"));
+    await expect(page.getByLabel("Forward target URL")).toHaveValue(hookUrl);
+  });
+
+  test("a target saved on Settings is the one Connect shows", async ({
+    page,
+  }) => {
+    await page.goto(settingsUrl("webhooks"));
+    await page.getByLabel("Forward target URL").fill(hookUrl);
+    await page.getByRole("button", { name: "Save target" }).click();
+    await expect(page.getByText("Forward target saved")).toBeVisible();
+
+    await page.goto("/dashboard/connect");
+    const step = await openStep(page, "2. Receive webhooks");
+    await expect(step.getByLabel("Forward target URL")).toHaveValue(hookUrl);
+  });
+
+  test("boundary: a non-loopback target is refused under the field, with focus back in it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/connect");
+    const step = await openStep(page, "2. Receive webhooks");
+    const field = step.getByLabel("Forward target URL");
+    await field.fill("http://192.168.1.20:3000/hook");
+    await field.press("Enter");
+
+    const alert = step.getByTestId("forward-target-form").getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    // The way to reach a LAN host is the sentence right below.
+    await expect(
+      step.getByText(
+        /forwarding to another machine \(a LAN host or a container\)/,
+      ),
+    ).toBeVisible();
+  });
+
+  test("boundary: with no target the fire is refused, focus goes to the field, and axe passes", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/connect");
+    const step = await openStep(page, "2. Receive webhooks");
+    const fire = step.getByRole("button", { name: FIRE });
+    await fire.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(step.getByRole("alert")).toContainText(
+      "No forward target is set",
+    );
+    await expect(step.getByLabel("Forward target URL")).toBeFocused();
+    await expect(step.getByTestId("fire-result")).toBeEmpty();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/connect step 2, after a refused fire",
+    );
+
+    // Space activates it too, and the refusal is announced again.
+    await fire.focus();
+    await page.keyboard.press("Space");
+    await expect(step.getByRole("alert")).toContainText(
+      "No forward target is set",
+    );
+    await expect(step.getByLabel("Forward target URL")).toBeFocused();
+  });
+
+  test("the handler framework tabs: arrows, Home and End, one tab stop, and each Copy", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/connect");
+    const step = await openStep(page, "2. Receive webhooks");
+    const tablist = step.getByRole("tablist", { name: "Handler framework" });
+    await expect(tablist.getByRole("tab")).toHaveText(
+      FRAMEWORKS.map((f) => f.name),
+    );
+    const tab = (name: string) => tablist.getByRole("tab", { name });
+    // The framework panel, by the tab that names it (aria-labelledby).
+    const panel = step.getByRole("tabpanel", {
+      name: /^(Next\.js|Laravel \(PHP\)|Django \(Python\))$/,
+    });
+
+    // Next.js leads, and only the selected tab is in the Tab order.
+    await expect(tab("Next.js")).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toContainText("app/api/webhooks/paypal/route.ts");
+    await expect(tablist.locator('[tabindex="0"]')).toHaveCount(1);
+
+    await tab("Next.js").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(tab("Laravel (PHP)")).toBeFocused();
+    await expect(tab("Laravel (PHP)")).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toContainText("routes/web.php");
+    await expect(panel).toContainText("bootstrap/app.php");
+    await page.keyboard.press("End");
+    await expect(tab("Django (Python)")).toBeFocused();
+    await expect(panel).toContainText("views.py");
+    await expect(panel).toContainText("urls.py");
+    await page.keyboard.press("Home");
+    await expect(tab("Next.js")).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(tab("Django (Python)")).toBeFocused();
+    await expect(tablist.locator('[tabindex="0"]')).toHaveCount(1);
+    await expect(tab("Django (Python)")).toHaveAttribute("tabindex", "0");
+
+    // Each framework's Copy puts its own files on the clipboard, and the
+    // callout is on every tab.
+    for (const { name, cards, marker } of FRAMEWORKS) {
+      await tab(name).click();
+      await expect(
+        step.getByText("No PayPal SDK ships a verify method"),
+      ).toBeVisible();
+      const copied: string[] = [];
+      for (const label of cards) {
+        const card = snippetCard(page, label);
+        await card.getByRole("button", { name: `Copy ${label}` }).click();
+        const text = await page.evaluate(() => navigator.clipboard.readText());
+        expect(text).toBe(await card.locator("pre").innerText());
+        copied.push(text);
+      }
+      const all = copied.join("\n");
+      expect(all, name).toContain(marker);
+      expect(all, name).toContain("PAYMENT.SALE.COMPLETED");
+      expect(all, name).toContain("billing_agreement_id");
+    }
+  });
+
+  test("the framework survives switching steps, is not step 1's flavor, and a reload resets it", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/connect");
+    await openStep(page, "2. Receive webhooks");
+    const framework = (name: string) =>
+      page
+        .getByRole("tablist", { name: "Handler framework" })
+        .getByRole("tab", { name });
+    const flavor = (name: string) =>
+      page
+        .getByRole("tablist", { name: "Client flavor" })
+        .getByRole("tab", { name });
+    await framework("Django (Python)").click();
+
+    await openStep(page, "1. Connect your app");
+    await expect(flavor("Official SDK")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await flavor("HTTP (any language)").click();
+
+    await openStep(page, "2. Receive webhooks");
+    await expect(framework("Django (Python)")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await openStep(page, "1. Connect your app");
+    await expect(flavor("HTTP (any language)")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await page.reload();
+    const step = await openStep(page, "2. Receive webhooks");
+    await expect(framework("Next.js")).toHaveAttribute("aria-selected", "true");
+    await expect(step).toContainText("app/api/webhooks/paypal/route.ts");
   });
 });
 

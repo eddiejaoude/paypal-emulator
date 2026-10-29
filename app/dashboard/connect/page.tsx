@@ -1,9 +1,11 @@
 import {
   getMode,
-  getForwardUrl,
+  forwardUrlSetting,
   getProxyBaseUrl,
   getPayPalEmulatorOrigin,
+  shadowedForwardUrl,
 } from "@/lib/env";
+import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import { SDK_SHIM_CORE_PATH } from "@/lib/sdk-shim/protocol";
 import { getTunnelState } from "@/lib/tunnel";
 import { ConnectWizard } from "@/components/dashboard/connect-wizard";
@@ -17,6 +19,7 @@ export const metadata: Metadata = { title: navLabel("connect") };
 export const dynamic = "force-dynamic";
 
 export default async function ConnectPage() {
+  const tunnelWebhookId = getTunnelState().webhookId;
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
       {/* Header */}
@@ -33,8 +36,14 @@ export default async function ConnectPage() {
         mode={await getMode()}
         proxyUrl={getProxyBaseUrl()}
         sdkShimUrl={`${getPayPalEmulatorOrigin()}${SDK_SHIM_CORE_PATH}`}
-        forwardUrl={getForwardUrl()}
-        tunnelWebhookId={getTunnelState().webhookId}
+        forward={forwardUrlSetting()}
+        shadowedForward={shadowedForwardUrl()}
+        // The verification values come from the server, the same helpers the
+        // startup block and every emulator delivery read (#1244), so Connect
+        // never recomposes one in the client.
+        webhookId={tunnelWebhookId ?? EMULATOR_WEBHOOK_ID}
+        tunnelWebhookActive={tunnelWebhookId !== null}
+        certUrl={certificateUrl()}
       />
     </div>
   );
