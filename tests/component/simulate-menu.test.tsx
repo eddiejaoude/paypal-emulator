@@ -80,7 +80,7 @@ function sim(
 
 const FULL: Simulation[] = [
   sim("Renew now", "Billing"),
-  sim("Renew ×3", "Billing"),
+  sim("Advance to date…", "Billing"),
   sim("Fail payment", "Failed payment"),
   sim("Refund last payment", "Money back"),
   sim("Reverse last payment", "Money back"),

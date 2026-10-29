@@ -44,6 +44,7 @@ const { replacePayments, setSyncMeta, upsertSubscribers } =
   await import("@/lib/sync-store");
 const { setDataSource } = await import("@/lib/state-store");
 const { isOffline } = await import("@/lib/env");
+const { simulatedBillingDays } = await import("@/lib/emulator/sales");
 
 /**
  * One stored delivery. The ids a lookup matches on are read out of the body
@@ -458,5 +459,108 @@ describe("a customer past the timeline's delivery bound", () => {
     expect(shown).toHaveLength(500);
     expect(shown).toContain("webhook-WH-BUSY-SALE-500");
     expect(shown).not.toContain("webhook-WH-BUSY-SALE-000");
+  });
+});
+
+describe("a subscription sale dated another day than its delivery (#1182)", () => {
+  const EMAIL = "advanced.subscriber@example.com";
+  const SUBSCRIPTION_ID = "I-ADVANCED";
+
+  beforeAll(async () => {
+    const subscriber: Subscriber = {
+      id: SUBSCRIPTION_ID,
+      planId: "P-ADVANCED",
+      planName: "Advanced plan",
+      email: EMAIL,
+      status: "ACTIVE",
+      nextBillingDate: "2027-03-01",
+      price: { amount: 10, currency: "USD" },
+      createdAt: "2026-05-01T00:00:00.000Z",
+    };
+    await upsertSubscribers([subscriber]);
+    await addEvents([
+      // Billed for a later cycle than the day it was delivered: what Advance
+      // to date… writes.
+      delivery(
+        "WH-ADV-FUTURE",
+        "PAYMENT.SALE.COMPLETED",
+        "2026-05-02T10:00:00.000Z",
+        {
+          id: "SALE-ADV-FUTURE",
+          billing_agreement_id: SUBSCRIPTION_ID,
+          create_time: "2027-02-01T00:00:00.000Z",
+        },
+      ),
+      // Billed and delivered the same day: nothing extra to say.
+      delivery(
+        "WH-ADV-SAMEDAY",
+        "PAYMENT.SALE.COMPLETED",
+        "2026-05-02T11:00:00.000Z",
+        {
+          id: "SALE-ADV-SAMEDAY",
+          billing_agreement_id: SUBSCRIPTION_ID,
+          create_time: "2026-05-02T09:00:00.000Z",
+        },
+      ),
+      // A body with no create_time is dated by its delivery, as the ledger
+      // reads it.
+      delivery(
+        "WH-ADV-UNDATED",
+        "PAYMENT.SALE.COMPLETED",
+        "2026-05-02T12:00:00.000Z",
+        { id: "SALE-ADV-UNDATED", billing_agreement_id: SUBSCRIPTION_ID },
+      ),
+      // One undated sale delivered twice, on different days: the ledger
+      // keeps the first delivery, so its date is the first one's.
+      delivery(
+        "WH-ADV-REDO-FIRST",
+        "PAYMENT.SALE.COMPLETED",
+        "2026-05-03T12:00:00.000Z",
+        { id: "SALE-ADV-REDO", billing_agreement_id: SUBSCRIPTION_ID },
+      ),
+      delivery(
+        "WH-ADV-REDO-AGAIN",
+        "PAYMENT.SALE.COMPLETED",
+        "2026-05-04T12:00:00.000Z",
+        { id: "SALE-ADV-REDO", billing_agreement_id: SUBSCRIPTION_ID },
+      ),
+    ]);
+  });
+
+  async function webhookDetails(): Promise<Record<string, string>> {
+    const customer = await getCustomer(EMAIL);
+    if (!customer) throw new Error(`no customer stored under ${EMAIL}`);
+    const timeline = await getCustomerTimeline(customer);
+    return Object.fromEntries(
+      timeline.events
+        .filter((entry) => entry.kind === "webhook")
+        .map((entry) => [entry.id, entry.detail ?? ""]),
+    );
+  }
+
+  it("happy path: the sale entry names the day it billed", async () => {
+    expect((await webhookDetails())["webhook-WH-ADV-FUTURE"]).toBe(
+      "Delivered · 30ms · Billed 2027-02-01",
+    );
+  });
+
+  it("boundary: a sale billed the day it was delivered, or with no date of its own, says nothing more", async () => {
+    const details = await webhookDetails();
+    expect(details["webhook-WH-ADV-SAMEDAY"]).toBe("Delivered · 30ms");
+    expect(details["webhook-WH-ADV-UNDATED"]).toBe("Delivered · 30ms");
+  });
+
+  it("boundary: a redelivered sale is dated by its first delivery, as GET …/transactions dates it", async () => {
+    const details = await webhookDetails();
+    expect(details["webhook-WH-ADV-REDO-FIRST"]).toBe("Delivered · 30ms");
+    expect(details["webhook-WH-ADV-REDO-AGAIN"]).toBe(
+      "Delivered · 30ms · Billed 2026-05-03",
+    );
+  });
+
+  it("boundary: against real PayPal no row reads as simulated, even with a sale dated after today", async () => {
+    expect(await simulatedBillingDays([SUBSCRIPTION_ID], "2026-05-02")).toEqual(
+      new Map(),
+    );
   });
 });
