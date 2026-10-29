@@ -123,6 +123,19 @@ describe("the boot", () => {
     expect(row(block, "Forward target")).toBe(
       "none: set the forward target in Settings, under Webhooks & sync",
     );
+    // What a handler configures to verify the deliveries PayPal Emulator
+    // signs, and the certificate those deliveries name (#1244): the same
+    // values Connect step 2 shows.
+    expect(row(block, "Webhook id")).toBe(
+      "PAYPAL_WEBHOOK_ID=WH-MOCK-EP-EMULATOR (for deliveries PayPal Emulator signs)",
+    );
+    const { certificateUrl } = await import("@/lib/emulator/cert");
+    expect(row(block, "Cert URL")).toBe(
+      `${certificateUrl()} (PAYPAL-CERT-URL on those deliveries)`,
+    );
+    expect(certificateUrl()).toMatch(
+      /^http:\/\/localhost:2999\/api\/mock\/v1\/notifications\/certs\/CERT-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$/,
+    );
     expect(row(block, "MCP")).toBe(
       "http://localhost:2999/api/mcp (off: turn it on with MCP in the toolbar)",
     );
@@ -190,8 +203,8 @@ describe("the values", () => {
     const block = await currentBlock();
 
     const urls = block.match(/https?:\/\/[^\s)]+/g) ?? [];
-    // Dashboard, proxy, emulator and MCP.
-    expect(urls).toHaveLength(4);
+    // Dashboard, proxy, emulator, the certificate (#1244) and MCP.
+    expect(urls).toHaveLength(5);
     for (const url of urls) expect(new URL(url).port).toBe("3999");
   });
 
@@ -229,6 +242,15 @@ describe("the values", () => {
       );
       expect(row(block, "Emulator base")).toBe(
         "http://localhost:2999/api/mock (off while the API target is PayPal sandbox)",
+      );
+      // The id to configure is the endpoint PayPal delivers to, never the
+      // emulator's own (#1244), and the emulator's cert route is off with it.
+      expect(row(block, "Webhook id")).toBe(
+        "the id of the endpoint PayPal delivers to; with the tunnel on, Connect shows it",
+      );
+      expect(block).not.toContain("WH-MOCK-EP-EMULATOR");
+      expect(row(block, "Cert URL")).toMatch(
+        /^http:\/\/localhost:2999\/api\/mock\/v1\/notifications\/certs\/CERT-\S+ \(PAYPAL-CERT-URL on deliveries PayPal Emulator signs; off while the API target is PayPal sandbox\)$/,
       );
       expect(block).not.toContain(TEST_CLIENT_ID);
       expect(block).not.toContain(TEST_CLIENT_SECRET);
@@ -294,6 +316,11 @@ describe("GET /api/paypal-emulator/wiring", () => {
     target: { kind: "emulator", pinned: false },
     forward: null,
     mcpEnabled: false,
+    webhookId: "WH-MOCK-EP-EMULATOR",
+    // The certificate's id is its fingerprint, minted per data dir.
+    certUrl: expect.stringMatching(
+      /^http:\/\/localhost:2999\/api\/mock\/v1\/notifications\/certs\/CERT-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$/,
+    ),
     dashboardUrl: "http://localhost:2999/dashboard",
     mcpUrl: "http://localhost:2999/api/mcp",
     emulatorCredentials: {
@@ -333,6 +360,7 @@ describe("GET /api/paypal-emulator/wiring", () => {
       "emulatorBaseUrl",
       "dashboardUrl",
       "mcpUrl",
+      "certUrl",
     ]) {
       expect(new URL(String(body[key])).port, key).toBe("3999");
     }

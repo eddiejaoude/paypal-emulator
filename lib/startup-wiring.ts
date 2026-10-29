@@ -10,6 +10,7 @@ import {
   type ForwardUrlSource,
 } from "@/lib/env";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
+import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
 import {
   FORWARD_TARGET_LOCATION,
   LEAVE_SNAPSHOT_ACTION,
@@ -51,6 +52,15 @@ export interface StartupWiring {
   target: StartupApiTarget;
   forward: { url: string; source: ForwardUrlSource } | null;
   mcpEnabled: boolean;
+  /**
+   * The `PAYPAL_WEBHOOK_ID` a handler configures to verify the deliveries
+   * PayPal Emulator signs, or null on the sandbox target, where the id is
+   * that of the endpoint PayPal delivers to and only the tunnel knows it
+   * (#1244). Connect step 2 shows the same value.
+   */
+  webhookId: string | null;
+  /** The `PAYPAL-CERT-URL` on those deliveries (`certificateUrl`). */
+  certUrl: string;
 }
 
 /** Where the dashboard lives under PayPal Emulator's origin. */
@@ -83,6 +93,8 @@ export async function readStartupWiring(): Promise<StartupWiring> {
         : { kind: "sandbox", snapshot: sandboxSnapshotActive() },
     forward: forwardUrlSetting(),
     mcpEnabled,
+    webhookId: mode === "offline" ? EMULATOR_WEBHOOK_ID : null,
+    certUrl: certificateUrl(),
   };
 }
 
@@ -172,6 +184,20 @@ export function formatStartupWiring(wiring: StartupWiring): string {
     ],
     ["API target", targetLine(wiring.target)],
     ["Forward target", forwardLine(wiring.forward)],
+    [
+      "Webhook id",
+      wiring.webhookId
+        ? `PAYPAL_WEBHOOK_ID=${wiring.webhookId} (for deliveries PayPal Emulator signs)`
+        : "the id of the endpoint PayPal delivers to; with the tunnel on, Connect shows it",
+    ],
+    [
+      "Cert URL",
+      // Served by the emulator, so it is off with it on the sandbox target
+      // (the offline gate in app/api/mock/[...path]/route.ts answers 409).
+      onEmulator
+        ? `${wiring.certUrl} (PAYPAL-CERT-URL on those deliveries)`
+        : `${wiring.certUrl} (PAYPAL-CERT-URL on deliveries PayPal Emulator signs; off while the API target is ${MODE_LABEL.sandbox})`,
+    ],
     [
       "MCP",
       `${mcpUrl} (${

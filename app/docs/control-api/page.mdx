@@ -70,7 +70,7 @@ A database that cannot open answers `503 PAYPAL_EMULATOR_NOT_READY` with the cau
 
 ## Read the wiring
 
-`GET /api/paypal-emulator/wiring` answers the values PayPal Emulator prints when it starts, as JSON: where to point your app, the emulator's base URL, the API target, the webhook forward target, and the dashboard and MCP URLs. It answers on CI too, where the printed block is switched off.
+`GET /api/paypal-emulator/wiring` answers the values PayPal Emulator prints when it starts, as JSON: where to point your app, the emulator's base URL, the API target, the webhook forward target, the webhook id and certificate URL a handler verifies emulator deliveries with, and the dashboard and MCP URLs. It answers on CI too, where the printed block is switched off.
 
 ```bash
 curl http://127.0.0.1:2999/api/paypal-emulator/wiring
@@ -84,6 +84,8 @@ curl http://127.0.0.1:2999/api/paypal-emulator/wiring
   "target": { "kind": "emulator", "pinned": false },
   "forward": null,
   "mcpEnabled": false,
+  "webhookId": "WH-MOCK-EP-EMULATOR",
+  "certUrl": "http://localhost:2999/api/mock/v1/notifications/certs/CERT-…",
   "dashboardUrl": "http://localhost:2999/dashboard",
   "mcpUrl": "http://localhost:2999/api/mcp",
   "emulatorCredentials": {
@@ -93,7 +95,7 @@ curl http://127.0.0.1:2999/api/paypal-emulator/wiring
 }
 ```
 
-`emulatorCredentials` is the documented pair the emulator accepts, and it is there only while the API target is the emulator. On a sandbox target it is absent: your app uses its own sandbox app's client id and secret, and this route never returns a stored credential. `forward` is `{ "url", "source" }` when a forward target is set, with `source` `"env"` or `"settings"`.
+`emulatorCredentials` is the documented pair the emulator accepts, and it is there only while the API target is the emulator. On a sandbox target it is absent: your app uses its own sandbox app's client id and secret, and this route never returns a stored credential. `forward` is `{ "url", "source" }` when a forward target is set, with `source` `"env"` or `"settings"`. `webhookId` is the `PAYPAL_WEBHOOK_ID` for deliveries PayPal Emulator signs, and `null` on a sandbox target, where the id to use is that of the endpoint PayPal delivers to. `certUrl` is the `PAYPAL-CERT-URL` those deliveries carry; the emulator serves it only while it is the API target.
 
 ## In a test suite
 
