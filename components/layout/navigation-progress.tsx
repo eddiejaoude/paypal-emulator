@@ -57,14 +57,19 @@ type Owner = object;
 interface ProgressState {
   /** The latest navigation reported in flight, or `null` when none is. */
   pending: { owner: Owner; label: string } | null;
-  /** Whether the in-flight navigation has outlived `SHOW_AFTER_MS`. */
+  /**
+   * Whether the bar is up: set once a navigation outlives `SHOW_AFTER_MS`,
+   * and kept through a settle until the provider's effect sees nothing in
+   * flight, so a navigation started in the same commit inherits it.
+   */
   revealed: boolean;
 }
 
 type ProgressAction =
   | { type: "start"; owner: Owner; label: string }
   | { type: "settle"; owner: Owner }
-  | { type: "reveal" };
+  | { type: "reveal" }
+  | { type: "hide" };
 
 function progressReducer(
   state: ProgressState,
@@ -72,19 +77,25 @@ function progressReducer(
 ): ProgressState {
   switch (action.type) {
     case "start":
-      // A replacement reported before the first navigation settles keeps
-      // the bar if it is already up: the developer is still waiting, and a
-      // bar that blinks out for 100ms says otherwise.
+      // A replacement keeps the bar if it is already up: the developer is
+      // still waiting, and a bar that blinks out for 100ms says otherwise.
+      // That covers the usual order too, where the first link's `settle`
+      // runs first in the same commit (React runs effect cleanups before
+      // effects), because `settle` leaves `revealed` for `hide`.
       return {
         pending: { owner: action.owner, label: action.label },
-        revealed: state.pending ? state.revealed : false,
+        revealed: state.revealed,
       };
     case "settle":
       return state.pending?.owner === action.owner
-        ? { pending: null, revealed: false }
+        ? { ...state, pending: null }
         : state;
     case "reveal":
       return state.pending ? { ...state, revealed: true } : state;
+    case "hide":
+      return state.pending || !state.revealed
+        ? state
+        : { pending: null, revealed: false };
   }
 }
 
@@ -139,7 +150,14 @@ export function NavigationProgressProvider({
 
   const active = state.pending !== null;
   useEffect(() => {
-    if (!active || state.revealed) return;
+    // Nothing in flight after the commit's own reports: the bar goes for
+    // good. Parent effects run after their children's, so a settle and a
+    // start from the same commit have both landed by now.
+    if (!active) {
+      if (state.revealed) dispatch({ type: "hide" });
+      return;
+    }
+    if (state.revealed) return;
     const timer = setTimeout(() => dispatch({ type: "reveal" }), SHOW_AFTER_MS);
     return () => clearTimeout(timer);
   }, [active, state.revealed]);

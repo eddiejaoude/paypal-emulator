@@ -1,9 +1,9 @@
 /**
  * The dashboard's delayed navigation feedback (#1200), in
  * components/layout/navigation-progress.tsx: nothing for a navigation that
- * settles inside SHOW_AFTER_MS, the bar and its status line from that mark
- * on, both gone on settle, and one label at a time however many links were
- * clicked.
+ * settles at 99ms, the bar and its status line at 100ms, both gone on
+ * settle, and one label at a time however many links were clicked. The
+ * push path (palette, `g` shortcuts) is e2e/navigation-progress.spec.ts.
  *
  * `useLinkStatus` is replaced by a context each fake link provides, so a
  * test can say which link is pending the way Next does: per link, read from
@@ -31,8 +31,6 @@ import {
   NavPendingReporter,
   NavigationProgress,
   NavigationProgressProvider,
-  SHOW_AFTER_MS,
-  useProgressNavigation,
 } from "@/components/layout/navigation-progress";
 
 /** A rail link as far as the reporter can tell: its href and its status. */
@@ -81,10 +79,6 @@ afterEach(() => {
 });
 
 describe("the navigation progress", () => {
-  it("waits 100ms before it answers", () => {
-    expect(SHOW_AFTER_MS).toBe(100);
-  });
-
   it("mounts its status line empty, with no busy state, before any navigation", () => {
     render(<Shell links={[{ href: PAYMENTS, pending: false }]} />);
     expect(label().getAttribute("role")).toBe("status");
@@ -97,20 +91,20 @@ describe("the navigation progress", () => {
     const { rerender } = render(
       <Shell links={[{ href: PAYMENTS, pending: true }]} />,
     );
-    advance(SHOW_AFTER_MS - 1);
+    advance(99);
     expect(bar()).toBeNull();
     expect(label().textContent).toBe("");
 
     rerender(<Shell links={[{ href: PAYMENTS, pending: false }]} />);
     // Nor later: a settled navigation leaves no timer behind.
-    advance(SHOW_AFTER_MS * 5);
+    advance(500);
     expect(bar()).toBeNull();
     expect(label().textContent).toBe("");
   });
 
   it("shows the bar and names the page at 100ms", () => {
     render(<Shell links={[{ href: PAYMENTS, pending: true }]} />);
-    advance(SHOW_AFTER_MS);
+    advance(100);
     expect(bar()).not.toBeNull();
     expect(bar()?.getAttribute("aria-hidden")).toBe("true");
     expect(label().textContent).toBe("Loading Payments");
@@ -121,7 +115,7 @@ describe("the navigation progress", () => {
     const { rerender } = render(
       <Shell links={[{ href: PAYMENTS, pending: true }]} />,
     );
-    advance(SHOW_AFTER_MS);
+    advance(100);
     expect(bar()).not.toBeNull();
 
     rerender(<Shell links={[{ href: PAYMENTS, pending: false }]} />);
@@ -138,7 +132,7 @@ describe("the navigation progress", () => {
         ]}
       />,
     );
-    advance(SHOW_AFTER_MS);
+    advance(100);
     expect(label().textContent).toBe("Loading Payments");
 
     // Next reports only the last clicked link as pending: the first one
@@ -151,7 +145,9 @@ describe("the navigation progress", () => {
         ]}
       />,
     );
-    advance(SHOW_AFTER_MS);
+    // The bar was up, so it stays up through the swap: no blink, and no
+    // second 100ms wait for the label.
+    expect(bar()).not.toBeNull();
     expect(label().textContent).toBe("Loading Customers");
     expect(screen.getAllByTestId("navigation-progress")).toHaveLength(1);
   });
@@ -165,7 +161,7 @@ describe("the navigation progress", () => {
         ]}
       />,
     );
-    advance(SHOW_AFTER_MS);
+    advance(100);
     rerender(
       <Shell
         links={[
@@ -190,24 +186,35 @@ describe("the navigation progress", () => {
     expect(label().textContent).toBe("Loading Customers");
   });
 
-  it("pushes the href a caller navigates to", () => {
-    function Caller() {
-      const { navigate } = useProgressNavigation();
-      return (
-        <button type="button" onClick={() => navigate(PAYMENTS)}>
-          Go to Payments
-        </button>
-      );
-    }
-    render(
-      <NavigationProgressProvider>
-        <Caller />
-        <NavigationProgress />
-      </NavigationProgressProvider>,
+  it("starts hidden again for a navigation after one that settled", () => {
+    const { rerender } = render(
+      <Shell
+        links={[
+          { href: PAYMENTS, pending: true },
+          { href: CUSTOMERS, pending: false },
+        ]}
+      />,
     );
-    act(() => {
-      screen.getByRole("button", { name: "Go to Payments" }).click();
-    });
-    expect(push).toHaveBeenCalledWith(PAYMENTS);
+    advance(100);
+    rerender(
+      <Shell
+        links={[
+          { href: PAYMENTS, pending: false },
+          { href: CUSTOMERS, pending: false },
+        ]}
+      />,
+    );
+    rerender(
+      <Shell
+        links={[
+          { href: PAYMENTS, pending: false },
+          { href: CUSTOMERS, pending: true },
+        ]}
+      />,
+    );
+    expect(bar()).toBeNull();
+    expect(label().textContent).toBe("");
+    advance(100);
+    expect(label().textContent).toBe("Loading Customers");
   });
 });
