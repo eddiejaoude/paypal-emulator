@@ -964,3 +964,111 @@ export async function removeOwnedTunnelWebhook(id: string): Promise<void> {
     JSON.stringify(owned.filter((entry) => entry.id !== id)),
   );
 }
+
+// ─── Tunnel webhook registrations with no known outcome ──────────────────────
+//
+// A create whose answer was lost may still have registered an endpoint, and
+// when the follow-up lookup fails too, or runs before PayPal has committed
+// it, nothing records the id. The owned list above cannot hold it, so the
+// callback URL is held here instead, under the profile whose app was asked,
+// until a later registration under that profile can look for it (#925).
+//
+// Keyed by URL because the URL is all PayPal Emulator knows: an exact match
+// is the only proof an endpoint is the one this registration asked for.
+
+const PENDING_TUNNEL_WEBHOOKS_KEY = "paypal_emulator_pending_tunnel_webhooks";
+
+/**
+ * Pending entries kept per profile. PayPal holds at most ten endpoints per
+ * app (WEBHOOK_NUMBER_LIMIT_EXCEEDED, lib/paypal-errors.ts), so more than ten
+ * unresolved creates cannot all have registered one; past that the oldest is
+ * dropped and a run of failures cannot grow the list without limit.
+ */
+export const PENDING_TUNNEL_WEBHOOK_LIMIT = 10;
+
+/** A callback URL a create was sent for, under the profile whose app holds it. */
+export interface PendingTunnelWebhook {
+  profileId: string;
+  url: string;
+  /**
+   * Set when one successful list has already come back without an endpoint
+   * at `url`. The next list that misses it too clears the entry (see
+   * reconcileTunnelWebhooks in lib/tunnel-webhook.ts).
+   */
+  missed?: true;
+}
+
+export async function getPendingTunnelWebhooks(): Promise<
+  PendingTunnelWebhook[]
+> {
+  const v = await getConfig(PENDING_TUNNEL_WEBHOOKS_KEY, "[]");
+  try {
+    const arr: unknown = JSON.parse(v);
+    if (!Array.isArray(arr)) return [];
+    return arr.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return [];
+      const raw = entry as Record<string, unknown>;
+      if (typeof raw.profileId !== "string" || !raw.profileId) return [];
+      if (typeof raw.url !== "string" || !raw.url) return [];
+      const parsed: PendingTunnelWebhook = {
+        profileId: raw.profileId,
+        url: raw.url,
+      };
+      if (raw.missed === true) parsed.missed = true;
+      return [parsed];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Record `entry` as the newest pending registration for its profile. Adding
+ * one already held moves it to newest rather than storing it twice, and
+ * clears any miss: a new create for the URL starts its lists over.
+ */
+export async function addPendingTunnelWebhook(
+  entry: PendingTunnelWebhook,
+): Promise<void> {
+  const held = await getPendingTunnelWebhooks();
+  const others = held.filter((e) => e.profileId !== entry.profileId);
+  const mine = held.filter(
+    (e) => e.profileId === entry.profileId && e.url !== entry.url,
+  );
+  mine.push({ profileId: entry.profileId, url: entry.url });
+  await setConfig(
+    PENDING_TUNNEL_WEBHOOKS_KEY,
+    JSON.stringify([...others, ...mine.slice(-PENDING_TUNNEL_WEBHOOK_LIMIT)]),
+  );
+}
+
+/** Record that a list came back without an endpoint at `entry`'s URL. */
+export async function markPendingTunnelWebhookMissed(
+  entry: PendingTunnelWebhook,
+): Promise<void> {
+  const held = await getPendingTunnelWebhooks();
+  await setConfig(
+    PENDING_TUNNEL_WEBHOOKS_KEY,
+    JSON.stringify(
+      held.map((e) =>
+        e.profileId === entry.profileId && e.url === entry.url
+          ? { ...e, missed: true }
+          : e,
+      ),
+    ),
+  );
+}
+
+export async function removePendingTunnelWebhook(
+  entry: PendingTunnelWebhook,
+): Promise<void> {
+  const held = await getPendingTunnelWebhooks();
+  await setConfig(
+    PENDING_TUNNEL_WEBHOOKS_KEY,
+    JSON.stringify(
+      held.filter(
+        (e) => e.profileId !== entry.profileId || e.url !== entry.url,
+      ),
+    ),
+  );
+}
