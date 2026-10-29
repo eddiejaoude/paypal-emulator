@@ -34,6 +34,7 @@ import {
   deliverWebhookBatch,
   applyLifecycleTransition,
   resourcePrice,
+  type DeliveryOutcome,
   type EmulatorResource,
 } from "@/lib/emulator/events";
 import { getSubscriberById } from "@/lib/sync-store";
@@ -73,7 +74,22 @@ export type SandboxResult = ActionResult<{
    * route there (#1091).
    */
   meta?: Record<string, string>;
+  /**
+   * The delivery a normal-mode fire made, for a surface that reports it as
+   * a result rather than as console chips (Connect's "Fire at my handler",
+   * #1248): the stored event id the Webhooks drawer opens, the handler's
+   * status (null when nothing answered), how long it took, where it went,
+   * and what the handler answered (#1220). Set on the delivered, rejected
+   * and unanswered paths; absent on every refusal, because nothing was sent.
+   */
+  delivery?: FiredDelivery;
 }>;
+
+/** What {@link SandboxResult.delivery} reports, derived from the outcome. */
+export type FiredDelivery = Pick<
+  DeliveryOutcome,
+  "eventId" | "status" | "latencyMs" | "targetUrl" | "response"
+>;
 
 /**
  * A real resource from PayPal Emulator's data used to hydrate a webhook payload with
@@ -606,6 +622,8 @@ export async function sandboxFireMockWebhook(
       method: "POST",
       requestBody,
       error: unansweredError(failed.error),
+      // Stored even though nobody answered, so the drawer still opens it.
+      ...(mode === "normal" ? { delivery: firedDelivery(failed) } : {}),
     };
   }
 
@@ -640,6 +658,22 @@ export async function sandboxFireMockWebhook(
         : {}),
       ...resourceMeta(resource),
     },
+    ...(mode === "normal" && last ? { delivery: firedDelivery(last) } : {}),
+  };
+}
+
+/**
+ * The one delivery a normal-mode fire made, as {@link SandboxResult.delivery}
+ * reports it. The other modes deliver several times, which a single
+ * `delivery` would misreport, so they keep the console's `deliveryOrder`.
+ */
+function firedDelivery(outcome: DeliveryOutcome): FiredDelivery {
+  return {
+    eventId: outcome.eventId,
+    status: outcome.status,
+    latencyMs: outcome.latencyMs,
+    targetUrl: outcome.targetUrl,
+    ...(outcome.response ? { response: outcome.response } : {}),
   };
 }
 

@@ -70,8 +70,13 @@ const PANEL_BLOCK =
  * The handler's answer to one attempt: a disclosure button, and the
  * recorded headers, body and copy control it shows. Focus stays on the
  * button when it toggles, because the panel opens below it in DOM order.
+ * Connect's "Fire at my handler" shows it under its result too (#1248).
  */
-function AttemptResponse({ response }: { response: ForwardAttemptResponse }) {
+export function AttemptResponse({
+  response,
+}: {
+  response: ForwardAttemptResponse;
+}) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const body =
