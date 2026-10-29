@@ -162,36 +162,6 @@ function purchaseUnitDetails(raw: unknown): Array<ValidationDetail | null> {
 }
 
 /**
- * The 422 money rules for every purchase unit in a request: each unit's own
- * sums, plus the one PayPal applies ACROSS units — an order may not mix
- * currencies, whichever unit the second one appears in. `units` have been
- * through withUpperCaseCurrencies, so `usd` beside `USD` is one currency.
- */
-function purchaseUnitIssues(units: unknown[]): UnprocessableDetail[] {
-  const issues = units.flatMap((raw) => {
-    const unit = asObject(raw);
-    return amountIssues(unit, unitAddress(unit));
-  });
-
-  const first = asObject(asObject(units[0]).amount).currency_code;
-  units.forEach((raw, index) => {
-    const unit = asObject(raw);
-    const code = asObject(unit.amount).currency_code;
-    if (index === 0 || code === undefined || code === first) return;
-    issues.push({
-      field: `${unitAddress(unit)}/amount/currency_code`,
-      location: "body",
-      issue: "MULTI_CURRENCY_ORDER",
-      description:
-        "Multiple differing values of currency_code are not supported. " +
-        "Entire Order request must have the same currency_code.",
-    });
-  });
-
-  return issues;
-}
-
-/**
  * The patchable non-money fields of a purchase unit, in the wire shape PayPal
  * echoes them back in. `soft_descriptor` is truncated here because PayPal
  * truncates it too: it accepts 127 characters and reflects 22.
@@ -539,21 +509,38 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   ]);
   if (refusal) return refusal;
 
+  // Sandbox takes up to 10 purchase units (the spec gate refuses an 11th),
+  // but a PayPal Emulator order stores, charges and reports one. Keeping
+  // unit 0 and answering 201 would understate the order's total on capture,
+  // webhooks and the dashboard, so a second unit is refused instead (#861).
+  if (units.length > 1) {
+    return unprocessable(
+      "PAYPAL_EMULATOR_SINGLE_PURCHASE_UNIT",
+      "PayPal Emulator models one purchase unit per order, and this order " +
+        `sends ${units.length}. PayPal sandbox accepts up to 10. Send one ` +
+        "purchase unit, or run this order against the sandbox. The " +
+        "compatibility evidence at /docs/compatibility lists this under " +
+        "POST /v2/checkout/orders.",
+      { field: "/purchase_units/1", location: "body" },
+    );
+  }
+
+  const sent = asObject(units[0]);
+
   // A code PayPal does not know, read as sent so the refusal echoes it.
-  const unknownCurrency = units.flatMap((raw) => {
-    const unit = asObject(raw);
-    return invalidCurrencyIssues(unit, unitAddress(unit));
-  });
+  const unknownCurrency = invalidCurrencyIssues(sent, unitAddress(sent));
   if (unknownCurrency.length > 0) return unprocessableAll(unknownCurrency);
 
   // The money rules real integrations trip over: a breakdown whose parts do
   // not add up to the total, items whose line totals do not add up to
-  // item_total or tax_total, a second currency anywhere in the order. They
-  // and everything stored read the codes upper-cased, as sandbox does.
-  const canonical = units.map((raw) => withUpperCaseCurrencies(asObject(raw)));
-  const issues = purchaseUnitIssues(canonical);
+  // item_total or tax_total, a second currency anywhere in the unit. They
+  // and everything stored read the codes upper-cased, as sandbox does. An
+  // order carries one unit (refused above), so PayPal's rule against mixing
+  // currencies ACROSS units has nothing to compare.
+  const unit = withUpperCaseCurrencies(sent);
+  const issues = amountIssues(unit, unitAddress(unit));
   if (issues.length > 0) return unprocessableAll(issues);
-  const unsupported = unsupportedCurrencyIssue(asObject(canonical[0]));
+  const unsupported = unsupportedCurrencyIssue(unit);
   if (unsupported) return unprocessableAll([unsupported]);
 
   const parsed = readPaymentSource(body);
@@ -562,7 +549,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   const source = resolved?.source ?? null;
 
   const intent = body.intent === "AUTHORIZE" ? "AUTHORIZE" : "CAPTURE";
-  const amountObj = asObject(asObject(canonical[0]).amount);
+  const amountObj = asObject(unit.amount);
   const value = String(amountObj.value);
   const currency = String(amountObj.currency_code);
 
@@ -599,7 +586,7 @@ export async function handleCreateOrder(body: Json): Promise<EmulatorResponse> {
   );
   if (source) rememberPaymentSource(id, source);
 
-  const detail = detailOf(asObject(canonical[0]));
+  const detail = detailOf(unit);
   setPurchaseUnit(id, detail);
 
   // Single-step: the instrument is in hand, so PayPal captures or
@@ -1409,7 +1396,7 @@ export async function handlePatchOrder(
   draft.unit = withUpperCaseCurrencies(draft.unit);
 
   const issues = [
-    ...purchaseUnitIssues([draft.unit]),
+    ...amountIssues(draft.unit, at),
     ...shippingIssues(draft.unit, at),
   ];
   if (issues.length > 0) return unprocessableAll(issues);
