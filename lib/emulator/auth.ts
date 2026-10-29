@@ -157,9 +157,13 @@ export function bearerToken(headers: Headers): string | null {
 
 /**
  * The client id and secret from an `Authorization: Basic …` header, or null
- * when the header is absent, malformed, or carries an empty half. The values
- * are never checked against anything — offline there is nothing to check
- * them against — but both must be there, like a real exchange.
+ * when the header is absent, malformed, or carries an empty half. This only
+ * parses; what the pair is checked against depends on the grant
+ * (lib/emulator/handlers/oauth.ts, `handleToken`): `client_credentials`
+ * accepts any non-empty pair, because offline there is nothing to check a
+ * merchant pair against, while `authorization_code` checks it against the
+ * registered mock login clients (`authenticateLoginClient` in
+ * lib/emulator/login.ts), because the code it redeems is bound to one.
  */
 export function basicCredentials(
   headers: Headers,
