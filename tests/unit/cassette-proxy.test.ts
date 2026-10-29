@@ -78,6 +78,8 @@ vi.mock("@/lib/env", async (importOriginal) => ({
 
 /** Position of `target` in the api_logs INSERT (lib/api-log-store). */
 const TARGET_ARG = 5;
+/** Position of `response_headers` in the same INSERT (#1220). */
+const RESPONSE_HEADERS_ARG = 15;
 
 const ORDER_BODY = JSON.stringify({
   intent: "CAPTURE",
@@ -115,6 +117,16 @@ function lastLoggedTarget(): string {
   return String(at(inserts, inserts.length - 1).args[TARGET_ARG]);
 }
 
+/** The answer headers the last recorded api_logs row stored. */
+function lastLoggedResponseHeaders(): Record<string, string> {
+  const inserts = hoisted.executed.filter((s) =>
+    s.sql.includes("INSERT OR REPLACE INTO api_logs"),
+  );
+  return JSON.parse(
+    String(at(inserts, inserts.length - 1).args[RESPONSE_HEADERS_ARG]),
+  ) as Record<string, string>;
+}
+
 beforeAll(async () => {
   route = await import("@/app/api/paypal/[...path]/route");
   store = await import("@/lib/cassette-store");
@@ -144,6 +156,11 @@ describe("recording", () => {
     expect(res.headers.get("x-paypal-emulator-cassette")).toBe("recorded");
     // Recorded as a sandbox call — the cassette chip belongs to replays only.
     expect(lastLoggedTarget()).toBe("sandbox");
+    // The row carries the cassette write's final outcome, which is only
+    // known once the write is done (#1220).
+    expect(lastLoggedResponseHeaders()["x-paypal-emulator-cassette"]).toBe(
+      "recorded",
+    );
 
     const summary = at(await store.listCassettes(), 0);
     if (summary.status !== "readable")
@@ -294,6 +311,10 @@ describe("replaying", () => {
     expect(res.headers.get("x-paypal-emulator-cassette")).toBe("replay");
     // What the Requests page reads to draw the `cassette` chip.
     expect(lastLoggedTarget()).toBe("cassette");
+    expect(lastLoggedResponseHeaders()).toEqual({
+      "content-type": "application/json",
+      "x-paypal-emulator-cassette": "replay",
+    });
   });
 
   it("matches a body that differs only in key order", async () => {
@@ -444,6 +465,10 @@ describe("strict replay", () => {
     ]);
     // The refusal is recorded too — a CI failure has to be inspectable.
     expect(lastLoggedTarget()).toBe("cassette");
+    expect(lastLoggedResponseHeaders()).toEqual({
+      "content-type": "application/json",
+      "x-paypal-emulator-cassette": "miss",
+    });
   });
 
   it("still serves what WAS recorded", async () => {

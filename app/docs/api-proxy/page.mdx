@@ -23,6 +23,7 @@ Every call lands on the **API Requests** page, newest first:
 - **PayPal's `debug_id`**, pulled from the response header or body
 - **The `PayPal-Request-Id` you sent**, when you sent one, stored as a field of its own so the attempt and its retries can be listed together
 - Expandable request/response bodies, pretty-printed, with copy buttons
+- **Response headers** that drive rate-limit, idempotency and cassette debugging, when the answer carried them: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-idempotent-replay`, `x-paypal-emulator-cassette`, `x-paypal-emulator-cassette-unreadable` and `x-paypal-emulator-verified-by`. They are the headers the proxy already passes back to your app, so recording them changes nothing on the wire. A call logged before PayPal Emulator stored them says so instead.
 - A **Correlation** panel under each expanded row: the request id, and every PayPal resource the call named
 
 ### Calls PayPal Emulator sends itself

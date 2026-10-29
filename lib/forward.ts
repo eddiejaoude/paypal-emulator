@@ -1,8 +1,18 @@
 import "server-only";
 
 import type { ForwardAttempt } from "@/lib/webhook-store";
-import type { FaultCase } from "@/lib/webhook-policy";
+import {
+  HANDLER_RESPONSE_BODY_MAX_BYTES,
+  NON_TEXT_BODY_PLACEHOLDER,
+  type FaultCase,
+  type ForwardAttemptResponse,
+} from "@/lib/webhook-policy";
 import { nowIso } from "@/lib/now";
+import {
+  maskHeaderValue,
+  redactForStorage,
+  TRUNCATED_SUFFIX,
+} from "@/lib/redact";
 
 /**
  * Shared webhook-forwarding client.
@@ -15,6 +25,164 @@ import { nowIso } from "@/lib/now";
  */
 
 export const FORWARD_TIMEOUT_MS = 5_000;
+
+// ─── The handler's answer ────────────────────────────────────────────────────
+//
+// PayPal treats any non-2xx as "a problem with the listener app/script or its
+// webserver configuration [that] must be troubleshooted there" and shows the
+// developer nothing of the answer. PayPal Emulator's handler is local, so the
+// answer is the one clue worth keeping: the first HANDLER_RESPONSE_BODY_MAX_BYTES
+// of its body, its content type and a short list of headers (#1220).
+// https://developer.paypal.com/api/rest/webhooks/rest/#troubleshooting-delivery-problems
+
+/**
+ * The handler answer headers an attempt records. An allow-list, so a cookie
+ * (`set-cookie`), an `authorization` echo or anything else a framework adds
+ * is never stored: widening it is a decision, the way FORWARD_REQUEST_HEADERS
+ * in lib/proxy-headers.ts is.
+ */
+export const HANDLER_RESPONSE_HEADERS = [
+  "content-type",
+  "content-length",
+  "retry-after",
+  "location",
+  "www-authenticate",
+  "x-request-id",
+] as const;
+
+/** The longest recorded header value, in characters. */
+export const HANDLER_RESPONSE_HEADER_MAX_CHARS = 256;
+
+/**
+ * The media types whose body is stored as text. No content type at all
+ * counts as text too: a bare `res.end("boom")` sends none.
+ */
+function isTextual(contentType: string | undefined): boolean {
+  const type = (contentType?.split(";")[0] ?? "").trim().toLowerCase();
+  return (
+    type === "" ||
+    type.startsWith("text/") ||
+    type === "application/json" ||
+    type === "application/xml" ||
+    type === "application/x-www-form-urlencoded" ||
+    (type.startsWith("application/") &&
+      (type.endsWith("+json") || type.endsWith("+xml")))
+  );
+}
+
+/**
+ * Read at most `maxBytes + 1` bytes of a body, then stop. `complete` is
+ * false when the body ran past the cap, and when the read failed or was
+ * aborted part way: either way what came back is not the whole answer.
+ * Never throws, because by the time it runs a status has arrived, and an
+ * answer that arrived is never downgraded to a transport error.
+ */
+async function readCapped(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+): Promise<{ bytes: Uint8Array; complete: boolean }> {
+  if (!body) return { bytes: new Uint8Array(0), complete: true };
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  let complete = true;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.byteLength;
+      if (received > maxBytes) {
+        complete = false;
+        break;
+      }
+    }
+  } catch {
+    complete = false;
+  }
+  // Nothing past the cap is wanted, so the rest of the stream is dropped
+  // rather than left for the deadline to tear down.
+  await reader.cancel().catch(() => undefined);
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bytes, complete };
+}
+
+/**
+ * The longest prefix of `text` that fits in `maxBytes` of UTF-8, cut between
+ * characters: a multi-byte character at the cap is left out whole rather
+ * than split into a replacement character.
+ */
+function utf8Prefix(text: string, maxBytes: number): string {
+  const encoded = new TextEncoder().encode(text);
+  if (encoded.byteLength <= maxBytes) return text;
+  // A UTF-8 continuation byte is 10xxxxxx: step back past them to the start
+  // of the character the cap landed in, and cut before it.
+  let end = maxBytes;
+  while (end > 0 && ((encoded[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return new TextDecoder().decode(encoded.subarray(0, end));
+}
+
+/** The allow-listed answer headers, lowercased, masked and capped. */
+function recordedHandlerHeaders(headers: Headers): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of HANDLER_RESPONSE_HEADERS) {
+    const value = headers.get(name);
+    if (value === null) continue;
+    out[name] = maskHeaderValue(name, value).slice(
+      0,
+      HANDLER_RESPONSE_HEADER_MAX_CHARS,
+    );
+  }
+  return out;
+}
+
+/**
+ * What the handler answered, as an attempt stores it.
+ *
+ * The body is masked by the proxy's own rule (redactForStorage) rather than
+ * a second one beside it, and masked BEFORE it is cut to the cap, so the cut
+ * can never fall where the masking rule needs to see the whole value.
+ * Bytes the read collected past the cap are decoded with the rest for the
+ * same reason, then dropped by the cut.
+ */
+async function readHandlerResponse(
+  res: Response,
+): Promise<ForwardAttemptResponse> {
+  const contentType = res.headers.get("content-type") ?? undefined;
+  const headers = recordedHandlerHeaders(res.headers);
+  const { bytes, complete } = await readCapped(
+    res.body,
+    HANDLER_RESPONSE_BODY_MAX_BYTES,
+  );
+  const answer = (body: string, truncated: boolean) => ({
+    body,
+    truncated,
+    ...(contentType === undefined ? {} : { contentType }),
+    headers,
+  });
+
+  if (bytes.byteLength === 0) return answer("", !complete);
+  if (!isTextual(contentType)) return answer(NON_TEXT_BODY_PLACEHOLDER, false);
+
+  // `stream: true` holds back a character the read stopped half way
+  // through, instead of decoding it as a replacement character.
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes, {
+    stream: !complete,
+  });
+  const masked = redactForStorage({
+    path: "",
+    requestBody: "",
+    responseBody: text,
+  }).responseBody;
+  const shown = utf8Prefix(masked, HANDLER_RESPONSE_BODY_MAX_BYTES);
+  const truncated = !complete || shown.length < masked.length;
+  return answer(truncated ? `${shown}${TRUNCATED_SUFFIX}` : shown, truncated);
+}
 
 // ─── Unhappy delivery ────────────────────────────────────────────────────────
 //
@@ -119,6 +287,14 @@ export interface ForwardResult {
  * #345). Either way the request is aborted there, so nothing is left running
  * in the background.
  *
+ * The deadline covers the whole exchange, the answer's body included: the
+ * timer keeps running while the first HANDLER_RESPONSE_BODY_MAX_BYTES are
+ * read. A status that arrived is never downgraded, though. A body that fails
+ * or stalls past the deadline keeps the status, records the bytes that did
+ * arrive and is marked truncated, and the attempt is neither an error nor a
+ * timeout. `latencyMs` is still the time to the status, which is when the
+ * handler answered.
+ *
  * The attempt records which delivery went out, read from the headers that
  * went on the wire, so every path labels its attempts the same way and the
  * feed can tell PayPal's redelivery from the original and from a retry.
@@ -137,31 +313,18 @@ export async function forwardToApp(
     trigger: headers["x-paypal-emulator-retry"] ? "retry" : "delivery",
   };
   const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
   try {
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-    const res = await fetch(targetUrl, {
+    res = await fetch(targetUrl, {
       method: "POST",
       headers,
       body,
       cache: "no-store",
       signal: controller.signal,
     });
-    clearTimeout(timeoutId);
-
-    return {
-      ok: res.ok,
-      status: res.status,
-      timedOut: false,
-      attempt: {
-        timestamp: nowIso(),
-        targetUrl,
-        status: res.status,
-        latencyMs: Date.now() - start,
-        ...sent,
-      },
-    };
   } catch (err) {
+    clearTimeout(timeoutId);
     // The signal, not the error text, says whether the deadline fired: a
     // transport error that merely mentions "abort" is not a timeout.
     const timedOut = controller.signal.aborted;
@@ -184,6 +347,23 @@ export async function forwardToApp(
       },
     };
   }
+
+  const latencyMs = Date.now() - start;
+  const response = await readHandlerResponse(res);
+  clearTimeout(timeoutId);
+  return {
+    ok: res.ok,
+    status: res.status,
+    timedOut: false,
+    attempt: {
+      timestamp: nowIso(),
+      targetUrl,
+      status: res.status,
+      latencyMs,
+      ...sent,
+      response,
+    },
+  };
 }
 
 /**

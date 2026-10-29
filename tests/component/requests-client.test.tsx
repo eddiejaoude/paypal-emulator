@@ -24,6 +24,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { replayRecordedRequest } from "@/app/actions/requests";
+import { CONNECTION_TEST_LOG_ID_PREFIX } from "@/lib/error-groups";
 
 // The replay editor imports the Server Action module eagerly; it pulls in
 // next/headers, which does not exist in jsdom. Only the replay test below
@@ -371,6 +372,56 @@ describe("the test scenario a call was sent under (#351)", () => {
     table([log("ORD-9")]);
     expand("ORD-9");
     expect(screen.queryByText(/test scenario/)).toBeNull();
+  });
+});
+
+describe("the answer's recorded headers (#1220)", () => {
+  function expanded(entry: ApiLogEntry): string {
+    table([entry]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand request GET /v2/checkout/orders/${entry.id}`,
+      }),
+    );
+    const label = screen.getByText("Response headers");
+    return label.closest("section")?.querySelector("pre")?.textContent ?? "";
+  }
+
+  it("lists the headers the row recorded, right after the request's", () => {
+    const text = expanded(
+      log("ORD-429", {
+        status: 429,
+        responseHeaders: {
+          "content-type": "application/json",
+          "retry-after": "1",
+        },
+      }),
+    );
+    expect(text).toBe("content-type: application/json\nretry-after: 1");
+
+    // Directly after the request headers, as the section beside it.
+    const request = screen.getByText("Request headers").closest("section");
+    expect(request?.nextElementSibling).toBe(
+      screen.getByText("Response headers").closest("section"),
+    );
+  });
+
+  it("says an answer carried none of them", () => {
+    expect(expanded(log("ORD-NONE", { responseHeaders: {} }))).toBe(
+      "(none of the recorded headers were sent)",
+    );
+  });
+
+  it("says an older row never recorded them", () => {
+    expect(expanded(log("ORD-OLD"))).toBe(
+      "Not recorded: this call was logged before PayPal Emulator stored response headers.",
+    );
+  });
+
+  it("says PayPal Emulator's own credential check never stores them, rather than calling the row old", () => {
+    expect(expanded(log(`${CONNECTION_TEST_LOG_ID_PREFIX}abc`))).toBe(
+      "Not recorded: PayPal Emulator's own credential checks do not store response headers.",
+    );
   });
 });
 

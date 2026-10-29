@@ -368,21 +368,52 @@ test.describe("Accessibility", () => {
       page,
     }) => {
       // The ?event= deep link, not a row click: it opens the same drawer on a
-      // named seeded delivery, so the audit is of one known payload.
+      // named seeded delivery, so the audit is of one known payload. The
+      // failing one, with its handler's answer open, so the Response
+      // disclosure and the blocks inside it are audited too (#1220).
       await page.goto(
-        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+        `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureDenied}`,
       );
 
       const drawer = page.getByRole("dialog", { name: /Webhook event/ });
       await expect(drawer).toBeVisible();
-      await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
+      await expect(drawer).toContainText(SAMPLE_EVENTS.captureDenied);
+      const response = drawer.getByRole("button", { name: /^Response \(/ });
+      await response.click();
+      await expect(response).toHaveAttribute("aria-expanded", "true");
+      await expect(
+        drawer.getByRole("group", { name: "Response body" }),
+      ).toBeVisible();
       // The same axe-core workaround as the test above (#669).
       await fitToViewport(page, drawer);
       await expectNoSeriousA11yViolations(
         page,
-        "/dashboard/webhooks with the payload drawer open",
+        "/dashboard/webhooks with the payload drawer and a handler's answer open",
       );
     });
+  });
+
+  test("an API Requests row with its response headers open has no serious violations (#1220)", async ({
+    page,
+  }) => {
+    // The seeded rate-limited create: its row carries a Retry-After. Reduced
+    // motion, so the trace panel is audited at rest rather than mid-fade
+    // (its enter transition is motion-safe gated, requests-client.tsx).
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/dashboard/requests");
+    const row = page
+      .locator("tbody tr")
+      .filter({ has: page.getByText("429", { exact: true }) })
+      .first();
+    await row.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(
+      page.getByText("Response headers", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/retry-after: 1/)).toBeVisible();
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with a row's response headers open",
+    );
   });
 
   test("a subscription status reason meets text contrast", async ({

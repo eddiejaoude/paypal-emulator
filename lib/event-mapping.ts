@@ -129,6 +129,7 @@ export function toWebhookEventSummary(
     error: a.error,
     ...(a.transmissionId ? { transmissionId: a.transmissionId } : {}),
     ...(a.trigger ? { trigger: a.trigger } : {}),
+    ...(a.response ? { response: a.response } : {}),
   }));
 
   return {

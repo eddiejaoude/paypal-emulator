@@ -294,6 +294,37 @@ test.describe("Webhooks page", () => {
     await expect(dialog).toContainText(SAMPLE_CAPTURES.chenCaptured);
   });
 
+  test("the seeded failing delivery shows the handler's answer, not an error line (#1220)", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/webhooks?event=${SAMPLE_EVENTS.captureDenied}`);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("HTTP 500")).toBeVisible();
+
+    const toggle = dialog.getByRole("button", {
+      name: "Response (application/json, 33 bytes shown)",
+    });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // Keyboard first: the disclosure opens on Enter and keeps focus.
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle).toBeFocused();
+
+    const answer = dialog.getByTestId("attempt-response");
+    await expect(
+      answer.getByRole("group", { name: "Response headers" }),
+    ).toHaveText("content-type: application/json");
+    await expect(
+      answer.getByRole("group", { name: "Response body" }),
+    ).toContainText('"error": "Internal Server Error"');
+    // The words appear only inside the handler's JSON (quoted, as a string
+    // token), never as the bare error line a 500 cannot produce.
+    await expect(
+      dialog.getByText("Internal Server Error", { exact: true }),
+    ).toHaveCount(0);
+  });
+
   test("endpoint delete asks for confirmation and can be cancelled", async ({
     page,
   }) => {
