@@ -2,16 +2,16 @@
  * The Accounts page's own loading state, standing in for it while the
  * server renders it.
  *
- * A status region, like the dashboard skeleton, so the visible line below is
- * what a screen reader announces for that wait: the page's rail name, as the
- * dashboard skeleton names its pages (#855). No `aria-busy` on it: Chromium
+ * A status region, like the dashboard's navigation progress line, so the
+ * visible line below is what a screen reader announces for that wait: the
+ * page's rail name, as that line names its pages (#855, #1200). No `aria-busy` on it: Chromium
  * fires no live-region event for a change inside a busy live root, and this
  * fallback unmounts rather than ever clearing it, so the line would never be
  * spoken.
  */
 export default function AccountsLoading() {
   return (
-    // The id every dashboard skeleton shares, so e2e/support/navigation.ts
+    // The id every dashboard loader shares, so e2e/support/navigation.ts
     // waits out whichever one the router showed (#930).
     <div
       data-testid="dashboard-loading"

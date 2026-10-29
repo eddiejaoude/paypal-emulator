@@ -139,8 +139,9 @@ test.describe("Accessibility", () => {
       if (AUDITED_ELSEWHERE[route]) continue;
       test(route, async ({ page }) => {
         await page.goto(route);
-        // Audit the settled page: a route audited mid-stream is an audit of
-        // a skeleton (#99). Every page carries one <main> and one <h1> — the
+        // Audit the settled page: a route audited before its <h1> is there
+        // is an audit of a loader (Accounts and Sandboxes keep their own,
+        // #99). Every page carries one <main> and one <h1> — the
         // setup wizard used to have neither, which axe reported as moderate
         // (landmark-one-main, page-has-heading-one, region), so the
         // structure is asserted here and not merely printed (#134).
@@ -1046,10 +1047,9 @@ test.describe("Accessibility", () => {
     // app, and nothing here counts rows: what is audited is the menu,
     // whatever it happens to list.
     await page.goto("/dashboard");
-    // The settled page, heading included: /dashboard streams its content, so
-    // an audit that only waited for <main> can still be an audit of the
-    // skeleton — and it reports the skeleton's missing <h1> against a page
-    // that has one (#99).
+    // The settled page, heading included: an audit that only waited for
+    // <main> could run before the page's <h1> is there, and report it
+    // missing against a page that has one (#99).
     await expect(page.locator("main")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
