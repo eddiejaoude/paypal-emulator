@@ -17,6 +17,7 @@
  */
 
 import { Buffer } from "node:buffer";
+import { paypalDebugId } from "@/lib/paypal-errors";
 import {
   CLIENT_ID_VAR,
   CLIENT_SECRET_VAR,
@@ -24,7 +25,6 @@ import {
 } from "./config";
 import {
   encodeRequest,
-  extractDebugId,
   parseBody,
   type ContractClient,
   type ContractExchange,
@@ -125,7 +125,7 @@ export class SandboxClient implements ContractClient {
       path: request.path,
       status: response.status,
       body: parsed,
-      debugId: extractDebugId(response.headers, parsed),
+      debugId: paypalDebugId(response.headers, parsed),
       requestId: request.requestId ?? null,
       // Redacted here, at the only point the real Authorization value
       // exists: nothing downstream can print what it never received.

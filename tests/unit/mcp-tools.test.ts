@@ -160,4 +160,48 @@ describe("advertised constraints match what the validators enforce", () => {
       additionalProperties: false,
     });
   });
+
+  it("advertises fire_mock_webhook's optional resource and delivery as closed objects", () => {
+    expect(schemaOf("fire_mock_webhook")).toMatchObject({
+      type: "object",
+      required: ["eventType"],
+      additionalProperties: false,
+      properties: {
+        eventType: { type: "string" },
+        resource: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            type: { type: "string", enum: ["order", "subscription"] },
+          },
+          required: ["id", "type"],
+          additionalProperties: false,
+        },
+        delivery: {
+          type: "object",
+          properties: {
+            mode: {
+              type: "string",
+              enum: [
+                "normal",
+                "duplicate",
+                "out-of-order",
+                "delayed",
+                "dropped",
+                "receiver-timeout",
+                "stale-timestamp",
+                "tampered-body",
+                "invalid-signature",
+              ],
+            },
+            secondEventType: { type: "string" },
+            delaySeconds: { type: "number" },
+            timeoutSeconds: { type: "number" },
+          },
+          required: ["mode"],
+          additionalProperties: false,
+        },
+      },
+    });
+  });
 });

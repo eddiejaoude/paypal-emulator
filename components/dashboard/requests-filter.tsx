@@ -12,6 +12,8 @@ import {
   disclosedFilterCount,
   FILTER_LABELS,
   MAX_VIEW_NAME,
+  ORIGIN_FILTER_LABELS,
+  ORIGIN_FILTERS,
   parseApiLogFilter,
   REQUEST_TARGETS,
   REQUESTS_PATH,
@@ -274,6 +276,23 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
               {REQUEST_TARGETS.map((target) => (
                 <option key={target} value={target}>
                   {target}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <label htmlFor="requests-filter-origin" className={LABEL}>
+              {FILTER_LABELS.origin}
+            </label>
+            <Select
+              id="requests-filter-origin"
+              name="origin"
+              defaultValue={filter.origin ?? ""}
+            >
+              <option value="">Any sender</option>
+              {ORIGIN_FILTERS.map((origin) => (
+                <option key={origin} value={origin}>
+                  {ORIGIN_FILTER_LABELS[origin]}
                 </option>
               ))}
             </Select>

@@ -288,3 +288,23 @@ describe("recordedEmulatorCall", () => {
     }
   });
 });
+
+describe("debugIdFrom (#852)", () => {
+  it("prefers the header, and parses the body only without one", async () => {
+    const { debugIdFrom } = await import("@/lib/api-log-record");
+    expect(debugIdFrom("from-header", '{"debug_id":"from-body"}')).toBe(
+      "from-header",
+    );
+    expect(debugIdFrom(null, '{"debug_id":"from-body"}')).toBe("from-body");
+  });
+
+  it.each([
+    ["an empty debug_id, as bodyDebugId reads it", '{"debug_id":""}'],
+    ["a body that is not JSON", "<binary image/png, 12 bytes>"],
+    ["an empty body", ""],
+    ["a success with no debug_id", '{"id":"ORDER-1"}'],
+  ])("boundary: no id for %s", async (_label, body) => {
+    const { debugIdFrom } = await import("@/lib/api-log-record");
+    expect(debugIdFrom("", body)).toBeUndefined();
+  });
+});
