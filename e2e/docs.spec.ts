@@ -320,7 +320,7 @@ test.describe("Docs", () => {
       .click();
     await waitForSoftNavigation(page, /\/docs$/);
 
-    await page.getByRole("link", { name: "← Back to the dashboard" }).click();
+    await page.getByRole("link", { name: "Back to the dashboard" }).click();
     await waitForSoftNavigation(page, /\/dashboard$/);
   });
 
@@ -527,7 +527,7 @@ test.describe("Docs on a phone", () => {
 
   test("the dashboard link survives the collapse", async ({ page }) => {
     await page.goto("/docs");
-    await page.getByRole("link", { name: "← Dashboard" }).click();
+    await page.getByRole("link", { name: "Dashboard", exact: true }).click();
     await waitForSoftNavigation(page, /\/dashboard$/);
   });
 });

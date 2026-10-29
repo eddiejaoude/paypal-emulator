@@ -31,7 +31,9 @@ async function openOverlay(
     if (!page.url().includes("/dashboard/payments")) {
       await page.goto("/dashboard/payments");
     }
-    await orderRow(page, orderId).getByRole("button", { name }).click();
+    await orderRow(page, orderId)
+      .getByRole("button", { name, exact: true })
+      .click();
     await expect(dialog(page)).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });
 }
@@ -44,7 +46,7 @@ test.describe("Approval overlay", () => {
     const { id } = await createOrder(request, { amount: "81.00" });
 
     await page.goto("/dashboard/payments");
-    await openOverlay(page, id, "Approve →");
+    await openOverlay(page, id, "Approve");
 
     // The consent rendered in the dialog, URL masked to /approve
     await expect(dialog(page).getByText("$81.00")).toBeVisible();
@@ -69,7 +71,7 @@ test.describe("Approval overlay", () => {
     const { id } = await createOrder(request, { amount: "82.00" });
 
     await page.goto("/dashboard/payments");
-    await openOverlay(page, id, "Approve →");
+    await openOverlay(page, id, "Approve");
 
     await expect(async () => {
       await dialog(page)
@@ -103,7 +105,7 @@ test.describe("Approval overlay", () => {
       .getByRole("combobox", { name: "Choose a new plan." })
       .selectOption({ label: SAMPLE_PLAN_NAMES.enterpriseAnnual });
     await row.getByRole("button", { name: "Request change" }).click();
-    await row.getByRole("link", { name: "Approve change →" }).click();
+    await row.getByRole("link", { name: "Approve change" }).click();
 
     await expect(dialog(page)).toBeVisible();
     await expect(async () => {
@@ -123,9 +125,9 @@ test.describe("Approval overlay", () => {
       row.getByText(SAMPLE_PLAN_NAMES.enterpriseAnnual),
     ).toBeVisible();
     // …and the client-held consent link was consumed, not left dangling
-    await expect(
-      row.getByRole("link", { name: "Approve change →" }),
-    ).toHaveCount(0);
+    await expect(row.getByRole("link", { name: "Approve change" })).toHaveCount(
+      0,
+    );
   });
 
   test("hard navigation still renders the standalone page, not an overlay", async ({

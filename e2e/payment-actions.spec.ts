@@ -216,8 +216,10 @@ test.describe("Payments page actions", () => {
 
     // Buyer approval is the one thing that has to happen next, so it carries
     // the same weight as Capture and Refund rather than reading as body copy.
-    await expect(row.getByRole("link", { name: "Approve →" })).toHaveCount(0);
-    const approve = row.getByRole("button", { name: "Approve →" });
+    await expect(
+      row.getByRole("link", { name: "Approve", exact: true }),
+    ).toHaveCount(0);
+    const approve = row.getByRole("button", { name: "Approve", exact: true });
     await expect(approve).toBeVisible();
 
     // …and it still soft-navigates, so the overlay interception applies.

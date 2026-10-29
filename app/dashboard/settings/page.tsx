@@ -255,7 +255,7 @@ export default async function SettingsPage({
                 href="/setup"
                 className="text-violet-400 underline underline-offset-2 hover:text-violet-300"
               >
-                Run the setup wizard →
+                Run the setup wizard <span aria-hidden="true">→</span>
               </Link>
             </p>
           </div>
