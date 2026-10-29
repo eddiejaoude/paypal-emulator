@@ -1,6 +1,6 @@
 /**
  * `components/dashboard/sandbox-comparison`: where keyboard focus is once a
- * check or a sync on /dashboard/sandboxes settles (#921).
+ * check, a sync or a switch on /dashboard/sandboxes settles (#921).
  *
  * Every action button on the page is disabled while one runs, and Chromium
  * moves focus off a control the moment it is disabled, so a keyboard user
@@ -33,9 +33,8 @@ const actions = vi.hoisted(() => ({
   syncAllSandboxProfiles: vi.fn(),
 }));
 vi.mock("@/app/actions/sync", () => actions);
-vi.mock("@/app/actions/credentials", () => ({
-  switchCredentialProfile: vi.fn(),
-}));
+const switchCredentialProfile = vi.hoisted(() => vi.fn());
+vi.mock("@/app/actions/credentials", () => ({ switchCredentialProfile }));
 
 const CHECKED_AT = "2026-10-05T09:00:00.000Z";
 
@@ -73,14 +72,13 @@ const SUMMARIES = [
 ];
 
 /** The page as /dashboard/sandboxes shows it, with something else to Tab to. */
-function page() {
-  return render(
-    <>
-      <button type="button">Elsewhere</button>
-      <SandboxComparison summaries={SUMMARIES} />
-    </>,
-  );
-}
+const tree = (summaries: SandboxLocalSummary[]) => (
+  <>
+    <button type="button">Elsewhere</button>
+    <SandboxComparison summaries={summaries} />
+  </>
+);
+const page = () => render(tree(SUMMARIES));
 
 const card = (label: string) =>
   screen
@@ -230,5 +228,50 @@ describe("Sandboxes focus at settle (#921)", () => {
     // assertion checks that effect's decision and not the moment before it.
     await act(async () => {});
     expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("moves focus to the opened sandbox's card, whose Open sandbox is now disabled", async () => {
+    const view = page();
+    const button = within(card("Second sandbox")).getByRole("button", {
+      name: "Open sandbox",
+    });
+    const pending = await press<unknown>(button, switchCredentialProfile);
+
+    // The switch refreshes the page inside the same transition: the second
+    // card is the active sandbox by the time `pending` clears.
+    view.rerender(
+      tree([
+        summary("first", "First sandbox", false),
+        summary("second", "Second sandbox", true),
+      ]),
+    );
+    pending.resolve({ success: true, profileId: "second" });
+
+    const opened = card("Second sandbox");
+    await waitFor(() => expect(document.activeElement).toBe(opened));
+    expect(button).toHaveProperty("disabled", true);
+    // Named by its heading, so a screen reader landing here hears which one.
+    expect(screen.getByRole("article", { name: "Second sandbox" })).toBe(
+      opened,
+    );
+    await userEvent.setup().tab();
+    expect(document.activeElement).toBe(
+      within(opened).getByRole("button", { name: "Check PayPal" }),
+    );
+  });
+
+  it("returns focus to Open sandbox when the switch is refused", async () => {
+    page();
+    const button = within(card("Second sandbox")).getByRole("button", {
+      name: "Open sandbox",
+    });
+    const pending = await press<unknown>(button, switchCredentialProfile);
+
+    pending.resolve({
+      success: false,
+      error: 'No credential profile named "second".',
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 });

@@ -9,6 +9,7 @@ import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
  * @action checkAllSandboxProfiles
  * @action syncSandboxProfile
  * @action syncAllSandboxProfiles
+ * @action switchCredentialProfile
  */
 
 const STATE_FILE = `${E2E_DATA_DIRS.sandbox}/state.json`;
@@ -135,6 +136,53 @@ test.describe("Sandboxes comparison", () => {
     await expect(
       card.getByRole("button", { name: "Sync this sandbox" }),
     ).toBeFocused();
+  });
+
+  test("Open sandbox leaves keyboard focus on the card it opened", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/sandboxes");
+    const seeded = page.getByRole("article", {
+      name: "E2E sandbox",
+      exact: true,
+    });
+    const second = page.getByRole("article", {
+      name: "Second E2E sandbox",
+      exact: true,
+    });
+    const open = (card: typeof seeded) =>
+      card.getByRole("button", { name: "Open sandbox" });
+    await expect(second).toContainText("Stored sandbox");
+
+    try {
+      // Once the switch works, this card's Open sandbox stays disabled (it
+      // is the active sandbox now), so focus cannot go back to the button.
+      // It goes to the card, so the next Tab is the opened sandbox's first
+      // action rather than the top of the page (#921).
+      await focusByTab(page, open(second));
+      await page.keyboard.press("Enter");
+      await expect(second).toContainText("Active sandbox");
+      await expect(open(second)).toBeDisabled();
+      await expect(second).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(
+        second.getByRole("button", { name: "Check PayPal" }),
+      ).toBeFocused();
+
+      // And back, from the keyboard: the seeded card is above, so Tab would
+      // wrap past the page, and the button is focused directly instead.
+      await open(seeded).focus();
+      await page.keyboard.press("Enter");
+      await expect(seeded).toContainText("Active sandbox");
+      await expect(seeded).toBeFocused();
+    } finally {
+      // Through the same action, so the server's cached token and
+      // registration follow the seeded profile again, not just the file.
+      if (await open(seeded).isEnabled()) {
+        await open(seeded).click();
+        await expect(seeded).toContainText("Active sandbox");
+      }
+    }
   });
 
   test("checks all profiles and keeps one success beside one failure", async ({

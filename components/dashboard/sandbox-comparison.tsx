@@ -101,6 +101,13 @@ export function SandboxComparison({
    * in use-server-action.ts. The status line above is the polite region
    * that announces the result, so focus stays on the control and the
    * reader still hears the outcome.
+   *
+   * Open sandbox is the one button still disabled once it has worked: its
+   * card is now the active sandbox, so there is nothing to hand focus back
+   * to. The card takes it instead (`tabIndex={-1}` on the `article`), so the
+   * reader stays on the sandbox they opened and the next Tab is its Check
+   * PayPal. A refused switch leaves the button enabled, and focus goes back
+   * to it like every other press.
    */
   const pressed = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -108,7 +115,7 @@ export function SandboxComparison({
     const button = pressed.current;
     pressed.current = null;
     if (!settledFocusIsFree(button)) return;
-    button.focus();
+    (button.disabled ? button.closest("article") : button)?.focus();
   }, [pending]);
   const press = (event: React.MouseEvent<HTMLButtonElement>) => {
     pressed.current = event.currentTarget;
@@ -215,11 +222,16 @@ export function SandboxComparison({
           return (
             <article
               key={summary.profile.id}
-              className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-5"
+              tabIndex={-1}
+              aria-labelledby={`sandbox-card-${summary.profile.id}`}
+              className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold text-zinc-100">
+                  <h2
+                    id={`sandbox-card-${summary.profile.id}`}
+                    className="text-base font-semibold text-zinc-100"
+                  >
                     {summary.profile.label}
                   </h2>
                   <p className="mt-1 text-xs text-zinc-400">
@@ -359,11 +371,12 @@ export function SandboxComparison({
                 <Button
                   variant="ghost"
                   disabled={pending || summary.profile.active}
-                  onClick={() =>
+                  onClick={(event) => {
+                    press(event);
                     startTransition(async () => {
                       await switchCredentialProfile(summary.profile.id);
-                    })
-                  }
+                    });
+                  }}
                 >
                   Open sandbox
                 </Button>
