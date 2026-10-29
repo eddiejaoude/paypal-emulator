@@ -179,7 +179,7 @@ Some requests read a collection variable that nothing sets until you do. **PayPa
 
 ## Recording a session for later: cassettes
 
-The log answers "what happened". A **cassette** goes further: record a sandbox session to a file and replay it offline, byte-for-byte, so your tests run against your own account's real response shapes with no sandbox in the loop. See [cassettes](/docs/cassettes).
+The log answers "what happened". A **cassette** goes further: record a sandbox session to a file and replay it offline, byte-for-byte except for the API links a JSON answer carries, which come back on the proxy's own base (see [links in an answer](#links-in-an-answer)), so your tests run against your own account's real response shapes with no sandbox in the loop. See [cassettes](/docs/cassettes).
 
 ## What never gets recorded
 

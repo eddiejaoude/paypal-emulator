@@ -441,9 +441,11 @@ export interface Exchange {
 }
 
 /**
- * A textual media type — decoded for the key and stored as text, so a replay
- * is byte-identical. Everything else is hashed for the key and stored base64.
- * Same list the proxy's own log decode uses.
+ * A textual media type — decoded for the key and stored as text, so the
+ * cassette holds the target's bytes. Everything else is hashed for the key
+ * and stored base64. Same list the proxy's own log decode uses. A replayed
+ * JSON answer is not byte-identical to the file: the proxy rebases its API
+ * links on the way out (lib/proxy-links.ts, #1133), as it did when recording.
  */
 function isTextual(contentType: string | null): boolean {
   const type = mediaTypeOf(contentType);
