@@ -6,6 +6,11 @@
  * runtime, silent under PAYPAL_EMULATOR_E2E=1 and CI), and through the reader plus
  * formatter where they are about a value (the target, the port, what the
  * credentials line may contain).
+ *
+ * The same values as JSON, `GET /api/paypal-emulator/wiring` (#1258), are
+ * held here too, because they are the same reader and the same URL helper.
+ *
+ * @route /api/paypal-emulator/wiring
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
@@ -82,6 +87,16 @@ function row(block: string, label: string): string {
   const line = block.split("\n").find((l) => l.trimStart().startsWith(label));
   if (line === undefined) throw new Error(`No "${label}" row in:\n${block}`);
   return line.slice(line.indexOf(":") + 1).trim();
+}
+
+/** `GET /api/paypal-emulator/wiring`, as a script on this machine calls it. */
+async function wiringRoute(host = "localhost:2999"): Promise<Response> {
+  const { GET } = await import("@/app/api/paypal-emulator/wiring/route");
+  return GET(
+    new Request("http://localhost:2999/api/paypal-emulator/wiring", {
+      headers: { host },
+    }),
+  );
 }
 
 describe("the boot", () => {
@@ -267,6 +282,107 @@ describe("the values", () => {
       expect(row(await currentBlock(), "MCP")).toBe(
         "http://localhost:2999/api/mcp (on)",
       );
+    });
+  });
+});
+
+describe("GET /api/paypal-emulator/wiring", () => {
+  const OFFLINE_ANSWER = {
+    origin: "http://localhost:2999",
+    proxyBaseUrl: "http://localhost:2999/api/paypal",
+    emulatorBaseUrl: "http://localhost:2999/api/mock",
+    target: { kind: "emulator", pinned: false },
+    forward: null,
+    mcpEnabled: false,
+    dashboardUrl: "http://localhost:2999/dashboard",
+    mcpUrl: "http://localhost:2999/api/mcp",
+    emulatorCredentials: {
+      clientId: "paypal-emulator-mock",
+      clientSecret: "paypal-emulator-mock",
+    },
+  };
+
+  it("answers the block's values as JSON, with the emulator's pair", async () => {
+    const res = await wiringRoute();
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(OFFLINE_ANSWER);
+  });
+
+  it.each([
+    ["CI=1", "CI", "1"],
+    ["PAYPAL_EMULATOR_E2E=1", "PAYPAL_EMULATOR_E2E", "1"],
+  ])(
+    "answers the same under %s, where the block is not printed",
+    async (_name, variable, value) => {
+      vi.stubEnv(variable, value);
+      expect(await (await wiringRoute()).json()).toEqual(OFFLINE_ANSWER);
+    },
+  );
+
+  it("follows the bound port, as the printed block does", async () => {
+    vi.stubEnv("PAYPAL_EMULATOR_MOCK_URL", "http://127.0.0.1:3999/api/mock");
+    const body = (await (await wiringRoute()).json()) as Record<
+      string,
+      unknown
+    >;
+
+    for (const key of [
+      "origin",
+      "proxyBaseUrl",
+      "emulatorBaseUrl",
+      "dashboardUrl",
+      "mcpUrl",
+    ]) {
+      expect(new URL(String(body[key])).port, key).toBe("3999");
+    }
+  });
+
+  it("composes the dashboard and MCP URLs with the block's own helper", async () => {
+    const { readStartupWiring, wiringJson, wiringUrls } =
+      await import("@/lib/startup-wiring");
+    const wiring = await readStartupWiring();
+    const { dashboardUrl, mcpUrl } = wiringUrls(wiring.origin);
+
+    const block = await currentBlock();
+    expect(row(block, "Dashboard")).toBe(dashboardUrl);
+    expect(row(block, "MCP").startsWith(`${mcpUrl} (`)).toBe(true);
+    expect(wiringJson(wiring)).toMatchObject({ dashboardUrl, mcpUrl });
+  });
+
+  it("refuses a tunneled Host", async () => {
+    const res = await wiringRoute("friendly-turtle-runs.trycloudflare.com");
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_FORBIDDEN_HOST",
+    });
+  });
+
+  describe("with a sandbox profile active", () => {
+    beforeEach(async () => {
+      const { ACTIVE_PROFILE_KEY, setConfig, setDataSource } =
+        await import("@/lib/state-store");
+      await restoreStoredProfile();
+      await setConfig(ACTIVE_PROFILE_KEY, TEST_PROFILE_ID);
+      await setDataSource("real");
+    });
+
+    afterEach(async () => {
+      const { setDataSource } = await import("@/lib/state-store");
+      await setDataSource("mock");
+      await clearStoredProfiles();
+    });
+
+    it("names the sandbox target and returns no credential at all", async () => {
+      const text = await (await wiringRoute()).text();
+      const body = JSON.parse(text) as Record<string, unknown>;
+
+      expect(body.target).toEqual({ kind: "sandbox", snapshot: false });
+      expect(body).not.toHaveProperty("emulatorCredentials");
+      expect(text).not.toContain(TEST_CLIENT_ID);
+      expect(text).not.toContain(TEST_CLIENT_SECRET);
+      expect(text).not.toContain("paypal-emulator-mock");
     });
   });
 });

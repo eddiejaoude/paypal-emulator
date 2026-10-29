@@ -48,6 +48,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
       ["/docs/journeys", "Recorded journeys"],
       ["/docs/cassettes", "Cassettes: record & replay"],
       ["/docs/mcp", "MCP server"],
+      ["/docs/control-api", "Control API"],
     ],
   },
   {

@@ -177,12 +177,10 @@ test.describe("Settings & subscriptions pages", () => {
   test("reset all data requires explicit confirmation", async ({ page }) => {
     await page.goto(settingsUrl("maintenance"));
     await page.getByRole("button", { name: "Reset all data" }).click();
-    await expect(page.getByText(/This will permanently delete/)).toBeVisible();
+    await expect(page.getByText(/This will delete the/)).toBeVisible();
     // Cancel — never actually destroy the seeded state mid-suite
     await page.getByRole("button", { name: "Cancel" }).click();
-    await expect(
-      page.getByText(/This will permanently delete/),
-    ).not.toBeVisible();
+    await expect(page.getByText(/This will delete the/)).not.toBeVisible();
   });
 
   test("the reset confirm takes focus to the safe choice and announces itself", async ({
@@ -196,14 +194,12 @@ test.describe("Settings & subscriptions pages", () => {
     const cancel = page.getByRole("button", { name: "Cancel" });
     await expect(cancel).toBeFocused();
     await expect(
-      page.getByRole("alert").filter({ hasText: /permanently delete/ }),
+      page.getByRole("alert").filter({ hasText: /This will delete the/ }),
     ).toBeVisible();
 
     // Cancel — never actually destroy the seeded state mid-suite
     await cancel.click();
-    await expect(
-      page.getByText(/This will permanently delete/),
-    ).not.toBeVisible();
+    await expect(page.getByText(/This will delete the/)).not.toBeVisible();
   });
 
   test("copy buttons report the real clipboard result", async ({
