@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import {
   listWebhookEvents,
   listWebhookEventsForHealth,
@@ -53,22 +54,17 @@ export default async function WebhooksPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    event?: string;
     page?: string;
     health?: string;
     from?: string;
     to?: string;
   }>;
 }) {
-  // ?event=<id> deep-links straight into the payload drawer (used by Cmd+K
-  // search results). Reading searchParams also keeps this page dynamic.
-  const {
-    event,
-    page: pageParam,
-    health: healthParam,
-    from,
-    to,
-  } = await searchParams;
+  // `?event=<id>` (the open drawer) is the client's to read: WebhooksClient
+  // takes it from useSearchParams so opening, closing and Back keep it in
+  // step (#1261). Reading searchParams here keeps this page dynamic, so the
+  // client's first render on the server already has it.
+  const { page: pageParam, health: healthParam, from, to } = await searchParams;
   const override = getUnverifiedForwardOverride();
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
   // A count on the Health page links here with its outcome and window. An
@@ -120,40 +116,52 @@ export default async function WebhooksPage({
   );
 
   return (
-    <WebhooksClient
-      coverage={
-        <HandlerCoverage report={coverage} hasForwardTarget={hasForwardUrl()} />
-      }
-      events={(filtered ?? stored).events}
-      total={stored.total}
-      page={page}
-      pageSize={PAGE_SIZE}
-      endpoints={endpoints}
-      trackedEventTypes={TRACKED_EVENT_TYPES}
-      stats={{
-        delivered,
-        deliveredSamples,
-        failed,
-        blocked,
-        heldForVerification,
-        acceptanceRate: health.rate,
-        acceptanceOf: health.attempted,
-        seededSamples: health.skippedSeeded,
-      }}
-      overrideActive={override}
-      activeTunnelWebhookId={tunnelState.webhookId}
-      onDeleteEndpoint={deleteWebhookEndpoint}
-      initialEventId={event ?? null}
-      healthFilter={
-        healthFilter && filtered
-          ? {
-              title: healthFilterLabel(healthFilter),
-              description: healthListDescription(healthFilter, filtered.total),
-              total: filtered.total,
-              params: healthFilterParams(healthFilter),
-            }
-          : null
-      }
-    />
+    // The client root owns the URL-backed drawer. The boundary keeps
+    // useSearchParams's client-render scope local if this route's
+    // server-side inputs become static later, as on the Explorer page.
+    <Suspense
+      fallback={<p className="p-8 text-sm text-zinc-400">Loading webhooks…</p>}
+    >
+      <WebhooksClient
+        coverage={
+          <HandlerCoverage
+            report={coverage}
+            hasForwardTarget={hasForwardUrl()}
+          />
+        }
+        events={(filtered ?? stored).events}
+        total={stored.total}
+        page={page}
+        pageSize={PAGE_SIZE}
+        endpoints={endpoints}
+        trackedEventTypes={TRACKED_EVENT_TYPES}
+        stats={{
+          delivered,
+          deliveredSamples,
+          failed,
+          blocked,
+          heldForVerification,
+          acceptanceRate: health.rate,
+          acceptanceOf: health.attempted,
+          seededSamples: health.skippedSeeded,
+        }}
+        overrideActive={override}
+        activeTunnelWebhookId={tunnelState.webhookId}
+        onDeleteEndpoint={deleteWebhookEndpoint}
+        healthFilter={
+          healthFilter && filtered
+            ? {
+                title: healthFilterLabel(healthFilter),
+                description: healthListDescription(
+                  healthFilter,
+                  filtered.total,
+                ),
+                total: filtered.total,
+                params: healthFilterParams(healthFilter),
+              }
+            : null
+        }
+      />
+    </Suspense>
   );
 }

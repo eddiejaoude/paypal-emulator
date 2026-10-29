@@ -24,6 +24,7 @@ import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 import { useTimeout } from "@/lib/use-timeout";
 import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { SectionLabel } from "@/components/ui/section-label";
+import { webhookEventHref } from "@/lib/webhook-event-href";
 
 export type ResendState = "idle" | "pending" | "success" | "error";
 
@@ -389,6 +390,13 @@ export function EventDrawer({
                 {event.id}
               </p>
               <CopyButton text={event.id} label="Copy event ID" />
+              {/* `event` is fetched on the client after mount, so this
+                  header never renders on the server and `window` is there. */}
+              <CopyButton
+                text={`${window.location.origin}${webhookEventHref(event.id)}`}
+                label="Copy link"
+                ariaLabel="Copy link to this event"
+              />
             </div>
           </div>
           <Button
