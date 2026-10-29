@@ -244,6 +244,12 @@ test.describe("Workflows", () => {
     // filter form submits from FormData, so the linked log id must ride as a
     // hidden input rather than disappear on the first investigation.
     const filters = page.getByRole("region", { name: "Search and filter" });
+    // A linked call's id is a hidden input, so the Filters disclosure
+    // arrives closed (#1231).
+    await page
+      .getByTestId("requests-filters-disclosure")
+      .locator("summary")
+      .click();
     await filters.getByLabel("Status", { exact: true }).selectOption("failed");
     await filters.getByRole("button", { name: "Apply filters" }).click();
     await waitForSoftNavigation(page, /\?status=failed&log=req-/);
