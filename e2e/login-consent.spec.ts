@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import { test, expect } from "./support/coverage-fixture";
 import { MOCK } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
+import { collectRefusals, expectHydrated } from "./support/csp";
 import { focusByTab } from "./support/focus";
 import {
   E2E_LOGIN_CALLBACK,
@@ -234,20 +235,15 @@ test.describe("Log in with PayPal consent page", () => {
       // proxy.ts enforces a nonce-only script-src and `form-action 'self'`
       // (#1170). The consent page has to hydrate under it, run its Server
       // Action, and leave for the app's origin by `window.location.assign`,
-      // which no directive governs. Chromium writes every refusal to the
-      // console, as e2e/csp.spec.ts reads it.
-      const refusals: string[] = [];
-      page.on("console", (msg) => {
-        if (/Content Security Policy/i.test(msg.text())) {
-          refusals.push(msg.text());
-        }
-      });
+      // which no directive governs. Refusals are read from Chromium's
+      // console, as e2e/csp.spec.ts reads them (e2e/support/csp.ts).
+      const refusals = collectRefusals(page);
       const blocked = await holdToLoopback(context);
       const res = await page.goto(connectUrl());
       const policy = res?.headers()["content-security-policy"] ?? "";
       expect(policy).toMatch(/script-src [^;]*'nonce-[^']+'/);
       expect(policy).toContain("form-action 'self'");
-      await page.waitForFunction(() => "next" in window);
+      await expectHydrated(page);
 
       await page.getByRole("button", { name: choice }).click();
       const landed = await landedOnCallback(page);
