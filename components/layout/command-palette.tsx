@@ -8,7 +8,7 @@ import {
   useState,
   useCallback,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useProgressNavigation } from "@/components/layout/navigation-progress";
 import type { SearchItem } from "@/app/api/paypal-emulator/search/route";
 import type { SyncStatus } from "@/lib/sync-status";
 import { navItems } from "@/components/layout/nav-items";
@@ -316,7 +316,7 @@ async function runCommandAction(
 // ─── The palette ───────────────────────────────────────────────────────────────
 
 export function CommandPalette({ onClose }: { onClose: () => void }) {
-  const router = useRouter();
+  const { navigate } = useProgressNavigation();
   const toast = useToast();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -364,12 +364,15 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
+  // Through the progress provider, not `router.push` directly: this palette
+  // unmounts on the next line, so a transition held here would end with it
+  // and a slow page would get no feedback at all (#1200).
   const go = useCallback(
     (href: string) => {
       onClose();
-      router.push(href);
+      navigate(href);
     },
-    [onClose, router],
+    [onClose, navigate],
   );
 
   const runAction = useCallback(

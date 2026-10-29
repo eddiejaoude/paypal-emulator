@@ -614,8 +614,14 @@ the 5 second `expect` budget meant for DOM state, and on a loaded full gate it
 lost (#816). So a spec waits for a navigation it caused with
 `waitForSoftNavigation(page, url)` from `e2e/support/navigation.ts`. It holds
 `page.waitForURL` (the navigation budget `page.goto` gets), then waits for any
-`app/dashboard` loading skeleton to leave, because under `/dashboard` the URL
-commits with the skeleton before the page has rendered (#508).
+`app/dashboard` loader to leave. There is no dashboard-wide loading fallback
+(#1200), so under `/dashboard` the URL commits with the page itself, except on
+the routes that keep a loader of their own: Accounts and Sandboxes, whose
+`loading.tsx` commits the URL before the page has rendered (#508). A slow
+navigation
+anywhere shows the delayed progress bar above `<main>`
+(`components/layout/navigation-progress.tsx`), which is not a loader and is not
+waited for.
 
 A URL change that never leaves the document, a hash-only link or a control
 that rewrites the query with `window.history.pushState` (the Test Lab tabs,

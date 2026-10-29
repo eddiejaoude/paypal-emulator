@@ -15,7 +15,6 @@ import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Explanation } from "@/components/ui/explanation";
 import { Pagination } from "@/components/ui/pagination";
-import { ScrollToFragment } from "@/components/ui/scroll-to-fragment";
 
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
@@ -77,10 +76,6 @@ export default async function SubscriptionsPage({
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
-      {/* A subscriber link (subscriberRowHref) ends on `#<id>`. Opened as a
-          document, the streamed redirect lands at the top without this
-          (#716). */}
-      <ScrollToFragment />
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>

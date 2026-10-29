@@ -18,6 +18,7 @@ import {
 } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
+import { NavigationProgressProvider } from "@/components/layout/navigation-progress";
 import { Sidebar } from "@/components/layout/sidebar";
 import {
   EXAMPLE_STORE_POLL_MS,
@@ -27,6 +28,7 @@ import { ToastProvider } from "@/components/ui/toast";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
+  useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("@/app/actions/sync", () => ({
   switchToSandbox: vi.fn(),
@@ -97,14 +99,16 @@ function renderRail() {
   render(
     <ToastProvider>
       <NavDrawerProvider>
-        <Sidebar
-          environment="offline"
-          credentialState="none"
-          healthContextKey="offline:none"
-          activityItems={[]}
-          activityUnseen={0}
-          requestsUnseen={0}
-        />
+        <NavigationProgressProvider>
+          <Sidebar
+            environment="offline"
+            credentialState="none"
+            healthContextKey="offline:none"
+            activityItems={[]}
+            activityUnseen={0}
+            requestsUnseen={0}
+          />
+        </NavigationProgressProvider>
       </NavDrawerProvider>
     </ToastProvider>,
   );

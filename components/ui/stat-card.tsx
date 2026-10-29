@@ -103,8 +103,7 @@ function StatDefinition({
   return (
     // `z-10` lifts the button over the card's link overlay, which is
     // positioned and would otherwise take the click. `-my-1` keeps the 24px
-    // target from growing the label row: the row is 20px on every card, and
-    // app/dashboard/loading.tsx stands in for a card at that measured height.
+    // target from growing the label row: the row is 20px on every card.
     <span
       ref={wrapRef}
       // Tab out and the panel goes with you: an open panel nobody is inside

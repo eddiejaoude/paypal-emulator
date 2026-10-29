@@ -139,8 +139,9 @@ test.describe("Accessibility", () => {
       if (AUDITED_ELSEWHERE[route]) continue;
       test(route, async ({ page }) => {
         await page.goto(route);
-        // Audit the settled page: a route audited mid-stream is an audit of
-        // a skeleton (#99). Every page carries one <main> and one <h1> — the
+        // Audit the settled page: a route audited before its <h1> is there
+        // is an audit of a loader (Accounts and Sandboxes keep their own,
+        // #99). Every page carries one <main> and one <h1> — the
         // setup wizard used to have neither, which axe reported as moderate
         // (landmark-one-main, page-has-heading-one, region), so the
         // structure is asserted here and not merely printed (#134).
@@ -187,17 +188,14 @@ test.describe("Accessibility", () => {
   // The Accounts loading state renders only while a navigation to Accounts
   // is in flight, so no route audit ever saw it, and its line sat at 4.12:1
   // in zinc-500 (#864). The navigation is held at the server until the
-  // audit is done, the way e2e/dashboard.spec.ts holds Payments for its
-  // skeleton. The click waits on a different prefetch from the Payments
-  // test, because the `/_tree` wait that test uses was tried here first and
-  // was not enough: with it, a traced run committed an empty main. The trace
+  // audit is done. The click waits on the prefetch that carries this
+  // route's loading shell, not on `/_tree`: that wait was tried here first
+  // and was not enough, and a traced run committed an empty main. The trace
   // showed this route's prefetches in order, `/_tree` first and then a
-  // second one with no segment header and a `next-router-state-tree` (not
-  // the `metadata-only` prefetch Payments sees), and the click 2ms after
-  // that second one started. Accounts has its own loading.tsx, where the
-  // Payments skeleton is the dashboard's. So this waits on the second
-  // prefetch alone (`loadingShellLanded`): in that trace it started 28ms
-  // after `/_tree` answered, so waiting on it covers both.
+  // second one with no segment header and a `next-router-state-tree`, and
+  // the click 2ms after that second one started. So this waits on the
+  // second prefetch alone (`loadingShellLanded`): in that trace it started
+  // 28ms after `/_tree` answered, so waiting on it covers both.
   test("the Accounts loading state meets text contrast", async ({ page }) => {
     const navigation = await holdNavigation(page, "/dashboard/accounts");
     try {
@@ -1049,10 +1047,9 @@ test.describe("Accessibility", () => {
     // app, and nothing here counts rows: what is audited is the menu,
     // whatever it happens to list.
     await page.goto("/dashboard");
-    // The settled page, heading included: /dashboard streams its content, so
-    // an audit that only waited for <main> can still be an audit of the
-    // skeleton — and it reports the skeleton's missing <h1> against a page
-    // that has one (#99).
+    // The settled page, heading included: an audit that only waited for
+    // <main> could run before the page's <h1> is there, and report it
+    // missing against a page that has one (#99).
     await expect(page.locator("main")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 

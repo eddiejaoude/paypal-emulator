@@ -17,11 +17,11 @@
  * 404 as if they did not exist.
  *
  * No `import "server-only"` here, deliberately: proxy.ts has to ask the same
- * question, and it answers before any route renders — which is the only place
- * the answer can still be a real 404 now that app/dashboard/loading.tsx
- * streams a 200 ahead of the page's own `notFound()`. Keep this module a bare
- * environment read so both callers can share it; anything that needs the
- * server-only fence belongs in another file.
+ * question, and it answers before any route renders, where no loading
+ * boundary above a page can have streamed a 200 ahead of its `notFound()`
+ * (the reason it moved there; see TEST_ONLY_PATHS in proxy.ts). Keep this
+ * module a bare environment read so both callers can share it; anything
+ * that needs the server-only fence belongs in another file.
  */
 export function testRoutesEnabled(): boolean {
   return (
