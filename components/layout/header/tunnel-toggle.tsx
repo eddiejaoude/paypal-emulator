@@ -237,6 +237,7 @@ export function TunnelToggle({
         pollingFailed={pollingFailed}
         idle={idle}
         showMenu={showMenu}
+        showDetails={showDetails}
         menuTriggerRef={menuTriggerRef}
         chipRef={chipRef}
         onStart={handleStart}
