@@ -46,3 +46,24 @@ export function signInError(code: string | undefined): SignInError | null {
   if (Object.hasOwn(STATE_ERRORS, code)) return RESTART;
   return UNREACHABLE;
 }
+
+const START_FAILED =
+  "The sign-in could not start, so you are still signed out. Check the " +
+  "terminal running this app for the reason, then select Log in with PayPal " +
+  "again.";
+
+const TOO_MANY_ATTEMPTS =
+  "There were too many sign-in attempts from this browser in a short time, " +
+  "so this one did not start and you are still signed out. Wait about 10 " +
+  "seconds, then select Log in with PayPal again.";
+
+/**
+ * What the sign-in button says when Better Auth refused to start a sign-in,
+ * chosen by the HTTP status of its `/sign-in/social` answer. 429 is Better
+ * Auth's rate limiter, which in production allows 3 sign-in requests per 10
+ * seconds per client (better-auth 1.7.14, dist/api/rate-limiter/index.mjs);
+ * anything else, or no answer at all, is a failure the terminal explains.
+ */
+export function signInStartError(status: number | undefined): string {
+  return status === 429 ? TOO_MANY_ATTEMPTS : START_FAILED;
+}

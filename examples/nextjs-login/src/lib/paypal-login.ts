@@ -146,7 +146,8 @@ export function mapPayPalProfile(profile: GenericOAuthUserInfo): {
   email: string | null;
   emailVerified: boolean;
 } {
-  const given = typeof profile.given_name === "string" ? profile.given_name : "";
+  const given =
+    typeof profile.given_name === "string" ? profile.given_name : "";
   const family =
     typeof profile.family_name === "string" ? profile.family_name : "";
   const name =

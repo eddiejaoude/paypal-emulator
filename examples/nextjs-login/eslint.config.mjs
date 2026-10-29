@@ -25,6 +25,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Local SQLite users and the e2e run's PayPal Emulator data (.gitignore).
+    ".data/**",
+    ".data-test/**",
+    // Playwright's HTML report and run output (.gitignore).
+    "playwright-report/**",
+    "test-results/**",
   ]),
 ]);
 
