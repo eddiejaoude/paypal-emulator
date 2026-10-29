@@ -617,15 +617,6 @@ describe("advanceSubscriptionTo offline", () => {
       ["2027-01-31", "2027-03-03"],
       "2027-04-03",
     ],
-    // Across the UK's spring clock change: a UTC day, whatever the zone.
-    [
-      "a weekly cycle across a daylight-saving change stays on its day",
-      "P-ADVWEEK",
-      "2027-03-25",
-      "2027-04-01",
-      ["2027-03-25", "2027-04-01"],
-      "2027-04-08",
-    ],
   ] as const)(
     "boundary, %s",
     async (_name, planId, next, target, billed, nextAfter) => {
@@ -641,6 +632,34 @@ describe("advanceSubscriptionTo offline", () => {
       );
     },
   );
+
+  it("boundary: a weekly cycle across the UK spring clock change stays on its UTC day, in Europe/London", async () => {
+    // Pinned for this case only: on a UTC host local and UTC arithmetic
+    // agree, so the case would pass against the local-zone bug it guards.
+    // Node rereads TZ when it is assigned.
+    const zone = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      // The zone really is in force and really changes offset in between.
+      expect(new Date("2027-03-25T00:00:00Z").getTimezoneOffset()).toBe(0);
+      expect(new Date("2027-04-01T00:00:00Z").getTimezoneOffset()).toBe(-60);
+
+      const id = await stored("I-ADV-DST", "P-ADVWEEK", "2027-03-25");
+      const result = await subscription.advanceSubscriptionTo(id, "2027-04-01");
+      expect(result).toMatchObject({
+        success: true,
+        cyclesBilled: 2,
+        nextBillingDate: "2027-04-08",
+      });
+      expect(await saleTimes(id)).toEqual([
+        "2027-03-25T00:00:00.000Z",
+        "2027-04-01T00:00:00.000Z",
+      ]);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
 
   it("boundary: 366 daily cycles bill, the most one advance allows", async () => {
     const id = await stored("I-ADV0366", "P-ADVDAY", "2026-11-01");

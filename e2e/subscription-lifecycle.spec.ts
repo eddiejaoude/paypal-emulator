@@ -19,6 +19,7 @@ import {
   SAMPLE_SUBSCRIBERS,
 } from "@/lib/sample-ids";
 import { at } from "@/tests/support/at";
+import { fmtDate } from "@/lib/format";
 
 /**
  * Subscription lifecycle: the emulator's suspend/cancel/activate endpoints
@@ -680,13 +681,8 @@ test.describe("Subscriptions page actions", () => {
     return at.toISOString().slice(0, 10);
   }
 
-  /** How the Next billing cell writes a day (lib/format.ts fmtDate). */
-  const billingCellText = (day: string) =>
-    new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    }).format(new Date(`${day}T00:00:00Z`));
+  /** How the Next billing cell writes a day: the page's own formatter. */
+  const billingCellText = (day: string) => fmtDate(`${day}T00:00:00Z`);
 
   test("Advance to date… bills every weekly cycle due by the date, each sale dated its cycle", async ({
     page,

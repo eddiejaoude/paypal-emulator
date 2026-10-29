@@ -510,6 +510,20 @@ describe("a subscription sale dated another day than its delivery (#1182)", () =
         "2026-05-02T12:00:00.000Z",
         { id: "SALE-ADV-UNDATED", billing_agreement_id: SUBSCRIPTION_ID },
       ),
+      // One undated sale delivered twice, on different days: the ledger
+      // keeps the first delivery, so its date is the first one's.
+      delivery(
+        "WH-ADV-REDO-FIRST",
+        "PAYMENT.SALE.COMPLETED",
+        "2026-05-03T12:00:00.000Z",
+        { id: "SALE-ADV-REDO", billing_agreement_id: SUBSCRIPTION_ID },
+      ),
+      delivery(
+        "WH-ADV-REDO-AGAIN",
+        "PAYMENT.SALE.COMPLETED",
+        "2026-05-04T12:00:00.000Z",
+        { id: "SALE-ADV-REDO", billing_agreement_id: SUBSCRIPTION_ID },
+      ),
     ]);
   });
 
@@ -534,6 +548,14 @@ describe("a subscription sale dated another day than its delivery (#1182)", () =
     const details = await webhookDetails();
     expect(details["webhook-WH-ADV-SAMEDAY"]).toBe("Delivered · 30ms");
     expect(details["webhook-WH-ADV-UNDATED"]).toBe("Delivered · 30ms");
+  });
+
+  it("boundary: a redelivered sale is dated by its first delivery, as GET …/transactions dates it", async () => {
+    const details = await webhookDetails();
+    expect(details["webhook-WH-ADV-REDO-FIRST"]).toBe("Delivered · 30ms");
+    expect(details["webhook-WH-ADV-REDO-AGAIN"]).toBe(
+      "Delivered · 30ms · Billed 2026-05-03",
+    );
   });
 
   it("boundary: against real PayPal no row reads as simulated, even with a sale dated after today", async () => {
