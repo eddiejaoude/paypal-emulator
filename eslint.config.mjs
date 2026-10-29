@@ -135,8 +135,9 @@ const eslintConfig = defineConfig([
     // Both directories are gitignored, so nothing here is ours to lint.
     "playwright-report/**",
     "test-results/**",
-    // The checkout demo is an independent project with its own lint config.
+    // The example apps are independent projects with their own lint config.
     "examples/nextjs-checkout/**",
+    "examples/nextjs-subscriptions/**",
     // PayPal's v6 sample pages, copied verbatim for e2e/sdk-shim.spec.ts
     // (#620): PayPal's code, held to PayPal's own lint, not ours.
     "e2e/fixtures/paypal-v6-sample/**",

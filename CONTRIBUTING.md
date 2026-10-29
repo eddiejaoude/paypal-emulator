@@ -67,7 +67,7 @@ npx playwright test --forbid-only --list      # refuses a focused e2e test; load
 npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
 npm run test:unit:populated                   # the same suite in a throwaway worktree whose .paypal-emulator/ has data in it
 npm run build             # next build
-npm run audit:prod        # advisories in PayPal Emulator's and examples/nextjs-checkout's production dependencies (scripts/audit-gate.mjs)
+npm run audit:prod        # advisories in PayPal Emulator's and both example apps' production dependencies (scripts/audit-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
 git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 npm run coverage:merge                        # both raw dumps → coverage/merged
@@ -1240,8 +1240,10 @@ git ls-files -z --cached --others --exclude-standard -- ':(exclude,glob)**/.env*
       -v "$OUT":/out "mcr.microsoft.com/playwright:v$PW" bash -c '
     mkdir /work && tar -C /work -xf - && cd /work &&
     ! find . \( -name ".env*" -o -name ".paypal-emulator*" -o -name "*.key" -o -name node_modules -o \
-      \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \) \) -print | grep . &&
-    ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc &&
+      \( -name .npmrc ! -path ./.npmrc ! -path ./examples/nextjs-checkout/.npmrc \
+        ! -path ./examples/nextjs-subscriptions/.npmrc \) \) -print | grep . &&
+    ! grep -lE "_auth|_password" .npmrc examples/nextjs-checkout/.npmrc \
+      examples/nextjs-subscriptions/.npmrc &&
     { command -v lsof >/dev/null ||
       { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends lsof; }; } &&
     git init -q && git add -A &&
@@ -1285,13 +1287,15 @@ others, and why the container gets a copy rather than the working tree itself.
   `*.key` in this tree. `.npmrc` and `*.key` are named in the gate for the
   same reason: a stray `.npmrc` carrying an `_authToken` would be copied AND
   then read by the `npm ci` inside the copy, which is what makes it worth a
-  clause rather than a footnote. No `*.key` exists in this tree today. Two
-  `.npmrc` files are tracked since #898, `./.npmrc` and
-  `./examples/nextjs-checkout/.npmrc`, and each sets only `engine-strict=true`
-  (#836). The name test exempts those two exact paths with `! -path` rather
-  than dropping the clause, because without the exemption it refused every
-  run on a clean `main` (#1040) and without the clause the untracked `.npmrc`
-  it exists for would travel. The two exempt files are checked by content
+  clause rather than a footnote. No `*.key` exists in this tree today. Three
+  `.npmrc` files are tracked, `./.npmrc` and
+  `./examples/nextjs-checkout/.npmrc` since #898 and
+  `./examples/nextjs-subscriptions/.npmrc` since #1227, and each sets only
+  `engine-strict=true` (#836). The name test exempts those three exact paths
+  with `! -path` rather than dropping the clause, because without the
+  exemption it refused every run on a clean `main` (#1040) and without the
+  clause the untracked `.npmrc` it exists for would travel. The three exempt
+  files are checked by content
   instead, for `_auth` (which `_authToken` contains) and `_password`, because
   they are exactly where a project-scoped `npm login` or
   `npm config set ... --location=project` writes. The rest of that uncovered
@@ -1301,13 +1305,16 @@ others, and why the container gets a copy rather than the working tree itself.
   `!.env.example` negated back), `.paypal-emulator/`, `.paypal-emulator-e2e/` and `node_modules`,
   and each of those has already bitten: this tree has a second application
   under `examples/nextjs-checkout` with its own `.env.local` holding a live
-  `PAYPAL_CLIENT_SECRET` on any machine that has run the demo, `.paypal-emulator/` is
+  `PAYPAL_CLIENT_SECRET` on any machine that has run the demo (and a third,
+  `examples/nextjs-subscriptions`, with an `.env.local` of its own), `.paypal-emulator/` is
   where the wizard stores sandbox profiles, and `next build` loads `.env.local`
   at build time, so a `NEXT_PUBLIC_*` value in one maintainer's file would be
   inlined into the bundle that renders everyone's baselines. Seeded and
   measured, because a gate that cannot fire is a comment: removing the pathspec
   makes it print `./.env.example` and `./examples/nextjs-checkout/.env.example`
-  and stop the run with the output directory left empty.
+  and stop the run with the output directory left empty. That was measured
+  before `examples/nextjs-subscriptions` existed; its `.env.example` matches
+  the same `-name ".env*"` test at any depth.
 - **A throwaway repository is created in the copy.** The clean-tree reporter
   runs `git status` on every run and throws when there is no repository
   (`e2e/support/clean-tree-reporter.ts`), and a linked worktree's `.git` is a

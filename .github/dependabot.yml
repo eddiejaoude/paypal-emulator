@@ -4,22 +4,24 @@
 # The version-range policy the groups below encode lives in package.json under
 # the "//version-policy" key — `react`/`react-dom` are pinned exact and move in
 # lockstep, everything else floats on a caret with the lockfile as the pin.
-# That key is PayPal Emulator's alone. examples/nextjs-checkout/package.json has none
-# and pins exact instead: its runtime dependencies plus next's eslint
-# config, eslint, prettier, playwright and vitest; only typescript and the
-# @types packages float. So a grouped PR there moves the pins themselves.
+# That key is PayPal Emulator's alone. The example apps' package.json files
+# (examples/nextjs-checkout, examples/nextjs-subscriptions) have none and pin
+# exact instead: their runtime dependencies plus next's eslint config, eslint,
+# prettier, playwright and vitest; only typescript and the @types packages
+# float. So a grouped PR there moves the pins themselves.
 version: 2
 updates:
   - package-ecosystem: npm
-    # The checkout demo has its own package.json and lockfile, and a developer
-    # following README "Run the independent Next.js checkout demo" installs
-    # them, so it is watched like PayPal Emulator itself (#833). One entry rather than
-    # two so the groups and exclusions below span both directories: a next or
-    # react bump lands in PayPal Emulator and the demo in the same PR, and the demo
-    # cannot fall behind the versions PayPal Emulator runs.
+    # Each example app has its own package.json and lockfile, and a developer
+    # following its README installs them, so it is watched like PayPal
+    # Emulator itself (#833, #1227). One entry rather than one per directory
+    # so the groups and exclusions below span all of them: a next or react
+    # bump lands in PayPal Emulator and the examples in the same PR, and an
+    # example cannot fall behind the versions PayPal Emulator runs.
     directories:
       - "/"
       - "/examples/nextjs-checkout"
+      - "/examples/nextjs-subscriptions"
     schedule:
       interval: weekly
       day: monday

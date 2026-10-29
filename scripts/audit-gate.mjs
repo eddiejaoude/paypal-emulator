@@ -34,12 +34,14 @@
  * annotation + step summary) and passes — the next run, and the weekly
  * dependabot PR, audit again.
  *
- * Two packages are audited, each from its own lockfile (AUDITED_PACKAGES):
- * PayPal Emulator at the repository root, and examples/nextjs-checkout, which has its
- * own package.json and package-lock.json and is what a developer following
- * the README demo steps installs. The demo once sat on a next release with a
- * critical advisory after PayPal Emulator had moved off it, because nothing audited it
- * (#833). Every line and step-summary section names the package it is about.
+ * Three packages are audited, each from its own lockfile (AUDITED_PACKAGES):
+ * PayPal Emulator at the repository root, and the two example apps,
+ * examples/nextjs-checkout and examples/nextjs-subscriptions, each with its
+ * own package.json and package-lock.json, which is what a developer following
+ * an example's README installs. The checkout demo once sat on a next release
+ * with a critical advisory after PayPal Emulator had moved off it, because
+ * nothing audited it (#833). Every line and step-summary section names the
+ * package it is about.
  *
  * npm audit reads package-lock.json, never node_modules (measured with npm
  * 11.19.1: a directory with a lockfile and no node_modules audits normally,
@@ -68,7 +70,11 @@ export const BLOCKING_SEVERITY = "high";
  * The packages audited, relative to the directory the gate runs in (the
  * repository root under `npm run audit:prod`).
  */
-const AUDITED_PACKAGES = [".", "examples/nextjs-checkout"];
+const AUDITED_PACKAGES = [
+  ".",
+  "examples/nextjs-checkout",
+  "examples/nextjs-subscriptions",
+];
 
 /** How output names a package: its path, or what "." means. */
 const packageLabel = (dir) => (dir === "." ? "repository root" : dir);

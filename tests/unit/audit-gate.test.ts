@@ -221,13 +221,16 @@ describe("audit gate — unreachable advisory database", () => {
 
 /**
  * The gate as `npm run audit:prod` runs it: the real script, in a throwaway
- * repository holding a root package and a checkout demo, against a stub `npm`
- * on PATH that prints the `audit.json` in the directory it is run from and
- * records where it ran. No network, and never the checkout's own packages.
+ * repository holding a root package and the two example apps, against a stub
+ * `npm` on PATH that prints the `audit.json` in the directory it is run from
+ * and records where it ran. No network, and never the checkout's own
+ * packages. Most cases vary the checkout demo and leave the subscriptions
+ * example clean; one proves the subscriptions example is audited too (#1227).
  */
-describe("audit gate run across PayPal Emulator and the checkout demo (#833)", () => {
+describe("audit gate run across PayPal Emulator and the example apps (#833)", () => {
   const SCRIPT = resolve(import.meta.dirname, "../../scripts/audit-gate.mjs");
   const DEMO = "examples/nextjs-checkout";
+  const SUBSCRIPTIONS = "examples/nextjs-subscriptions";
   const CLEAN = { vulnerabilities: {} };
   const roots: string[] = [];
 
@@ -244,12 +247,13 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
     nodeModules?: boolean;
   }
 
-  function run(packages: { root: Pkg; demo: Pkg }) {
+  function run(packages: { root: Pkg; demo: Pkg; subscriptions?: Pkg }) {
     const root = mkdtempSync(join(tmpdir(), "paypal-emulator-audit-gate-"));
     roots.push(root);
     for (const [dir, pkg] of [
       [root, packages.root],
       [join(root, DEMO), packages.demo],
+      [join(root, SUBSCRIPTIONS), packages.subscriptions ?? { audit: CLEAN }],
     ] as const) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "audit.json"), JSON.stringify(pkg.audit));
@@ -279,7 +283,8 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
       env,
       encoding: "utf8",
     });
-    // The directory npm ran in, relative to the throwaway root: "" or DEMO.
+    // The directory npm ran in, relative to the throwaway root: "", DEMO or
+    // SUBSCRIPTIONS.
     // `pwd -P` resolves symlinks (macOS's /var is /private/var), so the root
     // is resolved the same way before it is stripped.
     const realRoot = realpathSync(root);
@@ -300,7 +305,7 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
     },
   });
 
-  it("passes when both packages are clean, naming each one", () => {
+  it("passes when every package is clean, naming each one", () => {
     const gate = run({ root: { audit: CLEAN }, demo: { audit: CLEAN } });
 
     expect(gate.status).toBe(0);
@@ -310,10 +315,13 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
     expect(gate.stdout).toContain(
       `✓ ${DEMO}: no advisories in production dependencies.`,
     );
-    expect(gate.stdout.trimEnd().split("\n").at(-1)).toBe(
-      `✓ npm audit gate passed for: repository root, ${DEMO}.`,
+    expect(gate.stdout).toContain(
+      `✓ ${SUBSCRIPTIONS}: no advisories in production dependencies.`,
     );
-    expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO]);
+    expect(gate.stdout.trimEnd().split("\n").at(-1)).toBe(
+      `✓ npm audit gate passed for: repository root, ${DEMO}, ${SUBSCRIPTIONS}.`,
+    );
+    expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO, SUBSCRIPTIONS]);
     for (const call of gate.calls) expect(call.args).toContain("--omit=dev");
   });
 
@@ -328,6 +336,22 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
     expect(gate.stderr).toContain(`npm audit gate failed for: ${DEMO}.`);
     expect(gate.stdout).toContain(
       "✓ repository root: no advisories in production dependencies.",
+    );
+  });
+
+  it("fails naming the subscriptions example when only it has a fixable high advisory", () => {
+    const gate = run({
+      root: { audit: CLEAN },
+      demo: { audit: CLEAN },
+      subscriptions: { audit: fixableHigh },
+    });
+
+    expect(gate.status).toBe(1);
+    expect(gate.stderr).toContain(
+      `✗ ${SUBSCRIPTIONS}: next high, fix: next@16.3.8`,
+    );
+    expect(gate.stderr).toContain(
+      `npm audit gate failed for: ${SUBSCRIPTIONS}.`,
     );
   });
 
@@ -358,7 +382,7 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
       expect(gate.stdout).toContain(
         `${DEMO} has no node_modules. npm audit reads package-lock.json, so this audits what \`npm ci\` in ${DEMO} would install.`,
       );
-      expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO]);
+      expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO, SUBSCRIPTIONS]);
     },
   );
 
@@ -373,7 +397,7 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
       `✗ ${DEMO} has no package-lock.json, so npm audit has nothing to read and its production dependencies were NOT audited.`,
     );
     expect(gate.stderr).toContain(`npm audit gate failed for: ${DEMO}.`);
-    expect(gate.calls.map((c) => c.dir)).toEqual([""]);
+    expect(gate.calls.map((c) => c.dir)).toEqual(["", SUBSCRIPTIONS]);
   });
 
   it("warns and passes when the advisory database cannot be read for the demo, after one retry", () => {
@@ -394,9 +418,14 @@ describe("audit gate run across PayPal Emulator and the checkout demo (#833)", (
     // The closing lines name the demo as unaudited, never as passed.
     const closing = gate.stdout.trimEnd().split("\n").slice(-2);
     expect(closing).toEqual([
-      "✓ npm audit gate passed for: repository root.",
+      `✓ npm audit gate passed for: repository root, ${SUBSCRIPTIONS}.`,
       `  ⚠ Not audited (advisory database unavailable): ${DEMO}.`,
     ]);
-    expect(gate.calls.map((c) => c.dir)).toEqual(["", DEMO, DEMO]);
+    expect(gate.calls.map((c) => c.dir)).toEqual([
+      "",
+      DEMO,
+      DEMO,
+      SUBSCRIPTIONS,
+    ]);
   });
 });

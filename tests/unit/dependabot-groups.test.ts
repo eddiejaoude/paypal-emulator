@@ -11,10 +11,10 @@
  * manifests it watches is asked which groups claim it, with the same rules
  * dependabot-core applies: one, always, whatever the order or the scoring.
  *
- * The second half is the pins themselves. PayPal Emulator and the checkout demo both
- * pin `react` and `react-dom` exact, to one version. A grouped PR that moves
- * only one of the four, or swaps a pin for a range, fails the pre-push gate
- * here instead of shipping two Reacts.
+ * The second half is the pins themselves. PayPal Emulator and both example
+ * apps pin `react` and `react-dom` exact, to one version. A grouped PR that
+ * moves only one of the six, or swaps a pin for a range, fails the pre-push
+ * gate here instead of shipping two Reacts.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -24,6 +24,7 @@ import { isRecord } from "@/lib/type-guards";
 
 const ROOT = resolve(__dirname, "../..");
 const DEMO_DIR = "/examples/nextjs-checkout";
+const SUBSCRIPTIONS_DIR = "/examples/nextjs-subscriptions";
 
 type DependencyType = "production" | "development";
 
@@ -172,12 +173,13 @@ describe("dependabot-groups: the matcher mirrors dependabot-core", () => {
 describe("dependabot-groups: .github/dependabot.yml", () => {
   const { directories, groups } = npmUpdate();
 
-  // #833: one entry, so the groups and their exclusions cover the demo too.
-  it("watches PayPal Emulator and the checkout demo from one npm entry", () => {
-    expect(directories).toEqual(["/", DEMO_DIR]);
+  // #833: one entry, so the groups and their exclusions cover the example
+  // apps too (#1227 added the second).
+  it("watches PayPal Emulator and both example apps from one npm entry", () => {
+    expect(directories).toEqual(["/", DEMO_DIR, SUBSCRIPTIONS_DIR]);
   });
 
-  it("claims every dependency of both manifests in exactly one group", () => {
+  it("claims every dependency of every manifest in exactly one group", () => {
     const offenders = directories
       .flatMap(dependencies)
       .map((dep) => ({ dep, groups: claimants(groups, dep.name, dep.type) }))
@@ -256,23 +258,26 @@ describe("dependabot-groups: an exact version", () => {
   });
 });
 
-describe("dependabot-groups: react pins in PayPal Emulator and the checkout demo", () => {
-  const pins = (["/", DEMO_DIR] as const).flatMap((directory) =>
-    dependencies(directory)
-      .filter((dep) => dep.name === "react" || dep.name === "react-dom")
-      .map((dep) => ({ key: `${directory} ${dep.name}`, spec: dep.spec })),
+describe("dependabot-groups: react pins in PayPal Emulator and the example apps", () => {
+  const pins = (["/", DEMO_DIR, SUBSCRIPTIONS_DIR] as const).flatMap(
+    (directory) =>
+      dependencies(directory)
+        .filter((dep) => dep.name === "react" || dep.name === "react-dom")
+        .map((dep) => ({ key: `${directory} ${dep.name}`, spec: dep.spec })),
   );
 
-  it("pins react and react-dom in both, as runtime dependencies", () => {
+  it("pins react and react-dom in all three, as runtime dependencies", () => {
     expect(pins.map((pin) => pin.key)).toEqual([
       "/ react",
       "/ react-dom",
       `${DEMO_DIR} react`,
       `${DEMO_DIR} react-dom`,
+      `${SUBSCRIPTIONS_DIR} react`,
+      `${SUBSCRIPTIONS_DIR} react-dom`,
     ]);
   });
 
-  it("pins all four exact, to one version", () => {
+  it("pins all six exact, to one version", () => {
     const paypalEmulatorReact = pins.find((pin) => pin.key === "/ react")?.spec;
     expect(paypalEmulatorReact).toBeDefined();
     expect(pins.filter((pin) => !isExactVersion(pin.spec))).toEqual([]);
