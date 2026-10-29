@@ -176,7 +176,9 @@ function buildHarEntry(entry: ApiLogEntry, options: HarOptions): HarEntry {
           : [],
       content: {
         size: redacted.responseBody.length,
-        mimeType: "application/json",
+        // What the answer said it was when the row recorded it, like the
+        // request's postData; JSON for an older row, as before (#1220).
+        mimeType: mediaType(entry.responseHeaders ?? {}, "application/json"),
         text: redacted.responseBody,
       },
       redirectURL: "",

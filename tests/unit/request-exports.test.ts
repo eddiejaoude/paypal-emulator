@@ -207,6 +207,28 @@ describe("buildHar — shape", () => {
       { name: "paypal-debug-id", value: "mock-abc123" },
     ]);
   });
+
+  it("states the recorded content type as the answer's mimeType, and JSON for a row that recorded none", () => {
+    const har = buildHar(
+      [
+        entry({
+          id: "html",
+          createdAt: "2026-03-17T14:00:00.000Z",
+          status: 502,
+          responseHeaders: { "content-type": "text/html; charset=utf-8" },
+          responseBody: "<html><body>Bad gateway</body></html>",
+        }),
+        entry({ id: "older", createdAt: "2026-03-17T14:30:00.000Z" }),
+      ],
+      { origin: ORIGIN, version: "0.1.0" },
+    );
+    expect(at(har.log.entries, 0).response.content.mimeType).toBe(
+      "text/html; charset=utf-8",
+    );
+    expect(at(har.log.entries, 1).response.content.mimeType).toBe(
+      "application/json",
+    );
+  });
 });
 
 describe("buildPostmanCollection — shape", () => {
