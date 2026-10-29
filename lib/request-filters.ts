@@ -311,6 +311,14 @@ export const DISCLOSED_FILTER_KEYS = [
 ] as const satisfies readonly ApiLogFilterKey[];
 
 /**
+ * One field inside the Filters disclosure. The form's own field lists are
+ * typed with it, so a field added to the form but not to
+ * DISCLOSED_FILTER_KEYS fails the typecheck rather than rendering inside the
+ * disclosure without ever counting or opening it.
+ */
+export type DisclosedFilterKey = (typeof DISCLOSED_FILTER_KEYS)[number];
+
+/**
  * How many fields inside the Filters disclosure hold a value: the N of its
  * "Filters (N active)" summary, and whether it opens on arrival.
  */

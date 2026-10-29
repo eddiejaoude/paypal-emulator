@@ -21,6 +21,7 @@ import {
   STATUS_FILTERS,
   type ApiLogFilter,
   type ApiLogFilterKey,
+  type DisclosedFilterKey,
   type RequestView,
 } from "@/lib/request-filters";
 import {
@@ -35,9 +36,13 @@ import { useServerAction } from "@/components/ui/use-server-action";
 
 const LABEL = "text-xs font-medium text-zinc-400";
 
-/** The free-text fields, in the order the form shows them after the selects. */
+/**
+ * The free-text fields, in the order the form shows them after the selects.
+ * Typed as disclosed keys, so a field here always counts toward and opens
+ * the Filters disclosure it renders in (disclosedFilterCount).
+ */
 const TEXT_FIELDS: ReadonlyArray<{
-  key: ApiLogFilterKey;
+  key: DisclosedFilterKey;
   placeholder: string;
 }> = [
   // Hints in words rather than sample values: a placeholder that looks like
