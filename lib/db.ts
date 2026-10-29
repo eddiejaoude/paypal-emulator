@@ -256,11 +256,13 @@ function removeDbFiles(path: string): void {
 
 /**
  * The stamp in a backup's name: the UTC instant in ISO 8601 basic format, to
- * the millisecond (`20261029T021500.123Z`). Fixed width, so the names of one
- * file's backups sort oldest first; milliseconds, so a suite that resets
- * several times a second does not write two backups over each other.
+ * the millisecond (`20261029T021500.123Z`), plus `-<n>` when a copy with
+ * that stamp already exists. The stamp repeats whenever `Date` is pinned,
+ * which this repository does on purpose (the frozen e2e evidence clock, the
+ * test clock), and a repeat must never replace a copy the developer was
+ * promised. Captured: the instant, then the counter.
  */
-const BACKUP_STAMP = String.raw`\d{8}T\d{6}\.\d{3}Z`;
+const BACKUP_STAMP = String.raw`(\d{8}T\d{6}\.\d{3}Z)(?:-(\d+))?`;
 
 /**
  * The basenames of one database file's backups, oldest first.
@@ -268,6 +270,9 @@ const BACKUP_STAMP = String.raw`\d{8}T\d{6}\.\d{3}Z`;
  * `sandbox.a.db`'s backups are never confused with another profile's, even
  * one whose id starts the same way. `partial` adds the `.bak.tmp` a crashed
  * backup can leave, which only a delete should see.
+ *
+ * Ordered by instant, then by counter: a plain string sort would put
+ * `…Z-1.bak` before `…Z.bak`, because `-` sorts before `.`.
  */
 function listBackups(
   dbPath: string,
@@ -277,11 +282,23 @@ function listBackups(
   if (!existsSync(dir)) return [];
   const file = basename(dbPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(
-    `^${file}\\.${BACKUP_STAMP}\\.bak${opts.partial ? "(\\.tmp)?" : ""}$`,
+    `^${file}\\.${BACKUP_STAMP}\\.bak${opts.partial ? "(?:\\.tmp)?" : ""}$`,
   );
   return readdirSync(dir)
-    .filter((name) => pattern.test(name))
-    .sort();
+    .flatMap((name) => {
+      const match = pattern.exec(name);
+      return match
+        ? [{ name, instant: match[1] ?? "", copy: Number(match[2] ?? 0) }]
+        : [];
+    })
+    .sort((a, b) =>
+      a.instant === b.instant
+        ? a.copy - b.copy
+        : a.instant < b.instant
+          ? -1
+          : 1,
+    )
+    .map(({ name }) => name);
 }
 
 /**
@@ -311,17 +328,29 @@ export async function backupEnvDb(env: DbEnv): Promise<string | null> {
   );
   if (Number(probe.rows[0]?.has_rows ?? 0) === 0) return null;
 
+  const dir = dirname(path);
+  // A crashed backup's `.tmp`, whatever its stamp: nothing else deletes the
+  // leftovers of the offline file, which is never swept.
+  for (const leftover of listBackups(path, { partial: true })) {
+    if (leftover.endsWith(".tmp")) {
+      rmSync(join(dir, leftover), { force: true, recursive: true });
+    }
+  }
+
   // nowIso() with the separators dropped: 2026-10-29T02:15:00.123Z becomes
-  // 20261029T021500.123Z, the shape BACKUP_STAMP matches.
-  const name = `${basename(path)}.${nowIso().replace(/[-:]/g, "")}.bak`;
-  const target = join(dirname(path), name);
+  // 20261029T021500.123Z, the shape BACKUP_STAMP matches. A name already
+  // taken gets the next free `-<n>` instead of replacing that copy.
+  const stem = `${basename(path)}.${nowIso().replace(/[-:]/g, "")}`;
+  let name = `${stem}.bak`;
+  for (let copy = 1; existsSync(join(dir, name)); copy++) {
+    name = `${stem}-${copy}.bak`;
+  }
+  const target = join(dir, name);
   const partial = `${target}.tmp`;
   // `recursive` so the cleanup cannot throw over the cause: the `.tmp` name
   // is this function's own, and whatever stands there is a leftover.
   const cleanUp = { force: true, recursive: true };
   try {
-    // VACUUM INTO refuses a target that already exists and is not empty.
-    rmSync(partial, cleanUp);
     await client.execute({ sql: `VACUUM INTO ?`, args: [partial] });
     renameSync(partial, target);
   } catch (err) {

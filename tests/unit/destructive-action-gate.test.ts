@@ -63,11 +63,8 @@ vi.mock("@/lib/sync-store", () => ({
 // file's subject is the gate in front of the work, and the real seeder reads
 // the sync-store this file has replaced.
 const ensureOfflineSeed = vi.fn(async () => {});
-const setOfflineSeedDeclined = vi.fn(async (_declined: boolean) => {});
 vi.mock("@/lib/emulator/seed", () => ({
   ensureOfflineSeed: () => ensureOfflineSeed(),
-  setOfflineSeedDeclined: (declined: boolean) =>
-    setOfflineSeedDeclined(declined),
 }));
 
 const IDLE: TunnelState = {

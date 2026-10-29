@@ -11,7 +11,15 @@
  * seed, a page on another origin, or a backup that cannot be written each
  * delete nothing. The sandbox half is reset-route-sandbox.test.ts.
  */
-import { chmodSync, copyFileSync, readdirSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  statSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -40,8 +48,8 @@ vi.stubGlobal(
   }),
 );
 
-/** `offline.db.<UTC stamp to the millisecond>.bak`. */
-const BACKUP_NAME = /^offline\.db\.\d{8}T\d{6}\.\d{3}Z\.bak$/;
+/** `offline.db.<UTC stamp to the millisecond>[-<n>].bak`. */
+const BACKUP_NAME = /^offline\.db\.\d{8}T\d{6}\.\d{3}Z(?:-\d+)?\.bak$/;
 
 let route: typeof ResetRoute;
 
@@ -54,6 +62,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -235,6 +244,62 @@ describe("backups", () => {
     expect(await res.json()).toMatchObject({ backup: null });
     expect(backups()).toEqual(before);
     await post();
+  });
+
+  it("never replaces a copy when the clock repeats a stamp, and keeps the two newest", async () => {
+    // The frozen e2e evidence clock and the test clock both pin Date. Pinned
+    // after the real-time copies earlier cases wrote, so these three are the
+    // newest and the rotation keeps two of them.
+    vi.useFakeTimers({
+      now: new Date("2099-01-01T00:00:00.000Z"),
+      toFake: ["Date"],
+    });
+    const written: string[] = [];
+    for (const id of ["WH-SAME-1", "WH-SAME-2", "WH-SAME-3"]) {
+      await storeRows(id);
+      const report = (await (await post()).json()) as { backup: string };
+      written.push(report.backup);
+    }
+
+    expect(written).toEqual([
+      "offline.db.20990101T000000.000Z.bak",
+      "offline.db.20990101T000000.000Z-1.bak",
+      "offline.db.20990101T000000.000Z-2.bak",
+    ]);
+    // The two newest by stamp and then by copy number, not by string order.
+    expect(new Set(backups())).toEqual(new Set(written.slice(1)));
+    expect(await countInFile(join(dir, written[2] ?? ""), "WH-SAME-3")).toBe(1);
+    // Copies dated 2099 would outrank every later case's real-time copy.
+    for (const name of backups()) rmSync(join(dir, name));
+  });
+
+  it("sweeps the temporary file a crashed backup left, whatever its stamp", async () => {
+    const leftover = join(dir, "offline.db.20200101T000000.000Z.bak.tmp");
+    writeFileSync(leftover, "half a copy");
+    await storeRows("WH-RESET-LEFTOVER");
+
+    const res = await post();
+
+    expect(res.status).toBe(200);
+    expect(existsSync(leftover)).toBe(false);
+  });
+
+  it("records seed=none in the same reset that empties the store", async () => {
+    // The core alone, without the action's reseed: the choice is in place
+    // when the deletes commit, so no ensureOfflineSeed() can land between
+    // the two and refill the store.
+    await storeRows("WH-RESET-ATOMIC");
+    const { resetAllPayPalEmulatorData } = await import("@/lib/sync-store");
+    const { offlineSeedDeclined, ensureOfflineSeed } =
+      await import("@/lib/emulator/seed");
+
+    await resetAllPayPalEmulatorData({ seed: "none" });
+
+    expect(await offlineSeedDeclined()).toBe(true);
+    await ensureOfflineSeed();
+    expect(await hasPayments()).toBe(false);
+    await post();
+    expect(await offlineSeedDeclined()).toBe(false);
   });
 
   it("copies rows still in the write-ahead log (#868)", async () => {

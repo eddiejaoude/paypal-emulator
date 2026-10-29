@@ -5,7 +5,7 @@ import {
   getPaymentById,
   resetAllPayPalEmulatorData,
 } from "@/lib/sync-store";
-import { ensureOfflineSeed, setOfflineSeedDeclined } from "@/lib/emulator/seed";
+import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import {
   parseResetSeed,
   RESET_SEED_REFUSAL,
@@ -47,10 +47,11 @@ export type ResetDataResult =
  * (#274, and see instrumentation.ts for the boot-time half of it).
  *
  * `seed: "none"` (#1258) leaves an offline store empty instead, for a test
- * suite that starts from nothing. That choice is stored
- * (setOfflineSeedDeclined), because `ensureOfflineSeed()` refills an empty
- * offline store on the next emulator request, render or boot. A plain reset
- * clears it again. Anything other than the two values is refused before
+ * suite that starts from nothing. That choice is stored in the file, in the
+ * same transaction as the deletes (resetAllPayPalEmulatorData), because
+ * `ensureOfflineSeed()` refills an empty offline store on the next emulator
+ * request, render or boot. A plain reset clears it again. Anything other
+ * than the two values is refused before
  * anything is deleted: a Server Action is a public endpoint, so the
  * TypeScript type of `options` is no guarantee.
  *
@@ -82,10 +83,13 @@ export async function resetAllData(options?: {
   const seed = parseResetSeed(options?.seed);
   if (!seed) return fail(RESET_SEED_REFUSAL);
 
-  const { env, backup, removedFiles } = await resetAllPayPalEmulatorData();
+  // The seed choice is written in the same transaction as the deletes
+  // (resetAllPayPalEmulatorData), so the reseed below, and any other
+  // ensureOfflineSeed() racing it, reads the choice with the empty store.
+  const { env, backup, removedFiles } = await resetAllPayPalEmulatorData({
+    seed,
+  });
   const offline = env === "offline";
-  // Stored or cleared before the reseed below reads it.
-  if (offline) await setOfflineSeedDeclined(seed === "none");
   await ensureOfflineSeed();
   refreshDashboard({ broadcast: true });
 

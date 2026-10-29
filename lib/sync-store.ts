@@ -12,15 +12,16 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import type { Row } from "@libsql/client";
+import type { InStatement, Row } from "@libsql/client";
 import {
   backupEnvDb,
   currentDbEnv,
   getDb,
   getDbForEnv,
+  OFFLINE_SEED_DECLINED_KEY,
   removeOrphanedEnvDbs,
 } from "./db";
-import { RESET_TABLES } from "./data-reset";
+import { RESET_TABLES, type ResetSeed } from "./data-reset";
 import type { DbEnv } from "./state-store";
 import { roundMinorUnits, type Money } from "./money";
 import { parseEnum, parseJson } from "./row-parse";
@@ -2518,7 +2519,9 @@ export async function getSyncRunTotals(): Promise<{
  * store held nothing to copy) and the orphaned files it swept, for the
  * control route, the MCP tool and the card to report.
  */
-export async function resetAllPayPalEmulatorData(): Promise<{
+export async function resetAllPayPalEmulatorData(
+  options: { seed?: ResetSeed } = {},
+): Promise<{
   env: DbEnv;
   backup: string | null;
   removedFiles: string[];
@@ -2527,8 +2530,32 @@ export async function resetAllPayPalEmulatorData(): Promise<{
   const env = currentDbEnv();
   const backup = await backupEnvDb(env);
   const db = await getDbForEnv(env);
+  // An offline reset stores or clears the "keep it empty" choice in the SAME
+  // transaction as the deletes: written afterwards, an ensureOfflineSeed()
+  // landing in between (the app under test, a render, the boot) saw an empty
+  // store with no choice recorded and reseeded it.
+  const seedChoice: InStatement[] =
+    env !== "offline"
+      ? []
+      : options.seed === "none"
+        ? [
+            {
+              sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+              args: [OFFLINE_SEED_DECLINED_KEY, nowIso()],
+            },
+          ]
+        : [
+            {
+              sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+              args: [OFFLINE_SEED_DECLINED_KEY],
+            },
+          ];
   await db.batch(
-    Object.keys(RESET_TABLES).map((table) => `DELETE FROM ${table}`),
+    [
+      ...Object.keys(RESET_TABLES).map((table) => `DELETE FROM ${table}`),
+      ...seedChoice,
+    ],
     "write",
   );
   const removedFiles = await removeOrphanedEnvDbs();

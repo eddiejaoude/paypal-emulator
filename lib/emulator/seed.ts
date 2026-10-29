@@ -10,7 +10,7 @@
  *
  * Re-runs automatically whenever the payments table is empty (e.g. after a
  * data reset), so offline mode is always self-healing, unless the developer
- * asked for an empty store with a `seed=none` reset (setOfflineSeedDeclined).
+ * asked for an empty store with a `seed=none` reset (offlineSeedDeclined).
  * Re-seeding refreshes the SAMPLE rows only — received webhook events and
  * genuinely-recorded API requests survive it.
  *
@@ -94,7 +94,11 @@ export async function seedOfflineData(trigger: SyncTrigger): Promise<void> {
   }
   // Loading the samples is the developer's answer to "keep it empty": a
   // "Reload samples" click or a plain reset both end that choice.
-  await setOfflineSeedDeclined(false);
+  const db = await getDb();
+  await db.execute({
+    sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+    args: [OFFLINE_SEED_DECLINED_KEY],
+  });
   const startedAt = nowIso();
 
   // "Reload samples" genuinely means everything, orders the developer
@@ -537,28 +541,12 @@ export async function ensureOfflineSeed(): Promise<void> {
 }
 
 /**
- * Record, or forget, that the developer asked for an empty offline store
- * (`seed=none` on `POST /api/paypal-emulator/reset` or MCP `reset_data`).
- * Writes the current database, so only call it offline; the reset action is
- * the one caller that sets it, and `seedOfflineData()` clears it.
+ * Whether the developer asked for an empty offline store (`seed=none` on
+ * `POST /api/paypal-emulator/reset` or MCP `reset_data`) and no sample load
+ * has ended that choice since. The reset writes the marker in the same
+ * transaction as its deletes (resetAllPayPalEmulatorData in
+ * lib/sync-store.ts); `seedOfflineData()` deletes it.
  */
-export async function setOfflineSeedDeclined(declined: boolean): Promise<void> {
-  const db = await getDb();
-  await db.execute(
-    declined
-      ? {
-          sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-          args: [OFFLINE_SEED_DECLINED_KEY, nowIso()],
-        }
-      : {
-          sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
-          args: [OFFLINE_SEED_DECLINED_KEY],
-        },
-  );
-}
-
-/** Whether {@link setOfflineSeedDeclined} is in force for the current file. */
 export async function offlineSeedDeclined(): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute({
