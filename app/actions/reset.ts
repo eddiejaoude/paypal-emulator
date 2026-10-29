@@ -5,7 +5,12 @@ import {
   getPaymentById,
   resetAllPayPalEmulatorData,
 } from "@/lib/sync-store";
-import { ensureOfflineSeed } from "@/lib/emulator/seed";
+import { ensureOfflineSeed, setOfflineSeedDeclined } from "@/lib/emulator/seed";
+import {
+  parseResetSeed,
+  RESET_SEED_REFUSAL,
+  type ResetData,
+} from "@/lib/data-reset";
 import {
   type ActionResult,
   assertLocalRequest,
@@ -16,11 +21,15 @@ import {
 import { isPayPalId } from "@/lib/action-input";
 import { OBSERVED_PAYMENT_SOURCES, type PaymentSource } from "@/types";
 
+/** What {@link resetAllData} answers: the reset's report, or the refusal. */
+export type ResetDataResult =
+  ({ success: true } & ResetData) | { success: false; error: string };
+
 /**
- * Server Action — factory-resets PayPal Emulator's local store (synced data,
- * subscribers, webhook events, sync history, and saved settings) in one
- * transaction, matching the "delete everything" promise the Settings danger
- * zone makes.
+ * Server Action — factory-resets the current environment's local store: every
+ * table `RESET_TABLES` names (lib/data-reset.ts), in one transaction, after a
+ * backup copy of the file (see resetAllPayPalEmulatorData). Behind the
+ * Settings card, `POST /api/paypal-emulator/reset` and MCP `reset_data`.
  *
  * `refreshDashboard({ broadcast: true })` revalidates the whole dashboard
  * layout so every page re-renders immediately, and emits REFRESH_UI so all
@@ -37,25 +46,60 @@ import { OBSERVED_PAYMENT_SOURCES, type PaymentSource } from "@/types";
  * right. That window was captured as a screenshot baseline once already
  * (#274, and see instrumentation.ts for the boot-time half of it).
  *
- * Offline-gated inside `ensureOfflineSeed()`: resetting a sandbox leaves a
- * genuinely never-synced environment, which is what its own reset means.
+ * `seed: "none"` (#1258) leaves an offline store empty instead, for a test
+ * suite that starts from nothing. That choice is stored
+ * (setOfflineSeedDeclined), because `ensureOfflineSeed()` refills an empty
+ * offline store on the next emulator request, render or boot. A plain reset
+ * clears it again. Anything other than the two values is refused before
+ * anything is deleted: a Server Action is a public endpoint, so the
+ * TypeScript type of `options` is no guarantee.
  *
- * The delete has no undo, so the request has to be this machine's own:
- * `assertLocalRequest` refuses a tunnelled or cross-origin invocation rather
- * than leaving that to proxy.ts alone (#24).
+ * Offline-gated inside `ensureOfflineSeed()`: resetting a sandbox leaves a
+ * genuinely never-synced environment, which is what its own reset means, so
+ * a sandbox reset reports `seeded: false` whatever `seed` says.
+ *
+ * The delete is the developer's to ask for, so the request has to be this
+ * machine's own: `assertLocalRequest` refuses a tunnelled or cross-origin
+ * invocation rather than leaving that to proxy.ts alone (#24).
  *
  * Returns a result rather than nothing since #292: the sandbox snapshot
  * refuses a reset, and a refusal that only throws would reach the Settings
  * card as the generic fallback instead of the sentence naming the snapshot.
+ * A failed backup or delete still throws: it is not a refusal, and the
+ * control route answers it as a 500 rather than a 409.
+ *
+ * The result is a union rather than an `ActionResult<…>` with every field
+ * optional, as `ExplorerSendResult` in app/actions/explorer.ts is: the route
+ * and the MCP tool answer the success fields as a contract, and optional
+ * fields would let a success arrive without them.
  */
-export async function resetAllData(): Promise<ActionResult> {
+export async function resetAllData(options?: {
+  seed?: unknown;
+}): Promise<ResetDataResult> {
   await assertLocalRequest("data reset");
   const frozen = refuseInSnapshot("Resetting PayPal Emulator's data");
   if (frozen) return frozen;
-  await resetAllPayPalEmulatorData();
+  const seed = parseResetSeed(options?.seed);
+  if (!seed) return fail(RESET_SEED_REFUSAL);
+
+  const { env, backup, removedFiles } = await resetAllPayPalEmulatorData();
+  const offline = env === "offline";
+  // Stored or cleared before the reseed below reads it.
+  if (offline) await setOfflineSeedDeclined(seed === "none");
   await ensureOfflineSeed();
   refreshDashboard({ broadcast: true });
-  return { success: true };
+
+  const seeded = offline && seed === "samples";
+  const data: ResetData = offline
+    ? { environment: "offline", seeded, backup, removedFiles }
+    : {
+        environment: "sandbox",
+        profileId: env.sandbox,
+        seeded,
+        backup,
+        removedFiles,
+      };
+  return { success: true, ...data };
 }
 
 /**

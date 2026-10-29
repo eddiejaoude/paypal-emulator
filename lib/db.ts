@@ -2,8 +2,15 @@ import "server-only";
 
 import { createClient, type Client, type InStatement } from "@libsql/client";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { RESET_BACKUPS_KEPT, RESET_TABLES } from "@/lib/data-reset";
 import { dataDir } from "@/lib/env-flags";
 import {
   type DbEnv,
@@ -223,13 +230,114 @@ async function closeEnvDb(path: string): Promise<void> {
   }
 }
 
-/** Unlink a database file and the two sidecars WAL mode keeps beside it. */
+/**
+ * Unlink a database file, the two sidecars WAL mode keeps beside it, and the
+ * reset's backups of it (`backupEnvDb`). The backups go too because every
+ * caller is deleting the data for good: "Also delete its data" on a profile,
+ * and the orphan sweep of a file nothing can open. A `.bak` left behind
+ * would be the same rows under another name.
+ */
 function removeDbFiles(path: string): void {
   for (const suffix of ["", "-wal", "-shm"]) {
     // force: a sidecar only exists while the file is open, and a clean close
     // removes it — its absence is the normal case, not an error.
     rmSync(`${path}${suffix}`, { force: true });
   }
+  for (const name of listBackups(path, { partial: true })) {
+    rmSync(join(dirname(path), name), { force: true });
+  }
+}
+
+// ─── Backups ───────────────────────────────────────────────────────────────
+//
+// "Reset all data" copies the environment's file before it deletes anything
+// (#1258), so a reset run by a test suite or an agent against the wrong data
+// dir is recoverable by hand (README "Syncing your data").
+
+/**
+ * The stamp in a backup's name: the UTC instant in ISO 8601 basic format, to
+ * the millisecond (`20261029T021500.123Z`). Fixed width, so the names of one
+ * file's backups sort oldest first; milliseconds, so a suite that resets
+ * several times a second does not write two backups over each other.
+ */
+const BACKUP_STAMP = String.raw`\d{8}T\d{6}\.\d{3}Z`;
+
+/**
+ * The basenames of one database file's backups, oldest first.
+ * `<file>.<stamp>.bak`, matched whole and anchored on the file's own name, so
+ * `sandbox.a.db`'s backups are never confused with another profile's, even
+ * one whose id starts the same way. `partial` adds the `.bak.tmp` a crashed
+ * backup can leave, which only a delete should see.
+ */
+function listBackups(
+  dbPath: string,
+  opts: { partial?: boolean } = {},
+): string[] {
+  const dir = dirname(dbPath);
+  if (!existsSync(dir)) return [];
+  const file = basename(dbPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(
+    `^${file}\\.${BACKUP_STAMP}\\.bak${opts.partial ? "(\\.tmp)?" : ""}$`,
+  );
+  return readdirSync(dir)
+    .filter((name) => pattern.test(name))
+    .sort();
+}
+
+/**
+ * Write a consistent copy of an environment's database to
+ * `<file>.<stamp>.bak` in the data directory, keep the
+ * {@link RESET_BACKUPS_KEPT} newest copies of that one file, and return the
+ * new copy's basename. Returns null, writing nothing, when every table the
+ * reset empties is already empty: a run of resets on an empty store would
+ * otherwise rotate the last copy that held anything out of the directory.
+ *
+ * `VACUUM INTO` on the open client, never a file copy: rows committed since
+ * the last checkpoint live in `<file>-wal`, and a copy of the `.db` alone
+ * would miss them (#868, the section on the write-ahead log below). The copy
+ * is written under a `.tmp` name and renamed into place, so a crash never
+ * leaves a half-written `.bak` that looks like a good one.
+ *
+ * Throws when the copy fails, and the reset then deletes nothing: a reset
+ * that promises a backup must not run without one.
+ */
+export async function backupEnvDb(env: DbEnv): Promise<string | null> {
+  const path = envDbPath(env);
+  const client = await openDb(env);
+  const probe = await client.execute(
+    `SELECT ${Object.keys(RESET_TABLES)
+      .map((table) => `EXISTS (SELECT 1 FROM ${table})`)
+      .join(" OR ")} AS has_rows`,
+  );
+  if (Number(probe.rows[0]?.has_rows ?? 0) === 0) return null;
+
+  // nowIso() with the separators dropped: 2026-10-29T02:15:00.123Z becomes
+  // 20261029T021500.123Z, the shape BACKUP_STAMP matches.
+  const name = `${basename(path)}.${nowIso().replace(/[-:]/g, "")}.bak`;
+  const target = join(dirname(path), name);
+  const partial = `${target}.tmp`;
+  // `recursive` so the cleanup cannot throw over the cause: the `.tmp` name
+  // is this function's own, and whatever stands there is a leftover.
+  const cleanUp = { force: true, recursive: true };
+  try {
+    // VACUUM INTO refuses a target that already exists and is not empty.
+    rmSync(partial, cleanUp);
+    await client.execute({ sql: `VACUUM INTO ?`, args: [partial] });
+    renameSync(partial, target);
+  } catch (err) {
+    rmSync(partial, cleanUp);
+    throw new Error(
+      `the backup of ${basename(path)} could not be written, so nothing ` +
+        `was deleted (${err instanceof Error ? err.message : String(err)})`,
+      { cause: err },
+    );
+  }
+
+  const backups = listBackups(path);
+  for (const old of backups.slice(0, -RESET_BACKUPS_KEPT)) {
+    rmSync(join(dirname(path), old), { force: true });
+  }
+  return name;
 }
 
 /**
@@ -403,7 +511,12 @@ export function withDbEnv<T>(env: DbEnv, fn: () => T): T {
   return envOverride.run(env, fn);
 }
 
-function currentEnv(): DbEnv {
+/**
+ * The environment `getDb()` opens right now: an active `withDbEnv` override,
+ * else the mode. Exported for the callers that have to name the file as
+ * well as query it, such as the reset backing it up first.
+ */
+export function currentDbEnv(): DbEnv {
   return envOverride.getStore() ?? resolveDbEnv();
 }
 
@@ -623,7 +736,7 @@ async function checkpointLiveDbs(): Promise<void> {
  * call it in place of the old `db` singleton + `await ensureSchema()`.
  */
 export async function getDb(): Promise<Client> {
-  return openDb(currentEnv());
+  return openDb(currentDbEnv());
 }
 
 /** The client for an EXPLICIT environment — for routing by what data IS. */
@@ -639,6 +752,17 @@ export async function getDbForEnv(env: DbEnv): Promise<Client> {
  * is read and written through lib/activity-store.ts.
  */
 export const ACTIVITY_SEEN_KEY = "activity_seen_at";
+
+/**
+ * Set in the offline file while the developer has asked for an EMPTY offline
+ * store (`seed=none` on the reset, #1258). `ensureOfflineSeed()` otherwise
+ * refills an empty offline store on the next emulator request, dashboard
+ * render or boot, so the choice has to be stored to stick. It is a row of
+ * `paypal_emulator_config`, which the reset does not empty, and
+ * `seedOfflineData()` deletes it, so "Reload samples" and a plain reset both
+ * bring the samples back.
+ */
+export const OFFLINE_SEED_DECLINED_KEY = "offline_seed_declined";
 
 /**
  * The same, for the API Requests page. Read and written through

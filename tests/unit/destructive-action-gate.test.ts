@@ -38,7 +38,11 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 // ─── The work each action guards ─────────────────────────────────────────────
 
-const resetAllPayPalEmulatorData = vi.fn(async () => {});
+const resetAllPayPalEmulatorData = vi.fn(async () => ({
+  env: "offline" as const,
+  backup: null,
+  removedFiles: [],
+}));
 /**
  * The scoped delete behind `removeObservedPayment`, and the lookup in front
  * of it. Both are mocked here for the same reason the wipe is: this file's
@@ -59,8 +63,11 @@ vi.mock("@/lib/sync-store", () => ({
 // file's subject is the gate in front of the work, and the real seeder reads
 // the sync-store this file has replaced.
 const ensureOfflineSeed = vi.fn(async () => {});
+const setOfflineSeedDeclined = vi.fn(async (_declined: boolean) => {});
 vi.mock("@/lib/emulator/seed", () => ({
   ensureOfflineSeed: () => ensureOfflineSeed(),
+  setOfflineSeedDeclined: (declined: boolean) =>
+    setOfflineSeedDeclined(declined),
 }));
 
 const IDLE: TunnelState = {
@@ -160,7 +167,13 @@ describe("assertLocalRequest", () => {
 describe("resetAllData", () => {
   it("wipes the store, then reloads the samples, for this machine's own request", async () => {
     const { resetAllData } = await import("@/app/actions/reset");
-    await expect(resetAllData()).resolves.toEqual({ success: true });
+    await expect(resetAllData()).resolves.toEqual({
+      success: true,
+      environment: "offline",
+      seeded: true,
+      backup: null,
+      removedFiles: [],
+    });
     expect(resetAllPayPalEmulatorData).toHaveBeenCalledTimes(1);
     // The reseed is part of the action, not of the next page load: a render
     // that lands on the emptied store answers from the pre-sync fallback,

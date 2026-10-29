@@ -1,10 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { type Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { authed, MOCK } from "./support/api";
+import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { DEAD_FORWARD_PORT, DEAD_FORWARD_URL } from "./support/ports";
 import { settingsUrl } from "./support/settings";
-import { SAMPLE_EMAILS } from "@/lib/sample-ids";
+import { SAMPLE_EMAILS, SAMPLE_ORDERS } from "@/lib/sample-ids";
 import {
   FORWARD_TARGET_ENV_LOCKED,
   shadowedTargetNotice,
@@ -196,9 +198,16 @@ test.describe("Reset all data", () => {
       .getByRole("button", { name: "Yes, delete offline data" })
       .click();
 
-    await expect(page.getByText("Offline data cleared.")).toBeVisible({
-      timeout: 30_000,
-    });
+    const done = page.getByText("Offline data cleared.");
+    await expect(done).toBeVisible({ timeout: 30_000 });
+
+    // The panel names the copy the reset saved first (#1258), and the copy
+    // is really there, beside the database it was taken from.
+    const backup = /offline\.db\.\d{8}T\d{6}\.\d{3}Z\.bak/.exec(
+      (await done.textContent()) ?? "",
+    )?.[0];
+    expect(backup, "the done panel names a .bak file").toBeDefined();
+    expect(existsSync(`${DATA_DIR}/${backup}`)).toBe(true);
 
     // The stored delivery is gone — this is the claim the danger zone makes.
     await page.goto("/dashboard/webhooks");
@@ -261,6 +270,76 @@ test.describe("Reset all data", () => {
     expect(existsSync(`${live}-wal`)).toBe(false);
     // And the one it would have had to guess about is exactly where it was.
     expect(existsSync(unattributed)).toBe(true);
+  });
+
+  test("the confirm stays accessible and wraps at 320 pixels", async ({
+    page,
+  }) => {
+    // The strip now lists eleven categories, four kept things and the backup
+    // rule, so it has to wrap on the narrowest phone width (#1258).
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(settingsUrl("maintenance"));
+    await page.getByRole("button", { name: "Reset all data" }).click();
+
+    const strip = page
+      .getByRole("alert")
+      .filter({ hasText: /permanently delete/ });
+    await expect(strip).toContainText("health history");
+    await expect(strip).toContainText("keeps the two newest copies");
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "Settings, Maintenance with the reset confirm open",
+    );
+    const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+
+    // Cancel: this test only reads the strip.
+    await page.getByRole("button", { name: "Cancel" }).click();
+  });
+});
+
+/**
+ * The control routes over real HTTP (#1258): the verbs Next.js answers for
+ * them, and a `seed=none` reset that a dashboard render does not undo. The
+ * store-level cases are in tests/unit/reset-route.test.ts.
+ */
+test.describe("Control API", () => {
+  test("a seed=none reset survives a dashboard render, and a plain reset seeds again", async ({
+    page,
+  }) => {
+    expect(
+      (await page.request.get("/api/paypal-emulator/reset")).status(),
+    ).toBe(405);
+
+    const empty = await page.request.post(
+      "/api/paypal-emulator/reset?seed=none",
+    );
+    expect(empty.status()).toBe(200);
+    expect(await empty.json()).toMatchObject({
+      environment: "offline",
+      seeded: false,
+    });
+
+    // A render, the readiness probe and an emulator request all run the
+    // offline self-heal, and none of them may bring the samples back.
+    await page.goto("/dashboard/payments");
+    const ready = await page.request.get("/api/paypal-emulator/ready");
+    expect(await ready.json()).toEqual({ ready: true, mode: "offline" });
+    const sampleOrder = `${MOCK}/v2/checkout/orders/${SAMPLE_ORDERS.chenCaptured}`;
+    const headers = await authed(page.request);
+    expect((await page.request.get(sampleOrder, { headers })).status()).toBe(
+      404,
+    );
+
+    const plain = await page.request.post("/api/paypal-emulator/reset");
+    expect(await plain.json()).toMatchObject({ seeded: true });
+    expect((await page.request.get(sampleOrder, { headers })).status()).toBe(
+      200,
+    );
   });
 });
 

@@ -1,0 +1,128 @@
+# Control API
+
+A test suite or a coding agent that drives PayPal Emulator needs three things the dashboard does with clicks: reset the store between tests, wait until PayPal Emulator is ready, and read how to wire an app to it. The control routes do those over plain HTTP, so a suite in any language can call them. They live under `/api/paypal-emulator/`, never under `/v1` or `/v2`, so nothing mistakes them for a PayPal API, and none of them calls PayPal.
+
+The same reset is the MCP tool `reset_data` for an agent connected to the [MCP server](/docs/mcp).
+
+## Who may call them
+
+PayPal Emulator binds `127.0.0.1`, and every control route checks the request itself as well:
+
+- **Host.** The `Host` header must be loopback (`localhost`, `127.0.0.1` or `[::1]`) and no Cloudflare edge header may be present. A request through the webhook tunnel, or to a server started with `-H 0.0.0.0` from another machine, is refused with `403 PAYPAL_EMULATOR_FORBIDDEN_HOST`.
+- **Origin, for a route that changes anything.** `POST` routes also refuse an `Origin` header that is not loopback, with `403 PAYPAL_EMULATOR_FORBIDDEN_ORIGIN`, so a web page open in your browser cannot reset your data. `curl`, a test runner and server-side code send no `Origin` and pass.
+
+There is no token: anything on your machine that can reach the port is trusted, as it is for the dashboard.
+
+## Errors
+
+Every refusal has the same JSON body, a stable `name` to branch on and a `message` to show:
+
+```json
+{
+  "name": "PAYPAL_EMULATOR_BAD_REQUEST",
+  "message": "seed must be \"samples\" (reload the sample dataset, the default) or \"none\" (leave the offline store empty). Nothing was deleted."
+}
+```
+
+A verb a route does not serve answers `405`.
+
+## Reset the store
+
+`POST /api/paypal-emulator/reset` deletes the current environment's data, exactly as **Reset all data** in Settings does: synced PayPal records, subscribers, received webhook events, sync history, disputes, shipment trackers, saved payment methods, recorded API requests, journeys, workflow runs and health history. It keeps the data of the sandbox profiles you are not in, your sandbox apps and their credentials, saved workflows and shared settings. No body is needed.
+
+```bash
+curl -X POST http://127.0.0.1:2999/api/paypal-emulator/reset
+```
+
+```json
+{
+  "environment": "offline",
+  "seeded": true,
+  "backup": "offline.db.20261029T021500.123Z.bak",
+  "removedFiles": []
+}
+```
+
+- `seed`, in the query string, says what an offline store holds afterwards. Absent or `samples` reloads the sample dataset. `none` leaves it empty, and it stays empty across emulator requests, dashboard renders and restarts until the next plain reset or **Reload samples**. A sandbox reset never seeds, so it answers `"seeded": false` whatever `seed` says, plus the `profileId` it emptied.
+- `backup` is the copy of the database the reset saved in the data directory before deleting anything, or `null` when the store held no rows to copy. The two newest copies of each database file are kept. README "Syncing your data" says how to restore one.
+- `removedFiles` names database files nothing can open any more (the file of a deleted sandbox profile, a `live.db` from an older release) that the reset deleted from the data directory.
+
+| Answer                              | When                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `200`                               | Reset. The body above.                                                           |
+| `400 PAYPAL_EMULATOR_BAD_REQUEST`   | `seed` is not `samples` or `none`. Nothing was deleted.                          |
+| `409 PAYPAL_EMULATOR_RESET_REFUSED` | The sandbox snapshot is showing, which refuses every write. Nothing was deleted. |
+| `500 PAYPAL_EMULATOR_RESET_FAILED`  | The backup or the delete failed. The message carries the cause.                  |
+
+## Wait until it is ready
+
+`GET /api/paypal-emulator/ready` answers once the current environment's database is open and, offline, the sample dataset is loaded, so a request you make next sees it. It makes no network call and never asks PayPal for a token.
+
+```bash
+curl http://127.0.0.1:2999/api/paypal-emulator/ready
+```
+
+```json
+{ "ready": true, "mode": "offline" }
+```
+
+A database that cannot open answers `503 PAYPAL_EMULATOR_NOT_READY` with the cause. Before the server is listening there is no answer at all, so a wait loop treats a refused connection as "not yet".
+
+## Read the wiring
+
+`GET /api/paypal-emulator/wiring` answers the values PayPal Emulator prints when it starts, as JSON: where to point your app, the emulator's base URL, the API target, the webhook forward target, and the dashboard and MCP URLs. It answers on CI too, where the printed block is switched off.
+
+```bash
+curl http://127.0.0.1:2999/api/paypal-emulator/wiring
+```
+
+```json
+{
+  "origin": "http://localhost:2999",
+  "proxyBaseUrl": "http://localhost:2999/api/paypal",
+  "emulatorBaseUrl": "http://localhost:2999/api/mock",
+  "target": { "kind": "emulator", "pinned": false },
+  "forward": null,
+  "mcpEnabled": false,
+  "dashboardUrl": "http://localhost:2999/dashboard",
+  "mcpUrl": "http://localhost:2999/api/mcp",
+  "emulatorCredentials": {
+    "clientId": "paypal-emulator-mock",
+    "clientSecret": "paypal-emulator-mock"
+  }
+}
+```
+
+`emulatorCredentials` is the documented pair the emulator accepts, and it is there only while the API target is the emulator. On a sandbox target it is absent: your app uses its own sandbox app's client id and secret, and this route never returns a stored credential. `forward` is `{ "url", "source" }` when a forward target is set, with `source` `"env"` or `"settings"`.
+
+## In a test suite
+
+Wait for PayPal Emulator once, then reset before each test. With Vitest or Jest:
+
+```ts
+const BASE = "http://127.0.0.1:2999";
+
+beforeAll(async () => {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    try {
+      const res = await fetch(`${BASE}/api/paypal-emulator/ready`);
+      if (res.ok) break;
+    } catch {
+      // Not listening yet.
+    }
+    if (Date.now() > deadline)
+      throw new Error("PayPal Emulator did not become ready.");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+});
+
+beforeEach(async () => {
+  const res = await fetch(`${BASE}/api/paypal-emulator/reset?seed=none`, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error((await res.json()).message);
+});
+```
+
+`seed=none` starts every test from an empty store. Leave it off when your tests expect the sample dataset. Every reset of a store that holds rows writes a backup, and only the two newest are kept, so a suite resetting before each test soon rotates out the copies of anything you made by hand. Run the suite against its own data directory by starting that PayPal Emulator with `PAYPAL_EMULATOR_DATA_DIR` set, rather than against the one you develop in.

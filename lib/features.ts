@@ -496,6 +496,13 @@ export const FEATURES: Feature[] = [
     area: "Tooling & automation",
   },
   {
+    title: "Control API",
+    summary:
+      "Loopback-only HTTP routes for a test suite: reset the current environment (after saving a backup copy, optionally leaving it empty), wait until PayPal Emulator is ready, and read its wiring as JSON. The reset is also the MCP tool reset_data.",
+    href: "/docs/control-api",
+    area: "Tooling & automation",
+  },
+  {
     title: "Connect wizard",
     summary:
       "Copy-paste snippets for the official @paypal/paypal-server-sdk and for talking to the emulator, plus the two credential values that move you from the emulator to PayPal's sandbox with the same base URL.",
