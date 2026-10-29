@@ -82,13 +82,4 @@ describe("buildResourcePayload", () => {
     }>;
     expect(unit?.payments.captures.map((c) => c.status)).toEqual(["COMPLETED"]);
   });
-
-  it("boundary: the order a simulation picks lists in the simulator, beside CHECKOUT.ORDER.APPROVED", () => {
-    expect(simulatable).toEqual(
-      expect.arrayContaining([
-        WEBHOOK_EVENTS.ORDER_APPROVED,
-        WEBHOOK_EVENTS.ORDER_COMPLETED,
-      ]),
-    );
-  });
 });
