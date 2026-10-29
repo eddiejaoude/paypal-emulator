@@ -98,3 +98,7 @@ A plan card reads **No fixed price** when the plan's regular billing cycle state
 **Suspend**, **Reactivate**, **Change plan** and **Cancel subscription** buttons appear per row, and only where the status allows them: suspend needs `ACTIVE`, reactivate needs `SUSPENDED`, change plan (revise) needs `ACTIVE`, and cancel accepts anything not already over. A `CANCELLED`, `EXPIRED` or `UNKNOWN` row shows its status in words and no buttons at all, because every call would come back `422 SUBSCRIPTION_STATUS_INVALID`. Cancel takes a two-step confirm, because on real PayPal it cannot be undone. Offline they drive the emulator's endpoints (same guards, same webhooks); with real credentials they call the real Subscriptions API and mirror the new status locally.
 
 > Want the whole arc in one click: activation, renewals, failure, suspension, recovery? Run the **"A subscriber's first quarter"** [scenario](/docs/scenarios).
+
+## A runnable app
+
+The [Next.js subscriptions example](/docs/examples/nextjs-subscriptions) is a separate app that does all of this from the outside: it subscribes to the catalog's `pro-monthly` plan, returns on `subscription_id`, verifies every delivery, finds renewals through `billing_agreement_id` and refunds through `sale_id`, and collects the outstanding balance after **Fail payment**. Its webhook handler is the one to read before writing your own.

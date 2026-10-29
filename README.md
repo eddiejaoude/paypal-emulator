@@ -142,7 +142,7 @@ While the storefront is not running, the dashboard sidebar says so under **Open 
 
 Open [127.0.0.1:2998](http://127.0.0.1:2998). Create the fixed-price order, approve it on PayPal Emulator's local buyer page, and capture it back in the storefront. PayPal Emulator records the API calls, payment, and signed webhook throughout the flow.
 
-The storefront runs on port `2998`; PayPal Emulator remains on `2999`. See the [demo README](examples/nextjs-checkout/README.md) for configuration and validation commands.
+The storefront runs on port `2998`; PayPal Emulator remains on `2999`. See the [demo README](examples/nextjs-checkout/README.md) for configuration and validation commands. A second independent app, `examples/nextjs-subscriptions` on port `2997`, sells the `pro-monthly` plan from `paypal.catalog.ts` as a PayPal subscription and runs its renewals, a failed payment and cancellation from verified webhooks: start PayPal Emulator with `PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2997/api/webhooks/paypal`, select **Apply to offline emulator** on the [Catalog](http://localhost:2999/dashboard/catalog) page, then follow its [README](examples/nextjs-subscriptions/README.md) or Part E of [DEMO.md](DEMO.md).
 
 ## Run PayPal's v6 web SDK sample against PayPal Emulator
 
@@ -419,7 +419,7 @@ paypal-emulator/
 │   │   └── health/              # forward-target and example-store: is your app, or the bundled store, up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 24 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 25 pages
 │   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
 │   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
 │   └── dashboard/

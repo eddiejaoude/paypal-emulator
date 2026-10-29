@@ -32,6 +32,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/cassettes", "Cassettes: record & replay"],
   ["/docs/mcp", "MCP server"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
+  ["/docs/examples/nextjs-subscriptions", "Next.js subscriptions example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
 ];
 
@@ -422,9 +423,9 @@ test.describe("Docs", () => {
     await expect(voidRow).toContainText("credentialed Orders v2 runs for #691");
   });
 
-  // The example lives in its own nav section and is linked from the index, so
-  // neither route into it depends on the reader knowing the URL.
-  test("the Examples section and the index both reach the example", async ({
+  // Each example app lives in the nav's Examples section and is linked from
+  // the index, so neither route into it depends on the reader knowing the URL.
+  test("the Examples section and the index both reach each example app", async ({
     page,
   }) => {
     await page.goto("/docs");
@@ -442,6 +443,25 @@ test.describe("Docs", () => {
       .getByRole("link", { name: "Next.js checkout" })
       .click();
     await waitForSoftNavigation(page, /\/docs\/examples\/nextjs-checkout$/);
+
+    await nav.getByRole("link", { name: "Next.js subscriptions" }).click();
+    await waitForSoftNavigation(
+      page,
+      /\/docs\/examples\/nextjs-subscriptions$/,
+    );
+    await expect(
+      page.getByRole("cell", { name: "PAYMENT.SALE.COMPLETED", exact: true }),
+    ).toBeVisible();
+
+    await page.goto("/docs");
+    await page
+      .locator("article")
+      .getByRole("link", { name: "Next.js subscriptions" })
+      .click();
+    await waitForSoftNavigation(
+      page,
+      /\/docs\/examples\/nextjs-subscriptions$/,
+    );
   });
 });
 

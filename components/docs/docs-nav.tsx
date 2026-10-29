@@ -54,6 +54,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
     title: "Examples",
     items: [
       ["/docs/examples/nextjs-checkout", "Next.js checkout"],
+      ["/docs/examples/nextjs-subscriptions", "Next.js subscriptions"],
       ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample"],
     ],
   },

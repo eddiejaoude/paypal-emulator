@@ -531,7 +531,10 @@ const TEXT_BINDING = /(?:label|title|text|caption|cta|copy)s?$/i;
 const COPY_MODULES = new Set(["lib/mode-copy.ts"]);
 
 /**
- * Every tracked source that can render a label.
+ * Every tracked source that can render a label: PayPal Emulator's own, and
+ * the example apps' (`examples/<app>/src`), whose docs pages quote the
+ * example's buttons the way every other page quotes PayPal Emulator's
+ * (#1227).
  *
  * Filtered by `existsSync` because the population is the INDEX: a file
  * deleted from the working tree but not yet staged is still tracked, and
@@ -542,6 +545,7 @@ const UI_SOURCES = [...TRACKED_FILES].filter(
   (file) =>
     (file.startsWith("app/") ||
       file.startsWith("components/") ||
+      /^examples\/[^/]+\/src\//.test(file) ||
       COPY_MODULES.has(file)) &&
     (file.endsWith(".ts") || file.endsWith(".tsx")) &&
     existsSync(join(ROOT, file)),
