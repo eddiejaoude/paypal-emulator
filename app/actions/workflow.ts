@@ -51,7 +51,6 @@ import { isReplayableMethod, normaliseReplayPath } from "@/lib/replay";
 import { sleep } from "@/lib/sleep";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 import { resolveTestLabMode } from "@/lib/test-lab";
-import { getEventsForResources } from "@/lib/webhook-store";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import {
   checkoutExampleWorkflow,
@@ -92,6 +91,7 @@ import {
   writeWorkflow,
   type GetWorkflowResult,
 } from "@/lib/workflow-store";
+import { findWebhookObservation } from "@/lib/workflow-webhook";
 
 const SURFACE = "workflow runner";
 
@@ -559,19 +559,7 @@ async function paypalEmulatorPorts(): Promise<RunnerPorts> {
         return { ok: false, error: failProxyUnreachable(host, err).error };
       }
     },
-    async findWebhook(eventType, resourceId) {
-      const events = await getEventsForResources([resourceId], 50);
-      // Oldest first, so the last match is the newest delivery.
-      const hit = events.filter((event) => event.type === eventType).at(-1);
-      if (!hit) return null;
-      return {
-        id: hit.id,
-        type: hit.type,
-        forwarded: hit.forwarded,
-        attempts: hit.attempts.length,
-        lastStatus: hit.attempts.at(-1)?.status ?? null,
-      };
-    },
+    findWebhook: findWebhookObservation,
     sleep,
     now: () => Date.now(),
     nowIso,

@@ -1,8 +1,8 @@
 # Control API
 
-A test suite or a coding agent that drives PayPal Emulator needs three things the dashboard does with clicks: reset the store between tests, wait until PayPal Emulator is ready, and read how to wire an app to it. The control routes do those over plain HTTP, so a suite in any language can call them. They live under `/api/paypal-emulator/`, never under `/v1` or `/v2`, so nothing mistakes them for a PayPal API, and none of them calls PayPal.
+A test suite or a coding agent that drives PayPal Emulator needs things the dashboard does with clicks: reset the store between tests, wait until PayPal Emulator is ready, read how to wire an app to it, fire a webhook at the app, and check which webhooks the app was sent and what it answered. The control routes do those over plain HTTP, so a suite in any language can call them. They live under `/api/paypal-emulator/`, never under `/v1` or `/v2`, so nothing mistakes them for a PayPal API, and none of them calls PayPal.
 
-The same reset is the MCP tool `reset_data` for an agent connected to the [MCP server](/docs/mcp).
+The same reset is the MCP tool `reset_data`, and the same fire is `fire_mock_webhook`, for an agent connected to the [MCP server](/docs/mcp).
 
 ## Who may call them
 
@@ -95,6 +95,106 @@ curl http://127.0.0.1:2999/api/paypal-emulator/wiring
 
 `emulatorCredentials` is the documented pair the emulator accepts, and it is there only while the API target is the emulator. On a sandbox target it is absent: your app uses its own sandbox app's client id and secret, and this route never returns a stored credential. `forward` is `{ "url", "source" }` when a forward target is set, with `source` `"env"` or `"settings"`.
 
+## Read webhook deliveries
+
+`GET /api/paypal-emulator/webhooks` lists the webhook deliveries PayPal Emulator stored in the current environment, newest first: the ones it fired at your app and the ones it received from PayPal. Each carries its forward attempts, so a test can see whether your handler was sent an event and what it answered.
+
+```bash
+curl "http://127.0.0.1:2999/api/paypal-emulator/webhooks?type=PAYMENT.CAPTURE.COMPLETED&resource=ORD-APCAP1&limit=1"
+```
+
+```json
+{
+  "events": [
+    {
+      "id": "WH-MOCK-1793290323000-ulx2v",
+      "type": "PAYMENT.CAPTURE.COMPLETED",
+      "receivedAt": "2026-10-29T16:12:03.000Z",
+      "resourceId": "CAP-APCAP1",
+      "resourceType": "capture",
+      "relatedOrderId": "ORD-APCAP1",
+      "forwarded": true,
+      "attempts": [
+        {
+          "timestamp": "2026-10-29T16:12:03.020Z",
+          "targetUrl": "http://localhost:3000/api/webhooks/paypal",
+          "status": 200,
+          "latencyMs": 14,
+          "transmissionId": "WH-MOCK-1793290323000-ulx2v",
+          "trigger": "delivery"
+        }
+      ],
+      "verification": "paypal-emulator-signed",
+      "origin": "local",
+      "verificationWebhookId": null,
+      "forwardBlockReason": null,
+      "processed": true,
+      "processedReason": null,
+      "faultCase": null
+    }
+  ],
+  "total": 1,
+  "limit": 1,
+  "offset": 0
+}
+```
+
+Every query parameter is optional:
+
+| Parameter  | What it takes                                                                                                                                                                                               |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`     | One event name in capitals, such as `PAYMENT.CAPTURE.COMPLETED`, at most 100 characters. Any name PayPal sends, not only the ones PayPal Emulator fires.                                                    |
+| `resource` | A PayPal id. Matches a delivery about that resource, and one that names it as its order (a capture's `supplementary_data.related_ids.order_id`) or its subscription (a sale's `billing_agreement_id`).      |
+| `since`    | An ISO 8601 date and time with a time zone, such as `2026-10-29T10:00:00Z`. Keeps the deliveries PayPal Emulator stored at or after it, so a polled delivery that PayPal dated earlier still counts as new. |
+| `limit`    | How many deliveries to answer, 1 to 200. Defaults to 50.                                                                                                                                                    |
+| `offset`   | How many matching deliveries to skip, for the next page. Defaults to 0.                                                                                                                                     |
+
+`total` is how many deliveries match, however many the page holds. An event never carries its body or headers: read one delivery's body from the emulator at `GET /api/mock/v1/notifications/webhooks-events/{id}`. In an attempt, `status` is what your handler answered, or `null` when it did not answer, and then `error` says why. `forwarded` is `true` once an attempt was answered with a 2xx.
+
+| Answer                                  | When                                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------------------- |
+| `200`                                   | The page above. No match is `"events": []` and `"total": 0`.                          |
+| `400 PAYPAL_EMULATOR_BAD_REQUEST`       | A parameter is malformed, given twice, or unknown. The message names it and its form. |
+| `500 PAYPAL_EMULATOR_STORE_UNAVAILABLE` | The database could not be read. The message carries the cause.                        |
+
+## Fire a webhook
+
+`POST /api/paypal-emulator/webhooks/fire` sends a PayPal Emulator-signed event to your forward target, exactly as **Fire event** in the Test Lab does, and stores it with its attempt. It needs a forward target: set one in Settings or with `PAYPAL_EMULATOR_FORWARD_URL`. It works offline and against the sandbox, and it never asks PayPal to send anything.
+
+```bash
+curl -X POST http://127.0.0.1:2999/api/paypal-emulator/webhooks/fire \
+  -H "Content-Type: application/json" \
+  -d '{"eventType": "PAYMENT.CAPTURE.COMPLETED", "resource": {"id": "ORD-APCAP1", "type": "order"}}'
+```
+
+```json
+{
+  "delivered": true,
+  "status": 200,
+  "eventIds": ["WH-MOCK-1793290323000-ulx2v"],
+  "forwardUrl": "http://localhost:3000/api/webhooks/paypal",
+  "message": "Delivered to forward URL.",
+  "meta": { "resourceId": "ORD-APCAP1", "customer": "daniel.wu@email.com" }
+}
+```
+
+The body takes three fields:
+
+- `eventType`, required: an event PayPal Emulator tracks, the ones the Test Lab offers.
+- `resource`, optional: `{ "id", "type" }`, with `type` `"order"` or `"subscription"`. For an order or subscription PayPal Emulator stores, the payload carries its own amount, currency and customer, and PayPal Emulator moves its stored state as the event says (a `PAYMENT.CAPTURE.COMPLETED` completes the order). Leave it out for a payload with stand-in values.
+- `delivery`, optional: how it arrives. `{ "mode": "duplicate" }` delivers one event twice, `{ "mode": "out-of-order", "secondEventType": "CHECKOUT.ORDER.COMPLETED" }` delivers two events with the later one first, and `{ "mode": "delayed", "delaySeconds": 5 }` answers at once and delivers later. The other modes are the Test Lab's [fault tests](/docs/failure-simulation#fault-tests): `dropped`, `receiver-timeout` (with an optional `timeoutSeconds`), `stale-timestamp`, `tampered-body` and `invalid-signature`.
+
+`eventIds` are the delivered events' ids in the order they went out, each once: a duplicate is one id with two attempts, and an out-of-order delivery is two ids, the later event first. They are the `id`s the deliveries list answers. `status` is the last status your handler answered, or `null` when it did not answer, with `error` saying why. `delivered` is `true` when every delivery was answered with a 2xx. For a fault case it is `true` when your handler did what the case tests (refusing a forged payload is the pass), and `message` says which.
+
+| Answer                                    | When                                                                                                                                                                                                                         |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200`                                     | Delivered, queued (`delayed`) or stored without a delivery (`dropped`). A handler that answered 500 is still a `200` here, with `"delivered": false` and `"status": 500`.                                                    |
+| `400 PAYPAL_EMULATOR_BAD_REQUEST`         | The body is not JSON, or a field is missing, malformed or unknown. Nothing was fired.                                                                                                                                        |
+| `409 PAYPAL_EMULATOR_WEBHOOK_NOT_FIRED`   | PayPal Emulator refused: no forward target is set, the event type or delivery mode is not one it knows, the sandbox snapshot is showing, or a payment event names a subscription with no price. Nothing was fired or stored. |
+| `500 PAYPAL_EMULATOR_WEBHOOK_FIRE_FAILED` | Firing threw. The message carries the cause.                                                                                                                                                                                 |
+
+A page in your browser cannot call this route: like the reset, it refuses a non-loopback `Origin`.
+
 ## In a test suite
 
 Wait for PayPal Emulator once, then reset before each test. With Vitest or Jest:
@@ -126,3 +226,36 @@ beforeEach(async () => {
 ```
 
 `seed=none` starts every test from an empty store. Leave it off when your tests expect the sample dataset. Every reset of a store that holds rows writes a backup, and only the two newest are kept, so a suite resetting before each test soon rotates out the copies of anything you made by hand. Run the suite against its own data directory by starting that PayPal Emulator with `PAYPAL_EMULATOR_DATA_DIR` set, rather than against the one you develop in.
+
+## Wait for a webhook in a test
+
+Record when the test starts, drive your app, then poll the deliveries list for the event with `since` set to that instant until an attempt shows your handler answered with a 2xx. `since` keeps a delivery from an earlier test from passing this one.
+
+```ts
+test("a capture reaches the webhook handler", async () => {
+  const since = new Date().toISOString();
+  const orderId = await checkOut(); // Your app creates and captures an order.
+
+  const query = new URLSearchParams({
+    type: "PAYMENT.CAPTURE.COMPLETED",
+    resource: orderId,
+    since,
+  });
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const res = await fetch(`${BASE}/api/paypal-emulator/webhooks?${query}`);
+    const { events } = await res.json();
+    const handled = events.some((event) =>
+      event.attempts.some(
+        (attempt) => attempt.status >= 200 && attempt.status < 300,
+      ),
+    );
+    if (handled) break;
+    if (Date.now() > deadline)
+      throw new Error("The capture webhook was not handled in time.");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+});
+```
+
+To test a handler without driving the app, fire the event yourself with `POST /api/paypal-emulator/webhooks/fire`. Its answer already says what your handler did, and the same event is in the list straight after.

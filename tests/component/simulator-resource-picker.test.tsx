@@ -10,8 +10,10 @@
  * what a handler would look the customer up by.
  */
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { sandboxFireMockWebhook } from "@/app/actions/sandbox";
 import { WebhookSection } from "@/components/dashboard/test-lab/simulator-panel";
+import { paymentFireResource } from "@/lib/fire-resource";
 import type { Order } from "@/types";
 
 // A Server Action module: the picker never calls it until Fire is pressed.
@@ -87,5 +89,30 @@ describe("the simulator's order picker", () => {
     expect(offeredOption().textContent).toBe(
       `…${row.id.slice(-10)}  ·  a.very.long.mailbox.name@exa…  ·  USD 42.00`,
     );
+  });
+
+  it("fires the picked order as the resource the fire control route builds (#1263)", async () => {
+    const row = order("ORD-PICK-00PAYLOAD", {
+      customer: "ada@example.com",
+      customerName: "Ada Lovelace",
+    });
+    renderPicker([row]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send mock event" }));
+
+    await vi.waitFor(() => expect(sandboxFireMockWebhook).toHaveBeenCalled());
+    const sent = vi.mocked(sandboxFireMockWebhook).mock.calls[0]?.[1];
+    // Written out, so a change to either builder fails here rather than
+    // moving the picker and the route together.
+    expect(sent).toEqual({
+      id: row.id,
+      type: "order",
+      intent: "CAPTURE",
+      amount: 42,
+      currency: "USD",
+      customer: "ada@example.com",
+      status: "COMPLETED",
+    });
+    expect(sent).toEqual(paymentFireResource(row));
   });
 });
