@@ -64,6 +64,9 @@ import {
   resolvePaymentRowKeys,
   getPaymentsPage,
   countPayments,
+  getPaymentFacets,
+  paymentFacetsOf,
+  type PaymentFacets,
   type PaymentFilters,
   getPaymentAggregates,
   countActiveSubscribers,
@@ -1437,6 +1440,9 @@ export async function listPaymentsWithTimelinePage(
       if (filters.to && p.createdAt >= `${filters.to}T23:59:59.999Z`) {
         return false;
       }
+      if (filters.status && p.status !== filters.status) return false;
+      if (filters.kind && p.kind !== filters.kind) return false;
+      if (filters.currency && p.currency !== filters.currency) return false;
       return true;
     });
     return {
@@ -1467,6 +1473,18 @@ export async function listPaymentsWithTimelinePage(
     })),
     total,
   };
+}
+
+/**
+ * The statuses and kinds the Payments page offers as filter chips: what
+ * {@link listPaymentsWithTimelinePage} would list unfiltered, so a chip never
+ * names a status the table cannot show, before the seed or after it.
+ */
+export async function listPaymentFacets(): Promise<PaymentFacets> {
+  if (await samplesStandIn(hasSyncedTransactions)) {
+    return paymentFacetsOf(mockPayments);
+  }
+  return getPaymentFacets();
 }
 
 // ─── Health checks ───────────────────────────────────────────────────────────

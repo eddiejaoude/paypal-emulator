@@ -1,9 +1,13 @@
-import { listPaymentsWithTimelinePage } from "@/lib/paypal";
+import { listPaymentFacets, listPaymentsWithTimelinePage } from "@/lib/paypal";
 import { isOffline } from "@/lib/env";
+import { isCurrencyCode } from "@/lib/money";
 import {
   getPaymentCurrencies,
   getTransactionFilters,
   hasSyncedTransactions,
+  PAYMENT_KINDS,
+  PAYMENT_STATUSES,
+  type PaymentFilters,
 } from "@/lib/sync-store";
 import { emptySyncedDataHint } from "@/lib/sync-status";
 import { PaymentsClient } from "@/components/dashboard/payments-client";
@@ -26,17 +30,35 @@ export default async function PaymentsPage({
     q?: string;
     from?: string;
     to?: string;
+    status?: string;
+    type?: string;
+    currency?: string;
   }>;
 }) {
   // ?missing=<id> — set when a payment detail page redirected here because its
   // record vanished (sync or sample/real mode switch).
-  const { missing, page: pageParam, q, from, to } = await searchParams;
+  const {
+    missing,
+    page: pageParam,
+    q,
+    from,
+    to,
+    status,
+    type,
+    currency,
+  } = await searchParams;
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
-  const filters = {
+  // A value outside its domain is dropped as if absent, like a non-ISO date:
+  // the table is then unfiltered by that dimension and its chip group shows
+  // "Any", rather than querying for something no row can hold.
+  const filters: PaymentFilters = {
     q: q?.trim() || undefined,
     from: from && ISO_DATE.test(from) ? from : undefined,
     to: to && ISO_DATE.test(to) ? to : undefined,
+    status: PAYMENT_STATUSES.find((known) => known === status),
+    kind: PAYMENT_KINDS.find((known) => known === type),
+    currency: isCurrencyCode(currency) ? currency : undefined,
   };
 
   // ISO dates sort lexicographically, so this is the whole test: a range that
@@ -55,6 +77,7 @@ export default async function PaymentsPage({
     synced,
     syncFilters,
     currencies,
+    facets,
     emptyHint,
   ] = await Promise.all([
     listPaymentsWithTimelinePage(page, PAGE_SIZE, filters),
@@ -67,6 +90,8 @@ export default async function PaymentsPage({
     // recording proxy is in this list and on this page, and has no aggregate
     // row to be found in.
     getPaymentCurrencies().catch(() => []),
+    // Which statuses and types the chips offer: what the table could list.
+    listPaymentFacets(),
     // Why an empty table is empty, on PayPal's sandbox: never synced, or a
     // sync that finished and returned nothing. Both look the same here.
     emptySyncedDataHint("transactions"),
@@ -96,6 +121,7 @@ export default async function PaymentsPage({
       syncFilters={syncFilters}
       emptyHint={emptyHint}
       currencies={currencies}
+      facets={facets}
     />
   );
 }

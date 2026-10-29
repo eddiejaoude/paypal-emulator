@@ -743,7 +743,7 @@ test.describe("Accessibility", () => {
   });
 
   test("filtered payments have no serious violations", async ({ page }) => {
-    const url = `/dashboard/payments?from=2020-01-01&to=2099-12-31&q=${encodeURIComponent(SAMPLE_ORDERS.chenCaptured)}`;
+    const url = `/dashboard/payments?from=2020-01-01&to=2099-12-31&q=${encodeURIComponent(SAMPLE_ORDERS.chenCaptured)}&status=COMPLETED&type=order&currency=USD`;
     await page.goto(url);
 
     await expect(page.getByLabel("Search", { exact: true })).toHaveValue(
@@ -761,6 +761,36 @@ test.describe("Accessibility", () => {
         exact: true,
       }),
     ).toBeVisible();
+
+    // The chips are links, one current per group, told apart by
+    // aria-current as well as style, at least 24px square, and reached by
+    // Tab in the order Status, Type, Currency (#1193).
+    const groups = ["Status", "Type", "Currency"].map((name) =>
+      page.getByRole("list", { name, exact: true }).getByRole("link"),
+    );
+    for (const [index, current] of ["COMPLETED", "Order", "USD"].entries()) {
+      const chips = groups[index];
+      if (!chips) throw new Error("A chip group is missing");
+      await expect(chips.and(page.locator('[aria-current="page"]'))).toHaveText(
+        [current],
+      );
+      for (const chip of await chips.all()) {
+        const box = await chip.boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+      }
+    }
+    const [status, type, currency] = groups;
+    if (!status || !type || !currency) {
+      throw new Error("A chip group is missing");
+    }
+    await status.last().focus();
+    await page.keyboard.press("Tab");
+    await expect(type.first()).toBeFocused();
+    await type.last().focus();
+    await page.keyboard.press("Tab");
+    await expect(currency.first()).toBeFocused();
+
     // The timeline expander column was an empty <th> (#514): a minor
     // finding, which the severity-gated audit below only logs.
     await expectNoViolationsOfRule(page, url, "empty-table-header");

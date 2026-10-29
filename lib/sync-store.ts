@@ -82,7 +82,12 @@ export interface SyncMeta {
 // rounded to the currency's minor units: in SQL where it is summed, and again
 // here, through roundMinorUnits (lib/money.ts), where sums are combined.
 
-const PAYMENT_STATUSES: readonly PaymentStatus[] = [
+/**
+ * Every status a stored payment can carry, in the order the Payments page
+ * offers them as filter chips. Exported for the page, which drops a `?status=`
+ * outside this list rather than querying for a status no row can hold.
+ */
+export const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   "COMPLETED",
   "PENDING",
   "APPROVED",
@@ -737,7 +742,8 @@ export async function getCompletedOrderChoices(
 }
 
 /**
- * Search / date-range filters for the Payments list.
+ * Search / date-range / status / type / currency filters for the Payments
+ * list.
  *
  * The date bounds compare against `created_at` as TEXT, which is sound
  * because every writer stores the one fixed-width UTC form toUtcIso
@@ -760,7 +766,19 @@ export interface PaymentFilters {
   /** Inclusive ISO dates (yyyy-mm-dd). */
   from?: string;
   to?: string;
+  /** The row's status exactly, as the Status column's badge shows it. */
+  status?: PaymentStatus;
+  /** An Orders v2 order or a Transaction Search reporting row. */
+  kind?: PaymentKind;
+  /** ISO 4217 code, upper case, as stored. */
+  currency?: string;
 }
+
+/** The two shapes a Payments row comes in, as the Type column names them. */
+export type PaymentKind = PaymentRecord["kind"];
+
+/** Both payment kinds, in the order the Payments page offers them. */
+export const PAYMENT_KINDS: readonly PaymentKind[] = ["order", "transaction"];
 
 function paymentWhere(filters: PaymentFilters): {
   where: string;
@@ -798,6 +816,22 @@ function paymentWhere(filters: PaymentFilters): {
         ? filters.to
         : new Date(midnight + 24 * 60 * 60 * 1000).toISOString(),
     );
+  }
+  if (filters.status) {
+    clauses.push("status = ?");
+    args.push(filters.status);
+  }
+  if (filters.kind) {
+    // rowToPayment reads anything not stored as an order as a reporting
+    // row, so the filter has to draw the same line or a row could show as
+    // "Transaction" and still be missing under that chip.
+    clauses.push(
+      filters.kind === "order" ? "kind = 'order'" : "kind <> 'order'",
+    );
+  }
+  if (filters.currency) {
+    clauses.push("currency = ?");
+    args.push(filters.currency);
   }
   return {
     where: clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "",
@@ -946,6 +980,53 @@ export async function getPaymentCurrencies(): Promise<string[]> {
     `SELECT DISTINCT currency FROM synced_transactions ORDER BY currency`,
   );
   return result.rows.map((row) => String(row.currency));
+}
+
+/** The statuses and kinds the Payments page offers as filter chips. */
+export interface PaymentFacets {
+  statuses: PaymentStatus[];
+  kinds: PaymentKind[];
+}
+
+/**
+ * The facets of a set of rows, in the order the chips list them
+ * ({@link PAYMENT_STATUSES}, {@link PAYMENT_KINDS}). A status outside the
+ * known list is left out rather than offered: rowToPayment shows such a row
+ * as PENDING, so a chip named after the stored text would match a row the
+ * table labels differently. A kind is read the way rowToPayment reads it.
+ */
+export function paymentFacetsOf(
+  rows: Iterable<{ status: string; kind: string }>,
+): PaymentFacets {
+  const statuses = new Set<string>();
+  const kinds = new Set<PaymentKind>();
+  for (const row of rows) {
+    statuses.add(row.status);
+    kinds.add(row.kind === "order" ? "order" : "transaction");
+  }
+  return {
+    statuses: PAYMENT_STATUSES.filter((status) => statuses.has(status)),
+    kinds: PAYMENT_KINDS.filter((kind) => kinds.has(kind)),
+  };
+}
+
+/**
+ * Every status and kind the stored payments hold, ledger or observed, for
+ * the same reason {@link getPaymentCurrencies} reads every row: a chip has to
+ * exist for any row on the page. One GROUP BY over two short text columns,
+ * so a handful of rows comes back however large the table is.
+ */
+export async function getPaymentFacets(): Promise<PaymentFacets> {
+  const db = await getDb();
+  const result = await db.execute(
+    `SELECT status, kind FROM synced_transactions GROUP BY status, kind`,
+  );
+  return paymentFacetsOf(
+    result.rows.map((row) => ({
+      status: String(row.status),
+      kind: String(row.kind),
+    })),
+  );
 }
 
 /**
