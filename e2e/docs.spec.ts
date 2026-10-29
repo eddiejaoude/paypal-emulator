@@ -14,6 +14,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/modes", "Modes"],
   ["/docs/keyboard", "Keyboard shortcuts"],
   ["/docs/emulator", "Emulator API coverage and behavior"],
+  ["/docs/log-in-with-paypal", "Log in with PayPal"],
   ["/docs/compatibility", "Compatibility evidence"],
   ["/docs/failure-simulation", "Failure simulation"],
   ["/docs/subscriptions", "Subscriptions"],
@@ -28,6 +29,8 @@ const PAGES: Array<[string, string]> = [
   ["/docs/mcp", "MCP server"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
+  ["/docs/examples/nextjs-login", "Next.js login example"],
+  ["/docs/examples/supabase-login", "Supabase Auth with PayPal Sandbox"],
 ];
 
 test.describe("Docs", () => {
