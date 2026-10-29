@@ -68,7 +68,7 @@ One thing worth knowing: read tools reflect the **local mirror**, which lags a m
 ## Safety
 
 - **Opt-in.** The endpoint answers a bare 404 until you enable it, and you can disable it any time from the same toolbar control.
-- **Local only.** Bound to `127.0.0.1`, and the endpoint itself refuses any request not addressed to localhost (so a custom `-H 0.0.0.0` bind doesn't expose it to the LAN). Browser requests are additionally checked against a fixed loopback `Origin` allowlist (resistant to DNS-rebinding).
+- **Local only.** Bound to `127.0.0.1`, and the endpoint itself refuses any request not addressed to localhost or a host in `PAYPAL_EMULATOR_TRUSTED_HOSTS` (so a custom `-H 0.0.0.0` bind doesn't expose it to the LAN under any other name). A host you list there gets the same access to the tools as localhost. Browser requests are additionally checked against a fixed loopback `Origin` allowlist (resistant to DNS-rebinding), which that variable does not widen.
 - **There is no live account to reach.** PayPal Emulator refuses to boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or `PAYPAL_EMULATOR_ALLOW_LIVE` set to anything), so `set_mode` has `offline` and `sandbox` to choose between and nothing else. No tool call can escalate past the sandbox.
 
 ## Beside PayPal's MCP server
@@ -128,7 +128,7 @@ PayPal Emulator will not hand PayPal's server a sandbox token: no button, MCP to
 ## Troubleshooting
 
 - **Bare `404` from the endpoint**: it's disabled. Enable it from the toolbar.
-- **`403` from the endpoint**: the request carried a non-loopback `Origin` (a browser page), or addressed PayPal Emulator by a non-localhost hostname. MCP clients connecting to `127.0.0.1` send no Origin and pass.
+- **`403` from the endpoint**: the request carried a non-loopback `Origin` (a browser page), or addressed PayPal Emulator by a hostname that is neither localhost nor a host in `PAYPAL_EMULATOR_TRUSTED_HOSTS`. MCP clients connecting to `127.0.0.1` send no Origin and pass.
 - **`400` with "Unsupported MCP-Protocol-Version"**: your client pinned a retired revision. PayPal Emulator speaks `2025-06-18` only (the `data.supported` field in the error lists it); let the client negotiate at `initialize` instead of pinning.
 - **A tool call fails with "Unknown argument"**: the argument name isn't in that tool's schema. PayPal Emulator refuses undeclared arguments rather than dropping them, so a typo can't quietly change what a call does (a mistyped refund `amount` would otherwise refund everything). Check the tool's `inputSchema` from `tools/list`.
 - **Agent created something in sandbox but a list is empty**: the mirror is stale; run the `sync` tool.

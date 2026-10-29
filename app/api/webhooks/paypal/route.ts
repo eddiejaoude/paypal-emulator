@@ -44,11 +44,11 @@ import {
  * included since #182.
  *
  * Tunnel or local is `isTunnelRequest`, the rule proxy.ts and every local
- * gate use: a Cloudflare edge header (`cf-ray`, `cf-connecting-ip`) makes a
- * delivery `"tunnel"` even under a loopback Host (#524). proxy.ts lets every
- * tunneled POST through, so this classification is the only thing that
- * decides, and reading the Host alone trusted an edge request as `"local"`,
- * the branch that relays an unverified delivery to PAYPAL_EMULATOR_FORWARD_URL (#936).
+ * gate use: a Cloudflare edge header makes a delivery `"tunnel"` even under
+ * a loopback or trusted Host (#524), and a PAYPAL_EMULATOR_TRUSTED_HOSTS host
+ * with no edge header is `"local"` like 127.0.0.1 (#1186). proxy.ts lets
+ * every tunneled POST through, so this classification alone decides; Host
+ * alone trusted an edge request as `"local"`, which relays unverified (#936).
  */
 export async function POST(req: NextRequest): Promise<Response> {
   const crossOrigin = forbiddenOrigin(req, "webhook route");

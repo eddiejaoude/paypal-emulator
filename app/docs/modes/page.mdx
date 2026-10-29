@@ -28,7 +28,7 @@ There is **no live mode**. PayPal Emulator cannot be pointed at production: decl
 
 ## What leaves your machine
 
-PayPal Emulator runs on your machine and binds to `127.0.0.1`. It has no hosted service behind it: no PayPal Emulator account, no backend, no telemetry. What talks to the outside world is decided by the API target, plus two things you can opt into deliberately.
+PayPal Emulator runs on your machine, binds to `127.0.0.1`, and answers only requests addressed to localhost or a host in `PAYPAL_EMULATOR_TRUSTED_HOSTS` ([below](#reaching-paypal-emulator-from-a-container-emulator-or-phone)). It has no hosted service behind it: no PayPal Emulator account, no backend, no telemetry. What talks to the outside world is decided by the API target, plus two things you can opt into deliberately.
 
 | Where you are      | Talks to                                                                  | What crosses the wire                                                                                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -51,6 +51,31 @@ And in **every** mode:
 - **Nothing is deployed.** PayPal Emulator is the process you started. The only surface ever reachable from the internet is a single webhook route, and only while a tunnel is running. The [tunnel host gate](/docs/webhooks) rejects everything else with an empty 404.
 
 The threat model behind these statements is [SECURITY.md](https://github.com/eddiejaoude/paypal-emulator/blob/main/SECURITY.md) in the repository.
+
+## Reaching PayPal Emulator from a container, emulator or phone
+
+PayPal Emulator has no sign-in, so it answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`. A request that reaches the port under any other name is refused with `403 PAYPAL_EMULATOR_FORBIDDEN_HOST`. `PAYPAL_EMULATOR_TRUSTED_HOSTS` adds names to that list: comma-separated host names or IP literals, an IPv6 address in brackets, no port (a listed host is accepted on any port) and no wildcard.
+
+```bash
+# .env.local in PayPal Emulator
+PAYPAL_EMULATOR_TRUSTED_HOSTS=10.0.2.2,paypal-emulator
+```
+
+| Where the caller is                                                                               | What it calls                            | List              | Also needed                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| An app in another container, with PayPal Emulator in a container of yours named `paypal-emulator` | `http://paypal-emulator:2999/api/paypal` | `paypal-emulator` | A bind the other container can reach, such as `-H 0.0.0.0` in your own start command                                                                                           |
+| The Android emulator                                                                              | `http://10.0.2.2:2999/api/paypal`        | `10.0.2.2`        | Nothing: `10.0.2.2` is this machine's loopback interface as the emulator sees it ([Android emulator networking](https://developer.android.com/studio/run/emulator-networking)) |
+| A phone or another machine on your LAN                                                            | `http://192.168.1.20:2999/api/paypal`    | `192.168.1.20`    | A bind on that interface, in your own start command, since the npm scripts bind `127.0.0.1`                                                                                    |
+
+Restart PayPal Emulator after changing the variable. Every startup prints the hosts it widened, and one line for each entry it ignored and why (`*.local`, `10.0.2.2:2999` and `http://10.0.2.2` are all refused).
+
+What listing a host means:
+
+- **Everyone who can reach the port under that name gets the same access as localhost**: your synced data, the recording proxy spending your sandbox token, the emulator, MCP while it is enabled, the control routes, and the local webhook relay to your forward target. The Host check reads a header any client can set; it stops DNS-rebinding pages and accidental exposure, not a determined client on your network. [SECURITY.md](https://github.com/eddiejaoude/paypal-emulator/blob/main/SECURITY.md) has the threat model.
+- **Only the Host check widens.** The `Origin` check keeps its fixed loopback allowlist, so a browser page served from a trusted host still fails every change it tries: the dashboard, the approval page's buttons and the v6 SDK shim's approval step work from a browser on this machine only. Server-side calls, which send no `Origin`, are what this is for.
+- **The tunnel stays one route.** A request carrying a Cloudflare edge header is tunnel traffic whatever its Host, so listing a `trycloudflare.com` name opens nothing.
+
+To reach PayPal Emulator through a loopback address instead, which widens nothing, see [Phones, simulators and CI](/docs/mobile): `adb reverse` for Android, the iOS simulator's shared localhost, and an SSH tunnel for another machine.
 
 ## Where credentials come from
 
