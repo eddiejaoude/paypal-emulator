@@ -550,7 +550,7 @@ describe("the handler's answer under each attempt (#1220)", () => {
           attempt({ httpStatus: 500 }),
           attempt({
             timestamp: "2026-09-01T12:01:00.000Z",
-            httpStatus: 0,
+            httpStatus: null,
             error: "fetch failed: ECONNREFUSED",
           }),
         ]}
@@ -562,6 +562,39 @@ describe("the handler's answer under each attempt (#1220)", () => {
     ).toHaveLength(1);
     expect(screen.getByText("fetch failed: ECONNREFUSED")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Response/ })).toBeNull();
+  });
+});
+
+describe("an attempt nothing answered (#1181)", () => {
+  it('reads "No response", never "HTTP 0", and keeps the transport error', () => {
+    const { container } = render(
+      <AttemptTimeline
+        attempts={[
+          attempt({
+            httpStatus: null,
+            error: "connect ECONNREFUSED 127.0.0.1:3001",
+          }),
+          attempt({ timestamp: "2026-09-01T12:01:00.000Z" }),
+        ]}
+      />,
+    );
+
+    const noResponse = screen.getByText("No response");
+    // Text, in the same weight and color an error status has, and read with
+    // the attempt rather than hidden from assistive tech.
+    expect(noResponse.className).toContain("text-red-400");
+    expect(noResponse.className).toContain("font-semibold");
+    expect(noResponse.closest("[aria-hidden]")).toBeNull();
+    expect(
+      screen.getByText("connect ECONNREFUSED 127.0.0.1:3001"),
+    ).toBeTruthy();
+    expect(container.textContent).not.toContain("HTTP 0");
+    // The answered attempt beside it still names its status.
+    expect(screen.getByText("HTTP 200")).toBeTruthy();
+    // The dot is never the green of an accepted answer.
+    const dots = container.querySelectorAll(".rounded-full");
+    expect(dots[0]?.className).toContain("bg-red-400");
+    expect(dots[1]?.className).toContain("bg-green-400");
   });
 });
 

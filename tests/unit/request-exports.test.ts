@@ -432,3 +432,21 @@ describe("exportFileName", () => {
     expect(exportFileName("postman_collection.json", at)).not.toContain(":");
   });
 });
+
+describe("the caller's User-Agent and assertion claims (#1243)", () => {
+  it("leave both exports exactly as they were", () => {
+    // Kept in columns of their own so a replay or an export never sends a
+    // header the proxy then drops.
+    const plain = entry();
+    const withCaller = entry({
+      userAgent: "PayPal-Node-SDK/1.0",
+      authAssertion: { alg: "none", signed: false, payer_id: "P1" },
+    });
+    const har = { origin: ORIGIN, version: "0.0.0" };
+    const postman = { origin: ORIGIN, name: "Session" };
+    expect(buildHar([withCaller], har)).toEqual(buildHar([plain], har));
+    expect(buildPostmanCollection([withCaller], postman)).toEqual(
+      buildPostmanCollection([plain], postman),
+    );
+  });
+});

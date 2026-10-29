@@ -123,7 +123,7 @@ export function toWebhookEventSummary(
 
   const attempts: WebhookDeliveryAttempt[] = e.attempts.map((a) => ({
     timestamp: a.timestamp,
-    httpStatus: a.status ?? 0,
+    httpStatus: a.status,
     latencyMs: a.latencyMs,
     url: a.targetUrl,
     error: a.error,

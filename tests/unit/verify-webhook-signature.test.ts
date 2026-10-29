@@ -183,6 +183,29 @@ describe("the request PayPal Emulator sends", () => {
   });
 });
 
+describe("the API Requests row (#1239)", () => {
+  async function verifyRows(): Promise<number> {
+    const { getApiLogs } = await import("@/lib/api-log-store");
+    return (await getApiLogs(500)).filter((log) => log.path === VERIFY_PATH)
+      .length;
+  }
+
+  it("records a re-verify, which is a click, and nothing for the receive route's check", async () => {
+    recordFetch(() => json(200, { verification_status: "SUCCESS" }));
+    const before = await verifyRows();
+
+    await verifyPayPalWebhookSignature(TOKEN, WEBHOOK_ID, HEADERS, RAW_BODY, {
+      ...ONCE,
+      record: false,
+    });
+    expect(await verifyRows()).toBe(before);
+
+    // The Webhooks page's Re-verify signature button passes no options.
+    await verifyPayPalWebhookSignature(TOKEN, WEBHOOK_ID, HEADERS, RAW_BODY);
+    expect(await verifyRows()).toBe(before + 1);
+  });
+});
+
 describe("PayPal answered — definitive verdicts", () => {
   it("SUCCESS", async () => {
     recordFetch(() => json(200, { verification_status: "SUCCESS" }));

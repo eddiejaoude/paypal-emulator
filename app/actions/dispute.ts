@@ -28,10 +28,12 @@ import {
   parseOptionalText,
   parseText,
 } from "@/lib/action-input";
+import { recordedEmulatorCall } from "@/lib/api-log-record";
 import {
   handleEmulatorRequest,
   openDisputeForOrder,
 } from "@/lib/emulator/handlers";
+import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import { errorBodyMessage } from "@/lib/paypal-errors";
 
@@ -151,6 +153,32 @@ const EMULATOR_REFUSED =
   "The local emulator refused that dispute action and gave no reason. " +
   "Reload the page to see whether the dispute moved, then try again.";
 
+/**
+ * One Customer Disputes v1 action on the emulator, recorded as the POST it
+ * stands in for (#1239): the handler is called in-process, so this is where
+ * the write passes through. `payload` omitted is an action sent with no body
+ * (accept-claim).
+ */
+function disputeCall(
+  disputeId: string,
+  action: string,
+  payload?: Record<string, unknown>,
+): Promise<EmulatorResponse> {
+  return recordedEmulatorCall(
+    {
+      method: "POST",
+      path: `/v1/customer/disputes/${encodeURIComponent(disputeId)}/${action}`,
+      ...(payload === undefined ? {} : { body: payload }),
+    },
+    () =>
+      handleEmulatorRequest(
+        "POST",
+        ["v1", "customer", "disputes", disputeId, action],
+        payload ?? {},
+      ),
+  );
+}
+
 /** Accept liability — resolves in the buyer's favour and refunds. */
 export async function acceptClaim(
   disputeId: string,
@@ -161,11 +189,7 @@ export async function acceptClaim(
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
   if (!isPayPalId(disputeId)) return fail(NOT_AN_ID);
-  const res = await handleEmulatorRequest(
-    "POST",
-    ["v1", "customer", "disputes", disputeId, "accept-claim"],
-    {},
-  );
+  const res = await disputeCall(disputeId, "accept-claim");
   if (res.status !== 200) {
     return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
   }
@@ -193,11 +217,9 @@ export async function adjudicateDispute(
       "The adjudication outcome must be BUYER_FAVOR or SELLER_FAVOR.",
     );
   }
-  const res = await handleEmulatorRequest(
-    "POST",
-    ["v1", "customer", "disputes", disputeId, "adjudicate"],
-    { adjudication_outcome: outcome },
-  );
+  const res = await disputeCall(disputeId, "adjudicate", {
+    adjudication_outcome: outcome,
+  });
   // 200 with a link to the dispute, like accept-claim above: that is what
   // the Customer Disputes v1 reference documents for adjudicate, and what
   // the emulator now answers.
@@ -229,11 +251,7 @@ async function disputeAction(
   const guard = await requireOffline(OFFLINE_ONLY);
   if (guard) return guard;
   if (!isPayPalId(disputeId)) return fail(NOT_AN_ID);
-  const res = await handleEmulatorRequest(
-    "POST",
-    ["v1", "customer", "disputes", disputeId, action],
-    payload,
-  );
+  const res = await disputeCall(disputeId, action, payload);
   if (res.status !== 200)
     return fail(errorBodyMessage(res.body, EMULATOR_REFUSED));
   refreshDashboard();

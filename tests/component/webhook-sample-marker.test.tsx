@@ -86,6 +86,7 @@ function renderFeed(events: WebhookEventSummary[]) {
       pageSize={20}
       acceptanceRate={null}
       acceptanceOf={0}
+      acceptanceNoAnswer={0}
       seededSamples={events.length}
       onSelect={vi.fn()}
     />,

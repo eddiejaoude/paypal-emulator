@@ -16,6 +16,7 @@ import {
   type JsonRpcResponse,
 } from "@/lib/mcp/server";
 import { at } from "../support/at";
+import { currentCallOrigin } from "@/lib/call-origin";
 
 let sideEffectRan = false;
 
@@ -62,6 +63,12 @@ const TOOLS: McpTool[] = [
       additionalProperties: false,
     },
     handler: async (args) => ({ seen: Object.keys(args) }),
+  },
+  {
+    name: "origin",
+    description: "Reports the call origin its handler runs under.",
+    inputSchema: { type: "object", properties: {} },
+    handler: async () => ({ origin: currentCallOrigin() }),
   },
 ];
 
@@ -286,6 +293,17 @@ describe("tools/call", () => {
       expect(res!.error?.code).toBe(RPC.INVALID_PARAMS);
       expect(res!.error?.message).toContain("arguments");
     }
+  });
+
+  it("runs the handler as an MCP tool's call, and leaves code outside it the dashboard's (#1239)", async () => {
+    const res = await call({
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: { name: "origin", arguments: {} },
+    });
+    expect(JSON.parse(toolText(res).text)).toEqual({ origin: "mcp" });
+    expect(currentCallOrigin()).toBe("dashboard");
   });
 });
 
