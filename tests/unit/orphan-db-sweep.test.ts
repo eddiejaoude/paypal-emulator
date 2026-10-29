@@ -306,4 +306,30 @@ describe("a profile list PayPal Emulator can read", () => {
     expect(await rowsIn(FIRST)).toEqual([payment("FIRST-1").id]);
     expect(await rowsIn(SECOND)).toEqual([payment("SECOND-1").id]);
   });
+
+  it("neither lists nor counts a backup, and takes a swept file's backups with it", async () => {
+    const { listOrphanedEnvDbs, listSandboxDbFiles, removeOrphanedEnvDbs } =
+      await openDb();
+    // What "Reset all data" leaves beside each file it copied (#1258). The
+    // stored profile's copy is that profile's, not an orphan; the deleted
+    // profile's copy goes when its file does.
+    const storedCopy = `${sandboxDbFile(TEST_PROFILE_ID)}.20261029T021500.123Z.bak`;
+    const deleted = sandboxDbFile(DELETED_ID);
+    const deletedCopy = `${deleted}.20261029T021500.123Z.bak`;
+    writeFileSync(join(dir, storedCopy), "a stored profile's copy");
+    writeFileSync(join(dir, deleted), "rows of a deleted profile");
+    writeFileSync(join(dir, deletedCopy), "and its copy");
+
+    expect(listSandboxDbFiles()).not.toContain(storedCopy);
+    expect(listSandboxDbFiles()).not.toContain(deletedCopy);
+    expect(listOrphanedEnvDbs().files.sort()).toEqual(
+      ["live.db", deleted].sort(),
+    );
+
+    const removed = await removeOrphanedEnvDbs();
+
+    expect(removed.sort()).toEqual(["live.db", deleted].sort());
+    expect(existsSync(join(dir, deletedCopy))).toBe(false);
+    expect(existsSync(join(dir, storedCopy))).toBe(true);
+  });
 });

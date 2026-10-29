@@ -81,16 +81,20 @@ const eslintConfig = defineConfig([
               // everything else must go through `await import(...)`. A regex
               // (not a glob group) because gitignore-style `!` negations
               // cannot re-include children of a blanket-excluded directory.
-              // @/lib/mcp/* siblings, plus two proven pure leaves (zero `@/`
+              // @/lib/mcp/* siblings, plus three proven pure leaves (zero `@/`
               // imports): lib/sync-data-types, a string tuple + its derived
               // type the registry shares with lib/sync-store so the `sync`
               // tool's enum can't drift from the store's SyncDataType union;
-              // and lib/money, whose CURRENCY_CODE the tools enforce and
-              // advertise so they can't drift from the rest of PayPal Emulator (#545).
-              regex: "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$))",
+              // lib/money, whose CURRENCY_CODE the tools enforce and
+              // advertise so they can't drift from the rest of PayPal Emulator (#545);
+              // and lib/data-reset, whose seed enum and reset wording the
+              // reset_data tool shares with the reset route and the Settings
+              // card (#1258).
+              regex:
+                "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$|data-reset$))",
               allowTypeImports: true,
               message:
-                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types and @/lib/money are allowed). Lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
+                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types, @/lib/money and @/lib/data-reset are allowed). Lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
             },
           ],
         },
