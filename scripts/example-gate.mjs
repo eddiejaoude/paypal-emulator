@@ -53,7 +53,10 @@
  *     a lock whose pid is dead is cleared, as is one with no pid after 30s),
  *     so a gate run and a guarded run queue behind each other instead of
  *     starting servers side by side. It waits up to an hour, saying so once a
- *     minute, and then fails naming the pid that holds it.
+ *     minute, and then fails naming the pid that holds it. Installs happen
+ *     before it is taken. The suite runs in a process group of its own, and
+ *     an interrupted run stops it the way the runner's `stop_run` does (TERM,
+ *     up to 3 seconds, KILL to the group) before the lock is released.
  *   * A fresh build: the example's `.next` and `.next-test` are deleted
  *     before its suite runs, and the suite's own `pretest:e2e` builds it
  *     again. The emulator nextjs-login signs in against is built by its
@@ -67,10 +70,12 @@
  *
  * Dependencies. An example's checks need its node_modules, and the gate
  * cannot trust whatever is there: `npm ci` runs in an example whose
- * node_modules was not installed by this script from the package-lock.json
- * now committed (a sha256 stamp inside node_modules, which `npm ci` itself
- * wipes). The first push after a clone, or after a lockfile change, pays for
- * one install; every other push pays nothing.
+ * node_modules was not installed by this script from the package.json and
+ * package-lock.json now committed (a sha256 stamp of both inside
+ * node_modules, which `npm ci` itself wipes), so a lockfile out of sync with
+ * its package.json fails here as `npm ci` fails it in CI. The first push
+ * after a clone, or after either file changes, pays for one install; every
+ * other push pays nothing.
  *
  * Exit codes: 0 every check ran and passed (or every suite was skipped, each
  * named); 1 a check failed, an install failed, the example list disagrees
@@ -118,7 +123,18 @@ export const EXAMPLES = [
     // redaction the consent flow's logs go through, lib/redact.ts. The
     // example's token and user-info calls reach the emulator through
     // app/api/paypal/[...path]/route.ts (src/lib/paypal-login.ts), and
-    // proxy.ts runs in front of every one of those requests.
+    // proxy.ts runs in front of every one of those requests. Then the
+    // gatekeepers those files call to turn a request away: the consent
+    // Action's assertLocalRequest and requireOffline (app/actions/result.ts),
+    // isTunnelRequest (lib/request-origin.ts, read by app/connect/page.tsx and
+    // proxy.ts), and isOffline (lib/env.ts, read by the consent page and the
+    // API route).
+    //
+    // The boundary: the files whose job is this flow, and the checks they
+    // call to refuse it. Not everything they import. A change further down
+    // the import graph (the stores, the HTTP plumbing) relies on the root
+    // unit and e2e suites, which run on every push; widening this list one
+    // import at a time would end at "every file", which is "always run".
     e2eTriggers: [
       "examples/nextjs-login/",
       "lib/emulator/",
@@ -128,6 +144,9 @@ export const EXAMPLES = [
       "lib/redact.ts",
       "app/api/paypal/",
       "proxy.ts",
+      "app/actions/result.ts",
+      "lib/request-origin.ts",
+      "lib/env.ts",
     ],
   },
 ];
@@ -248,15 +267,18 @@ export function planE2e(changed, examples = EXAMPLES) {
 }
 
 /**
- * The files `base...HEAD` changes, or why that cannot be answered.
+ * The files `base...HEAD` changes in the repository at `cwd`, or why that
+ * cannot be answered: no base, a base that is not a commit here, or a diff
+ * git refuses (no merge base, a shallow clone).
  *
  * @param {string | undefined} base
+ * @param {string} [cwd]
  * @returns {{ base: string, paths: string[] } | { unknown: string }}
  */
-function changedPaths(base) {
+export function changedPaths(base, cwd = process.cwd()) {
   if (!base) return { unknown: "no base ref was given" };
   const git = (args) =>
-    spawnSync("git", args, { encoding: "utf8", env: scrubGitEnv() });
+    spawnSync("git", args, { cwd, encoding: "utf8", env: scrubGitEnv() });
   if (git(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]).status)
     return { unknown: `${base} does not resolve to a commit here` };
   const diff = git([
@@ -275,33 +297,70 @@ function changedPaths(base) {
 }
 
 /**
- * The command running now, so a signal handler can stop it.
+ * The command running now, so a signal handler can stop it, and whether it
+ * leads its own process group.
  *
- * @type {import("node:child_process").ChildProcess | null}
+ * @type {{ child: import("node:child_process").ChildProcess, group: boolean } | null}
  */
-let child = null;
+let running = null;
 
 /**
  * Run one command with the terminal attached; resolves to its exit code.
- * Asynchronous so a signal handler can still run while it is going.
+ * Asynchronous so a signal handler can still run while it is going. With
+ * `group`, the command leads a process group of its own (safe-e2e.sh's
+ * `set -m`), so stopRunning reaches the servers it started, not only npm.
  */
-function runCommand(command, args, cwd) {
+function runCommand(command, args, cwd, { group = false } = {}) {
   return new Promise((done) => {
-    child = spawn(command, args, { cwd, stdio: "inherit" });
+    const child = spawn(command, args, {
+      cwd,
+      stdio: "inherit",
+      detached: group,
+    });
+    running = { child, group };
     child.on("error", (error) => {
       console.error(`  ✗ ${command} could not start: ${error.message}`);
       done(1);
     });
     child.on("exit", (code, signal) => {
-      child = null;
+      running = null;
       done(code ?? (signal ? 1 : 0));
     });
   });
 }
 
+/** Send `signal` to the running command, or its whole group; gone is fine. */
+function signalRunning(target, signal) {
+  const pid = target.child.pid;
+  if (pid === undefined) return;
+  try {
+    process.kill(target.group ? -pid : pid, signal);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "ESRCH")
+      throw error;
+  }
+}
+
+/**
+ * Stop the running command the way safe-e2e.sh's `stop_run` does: TERM,
+ * up to 3 seconds for it to exit, then KILL to the whole group, so the lock
+ * is released only once no server it started can still hold a port.
+ */
+async function stopRunning() {
+  const target = running;
+  if (!target) return;
+  const exited = new Promise((done) => target.child.once("exit", done));
+  signalRunning(target, "SIGTERM");
+  await Promise.race([exited, sleep(3000)]);
+  signalRunning(target, "SIGKILL");
+}
+
 /**
  * `npm ci` in `dir` unless this script already installed it from the
- * package-lock.json now there. Resolves to true when node_modules is usable.
+ * package.json and package-lock.json now there. Both go into the stamp:
+ * `npm ci` refuses a package.json its lockfile does not satisfy, so an edit
+ * to either must reinstall, and a lockfile out of sync then fails here the
+ * way it fails in CI. Resolves to true when node_modules is usable.
  */
 async function ensureInstalled(dir) {
   const cwd = resolve(dir);
@@ -313,17 +372,19 @@ async function ensureInstalled(dir) {
     return false;
   }
   const digest = createHash("sha256")
+    .update(readFileSync(join(cwd, "package.json")))
+    .update("\0")
     .update(readFileSync(lockfile))
     .digest("hex");
   const stamp = join(cwd, "node_modules", INSTALL_STAMP);
   if (existsSync(stamp) && readFileSync(stamp, "utf8").trim() === digest) {
     console.log(
-      `  -> node_modules was installed from this package-lock.json: no install needed`,
+      `  -> node_modules was installed from this package.json and package-lock.json: no install needed`,
     );
     return true;
   }
   console.log(
-    `  -> npm ci (node_modules is missing, or was not installed from this package-lock.json)`,
+    `  -> npm ci (node_modules is missing, or was not installed from this package.json and package-lock.json)`,
   );
   if ((await runCommand("npm", ["ci", "--no-audit", "--no-fund"], cwd)) !== 0) {
     console.error(
@@ -336,10 +397,10 @@ async function ensureInstalled(dir) {
 }
 
 /** Run one npm script in an example; true when it exits 0. */
-async function runScript(dir, { script, args }) {
+async function runScript(dir, { script, args }, options = {}) {
   const argv = ["run", script, ...(args.length ? ["--", ...args] : [])];
   console.log(`  -> npm ${argv.join(" ")}`);
-  return (await runCommand("npm", argv, resolve(dir))) === 0;
+  return (await runCommand("npm", argv, resolve(dir), options)) === 0;
 }
 
 const sleep = (ms) => new Promise((wake) => setTimeout(wake, ms));
@@ -463,39 +524,49 @@ async function e2e(root, base) {
     return 0;
   }
 
-  console.log(`\n  -> taking the machine-wide Playwright lock ${LOCK_DIR}`);
-  const lock = await acquireLock(LOCK_DIR);
-  if (!lock.ok) {
-    console.error(
-      `✗ Gave up after an hour waiting for ${LOCK_DIR}, held by pid ${lock.holder || "unknown"}. Let that Playwright run finish, then push again.`,
-    );
-    return 1;
-  }
-  const release = () => releaseLock(LOCK_DIR);
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
-    process.on(signal, () => {
-      child?.kill("SIGTERM");
-      release();
-      process.exit(signal === "SIGINT" ? 130 : 143);
-    });
-
+  // Installs first, outside the lock: a first-push `npm ci` is half a
+  // minute, and the lock exists for the builds and the servers, not for it.
   const failed = [];
-  try {
-    for (const { dir } of toRun) {
-      console.log(`\n${dir}: e2e`);
-      for (const build of [".next", ".next-test"]) {
-        console.log(`  -> rm -rf ${dir}/${build} (a fresh build every run)`);
-        rmSync(join(root, dir, build), { recursive: true, force: true });
-      }
-      if (!(await ensureInstalled(dir))) {
-        failed.push(`${dir}: npm ci`);
-        continue;
-      }
-      if (!(await runScript(dir, E2E_SCRIPT)))
-        failed.push(`${dir}: npm run ${E2E_SCRIPT.script}`);
+  const ready = [];
+  for (const { dir } of toRun) {
+    console.log(`\n${dir}: dependencies`);
+    if (await ensureInstalled(dir)) ready.push(dir);
+    else failed.push(`${dir}: npm ci`);
+  }
+
+  if (ready.length > 0) {
+    console.log(`\n  -> taking the machine-wide Playwright lock ${LOCK_DIR}`);
+    const lock = await acquireLock(LOCK_DIR);
+    if (!lock.ok) {
+      console.error(
+        `✗ Gave up after an hour waiting for ${LOCK_DIR}, held by pid ${lock.holder || "unknown"}. Let that Playwright run finish, then push again.`,
+      );
+      return 1;
     }
-  } finally {
-    release();
+    const release = () => releaseLock(LOCK_DIR);
+    let stopping = false;
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+      process.on(signal, async () => {
+        if (stopping) return;
+        stopping = true;
+        await stopRunning();
+        release();
+        process.exit(signal === "SIGINT" ? 130 : 143);
+      });
+
+    try {
+      for (const dir of ready) {
+        console.log(`\n${dir}: e2e`);
+        for (const build of [".next", ".next-test"]) {
+          console.log(`  -> rm -rf ${dir}/${build} (a fresh build every run)`);
+          rmSync(join(root, dir, build), { recursive: true, force: true });
+        }
+        if (!(await runScript(dir, E2E_SCRIPT, { group: true })))
+          failed.push(`${dir}: npm run ${E2E_SCRIPT.script}`);
+      }
+    } finally {
+      release();
+    }
   }
 
   console.log("");

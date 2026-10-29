@@ -956,7 +956,7 @@ describe("pre-push Node pin: a major .nvmrc does not pin is refused first (#836)
  *
  * Upstream drift is not a property of the commit being pushed: PayPal moved,
  * and the remedy is a reviewed spec refresh. A gate whose only escape is
- * `--no-verify` teaches `--no-verify`, and the eleven gates that DO speak for
+ * `--no-verify` teaches `--no-verify`, and the thirteen gates that DO speak for
  * the commit lose their authority with it. The hard failure lives in
  * .github/workflows/openapi-drift.yml instead.
  *

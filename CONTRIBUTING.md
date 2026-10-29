@@ -98,18 +98,22 @@ rest of Actions, so the gate runs what those workflows would, through
 `scripts/example-gate.mjs`. Step 10 runs `format:check`, `lint`, `typecheck`
 and `test:unit -- --allowOnly=false` in every example on every push: about ten
 seconds for both, plus one `npm ci` in an example the first time, or when its
-`package-lock.json` changes. Every check of every example runs even after one
-fails, so the step lists everything there is to fix. Step 13 runs an
-example's Playwright suite (`test:e2e -- --forbid-only`) only when
-`origin/main...HEAD`, everything your branch changes since it left `main`,
+`package.json` or `package-lock.json` changes. Every check of every example
+runs even after one fails, so the step lists everything there is to fix.
+Step 13 runs an example's Playwright suite (`test:e2e -- --forbid-only`) only
+when `origin/main...HEAD`, everything your branch changes since it left `main`,
 touches one of that example's triggers, because the suites build and start
 real servers and take minutes:
 
-| Example                    | Its e2e suite runs when the branch changes                                                                                                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `examples/nextjs-checkout` | `examples/nextjs-checkout/` (its suite drives a stub, not the emulator)                                                                                                                                                   |
-| `examples/nextjs-login`    | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts` (its suite signs in against the emulator built from your checkout) |
-| every example              | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                         |
+| Example                    | Its e2e suite runs when the branch changes                                                                                                                                                                                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `examples/nextjs-checkout` | `examples/nextjs-checkout/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                     |
+| `examples/nextjs-login`    | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts`, and the checks those call to turn a sign-in away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite signs in against the emulator built from your checkout) |
+| every example              | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                                                                                                                                           |
+
+The list is the files whose job is the flow and the checks they call to
+refuse it, not everything they import. A change further down the import
+graph relies on the root unit and e2e suites, which run on every push.
 
 A skipped suite is named in the output with the triggers nothing matched
 (`examples/nextjs-checkout: e2e SKIPPED: none of the 3 files origin/main...HEAD

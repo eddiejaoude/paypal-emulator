@@ -3,14 +3,15 @@
  * `.husky/pre-push` (#1288).
  *
  * The contract is the decision: which changed paths run which example's
- * Playwright suite, that an unknown change set runs every suite rather than
- * none, and that an example directory the list does not name is refused
- * rather than silently never checked. Also the lock, because it is what
- * keeps a gate run and a guarded agent run from starting servers side by
- * side. What the suites themselves prove is theirs; what the hook does with
- * the script's exit code is tests/unit/pre-push-hook.test.ts.
+ * Playwright suite, what git reports as changed (renames, a base it cannot
+ * read), that an unknown change set runs every suite rather than none, and
+ * that an example directory the list does not name is refused rather than
+ * silently never checked. Also the lock, because it is what keeps a gate run
+ * and a guarded agent run from starting servers side by side. What the
+ * suites themselves prove is theirs; what the hook does with the script's
+ * exit code is tests/unit/pre-push-hook.test.ts.
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -23,16 +24,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   EXAMPLES,
-  SHARED_TRIGGERS,
   acquireLock,
+  changedPaths,
   exampleListProblems,
   planE2e,
   releaseLock,
 } from "../../scripts/example-gate.mjs";
+import { gitSandboxEnv, initSandboxRepo } from "../support/git-sandbox";
 
+const ROOT = resolve(__dirname, "../..");
 const CHECKOUT = "examples/nextjs-checkout";
 const LOGIN = "examples/nextjs-login";
 const BASE = "origin/main";
@@ -54,6 +57,9 @@ describe("example-gate e2e triggers: which paths select which example", () => {
     ["the log redaction", "lib/redact.ts"],
     ["the route the token call reaches", "app/api/paypal/[...path]/route.ts"],
     ["the proxy in front of every request", "proxy.ts"],
+    ["the consent Action's local and offline gate", "app/actions/result.ts"],
+    ["the tunnel check /connect refuses on", "lib/request-origin.ts"],
+    ["the offline check /connect reads", "lib/env.ts"],
     ["the example's own source", "examples/nextjs-login/src/lib/auth.ts"],
     ["the example's lockfile", "examples/nextjs-login/package-lock.json"],
   ])("%s (%s) runs nextjs-login's suite and not the checkout's", (_n, path) => {
@@ -69,7 +75,6 @@ describe("example-gate e2e triggers: which paths select which example", () => {
   });
 
   it("a change to the gate script runs every example's suite", () => {
-    expect(SHARED_TRIGGERS).toEqual(["scripts/example-gate.mjs"]);
     expect(selected(["scripts/example-gate.mjs"])).toEqual([CHECKOUT, LOGIN]);
   });
 
@@ -167,23 +172,129 @@ describe("example-gate e2e reasons: a skipped suite says why", () => {
   });
 });
 
+/**
+ * The git half of the decision, against a real throwaway repository:
+ *
+ *   base:      lib/emulator/login.ts, README.md
+ *   moved:     base + `git mv lib/emulator/login.ts docs/login.ts`
+ *   base (+1): app/connect/page.tsx, added after `moved` branched
+ *   unrelated: an orphan branch, so `unrelated...moved` has no merge base
+ */
+describe("example-gate changed paths: what git reports for base...HEAD", () => {
+  const repo = mkdtempSync(join(tmpdir(), "paypal-emulator-example-gate-git-"));
+  const env = gitSandboxEnv();
+  const git = (...args: string[]) => {
+    const run = spawnSync("git", args, { cwd: repo, env, encoding: "utf8" });
+    if (run.status !== 0)
+      throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`);
+  };
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  };
+
+  beforeAll(() => {
+    initSandboxRepo(repo, env, "base");
+    write("lib/emulator/login.ts", "export const provider = 1;\n");
+    write("README.md", "readme\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "base");
+    git("checkout", "--quiet", "-b", "moved");
+    mkdirSync(join(repo, "docs"));
+    git("mv", "lib/emulator/login.ts", "docs/login.ts");
+    git("commit", "--quiet", "-m", "move the provider out of lib/emulator");
+    git("checkout", "--quiet", "base");
+    write("app/connect/page.tsx", "export default 1;\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "a change on the base after the branch");
+    git("checkout", "--quiet", "--orphan", "unrelated");
+    git("rm", "-r", "--quiet", "--cached", ".");
+    git("clean", "-fdq");
+    write("other.txt", "other\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "unrelated history");
+    git("checkout", "--quiet", "moved");
+  });
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("lists a file moved out of a trigger under its old path too, so the move triggers", () => {
+    const changed = changedPaths("base", repo);
+
+    expect(changed).toEqual({
+      base: "base",
+      paths: ["docs/login.ts", "lib/emulator/login.ts"],
+    });
+    expect(
+      planE2e(changed)
+        .filter((p) => p.run)
+        .map((p) => p.dir),
+    ).toEqual([LOGIN]);
+  });
+
+  it("counts only what the branch changed since it left the base, not the base's later commits", () => {
+    const changed = changedPaths("base", repo);
+
+    expect("paths" in changed && changed.paths).not.toContain(
+      "app/connect/page.tsx",
+    );
+  });
+
+  it("answers unknown, not an empty list, for a base that is not a commit here", () => {
+    expect(changedPaths("origin/missing", repo)).toEqual({
+      unknown: "origin/missing does not resolve to a commit here",
+    });
+  });
+
+  it("answers unknown, not an empty list, when git refuses the diff (no merge base)", () => {
+    const changed = changedPaths("unrelated", repo);
+
+    expect(changed).toEqual({
+      unknown: expect.stringMatching(
+        /^`git diff unrelated\.\.\.HEAD` failed: .*no merge base/,
+      ),
+    });
+    expect(planE2e(changed).every((p) => p.run)).toBe(true);
+  });
+
+  it("answers unknown when no base is given", () => {
+    expect(changedPaths(undefined, repo)).toEqual({
+      unknown: "no base ref was given",
+    });
+  });
+});
+
 describe("example-gate list: every example is checked, or the gate refuses", () => {
   const listed = EXAMPLES.map((e) => e.dir);
 
   it("agrees with this checkout's examples/ directory", () => {
-    const root = resolve(__dirname, "../..");
-    const present = readdirSync(join(root, "examples"), {
+    const present = readdirSync(join(ROOT, "examples"), {
       withFileTypes: true,
     })
       .filter(
         (d) =>
           d.isDirectory() &&
-          existsSync(join(root, "examples", d.name, "package.json")),
+          existsSync(join(ROOT, "examples", d.name, "package.json")),
       )
       .map((d) => `examples/${d.name}`);
 
     expect(present.length).toBeGreaterThan(0);
     expect(exampleListProblems(present)).toEqual([]);
+  });
+
+  // The root tools must leave every example to its own config: without these
+  // excludes, steps 1, 3 and 4 run the root's prettier, eslint and tsc over
+  // the example and fail with output from inside it that names nothing.
+  it.each([
+    ["tsconfig.json", (dir: string) => `"${dir}"`],
+    ["eslint.config.mjs", (dir: string) => `"${dir}/**"`],
+    [".prettierignore", (dir: string) => `\n${dir}/\n`],
+  ])("%s excludes every example in EXAMPLES", (file, entry) => {
+    const text = readFileSync(join(ROOT, file), "utf8");
+    for (const { dir } of EXAMPLES)
+      expect(
+        text.includes(entry(dir)),
+        `${file} does not exclude ${dir}: add ${entry(dir).trim()} beside the other examples there`,
+      ).toBe(true);
   });
 
   it("every example's own directory triggers its suite", () => {
