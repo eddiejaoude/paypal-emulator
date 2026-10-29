@@ -138,6 +138,13 @@ describe("deliveryAttemptKey", () => {
     );
   });
 
+  it("keys an attempt nothing answered by its own word, not a status of 0", () => {
+    const unanswered = deliveryAttemptKey({ ...ATTEMPT, httpStatus: null });
+    expect(unanswered).not.toBe(deliveryAttemptKey(ATTEMPT));
+    expect(unanswered.split("\u001f")).toContain("none");
+    expect(unanswered.split("\u001f")).not.toContain("0");
+  });
+
   it("ignores latency — the same call re-reported must keep its key", () => {
     // Latency is measured, not identifying: a re-fetch of the same attempt
     // must not produce a new key, or React remounts the row.

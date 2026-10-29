@@ -113,7 +113,11 @@ describe("an unsynced sandbox app", () => {
     expect(stats.revenue).not.toEqual(mock.mockStats.revenue);
     // Webhook health is measured from PayPal Emulator's own deliveries in every mode,
     // so it stays a real verdict over an empty window rather than a sample.
-    expect(stats.webhookAcceptance.measured).toBe(0);
+    expect(stats.webhookAcceptance).toEqual({
+      rate: null,
+      answered: 0,
+      noAnswer: 0,
+    });
   });
 });
 

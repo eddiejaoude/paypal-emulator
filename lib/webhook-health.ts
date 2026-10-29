@@ -26,8 +26,15 @@
  *   5. A Test Lab fault case (#359) never counts either. It is built to be
  *      refused or cut off, so a handler that does the right thing with it
  *      would read as failing. Same exclusion as getCoverageStats().
+ *   6. A forward that got no answer at all (a refused connection or a
+ *      timeout: the attempt's status is null) is not evidence about the
+ *      handler either. It is counted as "no answer", apart from the
+ *      rejections, and the rate is measured over the deliveries that did get
+ *      an answer. The LATEST attempt decides: a no-answer followed by a 500
+ *      on retry is a rejection, and one followed by a 2xx is accepted.
  */
 
+import { HANDLER_LABELS, handlerOutcome } from "@/lib/health-history";
 import { MOCK_EVENT_ID_PREFIX } from "@/lib/sample-ids";
 import type { WebhookDeliveryAttempt, WebhookEvent } from "@/types";
 
@@ -84,6 +91,27 @@ export interface DeliveryOutcome {
   refused: boolean;
   /** A deliberate Test Lab fault case, not evidence about the handler. */
   faultCase: boolean;
+  /**
+   * Attempted, not accepted, and the latest attempt got no answer at all
+   * (handlerOutcome "no-answer"): nothing at the forward target answered.
+   */
+  noAnswer: boolean;
+}
+
+/**
+ * Whether a delivery's latest attempt got no answer. `accepted` wins first:
+ * a delivery the handler ever answered 2xx is accepted however a later
+ * retry went, which is how the store's sticky `forwarded` reads.
+ */
+function latestGotNoAnswer(
+  accepted: boolean,
+  latestStatus: number | null | undefined,
+): boolean {
+  return (
+    !accepted &&
+    latestStatus !== undefined &&
+    handlerOutcome(latestStatus) === "no-answer"
+  );
 }
 
 /**
@@ -94,7 +122,7 @@ export interface DeliveryOutcome {
 export function outcomeOfStored(e: {
   id: string;
   forwarded: boolean;
-  attempts: readonly unknown[];
+  attempts: readonly { status: number | null }[];
   forwardBlockReason?: string | null;
   faultCase?: string | null;
 }): DeliveryOutcome {
@@ -104,23 +132,30 @@ export function outcomeOfStored(e: {
     attempted: e.attempts.length > 0,
     refused: Boolean(e.forwardBlockReason) && e.attempts.length === 0,
     faultCase: Boolean(e.faultCase),
+    noAnswer: latestGotNoAnswer(e.forwarded, e.attempts.at(-1)?.status),
   };
 }
 
 /**
  * Map a UI event onto the shared delivery facts. `status` already folds the
  * four independent facts into one presented outcome (see toWebhookEvent), and
- * BLOCKED is exactly "refused before any attempt".
+ * BLOCKED is exactly "refused before any attempt". Whether the latest attempt
+ * got an answer is read from the attempts, which carry a null status for one
+ * that did not.
  */
 export function outcomeOfWebhookEvent(
-  e: Pick<WebhookEvent, "id" | "status" | "faultCase">,
+  e: Pick<WebhookEvent, "id" | "status" | "faultCase"> & {
+    attempts: readonly Pick<WebhookDeliveryAttempt, "httpStatus">[];
+  },
 ): DeliveryOutcome {
+  const accepted = e.status === "DELIVERED";
   return {
     id: e.id,
-    accepted: e.status === "DELIVERED",
-    attempted: e.status === "DELIVERED" || e.status === "FAILED",
+    accepted,
+    attempted: accepted || e.status === "FAILED",
     refused: e.status === "BLOCKED",
     faultCase: Boolean(e.faultCase),
+    noAnswer: latestGotNoAnswer(accepted, e.attempts.at(-1)?.httpStatus),
   };
 }
 
@@ -131,18 +166,46 @@ export interface WebhookHealth {
   skippedSeeded: number;
   /** Real deliveries PayPal Emulator offered to the handler. */
   attempted: number;
-  /** Of those, the ones the handler accepted (2xx). */
+  /** Of those, the ones whose latest attempt got no answer at all. */
+  noAnswer: number;
+  /** Of those offered, the ones the handler answered: `attempted - noAnswer`. */
+  answered: number;
+  /** Of those answered, the ones the handler accepted (2xx). */
   accepted: number;
-  /** Of those, the ones it did not accept. */
+  /** Of those answered, the ones it did not accept: `answered - accepted`. */
   rejected: number;
   /** Real deliveries the forward policy refused; never reached the handler. */
   refused: number;
-  /** accepted ÷ attempted, whole percent — null when nothing was offered. */
+  /** accepted ÷ answered, whole percent — null when nothing was answered. */
   rate: number | null;
 }
 
 /** What every surface says when there is no real delivery to measure. */
 export const NO_REAL_DELIVERIES = "No real deliveries yet";
+
+/**
+ * What the acceptance figure reads when deliveries were offered and none of
+ * them got an answer: there is no rate, and "0%" would blame a handler that
+ * never answered. The handler-outcome vocabulary's own word for it.
+ */
+export const NO_ANSWER = HANDLER_LABELS["no-answer"];
+
+/**
+ * Which deliveries the acceptance figure is measured over, after "Last"
+ * (Overview card) or "last" (Webhooks feed): one function, so the two
+ * surfaces never word the same window differently. Only meaningful when
+ * something was offered; with nothing offered both say NO_REAL_DELIVERIES.
+ */
+export function acceptanceWindow(a: {
+  answered: number;
+  noAnswer: number;
+}): string {
+  const real = (n: number) =>
+    `${n} real ${n === 1 ? "delivery" : "deliveries"}`;
+  if (a.answered === 0) return `${real(a.noAnswer)} got no answer`;
+  if (a.noAnswer > 0) return `${a.answered} answered · ${a.noAnswer} no answer`;
+  return real(a.answered);
+}
 
 /**
  * How many real deliveries "recent" means. One number for every surface: two
@@ -167,6 +230,7 @@ export function webhookHealth(
   let skippedSeeded = 0;
   let attempted = 0;
   let accepted = 0;
+  let noAnswer = 0;
   let refused = 0;
 
   for (const d of deliveries) {
@@ -181,22 +245,27 @@ export function webhookHealth(
     if (d.faultCase) continue;
     if (window != null && considered >= window) continue;
     considered++;
-    // Acceptance is only ever counted inside an attempt, so `rejected` can
-    // never come out negative however odd a stored row looks.
+    // Acceptance and no-answer are only ever counted inside an attempt, and
+    // never both for one delivery, so `rejected` can never come out
+    // negative however odd a stored row looks.
     if (d.attempted) {
       attempted++;
       if (d.accepted) accepted++;
+      else if (d.noAnswer) noAnswer++;
     }
     if (d.refused) refused++;
   }
 
+  const answered = attempted - noAnswer;
   return {
     considered,
     skippedSeeded,
     attempted,
+    noAnswer,
+    answered,
     accepted,
-    rejected: attempted - accepted,
+    rejected: answered - accepted,
     refused,
-    rate: attempted > 0 ? Math.round((accepted / attempted) * 100) : null,
+    rate: answered > 0 ? Math.round((accepted / answered) * 100) : null,
   };
 }

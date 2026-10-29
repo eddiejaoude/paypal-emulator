@@ -68,7 +68,7 @@ export function deliveryAttemptKey(attempt: WebhookDeliveryAttempt): string {
   return [
     attempt.timestamp,
     attempt.url,
-    String(attempt.httpStatus),
+    attempt.httpStatus === null ? "none" : String(attempt.httpStatus),
     attempt.error ?? "",
   ].join(FIELD);
 }

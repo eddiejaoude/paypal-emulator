@@ -9,6 +9,7 @@ import {
   apiLogFilterHref,
   apiLogFilterQuery,
   canonicalViewQuery,
+  disclosedFilterCount,
   isIdOnlyFilter,
   parseApiLogFilter,
   withoutIdFilters,
@@ -243,6 +244,32 @@ describe("which filters are an id lookup", () => {
     expect(isIdOnlyFilter({ resource: "X", requestId: "R" })).toBe(false);
     expect(isIdOnlyFilter({ resource: "X", status: "failed" })).toBe(false);
     expect(isIdOnlyFilter({})).toBe(false);
+  });
+});
+
+describe("which filters open the Filters disclosure", () => {
+  it("counts nothing unfiltered or for the search alone, which has its own row", () => {
+    expect(disclosedFilterCount({})).toBe(0);
+    expect(disclosedFilterCount({ q: "capture" })).toBe(0);
+  });
+
+  it("counts each field inside the disclosure that holds a value", () => {
+    expect(disclosedFilterCount({ status: "failed", target: "sandbox" })).toBe(
+      2,
+    );
+    expect(
+      disclosedFilterCount({ q: "capture", status: "failed", since: "1h" }),
+    ).toBe(2);
+  });
+
+  it("counts a resource id, its field, but not the kind riding beside it", () => {
+    expect(disclosedFilterCount({ resource: "X", kind: "order" })).toBe(1);
+  });
+
+  it("counts nothing for the ids another page links with as hidden inputs", () => {
+    expect(disclosedFilterCount({ log: "req-1" })).toBe(0);
+    expect(disclosedFilterCount({ errorGroup: "0000000000000000" })).toBe(0);
+    expect(disclosedFilterCount({ health: "api:all", ...WINDOW })).toBe(0);
   });
 });
 

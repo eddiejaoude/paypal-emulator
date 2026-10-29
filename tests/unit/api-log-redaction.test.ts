@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { maskHeaderValue, redactForStorage } from "@/lib/redact";
+import {
+  maskHeaderValue,
+  readAuthAssertion,
+  redactForStorage,
+  redactUserAgent,
+  TRUNCATED_SUFFIX,
+} from "@/lib/redact";
 
 /**
  * redactForStorage is the one gate between a recorded exchange and the SQLite
@@ -467,5 +473,114 @@ describe("maskHeaderValue", () => {
 
   it("leaves every other header alone", () => {
     expect(maskHeaderValue("retry-after", "30")).toBe("30");
+  });
+});
+
+/** One JWT part, base64url without padding, the way a JWT library writes it. */
+function jwtPart(value: unknown): string {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
+describe("readAuthAssertion (#1243)", () => {
+  // PayPal's own documented example: standard base64, `=` padded, unsigned.
+  // https://developer.paypal.com/api/rest/requests/#paypal-auth-assertion
+  const PAYPAL_EXAMPLE =
+    "ew0KICAiYWxnIjogIm5vbmUiDQp9.ew0KICAiaXNzIjogImNsaWVudF9pZCIsDQogICJwYXllcl9pZCI6ICJtZXJjaGFudF9wYXllcl9pZCINCn0=.";
+  const EXAMPLE_CLAIMS = {
+    alg: "none",
+    signed: false,
+    iss: "client_id",
+    payer_id: "merchant_payer_id",
+  };
+
+  it("reads PayPal's documented example", () => {
+    expect(readAuthAssertion(PAYPAL_EXAMPLE)).toEqual(EXAMPLE_CLAIMS);
+  });
+
+  it("reads an unpadded base64url assertion the same as the padded one", () => {
+    const unpadded = `${jwtPart({ alg: "none" })}.${jwtPart({
+      iss: "client_id",
+      payer_id: "merchant_payer_id",
+    })}.`;
+    expect(unpadded).not.toContain("=");
+    expect(readAuthAssertion(unpadded)).toEqual(EXAMPLE_CLAIMS);
+  });
+
+  it("keeps an email when the assertion names no payer_id", () => {
+    expect(
+      readAuthAssertion(
+        `${jwtPart({ alg: "none" })}.${jwtPart({ iss: "c", email: "m@example.com" })}.`,
+      ),
+    ).toEqual({ alg: "none", signed: false, iss: "c", email: "m@example.com" });
+  });
+
+  it("drops every other claim, and a payer_id that is not a string", () => {
+    const claims = readAuthAssertion(
+      `${jwtPart({ alg: "none", kid: "k1" })}.${jwtPart({
+        iss: "client_id",
+        payer_id: 12345,
+        exp: 1_900_000_000,
+        aud: "https://api-m.sandbox.paypal.com",
+        nested: { payer_id: "hidden" },
+      })}.`,
+    );
+    expect(claims).toEqual({ alg: "none", signed: false, iss: "client_id" });
+  });
+
+  it("marks a signed assertion and keeps its alg, never the signature", () => {
+    const token = `${jwtPart({ alg: "HS256" })}.${jwtPart({ payer_id: "P1" })}.SIGNATURE-BYTES`;
+    const claims = readAuthAssertion(token);
+    expect(claims).toEqual({ alg: "HS256", signed: true, payer_id: "P1" });
+    expect(JSON.stringify(claims)).not.toContain("SIGNATURE-BYTES");
+  });
+
+  it("cuts a long claim at 256 characters", () => {
+    const claims = readAuthAssertion(
+      `${jwtPart({ alg: "none" })}.${jwtPart({ iss: "i".repeat(1_000) })}.`,
+    );
+    expect(claims).toMatchObject({
+      iss: `${"i".repeat(256)}${TRUNCATED_SUFFIX}`,
+    });
+  });
+
+  it.each([
+    ["a single word", "abc"],
+    ["an empty string", ""],
+    [
+      "a payload that is a JSON array",
+      `${jwtPart({ alg: "none" })}.${jwtPart([1, 2])}.`,
+    ],
+    ["two parts of invalid base64", "!!!.@@@"],
+    [
+      "a header that is not JSON",
+      `${Buffer.from("nope").toString("base64url")}.${jwtPart({})}.`,
+    ],
+    ["four parts", `${jwtPart({})}.${jwtPart({})}.sig.extra`],
+  ])("answers unreadable for %s", (_label, value) => {
+    expect(readAuthAssertion(value)).toEqual({ unreadable: true });
+  });
+
+  it("never returns the token it read", () => {
+    expect(JSON.stringify(readAuthAssertion(PAYPAL_EXAMPLE))).not.toContain(
+      PAYPAL_EXAMPLE,
+    );
+  });
+});
+
+describe("redactUserAgent (#1243)", () => {
+  it("keeps an ordinary client name as it was sent", () => {
+    expect(redactUserAgent("PayPal-Node-SDK/1.0")).toBe("PayPal-Node-SDK/1.0");
+  });
+
+  it("cuts a 2,000-character agent at 256 characters with the truncation suffix", () => {
+    expect(redactUserAgent("a".repeat(2_000))).toBe(
+      `${"a".repeat(256)}${TRUNCATED_SUFFIX}`,
+    );
+  });
+
+  it("masks a credential an agent carries", () => {
+    expect(redactUserAgent("client authorization=Bearer xyz")).toBe(
+      `client authorization=Bearer ${MASK}`,
+    );
   });
 });

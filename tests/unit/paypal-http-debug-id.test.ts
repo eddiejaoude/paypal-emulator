@@ -97,3 +97,39 @@ describe("PayPalResponse.debugId", () => {
     expect(answer.debugId).toBe("f00d2xx");
   });
 });
+
+// A write is recorded as one API Requests row (#1239, #1318). The row's debug
+// id is read at the same point the error's is, so it gets the same body
+// fallback: reading it after the answer was recorded is what a merge with
+// #1318 would have broken (a TDZ throw on every recorded call).
+describe("the recorded row's debugId", () => {
+  /** The newest row for `path`, after one recorded POST answered by `reply`. */
+  async function recordedRow(path: string, reply: () => Response) {
+    recordFetch(reply);
+    await paypalRequest(path, {
+      method: "POST",
+      jsonBody: {},
+      retries: 0,
+    }).catch(() => undefined);
+    const { getApiLogs } = await import("@/lib/api-log-store");
+    return (await getApiLogs(20)).find((row) => row.path === path);
+  }
+
+  it("falls back to the body's debug_id when the header is missing", async () => {
+    const row = await recordedRow("/v2/checkout/orders/ORD-REC/capture", () =>
+      json(422, { name: "UNPROCESSABLE_ENTITY", debug_id: "mock-ROWBODY" }),
+    );
+
+    expect(row?.status).toBe(422);
+    expect(row?.debugId).toBe("mock-ROWBODY");
+  });
+
+  it("is the header on a recorded success", async () => {
+    const row = await recordedRow("/v2/checkout/orders", () =>
+      json(201, { id: "ORD-REC" }, { "paypal-debug-id": "f00drow" }),
+    );
+
+    expect(row?.status).toBe(201);
+    expect(row?.debugId).toBe("f00drow");
+  });
+});
