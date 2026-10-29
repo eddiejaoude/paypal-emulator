@@ -11,11 +11,7 @@ import {
 } from "react";
 import { tokenizeJson } from "@/lib/highlight";
 import { cn } from "@/lib/cn";
-import {
-  FOCUSABLE_SELECTOR,
-  lockScroll,
-  nextTrapFocus,
-} from "@/lib/focus-trap";
+import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 import { Button } from "@/components/ui/button";
 import { Highlighted } from "@/components/ui/code-block";
 
@@ -158,9 +154,9 @@ function JsonOverlay({
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-      const next = nextTrapFocus(
-        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
-        document.activeElement as HTMLElement | null,
+      const next = trapTabTarget(
+        panelRef.current,
+        document.activeElement,
         e.shiftKey,
       );
       if (!next) return;

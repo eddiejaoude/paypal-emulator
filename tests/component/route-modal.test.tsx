@@ -269,6 +269,36 @@ describe("RouteModal", () => {
     expect(document.activeElement).toBe(closeButton());
   });
 
+  // The approval card's result: its heading takes focus so a screen reader
+  // reads it (#865), but `tabIndex={-1}` keeps it out of the cycle. Focus
+  // resting there used to be "outside the dialog" to the trap, so Tab went
+  // on to the page behind.
+  const resultHeading = <h3 tabIndex={-1}>Order approved</h3>;
+  const focusResultHeading = () =>
+    screen.getByRole("heading", { name: "Order approved" }).focus();
+
+  it("wraps Tab off a focused result heading that ends the panel", async () => {
+    const user = userEvent.setup();
+    render(<PanelEndingWith last={resultHeading} />);
+    focusResultHeading();
+
+    await user.tab();
+
+    expect(document.activeElement).toBe(closeButton());
+  });
+
+  it("leaves Shift+Tab off a focused result heading to the control before it", async () => {
+    const user = userEvent.setup();
+    render(<PanelEndingWith last={resultHeading} />);
+    focusResultHeading();
+
+    await user.tab({ shift: true });
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Approve" }),
+    );
+  });
+
   it("pins the page behind it and restores the previous overflow on close", () => {
     // Not "" — restoring to empty would drop an overflow set by something
     // else, which is the case lockScroll exists to keep.

@@ -615,11 +615,15 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("Enter");
     // The result is announced: its heading, one level under the overlay's
     // h2 title, takes focus inside a status region (#865).
-    await expect(
-      dialog
-        .getByRole("status")
-        .getByRole("heading", { name: "Order approved", level: 3 }),
-    ).toBeFocused();
+    const resultHeading = dialog
+      .getByRole("status")
+      .getByRole("heading", { name: "Order approved", level: 3 });
+    await expect(resultHeading).toBeFocused();
+    // Tab from that heading stays in the dialog. Nothing focusable follows
+    // it, and the heading is outside the Tab cycle, so the trap used to let
+    // Tab through to the page behind (lib/focus-trap.ts, trapTabTarget).
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
 
     // Escape closes it and hands focus back to the control that opened it.
     await page.keyboard.press("Escape");

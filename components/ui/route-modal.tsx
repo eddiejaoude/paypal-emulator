@@ -2,11 +2,7 @@
 
 import { createContext, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import {
-  FOCUSABLE_SELECTOR,
-  lockScroll,
-  nextTrapFocus,
-} from "@/lib/focus-trap";
+import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
 
 /**
  * True inside a RouteModal: the content is an intercepted route drawn over
@@ -58,9 +54,9 @@ export function RouteModal({
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-      const next = nextTrapFocus(
-        [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)],
-        document.activeElement as HTMLElement | null,
+      const next = trapTabTarget(
+        panelRef.current,
+        document.activeElement,
         e.shiftKey,
       );
       if (!next) return;
