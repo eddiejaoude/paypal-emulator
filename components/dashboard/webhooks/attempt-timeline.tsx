@@ -29,7 +29,8 @@
  * (#1220): a "Response" disclosure under the row, collapsed, holding the
  * recorded headers and the first 4 KB of the body. PayPal shows a developer
  * none of this, which is why a failing delivery usually ends in the app's
- * own logs. A transport error has no answer and keeps its error line.
+ * own logs. A transport error has no answer: its row reads "No response"
+ * rather than an HTTP status nobody sent (#1181), and keeps its error line.
  */
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -189,7 +190,9 @@ export function AttemptTimeline({
           <div className="flex flex-col items-center">
             <div
               className={`h-2 w-2 rounded-full mt-0.5 ${
-                a.httpStatus >= 200 && a.httpStatus < 300
+                a.httpStatus !== null &&
+                a.httpStatus >= 200 &&
+                a.httpStatus < 300
                   ? "bg-green-400"
                   : "bg-red-400"
               }`}
@@ -202,11 +205,17 @@ export function AttemptTimeline({
           {/* Content */}
           <div className="flex-1 min-w-0 pb-2">
             <div className="flex items-center justify-between">
-              <span
-                className={`font-mono text-xs font-semibold ${httpStatusClass(a.httpStatus)}`}
-              >
-                HTTP {a.httpStatus}
-              </span>
+              {a.httpStatus === null ? (
+                <span className="font-mono text-xs font-semibold text-red-400">
+                  No response
+                </span>
+              ) : (
+                <span
+                  className={`font-mono text-xs font-semibold ${httpStatusClass(a.httpStatus)}`}
+                >
+                  HTTP {a.httpStatus}
+                </span>
+              )}
               <span className="font-mono text-xs text-zinc-400">
                 {a.latencyMs}ms
               </span>
@@ -236,7 +245,7 @@ export function AttemptTimeline({
             {a.response ? (
               <AttemptResponse response={a.response} />
             ) : (
-              a.httpStatus > 0 && (
+              a.httpStatus !== null && (
                 <p className="mt-0.5 text-xs text-zinc-400">
                   Response body not recorded for this attempt.
                 </p>

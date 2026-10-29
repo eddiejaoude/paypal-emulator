@@ -493,7 +493,11 @@ export interface WebhookEndpoint {
 
 export interface WebhookDeliveryAttempt {
   timestamp: string;
-  httpStatus: number;
+  /**
+   * The status the handler answered with, or null when nothing answered at
+   * all (a refused connection or a timeout). Never 0: no server sends that.
+   */
+  httpStatus: number | null;
   latencyMs: number;
   url: string;
   error?: string;
