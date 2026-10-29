@@ -5,20 +5,34 @@
  * Both were hand-copied into each dialog, and the copies drifted: the payload
  * drawer's cycle had lost `select`, the command palette's had lost `select`
  * and `a[href]`, so Tab escaped those two dialogs into the page behind the
- * backdrop — the failure a screen-reader user meets first (#172). All five
+ * backdrop — the failure a screen-reader user meets first (#172). All seven
  * dialogs now share these: the approval overlay's RouteModal, the webhook
- * payload drawer, the navigation drawer, the shortcut cheat sheet and the
- * command palette. They live here as plain functions over plain values so the
+ * payload drawer, the navigation drawer, the shortcut cheat sheet, the
+ * command palette, the add-a-sandbox sheet and the JSON viewer's expanded
+ * view. They live here as plain functions over plain values so the
  * behaviour is unit-testable — the browser half of a `useEffect` is not.
  */
 
 /**
- * What a dialog's Tab cycle considers focusable. Deliberately the same list
- * every dialog used before: interactive elements plus anything explicitly
- * placed in the tab order.
+ * What a dialog's Tab cycle considers focusable: interactive elements plus
+ * anything explicitly placed in the tab order, minus whatever is disabled.
+ *
+ * `:disabled`, not `[disabled]`, because it also matches a control inside a
+ * disabled `<fieldset>`. A disabled control can never be the active element,
+ * so a cycle that counted one as its first or last entry never saw Tab leave
+ * the real end, and focus walked out of the dialog (#806). A hidden input is
+ * left out for the same reason: it can never be the active element either.
+ * `textarea` is in the list for the same reason `select` is (#172): a dialog
+ * that ends on one must still wrap.
  */
-export const FOCUSABLE_SELECTOR =
-  'button, a[href], input, select, [tabindex]:not([tabindex="-1"])';
+export const FOCUSABLE_SELECTOR = [
+  "button:not(:disabled)",
+  "a[href]",
+  'input:not(:disabled):not([type="hidden"])',
+  "select:not(:disabled)",
+  "textarea:not(:disabled)",
+  '[tabindex]:not([tabindex="-1"]):not(:disabled)',
+].join(", ");
 
 /**
  * The element Tab must wrap to, or `null` when the browser's own sequential

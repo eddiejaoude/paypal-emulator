@@ -36,7 +36,10 @@ import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { CredentialProfileForm } from "@/components/dashboard/credential-profile-form";
 import { CredentialProfileIdentity } from "@/components/dashboard/credential-profile-identity";
-import { useServerAction } from "@/components/ui/use-server-action";
+import {
+  settledFocusIsFree,
+  useServerAction,
+} from "@/components/ui/use-server-action";
 
 interface Props {
   /** Every stored sandbox profile, in the order they were added. */
@@ -201,7 +204,28 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
       "changed: try the test again.",
   });
 
+  /**
+   * The button disables itself while the exchange runs, and the browser
+   * takes focus off a control the moment it is disabled, so a keyboard user
+   * who pressed it found focus on `body` when the result arrived (#963). The
+   * restore waits for `isPending` to go false, because `.focus()` on a
+   * still-disabled button does nothing, and takes focus only when the
+   * disable is what dropped it: the rule every action row shares,
+   * `settledFocusIsFree` in use-server-action.ts. The button stays mounted
+   * either way, so the result card below it is the next thing a reader
+   * reaches, and a refusal is announced through its alert.
+   */
+  const button = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (isPending || !pressed.current) return;
+    pressed.current = false;
+    if (!settledFocusIsFree(button.current)) return;
+    button.current?.focus();
+  }, [isPending]);
+
   function handleTest() {
+    pressed.current = true;
     setResult(null);
     // The result is taken from the thunk rather than from the hook's
     // handlers, because a RETURNED refusal carries the explainer (the
@@ -239,6 +263,7 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
           </p>
         </div>
         <Button
+          ref={button}
           variant="primary"
           onClick={handleTest}
           disabled={isPending}
