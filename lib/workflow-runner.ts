@@ -88,6 +88,13 @@ export interface StepRecord {
   };
   /** The idempotency key sent, stable across this run's retries. */
   requestId?: string;
+  /**
+   * When this run first sent the step (UTC ISO), kept across retries like
+   * `requestId`. A webhook assertion only counts deliveries stored at or
+   * after it: an earlier run's delivery is not this run's, and a retry that
+   * replays the first attempt's key causes no new one (#1263).
+   */
+  sentAt?: string;
   /** The API Requests row the call was recorded as. */
   logId?: string;
   extracted: Record<string, string>;
@@ -179,10 +186,14 @@ export interface StepCapability {
 
 export interface RunnerPorts {
   send(request: OutgoingRequest): Promise<SendResult>;
-  /** The newest delivery of `eventType` naming `resourceId`, or null. */
+  /**
+   * The newest delivery of `eventType` naming `resourceId` that PayPal
+   * Emulator stored at or after `since` (a UTC ISO instant), or null.
+   */
   findWebhook(
     eventType: string,
     resourceId: string,
+    since: string,
   ): Promise<WebhookObservation | null>;
   sleep(ms: number): Promise<void>;
   now(): number;
@@ -351,9 +362,15 @@ function preflight(run: WorkflowRun, ports: RunnerPorts): boolean {
   return true;
 }
 
+/**
+ * Poll for the delivery a step caused: the newest of the asserted type naming
+ * the resource, stored at or after `since` (the step's `sentAt`), so a
+ * delivery from an earlier run cannot answer for this one.
+ */
 async function waitForWebhook(
   assertion: Extract<Assertion, { kind: "webhook" }>,
   resourceId: string,
+  since: string,
   target: TestLabTarget,
   ports: RunnerPorts,
 ): Promise<AssertionResult> {
@@ -367,7 +384,7 @@ async function waitForWebhook(
   const deadline = ports.now() + assertion.withinMs;
   let seen: WebhookObservation | null = null;
   for (;;) {
-    seen = await ports.findWebhook(assertion.eventType, resourceId);
+    seen = await ports.findWebhook(assertion.eventType, resourceId, since);
     // A delivery the handler has not answered yet is not a verdict on the
     // handler, so an assertion about it keeps waiting for the attempt.
     const settled =
@@ -448,6 +465,8 @@ async function runRequestStep(
   // one on the previous record.
   const earlierKey =
     run.requestIds[String(index)] ?? run.steps[index]?.requestId;
+  // Read here for the same reason: this attempt's record replaces it.
+  const earlierSentAt = run.steps[index]?.sentAt;
   const record: StepRecord = {
     ...notRun(step),
     attempts: (run.steps[index]?.attempts ?? 0) + 1,
@@ -533,7 +552,10 @@ async function runRequestStep(
   // On disk before it goes out: if PayPal Emulator stops while this call is in
   // flight, the stored run names THIS step and carries the key on the wire,
   // so a retry resends it and PayPal answers with the first call's result
-  // rather than acting twice (settleStaleRun).
+  // rather than acting twice (settleStaleRun). `sentAt` is taken before the
+  // call, so a delivery the call causes can never be stored before it.
+  const sentAt = earlierSentAt ?? ports.nowIso();
+  record.sentAt = sentAt;
   await ports.save(run);
   const capability = ports.capability(step.method, path.value);
   record.evidence = evidenceFor(run.target, capability);
@@ -667,7 +689,13 @@ async function runRequestStep(
       continue;
     }
     record.assertions.push(
-      await waitForWebhook(assertion, resourceId.value, run.target, ports),
+      await waitForWebhook(
+        assertion,
+        resourceId.value,
+        sentAt,
+        run.target,
+        ports,
+      ),
     );
   }
 
@@ -864,6 +892,7 @@ export function settleStaleRun(run: WorkflowRun, nowMs: number): WorkflowRun {
             // Counted when it was saved going out, so not counted again.
             attempts: stored.attempts,
             ...(sentKey === undefined ? {} : { requestId: sentKey }),
+            ...(stored.sentAt === undefined ? {} : { sentAt: stored.sentAt }),
             status: "failed",
             error: observed,
           }
