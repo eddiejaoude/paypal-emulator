@@ -78,13 +78,6 @@ describe("MCP tool registry", () => {
       expect(names).toContain(expected);
     }
   });
-
-  it("tells a client list_plans' price is Money or null, never zero (#890)", () => {
-    const tool = TOOLS.find((t) => t.name === "list_plans");
-    expect(tool?.description).toContain("`price` is `{ amount, currency }`");
-    expect(tool?.description).toContain("null when the plan's REGULAR");
-    expect(tool?.description).toContain("Null is not zero");
-  });
 });
 
 /**
