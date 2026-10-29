@@ -1,6 +1,6 @@
 import { test, expect } from "./support/coverage-fixture";
 import type { APIRequestContext, Page } from "@playwright/test";
-import type { DashboardStats, HealthCheck, WebhookEvent } from "@/types";
+import type { DashboardStats, HealthCheck } from "@/types";
 import { OFFLINE_PIN_HINT } from "@/lib/mode-copy";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
@@ -323,41 +323,15 @@ test.describe("MCP endpoint", () => {
     // only a running server proves: the tool really hands an agent one row
     // per currency.
 
-    // list_webhook_events rather than list_webhook_endpoints: the endpoints
-    // tool hands back the registry PayPal Emulator already stores, while this one is
-    // the only read that DERIVES a delivery status from three independent
-    // stored facts (forwarded, attempts, block reason) and attaches the body
-    // the handler was actually sent. That derivation is what an agent quotes
-    // when it is asked why a handler never ran.
-    //
-    // The page is the newest 200 (the tool's max), and every earlier spec in
-    // this project adds deliveries to this shared database: an order capture
-    // alone sends two since #1267. So the claims here hold for whatever rows
-    // the page holds, and never assume the seeded rows (the oldest) are still
-    // on it.
-    const events = await callTool<WebhookEvent[]>(
-      request,
-      "list_webhook_events",
-      { limit: 200 },
-    );
-    expect(events.length).toBeGreaterThan(0);
-    for (const event of events) {
-      // One presented status per delivery, never a rolled-up one.
-      expect(["DELIVERED", "FAILED", "BLOCKED", "PENDING"], event.id).toContain(
-        event.status,
-      );
-      // Each row carries the body the handler was sent. Its id is not
-      // compared with the row's: a delivery that came in through the webhook
-      // route is keyed by its transmission id, not its envelope id.
-      expect(typeof event.payload, event.id).toBe("object");
-    }
-
-    // The seeded outcomes, looked up by id where no newer delivery can push
-    // them out: the Webhooks page's drawer, which reads the same derivation
-    // (getWebhookEventDetail -> toWebhookEventSummary in lib/event-mapping).
-    // Forwarded and answered 2xx once; refused by the handler with a 500
-    // (FAILED, PayPal Emulator did relay it); 503 then 200 (two attempts, the
-    // last one's outcome).
+    // What list_webhook_events tells an agent about the seeded deliveries'
+    // outcomes (DELIVERED with no retry, a handler 500 as FAILED with no
+    // block reason, 503 then 200 as one retry) is held at the tool boundary
+    // in tests/unit/mcp-tool-contracts.test.ts, on a data dir no other spec
+    // writes to (#1267): this shared database's newer deliveries push the
+    // seeded rows (the oldest) off the tool's newest-200 page. The running
+    // server's half is the same outcomes read by id from the Webhooks
+    // page's drawer: forwarded and answered 2xx once; refused by the handler
+    // with a 500; 503 then 200, two attempts.
     for (const [id, attempts] of [
       [SAMPLE_EVENTS.captureCompleted, ["HTTP 200"]],
       [SAMPLE_EVENTS.captureDenied, ["HTTP 500"]],
