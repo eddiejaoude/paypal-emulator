@@ -50,8 +50,8 @@ const PANEL_ID = "header-status-panel";
  * carries the visible count in the same order, so a speech-input user can say
  * what they see (#991).
  */
-export function statusTriggerLabel(attention: number): string {
-  if (attention <= 0) return "Status";
+function statusTriggerLabel(attention: number): string {
+  if (attention === 0) return "Status";
   return `Status: ${attention} ${attention === 1 ? "needs" : "need"} attention`;
 }
 
@@ -62,8 +62,10 @@ const AttentionContext = createContext<ReportAttention | null>(null);
 /**
  * A chip inside the group says whether it is in a state that needs the
  * developer (red), so the collapsed trigger can say so too: collapsing must
- * not hide a failure. `key` names the chip; one key counts once. Outside a
- * StatusGroup it does nothing.
+ * not hide a failure. The sync chip's "Never synced", the forward target's
+ * unreachable and unverified verdicts, and the relay's two errors report
+ * here. `key` names the chip; one key counts once. Outside a StatusGroup it
+ * does nothing.
  */
 export function useHeaderStatusAttention(key: string, active: boolean): void {
   const report = useContext(AttentionContext);

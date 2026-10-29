@@ -1,10 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   StatusGroup,
-  statusTriggerLabel,
   useHeaderStatusAttention,
 } from "@/components/layout/header/status-group";
+import { SyncIndicator } from "@/components/layout/header/sync-indicator";
+import type { SyncStatus } from "@/lib/sync-status";
+
+// SyncIndicator imports these Server Actions; nothing here calls them.
+vi.mock("@/app/actions/sync", () => ({
+  enterSandboxSnapshot: vi.fn(),
+  reloadSamples: vi.fn(),
+  switchToSandbox: vi.fn(),
+  syncAll: vi.fn(),
+  syncDataType: vi.fn(),
+  syncDueOnResume: vi.fn(async () => ({ synced: [], failures: null })),
+}));
+vi.mock("@/app/actions/credentials", () => ({ mintNewToken: vi.fn() }));
 
 /** A stand-in chip: reports `active` under `id`, like AppIndicator does. */
 function Chip({ id, active }: { id: string; active: boolean }) {
@@ -32,18 +44,6 @@ function renderGroup(chips: ChipSpec[]) {
  */
 const trigger = (name: string | RegExp = /^Status/) =>
   screen.getByRole("button", { name });
-
-describe("statusTriggerLabel", () => {
-  it.each([
-    [0, "Status"],
-    [1, "Status: 1 needs attention"],
-    [2, "Status: 2 need attention"],
-    // Boundary: a negative count is nothing to report, not "-1 need".
-    [-1, "Status"],
-  ])("names %i active chips as %j", (count, label) => {
-    expect(statusTriggerLabel(count)).toBe(label);
-  });
-});
 
 describe("StatusGroup attention", () => {
   it("names the trigger Status with nothing active", () => {
@@ -153,5 +153,43 @@ describe("StatusGroup disclosure", () => {
       relatedTarget: screen.getByRole("button", { name: "Elsewhere" }),
     });
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("StatusGroup counts the sync chip's red state", () => {
+  /** A status the chip paints from; `hasProfiles: false` keeps resume quiet. */
+  function syncStatus(
+    mode: SyncStatus["mode"],
+    globalStatus: SyncStatus["globalStatus"],
+  ): SyncStatus {
+    return {
+      mode,
+      globalStatus,
+      hasProfiles: false,
+      offlinePinned: false,
+      snapshot: false,
+      reportingScopeRefused: false,
+      resumeDueMs: 300_000,
+      syncDays: 7,
+      meta: [],
+    };
+  }
+
+  it.each([
+    // Red: a sandbox with nothing synced. The one the group used to hide.
+    ["sandbox", "never", "Status: 1 needs attention"],
+    // Amber and green are not failures.
+    ["sandbox", "stale", "Status"],
+    ["sandbox", "recent", "Status"],
+    // Boundary: offline also reports "never", but the chip is the violet
+    // sample-data face, not the red one.
+    ["offline", "never", "Status"],
+  ] as const)("%s, %s names the trigger %j", (mode, globalStatus, name) => {
+    render(
+      <StatusGroup>
+        <SyncIndicator initialStatus={syncStatus(mode, globalStatus)} />
+      </StatusGroup>,
+    );
+    expect(trigger(name)).toBeTruthy();
   });
 });
