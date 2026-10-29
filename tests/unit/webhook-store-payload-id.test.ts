@@ -121,7 +121,7 @@ describe("the event id lookups use an index (#867)", () => {
 });
 
 describe("hasEventWithPayloadId", () => {
-  it("hasEventWithPayloadId finds an event stored by payload_event_id", async () => {
+  it("finds an event stored by payload_event_id", async () => {
     // A tunnel delivery: keyed by its transmission id, carrying the event
     // id only in its body.
     const { hasEventWithPayloadId } = await store;
@@ -130,7 +130,7 @@ describe("hasEventWithPayloadId", () => {
     expect(await hasEventWithPayloadId("WH-EVT-A")).toBe(true);
   });
 
-  it("hasEventWithPayloadId finds a polled event stored by row id", async () => {
+  it("finds a polled event stored by row id", async () => {
     // The poller keys a row by the event id. The body here names no id, so
     // only the row id can answer.
     const { hasEventWithPayloadId } = await store;
@@ -139,14 +139,14 @@ describe("hasEventWithPayloadId", () => {
     expect(await hasEventWithPayloadId("WH-EVT-B")).toBe(true);
   });
 
-  it("hasEventWithPayloadId finds a legacy row with a NULL payload_event_id by its body", async () => {
+  it("finds a legacy row with a NULL payload_event_id by its body", async () => {
     const { hasEventWithPayloadId } = await store;
     await legacy(delivery("TRANSMISSION-C", { id: "WH-EVT-C" }));
 
     expect(await hasEventWithPayloadId("WH-EVT-C")).toBe(true);
   });
 
-  it("hasEventWithPayloadId ignores a row whose body only mentions the id outside the top-level id", async () => {
+  it("ignores a row whose body only mentions the id outside the top-level id", async () => {
     // A different event whose resource happens to carry the id: its own
     // event id is stored, so its body is never searched.
     const { hasEventWithPayloadId } = await store;
@@ -161,7 +161,7 @@ describe("hasEventWithPayloadId", () => {
   });
 
   it.each(["WH-EVT-_", "WH%", "%", "_"])(
-    "hasEventWithPayloadId treats LIKE wildcards in the id as literals: %o",
+    "treats LIKE wildcards in the id as literals: %o",
     async (wildcard) => {
       const { hasEventWithPayloadId } = await store;
       await legacy(delivery("TRANSMISSION-E", { id: "WH-EVT-E" }));
@@ -170,7 +170,7 @@ describe("hasEventWithPayloadId", () => {
     },
   );
 
-  it("hasEventWithPayloadId returns false for an empty id", async () => {
+  it("returns false for an empty id", async () => {
     // A body with an empty id, stored as legacy, would match `"id":""`.
     const { hasEventWithPayloadId } = await store;
     await legacy(delivery("TRANSMISSION-F", { id: "" }));
