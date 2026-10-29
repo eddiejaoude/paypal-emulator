@@ -30,6 +30,11 @@
  * explainer, the emulator's own 404 and the API Requests chip all ask it, and
  * three copies of a path rule would disagree about `payouts` sooner or later.
  *
+ * And the one rule for reading PayPal's correlation id off an answer
+ * (`paypalDebugId`, #852): the header first, the error envelope second. The
+ * HTTP client's PayPalApiError and the contract suite's exchanges both ask
+ * it, and two copies would disagree about an empty header.
+ *
  * Client-safe and dependency-free: the only import is a TYPE, erased at
  * compile time, and this module renders in a client component.
  */
@@ -110,6 +115,44 @@ export function isPayPalSideStatus(status: number): boolean {
  */
 export function linksSandboxStatus(target: string, status: number): boolean {
   return target === "sandbox" && isPayPalSideStatus(status);
+}
+
+/**
+ * PayPal's correlation id for one answer, or null when it carried none.
+ *
+ * The `Paypal-Debug-Id` response header first: PayPal returns it on API
+ * answers, successes included, and it is the id its own support tooling
+ * looks up ("the `debug_id` or `correlation_id` from the response header",
+ * https://developer.paypal.com/api/rest/integration/orders-api/troubleshooting/).
+ * The error envelope's `debug_id` second, so an answer whose header was
+ * dropped on the way still names its id; a success carries no `debug_id`
+ * field, so a success without the header has none. The emulator sends both
+ * on an error, and they agree (app/api/mock/[...path]/route.ts, respond).
+ * Empty strings count as absent, so nothing quotes a blank id.
+ */
+export function paypalDebugId(
+  headers: Headers | Record<string, string>,
+  body: unknown,
+): string | null {
+  const header =
+    headers instanceof Headers
+      ? headers.get("paypal-debug-id")
+      : headers["paypal-debug-id"];
+  return header || bodyDebugId(body);
+}
+
+/**
+ * The `debug_id` a PayPal error envelope carries, or null when the body has
+ * none (a success, an OAuth error, a non-JSON body). The emulator's route
+ * reads it off the body it built, so its `Paypal-Debug-Id` header and log
+ * line quote the id the caller was handed.
+ */
+export function bodyDebugId(body: unknown): string | null {
+  if (typeof body !== "object" || body === null) return null;
+  if (!("debug_id" in body)) return null;
+  return typeof body.debug_id === "string" && body.debug_id !== ""
+    ? body.debug_id
+    : null;
 }
 
 /**

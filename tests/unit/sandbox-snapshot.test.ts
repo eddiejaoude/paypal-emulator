@@ -216,6 +216,8 @@ describe("the snapshot's file", () => {
       }),
     );
     expect(created.status).toBe(409);
+    // The offline gate answers through respond() too (#852).
+    expect(created.headers.get("paypal-debug-id")).toMatch(/^mock-/);
     expect(await created.json()).toMatchObject({
       name: "PAYPAL_EMULATOR_LOCAL_EMULATOR_DISABLED",
       message: expect.stringMatching(

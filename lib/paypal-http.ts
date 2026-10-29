@@ -31,7 +31,7 @@ import { randomUUID } from "node:crypto";
 import { CHAOS_MAX_LATENCY_MS } from "@/lib/chaos";
 import { getApiBase } from "@/lib/env";
 import { snapshotRefusal } from "@/lib/mode-copy";
-import { isPayPalSideStatus } from "@/lib/paypal-errors";
+import { isPayPalSideStatus, paypalDebugId } from "@/lib/paypal-errors";
 import { sandboxSnapshotActive } from "@/lib/state-store";
 import { sleep } from "@/lib/sleep";
 
@@ -62,7 +62,11 @@ export class PayPalApiError extends Error {
   readonly body: unknown;
   readonly method: PayPalHttpMethod;
   readonly path: string;
-  /** PayPal's correlation id (paypal-debug-id header), for support tickets. */
+  /**
+   * PayPal's correlation id, for support tickets: the paypal-debug-id
+   * header, or the error body's debug_id when the header is missing
+   * (paypalDebugId). Null when neither carries one.
+   */
   readonly debugId: string | null;
   /**
    * The Retry-After the response carried, in ms — null when there was none.
@@ -514,7 +518,6 @@ export async function paypalRequest<T = unknown>(
       continue;
     }
 
-    const debugId = res.headers.get("paypal-debug-id");
     const rawText = await res.text().catch(() => "");
 
     // Bodies are not always JSON (204/202 empty, HTML error pages from
@@ -527,6 +530,7 @@ export async function paypalRequest<T = unknown>(
         data = rawText;
       }
     }
+    const debugId = paypalDebugId(res.headers, data);
 
     if (res.ok || init.allowStatuses?.includes(res.status)) {
       if (init.validate) {
