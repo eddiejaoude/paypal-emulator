@@ -1,6 +1,12 @@
 export default function SandboxesLoading() {
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8" aria-busy="true">
+    // The id every dashboard skeleton shares, so e2e/support/navigation.ts
+    // waits out whichever one the router showed (#930).
+    <div
+      data-testid="dashboard-loading"
+      className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8"
+      aria-busy="true"
+    >
       <div>
         <div className="h-6 w-40 skeleton rounded bg-zinc-800" />
         <div className="mt-2 h-4 w-96 max-w-full skeleton rounded bg-zinc-800/60" />
