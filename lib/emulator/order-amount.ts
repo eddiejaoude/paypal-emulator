@@ -393,8 +393,9 @@ export function invalidCurrencyIssues(
  * Asked only once every other money rule has passed: sandbox answered
  * `XAU` `"10"` with DECIMALS_NOT_SUPPORTED alone, though `XAU` is not a
  * code this merchant takes, so the amount rules answer first. Reads a unit
- * `withUpperCaseCurrencies` has passed through; one unit is enough, because
- * MULTI_CURRENCY_ORDER has already refused a second code.
+ * `withUpperCaseCurrencies` has passed through; that unit's own
+ * `amount.currency_code` is the order's, because create refuses a second
+ * purchase unit (#861).
  */
 export function unsupportedCurrencyIssue(
   unit: Json,
