@@ -506,6 +506,26 @@ const ERROR_CODE_SQL = `(CASE WHEN response_body LIKE ? ${LIKE_ESCAPE}
   ELSE 0 END)`;
 
 /**
+ * The calls the developer's own app made, as one predicate with its args:
+ * no `origin` (no sender inside PayPal Emulator named itself, #1052), not a
+ * seeded sample (MOCK_REQUEST_ID_PREFIX), and not PayPal Emulator's
+ * credential test (CONNECTION_TEST_LOG_ID_PREFIX).
+ *
+ * One definition for every reader that means "your app": Health's API counts
+ * and the rows behind them (healthMemberIds), the Overview's Connect your
+ * app tick (hasDeveloperProxyCall) and the Requests page's "Sent by: Your
+ * app" filter (filterWhere, #1249). Written once so the three cannot drift
+ * into answering the same question differently.
+ */
+const APP_CALL_SQL = `(id NOT LIKE ? ${LIKE_ESCAPE}
+                      AND id NOT LIKE ? ${LIKE_ESCAPE}
+                      AND origin IS NULL)`;
+const APP_CALL_ARGS: readonly InValue[] = [
+  likeStartsWith(MOCK_REQUEST_ID_PREFIX),
+  likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
+];
+
+/**
  * The WHERE clause for one filter, as of `now`. Every key present adds one
  * predicate and the predicates are ANDed, so the clause for `{}` is empty and
  * matches every row.
@@ -742,16 +762,9 @@ async function healthMemberIds(
                       THEN response_body ELSE '' END AS response_body
             FROM api_logs
            WHERE created_at >= ? AND created_at < ?
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND origin IS NULL
+             AND ${APP_CALL_SQL}
            ORDER BY created_at DESC, id`,
-    args: [
-      range.from,
-      range.to,
-      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
-      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
-    ],
+    args: [range.from, range.to, ...APP_CALL_ARGS],
   });
   return result.rows
     .filter(
@@ -791,17 +804,12 @@ export async function hasDeveloperProxyCall(): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT 1 FROM api_logs
-           WHERE id NOT LIKE ? ${LIKE_ESCAPE}
-             AND id NOT LIKE ? ${LIKE_ESCAPE}
-             AND origin IS NULL
+           WHERE ${APP_CALL_SQL}
              AND (session_id IS NULL
                   OR session_id NOT IN (SELECT recording_id FROM journeys
                                          WHERE source <> 'app'))
            LIMIT 1`,
-    args: [
-      likeStartsWith(MOCK_REQUEST_ID_PREFIX),
-      likeStartsWith(CONNECTION_TEST_LOG_ID_PREFIX),
-    ],
+    args: [...APP_CALL_ARGS],
   });
   return result.rows.length > 0;
 }
