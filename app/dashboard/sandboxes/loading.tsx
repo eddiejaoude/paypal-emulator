@@ -1,6 +1,11 @@
+/**
+ * A status region, like the dashboard skeleton, so the visible line below is
+ * what a screen reader announces while the snapshots load (#855). No
+ * `aria-busy` on it, for the reason app/dashboard/accounts/loading.tsx gives.
+ */
 export default function SandboxesLoading() {
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8" aria-busy="true">
+    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8" role="status">
       <div>
         <div className="h-6 w-40 skeleton rounded bg-zinc-800" />
         <div className="mt-2 h-4 w-96 max-w-full skeleton rounded bg-zinc-800/60" />

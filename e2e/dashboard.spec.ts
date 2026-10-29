@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { holdNavigation } from "./support/hold-navigation";
 import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
 import { unfoldNavGroup } from "./support/nav-groups";
@@ -522,11 +523,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // real page already on screen. The gate makes the window a consequence of
     // the assertions instead of a race against them, and it saves the suite
     // the two seconds it used to spend waiting.
-    let releaseNavigation = () => {};
-    const navigationHeld = new Promise<void>((resolve) => {
-      releaseNavigation = resolve;
-    });
-
+    //
     // Installed BEFORE the navigation below, and that order is load bearing
     // rather than incidental: with it installed afterwards the wait below
     // hung in 15 of 30 runs under load, and moving it up here made the same
@@ -537,17 +534,7 @@ test.describe("Dashboard shell & offline mode", () => {
     // explanation, because the shell response carries `Cache-Control:
     // private, no-cache, no-store`. So leave this where it is rather than
     // tidying it back down beside the click it reads as belonging to.
-    await page.route(
-      (url) => url.pathname === "/dashboard/payments",
-      async (route) => {
-        if (route.request().headers()["next-router-prefetch"]) {
-          await route.continue();
-          return;
-        }
-        await navigationHeld;
-        await route.continue();
-      },
-    );
+    const navigation = await holdNavigation(page, "/dashboard/payments");
 
     // The click below can only paint a fallback that is already on the
     // client, so the rail's prefetch of /dashboard/payments has to have
@@ -575,10 +562,10 @@ test.describe("Dashboard shell & offline mode", () => {
     // that renames these headers makes this time out here, naming the
     // prefetch, instead of failing as an absent skeleton three lines later.
     //
-    // That measurement is this route's. Accounts, which has its
-    // own loading.tsx, sees a different second prefetch, and waiting on its
-    // `/_tree` alone committed an empty main: see "the Accounts loading
-    // state meets text contrast" in e2e/a11y.spec.ts (#864).
+    // That measurement is this route's. Accounts and Sandboxes, which have
+    // their own loading.tsx, see a different second prefetch, and waiting on
+    // their `/_tree` alone committed an empty main: see `loadingShellLanded`
+    // in e2e/support/hold-navigation.ts (#864).
     const paymentsShell = page.waitForResponse(
       (response) => {
         const headers = response.request().headers();
@@ -629,9 +616,15 @@ test.describe("Dashboard shell & offline mode", () => {
 
     const skeleton = page.getByTestId("dashboard-loading");
     await expect(skeleton).toBeVisible();
-    await expect(skeleton).toHaveAttribute("aria-busy", "true");
-    // A screen reader gets a name for it; the bars carry none.
-    await expect(skeleton.getByText("Loading")).toBeAttached();
+    // No `aria-busy` on the status root: Chromium fires no live-region event
+    // for a change inside a busy live root, so the label would go unspoken,
+    // and a fallback unmounts rather than clearing it (#855).
+    await expect(skeleton).not.toHaveAttribute("aria-busy");
+    // A screen reader hears which page is loading, and nothing else: the
+    // bars carry no name (#855).
+    await expect(skeleton).toHaveRole("status");
+    await expect(skeleton).toHaveText("Loading Payments");
+    await expectNoSeriousA11yViolations(page, "the dashboard skeleton");
 
     // No layout shift: the title starts on the same pixel row, and the card
     // and table shells are the height the real ones measure.
@@ -660,12 +653,67 @@ test.describe("Dashboard shell & offline mode", () => {
 
     // …and it gives way to the page it stood in for, once the payload it has
     // been standing in for is allowed through.
-    releaseNavigation();
+    navigation.release();
     await expect(
       page.getByRole("main").getByRole("heading", { name: "Payments" }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(skeleton).toHaveCount(0);
   });
+
+  // The two routes with a loader of their own (#855). Each is a status region
+  // whose visible line is what a screen reader announces, and each is audited
+  // in that state, with the navigation held the way the Payments test above
+  // holds it. The click can only paint a loader a prefetch already brought,
+  // and Next prefetches only a row it can see, so the row is scrolled into the
+  // rail's view first: Sandboxes sits in Observe, below the rail's fold.
+  for (const { link, path, line } of [
+    { link: "Accounts", path: "/dashboard/accounts", line: "Loading Accounts" },
+    {
+      link: "Sandboxes",
+      path: "/dashboard/sandboxes",
+      line: "Loading local sandbox snapshots.",
+    },
+  ]) {
+    test(`the ${link} loader is a status region announcing its line`, async ({
+      page,
+      baseURL,
+    }) => {
+      const navigation = await holdNavigation(page, path);
+      if (!baseURL) throw new Error("playwright.config.ts sets a baseURL");
+      await page.context().addCookies([
+        {
+          name: NAV_GROUPS_COOKIE,
+          value: serializeOpenNavGroups(new Set(["Observe"])),
+          url: baseURL,
+        },
+      ]);
+      try {
+        await page.goto("/dashboard");
+        await expect(
+          page.getByRole("main").getByRole("heading", { level: 1 }),
+        ).toBeVisible();
+        const row = page
+          .locator("aside")
+          .getByRole("link", { name: link, exact: true });
+        await row.scrollIntoViewIfNeeded();
+        await expect
+          .poll(navigation.loadingShellLanded, {
+            message: `the ${link} loading shell was prefetched`,
+            timeout: 15_000,
+          })
+          .toBe(true);
+        await row.click();
+
+        const loader = page.getByRole("main").getByRole("status");
+        await expect(loader).toHaveText(line);
+        // Not busy, for the reason the Payments skeleton test gives.
+        await expect(loader).not.toHaveAttribute("aria-busy");
+        await expectNoSeriousA11yViolations(page, `the ${link} loader`);
+      } finally {
+        navigation.release();
+      }
+    });
+  }
 
   test("health page and navigation report the same offline checks", async ({
     page,
