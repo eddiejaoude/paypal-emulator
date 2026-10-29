@@ -610,7 +610,8 @@ export function orderIdForAuthorization(
  * Note the one approval shape it cannot claim: a plain subscription id
  * (`I-` + 12 characters) is minted the same way by both sides, so it is
  * deliberately absent. The classifier separates those by query shape instead
- * — only real PayPal returns a subscription via `subscription_id`.
+ * — in sandbox mode only real PayPal returns a subscription via
+ * `subscription_id` (offline sends it too, but is never classified).
  */
 export function isEmulatorApprovalId(id: string): boolean {
   return (

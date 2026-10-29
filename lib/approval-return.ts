@@ -5,16 +5,24 @@
  * return_url/cancel_url. Offline that lands back on the emulator flow, whose
  * ids are deterministic (lib/emulator/wire.ts). In sandbox a REAL PayPal
  * buyer is redirected here after approving on paypal.com, and the query shape
- * PayPal appends is how we tell the two apart:
+ * PayPal appends is how we tell the two apart. Only the parameters the
+ * classifier reads are drawn here:
  *
- *   subscription approved  →  ?subscription_id=I-…&ba_token=BA-…&token=EC-…
- *   subscription cancelled →  ?cancelled=1&subscription_id=I-…&ba_token=BA-…
+ *   subscription approved  →  ?subscription_id=I-…
+ *   subscription cancelled →  ?cancelled=1&subscription_id=I-…
  *   order approved         →  ?token=<order id>&PayerID=…
  *   order cancelled        →  ?cancelled=1&token=<order id>
  *
+ * A subscription return carries `ba_token` and `token` beside
+ * `subscription_id`, which this module does not read. The full subscription
+ * query, and what of it is measured, is stated once, in
+ * lib/approval-redirect.ts.
+ *
  * This module is pure (no I/O, no PayPal call): it maps the query alone to a
- * decision the page then acts on. `subscription_id` is a signal only real
- * PayPal ever sends; an order is a real return when `token` names something
+ * decision the page then acts on. In sandbox mode `subscription_id` is a
+ * signal only real PayPal sends: the offline emulator sends the same query
+ * (lib/approval-redirect.ts), but app/approve/page.tsx never classifies an
+ * offline visit. An order is a real return when `token` names something
  * the emulator did not mint. Anything else is left to the emulator path.
  */
 
@@ -22,9 +30,9 @@ import { isEmulatorApprovalId } from "@/lib/emulator/wire";
 
 /** The subset of /approve query params the classifier reads. */
 export interface ApprovalReturnParams {
-  /** Orders: the order id. Subscriptions: PayPal's EC token (not the id). */
+  /** Orders: the order id. Subscriptions: PayPal's opaque token (not the id). */
   token?: string;
-  /** Subscriptions: the subscription id — only real PayPal sends this. */
+  /** Subscriptions: the subscription id (in sandbox, only real PayPal's). */
   subscription_id?: string;
   /** Subscriptions: the billing-agreement token (real PayPal). */
   ba_token?: string;
@@ -53,8 +61,9 @@ export function classifyApprovalReturn(
 ): ApprovalReturn {
   const cancelled = params.cancelled === "1";
 
-  // A subscription is only ever returned via subscription_id, which the
-  // emulator never sets — so its presence marks a real return outright.
+  // In sandbox a subscription is only ever returned via subscription_id, and
+  // only by real PayPal (an offline visit is never classified), so its
+  // presence marks a real return outright.
   const subId = params.subscription_id;
   if (subId && !isEmulatorApprovalId(subId)) {
     return { kind: "real-subscription", id: subId, cancelled };

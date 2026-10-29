@@ -4,10 +4,10 @@
  * `revise-context.ts` (the plan change awaiting consent).
  *
  * Both are ephemeral by design, which is exactly why they need unit tests:
- * an e2e test can see the redirect, but not that only http(s) urls are ever
- * stored, that a context with neither url is not remembered at all, or that
- * the maps are bounded so a long-running dev server cannot grow one without
- * limit.
+ * an e2e test can see the redirect, but not that a refused url is kept as
+ * refused rather than followed, that a context with no url at all is not
+ * remembered, or that the maps are bounded so a long-running dev server
+ * cannot grow one without limit.
  *
  * Pure in-memory modules — no database, no mocks.
  */
@@ -55,19 +55,61 @@ describe("rememberApprovalContext / getApprovalContext", () => {
     });
   });
 
-  it("refuses to store anything that is not an http(s) url", () => {
-    // A stored javascript:/data: url would be redirected to verbatim.
-    rememberApprovalContext("ORD-CTX3", {
-      return_url: "javascript:alert(1)",
-      cancel_url: "data:text/html,<script>alert(1)</script>",
+  it.each([
+    "myapp://checkout/done",
+    "exp://192.168.1.20:8081/--/done",
+    "com.example.app:/callback",
+  ])("happy path: follows the app deep link %s (#1191)", (url) => {
+    rememberApprovalContext("ORD-DEEP", { return_url: url, cancel_url: url });
+    expect(getApprovalContext("ORD-DEEP")).toEqual({
+      returnUrl: url,
+      cancelUrl: url,
     });
-    expect(getApprovalContext("ORD-CTX3")).toEqual({});
+  });
 
-    rememberApprovalContext("ORD-CTX4", {
-      return_url: "/relative/path",
-      cancel_url: "not a url at all",
+  it.each([
+    ["javascript:alert(1)", { reason: "scheme", scheme: "javascript:" }],
+    [
+      "data:text/html,<script>alert(1)</script>",
+      { reason: "scheme", scheme: "data:" },
+    ],
+    ['vbscript:msgbox("x")', { reason: "scheme", scheme: "vbscript:" }],
+    ["file:///etc/passwd", { reason: "scheme", scheme: "file:" }],
+    [
+      "blob:http://localhost:3000/0b7e1c2a-5f2d-4c51-9a0e-1f6b1c2d3e4f",
+      { reason: "scheme", scheme: "blob:" },
+    ],
+    ["about:blank", { reason: "scheme", scheme: "about:" }],
+    [
+      "filesystem:http://localhost:3000/temporary/x",
+      { reason: "scheme", scheme: "filesystem:" },
+    ],
+    ["/relative/path", { reason: "not-absolute" }],
+    ["not a url at all", { reason: "not-absolute" }],
+  ])(
+    "boundary: never follows %j, and records it as refused with its reason",
+    (value, refusal) => {
+      // A followed javascript:/data: url would be redirected to verbatim.
+      rememberApprovalContext("ORD-REFUSED", {
+        return_url: value,
+        cancel_url: value,
+      });
+      const context = getApprovalContext("ORD-REFUSED");
+      expect(context.returnUrl).toBeUndefined();
+      expect(context.cancelUrl).toBeUndefined();
+      expect(context.ignoredReturnUrl).toEqual({ value, ...refusal });
+      expect(context.ignoredCancelUrl).toEqual({ value, ...refusal });
+    },
+  );
+
+  it("boundary: keeps a refused value longer than 200 characters cut, with an ellipsis", () => {
+    const value = `javascript:${"a".repeat(300)}`;
+    rememberApprovalContext("ORD-LONG", { return_url: value });
+    expect(getApprovalContext("ORD-LONG").ignoredReturnUrl).toEqual({
+      value: `${value.slice(0, 200)}…`,
+      reason: "scheme",
+      scheme: "javascript:",
     });
-    expect(getApprovalContext("ORD-CTX4")).toEqual({});
   });
 
   it("drops a non-string url but keeps a valid sibling", () => {
@@ -81,10 +123,12 @@ describe("rememberApprovalContext / getApprovalContext", () => {
     });
   });
 
-  it("remembers nothing at all when neither url is usable", () => {
+  it("boundary: remembers nothing at all when no url was sent", () => {
     rememberApprovalContext("ORD-CTX6", {});
     rememberApprovalContext("ORD-CTX7", undefined);
     rememberApprovalContext("ORD-CTX8", "not an object");
+    // A non-string or empty value counts as not sent, not as refused.
+    rememberApprovalContext("ORD-CTX14", { return_url: "", cancel_url: 42 });
     expect(globals.__paypalEmulatorApprovalContext?.size ?? 0).toBe(0);
   });
 
@@ -105,19 +149,48 @@ describe("rememberApprovalContext / getApprovalContext", () => {
     });
   });
 
-  it("falls through a context whose url is unusable or that is not an object", () => {
+  it("follows an experience_context deep link over application_context, per url (#838)", () => {
+    rememberApprovalContext(
+      "ORD-CTX15",
+      { return_url: "myapp://checkout/done" },
+      {
+        return_url: "https://app.example.com/application-return",
+        cancel_url: "https://app.example.com/application-cancel",
+      },
+    );
+    expect(getApprovalContext("ORD-CTX15")).toEqual({
+      returnUrl: "myapp://checkout/done",
+      cancelUrl: "https://app.example.com/application-cancel",
+    });
+  });
+
+  it("boundary: an unusable experience_context url beside a valid application_context one follows the latter and records nothing as refused", () => {
     rememberApprovalContext(
       "ORD-CTX11",
       undefined,
-      { return_url: "javascript:alert(1)", cancel_url: 42 },
+      { return_url: "javascript:alert(1)", cancel_url: "/cart" },
       {
         return_url: "https://app.example.com/thanks",
         cancel_url: "https://app.example.com/cart",
       },
     );
-    expect(getApprovalContext("ORD-CTX11")).toEqual({
+    const context = getApprovalContext("ORD-CTX11");
+    expect(context).toEqual({
       returnUrl: "https://app.example.com/thanks",
       cancelUrl: "https://app.example.com/cart",
+    });
+    expect(context.ignoredReturnUrl).toBeUndefined();
+    expect(context.ignoredCancelUrl).toBeUndefined();
+  });
+
+  it("boundary: with no url to follow, keeps the first refused one in precedence order", () => {
+    rememberApprovalContext(
+      "ORD-CTX16",
+      { return_url: "/experience" },
+      { return_url: "javascript:alert(1)" },
+    );
+    expect(getApprovalContext("ORD-CTX16")).toEqual({
+      ignoredReturnUrl: { value: "/experience", reason: "not-absolute" },
     });
   });
 
