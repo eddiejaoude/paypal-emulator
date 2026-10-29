@@ -47,16 +47,19 @@ The sample data isn't filler: it demonstrates every feature. The Payments table 
 
 ## Examples
 
-A runnable application, not a snippet: `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through PayPal Emulator's proxy and then verifies the webhook PayPal Emulator forwards back. It is the whole integration seen from outside PayPal Emulator.
+Runnable applications, not snippets: `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through PayPal Emulator's proxy and then verifies the webhook PayPal Emulator forwards back, and `examples/nextjs-login` is a separate Next.js app on port 2997 that signs its users in with Log in with PayPal through PayPal Emulator's mock provider. Each is the whole integration seen from outside PayPal Emulator.
 
 - [Next.js checkout](/docs/examples/nextjs-checkout): how to run it, what each step calls, and the failure paths it makes easy to rehearse
 - [PayPal's v6 web SDK sample](/docs/examples/paypal-v6-sample): run the server half of PayPal's own sample against the emulator with no edit to its code, and click its PayPal button offline by swapping one script tag for PayPal Emulator's SDK shim
+- [Next.js login](/docs/examples/nextjs-login): Log in with PayPal through Better Auth, offline against the mock provider and on PayPal's Sandbox with one setting changed
+- [Supabase Auth with PayPal Sandbox](/docs/examples/supabase-login): configuring PayPal as a Supabase custom OAuth provider, and why Supabase Auth cannot use the mock provider offline today
 
 ## Where to go next
 
 - [Every feature](/docs/features): the complete inventory, and what PayPal Emulator deliberately does not do
 - [Modes](/docs/modes): the local emulator and PayPal's sandbox, which control changes which, and what leaves your machine in each
 - [Orders, payments & API coverage](/docs/emulator): served routes, missing PayPal operations, sandbox-only project features, and fidelity limits
+- [Log in with PayPal](/docs/log-in-with-paypal): the mock sign-in provider, walked through with curl, with its request rules, error reference, limits and the switch to PayPal's Sandbox
 - [Compatibility evidence](/docs/compatibility): what is actually known about each operation the emulator serves, one row each, with what validates the request, which differences are deliberate, and the last sandbox comparison
 - [Tunnel, forwarding & verification](/docs/webhooks): testing your webhook handler for real
 - [Recorded journeys](/docs/journeys): record one checkout through the proxy, then read back what each step proves and what it leaves out

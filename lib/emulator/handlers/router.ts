@@ -14,8 +14,9 @@
 
 import {
   bearerToken,
+  insufficientPermissions,
   restAuthFailure,
-  tokenIsValid,
+  tokenRecord,
 } from "@/lib/emulator/auth";
 import { CERT_PATH } from "@/lib/emulator/cert";
 import { asObject, notFound, type EmulatorResponse } from "@/lib/emulator/wire";
@@ -39,6 +40,11 @@ import {
   voidRepresentation,
 } from "@/lib/emulator/prefer";
 import { handleToken } from "@/lib/emulator/handlers/oauth";
+import {
+  handleUserInfo,
+  USER_INFO_PATHS,
+  userInfoAuthFailure,
+} from "@/lib/emulator/handlers/identity";
 import {
   handleAuthorizeOrder,
   handleCaptureOrder,
@@ -161,6 +167,11 @@ const UNAUTHENTICATED_PREFIX = `${CERT_PATH}/`;
  * token PayPal never minted from client credentials sent to the wrong
  * endpoint, because PayPal answers those three differently and a client's
  * error branch has to cope with all three.
+ *
+ * The token's KIND decides the rest (#983). The user-info paths take only a
+ * Log in with PayPal login token (handlers/identity.ts); every other route
+ * takes only a merchant client-credentials token, and answers a login token
+ * with a 403, so a token that identifies a user can never move money.
  */
 export function emulatorAuthFailure(
   path: string,
@@ -168,8 +179,11 @@ export function emulatorAuthFailure(
 ): EmulatorResponse | null {
   if (UNAUTHENTICATED_PATHS[path]) return null;
   if (path.startsWith(UNAUTHENTICATED_PREFIX)) return null;
+  if (Object.hasOwn(USER_INFO_PATHS, path)) return userInfoAuthFailure(headers);
   const token = bearerToken(headers);
-  return token && tokenIsValid(token) ? null : restAuthFailure(headers);
+  const record = token ? tokenRecord(token) : null;
+  if (record === null) return restAuthFailure(headers);
+  return record.kind === "merchant" ? null : insufficientPermissions();
 }
 
 export interface EmulatorRequestOptions {
@@ -336,6 +350,11 @@ async function dispatch(
   // OAuth
   if (method === "POST" && path === "v1/oauth2/token") {
     return handleToken(body, options.headers ?? new Headers());
+  }
+
+  // Identity v1 — Log in with PayPal's user info (handlers/identity.ts)
+  if (method === "GET" && Object.hasOwn(USER_INFO_PATHS, path)) {
+    return handleUserInfo(options.headers ?? new Headers());
   }
 
   // Orders v2

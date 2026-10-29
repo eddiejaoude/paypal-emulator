@@ -46,6 +46,9 @@
  *              sandbox token exchange, and this is what answers it: SUCCESS
  *              by default, flipped to BAD_CREDENTIALS by the spec that
  *              proves a refused pair persists nothing.
+ *   BASE-18    the mock Log in with PayPal client's callback
+ *              (e2e/support/login.ts). No server the config launches binds
+ *              it: login-consent.spec.ts listens on it itself while it runs.
  *
  * Ports descend from BASE, skipping the ports `fetch` refuses outright: the
  * WHATWG blocked-port list is enforced by undici and by Chromium, so a
@@ -127,3 +130,13 @@ export const SWITCH_FAKE_PAYPAL_PORT = usablePort(15);
 export const SETUP_PORT = usablePort(16);
 export const SETUP_FAKE_PAYPAL_PORT = usablePort(17);
 export const SETUP_FAKE_PAYPAL_URL = `http://127.0.0.1:${SETUP_FAKE_PAYPAL_PORT}`;
+
+/**
+ * The port of the e2e Log in with PayPal client's callback (#983).
+ * login-consent.spec.ts listens on it for as long as it runs, so the "app"
+ * is the test itself; a Playwright route cannot stand in, because it never
+ * sees the far end of the server redirect that sends an OAuth error back. It
+ * is a usable port rather than a blocked one (port 1, say) because Chromium
+ * refuses a navigation to a blocked port with ERR_UNSAFE_PORT.
+ */
+export const LOGIN_CALLBACK_PORT = usablePort(18);

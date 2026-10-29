@@ -88,7 +88,9 @@ test.describe("PayPal API emulator — OAuth", () => {
 
     const wrongGrant = await request.post(`${MOCK}/v1/oauth2/token`, {
       headers: { Authorization: `Basic ${BASIC}` },
-      form: { grant_type: "authorization_code" },
+      // authorization_code is Log in with PayPal's now (#983); the refresh
+      // grant is the one the emulator does not serve.
+      form: { grant_type: "refresh_token" },
     });
     expect(wrongGrant.status()).toBe(400);
     expect((await wrongGrant.json()) as { error: string }).toMatchObject({

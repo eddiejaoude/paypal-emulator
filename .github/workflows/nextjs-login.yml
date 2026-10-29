@@ -1,0 +1,47 @@
+name: Next.js login example
+
+# Disabled while the repository has no GitHub Actions allowance. Remove the
+# job-level false condition when usage is available; manual dispatch alone
+# cannot consume a runner while that condition remains.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/nextjs-login
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/nextjs-login/package-lock.json
+      # The end-to-end suite builds and starts the real PayPal Emulator from
+      # the repository root (playwright.config.ts), so the root installs too.
+      - run: npm ci
+        working-directory: .
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nextjs-login-playwright-report
+          path: examples/nextjs-login/playwright-report/
+          retention-days: 7
+          if-no-files-found: warn

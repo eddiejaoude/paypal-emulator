@@ -1006,8 +1006,16 @@ const OAUTH_UNGATED: UngatedValidation = {
   validation: "handwritten",
   why:
     "form-encoded, and PayPal publishes no OpenAPI document for it: the " +
-    "handler requires Basic credentials and grant_type=client_credentials " +
-    "itself",
+    "handler requires Basic credentials and a grant_type of " +
+    "client_credentials or authorization_code itself, and checks a code " +
+    "exchange's code, redirect_uri and code_verifier",
+};
+
+const USER_INFO_UNGATED: UngatedValidation = {
+  validation: "handwritten",
+  why:
+    "a GET with no body, and the Identity v1 slice is not vendored: the " +
+    "handler requires a Log in with PayPal login token itself",
 };
 
 const APPROVE_UNGATED: UngatedValidation = {
@@ -1122,8 +1130,20 @@ export const PAYPAL_EMULATOR_APPROVAL =
   "simulated, and a sandbox personal account's wallet is not.";
 
 const NO_CREDENTIAL_CHECK =
-  "Any non-empty client id and secret mint a token: PayPal validates the " +
-  "pair, the app's permissions, its scopes and the account's eligibility.";
+  "Any non-empty client id and secret mint a client_credentials token: " +
+  "PayPal validates the pair, the app's permissions, its scopes and the " +
+  "account's eligibility. An authorization_code exchange checks the pair " +
+  "against the mock login clients registered in PAYPAL_EMULATOR_LOGIN_CLIENTS.";
+
+const LOGIN_TOKEN_SHAPE =
+  "The code exchange answers expires_in as the number 28800; PayPal's " +
+  "integration guide prints it as a quoted string, which is not verified. " +
+  "Its refresh_token is shape only: the refresh grant is not served.";
+
+const SYNTHETIC_IDENTITIES =
+  "Answers for synthetic identities chosen on PayPal Emulator's consent page, " +
+  "never a PayPal account. Both user_id and sub carry the same stable id; " +
+  "which of them sandbox returns is not verified (#1172).";
 
 export const BALANCES_DERIVED =
   "Derived from the payments PayPal Emulator holds, and withheld_balance is always " +
@@ -1409,6 +1429,7 @@ function list(parts: readonly string[]): string {
  */
 export const MATRIX_FAMILIES = [
   "OAuth 2.0 token exchange",
+  "Identity v1",
   "Orders v2",
   "Payments v2",
   "Subscriptions v1",
@@ -1432,6 +1453,7 @@ export type MatrixFamily = (typeof MATRIX_FAMILIES)[number];
  */
 const FAMILIES: ReadonlyArray<{ prefix: string; name: MatrixFamily }> = [
   { prefix: "/v1/oauth2/token", name: "OAuth 2.0 token exchange" },
+  { prefix: "/v1/identity", name: "Identity v1" },
   { prefix: "/v2/checkout/orders", name: "Orders v2" },
   { prefix: "/v2/payments", name: "Payments v2" },
   { prefix: "/v1/billing", name: "Subscriptions v1" },
@@ -1984,14 +2006,30 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     sandbox: INVOICE_QR_PROBE,
   }),
 
-  // ── OAuth 2.0 and PayPal Emulator's own routes ──────────────────────────────────
+  // ── OAuth 2.0, Identity v1 and PayPal Emulator's own routes ─────────────────────
   row({
     operation: "POST /v1/oauth2/token",
     ungated: OAUTH_UNGATED,
-    differences: [NO_CREDENTIAL_CHECK],
+    differences: [NO_CREDENTIAL_CHECK, LOGIN_TOKEN_SHAPE],
     scenarios: [OAUTH],
     driftFields: [],
     sandbox: CONTRACT_RUN_FIVE,
+  }),
+  row({
+    operation: "GET /v1/identity/openidconnect/userinfo",
+    ungated: USER_INFO_UNGATED,
+    differences: [SYNTHETIC_IDENTITIES],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
+  }),
+  row({
+    operation: "GET /v1/identity/oauth2/userinfo",
+    ungated: USER_INFO_UNGATED,
+    differences: [SYNTHETIC_IDENTITIES],
+    scenarios: [],
+    driftFields: [],
+    sandbox: UNVERIFIED,
   }),
   row({
     operation: "GET /approve",
