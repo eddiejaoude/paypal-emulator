@@ -233,9 +233,10 @@ describe("settling an eCheck capture", () => {
       "ORD-SETTLE001",
       "complete",
     );
+    // The toast names both events, in the order they were sent.
     expect(result).toMatchObject({
       success: true,
-      firedEvent: "PAYMENT.CAPTURE.COMPLETED",
+      firedEvent: "PAYMENT.CAPTURE.COMPLETED → CHECKOUT.ORDER.COMPLETED",
     });
 
     // Awaited by the action, so both are stored when it returns.

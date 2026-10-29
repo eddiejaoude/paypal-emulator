@@ -45,7 +45,11 @@ import {
   captureAuthorizationById,
   voidAuthorizationById,
 } from "@/lib/paypal-api";
-import { emitWebhook, orderCompletedWebhooks } from "@/lib/emulator/events";
+import {
+  emitWebhook,
+  orderCompletedWebhooks,
+  type WebhookStep,
+} from "@/lib/emulator/events";
 import { authorizationIdFor, captureIdFor } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS, isOrder } from "@/types";
 import type { Order } from "@/types";
@@ -78,6 +82,16 @@ function paymentLink(orderId: string): { href: string; hrefLabel: string } {
     href: `/dashboard/payments/${encodeURIComponent(orderId)}`,
     hrefLabel: "View payment",
   };
+}
+
+/**
+ * What the toast names for an action that sends several events: each one,
+ * in the order it fires (the `PAYMENT_FAILED → SUSPENDED` precedent in
+ * app/actions/subscription.ts). Derived from the chain itself, so the label
+ * cannot drift from what was sent.
+ */
+function chainLabel(steps: readonly WebhookStep[]): string {
+  return steps.map((step) => step.eventType).join(" → ");
 }
 
 const OFFLINE_ONLY =
@@ -158,9 +172,11 @@ export async function captureOrderAction(
   await assertLocalRequest(SURFACE);
   const frozen = refuseInSnapshot("Capturing an order");
   if (frozen) return frozen;
-  return run(orderId, WEBHOOK_EVENTS.CAPTURE_COMPLETED, (token) =>
-    capturePayPalOrder(token, orderId),
+  // The emulator's capture sends the whole order-completed chain (#1267).
+  const fired = chainLabel(
+    orderCompletedWebhooks({ id: orderId, type: "order" }),
   );
+  return run(orderId, fired, (token) => capturePayPalOrder(token, orderId));
 }
 
 /**
@@ -268,12 +284,9 @@ export async function settleCaptureAction(
     // One decision for the row's new status and the events that announce
     // it, so the two can't disagree.
     const settled = outcome === "complete";
-    const firedEvent = settled
-      ? WEBHOOK_EVENTS.CAPTURE_COMPLETED
-      : WEBHOOK_EVENTS.CAPTURE_DENIED;
     const steps = settled
       ? orderCompletedWebhooks(resource)
-      : [{ eventType: firedEvent, resource }];
+      : [{ eventType: WEBHOOK_EVENTS.CAPTURE_DENIED, resource }];
     await setPaymentStatus(orderId, settled ? "COMPLETED" : "DECLINED");
     // Awaited one by one, so the feed and the forward target see the
     // capture's event before the order's.
@@ -282,7 +295,11 @@ export async function settleCaptureAction(
     }
 
     refreshDashboard();
-    return { success: true, firedEvent, ...paymentLink(orderId) };
+    return {
+      success: true,
+      firedEvent: chainLabel(steps),
+      ...paymentLink(orderId),
+    };
   } catch (err) {
     return failThrown("settle that capture", err);
   }
