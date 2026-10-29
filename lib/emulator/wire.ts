@@ -2411,6 +2411,10 @@ export const WEBHOOK_EVENT_DESCRIPTIONS: Partial<
   "PAYMENT.CAPTURE.PENDING":
     "The state of a payment capture changes to pending.",
   "CHECKOUT.ORDER.APPROVED": "A buyer approved a checkout order",
+  // PayPal's trigger sentence alone. Its "For use by marketplaces and
+  // platforms only." note is a difference, recorded in
+  // lib/emulator/compatibility-matrix.ts, not part of the trigger.
+  "CHECKOUT.ORDER.COMPLETED": "A checkout order is processed.",
   // CHECKOUT.PAYMENT-APPROVAL.REVERSED is absent on purpose: what PayPal
   // publishes for it is a paragraph of guidance ("A problem occurred after
   // the buyer approved the order but before you captured the payment. Refer

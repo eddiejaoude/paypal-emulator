@@ -215,11 +215,15 @@ test.describe("Activity page and the unseen badge", () => {
     // the same SSE nudge the rail's feed does rather than on a poll of its
     // own. An order captured through the emulator is the cheapest real
     // event that proves it. The assertion is that the item ARRIVES, not
-    // that it leads: a capture also delivers a webhook, and which of the
-    // two the merge puts first is the feed's business, not this test's.
+    // that it leads: a capture also delivers webhooks, and which the merge
+    // puts first is the feed's business, not this test's. The payment's
+    // line is the one with an amount: CHECKOUT.ORDER.COMPLETED names the
+    // order too (#1267), and its webhook line carries none.
     const orderId = await capturedOrder(page.request, { amount: "31.00" });
     await expect(
-      panel.getByRole("listitem").filter({ hasText: orderId }),
+      panel
+        .getByRole("listitem")
+        .filter({ hasText: orderId, has: page.getByTestId("activity-amount") }),
     ).toHaveCount(1, { timeout: 15_000 });
   });
 
@@ -238,9 +242,14 @@ test.describe("Activity page and the unseen badge", () => {
     );
     // The customer is the label the Payments list uses (customerLabelFor,
     // #1003): the emulator's buyer has an email and no name.
+    // The payment's line, not the CHECKOUT.ORDER.COMPLETED webhook line
+    // that names the same order (#1267): only a payment carries an amount.
     for (const surface of [rail, panel]) {
       await expect(
-        surface.getByRole("listitem").filter({ hasText: orderId }),
+        surface.getByRole("listitem").filter({
+          hasText: orderId,
+          has: page.getByTestId("activity-amount"),
+        }),
       ).toContainText("buyer@personal.example.com · €31.00");
     }
 

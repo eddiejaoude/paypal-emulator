@@ -21,6 +21,7 @@ import type * as DisputeStoreModule from "@/lib/dispute-store";
 import type * as HandlersModule from "@/lib/emulator/handlers";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WebhookStoreModule from "@/lib/webhook-store";
+import type { ReceivedEvent } from "@/lib/webhook-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import { at, key } from "../support/at";
 
@@ -172,6 +173,69 @@ function voidAuthorization(authId: string): Promise<EmulatorResponse> {
     new URLSearchParams(),
     { headers: new Headers({ authorization: `Bearer ${token}` }) },
   );
+}
+
+const CAPTURE_COMPLETED = "PAYMENT.CAPTURE.COMPLETED";
+const ORDER_COMPLETED = "CHECKOUT.ORDER.COMPLETED";
+
+/**
+ * The deliveries stored for an order, oldest first, once every `expected`
+ * type has landed. Webhooks are fire-and-forget, so a test waits for the
+ * events it expects before it says what else was or was not sent.
+ */
+async function deliveredFor(
+  orderId: string,
+  expected: readonly string[],
+): Promise<ReceivedEvent[]> {
+  return vi.waitFor(async () => {
+    const delivered = await webhooks.getEventsForResources([orderId], 50);
+    expect(delivered.map((event) => event.type)).toEqual(
+      expect.arrayContaining([...expected]),
+    );
+    return delivered;
+  });
+}
+
+/** The event types stored for an order, sorted, once `expected` landed. */
+async function deliveredTypes(
+  orderId: string,
+  expected: readonly string[],
+): Promise<string[]> {
+  return (await deliveredFor(orderId, expected))
+    .map((event) => event.type)
+    .sort();
+}
+
+/** The one stored envelope of a type, parsed. */
+function envelopeOf(
+  delivered: readonly ReceivedEvent[],
+  type: string,
+): { resource_type: string; resource: Record<string, unknown> } {
+  const matches = delivered.filter((event) => event.type === type);
+  expect(matches, type).toHaveLength(1);
+  return JSON.parse(at(matches, 0).rawBody) as {
+    resource_type: string;
+    resource: Record<string, unknown>;
+  };
+}
+
+/** What the emulator's verify-webhook-signature answers a stored delivery. */
+async function verificationOf(event: ReceivedEvent): Promise<string> {
+  const res = await call(
+    "POST",
+    ["v1", "notifications", "verify-webhook-signature"],
+    {
+      auth_algo: event.headers["paypal-auth-algo"],
+      cert_url: event.headers["paypal-cert-url"],
+      transmission_id: event.headers["paypal-transmission-id"],
+      transmission_sig: event.headers["paypal-transmission-sig"],
+      transmission_time: event.headers["paypal-transmission-time"],
+      webhook_id: event.headers["x-paypal-emulator-webhook-id"],
+      webhook_event: JSON.parse(event.rawBody) as unknown,
+    },
+  );
+  expect(res.status).toBe(200);
+  return String(body(res).verification_status);
 }
 
 // ─── OAuth ───────────────────────────────────────────────────────────────────
@@ -1084,6 +1148,90 @@ describe("POST /v2/checkout/orders/{id}/capture", () => {
     expect(body(res).name).toBe("RESOURCE_NOT_FOUND");
     expect(at(details(res), 0).issue).toBe("INVALID_RESOURCE_ID");
   });
+
+  it("sends PAYMENT.CAPTURE.COMPLETED then CHECKOUT.ORDER.COMPLETED for one completed capture, both signed", async () => {
+    const id = await approvedOrder("23.00");
+    expect((await capture(id)).status).toBe(201);
+
+    const delivered = await deliveredFor(id, [
+      CAPTURE_COMPLETED,
+      ORDER_COMPLETED,
+    ]);
+    expect(delivered.map((event) => event.type).sort()).toEqual(
+      [CAPTURE_COMPLETED, ORDER_COMPLETED].sort(),
+    );
+    // Emitted one after the other, so the feed never records the order's
+    // event before the capture's.
+    const [first, second] = [CAPTURE_COMPLETED, ORDER_COMPLETED].map(
+      (type) => delivered.find((event) => event.type === type)?.receivedAt,
+    );
+    expect(String(first) <= String(second)).toBe(true);
+
+    const captureEvent = envelopeOf(delivered, CAPTURE_COMPLETED);
+    const orderEvent = envelopeOf(delivered, ORDER_COMPLETED);
+    expect(orderEvent.resource_type).toBe("checkout-order");
+    expect(orderEvent.resource.id).toBe(id);
+    expect(orderEvent.resource.status).toBe("COMPLETED");
+    // A wallet order names the PayPal account that paid, and no card.
+    expect(orderEvent.resource.payer).toEqual({
+      email_address: "buyer@personal.example.com",
+    });
+    expect(orderEvent.resource.payment_source).toBeUndefined();
+    const units = orderEvent.resource.purchase_units as Array<{
+      payments: { captures: Array<Record<string, unknown>> };
+    }>;
+    const inner = at(at(units, 0).payments.captures, 0);
+    for (const field of ["id", "amount", "final_capture"]) {
+      expect(inner[field], field).toEqual(captureEvent.resource[field]);
+    }
+    expect(inner.id).toBe(`CAP-${id.slice(4)}`);
+
+    for (const event of delivered) {
+      expect(await verificationOf(event), event.type).toBe("SUCCESS");
+    }
+  });
+});
+
+// ─── A card charged in its create call ───────────────────────────────────────
+
+describe("POST /v2/checkout/orders — a card charged in the create call", () => {
+  function chargeCard(value: string, name: string): Promise<EmulatorResponse> {
+    return call("POST", ["v2", "checkout", "orders"], {
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value } }],
+      payment_source: {
+        card: { number: "4012888888881881", expiry: "2030-01", name },
+      },
+    });
+  }
+
+  it("sends PAYMENT.CAPTURE.COMPLETED and CHECKOUT.ORDER.COMPLETED for a charged card", async () => {
+    const res = await chargeCard("24.00", "Ada Lovelace");
+    expect(res.status).toBe(201);
+    const id = String(body(res).id);
+
+    expect(
+      await deliveredTypes(id, [CAPTURE_COMPLETED, ORDER_COMPLETED]),
+    ).toEqual([CAPTURE_COMPLETED, ORDER_COMPLETED].sort());
+    const delivered = await deliveredFor(id, [ORDER_COMPLETED]);
+    const order = envelopeOf(delivered, ORDER_COMPLETED).resource;
+    expect(order.id).toBe(id);
+    // The card paid, so no PayPal account did: no `payer`, and the card is
+    // named in `payment_source`, as the create's own answer has it.
+    expect(order.payer).toBeUndefined();
+    expect(order.payment_source).toEqual(body(res).payment_source);
+    expect(order.payment_source).toHaveProperty("card");
+  });
+
+  it("boundary: a card declined in the create call sends PAYMENT.CAPTURE.DENIED only", async () => {
+    const res = await chargeCard("25.00", "CCREJECT-REFUSED");
+    expect(res.status).toBe(201);
+    expect(firstCapture(res).status).toBe("DECLINED");
+
+    expect(
+      await deliveredTypes(String(body(res).id), ["PAYMENT.CAPTURE.DENIED"]),
+    ).toEqual(["PAYMENT.CAPTURE.DENIED"]);
+  });
 });
 
 // ─── Magic amounts ───────────────────────────────────────────────────────────
@@ -1100,6 +1248,28 @@ describe("magic-amount failure scenarios", () => {
     // Deterministic — never a one-shot like .29/.59.
     expect(issue(await capture(id))).toBe("INSTRUMENT_DECLINED");
   });
+
+  it("boundary: .19 sends no webhook at all", async () => {
+    const id = await approvedOrder("10.19");
+    expect((await capture(id)).status).toBe(422);
+    expect(await webhooks.getEventsForResources([id], 50)).toEqual([]);
+  });
+
+  for (const [value, refused] of [
+    ["10.29", 429],
+    ["10.59", 500],
+  ] as const) {
+    it(`boundary: ${value} sends nothing on the refused ${refused}, then both completion events on the retry`, async () => {
+      const id = await approvedOrder(value);
+      expect((await capture(id)).status).toBe(refused);
+      expect(await webhooks.getEventsForResources([id], 50)).toEqual([]);
+
+      expect((await capture(id)).status).toBe(201);
+      expect(
+        await deliveredTypes(id, [CAPTURE_COMPLETED, ORDER_COMPLETED]),
+      ).toEqual([CAPTURE_COMPLETED, ORDER_COMPLETED].sort());
+    });
+  }
 
   it(".29 rate-limits the first attempt with Retry-After, then succeeds", async () => {
     const id = await approvedOrder("10.29");
@@ -1133,6 +1303,14 @@ describe("magic-amount failure scenarios", () => {
     expect((await store.getOrderById(id))?.status).toBe("DECLINED");
   });
 
+  it("boundary: .09 sends PAYMENT.CAPTURE.DENIED only, never CHECKOUT.ORDER.COMPLETED", async () => {
+    const id = await approvedOrder("11.09");
+    expect((await capture(id)).status).toBe(201);
+    expect(await deliveredTypes(id, ["PAYMENT.CAPTURE.DENIED"])).toEqual([
+      "PAYMENT.CAPTURE.DENIED",
+    ]);
+  });
+
   it(".49 returns a PENDING capture with reason ECHECK, still unsettled", async () => {
     const id = await approvedOrder("10.49");
     const res = await capture(id);
@@ -1140,6 +1318,14 @@ describe("magic-amount failure scenarios", () => {
     expect(firstCapture(res).status).toBe("PENDING");
     expect(firstCapture(res).status_details).toEqual({ reason: "ECHECK" });
     expect((await store.getOrderById(id))?.status).toBe("PENDING_SETTLEMENT");
+  });
+
+  it("boundary: .49 sends PAYMENT.CAPTURE.PENDING only, never CHECKOUT.ORDER.COMPLETED", async () => {
+    const id = await approvedOrder("11.49");
+    expect((await capture(id)).status).toBe(201);
+    expect(await deliveredTypes(id, ["PAYMENT.CAPTURE.PENDING"])).toEqual([
+      "PAYMENT.CAPTURE.PENDING",
+    ]);
   });
 
   it(".79 captures cleanly and opens a dispute against the capture", async () => {
@@ -1162,6 +1348,21 @@ describe("magic-amount failure scenarios", () => {
       lifeCycleStage: "INQUIRY",
       reason: "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
       amount: 10.79,
+    });
+  });
+
+  it(".79 still sends both completion events beside its dispute", async () => {
+    const id = await approvedOrder("11.79");
+    expect((await capture(id)).status).toBe(201);
+    const types = await deliveredTypes(id, [
+      CAPTURE_COMPLETED,
+      ORDER_COMPLETED,
+    ]);
+    expect(types.filter((type) => type === ORDER_COMPLETED)).toHaveLength(1);
+    await vi.waitFor(async () => {
+      expect(
+        (await disputeStore.getDisputes()).some((d) => d.orderId === id),
+      ).toBe(true);
     });
   });
 });
@@ -1821,6 +2022,23 @@ describe("the AUTHORIZE flow", () => {
     expect((await store.getOrderById(id))?.status).toBe("AUTHORIZED");
   });
 
+  it("boundary: authorizing and capturing the authorization send no CHECKOUT.ORDER.COMPLETED", async () => {
+    const id = await approvedOrder("44.00", "AUTHORIZE");
+    expect((await authorize(id)).status).toBe(201);
+    expect(await deliveredTypes(id, ["PAYMENT.AUTHORIZATION.CREATED"])).toEqual(
+      ["PAYMENT.AUTHORIZATION.CREATED"],
+    );
+
+    // The order-level event belongs to the Orders API's capture; an
+    // authorization is captured through Payments v2.
+    expect((await captureAuthorization(`AUTH-${id.slice(4)}`)).status).toBe(
+      201,
+    );
+    expect(await deliveredTypes(id, [CAPTURE_COMPLETED])).toEqual(
+      [CAPTURE_COMPLETED, "PAYMENT.AUTHORIZATION.CREATED"].sort(),
+    );
+  });
+
   it("reports an authorized order as COMPLETED on the wire, with the authorization attached", async () => {
     const id = await approvedOrder("43.00", "AUTHORIZE");
     expect((await authorize(id)).status).toBe(201);
@@ -2092,6 +2310,39 @@ describe("partial and repeated authorization captures", () => {
     const row = await store.getOrderById(id);
     expect(row?.status).toBe("COMPLETED");
     expect(row?.amount).toBe(100);
+  });
+
+  it("boundary: neither a partial nor the final capture of an authorization sends CHECKOUT.ORDER.COMPLETED", async () => {
+    const [id, authId] = await authorized("100.00");
+    expect(
+      (
+        await captureAuthorization(authId, {
+          amount: USD("40.00"),
+          final_capture: false,
+        })
+      ).status,
+    ).toBe(201);
+    await vi.waitFor(async () => {
+      expect(await completedCaptures(id)).toHaveLength(1);
+    });
+    expect(await deliveredTypes(id, [CAPTURE_COMPLETED])).not.toContain(
+      ORDER_COMPLETED,
+    );
+
+    expect(
+      (
+        await captureAuthorization(authId, {
+          amount: USD("60.00"),
+          final_capture: true,
+        })
+      ).status,
+    ).toBe(201);
+    await vi.waitFor(async () => {
+      expect(await completedCaptures(id)).toHaveLength(2);
+    });
+    expect(await deliveredTypes(id, [CAPTURE_COMPLETED])).not.toContain(
+      ORDER_COMPLETED,
+    );
   });
 
   it("boundary: no body captures the full authorized amount, final, like PayPal Emulator's own Capture", async () => {

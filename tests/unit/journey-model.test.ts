@@ -694,6 +694,58 @@ describe("webhook correlation", () => {
     expect(stateOf(journey.steps, "webhook")).toBe("completed");
   });
 
+  const orderCompleted = delivery({
+    id: "WH-ORDER-COMPLETED",
+    type: "CHECKOUT.ORDER.COMPLETED",
+    resourceId: ORDER_ID,
+    receivedAt: "2026-09-16T09:00:07.000Z",
+    rawBody: JSON.stringify({
+      event_type: "CHECKOUT.ORDER.COMPLETED",
+      resource: { id: ORDER_ID, status: "COMPLETED" },
+    }),
+  });
+
+  it("boundary: does not settle the webhook step on CHECKOUT.ORDER.COMPLETED when the capture's event is missing", () => {
+    // It names the order, not the capture: the order-level event is never
+    // the capture webhook, any more than CHECKOUT.ORDER.APPROVED is.
+    const journey = buildJourney(
+      evidenceFor({
+        calls: [createOrder(), captureOrder()],
+        deliveries: [orderCompleted],
+      }),
+    );
+    expect(stateOf(journey.steps, "webhook")).toBe("waiting");
+  });
+
+  it("settles the webhook step on the capture's event even when CHECKOUT.ORDER.COMPLETED arrived first", () => {
+    const journey = buildJourney(
+      evidenceFor({
+        calls: [createOrder(), captureOrder()],
+        deliveries: [
+          orderCompleted,
+          delivery({
+            id: "WH-RELATED-AFTER",
+            resourceId: "CAP-OTHER-SHAPE",
+            relatedOrderId: ORDER_ID,
+            rawBody: JSON.stringify({
+              event_type: "PAYMENT.CAPTURE.COMPLETED",
+              resource: {
+                id: "CAP-OTHER-SHAPE",
+                supplementary_data: { related_ids: { order_id: ORDER_ID } },
+              },
+            }),
+          }),
+        ],
+      }),
+    );
+    expect(stateOf(journey.steps, "webhook")).toBe("completed");
+    expect(journey.steps[4]?.evidence?.fields).toEqual(
+      expect.arrayContaining([
+        { name: "Event type", value: "PAYMENT.CAPTURE.COMPLETED", mono: true },
+      ]),
+    );
+  });
+
   it("fails the step on a rejected signature instead of waiting forever", () => {
     const journey = buildJourney(
       evidenceFor({

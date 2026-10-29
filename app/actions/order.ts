@@ -45,7 +45,11 @@ import {
   captureAuthorizationById,
   voidAuthorizationById,
 } from "@/lib/paypal-api";
-import { emitWebhook } from "@/lib/emulator/events";
+import {
+  emitWebhook,
+  orderCompletedWebhooks,
+  type WebhookStep,
+} from "@/lib/emulator/events";
 import { authorizationIdFor, captureIdFor } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS, isOrder } from "@/types";
 import type { Order } from "@/types";
@@ -78,6 +82,16 @@ function paymentLink(orderId: string): { href: string; hrefLabel: string } {
     href: `/dashboard/payments/${encodeURIComponent(orderId)}`,
     hrefLabel: "View payment",
   };
+}
+
+/**
+ * What the toast names for an action that sends several events: each one,
+ * in the order it fires (the `PAYMENT_FAILED → SUSPENDED` precedent in
+ * app/actions/subscription.ts). Derived from the chain itself, so the label
+ * cannot drift from what was sent.
+ */
+function chainLabel(steps: readonly WebhookStep[]): string {
+  return steps.map((step) => step.eventType).join(" → ");
 }
 
 const OFFLINE_ONLY =
@@ -158,9 +172,11 @@ export async function captureOrderAction(
   await assertLocalRequest(SURFACE);
   const frozen = refuseInSnapshot("Capturing an order");
   if (frozen) return frozen;
-  return run(orderId, WEBHOOK_EVENTS.CAPTURE_COMPLETED, (token) =>
-    capturePayPalOrder(token, orderId),
+  // The emulator's capture sends the whole order-completed chain (#1267).
+  const fired = chainLabel(
+    orderCompletedWebhooks({ id: orderId, type: "order" }),
   );
+  return run(orderId, fired, (token) => capturePayPalOrder(token, orderId));
 }
 
 /**
@@ -229,8 +245,10 @@ export async function refundOrderAction(
 /**
  * Resolve a PENDING_SETTLEMENT (eCheck) capture — time travel standing in
  * for the days a real eCheck takes to clear. "complete" fires
- * PAYMENT.CAPTURE.COMPLETED (fulfil now); "deny" fires
- * PAYMENT.CAPTURE.DENIED (the money never arrived).
+ * PAYMENT.CAPTURE.COMPLETED then CHECKOUT.ORDER.COMPLETED (fulfil now: an
+ * order-level handler must not ship before the eCheck clears, so its event
+ * comes with the settlement, not the PENDING capture); "deny" fires
+ * PAYMENT.CAPTURE.DENIED alone (the money never arrived).
  */
 export async function settleCaptureAction(
   orderId: string,
@@ -263,17 +281,25 @@ export async function settleCaptureAction(
       // Emulator-derived, and only reachable offline (see requireOrder).
       captureId: captureIdFor(order.id),
     };
-    // One decision for the row's new status and the event that announces it,
-    // so the two can't disagree.
+    // One decision for the row's new status and the events that announce
+    // it, so the two can't disagree.
     const settled = outcome === "complete";
-    const firedEvent = settled
-      ? WEBHOOK_EVENTS.CAPTURE_COMPLETED
-      : WEBHOOK_EVENTS.CAPTURE_DENIED;
+    const steps = settled
+      ? orderCompletedWebhooks(resource)
+      : [{ eventType: WEBHOOK_EVENTS.CAPTURE_DENIED, resource }];
     await setPaymentStatus(orderId, settled ? "COMPLETED" : "DECLINED");
-    await emitWebhook(firedEvent, resource);
+    // Awaited one by one, so the feed and the forward target see the
+    // capture's event before the order's.
+    for (const step of steps) {
+      await emitWebhook(step.eventType, step.resource);
+    }
 
     refreshDashboard();
-    return { success: true, firedEvent, ...paymentLink(orderId) };
+    return {
+      success: true,
+      firedEvent: chainLabel(steps),
+      ...paymentLink(orderId),
+    };
   } catch (err) {
     return failThrown("settle that capture", err);
   }

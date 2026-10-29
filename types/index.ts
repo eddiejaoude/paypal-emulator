@@ -829,6 +829,10 @@ export const WEBHOOK_EVENTS = {
   CAPTURE_REVERSED: "PAYMENT.CAPTURE.REVERSED",
   CAPTURE_PENDING: "PAYMENT.CAPTURE.PENDING",
   ORDER_APPROVED: "CHECKOUT.ORDER.APPROVED",
+  // PayPal documents it "for use by marketplaces and platforms only"; the
+  // emulator models no platform context, so it sends it after every order
+  // capture that completes (lib/emulator/compatibility-matrix.ts records it).
+  ORDER_COMPLETED: "CHECKOUT.ORDER.COMPLETED",
   PAYMENT_APPROVAL_REVERSED: "CHECKOUT.PAYMENT-APPROVAL.REVERSED",
   SUBSCRIPTION_CREATED: "BILLING.SUBSCRIPTION.CREATED",
   SUBSCRIPTION_UPDATED: "BILLING.SUBSCRIPTION.UPDATED",
