@@ -12,21 +12,21 @@ If you need offline sign-in now, use an auth library in your app instead, as the
 
 ## Why Supabase Auth refuses the emulator
 
-Supabase Auth checks every custom provider URL when a provider is created or updated through the admin API (`internal/api/custom_oauth_admin.go`, lines 482 and 612 to 630), with `ValidateOAuthURL` in [`internal/utilities/url_validator.go`](https://github.com/supabase/auth/blob/master/internal/utilities/url_validator.go). That function:
+Supabase Auth checks every custom provider URL when a provider is created or updated through the admin API ([`internal/api/custom_oauth_admin.go` line 482](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/custom_oauth_admin.go#L482) and [lines 612 to 630](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/custom_oauth_admin.go#L612-L630)), with `ValidateOAuthURL` in [`internal/utilities/url_validator.go`](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/utilities/url_validator.go). That function:
 
 - requires `https`;
 - rejects `localhost`, `127.0.0.1`, `::1`, `0.0.0.0` and any `*.localhost` host;
 - resolves the host and rejects loopback, RFC 1918 private, link-local, multicast and unspecified addresses.
 
-PayPal Emulator answers only on a loopback address over `http`, so every URL it could offer fails at least two of those rules. No address a local Supabase container can reach it on passes them, `host.docker.internal` included. The server configuration has no switch to relax the check: the custom OAuth settings in `internal/conf/configuration.go` (lines 94 to 98) are only `Enabled`, `MaxProviders` and `ExternalURL`.
+PayPal Emulator answers only on a loopback address over `http`, so every URL it could offer fails at least two of those rules. No address a local Supabase container can reach it on passes them, `host.docker.internal` included. The server configuration has no switch to relax the check: the custom OAuth settings in [`internal/conf/configuration.go` lines 94 to 98](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/conf/configuration.go#L94-L98) are only `Enabled`, `MaxProviders` and `ExternalURL`.
 
-The check runs only at configuration time. At sign-in, Supabase Auth calls the token and user-info URLs with a plain HTTP client and no URL check (`internal/api/provider/custom_oauth.go` line 69, and `internal/api/provider/provider.go` line 164). That is why a local-development switch upstream would be enough; see [the upstream request](#the-upstream-request).
+The check runs only at configuration time. At sign-in, Supabase Auth calls the token and user-info URLs with a plain HTTP client and no URL check ([`internal/api/provider/custom_oauth.go` line 69](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/provider/custom_oauth.go#L69), and [`internal/api/provider/provider.go` line 164](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/provider/provider.go#L164)). That is why a local-development switch upstream would be enough; see [the upstream request](#the-upstream-request).
 
-All of the Supabase Auth source above was read on `supabase/auth` master on 2026-10-29, and the findings are recorded on [#983](https://github.com/eddiejaoude/paypal-emulator/issues/983#issuecomment-6486454164).
+All of the Supabase Auth source above was read on 2026-10-29 at `supabase/auth` commit [`fcc491d6`](https://github.com/supabase/auth/commit/fcc491d6d7665718b62f50598d723fde1e9b6c4a), the tip of `master` that day, and every link on this page points at that commit, so the line numbers stay true when the files move on. The findings are recorded on [#983](https://github.com/eddiejaoude/paypal-emulator/issues/983#issuecomment-6486454164).
 
 ## Which PayPal field Supabase uses
 
-Supabase Auth keys a user's identity on the `sub` claim from user info, and nothing else (`internal/api/external.go` line 314). A raw `user_id` is dropped before `attribute_mapping` runs (`internal/api/provider/custom_oauth.go` lines 333 to 365), so a mapping cannot promote it.
+Supabase Auth keys a user's identity on the `sub` claim from user info, and nothing else ([`internal/api/external.go` line 314](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/external.go#L314)). A raw `user_id` is dropped before `attribute_mapping` runs ([`internal/api/provider/custom_oauth.go` lines 333 to 365](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/provider/custom_oauth.go#L333-L365)), so a mapping cannot promote it.
 
 PayPal's [Identity v1 schema](https://developer.paypal.com/api/identity/v1/schema.json) lists both `user_id` and `sub`, and marks neither required. Which of them PayPal's Sandbox returns is not verified yet ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)). If it returns `user_id` without `sub`, Supabase Auth cannot tell who signed in, and this recipe cannot work until Supabase or PayPal changes. Run one Sandbox sign-in and check user info before you build on it.
 
