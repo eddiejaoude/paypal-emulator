@@ -133,9 +133,13 @@ function contentSecurityPolicy(nonce: string): string {
 
 /**
  * Local traffic continues to the route, carrying the policy: Next reads the
- * nonce from the REQUEST's policy header while it renders and stamps it on
- * every script it writes (next/dist/server/app-render/app-render.js), so the
- * response header alone would leave Next's own scripts refused.
+ * nonce from the REQUEST's policy header
+ * (next/dist/server/route-modules/app-page/parse-request-headers.js) and
+ * app-render stamps it on every script it writes, so the response header
+ * alone would leave Next's own scripts refused. Next falls back to a
+ * `Content-Security-Policy-Report-Only` request header when there is no
+ * enforced one; because this always sets the enforced one, a report-only
+ * header a browser sends is never consulted.
  *
  * A dashboard render also carries the live version as it stands BEFORE
  * anything renders (#1067): layouts and pages render in parallel, so the
