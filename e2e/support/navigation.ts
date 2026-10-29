@@ -62,6 +62,27 @@ export async function waitForDashboardSkeleton(page: Page): Promise<void> {
 }
 
 /**
+ * A hard navigation to a dashboard page, both halves of it: `page.goto`
+ * resolves on the document's `load`, and on a page behind a `loading.tsx`
+ * that can come before React reveals the streamed content. React parks the
+ * finished page in a hidden `<div>` and swaps it for the skeleton from a
+ * `requestAnimationFrame` or a timer (the inline `$RC` script in
+ * react-dom-server), which runs after `load`. Measured for #923: at
+ * /dashboard/disputes the skeleton was still attached and the "Needs
+ * response" chip attached but hidden when `goto` returned, three runs out
+ * of three, and revealed 205-300 ms later on an idle renderer. A loaded
+ * machine stretches that reveal, and the first assertion paid for it out of
+ * its 5s ("locator resolved to <button>… unexpected value hidden").
+ *
+ * The reveal is the rest of the navigation, so it waits on the navigation's
+ * budget as {@link waitForSoftNavigation} does after a click.
+ */
+export async function gotoDashboard(page: Page, url: string): Promise<void> {
+  await page.goto(url);
+  await waitForDashboardSkeleton(page);
+}
+
+/**
  * Asserts a URL that never leaves the document: a hash-only link, or a
  * control that rewrites the query through `window.history.pushState`
  * (the Test Lab's tabs, the API Explorer's `?op=`). Nothing reaches the
