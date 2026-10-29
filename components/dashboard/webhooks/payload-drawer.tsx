@@ -3,9 +3,10 @@
 /**
  * The payload drawer: the one place a full delivery body crosses to the
  * client. The feed ships payload-free summaries, so this owns fetching the
- * inspected event, its focus trap, the fixture download, and the two actions
- * a delivery can still be put through — retry the forward, or ask PayPal
- * about a held signature again.
+ * inspected event (unless a ?event= deep link already had the server read
+ * it), its focus trap, the fixture download, and the two actions a delivery
+ * can still be put through — retry the forward, or ask PayPal about a held
+ * signature again.
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
@@ -37,17 +38,31 @@ const SENT_FAULT_REFUSAL =
 
 export function EventDrawer({
   eventId,
+  initialEvent,
   onClose,
   overrideActive,
 }: {
   eventId: string;
+  /**
+   * The event as the page read it on the server for a `?event=` deep link:
+   * `null` when the id names no event, `undefined` when the server read
+   * nothing (a row opened from the feed), which is the only case the drawer
+   * fetches on mount. A deep link that waited for a Server Action after
+   * hydration showed "Loading event…" for as long as that second round trip
+   * queued behind everything else the server was doing (#923).
+   */
+  initialEvent?: WebhookEvent | null;
   onClose: () => void;
   /** True when PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true is in force on the server. */
   overrideActive: boolean;
 }) {
   const router = useRouter();
-  const [event, setEvent] = useState<WebhookEvent | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [event, setEvent] = useState<WebhookEvent | null>(initialEvent ?? null);
+  const [loadFailed, setLoadFailed] = useState(initialEvent === null);
+  // Which id the server already answered for, so the mount fetch skips it.
+  // A ref, read once: the prop is a fresh object on every refresh of the
+  // page, and the drawer's own `load()` keeps the event current after that.
+  const seededId = useRef(initialEvent === undefined ? null : eventId);
   const [resendState, setResendState] = useState<ResendState>("idle");
   const [resendError, setResendError] = useState("");
   const [reverifyState, setReverifyState] = useState<ResendState>("idle");
@@ -91,12 +106,11 @@ export function EventDrawer({
   }, [eventId]);
 
   useEffect(() => {
-    // `load` only calls setState after an `await` (server-action round-trip),
-    // so there is no synchronous state update / cascading render here — this
-    // is a standard fetch-on-mount, same pattern as AppIndicator.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (seededId.current === eventId) return;
+    // A standard fetch-on-mount, same pattern as AppIndicator: `load` only
+    // calls setState after an `await` (server-action round-trip).
     void load();
-  }, [load]);
+  }, [eventId, load]);
 
   // Focus management: move focus into the dialog on open, trap Tab inside it,
   // pin the page behind it, and restore focus to the previously-focused

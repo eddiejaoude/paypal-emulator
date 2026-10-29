@@ -8,7 +8,11 @@
  */
 
 import React, { useCallback, useState } from "react";
-import type { WebhookEventSummary, WebhookEndpoint } from "@/types";
+import type {
+  WebhookEvent,
+  WebhookEventSummary,
+  WebhookEndpoint,
+} from "@/types";
 import type { DeleteWebhookResult } from "@/app/actions/webhook";
 import { ForwardStatus } from "@/components/dashboard/webhooks/forward-status";
 import { CoverageStrip } from "@/components/dashboard/webhooks/coverage-strip";
@@ -137,6 +141,12 @@ interface Props {
   /** Event to preselect in the drawer (from ?event= deep links). */
   initialEventId?: string | null;
   /**
+   * That event in full, read on the server with the page so the deep link
+   * opens on its content (`null` when the id names no event). Handed to the
+   * drawer only while it shows that id: a row opened from the feed fetches.
+   */
+  initialEvent?: WebhookEvent | null;
+  /**
    * Set while the feed holds the deliveries behind one count on the Health
    * page (#353): what the list is, how many it holds, and the query that
    * keeps it on paging. `total` above still counts every stored event, which
@@ -163,6 +173,7 @@ export function WebhooksClient({
   activeTunnelWebhookId,
   onDeleteEndpoint,
   initialEventId = null,
+  initialEvent,
   healthFilter = null,
 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
@@ -269,6 +280,9 @@ export function WebhooksClient({
       {selectedId && (
         <EventDrawer
           eventId={selectedId}
+          initialEvent={
+            selectedId === initialEventId ? initialEvent : undefined
+          }
           onClose={closeDrawer}
           overrideActive={overrideActive}
         />

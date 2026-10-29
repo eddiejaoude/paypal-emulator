@@ -849,3 +849,78 @@ describe("the re-verify outcome once PayPal settles the delivery", () => {
     }
   });
 });
+
+describe("opening a deep-linked event (#923)", () => {
+  it("renders the event the server read in its first paint, without fetching", () => {
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    // Synchronous: no await, because there is no round trip to wait for.
+    expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy();
+    expect(screen.queryByText("Loading event…")).toBeNull();
+    expect(actions.detail).not.toHaveBeenCalled();
+  });
+
+  it("says the event could not be loaded when the server found nothing, without fetching", () => {
+    render(
+      <EventDrawer
+        eventId="WH-GONE"
+        initialEvent={null}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    expect(screen.getByText(/This event could not be loaded/)).toBeTruthy();
+    expect(screen.queryByText("Loading event…")).toBeNull();
+    expect(actions.detail).not.toHaveBeenCalled();
+  });
+
+  it("still fetches an event the server did not read, showing the loading state until it lands", async () => {
+    actions.detail.mockResolvedValue(event());
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    expect(screen.getByText("Loading event…")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy(),
+    );
+    expect(actions.detail).toHaveBeenCalledTimes(1);
+    expect(actions.detail).toHaveBeenCalledWith("WH-TEST-1");
+  });
+
+  it("re-reads a seeded event after a retry, so the new attempt still shows", async () => {
+    actions.detail.mockResolvedValue(
+      event({ attempts: [attempt(), attempt({ httpStatus: 500 })] }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+    expect(screen.getByText("Delivery attempts (1)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+    await waitFor(() =>
+      expect(screen.getByText("Delivery attempts (2)")).toBeTruthy(),
+    );
+    expect(actions.detail).toHaveBeenCalledTimes(1);
+  });
+});

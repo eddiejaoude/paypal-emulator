@@ -13,7 +13,10 @@ import {
 import { fmtIsoLondon } from "@/lib/format";
 import { getTunnelStatus } from "@/app/actions/tunnel";
 import { getUnverifiedForwardOverride, hasForwardUrl } from "@/lib/env";
-import { deleteWebhookEndpoint } from "@/app/actions/webhook";
+import {
+  deleteWebhookEndpoint,
+  getWebhookEventDetail,
+} from "@/app/actions/webhook";
 import { getCoverageReport } from "@/lib/coverage";
 import { HandlerCoverage } from "@/components/dashboard/handler-coverage";
 import { WebhooksClient } from "@/components/dashboard/webhooks";
@@ -76,25 +79,37 @@ export default async function WebhooksPage({
   const parsed = parseHealthFilter({ health: healthParam, from, to });
   const healthFilter = parsed && parsed.metric !== "api" ? parsed : null;
 
-  const [stored, filtered, recentEvents, endpoints, tunnelState, coverage] =
-    await Promise.all([
-      // The Total Events tile counts every stored event whatever the feed is
-      // narrowed to, so a filtered page asks for that count with a page of no
-      // rows rather than reading twenty it would not show.
-      listWebhookEventsPage(
-        healthFilter ? 1 : page,
-        healthFilter ? 0 : PAGE_SIZE,
-      ),
-      healthFilter
-        ? listWebhookEventsForHealth(healthFilter, page, PAGE_SIZE)
-        : null,
-      // Recent (≤200) events for the delivery stats — payloads stay on the
-      // server; only the numbers below reach the client.
-      listWebhookEvents(),
-      listWebhookEndpoints(),
-      getTunnelStatus(),
-      getCoverageReport(),
-    ]);
+  const [
+    stored,
+    filtered,
+    recentEvents,
+    endpoints,
+    tunnelState,
+    coverage,
+    deepLinkedEvent,
+  ] = await Promise.all([
+    // The Total Events tile counts every stored event whatever the feed is
+    // narrowed to, so a filtered page asks for that count with a page of no
+    // rows rather than reading twenty it would not show.
+    listWebhookEventsPage(
+      healthFilter ? 1 : page,
+      healthFilter ? 0 : PAGE_SIZE,
+    ),
+    healthFilter
+      ? listWebhookEventsForHealth(healthFilter, page, PAGE_SIZE)
+      : null,
+    // Recent (≤200) events for the delivery stats — payloads stay on the
+    // server; only the numbers below reach the client.
+    listWebhookEvents(),
+    listWebhookEndpoints(),
+    getTunnelStatus(),
+    getCoverageReport(),
+    // The deep-linked event in full, so the drawer opens on its content in
+    // this render rather than on "Loading event…" until a Server Action
+    // round trip after hydration answers (#923). Only that one payload is
+    // sent; a row opened from the feed still fetches its own.
+    event ? getWebhookEventDetail(event) : undefined,
+  ]);
 
   // Four independent states, counted separately — a delivery PayPal Emulator refused
   // to forward is not a handler failure, and must never be reported as one.
@@ -144,6 +159,7 @@ export default async function WebhooksPage({
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
       initialEventId={event ?? null}
+      initialEvent={deepLinkedEvent}
       healthFilter={
         healthFilter && filtered
           ? {
