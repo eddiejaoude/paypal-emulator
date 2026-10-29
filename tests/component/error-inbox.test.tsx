@@ -5,10 +5,19 @@
  * (#1033). A group's key holds its target and status, so the link is a fact
  * about every call in it rather than a guess about one.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { ErrorInboxView } from "@/components/dashboard/error-inbox";
 import { groupFailures, type InboxCall } from "@/lib/error-groups";
+import { checkPayPalSandboxStatus } from "@/app/actions/paypal-status";
+
+// "Check PayPal status" (#1192): mocked, so a render that called it would be
+// caught. Nothing here may reach the network.
+vi.mock("@/app/actions/paypal-status", () => ({
+  checkPayPalSandboxStatus: vi.fn(),
+}));
+
+const CHECK_STATUS = { name: "Check PayPal status" };
 
 const STATUS_LINK = "PayPal sandbox status (opens in a new tab)";
 
@@ -48,6 +57,9 @@ describe("the error inbox links PayPal's sandbox status page (#1033)", () => {
       "https://www.paypal-status.com/product/sandbox",
     );
     expect(link.getAttribute("target")).toBe("_blank");
+    // The button sits beside the link, once, and rendering it asks nothing.
+    expect(screen.getAllByRole("button", CHECK_STATUS)).toHaveLength(1);
+    expect(checkPayPalSandboxStatus).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -63,6 +75,7 @@ describe("the error inbox links PayPal's sandbox status page (#1033)", () => {
 
       expect(screen.getByText("What this error means")).toBeTruthy();
       expect(screen.queryByRole("link", { name: STATUS_LINK })).toBeNull();
+      expect(screen.queryByRole("button", CHECK_STATUS)).toBeNull();
     },
   );
 });

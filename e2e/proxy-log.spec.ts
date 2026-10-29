@@ -7,6 +7,7 @@ import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { waitForSoftNavigation } from "./support/navigation";
+import { focusByTab } from "./support/focus";
 import {
   NO_CALLS_FOR_ID,
   NO_TIMELINE_FOR_ID,
@@ -27,6 +28,7 @@ import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
  * @action replayRecordedRequest
  * @action saveRequestViewAction
  * @action deleteRequestViewAction
+ * @action dismissCredentialHintFor
  * @route /api/paypal/[...path]
  * @route /api/paypal-emulator/requests/seen
  */
@@ -207,6 +209,57 @@ test.describe("Recording API proxy", () => {
     await expect(
       page.getByText("grant_type=client_credentials&client_secret=••••••••"),
     ).toBeVisible();
+  });
+
+  test("a PayPal sandbox id sent to the emulator raises the hint, and Dismiss holds (#1192)", async ({
+    page,
+    request,
+  }) => {
+    const exchange = (clientId: string) =>
+      request.post(`${PROXY}/v1/oauth2/token`, {
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${clientId}:e2e-1192-secret`).toString("base64")}`,
+        },
+        form: { grant_type: "client_credentials" },
+      });
+    const hint = page.getByTestId("credential-target-hint");
+
+    // Boundary first: the emulator's own pair on the emulator is no mismatch.
+    expect((await exchange("paypal-emulator-mock")).status()).toBe(200);
+    await page.goto("/dashboard/requests");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(hint).toHaveCount(0);
+
+    // An id shaped like PayPal's (80 characters, built here, synthetic):
+    // the emulator still answers 200, which is the problem the hint names.
+    expect((await exchange(`AZ${"q".repeat(78)}`)).status()).toBe(200);
+    const HINT =
+      "Your app's last token request sent a PayPal sandbox client id to the local emulator. The emulator accepts any pair, so it worked, but nothing reached PayPal. To use PayPal's sandbox, switch the API target in the sidebar.";
+
+    await page.goto("/dashboard");
+    await expect(hint.getByRole("status")).toHaveText(HINT);
+
+    await page.goto("/dashboard/requests");
+    await expect(hint.getByRole("status")).toHaveText(HINT);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/requests with the credentials hint shown",
+    );
+
+    // Keyboard only: Tab reaches Dismiss, Enter hides the hint and parks
+    // focus on the main region.
+    const dismiss = hint.getByRole("button", { name: "Dismiss" });
+    await expect(dismiss).toHaveAttribute("data-hydrated", "true");
+    await focusByTab(page, dismiss);
+    await expect(dismiss).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(hint).toHaveCount(0);
+    await expect(page.locator("#main")).toBeFocused();
+
+    // Held across pages until a newer mismatching exchange.
+    await page.goto("/dashboard");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(hint).toHaveCount(0);
   });
 
   test("a request body over the proxy's limit is refused with 413", async ({

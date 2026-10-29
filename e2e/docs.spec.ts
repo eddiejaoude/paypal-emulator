@@ -137,6 +137,7 @@ test.describe("Docs", () => {
     const entries = article.locator("h2#troubleshooting ~ h3");
     await expect(entries).toHaveText([
       "Saving a sandbox app says the credentials were refused",
+      "My app gets invalid_client after switching to the sandbox",
       "My app's calls do not appear on API Requests",
       "Payments is empty after enabling Transaction Search",
       "Webhook verification says FAILURE",

@@ -80,6 +80,8 @@ vi.mock("@/lib/env", async (importOriginal) => ({
 const TARGET_ARG = 5;
 /** Position of `response_headers` in the same INSERT (#1220). */
 const RESPONSE_HEADERS_ARG = 15;
+/** Position of `credential_kind` in the same INSERT. */
+const CREDENTIAL_KIND_ARG = 16;
 
 const ORDER_BODY = JSON.stringify({
   intent: "CAPTURE",
@@ -469,6 +471,26 @@ describe("strict replay", () => {
       "content-type": "application/json",
       "x-paypal-emulator-cassette": "miss",
     });
+  });
+
+  it("stamps no credential kind on a token exchange it refused (#1192)", async () => {
+    // A cassette row is a recording, not the target the exchange was meant
+    // for, so it can never raise the credentials hint.
+    const res = await route.POST(
+      loopbackRequest("/api/paypal/v1/oauth2/token", "POST", {
+        headers: {
+          authorization: `Basic ${Buffer.from(`AZ${"q".repeat(78)}:s3cret`).toString("base64")}`,
+        },
+        body: "grant_type=client_credentials",
+      }),
+    );
+    expect(res.status).toBe(599);
+    const inserts = hoisted.executed.filter((s) =>
+      s.sql.includes("INSERT OR REPLACE INTO api_logs"),
+    );
+    const row = at(inserts, inserts.length - 1);
+    expect(row.args[TARGET_ARG]).toBe("cassette");
+    expect(row.args[CREDENTIAL_KIND_ARG]).toBeNull();
   });
 
   it("still serves what WAS recorded", async () => {

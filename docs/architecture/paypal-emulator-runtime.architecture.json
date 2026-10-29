@@ -7,7 +7,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/eddiejaoude/paypal-emulator",
-      "revision": "b8bf0f6c3474548c994c4e4bfd4f3da0f2ddb77e"
+      "revision": "387bfa2f5aa7d8308cdc81e1ed3eb12f8d3a2834"
     },
     "viewBox": [1600, 680]
   },
@@ -205,7 +205,7 @@
         },
         {
           "path": "app/dashboard/page.tsx",
-          "line": 272,
+          "line": 274,
           "label": "Dashboard entry"
         }
       ]

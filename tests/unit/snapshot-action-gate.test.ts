@@ -120,6 +120,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
     "stores the webhook forward target in state.json; nothing is sent",
   dismissFirstSessionCard:
     "stores the Overview card's dismissal in state.json; nothing is sent",
+  dismissCredentialHintFor:
+    "stores the credentials hint's dismissed row id in state.json; nothing is sent",
   // Workflow authoring (#361): a definition is a file in <data dir>/workflows,
   // not a database row, and none of these sends anything.
   createWorkflow: "writes one workflow file; the database is untouched",
