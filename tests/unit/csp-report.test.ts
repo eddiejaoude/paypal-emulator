@@ -162,6 +162,11 @@ describe("POST /api/paypal-emulator/csp-report", () => {
       reportRequest(chromiumReport({ padding: "x".repeat(16 * 1024) })),
     );
     expect(res.status).toBe(413);
+    // The app's one error envelope, as every other refusal under app/api.
+    expect(await res.json()).toMatchObject({
+      name: "PAYPAL_EMULATOR_PAYLOAD_TOO_LARGE",
+      message: expect.stringContaining("16384 bytes"),
+    });
     expect(warn).not.toHaveBeenCalled();
   });
 
