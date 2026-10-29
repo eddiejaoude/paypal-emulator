@@ -588,9 +588,9 @@ test.describe("Recording API proxy", () => {
       name: "Request",
       exact: true,
     });
-    // At least half the cell, which is where its vertically centered label
-    // sits: the header row is read without scrolling.
-    await expect(header).toBeInViewport({ ratio: 0.5 });
+    // The whole header cell, not part of it: the row is read without
+    // scrolling.
+    await expect(header).toBeInViewport({ ratio: 1 });
     const disclosure = page.getByTestId("requests-filters-disclosure");
     await expect(disclosure).not.toHaveAttribute("open", /.*/);
     const filters = page.getByRole("region", { name: "Search and filter" });

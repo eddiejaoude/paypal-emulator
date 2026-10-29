@@ -80,7 +80,7 @@ export function RequestsFilter({
   return (
     <section
       aria-labelledby="requests-filter-heading"
-      className="flex flex-col gap-4 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
+      className="flex flex-col gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-4"
     >
       <h2
         id="requests-filter-heading"
@@ -222,7 +222,7 @@ function FilterForm({ filter }: { filter: ApiLogFilter }) {
         onToggle={(e) => setOpen(e.currentTarget.open)}
         className="rounded border border-zinc-800"
       >
-        <summary className="flex min-h-6 cursor-pointer list-none items-center gap-2 rounded px-3 py-2 text-sm font-medium text-zinc-300 transition-colors hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-6 cursor-pointer list-none items-center gap-2 rounded px-3 py-1.5 text-sm font-medium text-zinc-300 transition-colors hover:text-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500 [&::-webkit-details-marker]:hidden">
           <IconChevron open={open} className="text-zinc-400" />
           {activeInside > 0 ? `Filters (${activeInside} active)` : "Filters"}
         </summary>

@@ -229,7 +229,10 @@ export default async function RequestsPage({
   const envSnippet = `PAYPAL_API_BASE=${getProxyBaseUrl()}`;
 
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8">
+    // gap-5, not the dashboard's usual gap-6: with the gap-3 inside the
+    // filter section and its py-1.5 Filters summary, it is the room that
+    // puts the whole table header on screen at 1280 by 720 (#1231).
+    <div className="flex flex-col gap-5 p-4 sm:p-6 lg:p-8">
       <SeenMarker surface="requests" />
 
       {/* Header */}
