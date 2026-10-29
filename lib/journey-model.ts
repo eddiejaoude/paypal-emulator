@@ -16,6 +16,7 @@ import {
   type ResourceRefSource,
 } from "./request-correlation";
 import type { CredentialKind } from "./setup-credentials";
+import { webhookEventHref } from "./webhook-event-href";
 
 /**
  * The journey model — recorded evidence projected into one story.
@@ -2246,7 +2247,7 @@ function approvalEvidence(
       ],
       record: {
         label: "Open webhook event",
-        href: `/dashboard/webhooks?event=${encodeURIComponent(approval.delivery.id)}`,
+        href: webhookEventHref(approval.delivery.id),
       },
       payload: { raw: evidenceBody(approval.delivery.rawBody) },
     };
@@ -2378,7 +2379,7 @@ function webhookStep(
   ];
   const record = {
     label: "Open webhook event",
-    href: `/dashboard/webhooks?event=${encodeURIComponent(delivery.id)}`,
+    href: webhookEventHref(delivery.id),
   };
   const evidence: StepEvidence = {
     label: "Webhook payload and its verification",
@@ -2469,7 +2470,7 @@ function handlerStep(input: {
       ],
       record: {
         label: "Open forwarding attempts",
-        href: `/dashboard/webhooks?event=${encodeURIComponent(delivery.id)}`,
+        href: webhookEventHref(delivery.id),
       },
       payload: {
         raw: {
@@ -2506,7 +2507,7 @@ function handlerStep(input: {
             : `Your handler answered ${last.status}, so it rejected an event PayPal Emulator had already verified.`,
         action: {
           label: "Open forwarding attempts",
-          href: `/dashboard/webhooks?event=${encodeURIComponent(delivery.id)}`,
+          href: webhookEventHref(delivery.id),
         },
         steps: [
           "Read your own handler's log for this event id: the failure is in your code's verdict, not in PayPal's delivery.",
