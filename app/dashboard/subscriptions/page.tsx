@@ -1,16 +1,16 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import {
-  findSubscriberPage,
-  listPlans,
-  listSubscribersPage,
-} from "@/lib/paypal";
+import { listPlans, listSubscribersPage } from "@/lib/paypal";
 import { countActiveSubscribersByPlan } from "@/lib/sync-store";
 import { isOffline } from "@/lib/env";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { SubscriberPriceCell } from "@/components/dashboard/subscriber-price";
+import { SimulatedToChip } from "@/components/dashboard/simulated-to-chip";
 import { PlanPrice } from "@/components/dashboard/plan-price";
 import { Badge } from "@/components/ui/badge";
+import { ClickableTr } from "@/components/ui/clickable-tr";
+import { RovingRowsProvider } from "@/components/ui/roving-rows";
+import { RowActionCell } from "@/components/ui/row-action-cell";
 import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Explanation } from "@/components/ui/explanation";
@@ -19,56 +19,17 @@ import { Pagination } from "@/components/ui/pagination";
 import type { Metadata } from "next";
 import { navLabel } from "@/components/layout/nav-items";
 import { SectionLabel } from "@/components/ui/section-label";
-import { nextBillingLabel, nextBillingTime } from "@/lib/subscription-status";
-import { subscriberRowHref } from "@/lib/subscriber-href";
+import { nextBillingLabel, nextChargeDay } from "@/lib/subscription-status";
+import { subscriberHref } from "@/lib/subscriber-href";
 import { firstParam } from "@/lib/search-params";
 import { simulatedBillingDays } from "@/lib/emulator/sales";
 import { nowIso } from "@/lib/now";
 
 export const metadata: Metadata = { title: navLabel("subscriptions") };
 
-/**
- * The calendar day (yyyy-mm-dd, UTC) a stored date falls on, or undefined
- * when nothing is stored: the day Advance to date… can first bill by.
- */
-function chargeDay(stored: string | undefined): string | undefined {
-  const time = nextBillingTime(stored);
-  return time === null ? undefined : new Date(time).toISOString().slice(0, 10);
-}
-
 function intervalLabel(interval: string, count: number) {
   if (count === 1) return `/ ${interval.toLowerCase()}`;
   return `/ ${count} ${interval.toLowerCase()}s`;
-}
-
-/**
- * How far Advance to date… has billed a subscription ahead of the real
- * calendar: the date its latest sale is dated, beside the next billing date,
- * with the real date in the explanation. Nothing when it has not been
- * advanced past today.
- */
-function SimulatedToChip({
-  day,
-  today,
-}: {
-  day: string | undefined;
-  today: string;
-}) {
-  if (!day) return null;
-  const sentence = `Billing for this subscription has been simulated up to ${day}. Real date: ${today}.`;
-  return (
-    // Free to wrap: a chip held on one line widened the Next billing column
-    // by half again and squeezed every other column into more lines.
-    <Explanation
-      wrapperClassName="mt-1 flex"
-      className="border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-left text-[10px] font-medium text-violet-400"
-      explanation={sentence}
-      accessibleName={`Simulated to ${day}. ${sentence}`}
-      align="start"
-    >
-      Simulated to {day}
-    </Explanation>
-  );
 }
 
 /**
@@ -84,18 +45,14 @@ export default async function SubscriptionsPage({
   searchParams: Promise<{ page?: string; subscription?: string | string[] }>;
 }) {
   const { page: pageParam, subscription: rawSubscription } = await searchParams;
-  // A repeated ?subscription= arrives as an array, which a SQL bind rejects
-  // (found in review): firstParam keeps one bounded value.
+  // A repeated ?subscription= arrives as an array (found in review):
+  // firstParam keeps the first, bounded value.
   const subscription = firstParam(rawSubscription);
 
-  // ?subscription=<id> is a link to one subscriber (subscriberHref): open the
-  // page that holds its row and land on it, wherever the list has moved it.
-  // An id the list does not hold falls through to the requested page, as the
-  // bare fragment always did.
-  if (subscription) {
-    const holding = await findSubscriberPage(subscription, PAGE_SIZE);
-    if (holding !== null) redirect(subscriberRowHref(subscription, holding));
-  }
+  // ?subscription=<id> is an older link to one subscriber, from before each
+  // had a page of its own (#1218): open that page. An id no subscriber has
+  // lands on its not-found state, which names the id and links back here.
+  if (subscription) redirect(subscriberHref(subscription));
 
   const requestedPage = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
@@ -259,92 +216,109 @@ export default async function SubscriptionsPage({
                     hint="Subscribers appear here in real time as subscription webhook events arrive."
                   />
                 )}
-                {subscribers.map((sub) => (
-                  <tr
-                    key={sub.id}
-                    id={sub.id}
-                    className="transition-colors hover:bg-zinc-800/40 scroll-mt-16"
-                  >
-                    <td className="px-5 py-4">
-                      <span className="font-mono text-xs font-medium text-zinc-300">
-                        {sub.id}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4">
-                      <Link
-                        href={`/dashboard/customers/${encodeURIComponent(sub.email)}`}
-                        className="text-zinc-400 hover:text-blue-400 transition-colors"
-                      >
-                        {sub.email}
-                      </Link>
-                    </td>
-                    <td className="px-5 py-4 text-xs text-zinc-400">
-                      {sub.planName}
-                    </td>
-                    <SubscriberPriceCell price={sub.price} />
-                    <td className="px-5 py-4">
-                      <Badge status={sub.status} />
-                      {sub.trialEndsAt && sub.status === "ACTIVE" && (
-                        <Explanation
-                          wrapperClassName="ml-2"
-                          className="border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] font-medium text-violet-400"
-                          explanation={`Free trial: first charge on ${sub.trialEndsAt}`}
+                <RovingRowsProvider count={subscribers.length}>
+                  {subscribers.map((sub, index) => (
+                    <ClickableTr
+                      key={sub.id}
+                      id={sub.id}
+                      index={index}
+                      href={subscriberHref(sub.id)}
+                      label={`Open subscription ${sub.id}`}
+                      className="transition-colors hover:bg-zinc-800/40"
+                    >
+                      <td className="px-5 py-4">
+                        {/* The real, middle-clickable link: the row is the
+                            large keyboard and mouse target over it. */}
+                        <Link
+                          href={subscriberHref(sub.id)}
+                          className="font-mono text-xs font-medium text-zinc-300 transition-colors hover:text-blue-400"
                         >
-                          TRIAL until {sub.trialEndsAt}
-                        </Explanation>
-                      )}
-                      {/* Why, not just what: PayPal requires a reason on
+                          {sub.id}
+                        </Link>
+                      </td>
+                      <td className="px-5 py-4">
+                        <Link
+                          href={`/dashboard/customers/${encodeURIComponent(sub.email)}`}
+                          className="text-zinc-400 hover:text-blue-400 transition-colors"
+                        >
+                          {sub.email}
+                        </Link>
+                      </td>
+                      <td className="px-5 py-4 text-xs text-zinc-400">
+                        {sub.planName}
+                      </td>
+                      <SubscriberPriceCell price={sub.price} />
+                      <td className="px-5 py-4">
+                        <Badge status={sub.status} />
+                        {sub.trialEndsAt && sub.status === "ACTIVE" && (
+                          <Explanation
+                            wrapperClassName="ml-2"
+                            className="border border-violet-900/60 bg-violet-950/40 px-1.5 py-0.5 text-[10px] font-medium text-violet-400"
+                            explanation={`Free trial: first charge on ${sub.trialEndsAt}`}
+                          >
+                            TRIAL until {sub.trialEndsAt}
+                          </Explanation>
+                        )}
+                        {/* Why, not just what: PayPal requires a reason on
                           suspend and cancel, and the status alone never says
                           which of them applies to this subscriber. */}
-                      {sub.statusReason && (
-                        <p
-                          className="mt-1 max-w-[16rem] truncate text-[11px] text-zinc-400"
-                          title={sub.statusReason}
-                        >
-                          {sub.statusReason}
-                        </p>
-                      )}
-                      {!!sub.outstandingBalance && (
-                        <Explanation
-                          wrapperClassName="mt-1 flex"
-                          className="text-[11px] font-medium text-amber-400"
-                          explanation="Unpaid balance a failed cycle left behind. POST /v1/billing/subscriptions/{id}/capture collects it."
-                        >
-                          {/* The balance borrows the subscription's currency,
+                        {sub.statusReason && (
+                          <p
+                            className="mt-1 max-w-[16rem] truncate text-[11px] text-zinc-400"
+                            title={sub.statusReason}
+                          >
+                            {sub.statusReason}
+                          </p>
+                        )}
+                        {!!sub.outstandingBalance && (
+                          <Explanation
+                            wrapperClassName="mt-1 flex"
+                            className="text-[11px] font-medium text-amber-400"
+                            explanation="Unpaid balance a failed cycle left behind. POST /v1/billing/subscriptions/{id}/capture collects it."
+                          >
+                            {/* The balance borrows the subscription's currency,
                               so with no stated price there is no currency to
                               print it in, and no figure is shown. */}
-                          {sub.price
-                            ? `${fmtCurrency(sub.outstandingBalance, sub.price.currency)} outstanding`
-                            : "Outstanding balance, currency unknown"}
-                        </Explanation>
-                      )}
-                    </td>
-                    <td className="px-5 py-4 text-xs text-zinc-400">
-                      {nextBillingLabel(sub.nextBillingDate, sub.status)}
-                      <SimulatedToChip
-                        day={simulatedTo.get(sub.id)}
-                        today={today}
-                      />
-                    </td>
-                    <td className="px-5 py-4">
-                      <SubscriberActions
-                        subscriptionId={sub.id}
-                        status={sub.status}
-                        planId={sub.planId}
-                        inTrial={!!sub.trialEndsAt && sub.status === "ACTIVE"}
-                        plans={activePlans.map((p) => ({
-                          id: p.id,
-                          name: p.name,
-                          price: p.price,
-                        }))}
-                        offline={offline}
-                        nextChargeDate={chargeDay(
-                          sub.trialEndsAt || sub.nextBillingDate,
+                            {sub.price
+                              ? `${fmtCurrency(sub.outstandingBalance, sub.price.currency)} outstanding`
+                              : "Outstanding balance, currency unknown"}
+                          </Explanation>
                         )}
-                      />
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-5 py-4 text-xs text-zinc-400">
+                        {nextBillingLabel(sub.nextBillingDate, sub.status)}
+                        <SimulatedToChip
+                          day={simulatedTo.get(sub.id)}
+                          today={today}
+                        />
+                      </td>
+                      <td className="px-5 py-4">
+                        {/* The whole cell is the cell's (#346): the cancel
+                            question, a result line and the gaps between the
+                            buttons are not controls, so without this a click
+                            on them opened the row mid-confirmation.
+                            `contents` keeps SubscriberActions' own layout. */}
+                        <RowActionCell className="contents">
+                          <SubscriberActions
+                            subscriptionId={sub.id}
+                            status={sub.status}
+                            planId={sub.planId}
+                            inTrial={
+                              !!sub.trialEndsAt && sub.status === "ACTIVE"
+                            }
+                            plans={activePlans.map((p) => ({
+                              id: p.id,
+                              name: p.name,
+                              price: p.price,
+                            }))}
+                            offline={offline}
+                            nextChargeDate={nextChargeDay(sub)}
+                          />
+                        </RowActionCell>
+                      </td>
+                    </ClickableTr>
+                  ))}
+                </RovingRowsProvider>
               </tbody>
             </table>
           </div>

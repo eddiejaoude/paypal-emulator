@@ -5,6 +5,8 @@ import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { holdNavigation } from "./support/hold-navigation";
 import { waitForSoftNavigation } from "./support/navigation";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
+import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -93,6 +95,32 @@ test.describe("Dashboard shell on a Pixel 7", () => {
       ).toBeLessThanOrEqual(innerWidth);
     }
   });
+
+  // #1218: the subscription page at a phone's width, on both tabs: no axe
+  // finding a keyboard or screen-reader user cannot work around, and no
+  // sideways scroll from the id, the JSON or the transactions table.
+  for (const tab of ["", "?tab=json"]) {
+    test(`the subscription page${tab} has no serious violations and no sideways scroll`, async ({
+      page,
+    }) => {
+      const route = `/dashboard/subscriptions/${SAMPLE_SUBSCRIBERS.chen}${tab}`;
+      await page.goto(route);
+      await expect(
+        page.getByRole("heading", { level: 1, name: SAMPLE_SUBSCRIBERS.chen }),
+      ).toBeVisible();
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(scrollWidth, `${route} scrolls sideways`).toBeLessThanOrEqual(
+        innerWidth,
+      );
+      // Below the fold of the scrolling <main>, axe's color-contrast throws
+      // on the JSON block instead of checking it (#669, fitToViewport).
+      await fitToViewport(page, page.locator("main"));
+      await expectNoSeriousA11yViolations(page, `${route} on a Pixel 7`);
+    });
+  }
 
   test("the navigation drawer opens, navigates and closes by touch alone", async ({
     page,

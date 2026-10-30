@@ -616,7 +616,13 @@ test.describe("Fault tests", () => {
       page,
       "/dashboard/webhooks with fault test chips in the feed",
     );
-    await page.getByText("test: dropped").first().click();
+    // The row opens the drawer; the chip itself is an Explanation button,
+    // whose press is its own (components/ui/roving-rows.tsx, #1218). The
+    // click lands in the first cell's padding, outside every control.
+    await page
+      .locator("tbody tr", { has: page.getByText("test: dropped") })
+      .first()
+      .click({ position: { x: 8, y: 8 } });
     await expect(
       page.getByRole("dialog").getByTestId("fault-case"),
     ).toContainText("PayPal Emulator-generated test: dropped");

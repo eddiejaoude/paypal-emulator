@@ -18,7 +18,7 @@ import {
 } from "@/lib/api-log-store";
 import { NO_CALLS_FOR_ID, type ResourceKind } from "@/lib/request-correlation";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
-import { paymentTimelineKey, withKeys } from "@/lib/list-keys";
+import { EventTimeline } from "@/components/dashboard/event-timeline";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyPanel } from "@/components/ui/empty-state";
@@ -29,7 +29,6 @@ import {
   OBSERVED_PAYMENT_SOURCES,
   paypalIdFor,
 } from "@/types";
-import type { PaymentTimelineEvent } from "@/types";
 import { CopyButton } from "@/components/ui/copy-button";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
 import { isOffline } from "@/lib/env";
@@ -55,29 +54,6 @@ const REFERENCE_LABELS: Record<string, string> = {
   TXN: "transaction",
   SUB: "subscription",
   PAP: "pre-approved payment",
-};
-
-// ─── Timeline colors ──────────────────────────────────────────────────────────
-
-const TIMELINE_DOT: Record<PaymentTimelineEvent["type"], string> = {
-  info: "bg-zinc-500",
-  success: "bg-green-400",
-  error: "bg-red-400",
-  webhook: "bg-blue-400",
-};
-
-const TIMELINE_LABEL: Record<PaymentTimelineEvent["type"], string> = {
-  info: "text-zinc-300",
-  success: "text-green-400",
-  error: "text-red-400",
-  webhook: "text-blue-400",
-};
-
-const TIMELINE_DETAIL: Record<PaymentTimelineEvent["type"], string> = {
-  info: "text-zinc-400",
-  success: "text-zinc-400",
-  error: "text-zinc-400",
-  webhook: "text-zinc-400",
 };
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
@@ -326,66 +302,10 @@ export default async function PaymentDetailPage({ params }: PageProps) {
             hint="Sync your PayPal data to populate the timeline."
           />
         ) : (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-6">
-            <div className="space-y-0">
-              {withKeys(payment.timeline, paymentTimelineKey).map(
-                ({ key, row: ev }, i) => {
-                  // Every webhook entry reads "Webhook fired", so its link is
-                  // described by its detail line (the event type and outcome)
-                  // to tell one delivery from the next.
-                  const detailId = `payment-timeline-detail-${i}`;
-                  const labelClass = `text-sm font-medium ${TIMELINE_LABEL[ev.type]}`;
-                  return (
-                    <div key={key} className="flex items-start gap-4">
-                      {/* Dot + connector */}
-                      <div className="flex flex-col items-center">
-                        <div
-                          className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
-                        />
-                        {i < payment.timeline.length - 1 && (
-                          <div
-                            className="w-px flex-1 bg-zinc-800 mt-1.5"
-                            style={{ minHeight: "36px" }}
-                          />
-                        )}
-                      </div>
-
-                      {/* Content */}
-                      <div className="flex-1 min-w-0 pb-6">
-                        <div className="flex items-baseline justify-between gap-4">
-                          {ev.href ? (
-                            // py/-my: a 24px tall target without moving the row.
-                            <Link
-                              href={ev.href}
-                              aria-describedby={
-                                ev.detail ? detailId : undefined
-                              }
-                              className={`${labelClass} -my-0.5 rounded-sm py-0.5 transition-colors hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500`}
-                            >
-                              {ev.label}
-                            </Link>
-                          ) : (
-                            <span className={labelClass}>{ev.label}</span>
-                          )}
-                          <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
-                            {fmtTimeWithSeconds(ev.timestamp)}
-                          </span>
-                        </div>
-                        {ev.detail && (
-                          <p
-                            id={detailId}
-                            className={`mt-1 font-mono text-xs ${TIMELINE_DETAIL[ev.type]}`}
-                          >
-                            {ev.detail}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                },
-              )}
-            </div>
-          </div>
+          <EventTimeline
+            events={payment.timeline}
+            idPrefix="payment-timeline"
+          />
         )}
       </section>
 
