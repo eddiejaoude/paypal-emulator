@@ -3,7 +3,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
-import { MOCK, authed } from "./support/api";
+import { MOCK, PROXY, authed } from "./support/api";
 import { focusByTab } from "./support/focus";
 import { waitForSoftNavigation } from "./support/navigation";
 import { SAMPLE_PAYOUT_BATCHES } from "@/lib/sample-ids";
@@ -492,5 +492,67 @@ test.describe("Payouts list paging", () => {
       page.getByRole("row", { name: `Open payout batch ${rowId(TOTAL)}` }),
     ).toBeVisible();
     await expect(page.getByText("No payout batches.")).toHaveCount(0);
+  });
+});
+
+// #1223: the payout page's object tabs.
+test.describe("Payout object tabs", () => {
+  test("Resource JSON, Logs and Events for a batch, its events found by the batch id in their body", async ({
+    page,
+    request,
+  }) => {
+    const id = await createBatch(request, ["15.00"]);
+    // A read through the recording proxy, so the Logs tab has a call.
+    const read = await request.get(`${PROXY}/v1/payments/payouts/${id}`, {
+      headers: await authed(request),
+    });
+    expect(read.status()).toBe(200);
+
+    await page.goto(`/dashboard/payouts/${id}`);
+    await page.getByRole("button", { name: "Process batch" }).click();
+    await expect(
+      page.getByRole("status", { name: "Action updates" }),
+    ).toContainText("PAYMENT.PAYOUTSBATCH.PROCESSING");
+
+    const tabs = page.getByRole("tablist", { name: "Payout views" });
+    await tabs.getByRole("tab", { name: /^Resource JSON/ }).click();
+    await waitForSoftNavigation(page, /\?tab=json$/);
+    const json = page.getByRole("group", { name: "Payout batch JSON" });
+    await expect(json).toContainText(`"payout_batch_id": "${id}"`);
+    await expect(json).toContainText(`"batch_status": "PROCESSING"`);
+
+    await tabs.getByRole("tab", { name: "Logs" }).click();
+    await waitForSoftNavigation(page, /\?tab=logs$/);
+    await expect(
+      page.getByRole("link", {
+        name: `/v1/payments/payouts/${id}`,
+        exact: true,
+      }),
+    ).toHaveAttribute("href", /\/dashboard\/requests\?log=/);
+
+    await tabs.getByRole("tab", { name: "Events" }).click();
+    await waitForSoftNavigation(page, /\?tab=events$/);
+    await expect(
+      page.getByRole("link", { name: "PAYMENT.PAYOUTSBATCH.PROCESSING" }),
+    ).toHaveAttribute("href", /^\/dashboard\/webhooks\?event=/);
+    await expectNoSeriousA11yViolations(
+      page,
+      `/dashboard/payouts/${id}?tab=events`,
+    );
+  });
+
+  test("a payout item's anchor still lands on the Overview", async ({
+    page,
+  }) => {
+    const id = SAMPLE_PAYOUT_BATCHES.success;
+    await page.goto(`/dashboard/payouts/${id}`);
+    await expect(
+      page
+        .getByRole("tablist", { name: "Payout views" })
+        .getByRole("tab", { name: "Overview" }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page.getByRole("heading", { name: "Items", exact: true }),
+    ).toBeVisible();
   });
 });

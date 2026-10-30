@@ -1,6 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
-import { authed } from "./support/api";
+import {
+  PROXY,
+  approveOrder,
+  authed,
+  capture,
+  createOrder,
+} from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { focusByTab } from "./support/focus";
 import { waitForSoftNavigation } from "./support/navigation";
@@ -399,5 +405,127 @@ test.describe("Payments", () => {
       page.getByText("No payments match your filters."),
     ).toBeVisible();
     await expect(page.getByText("The date range is reversed.")).toHaveCount(0);
+  });
+});
+
+// #1223: the payment page's object tabs. Overview is the page as it was; the
+// other three are the order as the app receives it, the calls that named it
+// and the deliveries that named it.
+test.describe("Payment object tabs", () => {
+  test("a captured order: its JSON is the proxy's answer, its Logs list its calls, its Events its deliveries", async ({
+    page,
+    request,
+  }) => {
+    // Created through the recording proxy, so the create is a call the
+    // Logs tab can list.
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "61.23",
+    });
+    await approveOrder(request, id);
+    expect((await capture(request, id)).status()).toBe(201);
+    const fromProxy = (await (
+      await request.get(`${PROXY}/v2/checkout/orders/${id}`, {
+        headers: await authed(request),
+      })
+    ).json()) as { id: string; status: string };
+    expect(fromProxy.status).toBe("COMPLETED");
+
+    await page.goto(`/dashboard/payments/${id}?tab=json`);
+    const tabs = page.getByRole("tablist", { name: "Payment views" });
+    await expect(
+      tabs.getByRole("tab", { name: /^Resource JSON/ }),
+    ).toHaveAttribute("aria-selected", "true");
+    const json = page.getByRole("group", { name: "Order JSON" });
+    await expect(json).toContainText(`"id": "${id}"`);
+    await expect(json).toContainText(`"status": "COMPLETED"`);
+    await expect(json).toContainText(`/api/paypal/v2/checkout/orders/${id}`);
+
+    await tabs.getByRole("tab", { name: "Logs" }).click();
+    await waitForSoftNavigation(page, /\?tab=logs$/);
+    const calls = page.locator("section", {
+      has: page.getByRole("heading", { name: "Recorded API calls" }),
+    });
+    await expect(
+      calls.getByRole("link", { name: "/v2/checkout/orders", exact: true }),
+    ).toHaveAttribute("href", /\/dashboard\/requests\?log=/);
+    await expect(
+      calls.getByRole("link", { name: /calls? that named this id/ }),
+    ).toHaveAttribute("href", new RegExp(`resource=${id}&kind=order`));
+
+    await tabs.getByRole("tab", { name: "Events" }).click();
+    await waitForSoftNavigation(page, /\?tab=events$/);
+    const deliveries = page.locator("section", {
+      has: page.getByRole("heading", { name: "Webhook deliveries" }),
+    });
+    // The emulator fires its events without waiting on them, so the tab is
+    // reloaded until both have been stored. Its buyer approval sends no
+    // CHECKOUT.ORDER.APPROVED today (lib/emulator/handlers/approve.ts), so
+    // the order's own deliveries are its completion and its capture.
+    await expect(async () => {
+      await page.reload();
+      for (const type of [
+        "CHECKOUT.ORDER.COMPLETED",
+        "PAYMENT.CAPTURE.COMPLETED",
+      ]) {
+        await expect(
+          deliveries.getByRole("link", { name: type }).first(),
+        ).toHaveAttribute("href", /^\/dashboard\/webhooks\?event=/, {
+          timeout: 2_000,
+        });
+      }
+    }).toPass({ timeout: 20_000 });
+    await expectNoSeriousA11yViolations(
+      page,
+      `/dashboard/payments/${id}?tab=events`,
+    );
+  });
+
+  test("Overview stays the default, ?tab= survives a reload, and the tabs follow the ARIA pattern", async ({
+    page,
+  }) => {
+    const id = SAMPLE_ORDERS.chenCaptured;
+    await page.goto(`/dashboard/payments/${id}`);
+    const tabs = page.getByRole("tablist", { name: "Payment views" });
+    const overview = tabs.getByRole("tab", { name: "Overview" });
+    await expect(overview).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("Payment timeline")).toBeVisible();
+    // The calls moved to Logs: the Overview no longer lists them.
+    await expect(
+      page.getByRole("heading", { name: "Recorded API calls" }),
+    ).toHaveCount(0);
+
+    await overview.focus();
+    await page.keyboard.press("End");
+    await waitForSoftNavigation(page, `/dashboard/payments/${id}?tab=events`);
+    const events = tabs.getByRole("tab", { name: "Events" });
+    await expect(events).toBeFocused();
+    await expect(events).toHaveAttribute(
+      "aria-controls",
+      "payment-panel-events",
+    );
+    await expect(overview).toHaveAttribute("tabindex", "-1");
+    await page.reload();
+    await expect(events).toHaveAttribute("aria-selected", "true");
+    await page.goto(`/dashboard/payments/${id}?tab=nope`);
+    await expect(overview).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("Open in API Explorer opens the order's GET with its id in the path", async ({
+    page,
+  }) => {
+    const id = SAMPLE_ORDERS.chenCaptured;
+    await page.goto(`/dashboard/payments/${id}`);
+    await page.getByRole("link", { name: /^Open in API Explorer/ }).click();
+    await waitForSoftNavigation(page, /\/dashboard\/explorer\?/);
+    await expect(page.getByLabel("id (required)", { exact: true })).toHaveValue(
+      id,
+    );
+    await page
+      .getByRole("button", { name: "GET /v2/checkout/orders/{id}" })
+      .click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+    await expect(response).toContainText(id);
   });
 });

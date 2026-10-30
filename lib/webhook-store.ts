@@ -672,6 +672,30 @@ export async function hasEventWithPayloadId(eventId: string): Promise<boolean> {
 }
 
 /**
+ * The stored delivery an id names, payload-free, or null: the object
+ * inspector's webhook lookup (#1223). Either id a developer holds works:
+ * the row's own (the transmission id the Webhooks drawer opens by) or
+ * PayPal's event id from the body (`WH-…`, what a handler logs), which the
+ * UNIQUE payload_event_id index answers. A pasted id is matched exactly,
+ * never as a pattern.
+ */
+export async function findEventSummaryById(
+  id: string,
+): Promise<ReceivedEventSummary | null> {
+  if (!id) return null;
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events
+           WHERE id = ? OR payload_event_id = ?
+           ORDER BY id = ? DESC
+           LIMIT 1`,
+    args: [id, id, id],
+  });
+  const row = result.rows[0];
+  return row ? rowToEventSummary(row) : null;
+}
+
+/**
  * Insert a received delivery only if PayPal Emulator has not stored it before, and
  * report whether this call is the one that stored it. THE dedupe gate: every
  * caller forwards and processes only on `true`, so "one row" and "one
@@ -1132,6 +1156,53 @@ export async function getEventSummariesForSubscription(
   if (events.length < opts.limit) return { events, total: events.length };
   const count = await db.execute({
     sql: `${sales} SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+    args: whereArgs,
+  });
+  return { events, total: Number(count.rows[0]?.count ?? 0) };
+}
+
+/**
+ * Every delivery about one payout batch, newest first and payload-free: the
+ * payout page's Events tab (#1223).
+ *
+ * A payout delivery has no `id` to store in `resource_id`: PayPal's
+ * PAYMENT.PAYOUTSBATCH.* resource is the batch header alone, which names the
+ * batch in `payout_batch_id`, and a PAYMENT.PAYOUTS-ITEM.* resource names
+ * its item in `payout_item_id` and its batch in `payout_batch_id`
+ * (lib/emulator/events.ts). So the batch is matched in the body, and only
+ * in the bodies of payout deliveries: the type prefix is checked first, so
+ * no other delivery's body is read, and a body that is not JSON cannot fail
+ * the read.
+ * https://developer.paypal.com/docs/api/payments.payouts-batch/v1/#payouts_get
+ *
+ * `limit` and `total` follow getEventSummariesForResources: the total is
+ * counted only when the read came back full.
+ */
+export async function getEventSummariesForPayoutBatch(
+  batchId: string,
+  opts: { limit: number; excludeMockSeeds: boolean },
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  if (!batchId) return { events: [], total: 0 };
+  const where = `WHERE type LIKE ? ${LIKE_ESCAPE}
+                   AND CASE WHEN json_valid(raw_body)
+                            THEN json_extract(raw_body, '$.resource.payout_batch_id')
+                       END = ?
+                 ${opts.excludeMockSeeds ? `AND id NOT LIKE ? ${LIKE_ESCAPE}` : ""}`;
+  const whereArgs: string[] = [likeStartsWith("PAYMENT.PAYOUTS"), batchId];
+  if (opts.excludeMockSeeds) {
+    whereArgs.push(likeStartsWith(MOCK_EVENT_ID_PREFIX));
+  }
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
+           ORDER BY received_at DESC, id DESC
+           LIMIT ?`,
+    args: [...whereArgs, opts.limit],
+  });
+  const events = result.rows.map(rowToEventSummary);
+  if (events.length < opts.limit) return { events, total: events.length };
+  const count = await db.execute({
+    sql: `SELECT COUNT(*) AS count FROM webhook_events ${where}`,
     args: whereArgs,
   });
   return { events, total: Number(count.rows[0]?.count ?? 0) };

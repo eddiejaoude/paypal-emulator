@@ -81,7 +81,10 @@ beforeAll(async () => {
 
   const render = async (email: string): Promise<string> =>
     renderToStaticMarkup(
-      await page.default({ params: Promise.resolve({ slug: email }) }),
+      await page.default({
+        params: Promise.resolve({ slug: email }),
+        searchParams: Promise.resolve({}),
+      }),
     );
   repeatHtml = await render(REPEAT_EMAIL);
   smallHtml = await render(SMALL_EMAIL);

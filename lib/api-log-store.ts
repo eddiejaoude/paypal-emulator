@@ -898,7 +898,12 @@ export async function getApiLogSummariesForResource(
            LIMIT ?`,
     args: [resourceId, kind, limit],
   });
-  return result.rows.map((row) => ({
+  return result.rows.map(rowToSummary);
+}
+
+/** One stored summary row, as both summary reads select it. */
+function rowToSummary(row: Row): ApiLogSummary {
+  return {
     id: String(row.id),
     method: String(row.method),
     path: String(row.path),
@@ -906,7 +911,48 @@ export async function getApiLogSummariesForResource(
     target: String(row.target),
     ...(row.request_id ? { requestId: String(row.request_id) } : {}),
     createdAt: String(row.created_at),
-  }));
+  };
+}
+
+/**
+ * The newest calls that named ANY of several resources, each call once, and
+ * how many such calls there are: the customer page's Logs tab (#1223), where
+ * a customer is the orders and subscriptions grouped under one email and no
+ * single id names them all.
+ *
+ * Each ref is an id AND its kind, the pair api_log_resources is keyed by,
+ * for the reason getApiLogSummariesForResource gives: an id string is only
+ * unique within a kind. A call naming two of the refs (a capture naming its
+ * order and the subscription it billed) is listed and counted once.
+ */
+export async function getApiLogSummariesForResources(
+  refs: readonly { id: string; kind: ResourceKind }[],
+  limit: number,
+): Promise<{ calls: ApiLogSummary[]; total: number }> {
+  if (refs.length === 0) return { calls: [], total: 0 };
+  const pairs = refs.map(() => "(?, ?)").join(", ");
+  const pairArgs = refs.flatMap((ref) => [ref.id, ref.kind]);
+  const named = `SELECT log_id FROM api_log_resources
+                  WHERE (resource_id, resource_kind) IN (VALUES ${pairs})`;
+  const db = await getDb();
+  const [result, count] = await Promise.all([
+    db.execute({
+      sql: `SELECT id, method, path, status, target, request_id, created_at
+              FROM api_logs
+             WHERE id IN (${named})
+             ORDER BY created_at DESC, id
+             LIMIT ?`,
+      args: [...pairArgs, limit],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(DISTINCT log_id) AS count FROM (${named})`,
+      args: pairArgs,
+    }),
+  ]);
+  return {
+    calls: result.rows.map(rowToSummary),
+    total: Number(count.rows[0]?.count ?? 0),
+  };
 }
 
 /** A recorded successful read your app made, with the body it received. */
