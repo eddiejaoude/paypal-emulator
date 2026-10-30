@@ -317,36 +317,4 @@ The **Connect** page in PayPal Emulator has copy-paste snippets for each step, a
 
 ## Troubleshooting
 
-Each entry names the symptom and links to the section that already explains it.
-
-### Saving a sandbox app says the credentials were refused
-
-PayPal's sandbox refused the pair when PayPal Emulator exchanged it for a token, so nothing was stored. PayPal's own code for that refusal is `invalid_client`, the name the **Test credentials** card and the error explainer use. Either the pair came from the **Live** tab of your app, or one half was mistyped. Copy both halves again from the **Sandbox** tab, as [where credentials come from](#where-credentials-come-from) describes.
-
-### My app gets invalid_client after switching to the sandbox
-
-Switching the **API target** moves where PayPal Emulator sends your app's calls, not the credentials your app sends: the proxy passes your app's own `Authorization` header to PayPal unchanged. The emulator accepts any pair, including `paypal-emulator-mock`, and PayPal's sandbox refuses that one with `invalid_client`. Put your sandbox app's client id and secret in your app's `.env`, restart it, and mint a new token through the proxy, as [the proxy routes; it does not authenticate for you](#the-proxy-routes-it-does-not-authenticate-for-you) explains. API Requests and the Overview show a hint when your app's last token request sent the emulator's pair to the sandbox, or a PayPal sandbox pair to the emulator.
-
-### My app's calls do not appear on API Requests
-
-Only the recording proxy records. A `PAYPAL_API_BASE` of `http://localhost:2999/api/mock` reaches the emulator without recording anything, and PayPal's own host bypasses PayPal Emulator entirely. Point your app at `http://localhost:2999/api/paypal`, as [where your app's calls go](#where-your-apps-calls-go) shows.
-
-### Payments is empty after enabling Transaction Search
-
-A sync keeps getting `403` while PayPal still hands out a token minted before you enabled the feature: it returns the same token for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785). PayPal Emulator drops its own copy as soon as PayPal refuses it, so the token to end is the one PayPal holds.
-
-Once a sync has been refused for that reason, the sync menu in the header offers **Mint a new token** on the sandbox target (not in the sandbox snapshot). Click it: PayPal Emulator asks PayPal to end the old token, mints a new one, and says whether the new one carries the reporting scope. If it does, click **Sync sandbox data**. If it still does not, Transaction Search is off for the app: turn it on at developer.paypal.com, then click **Mint a new token** again.
-
-Once the scope is live, a payment takes up to three hours to appear in Transaction Search ([PayPal's reporting API reference](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/reporting_transactions_v1.json)), so a sync that finds nothing is not a failure. [Syncing](#syncing) covers what a sync fetches.
-
-### Webhook verification says FAILURE
-
-PayPal checked the signature and rejected it, so PayPal Emulator stores the delivery for inspection and never forwards it. That is a different state from PayPal Emulator failing to reach PayPal to ask, which holds the delivery and lets PayPal retry. ["PayPal said no" is not "PayPal Emulator could not ask"](/docs/webhooks#paypal-said-no-is-not-paypal-emulator-could-not-ask) tells the two apart.
-
-### Forwarding attempts show no answer
-
-PayPal Emulator has nowhere to deliver, or cannot reach where it delivers. The header chip reads **Webhooks: off** when no forward target is set, and names the host followed by **unreachable** when your app is not answering there. Start your app, or set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target). [Acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery) lists what PayPal is told in each case.
-
-### Which sandbox account approves an order
-
-The **personal** sandbox account: it is the buyer, and the business account is the one being paid. Sign in with it on PayPal's sandbox checkout. [Accounts](/dashboard/accounts) links to the developer portal page that lists your sandbox accounts and sets their passwords.
+Refused credentials, calls missing from API Requests, `invalid_client` after a switch, an empty Payments page, verification FAILURE and forwarding attempts with no answer are entries in the [troubleshooting guide](/docs/guides/troubleshooting), organized by symptom.
