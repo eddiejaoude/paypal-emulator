@@ -1220,7 +1220,7 @@ test.describe("Subscribers list paging", () => {
 
     // The pager is the last stop on the page, so the walk to it is backwards
     // from the end rather than forwards through 100 rows of actions.
-    const next = pager.getByRole("link", { name: "Next →" });
+    const next = pager.getByRole("link", { name: "Next", exact: true });
     for (let presses = 0; presses < 5; presses += 1) {
       if (await next.evaluate((node) => node === document.activeElement)) {
         break;

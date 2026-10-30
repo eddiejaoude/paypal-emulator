@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   checkAllSandboxProfiles,
   checkSandboxProfile,
@@ -11,6 +11,7 @@ import {
 } from "@/app/actions/sync";
 import { switchCredentialProfile } from "@/app/actions/credentials";
 import { Button } from "@/components/ui/button";
+import { settledFocusIsFree } from "@/components/ui/use-server-action";
 import { COMPARISON_LABELS } from "@/lib/sandbox-comparison";
 import { fmtDateTimeMedium } from "@/lib/format";
 import {
@@ -89,6 +90,37 @@ export function SandboxComparison({
   const [status, setStatus] = useState("Ready to check PayPal.");
   const [pending, startTransition] = useTransition();
 
+  /**
+   * Every action button here is `disabled={pending}`, and the browser takes
+   * focus off a control the moment it is disabled, so a keyboard user who
+   * pressed Check PayPal found focus on `body` once the check settled, 44
+   * Tab stops from where they were (#921). The press remembers its button;
+   * the settle hands focus back to it once `pending` clears (`.focus()` on
+   * a still-disabled button does nothing), and only when the disable is
+   * what dropped it: the rule every action row shares, `settledFocusIsFree`
+   * in use-server-action.ts. The status line above is the polite region
+   * that announces the result, so focus stays on the control and the
+   * reader still hears the outcome.
+   *
+   * Open sandbox is the one button still disabled once it has worked: its
+   * card is now the active sandbox, so there is nothing to hand focus back
+   * to. The card takes it instead (`tabIndex={-1}` on the `article`), so the
+   * reader stays on the sandbox they opened and the next Tab is its Check
+   * PayPal. A refused switch leaves the button enabled, and focus goes back
+   * to it like every other press.
+   */
+  const pressed = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (pending || !pressed.current) return;
+    const button = pressed.current;
+    pressed.current = null;
+    if (!settledFocusIsFree(button)) return;
+    (button.disabled ? button.closest("article") : button)?.focus();
+  }, [pending]);
+  const press = (event: React.MouseEvent<HTMLButtonElement>) => {
+    pressed.current = event.currentTarget;
+  };
+
   const runCheck = (profileId: string) => {
     setStatus("Checking one sandbox with PayPal.");
     startTransition(async () => {
@@ -155,10 +187,23 @@ export function SandboxComparison({
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" disabled={pending} onClick={runCheckAll}>
+        <Button
+          variant="primary"
+          disabled={pending}
+          onClick={(event) => {
+            press(event);
+            runCheckAll();
+          }}
+        >
           Check all sandboxes
         </Button>
-        <Button disabled={pending} onClick={runSyncAll}>
+        <Button
+          disabled={pending}
+          onClick={(event) => {
+            press(event);
+            runSyncAll();
+          }}
+        >
           Sync all sandboxes
         </Button>
       </div>
@@ -177,11 +222,16 @@ export function SandboxComparison({
           return (
             <article
               key={summary.profile.id}
-              className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-5"
+              tabIndex={-1}
+              aria-labelledby={`sandbox-card-${summary.profile.id}`}
+              className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold text-zinc-100">
+                  <h2
+                    id={`sandbox-card-${summary.profile.id}`}
+                    className="text-base font-semibold text-zinc-100"
+                  >
                     {summary.profile.label}
                   </h2>
                   <p className="mt-1 text-xs text-zinc-400">
@@ -302,24 +352,31 @@ export function SandboxComparison({
               <div className="mt-5 flex flex-wrap gap-2">
                 <Button
                   disabled={pending}
-                  onClick={() => runCheck(summary.profile.id)}
+                  onClick={(event) => {
+                    press(event);
+                    runCheck(summary.profile.id);
+                  }}
                 >
                   Check PayPal
                 </Button>
                 <Button
                   disabled={pending}
-                  onClick={() => runSync(summary.profile.id, "all")}
+                  onClick={(event) => {
+                    press(event);
+                    runSync(summary.profile.id, "all");
+                  }}
                 >
                   Sync this sandbox
                 </Button>
                 <Button
                   variant="ghost"
                   disabled={pending || summary.profile.active}
-                  onClick={() =>
+                  onClick={(event) => {
+                    press(event);
                     startTransition(async () => {
                       await switchCredentialProfile(summary.profile.id);
-                    })
-                  }
+                    });
+                  }}
                 >
                   Open sandbox
                 </Button>
@@ -335,7 +392,10 @@ export function SandboxComparison({
                     size="sm"
                     variant="ghost"
                     disabled={pending}
-                    onClick={() => runSync(summary.profile.id, type)}
+                    onClick={(event) => {
+                      press(event);
+                      runSync(summary.profile.id, type);
+                    }}
                   >
                     Sync {SYNC_DATA_TYPE_LABEL[type]}
                   </Button>

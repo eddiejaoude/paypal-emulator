@@ -48,7 +48,7 @@ export default async function PayoutBatchPage({ params }: PageProps) {
             href="/dashboard/payouts"
             className="text-xs text-zinc-400 transition-colors hover:text-zinc-200"
           >
-            ← Payouts
+            <span aria-hidden="true">←</span> Payouts
           </Link>
           <h1 className="mt-2 flex items-center gap-3 font-mono text-lg font-semibold text-zinc-50">
             {batch.id}

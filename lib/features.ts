@@ -112,7 +112,7 @@ export const FEATURES: Feature[] = [
     landing: {
       order: 9,
       title: "Idempotency, disputes & more",
-      desc: "PayPal-Request-Id honored like production, authorize → capture → void, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
+      desc: "PayPal-Request-Id honored like production, the authorize, capture and void flow, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
       href: "/docs",
     },
   },

@@ -702,7 +702,7 @@ export function SyncIndicator({
               className="text-[10px] text-zinc-400 transition-colors hover:text-zinc-300"
               onClick={() => setOpen(false)}
             >
-              Settings →
+              Settings <span aria-hidden="true">→</span>
             </Link>
           </div>
 

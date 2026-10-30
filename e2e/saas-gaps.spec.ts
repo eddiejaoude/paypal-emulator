@@ -267,7 +267,7 @@ test.describe("Subscription revise (plan change)", () => {
     await row.getByRole("button", { name: "Request change" }).click();
 
     // The plan hasn't changed — the buyer must approve first
-    const approve = row.getByRole("link", { name: "Approve change →" });
+    const approve = row.getByRole("link", { name: "Approve change" });
     await expect(approve).toBeVisible();
     await expect(approve).toBeFocused();
     await approve.click();

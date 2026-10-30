@@ -58,6 +58,30 @@ test.describe("Dashboard shell & offline mode", () => {
     ).toBeVisible();
   });
 
+  test("each Overview list's View all link says which list it opens", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const main = page.getByRole("main");
+
+    // Three links named "View all →" were three identical entries in a
+    // screen reader's links list, and the arrow was read as "right arrow"
+    // (#866). The names are the visible words, so voice control users can
+    // say what they see, and the arrow is drawn but not read.
+    for (const [name, href] of [
+      ["View all payments", "/dashboard/payments"],
+      ["View all webhook events", "/dashboard/webhooks"],
+      ["View all activity", "/dashboard/activity"],
+    ] as const) {
+      await expect(
+        main.getByRole("link", { name, exact: true }),
+      ).toHaveAttribute("href", href);
+    }
+    await expect(main.getByRole("link", { name: /→|View all$/ })).toHaveCount(
+      0,
+    );
+  });
+
   test("the balance card answers from the emulator offline", async ({
     page,
   }) => {

@@ -357,7 +357,7 @@ test.describe("Dashboard on a phone", () => {
         .locator("tbody tr")
         .filter({ hasText: order.id })
         .first()
-        .getByRole("button", { name: "Approve →" })
+        .getByRole("button", { name: "Approve", exact: true })
         .click();
       await expect(dialog).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 15_000 });

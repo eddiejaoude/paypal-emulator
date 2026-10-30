@@ -151,21 +151,22 @@ export function ResponseConsole({
                       rel="noopener noreferrer"
                       className="max-w-[240px] truncate font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
                     >
-                      Open approval page ↗
+                      Open approval page <span aria-hidden="true">↗</span>
+                      <span className="sr-only">(opens in a new tab)</span>
                     </a>
                   ) : k === "orderId" ? (
                     <Link
                       href={`/dashboard/payments/${v}`}
                       className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
                     >
-                      {v} →
+                      {v} <span aria-hidden="true">→</span>
                     </Link>
                   ) : k === "subscriptionId" ? (
                     <Link
                       href={subscriberHref(v)}
                       className="font-mono text-blue-400 underline underline-offset-2 hover:text-blue-300"
                     >
-                      {v} →
+                      {v} <span aria-hidden="true">→</span>
                     </Link>
                   ) : (
                     <span className="font-mono text-zinc-200">{v}</span>

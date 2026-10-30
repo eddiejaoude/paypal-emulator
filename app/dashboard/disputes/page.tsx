@@ -162,7 +162,8 @@ export default async function DisputesPage({
             rel="noopener noreferrer"
             className="text-xs text-zinc-400 underline underline-offset-2 hover:text-zinc-200"
           >
-            Open the PayPal Resolution Center ↗
+            Open the PayPal Resolution Center <span aria-hidden="true">↗</span>
+            <span className="sr-only">(opens in a new tab)</span>
           </a>
         )}
       </section>

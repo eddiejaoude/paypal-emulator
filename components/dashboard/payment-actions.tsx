@@ -483,7 +483,11 @@ export function PaymentActions({
           variant="primary"
           size="sm"
         >
-          Approve →
+          {/* One flex item, so the Button's gap does not widen the space
+              before the arrow. The arrow is drawn, not read (#866). */}
+          <span>
+            Approve <span aria-hidden="true">→</span>
+          </span>
         </Button>
       )}
 
