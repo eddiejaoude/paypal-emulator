@@ -75,6 +75,9 @@ describe("MCP tool registry", () => {
       "fire_mock_webhook",
       "catalog_status",
       "catalog_apply",
+      "approve_order",
+      "approve_subscription",
+      "cancel_approval",
     ]) {
       expect(names).toContain(expected);
     }
@@ -204,4 +207,20 @@ describe("advertised constraints match what the validators enforce", () => {
       },
     });
   });
+
+  it.each([
+    ["approve_order", "orderId"],
+    ["approve_subscription", "subscriptionId"],
+    ["cancel_approval", "token"],
+  ])(
+    "advertises %s as taking exactly one required %s string (#1185)",
+    (name, key) => {
+      expect(schemaOf(name)).toEqual({
+        type: "object",
+        properties: { [key]: expect.objectContaining({ type: "string" }) },
+        required: [key],
+        additionalProperties: false,
+      });
+    },
+  );
 });

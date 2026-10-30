@@ -7,7 +7,7 @@ import { useOutsideClick } from "@/lib/use-outside-click";
 import { CopyButton } from "@/components/ui/copy-button";
 import { IconX } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import { MCP_PATH } from "@/lib/mode-copy";
+import { MCP_PATH, MCP_PIN_HINT, mcpConnectCommand } from "@/lib/mode-copy";
 
 /**
  * Toolbar control for the MCP endpoint (/api/mcp).
@@ -16,6 +16,10 @@ import { MCP_PATH } from "@/lib/mode-copy";
  * no server to launch — the button just flips a persisted flag the route
  * checks. When enabled, the popover surfaces the connect command an agent
  * (Claude Code / Cursor) needs. Off by default; see app/docs/mcp.
+ *
+ * `pinned` is PAYPAL_EMULATOR_MCP=1 (lib/mcp/enabled.ts): the endpoint is on
+ * whatever is stored, so the popover states the pin where the disable button
+ * would be rather than offering a click the server would not honor.
  */
 
 function IconPlug() {
@@ -32,7 +36,13 @@ function IconPlug() {
   );
 }
 
-export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
+export function McpToggle({
+  initialEnabled,
+  pinned,
+}: {
+  initialEnabled: boolean;
+  pinned: boolean;
+}) {
   // Seeded from the server render (the layout reads the persisted flag), so
   // there's no mount fetch, no pop-in, and no wait behind in-flight actions.
   const [enabled, setEnabled] = useState(initialEnabled);
@@ -46,7 +56,7 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
   // copied command carries the real host:port (127.0.0.1:2999 in dev).
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const endpoint = `${origin}${MCP_PATH}`;
-  const connectCmd = `claude mcp add --transport http paypal-emulator ${endpoint}`;
+  const connectCmd = mcpConnectCommand(endpoint);
 
   function flip(next: boolean) {
     startTransition(async () => {
@@ -143,14 +153,18 @@ export function McpToggle({ initialEnabled }: { initialEnabled: boolean }) {
             </p>
           </div>
 
-          <Button
-            variant="danger"
-            onClick={() => flip(false)}
-            disabled={isPending}
-            className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50"
-          >
-            Disable MCP endpoint
-          </Button>
+          {pinned ? (
+            <p className="mt-3 text-xs text-zinc-300">{MCP_PIN_HINT}</p>
+          ) : (
+            <Button
+              variant="danger"
+              onClick={() => flip(false)}
+              disabled={isPending}
+              className="mt-3 w-full bg-red-950/30 hover:bg-red-950/50"
+            >
+              Disable MCP endpoint
+            </Button>
+          )}
         </div>
       )}
     </div>

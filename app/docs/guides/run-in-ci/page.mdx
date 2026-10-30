@@ -24,10 +24,12 @@ LOG="$ARTIFACTS/paypal-emulator.log"
 DATA_DIR=$(mktemp -d "$ARTIFACTS/data.XXXXXX")
 
 # 5. Your saved workflow definitions, copied in before the server starts.
-if [ -d flows ]; then
+# The -e test skips the pattern itself when flows/ holds no definition.
+for definition in flows/wf-*.json; do
+  [ -e "$definition" ] || continue
   mkdir -p "$DATA_DIR/workflows"
-  cp flows/wf-*.json "$DATA_DIR/workflows/"
-fi
+  cp "$definition" "$DATA_DIR/workflows/"
+done
 
 # 3. Refuse a port something already answers on, rather than test against it.
 if curl -s -o /dev/null --max-time 5 "$EMULATOR_URL/"; then
@@ -149,12 +151,15 @@ The `trap` stops PayPal Emulator when the script ends, passed or failed. A fresh
 
 PayPal Emulator answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`, and `npm start` binds `127.0.0.1`. The simplest setup runs the script, PayPal Emulator and your tests in one container or network namespace, which needs nothing more.
 
-If your app's tests run in a container of their own, two things change:
+If your app's tests run in a container of their own, PayPal Emulator has to be reachable from a network, and that is a security decision before it is a setting. PayPal Emulator has no authentication, and the Host check reads a header any client sets: once the port is reachable from a network, everyone on that network gets the same access as localhost, the reset included, whatever name they use ([SECURITY.md](https://github.com/eddiejaoude/paypal-emulator/blob/main/SECURITY.md)). Offline there are no PayPal credentials to lose, as step 6 says, but on a shared or self-hosted runner bind the address of the network the containers share rather than every interface. Only the Host check widens: a browser page still cannot reset or fire anything, because the `Origin` check is unchanged ([reaching PayPal Emulator from a container](/docs/modes#reaching-paypal-emulator-from-a-container-emulator-or-phone)).
 
-- Start PayPal Emulator with a bind that container can reach: replace `-p "$EMULATOR_PORT"` in step 2 with `-p "$EMULATOR_PORT" -H 0.0.0.0`, or the address of the network the containers share.
-- Add the host name the tests use to reach it to the start line, for example `PAYPAL_EMULATOR_TRUSTED_HOSTS=paypal-emulator`, and use that name in `PAYPAL_API_BASE`.
+Then change these lines in the script:
 
-A host you list gets the same access as localhost, the reset included, and so does everything that can reach the port under that name. Only the Host check widens: a browser page still cannot reset or fire anything, because the `Origin` check is unchanged ([reaching PayPal Emulator from a container](/docs/modes#reaching-paypal-emulator-from-a-container-emulator-or-phone)).
+- **Step 2, the start line.** Bind an address the tests' container can reach and list the name it uses: replace `-p "$EMULATOR_PORT"` with `-p "$EMULATOR_PORT" -H <the containers' network address>` (`-H 0.0.0.0` only where nothing else shares the network), and add `PAYPAL_EMULATOR_TRUSTED_HOSTS=paypal-emulator` beside `PAYPAL_EMULATOR_OFFLINE=1`, with the host name your tests use.
+- **Step 4, the `PAYPAL_API_BASE` export.** It names `127.0.0.1`, which inside the tests' container is that container. Export the name the tests use instead: `PAYPAL_API_BASE="http://paypal-emulator:$EMULATOR_PORT/api/paypal"`, and pass it, with the two credentials, into the container.
+- **Step 4, `npm test`.** It runs in the script's own shell. Replace it with however you start the tests' container, and keep its exit status as the script's.
+
+The readiness loop, the reset and the workflow runs run in the script's shell. With `-H 0.0.0.0` they stay on `EMULATOR_URL`, `127.0.0.1`, as written. A server bound to one address does not answer on `127.0.0.1`, so with the containers' network address set `EMULATOR_URL="http://<that address>:$EMULATOR_PORT"` too, and list that address in `PAYPAL_EMULATOR_TRUSTED_HOSTS` beside the name (`PAYPAL_EMULATOR_TRUSTED_HOSTS=paypal-emulator,<that address>`), because the script's own calls are then addressed to it.
 
 ## When it does not work
 

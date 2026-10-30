@@ -170,12 +170,43 @@ export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
 /**
+ * The next step after an approval names an order or subscription that is
+ * not there: the approval page (app/actions/approval.ts, beside the
+ * handler's "Order <id> not found") and the MCP `cancel_approval` tool
+ * (lib/emulator/handlers/approve.ts) both append it, as the approval card's
+ * own not-found copy does (components/approval/approval-card.tsx), so a
+ * reader is told what to do as well as what happened (#495, #1185 review).
+ */
+export const APPROVAL_NOT_FOUND_NEXT_STEP =
+  "It may have been removed by a data reset: create it again and open its approve link.";
+
+/**
  * The path PayPal Emulator's MCP endpoint answers on (app/api/mcp/route.ts). Shared by
  * the toolbar toggle, which shows it under the browser's origin, and the
  * startup wiring block (lib/startup-wiring.ts), which prints it under
  * PayPal Emulator's, so the two cannot name different endpoints.
  */
 export const MCP_PATH = "/api/mcp";
+
+/**
+ * The command that registers PayPal Emulator's MCP endpoint with Claude Code,
+ * for the endpoint URL `mcpUrl`. Shared by the toolbar popover, which builds
+ * it under the browser's origin, and the startup wiring block, which prints
+ * it under PayPal Emulator's, so the copied and the printed command are one
+ * string.
+ */
+export function mcpConnectCommand(mcpUrl: string): string {
+  return `claude mcp add --transport http paypal-emulator ${mcpUrl}`;
+}
+
+/**
+ * Why the toolbar offers no way to turn MCP off: PAYPAL_EMULATOR_MCP=1 holds
+ * it on (lib/mcp/enabled.ts), stated with the thing that has to change, as
+ * OFFLINE_PIN_HINT states the offline pin.
+ */
+export const MCP_PIN_HINT =
+  "PAYPAL_EMULATOR_MCP=1 keeps the MCP endpoint on; unset it and restart to " +
+  "turn it off.";
 
 // ─── Webhook forward target ───────────────────────────────────────────────────
 

@@ -36,7 +36,7 @@ PayPal Emulator has no sign-in, so it answers only requests addressed to `localh
 
 ### 403 PAYPAL_EMULATOR_FORBIDDEN_ORIGIN
 
-A route that changes something (a reset, a fire, a workflow run) refuses a request whose `Origin` header is not loopback, so a web page open in your browser cannot change your data. `curl`, a test runner and server-side code send no `Origin` and pass. Call it from your server or your test code, not from a page's own JavaScript ([who may call them](/docs/control-api#who-may-call-them)).
+A route that changes something (a reset, a fire, a workflow run) refuses a request whose `Origin` header is not loopback, so a web page open in your browser cannot change your data. A script, a test runner and server-side code send no `Origin` and pass. Call it from your server or your test code, not from a page's own JavaScript ([who may call them](/docs/control-api#who-may-call-them)).
 
 ### Which sandbox account approves an order
 
@@ -92,7 +92,7 @@ The local emulator starts with a sample dataset, so every page has something to 
 
 ### Bare 404 from the MCP endpoint
 
-It is disabled. Enable it from the toolbar ([enable it](/docs/mcp#enable-it)).
+It is disabled. Click **MCP off** in the header, or start PayPal Emulator with `PAYPAL_EMULATOR_MCP=1` ([enable it](/docs/mcp#enable-it)).
 
 ### 403 from the MCP endpoint
 
@@ -101,6 +101,10 @@ The request carried a non-loopback `Origin` (a browser page), or addressed PayPa
 ### 400 Unsupported MCP-Protocol-Version
 
 Your client pinned a retired revision. PayPal Emulator speaks `2025-06-18` only (the `data.supported` field in the error lists it); let the client negotiate at `initialize` instead of pinning.
+
+### capture_order says the order has not been approved by the buyer
+
+Call `approve_order` first (offline). In sandbox mode the buyer approves at the order's approve link in a browser, signed in as a sandbox personal account ([create, approve, capture](/docs/mcp#create-approve-capture)).
 
 ### A tool call fails with Unknown argument
 

@@ -195,7 +195,7 @@ test.describe("Docs", () => {
     const article = page.getByRole("article");
     const entries = await article.locator("h3").allInnerTexts();
     // Named rather than counted, so a failure says which symptom went
-    // missing: the seven from /docs/modes and the nine from /docs/mcp.
+    // missing: the seven from /docs/modes and the ten from /docs/mcp.
     for (const moved of [
       "Saving a sandbox app says the credentials were refused",
       "My app gets invalid_client after switching to the sandbox",
@@ -207,6 +207,7 @@ test.describe("Docs", () => {
       "Bare 404 from the MCP endpoint",
       "403 from the MCP endpoint",
       "400 Unsupported MCP-Protocol-Version",
+      "capture_order says the order has not been approved by the buyer",
       "A tool call fails with Unknown argument",
       "The agent created something in the sandbox but a list is empty",
       "sync refuses with parked in offline mode",

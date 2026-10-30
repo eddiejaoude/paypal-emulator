@@ -491,7 +491,7 @@ export const FEATURES: Feature[] = [
   {
     title: "MCP server",
     summary:
-      "An off-by-default Model Context Protocol endpoint at /api/mcp that lets an AI agent drive the same tools you drive (sync, set_mode, start_tunnel, order and subscription actions) and read back what your integration did.",
+      "An off-by-default Model Context Protocol endpoint at /api/mcp, turned on from the toolbar or with PAYPAL_EMULATOR_MCP=1, that lets an AI agent drive the same tools you drive (sync, set_mode, start_tunnel, order and subscription actions, and offline the buyer's approve and cancel steps) and read back what your integration did.",
     href: "/docs/mcp",
     area: "Tooling & automation",
   },

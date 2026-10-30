@@ -64,6 +64,7 @@ import {
 import { replayRecordedRequest } from "@/app/actions/requests";
 import { useTimeout } from "@/lib/use-timeout";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
+import { prettyJson } from "@/lib/pretty-json";
 import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -152,14 +153,6 @@ function download(fileName: string, text: string, type: string): void {
 /** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
 const NO_FRESH: ReadonlySet<string> = new Set();
 
-function pretty(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
 /**
  * Plain-language explanation of a failed request, rendered under the
  * response body: what the error means, the likely cause, and the fix —
@@ -205,7 +198,7 @@ function Body({ title, text }: { title: string; text: string }) {
         <CopyButton text={text} label="Copy" />
       </div>
       <JsonBlock
-        text={pretty(text)}
+        text={prettyJson(text)}
         label={title}
         className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
       />
@@ -642,7 +635,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
       {answer &&
         (answer.body ? (
           <JsonBlock
-            text={pretty(answer.body)}
+            text={prettyJson(answer.body)}
             label="Replay response body"
             className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
           />

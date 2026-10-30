@@ -169,7 +169,9 @@ machine, by mode" below. Understanding both helps you judge what matters:
   also refuse a non-loopback `Origin`), the forward-target probe, the
   catalog endpoint, the
   emulator (`/api/mock`), the recording proxy (`/api/paypal`), the v6 SDK
-  shim, MCP (while it is enabled; disabled, it answers a bare 404 first) and
+  shim, MCP (while it is enabled, from the toolbar or by
+  `PAYPAL_EMULATOR_MCP=1`, which changes only whether it is on and none of
+  these checks; disabled, it answers a bare 404 first) and
   the webhook route's retry and re-verify verbs answer the same request with
   a 403 (`PAYPAL_EMULATOR_FORBIDDEN_HOST`). So a regression in `proxy.ts` would not
   publish them, and would not let a tunneled request spend PayPal Emulator's sandbox

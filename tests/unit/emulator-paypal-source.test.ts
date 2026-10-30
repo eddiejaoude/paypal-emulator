@@ -175,6 +175,7 @@ describe("a create that names payment_source.paypal", () => {
     const approved = await approval.approveOrderAction(id);
     expect(approved).toEqual({
       success: true,
+      message: expect.stringContaining(`order ${id} is APPROVED`),
       returnUrl: `${RETURN_URL}?token=${id}&PayerID=MOCKPAYER123`,
     });
 
@@ -235,7 +236,11 @@ describe("a create that names payment_source.paypal", () => {
     expect(approvalContext.getApprovalContext(id)).toEqual({});
 
     const approved = await approval.approveOrderAction(id);
-    expect(approved).toEqual({ success: true, returnUrl: undefined });
+    expect(approved).toEqual({
+      success: true,
+      message: expect.stringContaining(`order ${id} is APPROVED`),
+      returnUrl: undefined,
+    });
   });
 
   it("takes each url from experience_context first and application_context second", async () => {
@@ -277,6 +282,7 @@ describe("a create with no payment_source, unchanged by #838", () => {
     const approved = await approval.approveOrderAction(id);
     expect(approved).toEqual({
       success: true,
+      message: expect.stringContaining(`order ${id} is APPROVED`),
       returnUrl: `${RETURN_URL}?token=${id}&PayerID=MOCKPAYER123`,
     });
   });
