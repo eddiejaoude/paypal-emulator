@@ -242,7 +242,8 @@ test.describe("Workflows", () => {
     const ci = page.getByRole("region", { name: "Run in CI" });
     await expect(ci).not.toContainText("cannot run in CI");
     await expect(ci).toContainText(`workflows/${workflowId}.json`);
-    await expect(ci).toContainText(`npm run workflows:run -- ${workflowId}`);
+    // curl and jq are the only command-line tools the card names.
+    await expect(ci).not.toContainText("workflows:run");
     await expect(
       ci.getByRole("link", { name: "Read the Run in CI guide" }),
     ).toHaveAttribute("href", "/docs/guides/run-in-ci");

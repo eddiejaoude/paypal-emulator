@@ -25,11 +25,6 @@ export function ciRunSnippet(workflowId: string): string {
   ].join("\n");
 }
 
-/** The repository's own script for the same run, from a PayPal Emulator clone. */
-export function npmRunSnippet(workflowId: string): string {
-  return `npm run workflows:run -- ${workflowId}`;
-}
-
 /**
  * The hand-off from a workflow built in the dashboard to the developer's own
  * CI (#1254). A workflow `headlessRefusal` refuses gets that refusal in the
@@ -90,17 +85,6 @@ export function RunInCiCard({
             <code className="font-mono text-zinc-300">.paypal-emulator</code> in
             the clone when it is not set).
           </p>
-          <p className="text-xs text-zinc-400">
-            In a clone of PayPal Emulator with a build, this npm script starts
-            its own emulator for the run instead and exits non-zero unless the
-            workflow passed:
-          </p>
-          <SnippetCard
-            code={npmRunSnippet(workflowId)}
-            label="npm script"
-            lang="bash"
-            copyAriaLabel="Copy npm script"
-          />
         </div>
       )}
       <p className="mt-3 text-xs text-zinc-400">

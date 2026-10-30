@@ -11,7 +11,6 @@ import userEvent from "@testing-library/user-event";
 import {
   RunInCiCard,
   ciRunSnippet,
-  npmRunSnippet,
 } from "@/components/dashboard/workflows/run-in-ci-card";
 
 const ID = "wf-0123456789ab";
@@ -35,7 +34,8 @@ describe("RunInCiCard", () => {
     expect(snippet).toContain(`-d '{"workflowId":"${ID}"}'`);
     expect(snippet).toMatch(/\| jq -e '\., \.status == "passed"'$/);
     expect(card().textContent).toContain(`"workflowId":"${ID}"`);
-    expect(card().textContent).toContain(npmRunSnippet(ID));
+    // curl and jq are the only command-line tools the card names.
+    expect(card().textContent).not.toMatch(/\bnpm\b|workflows:run/);
     expect(card().textContent).toContain(`workflows/${ID}.json`);
     expect(card().textContent).not.toContain("cannot run in CI");
     expect(
