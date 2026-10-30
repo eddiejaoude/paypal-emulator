@@ -38,12 +38,20 @@ export const MASK = "••••••••";
  * (`phone.phone_number.national_number` on a payer, a subscriber, an
  * invoice recipient). Neither name means anything but a telephone number in
  * a PayPal payload, so neither needs the `card` guard `number` has.
+ *
+ * `code_verifier` is Log in with PayPal's PKCE secret (#983): whoever holds
+ * it, with the code, holds the user's session, and the key means nothing
+ * else anywhere. The authorization `code` itself is NOT here, because `code`
+ * is an ordinary field name in other bodies; it is masked where it is a
+ * credential, on the token exchange and in URLs (see `alsoSecret` and
+ * `redactUrl`).
  */
 const SECRET_KEYS: Record<string, true> = {
   access_token: true,
   refresh_token: true,
   id_token: true,
   client_secret: true,
+  code_verifier: true,
   password: true,
   security_code: true,
   authorization: true,
@@ -71,15 +79,50 @@ const TOKEN_RESPONSE_VISIBLE_KEYS: Record<string, true> = {
 };
 
 /**
+ * Log in with PayPal's user-info answer is a PERSON (#983), so it gets an
+ * allow-list too: the identifiers an app keys its users on and the yes/no
+ * flags it branches on survive; the name, email, address and anything PayPal
+ * adds later are masked. On PayPal's sandbox that body is a real sandbox
+ * account's profile, and nothing about debugging an integration needs it in
+ * the log or a cassette. The error fields survive too: the OAuth pair, and
+ * the REST envelope's (`name` is kept only beside `message`, where it is an
+ * error name and not the person's).
+ */
+const USER_INFO_VISIBLE_KEYS: Record<string, true> = {
+  user_id: true,
+  sub: true,
+  email_verified: true,
+  verified_account: true,
+  account_type: true,
+  error: true,
+  error_description: true,
+  message: true,
+  debug_id: true,
+  details: true,
+  links: true,
+};
+
+/** The two documented user-info paths (lib/emulator/handlers/identity.ts). */
+const USER_INFO_PATHS: Record<string, true> = {
+  "v1/identity/openidconnect/userinfo": true,
+  "v1/identity/oauth2/userinfo": true,
+};
+
+/**
  * A credential key, in context. The `card` guard is the whole reason this is
  * a function and not a lookup: `number` is a secret under payment_source.card
  * and ordinary data anywhere else.
  */
-function isSecretKey(key: string, parentKey: string | null): boolean {
+function isSecretKey(
+  key: string,
+  parentKey: string | null,
+  alsoSecret: string | null = null,
+): boolean {
   const name = key.toLowerCase();
   // Own keys only: SECRET_KEYS is an object literal, so a field named
   // `constructor` would find Object's member and be masked as a credential.
   if (Object.hasOwn(SECRET_KEYS, name)) return true;
+  if (name === alsoSecret) return true;
   return name === "number" && parentKey?.toLowerCase() === "card";
 }
 
@@ -90,15 +133,21 @@ function isSecretKey(key: string, parentKey: string | null): boolean {
  * parsed `__proto__` field stays data. `out[key] = …` would hit
  * Object.prototype's setter instead and silently drop the field.
  */
-function maskJsonValue(value: unknown, parentKey: string | null): unknown {
+function maskJsonValue(
+  value: unknown,
+  parentKey: string | null,
+  alsoSecret: string | null,
+): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => maskJsonValue(item, parentKey));
+    return value.map((item) => maskJsonValue(item, parentKey, alsoSecret));
   }
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([key, child]) => [
         key,
-        isSecretKey(key, parentKey) ? MASK : maskJsonValue(child, key),
+        isSecretKey(key, parentKey, alsoSecret)
+          ? MASK
+          : maskJsonValue(child, key, alsoSecret),
       ]),
     );
   }
@@ -111,8 +160,10 @@ function maskJsonValue(value: unknown, parentKey: string | null): unknown {
  * bytes the caller sent — Copy-as-curl replays this body.
  *
  * `alsoSecret` names a key that is a credential on this path only: `token`
- * in a terminate body is the bearer itself, while `token` elsewhere is
- * ordinary data (an approval token, a vault `payment_source.token`).
+ * in a terminate body is the bearer itself, and `code` in a token exchange
+ * is a Log in with PayPal authorization code (#983), while `token` and
+ * `code` elsewhere are ordinary data (an approval token, a vault
+ * `payment_source.token`).
  */
 function maskFormBody(body: string, alsoSecret: string | null): string {
   return body
@@ -121,9 +172,7 @@ function maskFormBody(body: string, alsoSecret: string | null): string {
       const eq = pair.indexOf("=");
       if (eq === -1) return pair;
       const key = pair.slice(0, eq);
-      return isSecretKey(key, null) || key.toLowerCase() === alsoSecret
-        ? `${key}=${MASK}`
-        : pair;
+      return isSecretKey(key, null, alsoSecret) ? `${key}=${MASK}` : pair;
     })
     .join("&");
 }
@@ -139,7 +188,7 @@ function maskFormBody(body: string, alsoSecret: string | null): string {
  * value that leaks is masked on this path too.
  */
 const SECRET_JSON_PAIR =
-  /("(?:access_token|refresh_token|id_token|client_secret|password|security_code|account_number|routing_number|iban|national_number)"\s*:\s*)"[^"]*"/gi;
+  /("(?:access_token|refresh_token|id_token|client_secret|code_verifier|password|security_code|account_number|routing_number|iban|national_number)"\s*:\s*)"[^"]*"/gi;
 
 /** `Authorization: Bearer abc` / `authorization=Basic abc` anywhere in text. */
 const AUTH_CREDENTIAL = /(authorization"?\s*[:=]\s*"?)([\w-]+ +)?[^"'\s&,}]+/gi;
@@ -159,12 +208,25 @@ function maskLooseText(text: string): string {
     );
 }
 
-function maskBody(
-  body: string,
-  tokenResponse: boolean,
-  alsoSecret: string | null = null,
-): string {
+/** How one recorded body on one path is masked. */
+interface BodyRule {
+  /**
+   * An allow-list for a JSON object body: a top-level key it rejects is
+   * masked whole. Absent means mask by SECRET_KEYS.
+   */
+  readonly visible?: (key: string, body: Record<string, unknown>) => boolean;
+  /** A key that is a credential on this path only (see maskFormBody). */
+  readonly alsoSecret?: string;
+  /**
+   * Mask a body no JSON parser claimed WHOLE instead of by pattern: for a
+   * person's profile, a truncated body is still a person (#983).
+   */
+  readonly wholeUnlessJson?: boolean;
+}
+
+function maskBody(body: string, rule: BodyRule): string {
   if (!body) return body;
+  const alsoSecret = rule.alsoSecret ?? null;
 
   let parsed: unknown;
   try {
@@ -173,31 +235,44 @@ function maskBody(
     // Not JSON — the form and free-text paths below handle it.
   }
   if (typeof parsed === "object" && parsed !== null) {
-    if (tokenResponse && !Array.isArray(parsed)) {
-      // Own keys only, as in isSecretKey: a bare index found Object's
-      // `constructor` and let that field through unmasked. fromEntries for
-      // the same reason as maskJsonValue.
+    const visible = rule.visible;
+    if (visible && !Array.isArray(parsed)) {
+      const whole = parsed as Record<string, unknown>;
+      // fromEntries as in maskJsonValue: a parsed `__proto__` stays data.
       const out = Object.fromEntries(
-        Object.entries(parsed as Record<string, unknown>).map(
-          ([key, child]) => [
-            key,
-            Object.hasOwn(TOKEN_RESPONSE_VISIBLE_KEYS, key.toLowerCase())
-              ? maskJsonValue(child, key)
-              : MASK,
-          ],
-        ),
+        Object.entries(whole).map(([key, child]) => [
+          key,
+          visible(key, whole) ? maskJsonValue(child, key, alsoSecret) : MASK,
+        ]),
       );
       return JSON.stringify(out);
     }
-    return JSON.stringify(maskJsonValue(parsed, null));
+    return JSON.stringify(maskJsonValue(parsed, null, alsoSecret));
   }
 
   // A placeholder the proxy wrote for a body it did not decode ("<binary …>")
   // holds no credentials and must survive verbatim.
   if (body.startsWith("<")) return body;
+  if (rule.wholeUnlessJson) return MASK;
   return maskLooseText(
     body.includes("=") ? maskFormBody(body, alsoSecret) : body,
   );
+}
+
+/** The token responses' allow-list, own keys only as in isSecretKey. */
+function tokenResponseVisible(key: string): boolean {
+  return Object.hasOwn(TOKEN_RESPONSE_VISIBLE_KEYS, key.toLowerCase());
+}
+
+/**
+ * The user-info allow-list. `name` is the person's full name in a profile and
+ * the error's name in PayPal's REST envelope, so it survives only beside
+ * that envelope's `message`.
+ */
+function userInfoVisible(key: string, body: Record<string, unknown>): boolean {
+  const name = key.toLowerCase();
+  if (Object.hasOwn(USER_INFO_VISIBLE_KEYS, name)) return true;
+  return name === "name" && typeof body.message === "string";
 }
 
 /**
@@ -205,14 +280,18 @@ function maskBody(
  * again before it is exported.
  *
  * Masked in both bodies, on every path, JSON or form-encoded: access_token,
- * refresh_token, id_token, client_secret, password, security_code,
- * payment_source.card.number, the bank coordinates account_number,
- * routing_number and iban, and any Authorization value. The response to
- * POST /v1/oauth2/token is masked by allow-list instead — only token_type,
- * expires_in, scope, app_id, nonce and the OAuth error fields survive it.
+ * refresh_token, id_token, client_secret, code_verifier, password,
+ * security_code, payment_source.card.number, the bank coordinates
+ * account_number, routing_number and iban, and any Authorization value. The
+ * response to POST /v1/oauth2/token is masked by allow-list instead — only
+ * token_type, expires_in, scope, app_id, nonce and the OAuth error fields
+ * survive it — and its request's `code` is masked too, because on that path
+ * it is a Log in with PayPal authorization code (#983).
  * POST /v1/oauth2/token/terminate names the token it ends in a `token`
  * form field, so that field is masked on that path, and its response gets
- * the same allow-list as the exchange's (#1024).
+ * the same allow-list as the exchange's (#1024). Log in with PayPal's
+ * user-info response is a person, so it gets an allow-list as well: the
+ * identifiers and verification flags survive, the profile does not.
  */
 export function redactForStorage(entry: {
   /** Path as recorded, leading slash and query string optional. */
@@ -220,19 +299,49 @@ export function redactForStorage(entry: {
   requestBody: string;
   responseBody: string;
 }): { requestBody: string; responseBody: string } {
-  const bare = entry.path.replace(/^\//, "").split("?")[0];
+  const bare = entry.path.replace(/^\//, "").split("?")[0] ?? "";
   const terminate = bare === "v1/oauth2/token/terminate";
-  const tokenExchange = bare === "v1/oauth2/token" || terminate;
+  const exchange = bare === "v1/oauth2/token";
+  const userInfo = Object.hasOwn(USER_INFO_PATHS, bare);
   return {
     // A terminate request sent as JSON instead of a form gets the token
     // response's allow-list, which has no `token` in it.
     requestBody: maskBody(
       entry.requestBody,
-      terminate,
-      terminate ? "token" : null,
+      terminate
+        ? { visible: tokenResponseVisible, alsoSecret: "token" }
+        : exchange
+          ? { alsoSecret: "code" }
+          : {},
     ),
-    responseBody: maskBody(entry.responseBody, tokenExchange),
+    responseBody: maskBody(
+      entry.responseBody,
+      exchange || terminate
+        ? { visible: tokenResponseVisible }
+        : userInfo
+          ? { visible: userInfoVisible, wholeUnlessJson: true }
+          : {},
+    ),
   };
+}
+
+/**
+ * A recorded path or URL with every credential in its query masked: the
+ * SECRET_KEYS names, plus `code`, because a query `code` is the one place a
+ * Log in with PayPal authorization code travels in a URL (the callback,
+ * `?code=…&state=…`; #983). The path and every other pair keep their exact
+ * bytes, as in maskFormBody. Idempotent, like redactForStorage.
+ */
+export function redactUrl(pathOrUrl: string): string {
+  const queryAt = pathOrUrl.indexOf("?");
+  if (queryAt === -1) return pathOrUrl;
+  const fragmentAt = pathOrUrl.indexOf("#", queryAt);
+  const end = fragmentAt === -1 ? pathOrUrl.length : fragmentAt;
+  return (
+    pathOrUrl.slice(0, queryAt + 1) +
+    maskFormBody(pathOrUrl.slice(queryAt + 1, end), "code") +
+    pathOrUrl.slice(end)
+  );
 }
 
 /**

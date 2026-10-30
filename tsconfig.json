@@ -31,5 +31,9 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "examples/nextjs-checkout"]
+  "exclude": [
+    "node_modules",
+    "examples/nextjs-checkout",
+    "examples/nextjs-login"
+  ]
 }

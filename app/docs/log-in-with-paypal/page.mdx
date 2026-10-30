@@ -1,0 +1,577 @@
+export const metadata = {
+  title: "Log in with PayPal",
+  description:
+    "The mock Log in with PayPal provider: a local consent page, the authorization_code exchange and Identity v1 user info, with synthetic identities, for development offline.",
+};
+
+# Log in with PayPal
+
+PayPal Emulator serves a mock Log in with PayPal provider, so you can build and test "Sign in with PayPal" in your own app with no PayPal account and no internet. It speaks the HTTP contract PayPal documents for [Log in with PayPal](https://developer.paypal.com/log-in/build/): a browser authorization request, an authorization code returned to your app, a code exchange at `POST /v1/oauth2/token`, and a user-info call. Any OAuth 2.0 client that can be given three URLs can use it, whatever framework or auth library you use.
+
+## What this is, and what it is not
+
+- **Development only.** The provider answers only while PayPal Emulator runs [offline](/docs/modes) on your machine. It has no production users, and nothing it issues means anything outside your development setup.
+- **Synthetic identities.** The consent page offers three people who do not exist: Avery Moss, Blake Okoro and Casey Lin. Signing in as one of them proves nothing about any PayPal account, and their emails use the reserved `example.com` and `example.net` domains, so no message can reach a real inbox.
+- **No password.** Anyone who can open the consent page can sign in as any of the three. That is fine on a loopback-only development tool, and it is why the provider is never reachable through the webhook tunnel (see [compatibility limits](#compatibility-limits)).
+- **It replaces PayPal, not your app.** The provider issues codes, tokens and user info, and nothing else. Your app or auth library owns its users, sessions and cookies, exactly as it will against PayPal.
+
+## Merchant tokens and user login
+
+PayPal Emulator already mints a **merchant** token: your server sends its client id and secret to `POST /v1/oauth2/token` with `grant_type=client_credentials` and gets a bearer token for the payment APIs. Log in with PayPal is a different grant on the same endpoint, and the emulator keeps the two tokens apart:
+
+| Token    | How you get it                                                        | What it is accepted for                           | What it is refused for                                         |
+| -------- | --------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------- |
+| Merchant | `grant_type=client_credentials`, any non-empty client id and secret   | Every payment route (Orders, Payments, and so on) | User info: `403` with `insufficient_scope`                     |
+| Login    | `grant_type=authorization_code`, a registered client and a fresh code | The two user-info paths                           | Every payment route: `403 NOT_AUTHORIZED`, `PERMISSION_DENIED` |
+
+So a login token can never move money, and a merchant token can never pass for a signed-in user. The rule lives in `lib/emulator/auth.ts` and `lib/emulator/handlers/router.ts`.
+
+## Register a mock client
+
+The `client_credentials` exchange accepts any pair offline. The code exchange does not: a code is bound to the client that asked for it, so the provider has to know your client's id, secret and callback URL. Register them in `PAYPAL_EMULATOR_LOGIN_CLIENTS`, a JSON array, in PayPal Emulator's `.env.local` or on the command line:
+
+```json
+[
+  {
+    "client_id": "curl-demo",
+    "client_secret": "curl-demo-secret",
+    "redirect_uris": ["http://127.0.0.1:8765/callback"]
+  }
+]
+```
+
+- Each entry has exactly the keys `client_id`, `client_secret` and `redirect_uris`. Any other key, a duplicate `client_id`, or a redirect URI that is not an absolute `http` or `https` URL without a fragment makes the whole value invalid rather than half applied.
+- Up to 20 clients, each with 1 to 10 redirect URIs.
+- The values are yours to make up. They are not PayPal credentials, and they guard nothing but your local mock.
+- Restart PayPal Emulator after changing the value. The consent page names the problem when the value is missing or cannot be read.
+
+The parsing is `loginClients()` in `lib/emulator/login.ts`.
+
+## Walk through it with curl
+
+Four steps, with a browser for the one step a person has to take. Nothing needs to listen on the callback port: the browser shows a connection error there, and the code is in its address bar.
+
+### 1. Start PayPal Emulator with a client
+
+From the repository root:
+
+```bash
+PAYPAL_EMULATOR_OFFLINE=1 \
+PAYPAL_EMULATOR_LOGIN_CLIENTS='[{"client_id":"curl-demo","client_secret":"curl-demo-secret","redirect_uris":["http://127.0.0.1:8765/callback"]}]' \
+npm run dev
+```
+
+### 2. Open the consent page
+
+Open this URL in a browser. It is the local twin of `https://www.sandbox.paypal.com/connect`, with the parameters PayPal's [button guide](https://developer.paypal.com/log-in/build-button/) uses:
+
+```text
+http://127.0.0.1:2999/connect?flowEntry=static&client_id=curl-demo&response_type=code&scope=openid%20profile%20email&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcallback&state=demo-state
+```
+
+Choose an identity and select **Share identity and continue**. The browser goes to your callback with the code, the granted scope and your state:
+
+```text
+http://127.0.0.1:8765/callback?code=C21AA-OFFLINE-...&scope=openid+profile+email&state=demo-state
+```
+
+Choosing "Deny and return to app" instead sends `error=access_denied` with an `error_description` and the same `state`.
+
+### 3. Exchange the code
+
+Within ten minutes, and once only. Send the client id and secret as HTTP Basic credentials, as PayPal's [integration guide](https://developer.paypal.com/log-in/build/) does. They are the values you registered in step 1:
+
+```bash
+CLIENT_ID=curl-demo
+CLIENT_SECRET=curl-demo-secret
+CODE='paste the code from the address bar'
+curl -s http://127.0.0.1:2999/api/paypal/v1/oauth2/token \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d grant_type=authorization_code \
+  --data-urlencode "code=$CODE" \
+  --data-urlencode "redirect_uri=http://127.0.0.1:8765/callback"
+```
+
+```json
+{
+  "scope": "openid profile email",
+  "access_token": "A21AA-LOGIN-OFFLINE-...",
+  "token_type": "Bearer",
+  "expires_in": 28800,
+  "refresh_token": "R23AA-LOGIN-OFFLINE-...",
+  "nonce": "2026-10-29T10:15:00.000Z"
+}
+```
+
+`redirect_uri` is optional here, because PayPal's documented exchange sends only `grant_type` and `code`. When you send it, it has to be the URI the code was issued for. The call goes through the [recording proxy](/docs/api-proxy), so it appears on API Requests, with the code and both tokens masked.
+
+### 4. Read the user
+
+Either user-info path, with the login token:
+
+```bash
+TOKEN='paste the access_token'
+curl -s http://127.0.0.1:2999/api/paypal/v1/identity/openidconnect/userinfo \
+  -H "Authorization: Bearer $TOKEN"
+curl -s http://127.0.0.1:2999/api/paypal/v1/identity/oauth2/userinfo \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Both answer the same body:
+
+```json
+{
+  "user_id": "emulator-user-avery",
+  "sub": "emulator-user-avery",
+  "name": "Avery Moss",
+  "given_name": "Avery",
+  "family_name": "Moss",
+  "email": "avery.moss@example.com",
+  "email_verified": true
+}
+```
+
+### With PKCE
+
+Add an S256 challenge to step 2 and the matching verifier to step 3. Generate the pair:
+
+```bash
+CODE_VERIFIER=$(openssl rand -base64 48 | tr '/+' '_-' | tr -d '=\n')
+CODE_CHALLENGE=$(printf '%s' "$CODE_VERIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '/+' '_-' | tr -d '=')
+echo "http://127.0.0.1:2999/connect?flowEntry=static&client_id=curl-demo&response_type=code&scope=openid&redirect_uri=http%3A%2F%2F127.0.0.1%3A8765%2Fcallback&code_challenge=$CODE_CHALLENGE&code_challenge_method=S256"
+```
+
+Open the printed URL, approve, then exchange with the verifier in the same shell:
+
+```bash
+curl -s http://127.0.0.1:2999/api/paypal/v1/oauth2/token \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d grant_type=authorization_code \
+  --data-urlencode "code=$CODE" \
+  --data-urlencode "code_verifier=$CODE_VERIFIER"
+```
+
+This request sent no `state`, so the callback carries none, and only `openid` was asked for, so user info answers `user_id` and `sub` alone.
+
+## Request rules
+
+The rules are in `validateAuthorizationRequest()` and `redeemAuthorizationCode()` in `lib/emulator/login.ts`. The order follows [RFC 6749 section 4.1.2.1](https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2.1): the client and the redirect URI are checked first, and until both hold nothing is sent to the redirect URI.
+
+### Scopes and claims
+
+`scope` is a space-separated list that must include `openid`. The scopes are the ones PayPal's [scope reference](https://developer.paypal.com/log-in/references/) lists, and user info holds exactly what the granted scopes allow:
+
+| Scope                                              | User-info fields                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------- |
+| `openid` (required)                                | `user_id`, `sub`                                                            |
+| `profile`                                          | `name`, `given_name`, `family_name`                                         |
+| `email`                                            | `email`, `email_verified`                                                   |
+| `address`                                          | `address`: `street_address`, `locality`, `region`, `postal_code`, `country` |
+| `https://uri.paypal.com/services/paypalattributes` | `verified_account`, `account_type`                                          |
+
+Any other scope is refused with `invalid_scope`. PayPal's scope reference also lists a payer id under `paypalattributes`, but PayPal's user-info schema has no field for it, so the emulator invents none.
+
+The three identities differ where an app's branches do: Avery is a verified personal account in the US, Blake a business account in the UK, and Casey a personal account in Canada whose email is **not** verified, so an app that trusts `email_verified` can rehearse the other branch.
+
+### State and PKCE
+
+Both are optional, per request, because client libraries differ: some send `state` only, some PKCE only, and some both.
+
+- `state` is echoed back on every redirect to your app when you sent one, and left out when you did not.
+- PKCE is S256 only. A `code_challenge` must be 43 base64url characters with `code_challenge_method=S256`; `plain`, or a method with no challenge, is `invalid_request`.
+- A code issued with a challenge needs a `code_verifier` at the exchange that hashes to it. A code issued without one refuses a `code_verifier`, because a verifier the request never committed to is a downgrade.
+
+### Redirect URI
+
+- `redirect_uri` is required on the authorization request and has to match a registered URI **exactly**, as a string: no prefix match, no trailing-slash or case tolerance, no default when a client has one URI.
+- A query string in the registered URI is kept, and `code`, `scope`, `state` or `error` are added to it.
+- A parameter sent twice in the authorization request is refused on the consent page, because a doubled `redirect_uri` is the ambiguity an attacker would use.
+
+### Lifetimes and refresh
+
+| What               | Lifetime                                                     | Source                                                                              |
+| ------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Authorization code | 600 seconds, single use                                      | PayPal does not document one; RFC 6749 section 4.1.2 recommends ten minutes at most |
+| Login access token | 28800 seconds (eight hours), `expires_in` as a number        | PayPal's integration guide, "Get access token"                                      |
+| Merchant token     | 32400 seconds (nine hours)                                   | PayPal's REST authentication                                                        |
+| Refresh token      | Returned for the documented response shape, and never stored | The refresh grant is not served                                                     |
+
+A `grant_type=refresh_token` request answers `400 unsupported_grant_type`. When the login token expires, send the user through the consent page again. PayPal's guide prints `expires_in` in quotes in its sample; whether sandbox sends a string is not verified.
+
+Codes and tokens are held in memory. Restarting PayPal Emulator forgets them, so a login token issued before a restart answers `401 invalid_token`. Your app's own session is unaffected.
+
+## User info
+
+PayPal documents two paths for the same answer, and both are served with the same body: `GET /v1/identity/openidconnect/userinfo`, from the [Identity v1 reference](https://developer.paypal.com/api/identity/v1/), and `GET /v1/identity/oauth2/userinfo`, from the integration guide's go-live step. A `schema=openid` query is accepted and ignored. The fields are those of PayPal's [Identity v1 schema](https://developer.paypal.com/api/identity/v1/schema.json), filtered by scope as above.
+
+**`user_id` and `sub` carry the same value, and that is not verified against PayPal's Sandbox.** PayPal's schema lists both, marks neither required, and says nothing about how they relate. The emulator returns both, equal and stable across logins and restarts, so an app keyed on either works offline. Which of them Sandbox returns, and whether they match, is tracked in [#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172). Pick one field as your user's permanent id, and never fall back to the other at runtime: switching fields changes who an account belongs to.
+
+## Error reference
+
+### On the consent page
+
+These never redirect, because the redirect URI is the thing that could not be trusted. The page says what was wrong and that nothing was sent to your app.
+
+| Page heading                                            | Cause                                                                             |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| No mock login client is registered                      | `PAYPAL_EMULATOR_LOGIN_CLIENTS` is not set                                        |
+| The mock login client list cannot be read               | The value is not JSON, not a non-empty array, over 20 clients, or has a bad entry |
+| This sign-in request names an unknown app               | `client_id` is missing or not registered                                          |
+| This sign-in request's return address is not registered | `redirect_uri` is missing or does not exactly match one of that client's URIs     |
+| This sign-in request is malformed                       | A parameter was sent more than once                                               |
+| Log in with PayPal is offline only                      | PayPal Emulator is on the PayPal sandbox target                                   |
+
+### Sent back to your redirect URI
+
+Once the client and redirect URI hold, a failure goes back to your app as `error`, `error_description` and your `state`:
+
+| `error`                     | Cause                                                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unsupported_response_type` | `response_type` is missing or is not `code`                                                                                                 |
+| `invalid_scope`             | An unknown scope, or no `openid`                                                                                                            |
+| `invalid_request`           | A PKCE problem: `code_challenge_method` without a challenge, a method other than `S256`, or a challenge that is not 43 base64url characters |
+| `access_denied`             | The user chose "Deny and return to app"                                                                                                     |
+
+### From the token endpoint
+
+OAuth 2.0's error format, `{ "error", "error_description" }`, as PayPal's token endpoint uses:
+
+| Status | `error`                  | Cause                                                                                                                                                            |
+| ------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401`  | `invalid_client`         | No Basic `Authorization` header, or a client id and secret that match no registered client                                                                       |
+| `400`  | `invalid_request`        | No `grant_type`, no `code`, a `redirect_uri` or `code_verifier` sent empty, or a `code_verifier` that is not 43 to 128 unreserved characters                     |
+| `400`  | `unsupported_grant_type` | Any grant other than `client_credentials` and `authorization_code`, `refresh_token` included                                                                     |
+| `400`  | `invalid_grant`          | The code is unknown, expired, already used, issued to another client, or issued for another `redirect_uri`; or the PKCE verifier is missing, wrong or unexpected |
+
+A code is spent on its first presentation, whatever the outcome, so a failed exchange cannot be retried with the same code. Presenting a code a second time after it succeeded also revokes the access token the first exchange issued, as RFC 6749 section 4.1.2 asks.
+
+### From user info and payment routes
+
+| Where             | Status | Answer                                      | Cause                                                               |
+| ----------------- | ------ | ------------------------------------------- | ------------------------------------------------------------------- |
+| User info         | `401`  | `AUTHENTICATION_FAILURE`                    | No `Authorization` header                                           |
+| User info         | `401`  | `invalid_token`                             | A token that is unknown, expired, revoked, or from before a restart |
+| User info         | `401`  | `invalid_client`                            | Basic credentials instead of a bearer token                         |
+| User info         | `403`  | `insufficient_scope`                        | A merchant `client_credentials` token                               |
+| Any payment route | `403`  | `NOT_AUTHORIZED`, issue `PERMISSION_DENIED` | A login token                                                       |
+
+## Troubleshooting
+
+- **The consent page says the return address is not registered.** Compare the `redirect_uri` your library sends with the registered one, character by character: `localhost` and `127.0.0.1` are different strings, and so are a trailing slash and none. Your library's callback path is usually fixed by the library, so register the URI it actually sends.
+- **The token endpoint answers `401 invalid_client`.** The pair your server sends does not match a registered client, or the library posts it in the body instead of a Basic header. Set your library to HTTP Basic client authentication (often called `client_secret_basic`). If nothing is registered at all, the description says so.
+- **Your app shows a denied sign-in.** The user chose "Deny and return to app", and your callback received `error=access_denied`. Nothing was issued; start the sign-in again.
+- **The exchange answers `invalid_grant` and says the code expired or was already used.** Codes last ten minutes and work once, including a failed attempt. Libraries that retry the callback, or a browser that reloads it, present the code twice. Start the sign-in again from your app.
+- **A payment call answers `403 NOT_AUTHORIZED`.** It carried the login token. Payment calls need a merchant token from `grant_type=client_credentials`, minted separately by your server.
+- **User info answers `403 insufficient_scope`.** It carried a merchant token. Use the `access_token` from the code exchange.
+- **The consent page is a `404`.** The request did not reach PayPal Emulator on a loopback host; see below.
+
+## Compatibility limits
+
+- **OAuth 2.0, not OpenID Connect.** There is no discovery document (`/.well-known/openid-configuration`), no JWKS, and no `id_token` in the token response, even with the `openid` scope. Identity comes from the user-info call. Configure your library as a plain OAuth 2.0 provider with explicit URLs.
+- **Offline mode only.** On the sandbox target the consent page explains that it is offline only and offers no choice, and `/api/mock` answers `409`.
+- **Loopback only.** PayPal Emulator binds `127.0.0.1`. The host gate in `proxy.ts` answers `404` to any request whose Host is not `localhost`, `127.0.0.1` or `[::1]`, or that arrives through the Cloudflare tunnel, so a container calling `host.docker.internal`, or anyone on the internet, cannot reach the provider.
+- **Server-side code exchange.** Like every emulator route, the token endpoint refuses a request carrying a non-loopback `Origin` header, so the exchange belongs on your server, which is where the client secret belongs anyway.
+- **Not served:** the refresh grant, token revocation, a logout or end-session endpoint, and the `prompt` and `nonce` parameters (they are ignored, as is any parameter the provider does not read).
+
+## Using an OAuth 2.0 library
+
+Every library's configuration reduces to the same handful of settings. Offline, through the recording proxy:
+
+| Setting               | Offline value                                                         |
+| --------------------- | --------------------------------------------------------------------- |
+| Authorization URL     | `http://127.0.0.1:2999/connect`                                       |
+| Token URL             | `http://127.0.0.1:2999/api/paypal/v1/oauth2/token`                    |
+| User-info URL         | `http://127.0.0.1:2999/api/paypal/v1/identity/openidconnect/userinfo` |
+| Client id and secret  | A pair you registered in `PAYPAL_EMULATOR_LOGIN_CLIENTS`              |
+| Client authentication | HTTP Basic (`client_secret_basic`)                                    |
+| Scopes                | `openid`, plus what your app needs                                    |
+| User id field         | `user_id` or `sub`: one of them, chosen once                          |
+| Provider type         | OAuth 2.0 with explicit URLs; discovery and ID tokens off             |
+
+`/api/mock` in place of `/api/paypal` works too, without the recording. The [Next.js login example](/docs/examples/nextjs-login) is this table written out for Better Auth's `genericOAuth` plugin, in `examples/nextjs-login/src/lib/paypal-login.ts`. For NextAuth.js v4 and Auth.js v5, the [NextAuth.js and Auth.js snippets](#nextauthjs-and-authjs) below are the same table as a custom provider.
+
+## Switching to PayPal Sandbox
+
+New credentials alone are not enough. Every row of the table above changes except the provider type:
+
+- **The URLs.** The authorization URL becomes `https://www.sandbox.paypal.com/connect`, the token URL `https://api-m.sandbox.paypal.com/v1/oauth2/token`, and user info `https://api-m.sandbox.paypal.com/v1/identity/openidconnect/userinfo`, as PayPal documents them.
+- **The credentials** are your sandbox app's client id and secret, from the [PayPal developer dashboard](https://developer.paypal.com/dashboard/applications/sandbox).
+- **The callback** is registered with PayPal, on the sandbox app, instead of in `PAYPAL_EMULATOR_LOGIN_CLIENTS`, and Log in with PayPal has to be enabled for that app with the scopes you ask for. PayPal's [integration guide](https://developer.paypal.com/log-in/build/) covers the dashboard steps.
+- **Who signs in** is a sandbox personal account, with a password, on PayPal's own pages. Keep those users apart from the synthetic ones: a separate database or user table per target means a synthetic identity can never be linked to a real account.
+- **What is not yet verified** against Sandbox: which of `user_id` and `sub` it returns ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)), whether it accepts a PKCE challenge, and whether `expires_in` is a number. If Sandbox refuses the PKCE parameters, turn PKCE off for that target.
+
+## NextAuth.js and Auth.js
+
+One configuration snippet each for [NextAuth.js v4](#nextauthjs-v4) and [Auth.js v5](#authjs-v5), the table under [Using an OAuth 2.0 library](#using-an-oauth-20-library) written as a custom OAuth provider. They are snippets, not apps: the [Next.js login example](/docs/examples/nextjs-login), with Better Auth, stays the only full example.
+
+Both were run on 2026-10-29, with Next.js 16.4.2, each in a throwaway Next.js app against PayPal Emulator: sign in through `/connect`, read the session's user id, sign out, and sign in again as the same identity, which gave the same id. The versions, commands and results are on [#1289](https://github.com/eddiejaoude/paypal-emulator/issues/1289).
+
+### What both snippets share
+
+- **The callback URL.** Both libraries serve a provider's callback at `/api/auth/callback/<provider id>`, and the id here is `paypal`. For an app on `http://localhost:3000`, register `http://localhost:3000/api/auth/callback/paypal`. It is compared exactly, so an app on another origin registers that origin instead.
+- **The URLs, client and secret come from the environment**, so the [switch to Sandbox](#switching-the-snippets-to-paypal-sandbox) is a change of values, not of code.
+- **HTTP Basic client authentication**, set explicitly with `client: { token_endpoint_auth_method: "client_secret_basic" }`. Both libraries already default to it, and the setting keeps an upgrade from changing it.
+- **`checks: ["pkce", "state"]`, set explicitly in both**, because the defaults differ: NextAuth.js v4 sends `state` only (`normalizeOAuthOptions()` in `next-auth/src/core/lib/providers.ts`), and Auth.js v5 sends PKCE only (`normalizeOAuth()` in `@auth/core/src/lib/utils/providers.ts`, and the `checks` option in `@auth/core/src/providers/oauth.ts`). PayPal Emulator accepts either and both (see [State and PKCE](#state-and-pkce)). `state` ties the callback to the browser that started the sign-in, and PKCE ties the code to the server that exchanges it. Whether PayPal's Sandbox accepts a PKCE challenge is not verified; if it refuses one, use `["state"]` for that target.
+- **`profile()` keys the user on `user_id`** and refuses a user-info answer without one, rather than falling back to `sub`. PayPal Emulator returns both with the same value; which of them PayPal's Sandbox returns is not verified ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)). Pick one field once and keep it, because switching fields changes who an account belongs to.
+- **The session carries the PayPal id.** The snippets use each library's default session, a JWT with no database adapter, and neither library puts a user id in it. The `jwt` callback copies `account.providerAccountId`, which is the `id` that `profile()` returned, so `user_id`, and the `session` callback exposes it as `session.user.id`. They do not use `token.sub`: with no adapter, Auth.js v5 gives every sign-in a new random user id (`getUserAndAccount()` in `@auth/core/src/lib/actions/callback/oauth/callback.ts`), so `token.sub` changes each time the same person signs in.
+- **No linking by email.** Neither snippet sets `allowDangerousEmailAccountLinking`. A synthetic identity's email proves nothing about who owns it.
+
+Start PayPal Emulator with the client registered, from the repository root:
+
+```bash
+PAYPAL_EMULATOR_OFFLINE=1 \
+PAYPAL_EMULATOR_LOGIN_CLIENTS='[{"client_id":"nextjs-auth-demo","client_secret":"nextjs-auth-demo-secret","redirect_uris":["http://localhost:3000/api/auth/callback/paypal"]}]' \
+npm run dev
+```
+
+Both snippets read the three URLs from the same variables, in your app's `.env.local`:
+
+```bash
+PAYPAL_LOGIN_AUTHORIZATION_URL=http://127.0.0.1:2999/connect
+PAYPAL_LOGIN_TOKEN_URL=http://127.0.0.1:2999/api/paypal/v1/oauth2/token
+PAYPAL_LOGIN_USERINFO_URL=http://127.0.0.1:2999/api/paypal/v1/identity/openidconnect/userinfo
+```
+
+### NextAuth.js v4
+
+Verified with `next-auth` 4.24.15, the latest 4.x release, which uses `openid-client` 5.7.1. Read against its [OAuth provider options](https://next-auth.js.org/configuration/providers/oauth) and the `OAuthConfig` type in `next-auth/providers/oauth`.
+
+```bash
+npm install next-auth@4.24.15
+```
+
+Add the app's origin and the client to `.env.local`, beside the three URLs:
+
+```bash
+NEXTAUTH_URL=http://localhost:3000
+PAYPAL_CLIENT_ID=nextjs-auth-demo
+PAYPAL_CLIENT_SECRET=nextjs-auth-demo-secret
+```
+
+Then append a session secret of your own:
+
+```bash
+echo "NEXTAUTH_SECRET=$(openssl rand -base64 32)" >> .env.local
+```
+
+`lib/auth.ts`:
+
+```ts
+import type { NextAuthOptions } from "next-auth";
+import type { OAuthConfig } from "next-auth/providers/oauth";
+
+/** The user-info fields the scopes below can return (PayPal Identity v1). */
+interface PayPalUserInfo {
+  user_id?: string;
+  sub?: string;
+  name?: string;
+  email?: string;
+  email_verified?: boolean;
+}
+
+function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+const paypal: OAuthConfig<PayPalUserInfo> = {
+  id: "paypal",
+  name: "PayPal",
+  type: "oauth",
+  authorization: {
+    url: env("PAYPAL_LOGIN_AUTHORIZATION_URL"),
+    params: { scope: "openid profile email" },
+  },
+  token: env("PAYPAL_LOGIN_TOKEN_URL"),
+  userinfo: env("PAYPAL_LOGIN_USERINFO_URL"),
+  clientId: env("PAYPAL_CLIENT_ID"),
+  clientSecret: env("PAYPAL_CLIENT_SECRET"),
+  // PayPal's token endpoint takes the client id and secret as HTTP Basic.
+  client: { token_endpoint_auth_method: "client_secret_basic" },
+  // v4 expects an id_token whenever the scope includes openid. PayPal's
+  // token response has none, so read the user from user info instead.
+  idToken: false,
+  // v4 defaults to ["state"]. Ask for PKCE too.
+  checks: ["pkce", "state"],
+  profile(profile) {
+    // Key the user on user_id, and never fall back to sub (see #1172).
+    if (!profile.user_id) throw new Error("PayPal user info has no user_id");
+    return {
+      id: profile.user_id,
+      name: profile.name ?? null,
+      email: profile.email ?? null,
+    };
+  },
+};
+
+export const authOptions: NextAuthOptions = {
+  providers: [paypal],
+  callbacks: {
+    jwt({ token, account }) {
+      // `account` is set on sign-in only; providerAccountId is user_id.
+      if (account) token.paypalUserId = account.providerAccountId;
+      return token;
+    },
+    session({ session, token }) {
+      if (typeof token.paypalUserId === "string") {
+        session.user.id = token.paypalUserId;
+      }
+      return session;
+    },
+  },
+};
+```
+
+`app/api/auth/[...nextauth]/route.ts`:
+
+```ts
+import NextAuth from "next-auth";
+
+import { authOptions } from "@/lib/auth";
+
+const handler = NextAuth(authOptions);
+
+export { handler as GET, handler as POST };
+```
+
+`types/next-auth.d.ts`, so `session.user.id` type checks (v4's [module augmentation](https://next-auth.js.org/getting-started/typescript#module-augmentation)):
+
+```ts
+import type { DefaultSession } from "next-auth";
+
+declare module "next-auth" {
+  interface Session {
+    user: { id?: string } & DefaultSession["user"];
+  }
+}
+```
+
+Sign in with `signIn("paypal")` and out with `signOut()` from `next-auth/react`, and read the session on the server with `getServerSession(authOptions)`.
+
+- **`idToken: false` is required.** v4 turns `idToken` on for any provider whose scope includes `openid` (`normalizeOAuthOptions()` again), and then hands the callback to `openid-client`'s `client.callback()`, which expects an ID token in the token response (`validateIdToken()` in `openid-client/lib/client.js`). PayPal Emulator sends none. Run without this line, the code exchange succeeds, the server logs `[next-auth][error][OAUTH_CALLBACK_ERROR]` with `id_token not present in TokenSet`, user info is never called, and the browser lands on `/api/auth/signin?error=OAuthCallback`.
+- **Leave out `wellKnown`.** It makes v4 fetch that discovery document instead of using the three URLs (`openidClient()` in `next-auth/src/core/lib/oauth/client.ts`), and PayPal Emulator serves none (see [compatibility limits](#compatibility-limits)).
+
+### Auth.js v5
+
+Verified with `next-auth` 5.0.0-beta.32, which uses `@auth/core` 0.41.3 and `oauth4webapi` 3.8.8. **Auth.js v5 is a beta:** npm's `latest` tag still installs 4.x, so install the version by name, and expect its options to change between betas. Read against [Configuring an OAuth provider](https://authjs.dev/guides/configuring-oauth-providers) and the `OAuth2Config` type in `@auth/core/providers/oauth`.
+
+```bash
+npm install next-auth@5.0.0-beta.32
+```
+
+Add the app's origin and the client to `.env.local`, beside the three URLs. `AUTH_PAYPAL_ID` and `AUTH_PAYPAL_SECRET` follow [Auth.js's naming](https://authjs.dev/guides/environment-variables#oauth-variables) for a provider with the id `paypal`:
+
+```bash
+AUTH_URL=http://localhost:3000
+AUTH_PAYPAL_ID=nextjs-auth-demo
+AUTH_PAYPAL_SECRET=nextjs-auth-demo-secret
+```
+
+Then append a session secret of your own:
+
+```bash
+echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env.local
+```
+
+`auth.ts`, at the project root:
+
+```ts
+import NextAuth from "next-auth";
+import type { OAuth2Config } from "next-auth/providers";
+
+/** The user-info fields the scopes below can return (PayPal Identity v1). */
+interface PayPalUserInfo {
+  user_id?: string;
+  sub?: string;
+  name?: string;
+  email?: string;
+  email_verified?: boolean;
+}
+
+function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+const paypal: OAuth2Config<PayPalUserInfo> = {
+  id: "paypal",
+  name: "PayPal",
+  type: "oauth",
+  authorization: {
+    url: env("PAYPAL_LOGIN_AUTHORIZATION_URL"),
+    params: { scope: "openid profile email" },
+  },
+  token: env("PAYPAL_LOGIN_TOKEN_URL"),
+  userinfo: env("PAYPAL_LOGIN_USERINFO_URL"),
+  clientId: env("AUTH_PAYPAL_ID"),
+  clientSecret: env("AUTH_PAYPAL_SECRET"),
+  // PayPal's token endpoint takes the client id and secret as HTTP Basic.
+  client: { token_endpoint_auth_method: "client_secret_basic" },
+  // v5 defaults to ["pkce"]. Ask for state too.
+  checks: ["pkce", "state"],
+  profile(profile) {
+    // Key the user on user_id, and never fall back to sub (see #1172).
+    if (!profile.user_id) throw new Error("PayPal user info has no user_id");
+    return {
+      id: profile.user_id,
+      name: profile.name ?? null,
+      email: profile.email ?? null,
+    };
+  },
+};
+
+export const { handlers, auth, signIn, signOut } = NextAuth({
+  providers: [paypal],
+  callbacks: {
+    jwt({ token, account }) {
+      // `account` is set on sign-in only; providerAccountId is user_id.
+      if (account) token.paypalUserId = account.providerAccountId;
+      return token;
+    },
+    session({ session, token }) {
+      if (typeof token.paypalUserId === "string") {
+        session.user.id = token.paypalUserId;
+      }
+      return session;
+    },
+  },
+});
+```
+
+`app/api/auth/[...nextauth]/route.ts`:
+
+```ts
+import { handlers } from "@/auth";
+
+export const { GET, POST } = handlers;
+```
+
+Sign in with `await signIn("paypal")` and out with `await signOut()` in a Server Action, and read the session with `await auth()`. v5's `Session` type already has an optional `user.id`, so no type augmentation is needed.
+
+- **`type: "oauth"`, not `"oidc"`.** An `oidc` provider requires an ID token from the token endpoint, and PayPal Emulator sends none. Annotating the provider as `OAuth2Config`, not the `OAuthConfig` union, makes the compiler refuse `idToken` and the `"nonce"` check, which only an `oidc` provider takes.
+- **Set all three URLs, and leave out `issuer`.** v5 fetches `<issuer>/.well-known/openid-configuration` only when an endpoint URL is missing (`getAuthorizationUrl()` in `@auth/core/lib/actions/signin/authorization-url.js`, `handleOAuth()` in `@auth/core/lib/actions/callback/oauth/callback.js`). PayPal Emulator serves no discovery document (see [compatibility limits](#compatibility-limits)), so a config that leaves a URL to an issuer fails. With all three URLs set, an `issuer`, or `AUTH_PAYPAL_ISSUER`, only becomes the value an `iss` response parameter is checked against, and PayPal Emulator sends no `iss`, so it adds nothing.
+- **Run the app on `localhost`, not `127.0.0.1`.** Next.js rewrites a loopback address in a request's URL to `localhost` (`parseURL()` in `next/dist/server/web/next-url.js`). With `AUTH_URL=http://127.0.0.1:3000`, v5 sends the authorization request with a `127.0.0.1` redirect URI but the code exchange with a `localhost` one, and PayPal Emulator refuses the exchange with `invalid_grant`: "redirect_uri does not match the redirect URI the code was issued for". That is the exact match RFC 6749 asks for, so the fix is the app's origin, not the provider. NextAuth.js v4 builds both from `NEXTAUTH_URL` and signed in on either.
+
+### Switching the snippets to PayPal Sandbox
+
+Change every row, then restart your app. Credentials alone are not enough, as [Switching to PayPal Sandbox](#switching-to-paypal-sandbox) explains. The PayPal Emulator values are the ones in the `.env.local` block and the client registration above; on Sandbox they become:
+
+| Setting                          | PayPal Sandbox value                                                                                                  |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `PAYPAL_LOGIN_AUTHORIZATION_URL` | `https://www.sandbox.paypal.com/connect`                                                                              |
+| `PAYPAL_LOGIN_TOKEN_URL`         | `https://api-m.sandbox.paypal.com/v1/oauth2/token`                                                                    |
+| `PAYPAL_LOGIN_USERINFO_URL`      | `https://api-m.sandbox.paypal.com/v1/identity/openidconnect/userinfo`                                                 |
+| Client id and secret             | Your sandbox app's pair, in place of the demo pair                                                                    |
+| Callback registration            | The sandbox app's return URL, with Log in with PayPal enabled, in place of `redirect_uris`                            |
+| Who signs in                     | A sandbox personal account, with a password, on PayPal's pages                                                        |
+| `checks`                         | `["pkce", "state"]` is not verified; use `["state"]` if Sandbox refuses the PKCE challenge                            |
+| User id field                    | Whether Sandbox sends `user_id` is not verified ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)) |
+
+The client id and secret are `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` for NextAuth.js v4, and `AUTH_PAYPAL_ID` and `AUTH_PAYPAL_SECRET` for Auth.js v5. With no database, the session cookie is the only record of who signed in, and both libraries encrypt it with a key derived from `NEXTAUTH_SECRET` or `AUTH_SECRET`. Give each target its own secret, so a cookie issued for a synthetic identity cannot be read once the app points at Sandbox.
+
+## Examples
+
+- [Next.js login with Better Auth](/docs/examples/nextjs-login): a runnable app that signs in through this provider offline, and through PayPal's Sandbox with one setting changed
+- [Supabase Auth with PayPal Sandbox](/docs/examples/supabase-login): why Supabase Auth cannot use this provider today, and how to configure it against Sandbox instead

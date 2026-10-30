@@ -32,6 +32,8 @@
     "clean": "node scripts/clean.mjs",
     "bundle:routes": "node scripts/route-bundle.mjs",
     "audit:prod": "node scripts/audit-gate.mjs",
+    "examples:check": "node scripts/example-gate.mjs check",
+    "examples:e2e": "node scripts/example-gate.mjs e2e",
     "paypal:drift": "node scripts/openapi-drift.mjs",
     "paypal:vendor": "node scripts/vendor-openapi.mjs",
     "paypal:check": "node scripts/vendor-openapi.mjs --check",

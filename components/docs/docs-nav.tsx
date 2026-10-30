@@ -26,6 +26,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
       ["/docs/disputes", "Disputes"],
       ["/docs/invoicing", "Invoicing"],
       ["/docs/payouts", "Payouts"],
+      ["/docs/log-in-with-paypal", "Log in with PayPal"],
       ["/docs/vault", "Vault & card flows"],
     ],
   },
@@ -54,6 +55,8 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
     items: [
       ["/docs/examples/nextjs-checkout", "Next.js checkout"],
       ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample"],
+      ["/docs/examples/nextjs-login", "Next.js login"],
+      ["/docs/examples/supabase-login", "Supabase login (Sandbox)"],
     ],
   },
 ];

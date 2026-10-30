@@ -212,7 +212,9 @@ describe("the vendored slices", () => {
     // omission was a decision.
     const ungated = UNGATED_ROUTES;
     // Every route `lib/emulator/handlers/router.ts` serves and the gate does
-    // not: 3 with no contract, 9 Disputes v1, 4 Payouts v1, and Payments v2's
+    // not: 5 with no vendored contract (the token exchange, the two Identity
+    // v1 user-info paths of Log in with PayPal, #983, the approve leg and the
+    // certificate route), 9 Disputes v1, 4 Payouts v1, and Payments v2's
     // find-eligible-methods, vendored with its own gate off (#619). Add a
     // route to the router without vendoring it and this number is where it
     // has to be recorded.
@@ -222,7 +224,7 @@ describe("the vendored slices", () => {
     // rows now. The four Payouts v1 rows stayed ungated and changed REASON:
     // the family is vendored, so it is no longer a gap, and it is ungated on
     // a measurement rather than on nobody having looked.
-    expect(ungated).toHaveLength(17);
+    expect(ungated).toHaveLength(19);
     for (const { method, segments, ungated: why } of ungated) {
       expect(
         findOperation(method, segments),

@@ -199,7 +199,9 @@ describe("POST /v1/oauth2/token", () => {
     expect(minted.token_type).toBe("Bearer");
     expect(minted.expires_in).toBe(auth.TOKEN_TTL_SECONDS);
     expect(String(minted.access_token)).toMatch(/^A21AA-OFFLINE-/);
-    expect(auth.tokenIsValid(String(minted.access_token))).toBe(true);
+    expect(auth.tokenRecord(String(minted.access_token))?.kind).toBe(
+      "merchant",
+    );
   });
 
   it("refuses the exchange without a Basic header (OAuth error shape)", async () => {
@@ -218,7 +220,9 @@ describe("POST /v1/oauth2/token", () => {
     expect(missing.status).toBe(400);
     expect(body(missing).error).toBe("invalid_request");
 
-    const wrong = await exchange({ grant_type: "authorization_code" });
+    // The refresh grant is out of scope offline (#983); authorization_code is
+    // served now, for Log in with PayPal (tests/unit/emulator-login.test.ts).
+    const wrong = await exchange({ grant_type: "refresh_token" });
     expect(wrong.status).toBe(400);
     expect(body(wrong).error).toBe("unsupported_grant_type");
   });
