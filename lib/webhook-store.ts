@@ -19,7 +19,7 @@ import {
   type ProcessRecord,
   type VerificationFailureReason,
 } from "./webhook-policy";
-import { inFlightForward } from "./forward";
+import { inFlightForward, releaseInFlightForward } from "./forward";
 import { isMockEvent } from "./webhook-health";
 import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
 import { parseEnum, parseJson } from "./row-parse";
@@ -1285,28 +1285,45 @@ export async function addAttempt(
  * Stamp what the handler did about the signature while one attempt was on
  * the wire, once that attempt is stored.
  *
- * A postback verdict the attempt carries (lib/forward.ts) is written as is:
- * the latest postback wins, whichever way it went. Then, for an attempt the
- * handler accepted 2xx, a certificate fetch inside the attempt's window
- * (from `timestamp - latencyMs`, when the request went out, to `timestamp`)
- * is PayPal's self-verification method: `self-verified`, written only where
- * nothing is stamped yet, so it never overwrites a postback verdict. A
- * handler caches the certificate, so later deliveries cannot be told apart
- * this way, and are not stamped.
+ * The postback verdict is the latest one parked on the forward
+ * (lib/forward.ts), which stays findable until here so a handler that
+ * answers 2xx first and verifies right after is still counted, or else the
+ * one the attempt came back with. It is written unless the row already
+ * holds a later one: a postback that arrives once the forward is released
+ * stamps the row directly, and the latest wins whichever way it went. The
+ * forward is released as soon as its verdict is read, before any await, so
+ * no postback can be parked on an entry nothing will read again.
+ *
+ * Then, for an attempt the handler accepted 2xx, a certificate fetch inside
+ * the attempt's window (from `timestamp - latencyMs`, when the request went
+ * out, to `timestamp`) is PayPal's self-verification method:
+ * `self-verified`, written only where nothing is stamped yet, so it never
+ * overwrites a postback verdict. A handler caches the certificate, so later
+ * deliveries cannot be told apart this way, and are not stamped.
  */
 async function stampFromAttempt(
   id: string,
   attempt: ForwardAttempt,
 ): Promise<void> {
+  // Only a forward that has resolved is this attempt's: a newer one with the
+  // same transmission id, still on the wire, keeps its entry and its verdict.
+  const forward = attempt.transmissionId
+    ? inFlightForward(attempt.transmissionId)
+    : undefined;
+  const parked = forward?.settled ? forward : undefined;
+  if (parked) releaseInFlightForward(parked);
+  const verdict = parked?.verdict ?? attempt.handlerVerification;
   const db = await getDb();
-  const verdict = attempt.handlerVerification;
   if (verdict) {
     await db.execute({
       sql: `UPDATE webhook_events
                SET handler_verification = ?, handler_verification_at = ?,
                    handler_verification_reason = ?
-             WHERE id = ?`,
-      args: [verdict.state, verdict.at, verdict.reason, id],
+             WHERE id = ?
+               AND (handler_verification_at IS NULL
+                    OR handler_verification = 'self-verified'
+                    OR handler_verification_at <= ?)`,
+      args: [verdict.state, verdict.at, verdict.reason, id, verdict.at],
     });
   }
   const accepted =
@@ -1342,9 +1359,10 @@ async function stampFromAttempt(
  * checks before a forward (lib/webhook-ingest.ts) name a transmission id no
  * forward has carried yet, and so does any id the handler never received.
  *
- * A forward still on the wire (the usual case: a handler verifies before it
- * answers) has no stored attempt yet, so the verdict is parked on it and
- * lands with its attempt (stampFromAttempt). Otherwise the stored row is
+ * A forward whose attempt is not stored yet (the usual case: a handler
+ * verifies before it answers, or right after a fast 2xx) is where the
+ * verdict is parked, and it lands with the attempt (stampFromAttempt).
+ * Otherwise the stored row is
  * stamped now. Either way the latest postback wins: a SUCCESS after a
  * FAILURE replaces it, and so does the reverse.
  */
@@ -1413,8 +1431,9 @@ export async function readWebhookCertFetchedAt(): Promise<string | null> {
 
 /**
  * Whether the handler has verified a real delivery, by postback or by the
- * certificate: the first-session card's verify tick. Seeded MOCK-RCV-*
- * samples never count.
+ * certificate: the first-session card's verify tick. Real means the rows
+ * hasAcceptedRealDelivery counts: no seeded MOCK-RCV-* sample and no Test
+ * Lab fault case, whose FAILURE is the correct answer rather than news.
  */
 export async function hasHandlerVerifiedDelivery(): Promise<boolean> {
   const db = await getDb();
@@ -1422,19 +1441,24 @@ export async function hasHandlerVerifiedDelivery(): Promise<boolean> {
     sql: `SELECT 1 FROM webhook_events
            WHERE handler_verification IN ('verified', 'self-verified')
              AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND fault_case IS NULL
            LIMIT 1`,
     args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
   });
   return result.rows.length > 0;
 }
 
-/** The most recent stamp on a real delivery, or null for none. */
+/**
+ * The most recent stamp on a real delivery (no sample, no Test Lab fault
+ * case, as hasHandlerVerifiedDelivery), or null for none.
+ */
 export async function latestHandlerVerification(): Promise<HandlerVerificationState | null> {
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT handler_verification FROM webhook_events
            WHERE handler_verification IS NOT NULL
              AND id NOT LIKE ? ${LIKE_ESCAPE}
+             AND fault_case IS NULL
            ORDER BY handler_verification_at DESC
            LIMIT 1`,
     args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],

@@ -280,21 +280,24 @@ export interface ForwardResult {
   attempt: ForwardAttempt;
 }
 
-// ─── Forwards on the wire (#1268) ────────────────────────────────────────────
+// ─── Forwards on the wire, until their attempt is stored (#1268) ─────────────
 //
 // A handler verifies a delivery WHILE it handles it: it calls
-// verify-webhook-signature (or fetches the signing certificate) and only then
-// answers 2xx. At that moment the attempt is not stored yet, and for the first
-// delivery of an emulator event neither is the row: both are written once the
-// handler has answered. So the forward itself is what the verify call has to
-// find, and this map is where it looks.
+// verify-webhook-signature (or fetches the signing certificate), either
+// before it answers or, the fast-ack shape, right after answering 2xx. In
+// both cases the attempt is not stored yet, and for the first delivery of an
+// emulator event neither is the row: the caller writes both once the forward
+// has resolved. So the forward itself is what the verify call has to find,
+// and this map is where it looks, from the moment the forward is sent until
+// the store has written its attempt (stampFromAttempt in
+// lib/webhook-store.ts releases it).
 //
 // Keyed by the transmission id the forward carries, the one id a postback
 // repeats from the delivery's headers. Process-global like the emulator's
 // idempotency cache (app/api/mock/[...path]/route.ts), because the handler's
 // verify call arrives as a separate request to the same process.
 
-/** One forward that has been sent and not yet answered. */
+/** One forward that has been sent and whose attempt is not stored yet. */
 export interface InFlightForward {
   readonly transmissionId: string;
   /** The headers on the wire, PayPal's and PayPal Emulator's markers. */
@@ -303,9 +306,11 @@ export interface InFlightForward {
   readonly rawBody: string;
   /**
    * The handler's postback verdict on this delivery, the latest call
-   * winning, until forwardToApp hands it to the attempt it returns.
+   * winning, until the store writes it onto the delivery's row.
    */
   verdict: HandlerVerification | null;
+  /** True once the handler answered (or the forward failed). */
+  settled: boolean;
 }
 
 const globalForForwards = globalThis as unknown as {
@@ -316,16 +321,27 @@ function inFlightForwardMap(): Map<string, InFlightForward> {
   return (globalForForwards.__paypalEmulatorInFlightForwards ??= new Map());
 }
 
-/** The forward on the wire right now that carries this transmission id. */
+/** The forward whose attempt is not stored yet that carries this id. */
 export function inFlightForward(
   transmissionId: string,
 ): InFlightForward | undefined {
   return inFlightForwardMap().get(transmissionId);
 }
 
-/** Every forward on the wire right now. A handful at most. */
+/** Every forward whose attempt is not stored yet. A handful at most. */
 export function inFlightForwards(): InFlightForward[] {
   return [...inFlightForwardMap().values()];
+}
+
+/**
+ * Drop a forward from the map once its attempt is stored, and only that
+ * forward: a newer one with the same transmission id keeps its place.
+ */
+export function releaseInFlightForward(entry: InFlightForward): void {
+  const forwards = inFlightForwardMap();
+  if (forwards.get(entry.transmissionId) === entry) {
+    forwards.delete(entry.transmissionId);
+  }
 }
 
 /**
@@ -348,13 +364,17 @@ export function inFlightForwards(): InFlightForward[] {
  * went on the wire, so every path labels its attempts the same way and the
  * feed can tell PayPal's redelivery from the original and from a retry.
  *
- * While it is on the wire the forward is findable by its transmission id
- * (inFlightForward above). A verdict the handler's postback reached in that
- * window comes back on the attempt as `handlerVerification`, and the store
- * applies it when the attempt is written (addAttempt and addEvent in
- * lib/webhook-store.ts). A second forward with the same transmission id
- * replaces the first in the map and is the one a verify call finds; each
- * removes only its own entry, as the emulator's idempotency reservations do.
+ * The forward is findable by its transmission id (inFlightForward above)
+ * from the moment it is sent until the store writes its attempt, so a
+ * handler's postback before it answers, or right after a fast 2xx, is
+ * parked on it. The verdict comes back on the attempt as
+ * `handlerVerification`, and the store applies the latest one when it
+ * writes the attempt (addAttempt and addEvent in lib/webhook-store.ts),
+ * then releases the entry. A caller whose store write fails never gets
+ * there, so the entry also removes itself FORWARD_TIMEOUT_MS after the
+ * forward resolved. A second forward with the same transmission id replaces
+ * the first in the map and is the one a verify call finds; each removes
+ * only its own entry, as the emulator's idempotency reservations do.
  */
 export async function forwardToApp(
   targetUrl: string,
@@ -371,9 +391,9 @@ export async function forwardToApp(
     headers,
     rawBody: body,
     verdict: null,
+    settled: false,
   };
-  const forwards = inFlightForwardMap();
-  forwards.set(transmissionId, entry);
+  inFlightForwardMap().set(transmissionId, entry);
   try {
     const result = await postDelivery(targetUrl, headers, body, timeoutMs);
     return entry.verdict
@@ -383,9 +403,10 @@ export async function forwardToApp(
         }
       : result;
   } finally {
-    if (forwards.get(transmissionId) === entry) {
-      forwards.delete(transmissionId);
-    }
+    entry.settled = true;
+    // The fallback for a caller whose store write never reaches
+    // stampFromAttempt; unref'd, so it never holds a process open.
+    setTimeout(() => releaseInFlightForward(entry), FORWARD_TIMEOUT_MS).unref();
   }
 }
 

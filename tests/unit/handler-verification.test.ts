@@ -25,6 +25,7 @@ import type * as SyncStore from "@/lib/sync-store";
 import type * as WebhookStore from "@/lib/webhook-store";
 import type { EmulatorResponse } from "@/lib/emulator/wire";
 import type { FaultCase } from "@/lib/webhook-policy";
+import type * as EnvModule from "@/lib/env";
 import {
   LOG_ID_HEADER,
   ORIGIN_HEADER,
@@ -35,6 +36,20 @@ tempDataDir("handler-verification", {
   environment: "offline",
   credentials: false,
   noForwardUrl: true,
+});
+
+/**
+ * Flips the recording proxy's target to the sandbox for the one case that
+ * needs it (a sandbox verdict, stamped through the real store). Everything
+ * else here runs against the offline emulator.
+ */
+const target = vi.hoisted(() => ({ sandbox: false }));
+vi.mock("@/lib/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof EnvModule>();
+  return {
+    ...actual,
+    isOffline: async () => (target.sandbox ? false : actual.isOffline()),
+  };
 });
 
 let cert: typeof CertModule;
@@ -430,7 +445,8 @@ describe("the stamp on the delivery the handler asked about", () => {
       state: "failed",
       reason: "body-modified",
     });
-    expect(forward.inFlightForward(delivery.id)).toBeUndefined();
+    // Still findable until the store writes the attempt, and released then.
+    expect(forward.inFlightForward(delivery.id)?.settled).toBe(true);
 
     await store.addEvent({
       id: delivery.id,
@@ -450,6 +466,88 @@ describe("the stamp on the delivery the handler asked about", () => {
     const row = await store.getEvent(delivery.id);
     expect(row?.attempts[0]?.handlerVerification).toBeUndefined();
   });
+
+  it("lands the verdict of a fast-ack handler that verifies after answering, before the row is written", async () => {
+    const delivery = signed();
+    // Answers 2xx at once, then verifies: the res.end(); await verify() shape.
+    vi.stubGlobal("fetch", async () => new Response("ok", { status: 200 }));
+    const result = await (async () => {
+      try {
+        return await forward.forwardToApp(
+          FORWARD_URL,
+          delivery.headers,
+          delivery.rawBody,
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    })();
+    expect(result.attempt.handlerVerification).toBeUndefined();
+
+    // The gap: the forward resolved, the caller has not stored anything yet.
+    const reordered = await verify({
+      ...delivery.postback,
+      webhook_event: Object.fromEntries(
+        Object.entries(
+          delivery.postback.webhook_event as Record<string, unknown>,
+        ).reverse(),
+      ),
+    });
+    // Diagnosed against the parked forward, not "unknown-event".
+    expect(reordered.headers).toEqual({
+      [VERIFICATION_REASON_HEADER]: "body-modified",
+    });
+    const ok = await verify(delivery.postback);
+    expect(JSON.stringify(ok.body)).toBe('{"verification_status":"SUCCESS"}');
+    expect(forward.inFlightForward(delivery.id)?.verdict).toMatchObject({
+      state: "verified",
+    });
+
+    await store.addEvent({
+      id: delivery.id,
+      type: "PAYMENT.CAPTURE.COMPLETED",
+      receivedAt: "2026-10-29T10:00:00.000Z",
+      headers: delivery.headers,
+      rawBody: delivery.rawBody,
+      forwarded: true,
+      attempts: [result.attempt],
+      origin: "local",
+    });
+    // The latest postback, parked in the gap, landed with the attempt.
+    expect(await stampOf(delivery.id)).toMatchObject({
+      state: "verified",
+      reason: null,
+    });
+    expect(forward.inFlightForward(delivery.id)).toBeUndefined();
+
+    // After the release a postback stamps the stored row directly.
+    await verify({ ...delivery.postback, transmission_sig: "AAAA" });
+    expect(await stampOf(delivery.id)).toMatchObject({
+      state: "failed",
+      reason: "signature-mismatch",
+    });
+  });
+
+  it("drops a forward whose attempt is never stored once the forward timeout has passed", async () => {
+    const delivery = signed();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("fetch", async () => new Response("ok", { status: 200 }));
+    try {
+      await forward.forwardToApp(
+        FORWARD_URL,
+        delivery.headers,
+        delivery.rawBody,
+      );
+      expect(forward.inFlightForward(delivery.id)).toBeDefined();
+      vi.advanceTimersByTime(forward.FORWARD_TIMEOUT_MS - 1);
+      expect(forward.inFlightForward(delivery.id)).toBeDefined();
+      vi.advanceTimersByTime(1);
+      expect(forward.inFlightForward(delivery.id)).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });
 
 // ─── The certificate fetch ───────────────────────────────────────────────────
@@ -462,7 +560,7 @@ describe("a certificate fetch as self-verification", () => {
     cert.signingMaterial().certId,
   ];
 
-  it("is not noted for an unknown id or an in-process read", async () => {
+  it("is not noted for an unknown id, an in-process read or a fetch PayPal Emulator sent itself", async () => {
     const missing = await handlers.handleEmulatorRequest(
       "GET",
       ["v1", "notifications", "certs", "CERT-deadbeef-deadbeef-deadbeef"],
@@ -477,6 +575,16 @@ describe("a certificate fetch as self-verification", () => {
       {},
     );
     expect(inProcess.status).toBe(200);
+    // An API Explorer send, as the proxy passes it on: served, not noted.
+    const explorer = await handlers.handleEmulatorRequest(
+      "GET",
+      certPath(),
+      {},
+      new URLSearchParams(),
+      { headers: new Headers({ [ORIGIN_HEADER]: "explorer" }) },
+    );
+    expect(explorer.status).toBe(200);
+    expect(explorer.body).toBe(cert.signingMaterial().certPem);
     expect(await store.readWebhookCertFetchedAt()).toBeNull();
   });
 
@@ -631,6 +739,51 @@ describe("through the recording proxy", () => {
     });
     expect(await res.text()).toBe('{"verification_status":"SUCCESS"}');
     expect(await stampOf(delivery.id)).toBeNull();
+  });
+
+  describe("on the sandbox target", () => {
+    /** PayPal's answer, for the one verify call the case makes. */
+    async function sandboxVerify(
+      body: Record<string, unknown>,
+      answer: "SUCCESS" | "FAILURE",
+      extra: Record<string, string> = {},
+    ) {
+      target.sandbox = true;
+      vi.stubGlobal(
+        "fetch",
+        async () =>
+          new Response(JSON.stringify({ verification_status: answer }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      );
+      try {
+        return await proxiedVerify(body, extra);
+      } finally {
+        target.sandbox = false;
+        vi.unstubAllGlobals();
+      }
+    }
+
+    it("stamps PayPal's verdict on the delivery a handler's call names, with no reason", async () => {
+      const delivery = await stored();
+      const { res, row } = await sandboxVerify(delivery.postback, "FAILURE");
+      expect(await res.text()).toBe('{"verification_status":"FAILURE"}');
+      expect(res.headers.get(VERIFICATION_REASON_HEADER)).toBeNull();
+      expect(row?.target).toBe("sandbox");
+      expect(await stampOf(delivery.id)).toMatchObject({
+        state: "failed",
+        reason: null,
+      });
+    });
+
+    it("stamps nothing for PayPal Emulator's own sender", async () => {
+      const delivery = await stored();
+      await sandboxVerify(delivery.postback, "SUCCESS", {
+        [ORIGIN_HEADER]: "explorer",
+      });
+      expect(await stampOf(delivery.id)).toBeNull();
+    });
   });
 });
 

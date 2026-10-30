@@ -105,7 +105,7 @@ async function saveJourneyFrom(
 async function deliver(
   id: string,
   statuses: readonly (number | null)[],
-  faultCase?: "receiver-timeout",
+  faultCase?: "receiver-timeout" | "tampered-body" | "invalid-signature",
   transmissionId?: string,
 ): Promise<void> {
   clock += 1;
@@ -197,6 +197,32 @@ describe("the first session card", () => {
         reason: null,
       }),
     ).toBe(true);
+    expect(await doneSteps()).toEqual([]);
+
+    // A Test Lab fault test's FAILURE is the correct answer, and its
+    // verified stamp no proof about real deliveries: neither moves the row.
+    await deliver("WH-MOCK-VERIFY-FAULT", [500], "tampered-body", "TX-FAULT");
+    await recordHandlerVerification({
+      transmissionId: "TX-FAULT",
+      eventId: "WH-EVT-WH-MOCK-VERIFY-FAULT",
+      verdict: "failed",
+      reason: "fault-case",
+    });
+    expect(await stepDetail("verify")).toBe(
+      "Verify one delivery in your handler, by postback or with the signing certificate.",
+    );
+    await deliver(
+      "WH-MOCK-VERIFY-FAULT-OK",
+      [500],
+      "invalid-signature",
+      "TX-FAULT-OK",
+    );
+    await recordHandlerVerification({
+      transmissionId: "TX-FAULT-OK",
+      eventId: "WH-EVT-WH-MOCK-VERIFY-FAULT-OK",
+      verdict: "verified",
+      reason: null,
+    });
     expect(await doneSteps()).toEqual([]);
 
     await deliver("WH-MOCK-VERIFY-FAILED", [500], undefined, "TX-FAILED");

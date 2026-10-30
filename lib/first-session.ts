@@ -47,13 +47,16 @@ import type { HandlerVerificationState } from "@/lib/webhook-policy";
  *            so while this row claims the opposite (#1181). The card never
  *            dials the target itself;
  *   sandbox  a stored sandbox app (hasStoredCredentials);
- *   verify   the handler verified a real delivery (#1268): its
- *            verify-webhook-signature call about one answered SUCCESS, or it
- *            fetched the signing certificate while one was in flight
- *            (hasHandlerVerifiedDelivery), or it has fetched the certificate
- *            at all (readWebhookCertFetchedAt), because a handler caches the
- *            certificate and a later delivery cannot show the fetch. A
- *            FAILURE leaves it undone and says where to look.
+ *   verify   the handler verified a real delivery (#1268), real meaning the
+ *            rows the forward tick counts (no sample, no Test Lab fault
+ *            case): its verify-webhook-signature call about one answered
+ *            SUCCESS, or it fetched the signing certificate while one was
+ *            in flight (hasHandlerVerifiedDelivery), or it has fetched the
+ *            certificate at all (readWebhookCertFetchedAt), because a
+ *            handler caches the certificate and a later delivery cannot
+ *            show the fetch. A FAILURE leaves it undone and says where to
+ *            look; a fault case's FAILURE is the correct answer, so it is
+ *            not one.
  */
 
 /**
