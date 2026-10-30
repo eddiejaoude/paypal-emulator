@@ -17,8 +17,11 @@
  *     grant type, and afterwards the bearer token on every other endpoint;
  *   • tokens are minted here and remembered here, so a made-up bearer value
  *     never passes;
- *   • the store is bounded and prunes expired entries — a long-running
- *     PayPal Emulator that mints a token per request must not grow without limit.
+ *   • a minted token stays valid for its whole stated lifetime, as PayPal's
+ *     do: a client may cache one for nine hours and keep using it. The store
+ *     is still bounded, because a long-running PayPal Emulator that mints a
+ *     token per request must not grow without limit, but the bound only
+ *     ever costs an expired token in a realistic run (see MAX_TOKENS).
  */
 
 import {
@@ -30,8 +33,22 @@ import {
 /** PayPal's own token lifetime: 9 hours. */
 export const TOKEN_TTL_SECONDS = 32400;
 
-/** Bound on remembered tokens; the oldest are dropped past it. */
-const MAX_TOKENS = 500;
+/**
+ * Bound on remembered tokens. Reaching it first forgets every expired token;
+ * only a store still full of live tokens after that loses one, the token
+ * closest to its expiry. Its holder then gets the answer PayPal gives any
+ * token it does not know: 401 `invalid_token`, "The token passed in was not
+ * found in the system" (restAuthFailure). A client that re-mints on that 401
+ * recovers, as it would against PayPal.
+ *
+ * At PayPal's nine-hour lifetime, holding this many live tokens means minting
+ * more than 1.5 a second for nine hours straight, far past any test suite
+ * (the full e2e run mints hundreds). A full store measured about 5 MiB of
+ * heap, and a mint at the bound walks it in a few milliseconds. The bound
+ * was 500 with oldest-first eviction, which dropped the token the server
+ * itself caches for nine hours once a suite minted 500 more (issue #1334).
+ */
+export const MAX_TOKENS = 50_000;
 
 const globalForTokens = globalThis as unknown as {
   __paypalEmulatorEmulatorTokens?: Map<string, number>;
@@ -57,21 +74,35 @@ export function issueToken(expiresInSeconds: number = TOKEN_TTL_SECONDS): {
 } {
   const store = tokenStore();
   const now = Date.now();
-  for (const [token, expiresAt] of store) {
-    if (expiresAt <= now) store.delete(token);
-  }
+  if (store.size >= MAX_TOKENS) evictForRoom(store, now);
 
   const accessToken = `A21AA-OFFLINE-${randomId(24)}`;
   store.set(accessToken, now + expiresInSeconds * 1000);
 
-  // Map iteration is insertion-ordered, so this drops the oldest first.
-  while (store.size > MAX_TOKENS) {
-    const oldest = store.keys().next().value;
-    if (oldest === undefined) break;
-    store.delete(oldest);
-  }
-
   return { accessToken, expiresIn: expiresInSeconds };
+}
+
+/**
+ * Make room for one more token in a full store: every expired token goes
+ * first, and only when none has expired does the live token closest to its
+ * expiry go, because it has the least life left to lose. Runs only at the
+ * bound, so an ordinary mint never walks the store.
+ */
+function evictForRoom(store: Map<string, number>, now: number): void {
+  for (const [token, expiresAt] of store) {
+    if (expiresAt <= now) store.delete(token);
+  }
+  if (store.size < MAX_TOKENS) return;
+
+  let soonest: string | null = null;
+  let soonestExpiry = Infinity;
+  for (const [token, expiresAt] of store) {
+    if (expiresAt < soonestExpiry) {
+      soonest = token;
+      soonestExpiry = expiresAt;
+    }
+  }
+  if (soonest !== null) store.delete(soonest);
 }
 
 /** True only for a token this emulator minted and that has not expired. */

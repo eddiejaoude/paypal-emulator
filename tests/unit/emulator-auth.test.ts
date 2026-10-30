@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authenticationFailure,
   basicCredentials,
   bearerToken,
   issueToken,
+  MAX_TOKENS,
   oauthError,
   restAuthFailure,
   tokenIsValid,
@@ -40,15 +41,76 @@ describe("issueToken / tokenIsValid", () => {
     expect(tokenIsValid(accessToken)).toBe(false);
   });
 
-  it("bounds the store, evicting the oldest tokens first", () => {
-    // MAX_TOKENS is 500; mint past it and the earliest must be forgotten
-    // while the most recent are still honoured.
+  it("keeps the first token valid after 500 more are minted (issue #1334)", () => {
+    // The server caches its token for nine hours while a suite mints a fresh
+    // one per call; the cached one must still be honoured.
     const first = issueToken().accessToken;
-    for (let i = 0; i < 550; i++) issueToken();
-    const last = issueToken().accessToken;
+    for (let i = 0; i < 500; i++) issueToken();
+    expect(tokenIsValid(first)).toBe(true);
+  });
+});
 
-    expect(tokenIsValid(first)).toBe(false);
+describe("the token store at its bound", () => {
+  const start = new Date("2026-10-30T09:00:00Z").getTime();
+
+  beforeEach(() => {
+    delete (globalThis as { __paypalEmulatorEmulatorTokens?: unknown })
+      .__paypalEmulatorEmulatorTokens;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(start);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Mint `count` tokens at the default nine-hour lifetime. */
+  function mintLive(count: number): void {
+    for (let i = 0; i < count; i++) issueToken();
+  }
+
+  it("one below the bound, minting the last free slot evicts nothing", () => {
+    const first = issueToken().accessToken;
+    mintLive(MAX_TOKENS - 2);
+    const last = issueToken().accessToken;
+    expect(tokenIsValid(first)).toBe(true);
     expect(tokenIsValid(last)).toBe(true);
+  });
+
+  it("full, an expired token is forgotten before the oldest live one", () => {
+    const oldestLive = issueToken().accessToken;
+    const shortLived = issueToken(60).accessToken;
+    mintLive(MAX_TOKENS - 2);
+
+    vi.setSystemTime(start + 61_000);
+    const next = issueToken().accessToken;
+
+    expect(tokenIsValid(shortLived)).toBe(false);
+    expect(tokenIsValid(oldestLive)).toBe(true);
+    expect(tokenIsValid(next)).toBe(true);
+  });
+
+  it("full of live tokens, the one closest to expiry is forgotten and answers invalid_token", () => {
+    const oldestLive = issueToken().accessToken;
+    const soonest = issueToken(3600).accessToken;
+    mintLive(MAX_TOKENS - 2);
+
+    const next = issueToken().accessToken;
+
+    // Still inside its hour, yet gone: the bound's only cost, answered the
+    // way PayPal answers any token it does not know.
+    expect(tokenIsValid(soonest)).toBe(false);
+    expect(
+      restAuthFailure(new Headers({ authorization: `Bearer ${soonest}` })),
+    ).toEqual({
+      status: 401,
+      body: {
+        error: "invalid_token",
+        error_description: "The token passed in was not found in the system",
+      },
+    });
+    expect(tokenIsValid(oldestLive)).toBe(true);
+    expect(tokenIsValid(next)).toBe(true);
   });
 });
 
