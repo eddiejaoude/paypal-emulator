@@ -524,6 +524,21 @@ test.describe("Accessibility", () => {
     await openSimulateMenu(row);
     await expectNoSeriousA11yViolations(page, "the subscriber Simulate menu");
 
+    // Expire term asks first in the row, like Cancel (#975).
+    await page.keyboard.press("Escape");
+    await (
+      await openSimulateMenu(row)
+    )
+      .getByRole("menuitem", { name: "Expire term" })
+      .click();
+    await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the subscriber expire confirmation",
+    );
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: /^Simulate/ })).toBeFocused();
+
     // The date picker shares the row's Actions cell (#1182), and its input
     // carries a visible label.
     await page.keyboard.press("Escape");
@@ -577,6 +592,65 @@ test.describe("Accessibility", () => {
       page,
       "the dispute accept confirmation",
     );
+
+    // The two adjudications ask the same way (#1193). Escape backs out to
+    // the button that asked, so nothing on the sample dispute changes.
+    for (const [asked, trigger, state] of [
+      ["Accept claim", "Win as seller", "the dispute seller-win confirmation"],
+      ["Win as seller", "Buyer wins", "the dispute buyer-win confirmation"],
+    ] as const) {
+      await page.keyboard.press("Escape");
+      await expect(row.getByRole("button", { name: asked })).toBeFocused();
+      await row.getByRole("button", { name: trigger }).click();
+      await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+      await expectNoSeriousA11yViolations(page, state);
+    }
+    await page.keyboard.press("Escape");
+    await expect(row.getByRole("button", { name: "Buyer wins" })).toBeFocused();
+  });
+
+  test("the saved method Forget confirmation has no serious violations", async ({
+    page,
+    request,
+  }) => {
+    // A wallet vaulted at capture, so a saved method of this spec's own is
+    // on the buyer's page (the sample dataset seeds none).
+    const email = "a11y-forget@personal.example.com";
+    const created = await request.post(`${MOCK}/v2/checkout/orders`, {
+      headers: { ...(await authed(request)), Prefer: "return=representation" },
+      data: {
+        intent: "CAPTURE",
+        purchase_units: [{ amount: { currency_code: "USD", value: "31.00" } }],
+        payment_source: {
+          paypal: {
+            email_address: email,
+            attributes: {
+              vault: { store_in_vault: "ON_SUCCESS", usage_type: "MERCHANT" },
+            },
+          },
+        },
+      },
+    });
+    const { id: orderId } = (await created.json()) as { id: string };
+    expect((await request.get(`${MOCK}/approve?token=${orderId}`)).ok()).toBe(
+      true,
+    );
+    const captured = await request.post(
+      `${MOCK}/v2/checkout/orders/${orderId}/capture`,
+      { headers: await authed(request) },
+    );
+    expect(captured.status()).toBe(201);
+
+    await page.goto(`/dashboard/customers/${encodeURIComponent(email)}`);
+    const forget = page.getByRole("button", { name: "Forget" }).first();
+    await forget.click();
+    await expect(page.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the saved method Forget confirmation",
+    );
+    await page.keyboard.press("Escape");
+    await expect(forget).toBeFocused();
   });
 
   test("invoice and payout cancellation confirmations have no serious violations", async ({
@@ -620,6 +694,35 @@ test.describe("Accessibility", () => {
         page.getByRole("tab", { name: label, selected: true }),
       ).toBeVisible();
       await expectNoSeriousA11yViolations(page, settingsUrl(id));
+    }
+  });
+
+  test("Connect step 2 has no serious violations on any handler framework tab", async ({
+    page,
+  }) => {
+    // The route loop audits /dashboard/connect on step 1, the only step it
+    // renders. Step 2 holds the forward target field, the handler tabs
+    // (#1240), the verification values (#1244) and the fire control
+    // (#1248), so each framework tab is audited here, text contrast
+    // included.
+    await page.goto("/dashboard/connect");
+    const step = page
+      .getByRole("tablist", { name: "Connect steps" })
+      .getByRole("tab", { name: "2. Receive webhooks" });
+    await step.click();
+    await expect(step).toHaveAttribute("aria-selected", "true");
+    const frameworks = page.getByRole("tablist", { name: "Handler framework" });
+    for (const name of ["Next.js", "Laravel (PHP)", "Django (Python)"]) {
+      const tab = frameworks.getByRole("tab", { name });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(
+        page.getByText("No PayPal SDK ships a verify method"),
+      ).toBeVisible();
+      await expectNoSeriousA11yViolations(
+        page,
+        `/dashboard/connect step 2, ${name}`,
+      );
     }
   });
 
@@ -753,7 +856,7 @@ test.describe("Accessibility", () => {
   });
 
   test("filtered payments have no serious violations", async ({ page }) => {
-    const url = `/dashboard/payments?from=2020-01-01&to=2099-12-31&q=${encodeURIComponent(SAMPLE_ORDERS.chenCaptured)}`;
+    const url = `/dashboard/payments?from=2020-01-01&to=2099-12-31&q=${encodeURIComponent(SAMPLE_ORDERS.chenCaptured)}&status=COMPLETED&type=order&currency=USD`;
     await page.goto(url);
 
     await expect(page.getByLabel("Search", { exact: true })).toHaveValue(
@@ -771,6 +874,36 @@ test.describe("Accessibility", () => {
         exact: true,
       }),
     ).toBeVisible();
+
+    // The chips are links, one current per group, told apart by
+    // aria-current as well as style, at least 24px square, and reached by
+    // Tab in the order Status, Type, Currency (#1193).
+    const groups = ["Status", "Type", "Currency"].map((name) =>
+      page.getByRole("list", { name, exact: true }).getByRole("link"),
+    );
+    for (const [index, current] of ["COMPLETED", "Order", "USD"].entries()) {
+      const chips = groups[index];
+      if (!chips) throw new Error("A chip group is missing");
+      await expect(chips.and(page.locator('[aria-current="page"]'))).toHaveText(
+        [current],
+      );
+      for (const chip of await chips.all()) {
+        const box = await chip.boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
+      }
+    }
+    const [status, type, currency] = groups;
+    if (!status || !type || !currency) {
+      throw new Error("A chip group is missing");
+    }
+    await status.last().focus();
+    await page.keyboard.press("Tab");
+    await expect(type.first()).toBeFocused();
+    await type.last().focus();
+    await page.keyboard.press("Tab");
+    await expect(currency.first()).toBeFocused();
+
     // The timeline expander column was an empty <th> (#514): a minor
     // finding, which the severity-gated audit below only logs.
     await expectNoViolationsOfRule(page, url, "empty-table-header");
@@ -846,6 +979,13 @@ test.describe("Accessibility", () => {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("12.34");
     await expect(amount).toHaveValue("12.34");
+    // Workaround for an axe-core defect (#669, #730): the filter chips
+    // (#1193) push the table down, so the table's horizontal scroller, a
+    // scroll region inside the scrolling <main>, has its midpoint past the
+    // fold at 1280 by 720, and color-contrast throws on the first header
+    // instead of checking the page. Upstream and the measurement are on
+    // fitToViewport.
+    await fitToViewport(page, page.locator("main"));
     await expectNoSeriousA11yViolations(
       page,
       "/dashboard/payments with the refund question open",

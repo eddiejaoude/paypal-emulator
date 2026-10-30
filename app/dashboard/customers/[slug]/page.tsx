@@ -30,6 +30,9 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
+/** The saved methods heading, where focus goes after Forget removes a row. */
+const SAVED_METHODS_HEADING_ID = "saved-methods-heading";
+
 // ─── Timeline colours ──────────────────────────────────────────────────────────
 
 const DOT: Record<CustomerTimelineEvent["color"], string> = {
@@ -456,7 +459,15 @@ export default async function CustomerDetailPage({ params }: PageProps) {
 
       {/* Saved payment methods (Payment Method Tokens v3) */}
       <section>
-        <SectionLabel className="mb-3">Saved payment methods</SectionLabel>
+        {/* Focusable by script only: where focus lands when Forget removes
+            the row it was in, rather than dropping to <body> (#1193). */}
+        <SectionLabel
+          id={SAVED_METHODS_HEADING_ID}
+          tabIndex={-1}
+          className="mb-3 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+        >
+          Saved payment methods
+        </SectionLabel>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] text-sm">
@@ -528,6 +539,7 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                     <td className="px-5 py-4 text-right">
                       <DeleteSavedMethod
                         tokenId={method.id}
+                        headingId={SAVED_METHODS_HEADING_ID}
                         label={
                           method.sourceType === "CARD"
                             ? `${method.cardBrand ?? "card"} ···· ${method.cardLastDigits ?? ""}`.trim()

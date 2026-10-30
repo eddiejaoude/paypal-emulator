@@ -22,7 +22,12 @@ import { Button } from "@/components/ui/button";
 import { EmptyRow, NoActions } from "@/components/ui/empty-state";
 import { MissingRecordNotice } from "@/components/ui/missing-record-notice";
 import { PaymentActions } from "@/components/dashboard/payment-actions";
-import { PaymentsFilter } from "@/components/dashboard/payments-filter";
+import {
+  paymentFilterParams,
+  paymentsHref,
+  PaymentsFilter,
+} from "@/components/dashboard/payments-filter";
+import type { PaymentFacets, PaymentFilters } from "@/lib/sync-store";
 import type { TransactionSearchFilters } from "@/lib/transaction-filters";
 import { Pagination } from "@/components/ui/pagination";
 import { RovingRow, RovingRowsProvider } from "@/components/ui/roving-rows";
@@ -148,7 +153,7 @@ interface Props {
   /** Payment id that no longer exists — shown as a notice (from ?missing=). */
   missingId?: string | null;
   /** Active URL filters, preserved by pagination links. */
-  filters: { q?: string; from?: string; to?: string };
+  filters: PaymentFilters;
   offline: boolean;
   /** True when rows come from a real Transaction Search sync — the page then
    * says so instead of calling reporting rows "orders". */
@@ -166,6 +171,8 @@ interface Props {
   syncFilters: TransactionSearchFilters;
   /** Currencies present in the stored rows, offered in the currency filter. */
   currencies: string[];
+  /** The statuses and kinds the table holds, offered as filter chips. */
+  facets: PaymentFacets;
 }
 
 export function PaymentsClient({
@@ -183,14 +190,11 @@ export function PaymentsClient({
   emptyHint,
   syncFilters,
   currencies,
+  facets,
 }: Props) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const hasFilters = !!(filters.q || filters.from || filters.to);
-  const filterParams: Record<string, string> = {
-    ...(filters.q ? { q: filters.q } : {}),
-    ...(filters.from ? { from: filters.from } : {}),
-    ...(filters.to ? { to: filters.to } : {}),
-  };
+  const filterParams = paymentFilterParams(filters);
+  const hasFilters = Object.keys(filterParams).length > 0;
 
   /**
    * An observation is a real row even before a sync has ever succeeded: the
@@ -207,10 +211,7 @@ export function PaymentsClient({
     );
 
   /** Back to the first page, keeping whatever filters are in play. */
-  const filterQuery = new URLSearchParams(filterParams).toString();
-  const firstPageHref = filterQuery
-    ? `/dashboard/payments?${filterQuery}`
-    : "/dashboard/payments";
+  const firstPageHref = paymentsHref(filters);
 
   // Which "nothing here" this is. Order matters: a reversed range and a page
   // past the last one are faults in the REQUEST, each with its own way out,
@@ -239,7 +240,7 @@ export function PaymentsClient({
       : hasFilters
         ? {
             message: "No payments match your filters.",
-            hint: "Adjust the search or date range, or clear the filters.",
+            hint: "Adjust the search, dates or chips, or clear the filters.",
           }
         : {
             message: "No payments yet.",
@@ -275,13 +276,13 @@ export function PaymentsClient({
 
       {missingId && <MissingRecordNotice id={missingId} />}
 
-      {/* Search + date filters */}
+      {/* Search, date and chip filters, and the PayPal sync scope */}
       <PaymentsFilter
-        initialQ={filters.q ?? ""}
-        initialFrom={filters.from ?? ""}
-        initialTo={filters.to ?? ""}
+        filters={filters}
+        facets={facets}
         syncFilters={syncFilters}
         currencies={currencies}
+        offline={offline}
       />
 
       {/* Table */}

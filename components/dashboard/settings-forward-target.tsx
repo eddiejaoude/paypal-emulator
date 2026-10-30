@@ -19,8 +19,7 @@
  * set the whole control is locked instead, with the reason on screen, because
  * then nothing typed here can take effect.
  */
-
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { saveForwardTarget } from "@/app/actions/webhook";
 import { Button } from "@/components/ui/button";
@@ -42,6 +41,7 @@ export function ForwardTargetForm({
   current,
   source,
   shadowed,
+  fieldRef,
 }: {
   /** The target in effect, or "" when there is none. */
   current: string;
@@ -53,6 +53,12 @@ export function ForwardTargetForm({
    * field says so rather than leaving it to surprise anyone.
    */
   shadowed: string | null;
+  /**
+   * The URL field, for a control beside the form that has to send focus
+   * here: Connect's "Fire at my handler" refused for want of a target
+   * (#1248). The form's own refusal focuses the same element.
+   */
+  fieldRef?: RefObject<HTMLInputElement | null>;
 }) {
   const stored = source === "settings" ? current : "";
   const [draft, setDraft] = useState(stored);
@@ -70,7 +76,8 @@ export function ForwardTargetForm({
   // Which submit this is. The refusal is keyed by it, so every refused press
   // mounts a fresh alert and is announced, even when the words repeat.
   const [attempt, setAttempt] = useState(0);
-  const field = useRef<HTMLInputElement>(null);
+  const ownField = useRef<HTMLInputElement>(null);
+  const field = fieldRef ?? ownField;
   const { run, isPending, error } = useServerAction({
     fallbackError:
       "PayPal Emulator could not save the forward target. Reload the page to see which target is set, then try again.",
@@ -86,7 +93,7 @@ export function ForwardTargetForm({
   // attempt so a second refusal with the same words still moves focus back.
   useEffect(() => {
     if (error) field.current?.focus();
-  }, [error, attempt]);
+  }, [error, attempt, field]);
 
   function submit(value: string) {
     // A second press while one save is in flight is ignored here rather

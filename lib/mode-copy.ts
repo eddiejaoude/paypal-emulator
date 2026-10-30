@@ -210,6 +210,13 @@ export const FORWARD_TARGET_HREF =
 export const SET_FORWARD_TARGET_NEXT_STEP = `Set your handler's URL as ${FORWARD_TARGET_LOCATION}.`;
 
 /**
+ * The `endpoint` the fire action names when it refuses for want of a forward
+ * target: the one refusal that names no URL, and the one Connect's fire
+ * control answers by moving focus to its forward target field (#1248).
+ */
+export const NO_FORWARD_TARGET_ENDPOINT = "forward target";
+
+/**
  * Where a link to "add a sandbox app" lands: the Settings section that holds
  * the "Add sandbox app" button and the stored profiles. The header's "+"
  * opens a sheet with no address of its own, so this is the add control a

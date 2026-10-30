@@ -65,7 +65,7 @@ The CLI is a thin client to PayPal Emulator's own API, so there is exactly one c
 | `npm run catalog:plan -- <env>`   | dry-run diff: what apply would change, no writes          |
 | `npm run catalog:apply -- <env>`  | reconcile the environment with the file                   |
 
-You can also do all of this from the **Catalog** page in the dashboard: browse the catalog, see the diff, and click **Apply to offline emulator** or **Apply to sandbox**. The button and the status banner always name the environment they mean.
+You can also do all of this from the **Catalog** page in the dashboard: browse the catalog, see the diff, and click **Apply to offline emulator** or **Apply to sandbox**. The button and the status banner always name the environment they mean. **Apply to sandbox** asks first, naming how many changes it will make, because PayPal has no delete for billing plans or catalog products: a plan created by mistake stays in your sandbox account. Answer **Yes, apply**, or **Keep** (or Escape) to back out. **Apply to offline emulator** applies on one click, since nothing leaves your machine.
 
 Both the CLI and the page go through `/api/catalog/*`, which only answers requests addressed to **localhost** and refuses any that carry a non-loopback `Origin` (the same gate the MCP endpoint uses). Apply reconciles a real sandbox, so a page you happen to visit must not be able to drive it.
 

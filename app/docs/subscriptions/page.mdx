@@ -51,7 +51,7 @@ Plans can carry a TRIAL billing cycle: one seeded plan has a 14-day free trial, 
 
 ## The renewal quirk every handler gets wrong
 
-Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` (a v1 _sale_ resource) with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. The local emulator, seeds, and scripted scenarios all reproduce this faithfully.
+Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` (a v1 _sale_ resource) with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. The local emulator, seeds, and scripted scenarios all reproduce this faithfully. The handler in [Connect](/dashboard/connect), step 2, has the branch for Next.js, Laravel and Django: it extends the subscription named by `billing_agreement_id`, does nothing for a sale without one (a one-off payment), and flags `BILLING.SUBSCRIPTION.PAYMENT.FAILED` without revoking access.
 
 ## Dunning: the outstanding balance
 
@@ -85,7 +85,7 @@ Real subscriptions live on real time; offline, every `ACTIVE` subscriber carries
 - **Fail payment** simulates PayPal exhausting its payment retries: fires `BILLING.SUBSCRIPTION.PAYMENT.FAILED` followed by `BILLING.SUBSCRIPTION.SUSPENDED`. (A failed payment alone does not suspend a subscription. PayPal retries per the plan's `payment_preferences` and only suspends when it gives up, which is exactly the event sequence your handler must cope with.)
 - **Refund last payment** refunds the most recent renewal: fires `PAYMENT.SALE.REFUNDED`, and that cycle then reads `REFUNDED` in the transaction list. Refuses when there is no payment to refund, or when the last one is already refunded.
 - **Reverse last payment** is PayPal taking the most recent renewal back (a chargeback, or a funding reversal): fires `PAYMENT.SALE.REVERSED`. No API call produces this one.
-- **Expire term** runs the term out: the subscription becomes `EXPIRED` and `BILLING.SUBSCRIPTION.EXPIRED` fires, the event that must end access. Terminal: an expired subscription cannot be reactivated, which is why rehearsing it matters. This is also why `BILLING.SUBSCRIPTION.EXPIRED` is now a **simulatable** type in the [coverage report](/docs/webhooks) instead of one that could never leave "Never seen".
+- **Expire term** runs the term out: the subscription becomes `EXPIRED` and `BILLING.SUBSCRIPTION.EXPIRED` fires, the event that must end access. Terminal: an expired subscription cannot be reactivated, which is why rehearsing it matters, and why it asks first in the row, as **Cancel subscription** does: **Yes, expire** ends the term, **Keep** (or Escape) backs out to the Simulate menu's button. This is also why `BILLING.SUBSCRIPTION.EXPIRED` is now a **simulatable** type in the [coverage report](/docs/webhooks) instead of one that could never leave "Never seen".
 
 `APPROVAL_PENDING` subscribers get an **Approve** button (the buyer approval simulation) plus Cancel subscription. `APPROVED` ones (a future `start_time`) get **Start billing**, which reaches the start date and fires `BILLING.SUBSCRIPTION.ACTIVATED`.
 
