@@ -23,6 +23,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/guides/test-your-webhook-handler", "Test your webhook handler"],
   ["/docs/guides/run-in-ci", "Run in CI"],
   ["/docs/guides/troubleshooting", "Troubleshooting"],
+  ["/docs/guides/vs-code", "VS Code recipe"],
   ["/docs/emulator", "Emulator API coverage and behavior"],
   ["/docs/compatibility", "Compatibility evidence"],
   ["/docs/failure-simulation", "Failure simulation"],
@@ -37,7 +38,6 @@ const PAGES: Array<[string, string]> = [
   ["/docs/cassettes", "Cassettes: record & replay"],
   ["/docs/mcp", "MCP server"],
   ["/docs/control-api", "Control API"],
-  ["/docs/guides/vs-code", "VS Code recipe"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
 ];

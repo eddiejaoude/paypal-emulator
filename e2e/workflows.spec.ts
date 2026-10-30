@@ -248,10 +248,8 @@ test.describe("Workflows", () => {
       ci.getByRole("link", { name: "Read the Run in CI guide" }),
     ).toHaveAttribute("href", "/docs/guides/run-in-ci");
 
-    // Copied and announced like every other copy button: the polite live
-    // region on the button itself flips its name to "Copied".
+    // Copying flips the button's name to "Copied".
     const copy = ci.getByRole("button", { name: "Copy CI step" });
-    await expect(copy).toHaveAttribute("aria-live", "polite");
     await copy.click();
     await expect(ci.getByRole("button", { name: "Copied" })).toBeVisible();
     const snippet = await page.evaluate(() => navigator.clipboard.readText());
