@@ -13,8 +13,13 @@ import {
 import { fmtIsoLondon } from "@/lib/format";
 import { getTunnelStatus } from "@/app/actions/tunnel";
 import { getUnverifiedForwardOverride, hasForwardUrl } from "@/lib/env";
-import { deleteWebhookEndpoint } from "@/app/actions/webhook";
+import type { WebhookEvent } from "@/types";
+import {
+  deleteWebhookEndpoint,
+  getWebhookEventDetail,
+} from "@/app/actions/webhook";
 import { getCoverageReport } from "@/lib/coverage";
+import { firstParam } from "@/lib/search-params";
 import { HandlerCoverage } from "@/components/dashboard/handler-coverage";
 import { WebhooksClient } from "@/components/dashboard/webhooks";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
@@ -31,6 +36,29 @@ import { navLabel } from "@/components/layout/nav-items";
 export const metadata: Metadata = { title: navLabel("webhooks") };
 
 const PAGE_SIZE = 20;
+
+/**
+ * The `?event=` deep link's event in full, or `null` for the drawer's "This
+ * event could not be loaded" state.
+ *
+ * A failed read is that state too, not the page's error boundary. Before the
+ * page read this event (#923) the drawer fetched it and turned any throw
+ * into that message, with the feed and endpoints still on screen; letting
+ * the throw reject the page's `Promise.all` instead would take all of them
+ * down for one event. The failure is logged, because the drawer's sentence
+ * is all the developer sees of it.
+ */
+async function readDeepLinkedEvent(id: string): Promise<WebhookEvent | null> {
+  try {
+    return await getWebhookEventDetail(id);
+  } catch (err) {
+    console.warn(
+      `[paypal-emulator] could not read webhook event ${id} for the ?event= deep link; the drawer says it could not be loaded.`,
+      err,
+    );
+    return null;
+  }
+}
 
 /**
  * What the list says it is while it holds the deliveries behind one count on
@@ -53,7 +81,7 @@ export default async function WebhooksPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    event?: string;
+    event?: string | string[];
     page?: string;
     health?: string;
     from?: string;
@@ -63,12 +91,15 @@ export default async function WebhooksPage({
   // ?event=<id> deep-links straight into the payload drawer (used by Cmd+K
   // search results). Reading searchParams also keeps this page dynamic.
   const {
-    event,
+    event: rawEvent,
     page: pageParam,
     health: healthParam,
     from,
     to,
   } = await searchParams;
+  // A repeated ?event= arrives as an array, which a SQL bind rejects:
+  // firstParam keeps one bounded value, as the Subscriptions page does.
+  const event = firstParam(rawEvent);
   const override = getUnverifiedForwardOverride();
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
   // A count on the Health page links here with its outcome and window. An
@@ -76,25 +107,37 @@ export default async function WebhooksPage({
   const parsed = parseHealthFilter({ health: healthParam, from, to });
   const healthFilter = parsed && parsed.metric !== "api" ? parsed : null;
 
-  const [stored, filtered, recentEvents, endpoints, tunnelState, coverage] =
-    await Promise.all([
-      // The Total Events tile counts every stored event whatever the feed is
-      // narrowed to, so a filtered page asks for that count with a page of no
-      // rows rather than reading twenty it would not show.
-      listWebhookEventsPage(
-        healthFilter ? 1 : page,
-        healthFilter ? 0 : PAGE_SIZE,
-      ),
-      healthFilter
-        ? listWebhookEventsForHealth(healthFilter, page, PAGE_SIZE)
-        : null,
-      // Recent (≤200) events for the delivery stats — payloads stay on the
-      // server; only the numbers below reach the client.
-      listWebhookEvents(),
-      listWebhookEndpoints(),
-      getTunnelStatus(),
-      getCoverageReport(),
-    ]);
+  const [
+    stored,
+    filtered,
+    recentEvents,
+    endpoints,
+    tunnelState,
+    coverage,
+    deepLinkedEvent,
+  ] = await Promise.all([
+    // The Total Events tile counts every stored event whatever the feed is
+    // narrowed to, so a filtered page asks for that count with a page of no
+    // rows rather than reading twenty it would not show.
+    listWebhookEventsPage(
+      healthFilter ? 1 : page,
+      healthFilter ? 0 : PAGE_SIZE,
+    ),
+    healthFilter
+      ? listWebhookEventsForHealth(healthFilter, page, PAGE_SIZE)
+      : null,
+    // Recent (≤200) events for the delivery stats — payloads stay on the
+    // server; only the numbers below reach the client.
+    listWebhookEvents(),
+    listWebhookEndpoints(),
+    getTunnelStatus(),
+    getCoverageReport(),
+    // The deep-linked event in full, so the drawer opens on its content in
+    // this render rather than on "Loading event…" until a Server Action
+    // round trip after hydration answers (#923). Only that one payload is
+    // sent; a row opened from the feed still fetches its own.
+    event ? readDeepLinkedEvent(event) : undefined,
+  ]);
 
   // Four independent states, counted separately — a delivery PayPal Emulator refused
   // to forward is not a handler failure, and must never be reported as one.
@@ -144,6 +187,7 @@ export default async function WebhooksPage({
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
       initialEventId={event ?? null}
+      initialEvent={deepLinkedEvent}
       healthFilter={
         healthFilter && filtered
           ? {

@@ -120,8 +120,10 @@ export async function updateWebhookEndpointEvents(
 
 /**
  * Full detail (including the payload) for one webhook event. The event list
- * ships payload-free summaries to the client; the drawer fetches this on open,
- * so 200 full payloads are never serialised into the page at once.
+ * ships payload-free summaries to the client; the drawer fetches this when a
+ * row is opened, and the Webhooks page calls it on the server for a `?event=`
+ * deep link (#923). Either way a page carries at most the one inspected
+ * event's payload, never the 200 in the feed.
  */
 export async function getWebhookEventDetail(
   id: string,
