@@ -21,15 +21,22 @@ import {
   refuseInSnapshot,
 } from "@/app/actions/result";
 import { handleEmulatorRequest } from "@/lib/emulator/handlers";
-import type { EmulatorResponse } from "@/lib/emulator/wire";
+import { asObject, type EmulatorResponse } from "@/lib/emulator/wire";
 import { getApprovalContext } from "@/lib/emulator/approval-context";
 import {
   approvalRedirectUrl,
   type IgnoredReturnUrl,
 } from "@/lib/approval-redirect";
 import { errorBodyMessage } from "@/lib/paypal-errors";
+import { APPROVAL_NOT_FOUND_NEXT_STEP } from "@/lib/mode-copy";
 
 export type ApproveOrderResult = ActionResult<{
+  /**
+   * What the emulator's approve handler said happened: approved, already
+   * approved, or "is <STATUS>: nothing to approve". The approval page shows
+   * its own copy; the MCP approval tools hand this to the agent (#1185).
+   */
+  message?: string;
   /** Where to send the buyer after approval (return_url flow), if anywhere. */
   returnUrl?: string;
   /** A return_url the create sent and PayPal Emulator refused to follow. */
@@ -72,6 +79,16 @@ export async function approveOrderAction(
   } catch (err) {
     return failThrown("approve that", err);
   }
+  const { message } = asObject(res.body);
+  if (res.status === 404 && typeof message === "string" && message) {
+    // The approve handler's notFound (lib/emulator/wire.ts) names the id in
+    // `message` ("Order ORD-… not found"); its `details` carry PayPal's
+    // generic sentence, which names nothing. Which id was wrong is the
+    // useful half for the page and for an agent's approve tool (#1185), and
+    // the next step is the approval card's own (#495: a refusal here says
+    // what to do, not only what failed).
+    return fail(`${message}. ${APPROVAL_NOT_FOUND_NEXT_STEP}`);
+  }
   if (res.status !== 200) {
     return fail(errorBodyMessage(res.body, APPROVAL_REFUSED));
   }
@@ -85,6 +102,7 @@ export async function approveOrderAction(
   const { returnUrl, ignoredReturnUrl } = getApprovalContext(token);
   return {
     success: true,
+    message: typeof message === "string" ? message : undefined,
     returnUrl: returnUrl
       ? approvalRedirectUrl(returnUrl, token, "approved")
       : undefined,

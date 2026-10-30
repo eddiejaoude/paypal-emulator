@@ -390,6 +390,59 @@ test.describe("MCP endpoint", () => {
     );
   });
 
+  test("an agent creates, approves and captures an order with no browser, told how by initialize (#1185)", async ({
+    page,
+    request,
+  }) => {
+    await enableMcp(page);
+
+    // What the agent is told on connecting: the order of operations and
+    // where to point the app under test.
+    const init = await rpc(request, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "e2e", version: "0" },
+    });
+    const { instructions } = (await init.json()).result as {
+      instructions: string;
+    };
+    expect(instructions).toContain("Call get_status first");
+    expect(instructions).toMatch(/PAYPAL_API_BASE=http:\/\/\S+\/api\/paypal/);
+    expect(instructions).toContain("approve_order");
+    expect(instructions).toContain("/docs/mcp");
+
+    const created = await callTool<{ meta: { orderId: string } }>(
+      request,
+      "create_order",
+      { amount: "24.00" },
+    );
+    const orderId = created.meta.orderId;
+
+    // A buyer has not approved it yet, so the cancel leg is open: nothing
+    // changes, and there is no cancel_url to send the buyer to.
+    const cancelled = await callTool<{ changed: boolean; cancelUrl: unknown }>(
+      request,
+      "cancel_approval",
+      { token: orderId },
+    );
+    expect(cancelled).toMatchObject({ changed: false, cancelUrl: null });
+
+    const approved = await callTool<{ message: string; returnUrl: unknown }>(
+      request,
+      "approve_order",
+      { orderId },
+    );
+    expect(approved.message).toContain(`order ${orderId} is APPROVED`);
+    expect(approved.returnUrl).toBeNull();
+
+    const captured = await callTool<{ responseBody: { status: string } }>(
+      request,
+      "capture_order",
+      { orderId },
+    );
+    expect(captured.responseBody.status).toBe("COMPLETED");
+  });
+
   test.describe("under prefers-reduced-motion", () => {
     test.use({ contextOptions: { reducedMotion: "reduce" } });
 

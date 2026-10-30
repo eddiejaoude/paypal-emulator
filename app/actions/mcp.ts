@@ -12,12 +12,17 @@
  */
 
 import { assertLocalRequest } from "@/app/actions/result";
-import { setMcpEnabled } from "@/lib/mcp/enabled";
+import { mcpPinnedByEnv, setMcpEnabled } from "@/lib/mcp/enabled";
 
 export async function toggleMcp(enabled: boolean): Promise<boolean> {
   // This action gates the MCP endpoint's exposure, so it takes the same
   // loopback-Host + loopback-Origin gate the endpoint itself enforces.
   await assertLocalRequest("MCP toggle");
+  // PAYPAL_EMULATOR_MCP=1 holds the endpoint on whatever is stored, so a
+  // write here would change nothing the route reads and would only surface
+  // after a restart without the variable. The chip shows the pin instead of
+  // a disable button; this answers the state that actually holds.
+  if (mcpPinnedByEnv()) return true;
   await setMcpEnabled(enabled);
   return enabled;
 }
