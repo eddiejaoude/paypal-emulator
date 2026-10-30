@@ -3,28 +3,37 @@ import {
   authenticationFailure,
   basicCredentials,
   bearerToken,
+  insufficientPermissions,
+  issueLoginTokens,
   issueToken,
   MAX_TOKENS,
   oauthError,
   restAuthFailure,
-  tokenIsValid,
+  revokeToken,
+  tokenRecord,
   TOKEN_TTL_SECONDS,
 } from "@/lib/emulator/auth";
 import { emulatorAuthFailure } from "@/lib/emulator/handlers/router";
 
 /**
  * The emulator's OAuth internals: a token is honoured only until it expires,
- * only if this emulator minted it, and the store that remembers them is
- * bounded — the three properties the 401 gate rests on, none of which an e2e
- * test can see from outside.
+ * only if this emulator minted it, only as the KIND it was minted as, and the
+ * store that remembers them is bounded — the properties the 401 and 403
+ * gates rest on, none of which an e2e test can see from outside.
  */
 
-describe("issueToken / tokenIsValid", () => {
-  it("mints a token this emulator then recognises", () => {
+const GRANT = {
+  clientId: "auth-test-client",
+  userId: "emulator-user-avery",
+  scopes: ["openid"] as const,
+};
+
+describe("issueToken / tokenRecord", () => {
+  it("mints a merchant token this emulator then recognises", () => {
     const { accessToken, expiresIn } = issueToken();
     expect(accessToken).toMatch(/OFFLINE-/);
     expect(expiresIn).toBe(TOKEN_TTL_SECONDS);
-    expect(tokenIsValid(accessToken)).toBe(true);
+    expect(tokenRecord(accessToken)?.kind).toBe("merchant");
   });
 
   it("honours a caller-supplied lifetime", () => {
@@ -33,13 +42,13 @@ describe("issueToken / tokenIsValid", () => {
   });
 
   it("rejects a token it never minted", () => {
-    expect(tokenIsValid("A21AA-NEVER-ISSUED")).toBe(false);
+    expect(tokenRecord("A21AA-NEVER-ISSUED")).toBeNull();
   });
 
   it("rejects a token past its expiry", () => {
     // A lifetime already in the past: expired the instant it was minted.
     const { accessToken } = issueToken(-1);
-    expect(tokenIsValid(accessToken)).toBe(false);
+    expect(tokenRecord(accessToken)).toBeNull();
   });
 
   it("keeps the first token valid after 500 more are minted (issue #1334)", () => {
@@ -47,7 +56,7 @@ describe("issueToken / tokenIsValid", () => {
     // one per call; the cached one must still be honoured.
     const first = issueToken().accessToken;
     for (let i = 0; i < 500; i++) issueToken();
-    expect(tokenIsValid(first)).toBe(true);
+    expect(tokenRecord(first)).not.toBeNull();
   });
 });
 
@@ -74,8 +83,8 @@ describe("the token store at its bound", () => {
     const first = issueToken().accessToken;
     mintLive(MAX_TOKENS - 2);
     const last = issueToken().accessToken;
-    expect(tokenIsValid(first)).toBe(true);
-    expect(tokenIsValid(last)).toBe(true);
+    expect(tokenRecord(first)).not.toBeNull();
+    expect(tokenRecord(last)).not.toBeNull();
   });
 
   it("full, an expired token is forgotten before the oldest live one", () => {
@@ -89,8 +98,8 @@ describe("the token store at its bound", () => {
     // The short-lived token's own rejection proves nothing here: it is past
     // its expiry either way. The witness is the oldest live token surviving
     // a mint into a full store, which the old oldest-first eviction dropped.
-    expect(tokenIsValid(oldestLive)).toBe(true);
-    expect(tokenIsValid(next)).toBe(true);
+    expect(tokenRecord(oldestLive)).not.toBeNull();
+    expect(tokenRecord(next)).not.toBeNull();
   });
 
   it("full of live tokens, the one closest to expiry is forgotten and answers invalid_token", () => {
@@ -116,6 +125,64 @@ describe("the token store at its bound", () => {
     });
     expect(gate(oldestLive)).toBeNull();
     expect(gate(next)).toBeNull();
+  });
+
+  it("full, a login token minted into it takes the same bound and order", () => {
+    const soonest = issueToken(3600).accessToken;
+    mintLive(MAX_TOKENS - 1);
+
+    const login = issueLoginTokens(GRANT, 28800).accessToken;
+
+    expect(tokenRecord(soonest)).toBeNull();
+    expect(tokenRecord(login)?.kind).toBe("login");
+  });
+});
+
+describe("issueLoginTokens", () => {
+  it("mints a login token bound to its grant, plus an unstored refresh token", () => {
+    const minted = issueLoginTokens(GRANT, 28800);
+    expect(minted.expiresIn).toBe(28800);
+    expect(minted.accessToken).toMatch(/^A21AA-LOGIN-OFFLINE-/);
+    expect(minted.refreshToken).toMatch(/^R23AA-LOGIN-OFFLINE-/);
+    expect(minted.refreshToken).not.toBe(minted.accessToken);
+    expect(tokenRecord(minted.accessToken)).toEqual({
+      kind: "login",
+      expiresAt: expect.any(Number),
+      grant: GRANT,
+    });
+    // Shape only: the refresh grant is out of scope, so nothing honours it.
+    expect(tokenRecord(minted.refreshToken)).toBeNull();
+  });
+
+  it("mints a different, unguessable pair every time (boundary: two in a row)", () => {
+    const a = issueLoginTokens(GRANT, 60);
+    const b = issueLoginTokens(GRANT, 60);
+    expect(a.accessToken).not.toBe(b.accessToken);
+    // 32 CSPRNG bytes as base64url: 43 characters after the prefix.
+    expect(a.accessToken.replace("A21AA-LOGIN-OFFLINE-", "")).toHaveLength(43);
+  });
+
+  it("expires a login token like any other (boundary: lifetime already past)", () => {
+    const { accessToken } = issueLoginTokens(GRANT, -1);
+    expect(tokenRecord(accessToken)).toBeNull();
+  });
+
+  it("revokeToken makes a live token unknown", () => {
+    const { accessToken } = issueLoginTokens(GRANT, 60);
+    revokeToken(accessToken);
+    expect(tokenRecord(accessToken)).toBeNull();
+  });
+});
+
+describe("insufficientPermissions", () => {
+  it("is PayPal's 403 NOT_AUTHORIZED envelope with PERMISSION_DENIED", () => {
+    const { status, body } = insufficientPermissions();
+    expect(status).toBe(403);
+    expect(body).toMatchObject({
+      name: "NOT_AUTHORIZED",
+      details: [{ issue: "PERMISSION_DENIED" }],
+      debug_id: expect.stringMatching(/^mock-/),
+    });
   });
 });
 

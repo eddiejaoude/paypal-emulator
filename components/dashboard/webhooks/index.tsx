@@ -10,7 +10,11 @@
 
 import React, { useCallback, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import type { WebhookEventSummary, WebhookEndpoint } from "@/types";
+import type {
+  WebhookEvent,
+  WebhookEventSummary,
+  WebhookEndpoint,
+} from "@/types";
 import type { DeleteWebhookResult } from "@/app/actions/webhook";
 import { ForwardStatus } from "@/components/dashboard/webhooks/forward-status";
 import { CoverageStrip } from "@/components/dashboard/webhooks/coverage-strip";
@@ -140,6 +144,18 @@ interface Props {
   activeTunnelWebhookId: string | null;
   onDeleteEndpoint: (id: string) => Promise<DeleteWebhookResult>;
   /**
+   * The `?event=` id the page was rendered with: the id `initialEvent`
+   * belongs to. The open drawer itself is read from the URL, not from this.
+   */
+  initialEventId?: string | null;
+  /**
+   * That event in full, read on the server with the page so the deep link
+   * opens on its content (`null` when the id names no event). Handed to the
+   * drawer for the open the URL asked for and no other: once that drawer
+   * closes, or a row is picked, every open from the feed fetches.
+   */
+  initialEvent?: WebhookEvent | null;
+  /**
    * Set while the feed holds the deliveries behind one count on the Health
    * page (#353): what the list is, how many it holds, and the query that
    * keeps it on paging. `total` above still counts every stored event, which
@@ -165,6 +181,8 @@ export function WebhooksClient({
   overrideActive,
   activeTunnelWebhookId,
   onDeleteEndpoint,
+  initialEventId = null,
+  initialEvent,
   healthFilter = null,
 }: Props) {
   const searchParams = useSearchParams();
@@ -182,9 +200,17 @@ export function WebhooksClient({
   // closed in place instead, because popping would leave the page. Cleared
   // on its first close; nothing after that was loaded with the document.
   const landedWithEvent = useRef(selectedId !== null);
+  // The server's copy is as old as the page load. A Retry forward in the
+  // deep-linked drawer re-reads the event and refreshes the page, but a row
+  // reopened before that refresh lands would remount on the stale copy, and
+  // a mounted drawer reads its seed once. So the seed is spent by the first
+  // close or pick, and from then on the drawer fetches like any other open
+  // (#923). Back to the deep-linked entry after that fetches too.
+  const [seedSpent, setSeedSpent] = useState(false);
 
   const openEvent = useCallback(
     (id: string) => {
+      setSeedSpent(true);
       // Every other parameter (page, health, from, to) is kept.
       const query = new URLSearchParams(searchParams.toString());
       query.set(WEBHOOK_EVENT_PARAM, id);
@@ -201,6 +227,7 @@ export function WebhooksClient({
   // drawer's focus effect depends on onClose, and re-running it would move
   // focus back into the dialog mid-close.
   const closeDrawer = useCallback(() => {
+    setSeedSpent(true);
     if (!landedWithEvent.current) {
       // The same as the browser's Back: the feed's URL comes back, and a
       // later Back leaves the page rather than reopening the drawer.
@@ -321,6 +348,11 @@ export function WebhooksClient({
       {selectedId && (
         <EventDrawer
           eventId={selectedId}
+          initialEvent={
+            seedSpent || selectedId !== initialEventId
+              ? undefined
+              : initialEvent
+          }
           onClose={closeDrawer}
           overrideActive={overrideActive}
         />

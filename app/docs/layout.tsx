@@ -31,7 +31,7 @@ export default function DocsLayout({
             href="/dashboard"
             className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
           >
-            ← Back to the dashboard
+            <span aria-hidden="true">←</span> Back to the dashboard
           </Link>
         </div>
       </aside>
@@ -47,7 +47,7 @@ export default function DocsLayout({
             href="/dashboard"
             className="ml-auto text-xs text-zinc-400 transition-colors hover:text-zinc-300"
           >
-            ← Dashboard
+            <span aria-hidden="true">←</span> Dashboard
           </Link>
         </DocsBrand>
         <DocsNavDisclosure />

@@ -117,6 +117,20 @@ describe("the shared feature list", () => {
   });
 
   /**
+   * Each landing card is one `<Link>` named by its whole content, title and
+   * description alike, so an arrow in either is read out as "right arrow"
+   * inside a link name (#866). The copy-arrows gate reads JSX, and this copy
+   * reaches the page through `{f.desc}`, where it cannot see it.
+   */
+  it("keeps arrow glyphs out of the landing cards, whose copy names a link", () => {
+    for (const card of LANDING_CARDS) {
+      expect(`${card.title} ${card.desc}`, card.title).not.toMatch(
+        /[\u2190\u2192\u2197]/,
+      );
+    }
+  });
+
+  /**
    * The two surfaces that describe the grid — the homepage and the matrix
    * page — must COUNT the cards, never remember the number. "The landing page
    * shows nine cards" was written when there were nine and would have stayed

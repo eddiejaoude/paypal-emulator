@@ -2,8 +2,10 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { holdNavigation } from "./support/hold-navigation";
-import { waitForRailHydrated } from "./support/nav-groups";
-import { waitForSoftNavigation } from "./support/navigation";
+import {
+  waitForShellHydrated,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import {
   NAV_GROUPS_COOKIE,
   serializeOpenNavGroups,
@@ -54,7 +56,7 @@ async function openOverview(
   await expect(
     page.getByRole("main").getByRole("heading", { name: "Overview" }),
   ).toBeVisible();
-  await waitForRailHydrated(page);
+  await waitForShellHydrated(page);
 }
 
 /** What a held navigation to Payments must show, from any entry point. */

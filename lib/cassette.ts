@@ -132,11 +132,15 @@ const ISO_INSTANT =
 function normaliseClock(value: unknown, key: string | null): unknown {
   if (Array.isArray(value)) return value.map((v) => normaliseClock(v, key));
   if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = normaliseClock(v, k);
-    }
-    return out;
+    // Object.fromEntries defines own properties, so a parsed `__proto__`
+    // field stays data; `out[k] = …` would hit Object.prototype's setter and
+    // drop it, and two bodies differing only there would share one key.
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+        k,
+        normaliseClock(v, k),
+      ]),
+    );
   }
   // Own keys only: CLOCK_KEYS is an object literal, so a key named
   // `constructor` would find Object's member and pass for a clock field.

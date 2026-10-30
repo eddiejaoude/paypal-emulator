@@ -27,6 +27,7 @@ import type * as WireModule from "@/lib/emulator/wire";
 import type { Order, Subscriber } from "@/types";
 import { at } from "../support/at";
 import { eventBus, PAYPAL_EMULATOR_TRANSFER } from "@/lib/event-bus";
+import { extractEventRefs } from "@/lib/event-mapping";
 
 tempDataDir("lifecycle", {
   environment: "offline",
@@ -125,6 +126,42 @@ describe("buildResourcePayload — captures", () => {
     expect(payload.supplementary_data).toEqual({
       related_ids: { order_id: "ORD-CAP001" },
     });
+  });
+
+  it("names the authorization of an AUTHORIZE order's capture, and still files it under the order (#916)", () => {
+    const { payload } = events.buildResourcePayload(
+      WEBHOOK_EVENTS.CAPTURE_COMPLETED,
+      { ...resource, intent: "AUTHORIZE", captureId: "CAP-CAP001-2" },
+    );
+    expect(payload.supplementary_data).toEqual({
+      related_ids: { order_id: "ORD-CAP001", authorization_id: "AUTH-CAP001" },
+    });
+    const links = payload.links as Array<{ rel: string; href: string }>;
+    expect(links.find((link) => link.rel === "up")?.href).toMatch(
+      /\/v2\/payments\/authorizations\/AUTH-CAP001$/,
+    );
+    // The `up` link no longer names the order; related_ids still does, and
+    // that is what files the delivery under it.
+    expect(
+      extractEventRefs(
+        JSON.stringify({ resource_type: "capture", resource: payload }),
+      ).relatedOrderId,
+    ).toBe("ORD-CAP001");
+
+    // Boundary: a CAPTURE order's capture (or one whose intent is unknown)
+    // names no authorization and links its order.
+    const own = events.buildResourcePayload(WEBHOOK_EVENTS.CAPTURE_COMPLETED, {
+      ...resource,
+      intent: "CAPTURE",
+    }).payload;
+    expect(own.supplementary_data).toEqual({
+      related_ids: { order_id: "ORD-CAP001" },
+    });
+    expect(
+      (own.links as Array<{ rel: string; href: string }>).find(
+        (link) => link.rel === "up",
+      )?.href,
+    ).toMatch(/\/v2\/checkout\/orders\/ORD-CAP001$/);
   });
 
   it("carries the fee breakdown on every settled capture, but not a pending one", () => {

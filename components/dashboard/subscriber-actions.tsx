@@ -506,7 +506,11 @@ export function SubscriberActions({
             size="sm"
             title="The plan does not change until the buyer approves. Open the approval page."
           >
-            Approve change →
+            {/* One flex item, so the Button's gap does not widen the space
+                before the arrow. The arrow is drawn, not read (#866). */}
+            <span>
+              Approve change <span aria-hidden="true">→</span>
+            </span>
           </ButtonLink>
         )}
         {status === "APPROVAL_PENDING" && offline && (

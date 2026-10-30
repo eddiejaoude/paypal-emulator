@@ -185,7 +185,10 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
         className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 transition-colors"
       >
         {glyph}
-        <span className="text-zinc-400">Webhooks →</span> {health.host}
+        <span className="text-zinc-400">
+          Webhooks <ForwardArrow />
+        </span>{" "}
+        {health.host}
       </div>
     );
   }
@@ -198,7 +201,10 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
         className="flex items-center gap-1.5 rounded-full border border-green-800 bg-green-950/40 px-3 py-1.5 text-xs text-green-400 transition-colors"
       >
         {glyph}
-        <span className="text-green-500/90">Webhooks →</span> {health.host}
+        <span className="text-green-500/90">
+          Webhooks <ForwardArrow />
+        </span>{" "}
+        {health.host}
       </div>
     );
   }
@@ -214,5 +220,20 @@ export function AppIndicator({ initial }: { initial: ForwardTargetHealth }) {
       {glyph}
       {health.host} · unreachable
     </Link>
+  );
+}
+
+/**
+ * The "→" between "Webhooks" and the host means "forwarded to", so it is
+ * drawn for the eye and said in words to a screen reader, which would
+ * otherwise read "Webhooks right arrow localhost" (#866). The explorer's
+ * external-link "↗" is the same pattern.
+ */
+function ForwardArrow() {
+  return (
+    <>
+      <span aria-hidden="true">→</span>
+      <span className="sr-only">forwarded to</span>
+    </>
   );
 }

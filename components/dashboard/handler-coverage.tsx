@@ -99,7 +99,7 @@ function StatusDetail({ row }: { row: CoverageRow }) {
           href={simulateHref(row.type)}
           className="text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
         >
-          Simulate one from the Test Lab →
+          Simulate one from the Test Lab <span aria-hidden="true">→</span>
         </Link>
       ) : (
         <span className="text-xs text-zinc-400">{row.hint}</span>
@@ -193,7 +193,7 @@ export function HandlerCoverage({
             href={FORWARD_TARGET_HREF}
             className="mt-2 inline-block text-xs text-blue-400 underline underline-offset-2 hover:text-blue-300"
           >
-            {SET_FORWARD_TARGET_ACTION} →
+            {SET_FORWARD_TARGET_ACTION} <span aria-hidden="true">→</span>
           </Link>
         </div>
       ) : (

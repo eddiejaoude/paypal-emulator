@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { collectRefusals, expectHydrated } from "./support/csp";
 
 /**
  * The Content Security Policy as the browser enforces it (#870).
@@ -75,23 +76,6 @@ async function storeHostileDelivery(
   });
   expect(res.status()).toBe(200);
   return id;
-}
-
-/** Every console line Chromium writes when the policy refuses something. */
-function collectRefusals(page: Page): string[] {
-  const refusals: string[] = [];
-  page.on("console", (msg) => {
-    if (/Content Security Policy/i.test(msg.text())) refusals.push(msg.text());
-  });
-  return refusals;
-}
-
-/**
- * The page's own bundle ran: Next's bootstrap sets `window.next` on
- * hydration, and its scripts only run if they carry the nonce.
- */
-async function expectHydrated(page: Page): Promise<void> {
-  await page.waitForFunction(() => "next" in window);
 }
 
 function directives(policy: string): Map<string, string> {

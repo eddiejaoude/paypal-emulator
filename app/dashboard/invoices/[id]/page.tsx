@@ -71,7 +71,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps) {
             href="/dashboard/invoices"
             className="text-xs text-zinc-400 transition-colors hover:text-zinc-200"
           >
-            ← Invoices
+            <span aria-hidden="true">←</span> Invoices
           </Link>
           <h1 className="mt-2 flex items-center gap-3 text-xl font-semibold text-zinc-50">
             {invoice.number}

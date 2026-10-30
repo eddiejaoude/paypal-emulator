@@ -1,0 +1,130 @@
+export const metadata = {
+  title: "Next.js login example",
+  description:
+    "A separate Next.js app that signs users in with Log in with PayPal through Better Auth, offline against PayPal Emulator and on PayPal's Sandbox.",
+};
+
+# Next.js login example
+
+`examples/nextjs-login` is a small Next.js app, Juniper Notes, that signs its users in with Log in with PayPal through [Better Auth](https://www.better-auth.com/). Offline it signs in through PayPal Emulator's [mock Log in with PayPal provider](/docs/log-in-with-paypal), with a synthetic identity and no PayPal account; one setting moves it to PayPal's Sandbox. It is a separate application on its own port, with its own `package.json`, lockfile, ESLint and TypeScript configuration, and it imports nothing from PayPal Emulator.
+
+The point is the same as the [checkout example](/docs/examples/nextjs-checkout)'s: the provider's own tests can pass while the thing you actually do, which is to configure an auth library with three URLs and a client, is broken. This app does that from a cold clone.
+
+## Versions
+
+Verified with the versions the example pins in `examples/nextjs-login/package.json`:
+
+| Package       | Version     | Why this one                                                                                                                                                                                                                                                            |
+| ------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `better-auth` | `1.7.14`    | Its `genericOAuth` plugin takes explicit URLs and an `accountSubject` that names the user-id field in one line. Auth.js is now maintained by the Better Auth team, who [recommend Better Auth for new projects](https://better-auth.com/blog/authjs-joins-better-auth). |
+| `next`        | `16.4.2`    | The same major as PayPal Emulator                                                                                                                                                                                                                                       |
+| Node.js       | 24 or later | Users are stored with Node's built-in `node:sqlite`, so no native database driver is installed                                                                                                                                                                          |
+
+`better-auth` 1.7.14 is MIT licensed and runs no install scripts. The dependency check is recorded on [#983](https://github.com/eddiejaoude/paypal-emulator/issues/983).
+
+## Run it
+
+The [example's README](https://github.com/eddiejaoude/paypal-emulator/blob/main/examples/nextjs-login/README.md#run-the-example) has the commands. In short: start PayPal Emulator offline with the example's client registered, from the repository root,
+
+```bash
+PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_LOGIN_CLIENTS='[{"client_id":"nextjs-login-demo","client_secret":"nextjs-login-demo-secret","redirect_uris":["http://127.0.0.1:2997/api/auth/callback/paypal"]}]' npm run dev
+```
+
+then install and start the app in a second terminal:
+
+```bash
+cd examples/nextjs-login
+npm ci
+npm run dev
+```
+
+It serves [127.0.0.1:2997](http://127.0.0.1:2997). Offline needs no environment file: the app defaults to PayPal Emulator at `http://127.0.0.1:2999` and to the demo client above.
+
+## The URLs it uses
+
+Everything that differs between PayPal Emulator and PayPal's Sandbox is in `examples/nextjs-login/src/lib/paypal-login.ts`. Offline the three provider URLs are:
+
+| Endpoint      | URL                                                                   |
+| ------------- | --------------------------------------------------------------------- |
+| Authorization | `http://127.0.0.1:2999/connect`                                       |
+| Token         | `http://127.0.0.1:2999/api/paypal/v1/oauth2/token`                    |
+| User info     | `http://127.0.0.1:2999/api/paypal/v1/identity/openidconnect/userinfo` |
+
+The consent page is PayPal Emulator's own page, and the two API calls go through the [recording proxy](/docs/api-proxy), so both appear on API Requests with the code and tokens masked. The client authenticates with HTTP Basic (`tokenEndpointAuth: { method: "client_secret_basic" }`), as PayPal's token service expects; Better Auth's default is to post the pair in the body.
+
+## Registering the callback
+
+Better Auth 1.7.14 serves every provider's callback at its core `/callback/:id` route under `/api/auth`, so this app's callback is:
+
+```text
+http://127.0.0.1:2997/api/auth/callback/paypal
+```
+
+That exact string is the `redirect_uris` entry above. The provider compares redirect URIs exactly, so if you change the app's origin with `BETTER_AUTH_URL`, register the new callback in `PAYPAL_EMULATOR_LOGIN_CLIENTS` too, and restart PayPal Emulator.
+
+## Signing in
+
+| Step                 | The app does                                                                                                                               | PayPal Emulator shows                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| "Log in with PayPal" | Better Auth redirects to `/connect` with `client_id=nextjs-login-demo`, `scope=openid profile email`, a `state` and an S256 PKCE challenge | The consent page, offering the three synthetic identities     |
+| Share an identity    | Nothing yet: the browser returns to `/api/auth/callback/paypal` with `code`, `scope` and `state`                                           | Nothing recorded: the code travels in the browser             |
+| Callback             | `POST /v1/oauth2/token` with Basic credentials, the code, the `redirect_uri` and the PKCE `code_verifier`                                  | The exchange on API Requests, with the code and tokens masked |
+| Read the user        | `GET /v1/identity/openidconnect/userinfo` with the login token                                                                             | The call on API Requests                                      |
+| Signed in            | Creates or finds the user, sets the session cookie, and the home page reads "You are signed in" with the name, email and PayPal id         |                                                               |
+
+Choosing "Deny and return to app" on the consent page lands back on the home page, still signed out, with "You chose not to sign in" and a way to try again. Better Auth's own callback errors, such as a reused or expired sign-in link, get their own sentence; the mapping is `examples/nextjs-login/src/lib/sign-in-errors.ts`.
+
+## The session it creates
+
+Better Auth stores a user, an account and a session in a SQLite file in the example's `.data` directory, one file per target: `.data/emulator.sqlite` offline and `.data/sandbox.sqlite` on Sandbox. A synthetic identity and a real Sandbox account can never meet in one user table.
+
+- **The account id is `user_id`.** `accountSubject` in `paypal-login.ts` takes the PayPal id from user info's `user_id` and refuses a profile without one, rather than falling back to `sub`. PayPal Emulator returns both with the same value; which one PayPal's Sandbox returns is not verified ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)). If Sandbox turns out to send only `sub`, that one function changes, and nothing else.
+- **Signing in again as the same identity finds the same user**, because Better Auth looks the account up by provider and account id. Each synthetic identity is a different user.
+- **No linking by email.** `accountLinking` is off in `examples/nextjs-login/src/lib/auth.ts`, so a PayPal identity is never joined to an existing user because the emails match. A synthetic identity's email proves nothing about who owns it.
+- **Logging out** ends the app's session only. PayPal Emulator keeps no session of its own to end.
+
+## Configuration
+
+Copy `examples/nextjs-login/.env.example` to `.env.local` only to override a default. Offline needs none of them.
+
+| Variable                                    | Default                                                  | Why you would set it                                                        |
+| ------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `PAYPAL_LOGIN_TARGET`                       | `emulator`                                               | `sandbox`, to sign in with PayPal's Sandbox                                 |
+| `PAYPAL_EMULATOR_URL`                       | `http://127.0.0.1:2999`                                  | PayPal Emulator on another port; only a loopback `http` address is accepted |
+| `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `nextjs-login-demo` / `nextjs-login-demo-secret` offline | Your sandbox app's pair; the sandbox target refuses to start without it     |
+| `BETTER_AUTH_URL`                           | `http://127.0.0.1:2997`                                  | The app on another origin, which also moves the callback                    |
+| `BETTER_AUTH_SECRET`                        | Better Auth's development default under `npm run dev`    | Required by `npm run start`; generate one with `openssl rand -base64 32`    |
+| `LOGIN_DATA_DIR`                            | `.data`                                                  | Keep the user databases somewhere else                                      |
+
+## Switching to PayPal Sandbox
+
+Set `PAYPAL_LOGIN_TARGET=sandbox` and your sandbox pair, and restart the app. Credentials alone are not enough, so check every row:
+
+| What changes          | PayPal Emulator                                              | PayPal Sandbox                                                                     |
+| --------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Authorization URL     | `http://127.0.0.1:2999/connect`                              | `https://www.sandbox.paypal.com/connect`                                           |
+| Token URL             | `http://127.0.0.1:2999/api/paypal/v1/oauth2/token`           | `https://api-m.sandbox.paypal.com/v1/oauth2/token`                                 |
+| User-info URL         | `.../api/paypal/v1/identity/openidconnect/userinfo`          | `https://api-m.sandbox.paypal.com/v1/identity/openidconnect/userinfo`              |
+| Client id and secret  | The demo pair, registered in `PAYPAL_EMULATOR_LOGIN_CLIENTS` | Your sandbox app's pair                                                            |
+| Callback registration | `redirect_uris` in `PAYPAL_EMULATOR_LOGIN_CLIENTS`           | The sandbox app's return URL, with Log in with PayPal enabled for the app          |
+| Who signs in          | A synthetic identity, no password                            | A sandbox personal account, on PayPal's pages                                      |
+| User database         | `.data/emulator.sqlite`                                      | `.data/sandbox.sqlite`, empty on first use                                         |
+| PKCE                  | Accepted                                                     | Not verified; set `pkce: false` in `paypal-login.ts` if Sandbox refuses it         |
+| User id field         | `user_id` and `sub`, equal                                   | Not verified ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)) |
+
+The Sandbox URLs are the ones PayPal documents. The README's [Sandbox section](https://github.com/eddiejaoude/paypal-emulator/blob/main/examples/nextjs-login/README.md#switch-to-paypal-sandbox) has the steps in order.
+
+## Validating it on its own
+
+The example carries its own gates and shares none of PayPal Emulator's:
+
+```bash
+cd examples/nextjs-login
+npm run format:check
+npm run lint
+npm run typecheck
+npm run build
+npm run test
+```
+
+`npm run test` runs the unit tests, then builds the app and runs its Playwright suite, which starts a real PayPal Emulator with the example's client registered and signs in end to end. The README's [validation section](https://github.com/eddiejaoude/paypal-emulator/blob/main/examples/nextjs-login/README.md#validate-independently) lists what each suite covers.

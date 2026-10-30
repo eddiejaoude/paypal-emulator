@@ -119,7 +119,7 @@ test.describe("Sync indicator, offline", () => {
     await page.goto("/dashboard");
     await page.getByRole("button", { name: /Sample data/ }).click();
     await expect(page.getByText(/Window: last \d+ days/)).toBeVisible();
-    await page.getByRole("link", { name: "Settings →" }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     await waitForSoftNavigation(page, /\/dashboard\/settings/);
   });
 });
