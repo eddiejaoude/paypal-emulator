@@ -354,6 +354,86 @@ export function decideFaultForward(
   };
 }
 
+// ─── The developer's handler verifying a delivery (#1268) ────────────────────
+
+/**
+ * What PayPal Emulator saw the developer's HANDLER do about a delivery's
+ * signature. Independent of `EventVerification`, which is PayPal Emulator's
+ * own verdict on the delivery: this one is the handler's.
+ *
+ *   verified       the handler's verify-webhook-signature call about this
+ *                  delivery answered SUCCESS.
+ *   failed         it answered FAILURE.
+ *   self-verified  the handler fetched the signing certificate while a
+ *                  forward of this delivery was in flight, and then accepted
+ *                  it: PayPal's self-verification method. PayPal Emulator
+ *                  cannot see the check itself, only the fetch, and a handler
+ *                  caches the certificate, so only the delivery that caused
+ *                  the fetch can carry this.
+ *
+ * NULL in the store, and null on a read, when nothing was seen.
+ */
+export type HandlerVerificationState = "verified" | "failed" | "self-verified";
+
+/**
+ * Why a verify-webhook-signature call answered FAILURE, worked out from the
+ * delivery PayPal Emulator signed (lib/emulator/verification-diagnosis.ts).
+ * PayPal's own answer gives no reason, and the wire body stays exactly as
+ * PayPal's: the reason travels in the `x-paypal-emulator-verification-reason`
+ * response header and in PayPal Emulator's own UI.
+ */
+export type VerificationFailureReason =
+  | "unknown-event"
+  | "unknown-transmission-id"
+  | "fault-case"
+  | "cert-scheme-mismatch"
+  | "transmission-time-mismatch"
+  | "webhook-id-mismatch"
+  | "body-modified"
+  | "signature-mismatch";
+
+/** One sentence per reason: what is wrong and what to send instead. */
+export const VERIFICATION_FAILURE_TEXT: Record<
+  VerificationFailureReason,
+  string
+> = {
+  "unknown-event":
+    "webhook_event.id is not an event PayPal Emulator delivered. Post back the body of a delivery you received.",
+  "unknown-transmission-id":
+    "transmission_id is not one this delivery was sent with. Use the PAYPAL-TRANSMISSION-ID header from the delivery.",
+  "fault-case":
+    "This delivery is a Test Lab fault case built to fail verification, so FAILURE is the correct answer.",
+  "cert-scheme-mismatch":
+    "cert_url or auth_algo is not what this delivery was sent with. Use the PAYPAL-CERT-URL and PAYPAL-AUTH-ALGO headers from the delivery.",
+  "transmission-time-mismatch":
+    "transmission_time is not the one this delivery was signed with. Use the PAYPAL-TRANSMISSION-TIME header from the delivery.",
+  "webhook-id-mismatch":
+    "webhook_id is not the endpoint id this delivery was signed for. Use the x-paypal-emulator-webhook-id header from the delivery.",
+  "body-modified":
+    "webhook_event is not the body you received, byte for byte. Post it back exactly as received: parsing and re-serializing it can change it.",
+  "signature-mismatch":
+    "Every other field matches the delivery, so transmission_sig is not the signature it was sent with. Use the PAYPAL-TRANSMISSION-SIG header from the delivery.",
+};
+
+/** True for the reason codes, and for nothing else a header or column can hold. */
+export function isVerificationFailureReason(
+  value: string,
+): value is VerificationFailureReason {
+  return Object.hasOwn(VERIFICATION_FAILURE_TEXT, value);
+}
+
+/**
+ * The handler's verdict on one delivery, as stored. `at` is when PayPal
+ * Emulator saw it: the postback, or for `self-verified` the certificate
+ * fetch. `reason` is set only on a `failed` the emulator could explain; a
+ * sandbox FAILURE carries none, because PayPal gives none.
+ */
+export interface HandlerVerification {
+  state: HandlerVerificationState;
+  at: string;
+  reason: VerificationFailureReason | null;
+}
+
 // ─── Processing outcome (#876) ───────────────────────────────────────────────
 
 /**
