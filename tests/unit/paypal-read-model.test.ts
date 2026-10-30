@@ -69,10 +69,12 @@ const {
   getPaymentWithTimeline,
   listCompletedOrderChoices,
   listCustomersPage,
+  listPaymentFacets,
   listPayments,
   listPaymentsWithTimelinePage,
 } = await import("@/lib/paypal");
 const store = await import("@/lib/sync-store");
+const { getDb } = await import("@/lib/db");
 const webhooks = await import("@/lib/webhook-store");
 const { GET: searchGet } =
   await import("@/app/api/paypal-emulator/search/route");
@@ -925,5 +927,207 @@ describe("a search before the first sync", () => {
       SAMPLE_ORDERS.sharmaCaptured,
     ]);
     expect(untimelined.payments[0]?.timeline).toEqual([]);
+  });
+});
+
+describe("the status, type and currency chips", () => {
+  // The pre-sync branch mirrors paymentWhere() for these three as it does
+  // for q/from/to, so a chip narrows the same rows before and after the
+  // seed. Each case asserts the page AND the total: the pager renders the
+  // total, and a filter applied to one but not the other shows "3 matching
+  // payments" over a full page.
+  const everyRow = mockPayments.length + 10;
+
+  it.each([
+    [
+      "status",
+      { status: "COMPLETED" as const },
+      (p: PaymentRecord) => p.status === "COMPLETED",
+    ],
+    [
+      "type",
+      { kind: "order" as const },
+      (p: PaymentRecord) => p.kind === "order",
+    ],
+    [
+      "type",
+      { kind: "transaction" as const },
+      (p: PaymentRecord) => p.kind === "transaction",
+    ],
+    [
+      "currency",
+      { currency: "EUR" },
+      (p: PaymentRecord) => p.currency === "EUR",
+    ],
+  ])(
+    "narrows the sample set by %s, %o, and counts what matched",
+    async (_, filters, keep) => {
+      const expected = mockPayments.filter(keep).map((p) => p.id);
+      // The sample set has to be able to express the case: none, or all,
+      // would pass against a filter that does nothing.
+      expect(expected.length).toBeGreaterThan(0);
+      expect(expected.length).toBeLessThan(mockPayments.length);
+
+      const page = await listPaymentsWithTimelinePage(1, everyRow, filters);
+
+      expect(page.payments.map((p) => p.id)).toEqual(expected);
+      expect(page.total).toBe(expected.length);
+    },
+  );
+
+  it("composes the chips with each other and with search, before the first sync", async () => {
+    const expected = mockPayments
+      .filter(
+        (p) =>
+          p.kind === "order" &&
+          p.status === "COMPLETED" &&
+          p.currency === "USD" &&
+          p.customer === SAMPLE_EMAILS.chen,
+      )
+      .map((p) => p.id);
+    expect(expected.length).toBeGreaterThan(0);
+
+    const page = await listPaymentsWithTimelinePage(1, everyRow, {
+      q: SAMPLE_EMAILS.chen,
+      status: "COMPLETED",
+      kind: "order",
+      currency: "USD",
+    });
+
+    expect(page.payments.map((p) => p.id)).toEqual(expected);
+    expect(page.total).toBe(expected.length);
+  });
+
+  it("answers a chip no sample row matches with an empty page, not every row", async () => {
+    const page = await listPaymentsWithTimelinePage(1, everyRow, {
+      currency: "XTS",
+    });
+
+    expect(page.payments).toEqual([]);
+    expect(page.total).toBe(0);
+  });
+
+  /** Two of each kind, two currencies, statuses spread across both. */
+  const STORED: PaymentRecord[] = [
+    storedRow("R-USD-DONE", "T-1", 10, "USD"),
+    storedRow("R-EUR-BACK", "T-2", 20, "EUR", { status: "REFUNDED" }),
+    storedOrder("O-EUR-DONE", "COMPLETED", { currency: "EUR" }),
+    storedOrder("O-USD-VOID", "VOIDED"),
+  ];
+
+  it.each([
+    ["status", { status: "COMPLETED" as const }, ["O-EUR-DONE", "R-USD-DONE"]],
+    ["type", { kind: "order" as const }, ["O-EUR-DONE", "O-USD-VOID"]],
+    ["type", { kind: "transaction" as const }, ["R-EUR-BACK", "R-USD-DONE"]],
+    ["currency", { currency: "EUR" }, ["O-EUR-DONE", "R-EUR-BACK"]],
+    [
+      "every chip at once",
+      { status: "COMPLETED" as const, kind: "order" as const, currency: "EUR" },
+      ["O-EUR-DONE"],
+    ],
+    ["a status no row holds", { status: "DECLINED" as const }, []],
+  ])(
+    "narrows the stored rows by %s, %o, and counts what matched",
+    async (_, filters, expected) => {
+      await afterSync(STORED, "emulator");
+
+      const page = await listPaymentsWithTimelinePage(1, 20, filters);
+
+      expect(page.payments.map((p) => p.id).sort()).toEqual(expected);
+      expect(page.total).toBe(expected.length);
+    },
+  );
+
+  it("offers the statuses and kinds of the sample set before the first sync, in chip order", async () => {
+    const facets = await listPaymentFacets();
+
+    // Written out rather than re-derived, so a dropped sample status or a
+    // change to the chip order fails here (lib/mock.ts is fixed).
+    expect(facets.statuses).toEqual([
+      "COMPLETED",
+      "PENDING",
+      "APPROVED",
+      "AUTHORIZED",
+      "VOIDED",
+      "REFUNDED",
+      "DECLINED",
+    ]);
+    expect(facets.kinds).toEqual(["order", "transaction"]);
+  });
+
+  it("offers the stored statuses and kinds after a sync, in chip order", async () => {
+    await afterSync(STORED, "emulator");
+
+    expect(await listPaymentFacets()).toEqual({
+      statuses: ["COMPLETED", "VOIDED", "REFUNDED"],
+      kinds: ["order", "transaction"],
+    });
+  });
+
+  it("offers nothing after a sync that stored nothing, never the samples", async () => {
+    await afterSync([]);
+
+    expect(await listPaymentFacets()).toEqual({ statuses: [], kinds: [] });
+  });
+
+  it("reads a stored status the way the badge shows it, and any non-order kind as a transaction", () => {
+    // rowToPayment shows an unknown status, and an order-only status on a
+    // reporting row, as PENDING; a chip named after the raw text would
+    // match a row the table labels differently.
+    expect(
+      store.paymentFacetsOf([
+        { status: "SETTLING", kind: "legacy" },
+        { status: "VOIDED", kind: "transaction" },
+        { status: "COMPLETED", kind: "transaction" },
+      ]),
+    ).toEqual({ statuses: ["COMPLETED", "PENDING"], kinds: ["transaction"] });
+  });
+
+  it("lists under PENDING every row whose badge reads PENDING, and only those", async () => {
+    // Rows only a legacy build or a hand edit can leave behind, since
+    // paymentInsert takes a typed record: written to the column directly.
+    await afterSync(
+      [
+        storedRow("R-PENDING", "T-1", 10, "USD", { status: "PENDING" }),
+        storedRow("R-UNKNOWN", "T-2"),
+        storedRow("R-VOIDED", "T-3"),
+        storedOrder("O-VOIDED", "VOIDED"),
+        storedRow("R-DONE", "T-4"),
+      ],
+      "emulator",
+    );
+    const db = await getDb();
+    await db.execute({
+      sql: "UPDATE synced_transactions SET status = ? WHERE row_key = ?",
+      args: ["SETTLING", "R-UNKNOWN"],
+    });
+    await db.execute({
+      sql: "UPDATE synced_transactions SET status = ? WHERE row_key = ?",
+      args: ["VOIDED", "R-VOIDED"],
+    });
+
+    const pending = await listPaymentsWithTimelinePage(1, 20, {
+      status: "PENDING",
+    });
+    const voided = await listPaymentsWithTimelinePage(1, 20, {
+      status: "VOIDED",
+    });
+
+    expect(pending.payments.map((p) => p.id).sort()).toEqual([
+      "R-PENDING",
+      "R-UNKNOWN",
+      "R-VOIDED",
+    ]);
+    // The badge is the contract: every row the chip lists reads PENDING.
+    expect(pending.payments.map((p) => p.status)).toEqual([
+      "PENDING",
+      "PENDING",
+      "PENDING",
+    ]);
+    expect(pending.total).toBe(3);
+    // An order-only status matches the orders that hold it, not a
+    // reporting row whose badge reads PENDING.
+    expect(voided.payments.map((p) => p.id)).toEqual(["O-VOIDED"]);
+    expect(voided.total).toBe(1);
   });
 });

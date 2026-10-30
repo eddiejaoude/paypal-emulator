@@ -154,7 +154,7 @@ const rows = [
 ] as const;
 
 /**
- * The five states an open row can be in, each named by what it puts on
+ * The seven states an open row can be in, each named by what it puts on
  * screen. The accept confirmation has no field, so `fields` is 0 and its
  * reach is its question: the sentence a user is answering.
  */
@@ -171,6 +171,18 @@ const forms = [
   {
     state: "the accept confirmation",
     open: "Accept claim",
+    fields: 0,
+    question: true,
+  },
+  {
+    state: "the seller win confirmation",
+    open: "Win as seller",
+    fields: 0,
+    question: true,
+  },
+  {
+    state: "the buyer win confirmation",
+    open: "Buyer wins",
     fields: 0,
     question: true,
   },
@@ -226,14 +238,14 @@ const headlines = [
   {
     action: "a seller win",
     props: {},
-    press: ["Win as seller"],
+    press: ["Win as seller", "Yes, settle"],
     fill: null,
     mock: () => vi.mocked(adjudicateDispute),
   },
   {
     action: "a buyer win",
     props: {},
-    press: ["Buyer wins"],
+    press: ["Buyer wins", "Yes, refund"],
     fill: null,
     mock: () => vi.mocked(adjudicateDispute),
   },
@@ -313,6 +325,7 @@ describe("dispute action copy (#562)", () => {
     renderActions();
 
     await user.click(screen.getByRole("button", { name: "Win as seller" }));
+    await user.click(screen.getByRole("button", { name: "Yes, settle" }));
 
     const announced = await screen.findByRole("alert", {
       name: "Action errors",
@@ -320,5 +333,41 @@ describe("dispute action copy (#562)", () => {
     await waitFor(() => expect(announced.textContent).not.toBe(""));
 
     expectHouseVoice(userReadCopy(announced));
+  });
+});
+
+/**
+ * The adjudication buttons ask first (#1193), in the words the issue set:
+ * the question says what settling does to the money, and the confirm names
+ * the outcome. Held word for word, because this is the sentence a developer
+ * answers before a refund they cannot take back.
+ */
+describe("the adjudication confirmations (#1193)", () => {
+  it.each([
+    {
+      trigger: "Win as seller",
+      question:
+        "Settle in your favor? The dispute closes and the money stays captured.",
+      confirm: "Yes, settle",
+    },
+    {
+      trigger: "Buyer wins",
+      question: "Settle for the buyer? This refunds the capture.",
+      confirm: "Yes, refund",
+    },
+  ])("asks before $trigger runs", async ({ trigger, question, confirm }) => {
+    const user = userEvent.setup();
+    const { container } = renderActions();
+
+    await user.click(screen.getByRole("button", { name: trigger }));
+    const form = container.firstElementChild as HTMLElement;
+
+    expect(within(form).getByRole("alert").textContent).toBe(question);
+    expect(
+      within(form)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Keep", confirm]);
+    expect(adjudicateDispute).not.toHaveBeenCalled();
   });
 });

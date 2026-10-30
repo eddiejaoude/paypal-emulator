@@ -38,10 +38,56 @@ interface Props {
   amount: number;
 }
 
+/** The row's terminal answers, each asked as a question before it runs. */
+type ConfirmForm = "accept" | "seller-win" | "buyer-win";
 /** Which inline form the row is showing, if any. */
-type OpenForm = "message" | "evidence" | "offer" | "escalate" | "accept";
+type OpenForm = "message" | "evidence" | "offer" | "escalate" | ConfirmForm;
 type SuccessDestination =
   "message" | "evidence" | "buyer-offer" | "accept" | "terminal";
+
+/**
+ * The question, the confirm button and the call for each terminal answer.
+ * One shape for all three, so a claim accepted and a dispute adjudicated
+ * ask the same way: a question, Keep (focused), and the button that runs it
+ * (#1193). Danger where money goes back to the buyer.
+ */
+const CONFIRMS: Record<
+  ConfirmForm,
+  {
+    question: string;
+    confirm: string;
+    variant: "danger" | "primary";
+    headline: string;
+    settle: (disputeId: string) => Promise<DisputeActionResult>;
+  }
+> = {
+  accept: {
+    question: "Accept the claim? This refunds the buyer.",
+    confirm: "Yes, accept",
+    variant: "danger",
+    headline: "Claim accepted, buyer refunded",
+    settle: (disputeId) => acceptClaim(disputeId),
+  },
+  "seller-win": {
+    question:
+      "Settle in your favor? The dispute closes and the money stays captured.",
+    confirm: "Yes, settle",
+    variant: "primary",
+    headline: "Settled in your favor",
+    settle: (disputeId) => adjudicateDispute(disputeId, "SELLER_FAVOR"),
+  },
+  "buyer-win": {
+    question: "Settle for the buyer? This refunds the capture.",
+    confirm: "Yes, refund",
+    variant: "danger",
+    headline: "Settled for the buyer",
+    settle: (disputeId) => adjudicateDispute(disputeId, "BUYER_FAVOR"),
+  },
+};
+
+function isConfirm(form: OpenForm | null): form is ConfirmForm {
+  return form === "accept" || form === "seller-win" || form === "buyer-win";
+}
 
 /**
  * Every response a merchant can make to a dispute, from the row.
@@ -73,7 +119,7 @@ export function DisputeActions({
   const [text, setText] = useState("");
   const [offerAmount, setOfferAmount] = useState("");
   const [tracking, setTracking] = useState("");
-  const acceptQuestionId = useId();
+  const questionId = useId();
   const keepRef = useRef<HTMLButtonElement>(null);
   const noteRef = useRef<HTMLInputElement>(null);
   const trackingRef = useRef<HTMLInputElement>(null);
@@ -84,6 +130,8 @@ export function DisputeActions({
   const buyerOfferRef = useRef<HTMLButtonElement>(null);
   const escalateRef = useRef<HTMLButtonElement>(null);
   const acceptRef = useRef<HTMLButtonElement>(null);
+  const sellerWinRef = useRef<HTMLButtonElement>(null);
+  const buyerWinRef = useRef<HTMLButtonElement>(null);
   const terminalRef = useRef<HTMLSpanElement>(null);
   const returnTo = useRef<OpenForm | null>(null);
   // Set by a failed action that reopens its form, read once by the effect
@@ -97,7 +145,7 @@ export function DisputeActions({
     const settled = reopenedBySettle.current;
     reopenedBySettle.current = false;
     if (settled && !settledFocusIsFree()) return;
-    if (open === "accept") {
+    if (isConfirm(open)) {
       keepRef.current?.focus();
       return;
     }
@@ -122,6 +170,8 @@ export function DisputeActions({
       offer: offerRef,
       escalate: escalateRef,
       accept: acceptRef,
+      "seller-win": sellerWinRef,
+      "buyer-win": buyerWinRef,
     };
     triggers[trigger].current?.focus();
   }, [open]);
@@ -211,46 +261,44 @@ export function DisputeActions({
     );
   }
 
-  if (open === "accept") {
+  if (isConfirm(open)) {
+    const confirm = CONFIRMS[open];
+    const confirmQuestionId = `${questionId}-${open}`;
     return (
       <span
         className="inline-flex items-center gap-1.5 whitespace-nowrap"
         onKeyDown={onFormKeyDown}
       >
         <span
-          id={acceptQuestionId}
+          id={confirmQuestionId}
           role="alert"
-          className="text-[11px] text-red-400"
+          className={`text-[11px] ${confirm.variant === "danger" ? "text-red-400" : "text-zinc-300"}`}
         >
-          Accept the claim? This refunds the buyer.
+          {confirm.question}
         </span>
         <Button
           // Load-bearing: this key keeps React from relabeling Keep into an
           // unkeyed trigger and swallowing the focus event on dismissal.
-          key="accept-keep"
+          key={`${open}-keep`}
           ref={keepRef}
           onClick={closeForm}
           variant="default"
           size="sm"
-          aria-describedby={acceptQuestionId}
+          aria-describedby={confirmQuestionId}
         >
           Keep
         </Button>
         <Button
           key="form-submit"
           onClick={() =>
-            run(
-              "Claim accepted, buyer refunded",
-              () => acceptClaim(disputeId),
-              "terminal",
-            )
+            run(confirm.headline, () => confirm.settle(disputeId), "terminal")
           }
           disabled={isPending}
-          variant="danger"
+          variant={confirm.variant}
           size="sm"
-          aria-describedby={acceptQuestionId}
+          aria-describedby={confirmQuestionId}
         >
-          Yes, accept
+          {confirm.confirm}
         </Button>
       </span>
     );
@@ -518,13 +566,8 @@ export function DisputeActions({
       </Button>
       <Button
         key="action-seller-win"
-        onClick={() =>
-          run(
-            "Settled in your favor",
-            () => adjudicateDispute(disputeId, "SELLER_FAVOR"),
-            "terminal",
-          )
-        }
+        ref={sellerWinRef}
+        onClick={() => openForm("seller-win")}
         disabled={isPending}
         title="Sandbox-only adjudication: settle in your favor with no refund"
         variant="default"
@@ -534,16 +577,11 @@ export function DisputeActions({
       </Button>
       <Button
         key="action-buyer-win"
-        onClick={() =>
-          run(
-            "Settled for the buyer",
-            () => adjudicateDispute(disputeId, "BUYER_FAVOR"),
-            "terminal",
-          )
-        }
+        ref={buyerWinRef}
+        onClick={() => openForm("buyer-win")}
         disabled={isPending}
         title="Sandbox-only adjudication: settle in the buyer's favor and refund the capture"
-        variant="default"
+        variant="danger"
         size="sm"
       >
         Buyer wins

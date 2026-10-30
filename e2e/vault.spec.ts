@@ -148,15 +148,23 @@ test.describe("vault and card flows", () => {
     expect(repeat.order.status).toBe("COMPLETED");
     expect(captureOf(repeat.order)?.status).toBe("COMPLETED");
 
-    // The dashboard shows it against the buyer, and Forget removes it.
+    // The dashboard shows it against the buyer, and Forget removes it once
+    // the question is answered (#1193).
     await page.goto(`/dashboard/customers/${encodeURIComponent(email)}`);
-    await expect(
-      page.getByRole("heading", { name: "Saved payment methods" }),
-    ).toBeVisible();
+    const heading = page.getByRole("heading", {
+      name: "Saved payment methods",
+    });
+    await expect(heading).toBeVisible();
     const row = page.getByRole("row", { name: new RegExp(vaultId) });
     await expect(row).toBeVisible();
     await row.getByRole("button", { name: "Forget" }).click();
+    await expect(
+      row.getByText("Forget PayPal wallet? The token cannot be charged again."),
+    ).toBeVisible();
+    await row.getByRole("button", { name: "Yes, forget" }).click();
     await expect(page.getByText(/Forgot PayPal wallet/)).toBeVisible();
+    // The row and its controls go with the refresh; focus does not.
+    await expect(heading).toBeFocused();
     // The token is gone from the API…
     const gone = await request.get(
       `${MOCK}/v3/vault/payment-tokens/${vaultId}`,

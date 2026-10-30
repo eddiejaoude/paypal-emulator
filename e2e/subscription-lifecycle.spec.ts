@@ -265,6 +265,7 @@ test.describe("Emulator subscription lifecycle API", () => {
     const row = page.locator(`tr[id="${id}"]`);
     await expect(row).toBeVisible();
     await simulate(row, "Expire term");
+    await row.getByRole("button", { name: "Yes, expire" }).click();
     await expect(row.getByText("EXPIRED", { exact: true })).toBeVisible();
 
     // The emulator reports the status it was given, and every lifecycle
@@ -966,6 +967,20 @@ test.describe("Subscriptions page actions", () => {
     await expect(row.getByText("ACTIVE", { exact: true })).toBeVisible();
 
     await simulate(row, "Expire term");
+    // Terminal, like Cancel subscription, so it asks first (#975): Keep
+    // takes focus and backs out with nothing sent.
+    await expect(
+      row.getByText(
+        "Expire the term? The subscription ends and cannot be reactivated.",
+      ),
+    ).toBeVisible();
+    await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+    await row.getByRole("button", { name: "Keep" }).click();
+    await expect(row.getByRole("button", { name: /Simulate/ })).toBeFocused();
+    expect(await subscriptionStatus(request, id)).toBe("ACTIVE");
+
+    await simulate(row, "Expire term");
+    await row.getByRole("button", { name: "Yes, expire" }).click();
     await expect(row.getByText("EXPIRED", { exact: true })).toBeVisible();
     const announced = page.getByRole("status", { name: "Action updates" });
     await expect(announced).toContainText("Term expired");
