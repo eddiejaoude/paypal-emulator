@@ -2,6 +2,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { focusByTab } from "./support/focus";
+import { gotoDashboard, waitForShellHydrated } from "./support/navigation";
 import { SANDBOX_FAKE_PAYPAL_URL } from "./support/ports";
 
 /**
@@ -115,7 +116,7 @@ test.describe("Sandboxes comparison", () => {
   test("Check PayPal keeps keyboard focus once the check settles", async ({
     page,
   }) => {
-    await page.goto("/dashboard/sandboxes");
+    await gotoDashboard(page, "/dashboard/sandboxes");
     const card = page.getByRole("article").filter({
       has: page.getByRole("heading", {
         name: "Second E2E sandbox",
@@ -127,7 +128,9 @@ test.describe("Sandboxes comparison", () => {
     // From the keyboard: every action button disables while a check runs,
     // and Chromium drops a disabled control's focus to the body. The settle
     // hands it back, so the next Tab continues from this card rather than
-    // from the top of the page (#921).
+    // from the top of the page (#921). An Enter that lands before hydration
+    // reaches server markup with no handler and is lost (#920).
+    await waitForShellHydrated(page);
     await focusByTab(page, check);
     await page.keyboard.press("Enter");
     await expect(card.getByText(/^Checked /)).toBeVisible();
@@ -141,7 +144,7 @@ test.describe("Sandboxes comparison", () => {
   test("Open sandbox leaves keyboard focus on the card it opened", async ({
     page,
   }) => {
-    await page.goto("/dashboard/sandboxes");
+    await gotoDashboard(page, "/dashboard/sandboxes");
     const seeded = page.getByRole("article", {
       name: "E2E sandbox",
       exact: true,
@@ -158,7 +161,9 @@ test.describe("Sandboxes comparison", () => {
       // Once the switch works, this card's Open sandbox stays disabled (it
       // is the active sandbox now), so focus cannot go back to the button.
       // It goes to the card, so the next Tab is the opened sandbox's first
-      // action rather than the top of the page (#921).
+      // action rather than the top of the page (#921). The Enter must land
+      // on the hydrated button, not server markup (#920).
+      await waitForShellHydrated(page);
       await focusByTab(page, open(second));
       await page.keyboard.press("Enter");
       await expect(second).toContainText("Active sandbox");
