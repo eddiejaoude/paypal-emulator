@@ -466,6 +466,17 @@ export function ConnectWizard({
             </Link>
             .
           </p>
+          <p className="text-xs text-zinc-400">
+            The same snippets, with how to check each one worked and what
+            changes on the sandbox, are in the{" "}
+            <Link
+              href="/docs/guides/point-your-app"
+              className="text-zinc-300 underline underline-offset-2 hover:text-zinc-100"
+            >
+              point your app at it
+            </Link>{" "}
+            guide.
+          </p>
         </div>
       )}
 
