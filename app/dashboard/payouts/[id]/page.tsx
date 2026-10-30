@@ -106,7 +106,7 @@ export default async function PayoutBatchPage({
             offline={offline}
           />
         ) : tab === "logs" ? (
-          <ResourceLogs id={batch.id} kind="payout" />
+          <ResourceLogs id={batch.id} kinds={["payout"]} />
         ) : tab === "events" ? (
           <PayoutEvents id={batch.id} offline={offline} />
         ) : (
@@ -147,10 +147,23 @@ export default async function PayoutBatchPage({
             </dl>
 
             <section className="rounded-lg border border-zinc-800 bg-zinc-900">
-              <h2 className="border-b border-zinc-800 px-5 py-3 text-sm font-semibold text-zinc-100">
+              <h2
+                id="payout-items-title"
+                className="border-b border-zinc-800 px-5 py-3 text-sm font-semibold text-zinc-100"
+              >
                 Items
               </h2>
-              <div className="overflow-x-auto">
+              {/* On a phone the six columns scroll sideways, and a batch
+                  with no items holds nothing focusable: tabIndex and the
+                  region role make that scroll reachable without a pointer
+                  (axe: scrollable-region-focusable, serious), named by the
+                  heading. */}
+              <div
+                role="region"
+                aria-labelledby="payout-items-title"
+                tabIndex={0}
+                className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
+              >
                 <table className="w-full min-w-[44rem] text-sm">
                   <thead>
                     <tr className="border-b border-zinc-800">

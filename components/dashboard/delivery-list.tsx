@@ -41,12 +41,15 @@ export function DeliveryList({
   total,
   emptyHint,
   headingId,
+  countNote,
 }: {
   deliveries: readonly WebhookEventSummary[];
   total: number;
   /** What would put a delivery here, for the empty state. */
   emptyHint: string;
   headingId: string;
+  /** What the count is across, when that is narrower than it reads. */
+  countNote?: string;
 }) {
   return (
     <section aria-labelledby={headingId}>
@@ -59,6 +62,7 @@ export function DeliveryList({
               : total === 1
                 ? "1 delivery"
                 : `${total} deliveries`}
+            {countNote ? ` ${countNote}` : ""}
           </span>
         )}
       </div>

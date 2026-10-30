@@ -53,7 +53,7 @@ The filters live in the URL, so a filtered investigation survives a refresh and 
 
 ### Following a call to a payment, and back
 
-Expand a row and the Correlation panel lists each order, authorization, capture, refund, subscription or reported transaction the call named, and says where the id was found: in the request path, or in the response body. Every entry links to the other calls that named the same id, and an order or a reported transaction also links straight to its timeline on the Payments page, where PayPal Emulator holds one stored record for that id as that kind. A payment's own page carries the same link the other way round, under **Recorded API calls**: the newest calls that named that id, and a link to all of them.
+Expand a row and the Correlation panel lists each order, authorization, capture, refund, subscription or reported transaction the call named, and says where the id was found: in the request path, or in the response body. Every entry links to the other calls that named the same id, and an order or a reported transaction also links straight to its timeline on the Payments page, where PayPal Emulator holds one stored record for that id as that kind. A payment's own page carries the same link the other way round, on its **Logs** tab (`?tab=logs`) under **Recorded API calls**: the newest calls that named that id, and a link to all of them. The invoice and payout pages have the same tab.
 
 Two filters on the API Requests page do the same job from a URL:
 

@@ -265,8 +265,16 @@ export default async function PaymentDetailPage({
         ) : tab === "logs" ? (
           // The calls that produced this record. The other half of the link
           // the Requests page's Correlation panel offers: from a call to a
-          // payment, and from a payment back to the calls.
-          <ResourceLogs id={paypalId} kind={paypalKind} />
+          // payment, and from a payment back to the calls. A reporting row
+          // lists the calls that named its transaction id as the row and as
+          // the capture, authorization or refund its JSON tab reads, so the
+          // GET that tab shows is listed here too.
+          <ResourceLogs
+            id={paypalId}
+            kinds={
+              paypalKind === "order" ? ["order"] : ["transaction", read.kind]
+            }
+          />
         ) : tab === "events" ? (
           <PaymentEvents id={paypalId} offline={offline} />
         ) : (
@@ -337,6 +345,18 @@ export default async function PaymentDetailPage({
                 />
               )}
             </section>
+            {/* The calls lived under the timeline before #1223; say where
+                they went, so a developer who looks for them here finds them. */}
+            <p className="text-xs text-zinc-400">
+              The API calls that named this payment are on the{" "}
+              <Link
+                href={`${href}?tab=logs`}
+                className="text-blue-400 underline-offset-2 hover:text-blue-300 hover:underline"
+              >
+                Logs tab
+              </Link>
+              .
+            </p>
           </>
         )}
       </UrlTabs>

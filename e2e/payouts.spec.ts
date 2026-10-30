@@ -6,7 +6,7 @@ import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { MOCK, PROXY, authed } from "./support/api";
 import { focusByTab } from "./support/focus";
 import { waitForSoftNavigation } from "./support/navigation";
-import { SAMPLE_PAYOUT_BATCHES } from "@/lib/sample-ids";
+import { SAMPLE_PAYOUT_BATCHES, SAMPLE_PAYOUT_ITEMS } from "@/lib/sample-ids";
 
 /**
  * The payout journey, offline: a batch created PENDING, advanced to
@@ -541,18 +541,22 @@ test.describe("Payout object tabs", () => {
     );
   });
 
-  test("a payout item's anchor still lands on the Overview", async ({
+  test("a payout item's anchor still lands on the Overview, at its row", async ({
     page,
   }) => {
-    const id = SAMPLE_PAYOUT_BATCHES.success;
-    await page.goto(`/dashboard/payouts/${id}`);
+    // The object inspector opens a payout item as its batch page at the
+    // item's row anchor (lib/inspect.ts). A short window, so the row starts
+    // below the fold and only the anchor brings it into view.
+    await page.setViewportSize({ width: 1280, height: 420 });
+    const item = SAMPLE_PAYOUT_ITEMS.unclaimed;
+    await page.goto(
+      `/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}#${item}`,
+    );
     await expect(
       page
         .getByRole("tablist", { name: "Payout views" })
         .getByRole("tab", { name: "Overview" }),
     ).toHaveAttribute("aria-selected", "true");
-    await expect(
-      page.getByRole("heading", { name: "Items", exact: true }),
-    ).toBeVisible();
+    await expect(page.locator(`[id="${item}"]`)).toBeInViewport();
   });
 });

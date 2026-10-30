@@ -102,7 +102,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps) {
             offline={offline}
           />
         ) : tab === "logs" ? (
-          <ResourceLogs id={invoice.id} kind="invoice" />
+          <ResourceLogs id={invoice.id} kinds={["invoice"]} />
         ) : tab === "events" ? (
           <InvoiceEvents id={invoice.id} offline={offline} />
         ) : (

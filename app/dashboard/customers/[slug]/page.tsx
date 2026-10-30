@@ -272,7 +272,15 @@ export default async function CustomerDetailPage({
 
 // ─── Tabs ─────────────────────────────────────────────────────────────────────
 
-/** The ids a delivery or a recorded call can name this customer's records by. */
+/**
+ * The ids a delivery or a recorded call can name this customer's records
+ * by: the payments and subscriptions the Overview lists. Those are the
+ * capped recent lists (CUSTOMER_HISTORY_LIMIT each, newest first, see
+ * `Customer` in types/index.ts), unlike the page's whole-history `totals`,
+ * so the Logs and Events counts are across these records only, the same
+ * set the Overview's timeline draws, and both tabs say so beside the count
+ * (recordsNote).
+ */
 function customerRefs(customer: Customer) {
   return [
     ...customer.payments.map((payment) => ({
@@ -286,11 +294,17 @@ function customerRefs(customer: Customer) {
   ];
 }
 
+/** What a Logs or Events count is across, so it is not read as whole-history. */
+function recordsNote(customer: Customer): string {
+  const records = customer.payments.length + customer.subscriptions.length;
+  return `across the ${records} ${records === 1 ? "payment or subscription" : "payments and subscriptions"} listed on the Overview`;
+}
+
 /**
  * The Logs tab: every recorded call that named one of the customer's
- * payments or subscriptions, each once. No one API Requests filter names
- * them all, so each call links to its own row, and each record's page has
- * the calls for that record alone.
+ * listed payments or subscriptions, each once. No one API Requests filter
+ * names them all, so each call links to its own row, and each record's
+ * page has the calls for that record alone.
  */
 async function CustomerLogs({ customer }: { customer: Customer }) {
   const { calls, total } = await getApiLogSummariesForResources(
@@ -303,6 +317,7 @@ async function CustomerLogs({ customer }: { customer: Customer }) {
       total={total}
       scope="one of this customer's payments or subscriptions"
       headingId="customer-logs-title"
+      countNote={recordsNote(customer)}
     />
   );
 }
@@ -329,6 +344,7 @@ async function CustomerEvents({ customer }: { customer: Customer }) {
           : SANDBOX_DELIVERIES_HINT
       }
       headingId="customer-events-title"
+      countNote={recordsNote(customer)}
     />
   );
 }

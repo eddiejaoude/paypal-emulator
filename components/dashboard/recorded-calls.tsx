@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   countApiLogsForResource,
   getApiLogSummariesForResource,
+  getApiLogSummariesForResources,
   type ApiLogSummary,
 } from "@/lib/api-log-store";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
@@ -29,6 +30,7 @@ export function RecordedCalls({
   scope,
   journeyId,
   headingId,
+  countNote,
 }: {
   calls: readonly ApiLogSummary[];
   /** Every call that matched, not only the ones listed. */
@@ -40,6 +42,8 @@ export function RecordedCalls({
   /** The id a journey can be opened for, when the resource has one. */
   journeyId?: string;
   headingId: string;
+  /** What the count is across, when that is narrower than it reads. */
+  countNote?: string;
 }) {
   return (
     <section aria-labelledby={headingId}>
@@ -52,6 +56,7 @@ export function RecordedCalls({
               : total === 1
                 ? "1 call"
                 : `${total} calls`}
+            {countNote ? ` ${countNote}` : ""}
           </span>
         )}
       </div>
@@ -133,26 +138,41 @@ export const LOGS_SHOWN = 20;
 
 /**
  * One resource's Logs tab (#1223): the newest calls that named the id as
- * this kind, their count, the API Requests view of all of them and the
+ * one of `kinds`, their count, the API Requests view of all of them and the
  * journey for the id. The payment page's Recorded API calls section, moved
  * into its own tab and shared by the invoice and payout pages.
+ *
+ * Most pages name one kind. A reporting row names two: its transaction id
+ * as the row, and as the capture, authorization or refund its Resource JSON
+ * tab reads, so the GET that tab shows is listed beside the row's own
+ * calls. API Requests filters by one kind at a time, so with two there is
+ * no single "Open all" view to link; each call still opens its own row.
  */
 export async function ResourceLogs({
   id,
-  kind,
+  kinds,
 }: {
   id: string;
-  kind: ResourceKind;
+  kinds: readonly [ResourceKind, ...ResourceKind[]];
 }) {
-  const [calls, total] = await Promise.all([
-    getApiLogSummariesForResource(id, kind, LOGS_SHOWN),
-    countApiLogsForResource(id, kind),
-  ]);
+  const [kind, ...more] = kinds;
+  const { calls, total } =
+    more.length === 0
+      ? await Promise.all([
+          getApiLogSummariesForResource(id, kind, LOGS_SHOWN),
+          countApiLogsForResource(id, kind),
+        ]).then(([calls, total]) => ({ calls, total }))
+      : await getApiLogSummariesForResources(
+          kinds.map((k) => ({ id, kind: k })),
+          LOGS_SHOWN,
+        );
   return (
     <RecordedCalls
       calls={calls}
       total={total}
-      allHref={apiLogFilterHref({ resource: id, kind })}
+      {...(more.length === 0
+        ? { allHref: apiLogFilterHref({ resource: id, kind }) }
+        : {})}
       scope={<span className="font-mono">{id}</span>}
       journeyId={id}
       headingId="object-logs-title"

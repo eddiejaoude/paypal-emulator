@@ -7,24 +7,11 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-/**
- * The segment as the developer typed it, for the page to name. A value
- * that does not decode is shown as it arrived: it is refused either way,
- * and naming it is all the page does with it.
- */
-function shown(id: string): string {
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return id;
-  }
-}
-
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  return { title: `Inspect ${shown(id)}` };
+  return { title: `Inspect ${id}` };
 }
 
 /**
@@ -36,9 +23,12 @@ export async function generateMetadata({
  * is only unique within a kind. None says so, with the recorded calls that
  * mention the id.
  *
- * The segment is checked against the id pattern as it arrives, not after
- * decoding: a real id has nothing to decode, and a `%2F` or `..` fails the
- * pattern either way, so no store is asked about it (lib/inspect.ts).
+ * Next hands the page the segment already decoded (its route matcher runs
+ * decodeURIComponent on every dynamic param), so `/dashboard/inspect/..%2Fx`
+ * arrives as `../x`, and the page names it exactly as it arrived rather
+ * than decoding it a second time. The refusal does not depend on which form
+ * arrives: `/`, `.` and `%` all fail the id pattern, so no store is asked
+ * about either (lib/inspect.ts).
  */
 export default async function InspectPage({ params }: PageProps) {
   const { id } = await params;
@@ -50,7 +40,7 @@ export default async function InspectPage({ params }: PageProps) {
   }
   return (
     <InspectNotFound
-      id={shown(id)}
+      id={id}
       mentions={
         result.kind === "none"
           ? { calls: result.mentions, total: result.mentionTotal }

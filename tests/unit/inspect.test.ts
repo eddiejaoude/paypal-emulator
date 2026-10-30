@@ -234,7 +234,9 @@ describe("no record with the id", () => {
   });
 
   it("refuses an id the pattern does not admit, and the page says what an id is", async () => {
-    const { html } = await visit("..%2Fx");
+    // Next decodes the segment before the page sees it, so `..%2Fx` in the
+    // URL arrives as `../x`; the page names it as it arrived.
+    const { html } = await visit("../x");
     expect(html).toContain("No record has the id ../x");
     expect(html).toContain("letters, digits, hyphens and underscores");
     expect(html).not.toContain("Recorded calls that mention it");
