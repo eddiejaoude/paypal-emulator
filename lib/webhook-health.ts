@@ -1,11 +1,16 @@
 /**
  * One definition of "is my webhook handler working?".
  *
- * Four surfaces answer that question — the Overview stat, the Webhooks page
- * event-feed rate, the handler-coverage rail and the Health check — and they
- * each used to compute it differently, so a clean offline run could report
- * 75%, 92%, "0 of 20 covered · 11 critical gaps" and "Failing" at the same
- * time. This module is the single answer they all call.
+ * Three surfaces answer that question: the Overview stat, the Webhooks page
+ * event-feed rate and the Health check. They each used to compute it
+ * differently, so a clean offline run could report 75%, 92% and "Failing" at
+ * the same time. This module is the single answer all three call.
+ *
+ * The handler-coverage rail (lib/coverage.ts) does not call it: it reads
+ * getCoverageStats() in SQL and judges an event type only on whether a
+ * delivery was ever accepted, so it has no no-answer rule (6 below). It
+ * shares the seeded-sample and fault-case exclusions (1 and 5) with this
+ * module, applied in SQL.
  *
  * The definition:
  *
