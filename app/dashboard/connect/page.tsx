@@ -43,7 +43,9 @@ export default async function ConnectPage() {
         // helpers the startup block and the wiring JSON read (#1244), so
         // Connect never recomposes one in the client and the three agree.
         webhookId={handlerWebhookId(mode, tunnelWebhookId)}
-        tunnelWebhookActive={tunnelWebhookId !== null}
+        // The tunnel id is the one to use only on the sandbox target; on the
+        // emulator target the id is the emulator's, tunnel or not.
+        tunnelWebhookActive={mode !== "offline" && tunnelWebhookId !== null}
         certUrl={certificateUrl()}
       />
     </div>

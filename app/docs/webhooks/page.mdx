@@ -248,7 +248,7 @@ PayPal Emulator states it on every emulator and tunnel delivery it forwards, in 
 
 It is convenient but not magic, and it is a development convenience rather than an identity authority. The id is **inside** the signature, so a forwarded id that disagrees with what was signed can only make verification fail, but a handler that takes the id from the request will accept a genuine signature for any registration in the same PayPal app. A production handler reads `WEBHOOK_ID` from its own configuration and ignores the header, which is also what it must do when PayPal delivers to it directly.
 
-Both values your handler needs are on screen: [Connect](/dashboard/connect), step 2, under **Verify deliveries**, shows `PAYPAL_WEBHOOK_ID` (the tunnel endpoint's id while the tunnel has one) and the `PAYPAL-CERT-URL` emulator deliveries carry, each with a Copy button, and the startup block prints them as **Webhook id** and **Cert URL**. The certificate route is part of the emulator, so it answers only while the API target is the emulator.
+Both values your handler needs are on screen: [Connect](/dashboard/connect), step 2, under **Verify deliveries**, shows `PAYPAL_WEBHOOK_ID` (the emulator's own id on the emulator target; on PayPal's sandbox, the tunnel endpoint's id while the tunnel has one) and the `PAYPAL-CERT-URL` emulator deliveries carry, each with a Copy button, and the startup block prints them as **Webhook id** and **Cert URL**. The certificate route is part of the emulator, so it answers only while the API target is the emulator.
 
 ### Postback: `verify-webhook-signature`
 

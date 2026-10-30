@@ -52,9 +52,9 @@ interface Props {
   shadowedForward: string | null;
   /**
    * The `PAYPAL_WEBHOOK_ID` a handler verifies with (`handlerWebhookId`):
-   * the tunnel endpoint's id while the tunnel has one, the emulator's on the
-   * emulator target, else null, because on PayPal's sandbox it is the id of
-   * the endpoint PayPal delivers to.
+   * the emulator's on the emulator target, tunnel or not; on PayPal's
+   * sandbox the tunnel endpoint's id while the tunnel has one, else null,
+   * because then it is the id of the endpoint PayPal delivers to.
    */
   webhookId: string | null;
   /** Whether `webhookId` is the tunnel's auto-registered endpoint. */

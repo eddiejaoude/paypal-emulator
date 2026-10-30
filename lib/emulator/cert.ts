@@ -63,12 +63,18 @@ export const EMULATOR_WEBHOOK_ID = "WH-MOCK-EP-EMULATOR";
 
 /**
  * The `PAYPAL_WEBHOOK_ID` a developer's handler verifies with, or null when
- * PayPal Emulator cannot know it (#1244, #1337 review): the tunnel's
- * auto-registered endpoint while there is one, because that is what PayPal
- * delivers to and signs as; else, on the emulator target, the id the
- * emulator signs as. On PayPal's sandbox with no tunnel it is the id of
- * whatever endpoint PayPal delivers to, which only the developer holds, and
- * the emulator's id there would never verify.
+ * PayPal Emulator cannot know it (#1244, #1337 review):
+ *
+ *   • on the emulator target, the id the emulator signs as, always. Every
+ *     emulator-fired delivery is signed as `webhookIdFor(forwardUrl)`
+ *     (lib/emulator/events.ts): that id unless an endpoint was registered
+ *     at the forward target. A tunnel registration can outlive a switch to
+ *     the emulator (lib/tunnel.ts, withTunnelWebhookHandover), and its id
+ *     signs nothing the emulator sends.
+ *   • on PayPal's sandbox, the tunnel's auto-registered endpoint while there
+ *     is one, because that is what PayPal delivers to and signs as; with no
+ *     tunnel, null: it is the id of whatever endpoint PayPal delivers to,
+ *     which only the developer holds.
  *
  * The one rule Connect, the startup block and the wiring JSON all read, so
  * the three cannot disagree.
@@ -77,7 +83,7 @@ export function handlerWebhookId(
   mode: PayPalEmulatorMode,
   tunnelWebhookId: string | null,
 ): string | null {
-  return tunnelWebhookId ?? (mode === "offline" ? EMULATOR_WEBHOOK_ID : null);
+  return mode === "offline" ? EMULATOR_WEBHOOK_ID : tunnelWebhookId;
 }
 
 /** PayPal's path for a signing certificate, under the emulator's base. */

@@ -282,7 +282,14 @@ describe("the values", () => {
       ["the emulator, no tunnel", "offline", null, "WH-MOCK-EP-EMULATOR"],
       ["the sandbox, no tunnel", "sandbox", null, null],
       ["the sandbox, a tunnel", "sandbox", "WH-TUNNEL-1", "WH-TUNNEL-1"],
-      ["the emulator, a tunnel", "offline", "WH-TUNNEL-1", "WH-TUNNEL-1"],
+      // A tunnel registration kept through a switch to the emulator signs
+      // nothing the emulator sends (lib/emulator/events.ts, webhookIdFor).
+      [
+        "the emulator, a tunnel kept",
+        "offline",
+        "WH-TUNNEL-1",
+        "WH-MOCK-EP-EMULATOR",
+      ],
     ] as const)("on %s", async (_case, mode, tunnel, expected) => {
       const { handlerWebhookId } = await import("@/lib/emulator/cert");
       expect(handlerWebhookId(mode, tunnel)).toBe(expected);
@@ -299,6 +306,25 @@ describe("the values", () => {
       expect(row(block, "Webhook id")).toBe(
         "PAYPAL_WEBHOOK_ID=WH-TUNNEL-1 (the tunnel's endpoint, which PayPal delivers to)",
       );
+    });
+
+    it("prints the emulator's id on the emulator target while a tunnel registration is kept", async () => {
+      const { getTunnelState, setTunnelWebhookId } =
+        await import("@/lib/tunnel");
+      setTunnelWebhookId("WH-TUNNEL-KEPT", null);
+      try {
+        expect(getTunnelState().webhookId).toBe("WH-TUNNEL-KEPT");
+        const block = await currentBlock();
+        expect(row(block, "API target")).toBe("Local emulator");
+        expect(row(block, "Webhook id")).toBe(
+          "PAYPAL_WEBHOOK_ID=WH-MOCK-EP-EMULATOR (for deliveries PayPal Emulator signs)",
+        );
+        expect(block).not.toContain("WH-TUNNEL-KEPT");
+      } finally {
+        // Back to no tunnel state at all, as the other cases expect, the way
+        // webhook-route-edge-headers.test.ts resets it.
+        delete globalThis.__paypalEmulatorTunnel;
+      }
     });
   });
 
