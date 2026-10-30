@@ -390,13 +390,13 @@ By area:
 
 ## MCP server
 
-PayPal Emulator exposes every tool it has to AI coding agents (Claude Code, Cursor, …) over the **Model Context Protocol**. Click **MCP off** in the header to enable the endpoint, then point your agent at it:
+PayPal Emulator exposes every tool it has to AI coding agents (Claude Code, Cursor, …) over the **Model Context Protocol**. Click **MCP off** in the header to enable the endpoint, or start PayPal Emulator with `PAYPAL_EMULATOR_MCP=1`, then point your agent at it:
 
 ```bash
 claude mcp add --transport http paypal-emulator http://127.0.0.1:2999/api/mcp
 ```
 
-The agent can now drive the same things you drive from the dashboard (`sync`, `set_mode`, `start_tunnel`, `create_order` / `capture_order` / `refund_order`, `create_subscription`, `catalog_apply`) and read back what your integration did (`list_payments`, `list_webhook_events`, `get_status`, `get_health`). It uses the **Streamable HTTP** transport (a route handler in PayPal Emulator's own server, no extra process), mirrors PayPal Emulator's current mode, and is **off by default**. It's bound to `127.0.0.1`, rejects cross-origin requests, and has only offline and sandbox to switch between, so there is no live mode a tool call could reach. Full tool list and details: [`/docs/mcp`](http://localhost:2999/docs/mcp).
+The agent can now drive the same things you drive from the dashboard (`sync`, `set_mode`, `start_tunnel`, `create_order` / `capture_order` / `refund_order`, `create_subscription`, `catalog_apply`), stand in for the buyer offline (`approve_order`, `approve_subscription`, `cancel_approval`), and read back what your integration did (`list_payments`, `list_webhook_events`, `get_status`, `get_health`). Its `initialize` answer tells the agent how PayPal Emulator is wired: call `get_status` first, the base URL and credentials for the app under test, and the create, approve, capture sequence. It uses the **Streamable HTTP** transport (a route handler in PayPal Emulator's own server, no extra process), mirrors PayPal Emulator's current mode, and is **off by default**. It's bound to `127.0.0.1`, rejects cross-origin requests, and has only offline and sandbox to switch between, so there is no live mode a tool call could reach. Full tool list and details: [`/docs/mcp`](http://localhost:2999/docs/mcp).
 
 ---
 
