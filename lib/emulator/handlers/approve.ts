@@ -281,7 +281,15 @@ export type CancelApproval =
 
 export async function cancelApproval(token: string): Promise<CancelApproval> {
   let noun: "Order" | "Subscription";
+  /** The API's word, for `answer.status` (see CancelledApproval). */
   let status: string;
+  /**
+   * The stored word, for the refusal: the one `handleApprove` names for the
+   * same row ("is DECLINED: nothing to approve"). The wire status reads a
+   * declined capture's row as CREATED, the awaiting word, which would make
+   * "is CREATED: nothing awaits the buyer's approval" contradict itself.
+   */
+  let storedStatus: string;
   let pending: string | null;
   if (token.startsWith("I-")) {
     const sub = await getSubscriberById(token);
@@ -293,6 +301,7 @@ export async function cancelApproval(token: string): Promise<CancelApproval> {
     }
     noun = "Subscription";
     status = sub.status;
+    storedStatus = sub.status;
     const revise = getPendingRevise(token);
     pending =
       sub.status === "APPROVAL_PENDING"
@@ -310,6 +319,7 @@ export async function cancelApproval(token: string): Promise<CancelApproval> {
     }
     noun = "Order";
     status = orderWireStatus(order, getPaymentSource(order.id));
+    storedStatus = order.status;
     pending =
       order.status === "PENDING"
         ? `order ${token} is still ${status} (not approved)`
@@ -318,7 +328,7 @@ export async function cancelApproval(token: string): Promise<CancelApproval> {
   if (pending === null) {
     return {
       ok: false,
-      error: `${noun} ${token} is ${status}: nothing awaits the buyer's approval, so there is nothing to cancel.`,
+      error: `${noun} ${token} is ${storedStatus}: nothing awaits the buyer's approval, so there is nothing to cancel.`,
     };
   }
 

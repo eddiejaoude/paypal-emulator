@@ -667,6 +667,39 @@ describe("cancel_approval, offline", () => {
     });
   });
 
+  it("boundary: a declined capture is refused by its stored DECLINED, as approve_order names it, not the CREATED the API reads", async () => {
+    // .09 is the capture_denied magic amount (lib/emulator/scenario-cents.ts):
+    // the capture is accepted, the payment declined, the row left DECLINED.
+    const created = await emulator("POST", ["v2", "checkout", "orders"], {
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "24.09" } }],
+    });
+    const id = String(created.body.id);
+    expect(
+      payloadOf(await callTool("approve_order", { orderId: id })),
+    ).toMatchObject({ message: expect.stringContaining("is APPROVED") });
+    const captured = await emulator("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      id,
+      "capture",
+    ]);
+    expect(captured.status).toBe(201);
+    // The Orders API reads the declined row as CREATED (orderWireStatus).
+    expect(await orderStatus(id)).toBe("CREATED");
+
+    expectRefusal(
+      await callTool("cancel_approval", { token: id }),
+      `Order ${id} is DECLINED: nothing awaits the buyer's approval, so there is nothing to cancel.`,
+    );
+    expect(
+      payloadOf(await callTool("approve_order", { orderId: id })),
+    ).toMatchObject({
+      message: `Order ${id} is DECLINED: nothing to approve.`,
+    });
+  });
+
   it("boundary: a pending subscription gets PayPal's subscription query on its cancel_url", async () => {
     const id = await createSubscription({
       application_context: { return_url: RETURN_URL, cancel_url: CANCEL_URL },
