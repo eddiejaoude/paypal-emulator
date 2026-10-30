@@ -1043,7 +1043,15 @@ test.describe("Correlating calls with a resource", () => {
       page.getByRole("heading", { name: "Payment timeline" }),
     ).toBeVisible();
 
-    // Timeline → the calls that produced it, reached by keyboard alone.
+    // Timeline → the calls that produced it, reached by keyboard alone: the
+    // payment's Logs tab holds them (#1223), two arrows right of Overview.
+    await page.getByRole("tab", { name: "Overview" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await waitForSoftNavigation(
+      page,
+      new RegExp(`/dashboard/payments/${id}\\?tab=logs$`),
+    );
     const back = page.getByRole("link", {
       name: /Open all 2 calls that named this id/,
     });
@@ -1293,12 +1301,14 @@ test.describe("Correlating calls with a resource", () => {
     );
 
     // The same sentence on the other side of the link, where a payment has
-    // no recorded calls at all.
-    await page.goto(`/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`);
+    // no recorded calls at all: its Logs tab (#1223).
+    await page.goto(
+      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}?tab=logs`,
+    );
     await expect(page.getByText(NO_CALLS_FOR_ID)).toBeVisible();
     await expectNoSeriousA11yViolations(
       page,
-      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}`,
+      `/dashboard/payments/${SAMPLE_ORDERS.readyToCapture}?tab=logs`,
     );
   });
 
