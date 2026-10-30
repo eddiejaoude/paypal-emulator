@@ -29,6 +29,7 @@ import {
 import { appPageRoutes } from "./support/routes";
 import { openSimulateMenu } from "./support/simulate";
 import { TEST_LAB_TABS } from "@/lib/test-lab";
+import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
 
 /**
  * The automated accessibility audit (#73 §2.8): axe over every surface PayPal Emulator
@@ -1023,6 +1024,61 @@ test.describe("Accessibility", () => {
     await waitForSoftNavigation(page, /\/dashboard\/customers\/.+/);
     await expect(page.locator("h1").first()).toBeVisible();
     await expectNoSeriousA11yViolations(page, page.url());
+  });
+
+  // A workflow page is a dynamic route, so the static walk never sees it,
+  // and the Run in CI card has two states (#1254): the CI step for a
+  // headless workflow, and the refusal for one with a buyer approval step.
+  test("a workflow's Run in CI card has no serious violations, with its step and with its refusal", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/workflows");
+    await page.getByLabel("Workflow definition (JSON)").fill(
+      JSON.stringify({
+        format: WORKFLOW_FORMAT,
+        version: WORKFLOW_VERSION,
+        name: "Run in CI card audit (e2e)",
+        steps: [
+          {
+            kind: "request",
+            name: "Create order",
+            method: "POST",
+            path: "/v2/checkout/orders",
+            body: {
+              intent: "CAPTURE",
+              purchase_units: [
+                { amount: { currency_code: "USD", value: "8.00" } },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    await page.getByRole("button", { name: "Import workflow" }).click();
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
+    const ci = page.getByRole("region", { name: "Run in CI" });
+    // Operable from the keyboard, and the outcome is announced in its name.
+    const copy = ci.getByRole("button", { name: "Copy CI step" });
+    await copy.focus();
+    await page.keyboard.press("Enter");
+    await expect(ci.getByRole("button", { name: "Copied" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the Run in CI card with its step",
+    );
+
+    await page.goto("/dashboard/workflows");
+    await page
+      .getByRole("button", { name: "Add the checkout example" })
+      .click();
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
+    await expect(ci).toContainText("This workflow cannot run in CI.");
+    await expectNoSeriousA11yViolations(
+      page,
+      "the Run in CI card with its refusal",
+    );
   });
 
   test("every customer timeline kind pill meets text contrast", async ({
