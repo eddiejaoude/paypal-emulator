@@ -255,7 +255,11 @@ export function formatMcpInstructions(wiring: StartupWiring): string {
     "3. Checkout: create_order, then approve_order (offline only; in sandbox a real buyer approves at the order's approve link), then capture_order, or authorize_order for an AUTHORIZE order. " +
       "Subscriptions: create_subscription, then approve_subscription. " +
       "cancel_approval returns the cancel_url redirect your app's cancel handler receives, and changes nothing.",
-    `4. fire_mock_webhook sends a signed webhook event to the forward target: ${forwardLine(wiring.forward)}.`,
+    // A sentence, not the block's column value: forwardLine's "none: set …"
+    // reads well after a label and stutters inside prose.
+    wiring.forward
+      ? `4. fire_mock_webhook sends a signed webhook event to the forward target, ${wiring.forward.url}.`
+      : `4. fire_mock_webhook sends a signed webhook event to the forward target. None is set: set ${FORWARD_TARGET_LOCATION}.`,
     `5. Magic amounts that simulate failures: ${wiring.origin}/docs/failure-simulation. The full guide: ${wiring.origin}/docs/mcp.`,
   ].join("\n");
 }

@@ -438,11 +438,25 @@ describe("the MCP initialize instructions", () => {
     ]) {
       expect(text).toContain(tool);
     }
+    // No forward target: a sentence, not the block's "none: set …" value.
     expect(text).toContain(
-      "fire_mock_webhook sends a signed webhook event to the forward target: none: set the forward target in Settings",
+      "4. fire_mock_webhook sends a signed webhook event to the forward target. None is set: set the forward target in Settings, under Webhooks & sync.",
     );
     expect(text).toContain("http://localhost:2999/docs/failure-simulation");
     expect(text).toContain("http://localhost:2999/docs/mcp");
+  });
+
+  it("boundary: names the forward target's URL when one is set", async () => {
+    const { formatMcpInstructions, readStartupWiring } =
+      await import("@/lib/startup-wiring");
+    const text = formatMcpInstructions({
+      ...(await readStartupWiring()),
+      forward: { url: "http://127.0.0.1:4100/hooks", source: "settings" },
+    });
+    expect(text).toContain(
+      "4. fire_mock_webhook sends a signed webhook event to the forward target, http://127.0.0.1:4100/hooks.",
+    );
+    expect(text).not.toContain("None is set");
   });
 
   it("boundary: stays under 1,500 characters with the longest values, with no em or en dash", async () => {
