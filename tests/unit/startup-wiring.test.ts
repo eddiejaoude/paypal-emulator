@@ -277,6 +277,31 @@ describe("the values", () => {
     });
   });
 
+  describe("the webhook id rule Connect shares (#1337 review)", () => {
+    it.each([
+      ["the emulator, no tunnel", "offline", null, "WH-MOCK-EP-EMULATOR"],
+      ["the sandbox, no tunnel", "sandbox", null, null],
+      ["the sandbox, a tunnel", "sandbox", "WH-TUNNEL-1", "WH-TUNNEL-1"],
+      ["the emulator, a tunnel", "offline", "WH-TUNNEL-1", "WH-TUNNEL-1"],
+    ] as const)("on %s", async (_case, mode, tunnel, expected) => {
+      const { handlerWebhookId } = await import("@/lib/emulator/cert");
+      expect(handlerWebhookId(mode, tunnel)).toBe(expected);
+    });
+
+    it("prints the tunnel's id on the sandbox target, named as the endpoint PayPal delivers to", async () => {
+      const { formatStartupWiring, readStartupWiring } =
+        await import("@/lib/startup-wiring");
+      const block = formatStartupWiring({
+        ...(await readStartupWiring()),
+        target: { kind: "sandbox", snapshot: false },
+        webhookId: "WH-TUNNEL-1",
+      });
+      expect(row(block, "Webhook id")).toBe(
+        "PAYPAL_WEBHOOK_ID=WH-TUNNEL-1 (the tunnel's endpoint, which PayPal delivers to)",
+      );
+    });
+  });
+
   describe("forward target and MCP", () => {
     afterEach(async () => {
       const { FORWARD_URL_KEY, setConfig } = await import("@/lib/state-store");

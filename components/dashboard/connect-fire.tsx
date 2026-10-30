@@ -20,8 +20,11 @@
  * each with the handler's recorded answer (#1220) and a link to the stored
  * event on the Webhooks page. A refusal (no target, the sandbox snapshot)
  * sent nothing, so it is an alert with no link, keyed by attempt so a second
- * identical refusal is announced again. The no-target refusal also puts
- * focus in the forward target field above it, where the fix is typed.
+ * identical refusal is announced again. The no-target refusal, told apart by
+ * the endpoint the action names for it (NO_FORWARD_TARGET_ENDPOINT), not by
+ * what the page last rendered, also puts focus in the forward target field
+ * above it and says to type the URL there, instead of the Settings pointer
+ * the Test Lab and MCP read.
  *
  * The button is never disabled while a fire is in flight (the house rule
  * settings-forward-target.tsx records): a second press is ignored instead,
@@ -38,10 +41,18 @@ import { Button } from "@/components/ui/button";
 import { InlineError } from "@/components/ui/inline-error";
 import { useServerAction } from "@/components/ui/use-server-action";
 import { httpStatusClass } from "@/lib/format";
-import type { PayPalEmulatorMode } from "@/lib/mode-copy";
+import {
+  NO_FORWARD_TARGET_ENDPOINT,
+  SET_FORWARD_TARGET_NEXT_STEP,
+  type PayPalEmulatorMode,
+} from "@/lib/mode-copy";
 import { WEBHOOK_EVENTS } from "@/types";
 
 const EVENT = WEBHOOK_EVENTS.CAPTURE_COMPLETED;
+
+/** The next step the no-target refusal ends with on Connect. */
+const ENTER_TARGET_ABOVE =
+  "Enter your handler's URL in the forward target field above.";
 
 /** What the status region shows for one delivery the action made. */
 interface Fired {
@@ -56,12 +67,9 @@ type FireAttempt =
 
 export function FireAtHandler({
   mode,
-  hasTarget,
   onNoTarget,
 }: {
   mode: PayPalEmulatorMode;
-  /** Whether a forward target is set, as the page last rendered it. */
-  hasTarget: boolean;
   /** Puts focus in the forward target field, for the no-target refusal. */
   onNoTarget: () => void;
 }) {
@@ -82,12 +90,18 @@ export function FireAtHandler({
     setAttempt((n) => n + 1);
     setFired(null);
     setRefusal(null);
+    // Which refusal came back, read from this press's own result: the page's
+    // idea of the target can be stale (cleared in another tab), and the
+    // snapshot refusal comes first whatever the target is.
+    let noTarget = false;
     run(
       async (): Promise<FireAttempt> => {
         const result = await sandboxFireMockWebhook(EVENT);
         // A delivery that happened is a result to report whatever the
         // handler said, so only a refusal (nothing sent) is a failed action.
         if (!result.delivery) {
+          noTarget =
+            !result.success && result.endpoint === NO_FORWARD_TARGET_ENDPOINT;
           return {
             success: false,
             ...(result.error === undefined ? {} : { error: result.error }),
@@ -107,10 +121,18 @@ export function FireAtHandler({
         // commit as the end of pending (use-server-action.ts, #910).
         onSuccess: (outcome) => startTransition(() => setFired(outcome.fired)),
         onError: (message) => {
-          startTransition(() => setRefusal(message));
-          // Focus stays on the button, except where the fix is typed into
-          // the field above.
-          if (!hasTarget) onNoTarget();
+          if (!noTarget) {
+            startTransition(() => setRefusal(message));
+            return;
+          }
+          // The fix is typed into the field above, so that is where focus
+          // goes and what the sentence says; focus stays on the button for
+          // every other refusal.
+          const local = message.endsWith(SET_FORWARD_TARGET_NEXT_STEP)
+            ? `${message.slice(0, -SET_FORWARD_TARGET_NEXT_STEP.length)}${ENTER_TARGET_ABOVE}`
+            : message;
+          startTransition(() => setRefusal(local));
+          onNoTarget();
         },
       },
     );

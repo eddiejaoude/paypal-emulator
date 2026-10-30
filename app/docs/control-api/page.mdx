@@ -95,7 +95,7 @@ curl http://127.0.0.1:2999/api/paypal-emulator/wiring
 }
 ```
 
-`emulatorCredentials` is the documented pair the emulator accepts, and it is there only while the API target is the emulator. On a sandbox target it is absent: your app uses its own sandbox app's client id and secret, and this route never returns a stored credential. `forward` is `{ "url", "source" }` when a forward target is set, with `source` `"env"` or `"settings"`. `webhookId` is the `PAYPAL_WEBHOOK_ID` for deliveries PayPal Emulator signs, and `null` on a sandbox target, where the id to use is that of the endpoint PayPal delivers to. `certUrl` is the `PAYPAL-CERT-URL` those deliveries carry; the emulator serves it only while it is the API target.
+`emulatorCredentials` is the documented pair the emulator accepts, and it is there only while the API target is the emulator. On a sandbox target it is absent: your app uses its own sandbox app's client id and secret, and this route never returns a stored credential. `forward` is `{ "url", "source" }` when a forward target is set, with `source` `"env"` or `"settings"`. `webhookId` is the `PAYPAL_WEBHOOK_ID` your handler verifies with, by the same rule Connect uses: the tunnel endpoint's id while the tunnel has one, the emulator's own id on the emulator target, and `null` on a sandbox target with no tunnel, where the id to use is that of the endpoint PayPal delivers to. `certUrl` is the `PAYPAL-CERT-URL` those deliveries carry; the emulator serves it only while it is the API target.
 
 ## Read webhook deliveries
 

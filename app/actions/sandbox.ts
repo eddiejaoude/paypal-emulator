@@ -9,7 +9,10 @@
  */
 
 import { getForwardUrl, getApprovalReturnUrls } from "@/lib/env";
-import { SET_FORWARD_TARGET_NEXT_STEP } from "@/lib/mode-copy";
+import {
+  NO_FORWARD_TARGET_ENDPOINT,
+  SET_FORWARD_TARGET_NEXT_STEP,
+} from "@/lib/mode-copy";
 import {
   type ActionResult,
   assertLocalRequest,
@@ -512,7 +515,7 @@ export async function sandboxFireMockWebhook(
   if (!forwardUrl) {
     return {
       success: false,
-      endpoint: "forward target",
+      endpoint: NO_FORWARD_TARGET_ENDPOINT,
       method: "POST",
       error: `No forward target is set, so PayPal Emulator has nowhere to deliver this event. ${SET_FORWARD_TARGET_NEXT_STEP}`,
     };

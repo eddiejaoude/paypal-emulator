@@ -99,7 +99,7 @@ const FRAMEWORKS = [
   },
   {
     name: "Laravel (PHP)",
-    cards: ["routes/web.php", "bootstrap/app.php"],
+    cards: ["routes/web.php", "config/services.php", "bootstrap/app.php"],
     marker: "validateCsrfTokens",
   },
   {
@@ -608,6 +608,11 @@ test.describe("Connect step 2", () => {
     await expect(step.getByRole("alert")).toContainText(
       "No forward target is set",
     );
+    // On Connect the next step is the field above, not Settings.
+    await expect(step.getByRole("alert")).toContainText(
+      "Enter your handler's URL in the forward target field above.",
+    );
+    await expect(step.getByRole("alert")).not.toContainText("Settings");
     await expect(step.getByLabel("Forward target URL")).toBeFocused();
     await expect(step.getByTestId("fire-result")).toBeEmpty();
     await expectNoSeriousA11yViolations(
@@ -651,6 +656,7 @@ test.describe("Connect step 2", () => {
     await expect(tab("Laravel (PHP)")).toBeFocused();
     await expect(tab("Laravel (PHP)")).toHaveAttribute("aria-selected", "true");
     await expect(panel).toContainText("routes/web.php");
+    await expect(panel).toContainText("config/services.php");
     await expect(panel).toContainText("bootstrap/app.php");
     await page.keyboard.press("End");
     await expect(tab("Django (Python)")).toBeFocused();

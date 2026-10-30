@@ -10,7 +10,8 @@ import {
   type ForwardUrlSource,
 } from "@/lib/env";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
-import { certificateUrl, EMULATOR_WEBHOOK_ID } from "@/lib/emulator/cert";
+import { certificateUrl, handlerWebhookId } from "@/lib/emulator/cert";
+import { getTunnelState } from "@/lib/tunnel";
 import {
   FORWARD_TARGET_LOCATION,
   LEAVE_SNAPSHOT_ACTION,
@@ -53,10 +54,10 @@ export interface StartupWiring {
   forward: { url: string; source: ForwardUrlSource } | null;
   mcpEnabled: boolean;
   /**
-   * The `PAYPAL_WEBHOOK_ID` a handler configures to verify the deliveries
-   * PayPal Emulator signs, or null on the sandbox target, where the id is
-   * that of the endpoint PayPal delivers to and only the tunnel knows it
-   * (#1244). Connect step 2 shows the same value.
+   * The `PAYPAL_WEBHOOK_ID` a handler configures (`handlerWebhookId`, the
+   * rule Connect step 2 reads too): the tunnel endpoint's id while there is
+   * one, else the emulator's on the emulator target, else null, because on
+   * the sandbox target it is the id of the endpoint PayPal delivers to.
    */
   webhookId: string | null;
   /** The `PAYPAL-CERT-URL` on those deliveries (`certificateUrl`). */
@@ -93,7 +94,7 @@ export async function readStartupWiring(): Promise<StartupWiring> {
         : { kind: "sandbox", snapshot: sandboxSnapshotActive() },
     forward: forwardUrlSetting(),
     mcpEnabled,
-    webhookId: mode === "offline" ? EMULATOR_WEBHOOK_ID : null,
+    webhookId: handlerWebhookId(mode, getTunnelState().webhookId),
     certUrl: certificateUrl(),
   };
 }
@@ -186,9 +187,11 @@ export function formatStartupWiring(wiring: StartupWiring): string {
     ["Forward target", forwardLine(wiring.forward)],
     [
       "Webhook id",
-      wiring.webhookId
-        ? `PAYPAL_WEBHOOK_ID=${wiring.webhookId} (for deliveries PayPal Emulator signs)`
-        : "the id of the endpoint PayPal delivers to; with the tunnel on, Connect shows it",
+      wiring.webhookId === null
+        ? "the id of the endpoint PayPal delivers to; with the tunnel on, Connect shows it"
+        : onEmulator
+          ? `PAYPAL_WEBHOOK_ID=${wiring.webhookId} (for deliveries PayPal Emulator signs)`
+          : `PAYPAL_WEBHOOK_ID=${wiring.webhookId} (the tunnel's endpoint, which PayPal delivers to)`,
     ],
     [
       "Cert URL",

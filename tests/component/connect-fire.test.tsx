@@ -14,6 +14,10 @@ import userEvent from "@testing-library/user-event";
 import { FireAtHandler } from "@/components/dashboard/connect-fire";
 import { sandboxFireMockWebhook } from "@/app/actions/sandbox";
 import type { SandboxResult } from "@/app/actions/sandbox";
+import {
+  NO_FORWARD_TARGET_ENDPOINT,
+  SET_FORWARD_TARGET_NEXT_STEP,
+} from "@/lib/mode-copy";
 
 vi.mock("@/app/actions/sandbox", () => ({
   sandboxFireMockWebhook: vi.fn(),
@@ -31,14 +35,7 @@ const BUTTON = /^Fire PAYMENT\.CAPTURE\.COMPLETED at my handler$/;
 
 function renderFire(props: Partial<Parameters<typeof FireAtHandler>[0]> = {}) {
   const onNoTarget = vi.fn();
-  render(
-    <FireAtHandler
-      mode="offline"
-      hasTarget
-      onNoTarget={onNoTarget}
-      {...props}
-    />,
-  );
+  render(<FireAtHandler mode="offline" onNoTarget={onNoTarget} {...props} />);
   return { onNoTarget };
 }
 
@@ -143,19 +140,21 @@ describe("Fire at my handler", () => {
     });
   });
 
-  it("boundary: no forward target is an alert, with no link, and focus goes to the field", async () => {
-    const error =
-      "No forward target is set, so PayPal Emulator has nowhere to deliver this event.";
+  it("boundary: no forward target is an alert pointing at the field above, with no link, and focus goes there", async () => {
+    // The action's own sentence, Settings pointer and all, as the Test Lab
+    // and MCP read it.
     fire.mockResolvedValue({
       success: false,
-      endpoint: "forward target",
+      endpoint: NO_FORWARD_TARGET_ENDPOINT,
       method: "POST",
-      error,
+      error: `No forward target is set, so PayPal Emulator has nowhere to deliver this event. ${SET_FORWARD_TARGET_NEXT_STEP}`,
     });
-    const { onNoTarget } = renderFire({ hasTarget: false });
+    const { onNoTarget } = renderFire();
     await press();
 
-    expect(screen.getByRole("alert").textContent).toBe(error);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "No forward target is set, so PayPal Emulator has nowhere to deliver this event. Enter your handler's URL in the forward target field above.",
+    );
     expect(statusText()).toBe("");
     expect(screen.queryByRole("link")).toBeNull();
     expect(onNoTarget).toHaveBeenCalledTimes(1);
@@ -167,20 +166,29 @@ describe("Fire at my handler", () => {
     expect(onNoTarget).toHaveBeenCalledTimes(2);
   });
 
-  it("boundary: the snapshot refusal keeps focus on the button", async () => {
-    fire.mockResolvedValue({
-      success: false,
-      endpoint: "",
-      method: "POST",
-      error: "Firing a mock webhook is off in the sandbox snapshot.",
-    });
-    const { onNoTarget } = renderFire();
-    const button = await press();
+  // The snapshot refusal comes first in the action whether or not a target
+  // is set (app/actions/sandbox.ts), and names the target URL or none.
+  it.each([
+    ["with a target set", "http://127.0.0.1:3000/api/webhooks/paypal"],
+    ["with no target set", ""],
+  ])(
+    "boundary: the snapshot refusal %s keeps focus on the button and its own words",
+    async (_case, endpoint) => {
+      const error = "Firing a mock webhook is off in the sandbox snapshot.";
+      fire.mockResolvedValue({
+        success: false,
+        endpoint,
+        method: "POST",
+        error,
+      });
+      const { onNoTarget } = renderFire();
+      const button = await press();
 
-    expect(screen.getByRole("alert").textContent).toContain("sandbox snapshot");
-    expect(onNoTarget).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(button);
-  });
+      expect(screen.getByRole("alert").textContent).toBe(error);
+      expect(onNoTarget).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(button);
+    },
+  );
 
   it("boundary: two quick presses fire one event", async () => {
     const pending = Promise.withResolvers<SandboxResult>();

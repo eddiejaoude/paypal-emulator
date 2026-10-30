@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { dataDir } from "@/lib/env-flags";
 import { getMockPublicUrl } from "@/lib/env";
 import { writeSecretFileAtomic } from "@/lib/state-store";
+import type { PayPalEmulatorMode } from "@/lib/mode-copy";
 
 /**
  * The emulator's webhook signing certificate — the thing that makes PayPal's
@@ -59,6 +60,25 @@ import { writeSecretFileAtomic } from "@/lib/state-store";
  * endpoint is signed as that endpoint instead, exactly like production.
  */
 export const EMULATOR_WEBHOOK_ID = "WH-MOCK-EP-EMULATOR";
+
+/**
+ * The `PAYPAL_WEBHOOK_ID` a developer's handler verifies with, or null when
+ * PayPal Emulator cannot know it (#1244, #1337 review): the tunnel's
+ * auto-registered endpoint while there is one, because that is what PayPal
+ * delivers to and signs as; else, on the emulator target, the id the
+ * emulator signs as. On PayPal's sandbox with no tunnel it is the id of
+ * whatever endpoint PayPal delivers to, which only the developer holds, and
+ * the emulator's id there would never verify.
+ *
+ * The one rule Connect, the startup block and the wiring JSON all read, so
+ * the three cannot disagree.
+ */
+export function handlerWebhookId(
+  mode: PayPalEmulatorMode,
+  tunnelWebhookId: string | null,
+): string | null {
+  return tunnelWebhookId ?? (mode === "offline" ? EMULATOR_WEBHOOK_ID : null);
+}
 
 /** PayPal's path for a signing certificate, under the emulator's base. */
 export const CERT_PATH = "v1/notifications/certs";

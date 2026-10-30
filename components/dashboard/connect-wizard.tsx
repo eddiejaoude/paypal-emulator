@@ -14,6 +14,7 @@ import {
   forwardEnv,
   httpRecipe,
   laravelCsrfExempt,
+  laravelServicesConfig,
   laravelWebhookHandler,
   nextWebhookHandler,
   pythonSdkOverride,
@@ -50,10 +51,12 @@ interface Props {
   /** A Settings target PAYPAL_EMULATOR_FORWARD_URL is outranking, or null. */
   shadowedForward: string | null;
   /**
-   * The `PAYPAL_WEBHOOK_ID` a handler verifies with: the tunnel endpoint's
-   * id while the tunnel has one, else the id the emulator signs as.
+   * The `PAYPAL_WEBHOOK_ID` a handler verifies with (`handlerWebhookId`):
+   * the tunnel endpoint's id while the tunnel has one, the emulator's on the
+   * emulator target, else null, because on PayPal's sandbox it is the id of
+   * the endpoint PayPal delivers to.
    */
-  webhookId: string;
+  webhookId: string | null;
   /** Whether `webhookId` is the tunnel's auto-registered endpoint. */
   tunnelWebhookActive: boolean;
   /** The `PAYPAL-CERT-URL` on deliveries PayPal Emulator signs. */
@@ -130,6 +133,7 @@ const HANDLER_CARDS: Record<
   ],
   laravel: [
     { code: laravelWebhookHandler, label: "routes/web.php", lang: "php" },
+    { code: laravelServicesConfig, label: "config/services.php", lang: "php" },
     { code: laravelCsrfExempt, label: "bootstrap/app.php", lang: "php" },
   ],
   django: [
@@ -604,21 +608,36 @@ export function ConnectWizard({
               <code className="font-mono text-zinc-300">.env</code>: the webhook
               id the handler above sends with each verification.
             </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <code className="min-w-0 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono break-all text-zinc-200">
-                PAYPAL_WEBHOOK_ID={webhookId}
-              </code>
-              <CopyButton
-                text={`PAYPAL_WEBHOOK_ID=${webhookId}`}
-                label="Copy"
-                ariaLabel="Copy webhook id"
-              />
-            </div>
-            <p className="mt-1.5">
-              {tunnelWebhookActive
-                ? "This is the tunnel's auto-registered endpoint, the one PayPal delivers to and signs as. It is also in the tunnel popover in the header."
-                : "Deliveries to an endpoint you registered at your forward target with POST /v1/notifications/webhooks are signed as that endpoint's id instead."}
-            </p>
+            {webhookId === null ? (
+              <p className="mt-2">
+                On PayPal&apos;s sandbox,{" "}
+                <code className="font-mono text-zinc-300">
+                  PAYPAL_WEBHOOK_ID
+                </code>{" "}
+                is the id of the endpoint PayPal delivers to, which PayPal
+                Emulator does not know. Start the tunnel and its endpoint&apos;s
+                id appears here, or use the id of the endpoint you registered in
+                your PayPal app.
+              </p>
+            ) : (
+              <>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <code className="min-w-0 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono break-all text-zinc-200">
+                    PAYPAL_WEBHOOK_ID={webhookId}
+                  </code>
+                  <CopyButton
+                    text={`PAYPAL_WEBHOOK_ID=${webhookId}`}
+                    label="Copy"
+                    ariaLabel="Copy webhook id"
+                  />
+                </div>
+                <p className="mt-1.5">
+                  {tunnelWebhookActive
+                    ? "This is the tunnel's auto-registered endpoint, the one PayPal delivers to and signs as. It is also in the tunnel popover in the header."
+                    : "Deliveries to an endpoint you registered at your forward target with POST /v1/notifications/webhooks are signed as that endpoint's id instead."}
+                </p>
+              </>
+            )}
             <p className="mt-3">
               Certificate URL on deliveries PayPal Emulator signs, the{" "}
               <code className="font-mono text-zinc-300">PAYPAL-CERT-URL</code>{" "}
@@ -661,7 +680,6 @@ export function ConnectWizard({
             <div className="mt-2">
               <FireAtHandler
                 mode={mode}
-                hasTarget={forward !== null}
                 onNoTarget={() => forwardField.current?.focus()}
               />
             </div>
