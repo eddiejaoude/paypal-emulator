@@ -1618,17 +1618,19 @@ test.describe("Searching and filtering the request log", () => {
 
 test.describe("Linking to one recorded call (#1261)", () => {
   /**
-   * One call through the proxy that answers 404, and the id PayPal Emulator
-   * recorded it under: what a workflow step's link names.
+   * One call through the proxy that the emulator refuses with 401, and the
+   * id PayPal Emulator recorded it under: what a workflow step's link names.
+   * Sent with no token on purpose: the emulator keeps the newest 500 tokens
+   * (lib/emulator/auth.ts MAX_TOKENS), and every token a spec mints pushes
+   * the server's own cached one toward eviction, which a replay later in
+   * this file then sends.
    */
   async function recordCall(
     request: APIRequestContext,
     path: string,
   ): Promise<string> {
-    const res = await request.get(`${PROXY}${path}`, {
-      headers: await authed(request),
-    });
-    expect(res.status()).toBe(404);
+    const res = await request.get(`${PROXY}${path}`);
+    expect(res.status()).toBe(401);
     const id = res.headers()["x-paypal-emulator-log-id"] ?? "";
     expect(id).toMatch(/^req-/);
     return id;
@@ -1655,7 +1657,9 @@ test.describe("Linking to one recorded call (#1261)", () => {
       await expect(
         page.getByText("Response headers", { exact: true }),
       ).toBeVisible();
-      await expect(page.getByText(/RESOURCE_NOT_FOUND/).first()).toBeVisible();
+      await expect(
+        page.getByText("Response body", { exact: true }),
+      ).toBeVisible();
     }
   });
 
