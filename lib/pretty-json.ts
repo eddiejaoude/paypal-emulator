@@ -4,8 +4,8 @@
  * page, or an empty string are shown, not thrown on.
  *
  * Pure and dependency-free: the Requests inspector, the webhook attempt
- * timeline and the subscription page's Resource JSON tab all print bodies
- * this way.
+ * timeline, every object page's Resource JSON tab (lib/resource-json.ts) and
+ * the API Explorer's response pane all print bodies this way.
  */
 export function prettyJson(text: string): string {
   try {
