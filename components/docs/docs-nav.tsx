@@ -6,56 +6,60 @@ import { useState } from "react";
 import { IconChevron } from "@/components/ui/icons";
 import { SectionLabel } from "@/components/ui/section-label";
 
+/**
+ * Four groups, by what the reader came to do (#1259): get it running, follow
+ * a task, look something up, or read how it works underneath. Every docs page
+ * is in exactly one group, and e2e/docs.spec.ts holds the nav to that.
+ */
 const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
   {
-    title: "Start here",
+    title: "Get started",
     items: [
       ["/docs", "Quick start"],
-      ["/docs/features", "Every feature"],
       ["/docs/modes", "Modes"],
-      ["/docs/mobile", "Phones, simulators and CI"],
+      ["/docs/features", "Every feature"],
       ["/docs/keyboard", "Keyboard shortcuts"],
     ],
   },
   {
-    title: "The emulator",
+    title: "Guides",
+    items: [
+      ["/docs/guides/point-your-app", "Point your app at it"],
+      ["/docs/guides/test-your-webhook-handler", "Test your webhook handler"],
+      ["/docs/guides/run-in-ci", "Run in CI"],
+      ["/docs/guides/troubleshooting", "Troubleshooting"],
+      ["/docs/mobile", "Phones, simulators and CI"],
+      ["/docs/examples/nextjs-checkout", "Next.js checkout"],
+      ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample"],
+    ],
+  },
+  {
+    title: "Reference",
     items: [
       ["/docs/emulator", "Emulator API coverage"],
-      ["/docs/compatibility", "Compatibility evidence"],
       ["/docs/failure-simulation", "Failure simulation"],
       ["/docs/subscriptions", "Subscriptions"],
       ["/docs/disputes", "Disputes"],
       ["/docs/invoicing", "Invoicing"],
       ["/docs/payouts", "Payouts"],
       ["/docs/vault", "Vault & card flows"],
-    ],
-  },
-  {
-    title: "Webhooks",
-    items: [
       ["/docs/webhooks", "Tunnel, forwarding & verification"],
       ["/docs/scenarios", "Scripted scenarios"],
-    ],
-  },
-  {
-    title: "Tooling",
-    items: [
       ["/docs/command-palette", "Command palette"],
       ["/docs/api-explorer", "API Explorer"],
       ["/docs/workflows", "Workflows"],
       ["/docs/catalog", "Catalog-as-code"],
-      ["/docs/api-proxy", "Recording API proxy"],
-      ["/docs/journeys", "Recorded journeys"],
       ["/docs/cassettes", "Cassettes: record & replay"],
+      ["/docs/journeys", "Recorded journeys"],
       ["/docs/mcp", "MCP server"],
       ["/docs/control-api", "Control API"],
     ],
   },
   {
-    title: "Examples",
+    title: "Internals",
     items: [
-      ["/docs/examples/nextjs-checkout", "Next.js checkout"],
-      ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample"],
+      ["/docs/compatibility", "Compatibility evidence"],
+      ["/docs/api-proxy", "Recording API proxy"],
     ],
   },
 ];
@@ -70,7 +74,12 @@ export function DocsNav() {
           <SectionLabel as="p" className="mb-1.5 text-[11px]">
             {section.title}
           </SectionLabel>
-          <ul className="space-y-0.5">
+          {/* Named for the group, so a screen reader announces "Guides,
+              list, 7 items" rather than an anonymous list: the label above
+              is a paragraph, not a heading, and no id can tie the two
+              together because the nav renders twice (sidebar and
+              disclosure). */}
+          <ul aria-label={section.title} className="space-y-0.5">
             {section.items.map(([href, label]) => (
               <li key={href}>
                 <Link
