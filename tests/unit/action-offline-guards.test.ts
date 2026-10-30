@@ -778,10 +778,13 @@ describe("dispute and buyer approval offline", () => {
     );
   });
 
-  it("approveOrderAction surfaces the emulator's message for an unknown token", async () => {
-    const result = await approval.approveOrderAction("ORD-NO-SUCH-TOKEN");
-    expect(result.success).toBe(false);
-    expect(typeof result.error).toBe("string");
+  it("approveOrderAction surfaces the emulator's message for an unknown token, naming the id", async () => {
+    // The handler's own sentence, not the generic `details` description,
+    // which names no id (#1185).
+    expect(await approval.approveOrderAction("ORD-NO-SUCH-TOKEN")).toEqual({
+      success: false,
+      error: "Order ORD-NO-SUCH-TOKEN not found",
+    });
   });
 
   it("approveOrderAction returns a failed result when the plan read fails", async () => {

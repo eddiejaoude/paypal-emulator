@@ -119,6 +119,7 @@ describe("a subscription's return leg", () => {
     const approved = await approval.approveOrderAction(id);
     expect(approved).toEqual({
       success: true,
+      message: expect.stringContaining(`subscription ${id} is ACTIVE`),
       returnUrl: `${RETURN_URL}?${subscriptionQuery(id)}`,
     });
     expect(approved.success && approved.returnUrl).not.toContain("PayerID");
@@ -145,6 +146,9 @@ describe("a subscription's return leg", () => {
 
     expect(await approval.approveOrderAction(id)).toEqual({
       success: true,
+      message: expect.stringContaining(
+        `subscription ${id} is now on Plan 39.00`,
+      ),
       returnUrl: `${RETURN_URL}?change=1&${subscriptionQuery(id)}`,
     });
   });
@@ -158,6 +162,7 @@ describe("a subscription's return leg", () => {
 
     expect(await approval.approveOrderAction(id)).toEqual({
       success: true,
+      message: expect.stringContaining(`subscription ${id} is ACTIVE`),
       returnUrl: `myapp://billing/done?${subscriptionQuery(id)}`,
     });
   });
@@ -172,6 +177,7 @@ describe("a subscription's return leg", () => {
     const approved = await approval.approveOrderAction(id);
     expect(approved).toEqual({
       success: true,
+      message: expect.stringContaining(`subscription ${id} is ACTIVE`),
       ignoredReturnUrl: {
         value: "javascript:alert(1)",
         reason: "scheme",

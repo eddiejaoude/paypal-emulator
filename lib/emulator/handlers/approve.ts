@@ -32,6 +32,11 @@ import { approveSetupToken } from "@/lib/emulator/handlers/vault";
 import { notFound, type EmulatorResponse } from "@/lib/emulator/wire";
 import { WEBHOOK_EVENTS } from "@/types";
 import { nextBillingTime } from "@/lib/subscription-status";
+import { getApprovalContext } from "@/lib/emulator/approval-context";
+import {
+  approvalRedirectUrl,
+  type IgnoredReturnUrl,
+} from "@/lib/approval-redirect";
 
 /**
  * Simulates the buyer approving an order. Offline there is no checkout UI, so
@@ -226,6 +231,92 @@ export async function handleApprove(
     status: 200,
     body: {
       message: `Order ${order.id} is ${order.status}: nothing to approve.`,
+    },
+  };
+}
+
+/**
+ * What the buyer's Cancel at checkout leaves behind, for a caller that stands
+ * in for the buyer without a browser (the MCP `cancel_approval` tool, #1185).
+ *
+ * Real PayPal changes nothing on cancel: the order stays unapproved, a new
+ * subscription stays APPROVAL_PENDING, a plan change stays pending, and the
+ * buyer is sent to the create's `cancel_url` with the return query
+ * lib/approval-redirect.ts states (`?token=` for an order, the subscription
+ * query for an `I-` id), exactly what the approval page's Cancel button
+ * builds (components/approval/approve-buttons.tsx). So this reads and never
+ * writes, and never fetches the URL: following it is the app's job.
+ *
+ * "Awaits the buyer" is the same rule `handleApprove` acts on above: a
+ * PENDING order, an APPROVAL_PENDING subscription, or an ACTIVE one with a
+ * pending revise. Anything else has nothing to cancel and is refused with
+ * its status named. Unknown ids answer `handleApprove`'s own sentences.
+ */
+export interface CancelledApproval {
+  /** Always false: a cancel changes nothing, here or at PayPal. */
+  changed: false;
+  status: string;
+  /** cancel_url with PayPal's query appended, or null when none was sent. */
+  cancelUrl: string | null;
+  /** A cancel_url the create sent and PayPal Emulator will not follow. */
+  ignoredCancelUrl?: IgnoredReturnUrl;
+  message: string;
+}
+
+export type CancelApproval =
+  { ok: true; answer: CancelledApproval } | { ok: false; error: string };
+
+export async function cancelApproval(token: string): Promise<CancelApproval> {
+  let noun: "Order" | "Subscription";
+  let status: string;
+  let pending: string | null;
+  if (token.startsWith("I-")) {
+    const sub = await getSubscriberById(token);
+    if (!sub) return { ok: false, error: `Subscription ${token} not found` };
+    noun = "Subscription";
+    status = sub.status;
+    const revise = getPendingRevise(token);
+    pending =
+      sub.status === "APPROVAL_PENDING"
+        ? `subscription ${token} is still APPROVAL_PENDING`
+        : revise && sub.status === "ACTIVE"
+          ? `subscription ${token} stays ACTIVE on its current plan, and the change to ${revise.planName} still awaits approval`
+          : null;
+  } else {
+    const order = await getOrderById(token);
+    if (!order) return { ok: false, error: `Order ${token} not found` };
+    noun = "Order";
+    status = order.status;
+    pending =
+      order.status === "PENDING"
+        ? `order ${token} is still PENDING (not approved)`
+        : null;
+  }
+  if (pending === null) {
+    return {
+      ok: false,
+      error: `${noun} ${token} is ${status}: nothing awaits the buyer's approval, so there is nothing to cancel.`,
+    };
+  }
+
+  const { cancelUrl, ignoredCancelUrl } = getApprovalContext(token);
+  const redirect = cancelUrl
+    ? approvalRedirectUrl(cancelUrl, token, "cancelled")
+    : null;
+  const kind = noun.toLowerCase();
+  const where = redirect
+    ? `PayPal sends the buyer to ${redirect}.`
+    : ignoredCancelUrl
+      ? `The ${kind}'s cancel_url (${ignoredCancelUrl.value}) is not one PayPal Emulator follows, so there is no page to send the buyer to.`
+      : `The ${kind} named no cancel_url, so there is no page to send the buyer to.`;
+  return {
+    ok: true,
+    answer: {
+      changed: false,
+      status,
+      cancelUrl: redirect,
+      ...(ignoredCancelUrl ? { ignoredCancelUrl } : {}),
+      message: `Buyer cancel simulated: ${pending}, and nothing changed, exactly like production. ${where} It can still be approved.`,
     },
   };
 }

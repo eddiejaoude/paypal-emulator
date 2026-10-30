@@ -405,3 +405,308 @@ describe("list_webhook_events", () => {
     expect(delivered.payload.event_type).toBe(delivered.type);
   });
 });
+
+// ─── Buyer approval (#1185) ───────────────────────────────────────────────────
+//
+// Last, after the stored-profile block: offline is still where PayPal
+// Emulator resolves (data source "mock"), and the sandbox and snapshot cases
+// at the very end flip the data source, then put it back. The resources are
+// created through the emulator's own handlers rather than `create_order`,
+// which calls the emulator over HTTP (lib/paypal-api.ts) and so would trip
+// the fetch trap above; e2e/mcp.spec.ts drives create_order, approve_order
+// and capture_order end to end on a running server.
+
+const RETURN_URL = "https://app.example.com/checkout/return";
+const CANCEL_URL = "https://app.example.com/checkout/cart";
+
+const { handleEmulatorRequest } = await import("@/lib/emulator/handlers");
+const { getEvents } = await import("@/lib/webhook-store");
+
+/** One emulator call, authenticated as an app with an emulator token. */
+async function emulator(
+  method: string,
+  segments: string[],
+  payload: Record<string, unknown> = {},
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { issueToken } = await import("@/lib/emulator/auth");
+  const res = await handleEmulatorRequest(
+    method,
+    segments,
+    payload,
+    new URLSearchParams(),
+    {
+      headers: new Headers({
+        authorization: `Bearer ${issueToken().accessToken}`,
+      }),
+    },
+  );
+  const body =
+    typeof res.body === "object" && res.body !== null ? { ...res.body } : {};
+  return { status: res.status, body };
+}
+
+async function createOrder(context?: Record<string, unknown>): Promise<string> {
+  const res = await emulator("POST", ["v2", "checkout", "orders"], {
+    intent: "CAPTURE",
+    purchase_units: [{ amount: { currency_code: "USD", value: "24.00" } }],
+    ...(context && { application_context: context }),
+  });
+  expect(res.status).toBe(201);
+  return String(res.body.id);
+}
+
+async function orderStatus(id: string): Promise<unknown> {
+  return (await emulator("GET", ["v2", "checkout", "orders", id])).body.status;
+}
+
+async function createSubscription(
+  extra: Record<string, unknown> = {},
+): Promise<string> {
+  const product = await emulator("POST", ["v1", "catalogs", "products"], {
+    type: "SERVICE",
+    name: "Approval Tool Product",
+  });
+  const plan = await emulator("POST", ["v1", "billing", "plans"], {
+    product_id: String(product.body.id),
+    name: "Approval Tool Plan",
+    billing_cycles: [
+      {
+        sequence: 1,
+        tenure_type: "REGULAR",
+        frequency: { interval_unit: "MONTH", interval_count: 1 },
+        pricing_scheme: {
+          fixed_price: { value: "12.00", currency_code: "USD" },
+        },
+      },
+    ],
+    payment_preferences: { auto_bill_outstanding: true },
+  });
+  const sub = await emulator("POST", ["v1", "billing", "subscriptions"], {
+    plan_id: String(plan.body.id),
+    subscriber: { email_address: "approver@example.com" },
+    ...extra,
+  });
+  expect(sub.status).toBe(201);
+  return String(sub.body.id);
+}
+
+async function subscriptionStatus(id: string): Promise<unknown> {
+  return (await emulator("GET", ["v1", "billing", "subscriptions", id])).body
+    .status;
+}
+
+/** Stored ACTIVATED deliveries for subscription `id`. */
+async function activations(id: string): Promise<number> {
+  return (await getEvents()).filter(
+    (event) =>
+      event.type === "BILLING.SUBSCRIPTION.ACTIVATED" &&
+      event.resourceId === id,
+  ).length;
+}
+
+describe("approve_order, offline", () => {
+  it("approves a pending order and hands back the return redirect, so a capture works next", async () => {
+    const id = await createOrder({
+      return_url: RETURN_URL,
+      cancel_url: CANCEL_URL,
+    });
+
+    expect(payloadOf(await callTool("approve_order", { orderId: id }))).toEqual(
+      {
+        message: `Buyer approval simulated: order ${id} is APPROVED. Call POST /v2/checkout/orders/${id}/capture next, exactly like production.`,
+        returnUrl: `${RETURN_URL}?token=${id}&PayerID=MOCKPAYER123`,
+      },
+    );
+    expect(await orderStatus(id)).toBe("APPROVED");
+
+    const captured = await emulator("POST", [
+      "v2",
+      "checkout",
+      "orders",
+      id,
+      "capture",
+    ]);
+    expect(captured.status).toBe(201);
+    expect(captured.body.status).toBe("COMPLETED");
+
+    // A completed order is the handler's own "nothing to approve", not an
+    // error and not a second approval.
+    expect(
+      payloadOf(await callTool("approve_order", { orderId: id })),
+    ).toMatchObject({
+      message: `Order ${id} is COMPLETED: nothing to approve.`,
+    });
+    expect(await orderStatus(id)).toBe("COMPLETED");
+  });
+
+  it("boundary: answers returnUrl null when the create named no return_url", async () => {
+    const id = await createOrder();
+    expect(
+      payloadOf(await callTool("approve_order", { orderId: id })),
+    ).toMatchObject({ returnUrl: null });
+  });
+
+  it("boundary: an unknown order id is the emulator's not-found, as an error", async () => {
+    expectRefusal(
+      await callTool("approve_order", { orderId: "ORD-NO-SUCH-ORDER" }),
+      "Order ORD-NO-SUCH-ORDER not found",
+    );
+  });
+
+  it("boundary: a subscription id is refused, naming approve_subscription, and stays unapproved", async () => {
+    const id = await createSubscription();
+    expectRefusal(
+      await callTool("approve_order", { orderId: id }),
+      "orderId is a subscription id: call approve_subscription.",
+    );
+    expect(await subscriptionStatus(id)).toBe("APPROVAL_PENDING");
+  });
+});
+
+describe("approve_subscription, offline", () => {
+  it("activates the subscription and records BILLING.SUBSCRIPTION.ACTIVATED, with PayPal's subscription return query", async () => {
+    const id = await createSubscription({
+      application_context: { return_url: RETURN_URL, cancel_url: CANCEL_URL },
+    });
+    const suffix = id.slice("I-".length);
+
+    expect(
+      payloadOf(await callTool("approve_subscription", { subscriptionId: id })),
+    ).toEqual({
+      message: `Buyer approval simulated: subscription ${id} is ACTIVE and BILLING.SUBSCRIPTION.ACTIVATED fired, exactly like production.`,
+      returnUrl: `${RETURN_URL}?subscription_id=${id}&ba_token=BA-${suffix}&token=EC-${suffix}`,
+    });
+    expect(await subscriptionStatus(id)).toBe("ACTIVE");
+    // Fire-and-forget, as in production: wait for the delivery to land.
+    await vi.waitFor(async () => expect(await activations(id)).toBe(1), {
+      timeout: 2_000,
+      interval: 20,
+    });
+  });
+
+  it("boundary: a future start_time parks it at APPROVED and fires nothing", async () => {
+    const start = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const id = await createSubscription({ start_time: start });
+
+    const answer = payloadOf<{ message: string }>(
+      await callTool("approve_subscription", { subscriptionId: id }),
+    );
+    expect(answer.message).toContain(`subscription ${id} is APPROVED`);
+    expect(answer.message).toContain("No BILLING.SUBSCRIPTION.ACTIVATED fires");
+    expect(await subscriptionStatus(id)).toBe("APPROVED");
+    // The APPROVED branch fires no webhook at all, so there is nothing in
+    // flight to wait for.
+    expect(await activations(id)).toBe(0);
+  });
+
+  it("boundary: an order id is refused, naming approve_order, and stays unapproved", async () => {
+    const id = await createOrder();
+    expectRefusal(
+      await callTool("approve_subscription", { subscriptionId: id }),
+      "subscriptionId is an order id: call approve_order.",
+    );
+    expect(await orderStatus(id)).toBe("CREATED");
+  });
+});
+
+describe("cancel_approval, offline", () => {
+  it("returns the cancel redirect for a pending order, changes nothing, and approval still works", async () => {
+    const id = await createOrder({
+      return_url: RETURN_URL,
+      cancel_url: CANCEL_URL,
+    });
+
+    expect(payloadOf(await callTool("cancel_approval", { token: id }))).toEqual(
+      {
+        changed: false,
+        status: "PENDING",
+        cancelUrl: `${CANCEL_URL}?token=${id}`,
+        message: `Buyer cancel simulated: order ${id} is still PENDING (not approved), and nothing changed, exactly like production. PayPal sends the buyer to ${CANCEL_URL}?token=${id}. It can still be approved.`,
+      },
+    );
+    expect(await orderStatus(id)).toBe("CREATED");
+
+    expect(
+      payloadOf(await callTool("approve_order", { orderId: id })),
+    ).toMatchObject({ message: expect.stringContaining("is APPROVED") });
+    expect(await orderStatus(id)).toBe("APPROVED");
+
+    // Approved, nothing awaits the buyer any more.
+    expectRefusal(
+      await callTool("cancel_approval", { token: id }),
+      `Order ${id} is APPROVED: nothing awaits the buyer's approval, so there is nothing to cancel.`,
+    );
+  });
+
+  it("boundary: answers cancelUrl null when the create named no cancel_url", async () => {
+    const id = await createOrder({ return_url: RETURN_URL });
+    expect(
+      payloadOf(await callTool("cancel_approval", { token: id })),
+    ).toMatchObject({ changed: false, cancelUrl: null });
+  });
+
+  it("boundary: a pending subscription gets PayPal's subscription query on its cancel_url", async () => {
+    const id = await createSubscription({
+      application_context: { return_url: RETURN_URL, cancel_url: CANCEL_URL },
+    });
+    const suffix = id.slice("I-".length);
+
+    expect(
+      payloadOf(await callTool("cancel_approval", { token: id })),
+    ).toMatchObject({
+      changed: false,
+      status: "APPROVAL_PENDING",
+      cancelUrl: `${CANCEL_URL}?subscription_id=${id}&ba_token=BA-${suffix}&token=EC-${suffix}`,
+    });
+    expect(await subscriptionStatus(id)).toBe("APPROVAL_PENDING");
+  });
+
+  it.each([
+    ["ORD-NO-SUCH-ORDER", "Order ORD-NO-SUCH-ORDER not found"],
+    ["I-NOSUCHSUB0001", "Subscription I-NOSUCHSUB0001 not found"],
+  ])(
+    "boundary: an unknown id %s is the emulator's not-found",
+    async (token, text) => {
+      expectRefusal(await callTool("cancel_approval", { token }), text);
+    },
+  );
+});
+
+describe("the approval tools outside offline mode", () => {
+  // A profile is stored by the block above, so "real" is the sandbox and
+  // "snapshot" is its snapshot. Put back afterwards, and the fetch trap
+  // proves no refusal reached PayPal.
+  afterAll(async () => {
+    await setDataSource("mock");
+  });
+
+  const CALLS = [
+    ["approve_order", { orderId: "ORD-SANDBOX-0001" }],
+    ["approve_subscription", { subscriptionId: "I-SANDBOX00001" }],
+    ["cancel_approval", { token: "ORD-SANDBOX-0001" }],
+  ] as const;
+
+  it.each(CALLS)(
+    "%s answers that approval is the buyer's step in sandbox mode",
+    async (name, args) => {
+      await setDataSource("real");
+      expectRefusal(
+        await callTool(name, { ...args }),
+        "Approval in sandbox mode is the buyer's step: open the approve link from the create response in a browser and log in as a sandbox personal account.",
+      );
+    },
+  );
+
+  it.each([
+    [CALLS[0], "Approving an order"],
+    [CALLS[1], "Approving a subscription"],
+    [CALLS[2], "Canceling an approval"],
+  ] as const)(
+    "%s answers the snapshot refusal in the sandbox snapshot",
+    async ([name, args], what) => {
+      await setDataSource("snapshot");
+      const { snapshotRefusal } = await import("@/lib/mode-copy");
+      expectRefusal(await callTool(name, { ...args }), snapshotRefusal(what));
+    },
+  );
+});
