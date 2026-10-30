@@ -7,6 +7,7 @@ import {
   serverCoverageDir,
 } from "./e2e/support/data-dirs.mjs";
 import { MISSING_CLOUDFLARED_BIN } from "./e2e/support/cloudflared";
+import { E2E_LOGIN_CLIENTS_ENV } from "./e2e/support/login";
 import {
   BASE_PORT,
   BYPASS_PORT,
@@ -749,6 +750,11 @@ const suite = defineConfig({
         // needs. Set HERE only: every other server leaves them 404, which is
         // what proves the gate (see e2e/error-boundary.spec.ts).
         PAYPAL_EMULATOR_E2E: "1",
+        // The one mock Log in with PayPal client e2e/login-consent.spec.ts
+        // signs in through (#983). Every other server registers none, so the
+        // a11y audit of /connect on the surfaces server reads the
+        // "no client registered" state.
+        PAYPAL_EMULATOR_LOGIN_CLIENTS: E2E_LOGIN_CLIENTS_ENV,
       },
     }),
     {

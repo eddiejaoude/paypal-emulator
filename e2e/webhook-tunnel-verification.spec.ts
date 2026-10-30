@@ -1,6 +1,8 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { FAKE_PAYPAL_URL, SINK_URL } from "./support/ports";
+import { gotoDashboard } from "./support/navigation";
+import { openWebhookEvent } from "./support/webhook-drawer";
 import { at } from "@/tests/support/at";
 
 /**
@@ -430,7 +432,16 @@ test.describe("Tunnel deliveries with a registered webhook", () => {
 
     // The drawer tells PayPal's redelivery apart from the original, and does
     // not count it as a retry: PayPal Emulator re-sent nothing.
-    await page.goto(`/dashboard/webhooks?event=tx1-${eventId}`);
+    //
+    // The page reads a deep-linked event on the server and renders it with
+    // the drawer (#923). It used to fetch it with a Server Action after
+    // hydration, and this test waited on that action's answer because
+    // reading the rows straight after `goto` gave the round trip the
+    // assertion's 5s (#938). There is no round trip left. What remains is
+    // the `loading.tsx` reveal, which gotoDashboard waits for on the
+    // navigation's budget, so the rows are read on the default 5s.
+    const drawerEventId = `tx1-${eventId}`;
+    await gotoDashboard(page, `/dashboard/webhooks?event=${drawerEventId}`);
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByTestId("attempt-source")).toHaveText([
       `Delivery, transmission tx1-${eventId}`,
@@ -657,7 +668,6 @@ test.describe("What the Webhooks page shows", () => {
     await expect(dialog.getByText("Verified by PayPal")).toBeVisible();
     await expect(dialog.getByText("DELIVERED").first()).toBeVisible();
     await expect(dialog.getByText("Applied", { exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
 
     // Failed delivery: stored with its reason, not forwarded, not applied.
     await page.goto(`/dashboard/webhooks?event=tx-${failedId}`);
@@ -667,7 +677,6 @@ test.describe("What the Webhooks page shows", () => {
       "Not forwarded to your app",
     );
     await expect(dialog.getByText("Not applied")).toBeVisible();
-    await page.keyboard.press("Escape");
 
     // Held delivery: the action offered is RE-VERIFY, not retry.
     await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
@@ -695,8 +704,7 @@ test.describe("What the Webhooks page shows", () => {
     await request.post(ROUTE, delivery(heldId, `tx-${heldId}`));
     await setPayPalMode(request, "SUCCESS");
 
-    await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
-    const dialog = page.getByRole("dialog");
+    const dialog = await openWebhookEvent(page, `tx-${heldId}`);
     await dialog.getByTestId("reverify-button").click();
 
     await expect(
@@ -743,8 +751,7 @@ test.describe("Keyboard focus through re-verify", () => {
         },
       );
 
-      await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
-      const dialog = page.getByRole("dialog");
+      const dialog = await openWebhookEvent(page, `tx-${heldId}`);
       const reverify = dialog.getByTestId("reverify-button");
       await reverify.focus();
       await page.keyboard.press("Enter");

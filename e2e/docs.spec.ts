@@ -25,6 +25,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/guides/troubleshooting", "Troubleshooting"],
   ["/docs/guides/vs-code", "VS Code recipe"],
   ["/docs/emulator", "Emulator API coverage and behavior"],
+  ["/docs/log-in-with-paypal", "Log in with PayPal"],
   ["/docs/compatibility", "Compatibility evidence"],
   ["/docs/failure-simulation", "Failure simulation"],
   ["/docs/subscriptions", "Subscriptions"],
@@ -40,6 +41,8 @@ const PAGES: Array<[string, string]> = [
   ["/docs/control-api", "Control API"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
+  ["/docs/examples/nextjs-login", "Next.js login example"],
+  ["/docs/examples/supabase-login", "Supabase Auth with PayPal Sandbox"],
 ];
 
 /** The nav's groups, in the order a reader meets them (#1259). */
@@ -427,7 +430,7 @@ test.describe("Docs", () => {
       .click();
     await waitForSoftNavigation(page, /\/docs$/);
 
-    await page.getByRole("link", { name: "← Back to the dashboard" }).click();
+    await page.getByRole("link", { name: "Back to the dashboard" }).click();
     await waitForSoftNavigation(page, /\/dashboard$/);
   });
 
@@ -650,7 +653,7 @@ test.describe("Docs on a phone", () => {
 
   test("the dashboard link survives the collapse", async ({ page }) => {
     await page.goto("/docs");
-    await page.getByRole("link", { name: "← Dashboard" }).click();
+    await page.getByRole("link", { name: "Dashboard", exact: true }).click();
     await waitForSoftNavigation(page, /\/dashboard$/);
   });
 });

@@ -137,6 +137,7 @@ describe("the ports the reaper sweeps", () => {
     expect(ports).toContain(map.DEAD_FORWARD_PORT);
     expect(ports).toContain(map.CASSETTE_REPLAY_PORT);
     expect(ports).toContain(map.SWITCH_FAKE_PAYPAL_PORT);
+    expect(ports).toContain(map.LOGIN_CALLBACK_PORT);
   });
 
   it("holds no duplicate and no URL, and is sorted", async () => {

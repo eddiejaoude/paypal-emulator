@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { eventBus, REFRESH_UI } from "@/lib/event-bus";
@@ -46,13 +47,16 @@ export function fail(error: string): { success: false; error: string } {
  */
 const RELOAD_AND_RETRY = "Reload the page to see what changed, then try again.";
 
+/** A throw out of the emulator's request handler; see {@link handlerAnswer}. */
+class HandlerFault extends Error {}
+
 /**
- * The sentence a failure gets when the throw carries none of its own: a
- * non-Error value, or an `Error` with an empty message. The catch blocks
- * across the invoice, vault, payout, order, subscription and dispute actions
- * had each inlined the same `err instanceof Error ? err.message : <two
- * words>` expression, and those two words named neither what failed nor what
- * to do next (#426).
+ * The sentence a failure gets when the throw carries none of its own that a
+ * reader can use: a handler fault, a non-Error value, or an `Error` with an
+ * empty message. The catch blocks across the invoice, vault, payout, order,
+ * subscription and dispute actions had each inlined the same
+ * `err instanceof Error ? err.message : <two words>` expression, and those
+ * two words named neither what failed nor what to do next (#426).
  *
  * `surface` is the verb phrase for what the developer pressed, so the one
  * sentence lands as that surface's own ("process that payout batch" ->
@@ -68,12 +72,27 @@ const RELOAD_AND_RETRY = "Reload the page to see what changed, then try again.";
  * re-read (#431). The stem, the precedence and the log stay shared, which is
  * the half that was drifting.
  *
- * A real `Error.message` still wins: every refusal these actions can meet is
- * one the emulator or PayPal already phrased, and this sentence must not
- * replace it. Only the messageless throw reaches it, which is also why the
- * cause is logged: it is dropped from the returned result (an
- * `ActionResult` carries a string, not a stack), and the terminal is then the
- * only record of what was actually thrown.
+ * Three kinds of throw reach it, and each gets its own answer:
+ *
+ *   1. A throw out of the emulator's request handler, marked by
+ *      {@link handlerAnswer}. It is never a refusal: a handler phrases every
+ *      refusal as a non-2xx response, and throws only when something under it
+ *      failed, such as a store read under write contention (#869). Its
+ *      message is an internal one (`SQLITE_BUSY: database is locked`), so the
+ *      reader gets this sentence, the next step and a short reference, and
+ *      the cause is logged once under that reference (#1164). The mock route
+ *      answers the same throw with a 500 and logs it under the envelope's
+ *      `debug_id` (app/api/mock/[...path]/route.ts, routerAnswer).
+ *   2. An `Error` with a message, which is passed through unchanged: a
+ *      `PayPalApiError`, or a sentence PayPal Emulator wrote for the reader.
+ *      A store fault thrown by a store or handler call an action makes
+ *      directly, outside `handleEmulatorRequest`, is one too and passes
+ *      through as well; that is #1314.
+ *   3. A messageless throw: a non-Error value, or an `Error` whose message is
+ *      empty. The reader gets this sentence and the next step, and the cause
+ *      is logged, because it is dropped from the returned result (an
+ *      `ActionResult` carries a string, not a stack) and the terminal is
+ *      then the only record of what was actually thrown.
  *
  * Returns the SENTENCE rather than a result, for the call sites whose
  * container is not an `ActionResult`: the API Explorer's response console
@@ -86,6 +105,19 @@ export function thrownMessage(
   cause: unknown,
   nextStep: string = RELOAD_AND_RETRY,
 ): string {
+  if (cause instanceof HandlerFault) {
+    // The reference shape logRefusal (lib/paypal-http.ts) gives a PayPal
+    // refusal it translated, so one grep of the terminal finds both.
+    const reference = randomUUID().slice(0, 8);
+    console.error(
+      `[paypal-emulator] reference ${reference}: could not ${surface}: the emulator handler threw.`,
+      cause.cause,
+    );
+    return (
+      `PayPal Emulator could not ${surface}. ${nextStep} What went wrong is ` +
+      `in the terminal running PayPal Emulator, under reference ${reference}.`
+    );
+  }
   if (cause instanceof Error && cause.message !== "") return cause.message;
   // Two audiences: the reader gets one sentence and a next step, the log
   // gets the value that was thrown.
@@ -94,6 +126,29 @@ export function thrownMessage(
     cause,
   );
   return `PayPal Emulator could not ${surface}. ${nextStep}`;
+}
+
+/**
+ * The emulator handler's answer for a Server Action, with anything it throws
+ * marked as the fault it is, so {@link thrownMessage} keeps its internal
+ * message from the reader. A non-2xx answer is returned as it is: that is the
+ * handler's refusal, phrased for a reader (#1164).
+ *
+ * Wrapped around the handler call and nothing else the action does, so the
+ * throws an action's other work can meet (a `PayPalApiError` on the online
+ * path) keep their own words. Where the call is recorded as the HTTP call it
+ * stands in for (`recordedEmulatorCall` in lib/api-log-record.ts, from
+ * app/actions/subscription.ts and app/actions/vault.ts), the recording sits
+ * inside the wrap: the API log row keeps the handler's own message, and a
+ * failure of the log write itself is filed under the same reference as a
+ * handler throw, its cause logged in the terminal like one.
+ */
+export async function handlerAnswer<T>(answer: () => Promise<T>): Promise<T> {
+  try {
+    return await answer();
+  } catch (cause) {
+    throw new HandlerFault("The emulator handler threw.", { cause });
+  }
 }
 
 /** {@link thrownMessage}, in the shape every action's failure path returns. */

@@ -7,7 +7,7 @@
  * On the emulator it is a button that opens PayPal Emulator's own consent as the
  * dashboard overlay (app/dashboard/@modal/(...)approve), so the Test Lab and
  * the id it auto-filled stay beneath it. router.push keeps the soft
- * navigation that interception needs, the call the Payments row's Approve →
+ * navigation that interception needs, the call the Payments row's Approve
  * already makes (components/dashboard/payment-actions.tsx). The emulator's own
  * approve link is absolute (lib/emulator/wire.ts), so following it would be a
  * hard navigation that skips the overlay.

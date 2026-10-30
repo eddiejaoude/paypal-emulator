@@ -2,9 +2,12 @@ import { test, expect } from "./support/coverage-fixture";
 import { holdNavigation } from "./support/hold-navigation";
 import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
-import { unfoldNavGroup, waitForRailHydrated } from "./support/nav-groups";
+import { unfoldNavGroup } from "./support/nav-groups";
 import { expectNoSeriousA11yViolations } from "./support/axe";
-import { waitForSoftNavigation } from "./support/navigation";
+import {
+  waitForShellHydrated,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import {
   collapsibleNavGroups,
   NAV_GROUPS_COOKIE,
@@ -56,6 +59,30 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.getByRole("button", { name: /Sample data/ }),
     ).toBeVisible();
+  });
+
+  test("each Overview list's View all link says which list it opens", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const main = page.getByRole("main");
+
+    // Three links named "View all →" were three identical entries in a
+    // screen reader's links list, and the arrow was read as "right arrow"
+    // (#866). The names are the visible words, so voice control users can
+    // say what they see, and the arrow is drawn but not read.
+    for (const [name, href] of [
+      ["View all payments", "/dashboard/payments"],
+      ["View all webhook events", "/dashboard/webhooks"],
+      ["View all activity", "/dashboard/activity"],
+    ] as const) {
+      await expect(
+        main.getByRole("link", { name, exact: true }),
+      ).toHaveAttribute("href", href);
+    }
+    await expect(main.getByRole("link", { name: /→|View all$/ })).toHaveCount(
+      0,
+    );
   });
 
   test("the balance card answers from the emulator offline", async ({
@@ -490,7 +517,7 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.getByRole("main").getByRole("heading", { name: "Overview" }),
     ).toBeVisible();
-    await waitForRailHydrated(page);
+    await waitForShellHydrated(page);
 
     // Installed before the click, and counting a loader inserted on its
     // own or inside a larger subtree, so a fallback that is committed and

@@ -184,6 +184,9 @@ function networkTransactionIdFor(captureId: string): string {
  * same reason: the create response and a later
  * `GET /v2/payments/captures/{id}` must agree. An authorization's capture
  * leaves out an approval, which belongs to the authorization (CaptureView).
+ *
+ * A capture of an AUTHORIZE order names its authorization, which its `up`
+ * link then points at in every view (CaptureInput.authorizationId).
  */
 export async function captureFor(
   order: Order,
@@ -201,6 +204,9 @@ export async function captureFor(
   return buildCapture({
     captureId,
     orderId: order.id,
+    ...(order.intent === "AUTHORIZE"
+      ? { authorizationId: authorizationIdFor(order.id) }
+      : {}),
     status,
     amount: capture?.amount ?? order.amount,
     currency: order.currency,
@@ -263,9 +269,9 @@ export function authorizationStatusFor(
 }
 
 /**
- * The order's authorization, as every response that carries one shapes it.
- * A DENIED one carries the processor's verdict, read from the card the same
- * way `captureFor` reads it, so the create response and a later
+ * The order's authorization, as every API response that carries one shapes
+ * it. A DENIED one carries the processor's verdict, read from the card the
+ * same way `captureFor` reads it, so the create response and a later
  * `GET /v2/payments/authorizations/{id}` agree on why.
  */
 export function authorizationFor(
@@ -279,6 +285,7 @@ export function authorizationFor(
     authorizationId: authorizationIdFor(order.id),
     orderId: order.id,
     status,
+    view: "api",
     amount: order.amount,
     currency: order.currency,
     ...(verdict ? { processorResponse: verdict } : {}),

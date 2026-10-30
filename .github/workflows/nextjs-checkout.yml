@@ -3,6 +3,12 @@ name: Next.js checkout demo
 # Disabled while the repository has no GitHub Actions allowance. Remove the
 # job-level false condition when usage is available; manual dispatch alone
 # cannot consume a runner while that condition remains.
+#
+# Until then .husky/pre-push runs the same scripts for this example, through
+# scripts/example-gate.mjs: the static checks on every push, the e2e suite
+# when the branch changes one of the example's e2eTriggers there.
+# tests/unit/pre-push-hook.test.ts holds this job's commands equal to that
+# script's: a step added in one place fails it until the other has it too.
 on:
   workflow_dispatch:
 

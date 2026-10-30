@@ -340,7 +340,8 @@ test.describe("Webhooks page", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(SAMPLE_EVENTS.captureCompleted);
-    // Payload is fetched on demand and rendered as JSON
+    // The page read the event on the server with the deep link, so the
+    // payload arrives rendered as JSON in the HTML (#923)
     await expect(dialog).toContainText(SAMPLE_CAPTURES.chenCaptured);
   });
 

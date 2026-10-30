@@ -663,8 +663,6 @@ test.describe("Fail-closed webhook forwarding", () => {
     const retry = dialog.getByRole("button", { name: /Retry forward/ });
     await expect(retry).toBeDisabled();
     await expect(dialog.getByText(/Retry is disabled/)).toBeVisible();
-
-    await page.keyboard.press("Escape");
   });
 
   test("blocked deliveries are counted apart from handler failures", async ({
@@ -799,7 +797,6 @@ test.describe("Fail-closed webhook forwarding", () => {
     await expect(
       dialog.getByText("This event could not be loaded", { exact: false }),
     ).toHaveCount(0);
-    await page.keyboard.press("Escape");
 
     // The seeded samples are back too — a refresh, not a purge.
     await page.goto(
@@ -857,7 +854,6 @@ test.describe("Fail-closed webhook forwarding", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("History unavailable")).toBeVisible();
-    await page.keyboard.press("Escape");
   });
 
   test("a migrated unverified delivery of unknown origin also stays blocked", async ({

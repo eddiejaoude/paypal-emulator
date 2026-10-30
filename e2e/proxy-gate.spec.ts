@@ -72,6 +72,29 @@ test.describe("Tunnel host gate", () => {
     expect(await res.text()).toBe("");
   });
 
+  test("tunnel-origin Log in with PayPal requests are blocked (#983)", async ({
+    request,
+  }) => {
+    // The consent page, the code exchange and user info: the proxy.ts host
+    // gate answers all three before any of them runs.
+    for (const [method, path] of [
+      ["GET", "/connect?client_id=x&response_type=code&scope=openid"],
+      ["POST", "/api/mock/v1/oauth2/token"],
+      ["GET", "/api/mock/v1/identity/openidconnect/userinfo"],
+    ] as const) {
+      const res = await request.fetch(path, {
+        method,
+        headers: { host: TUNNEL_HOST },
+        maxRedirects: 0,
+        ...(method === "POST"
+          ? { form: { grant_type: "authorization_code", code: "x" } }
+          : {}),
+      });
+      expect(res.status(), `${method} ${path}`).toBe(404);
+      expect(await res.text()).toBe("");
+    }
+  });
+
   test("spoofed localhost-prefix hosts don't bypass the gate", async ({
     request,
   }) => {

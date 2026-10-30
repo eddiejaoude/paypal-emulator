@@ -125,7 +125,15 @@ export function EndpointPingSection({
                 />
               </svg>
             )}
-            {pingPending ? "Pinging…" : "Ping endpoint via PayPal →"}
+            {pingPending ? (
+              "Pinging…"
+            ) : (
+              // One flex item, so the Button's gap does not widen the space
+              // before the arrow. The arrow is drawn, not read (#866).
+              <span>
+                Ping endpoint via PayPal <span aria-hidden="true">→</span>
+              </span>
+            )}
           </Button>
         </div>
       </form>
