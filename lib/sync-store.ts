@@ -20,6 +20,7 @@ import {
   getDbForEnv,
   OFFLINE_SEED_DECLINED_KEY,
   removeOrphanedEnvDbs,
+  WEBHOOK_CERT_FETCHED_KEY,
 } from "./db";
 import { RESET_TABLES, type ResetSeed } from "./data-reset";
 import type { DbEnv } from "./state-store";
@@ -2688,6 +2689,13 @@ export async function resetAllPayPalEmulatorData(
   await db.batch(
     [
       ...Object.keys(RESET_TABLES).map((table) => `DELETE FROM ${table}`),
+      // The handler's certificate fetch is a fact about the deliveries this
+      // just deleted, so it goes with them (#1268): left behind, it would
+      // tick the first-session card's verify row on an empty store.
+      {
+        sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+        args: [WEBHOOK_CERT_FETCHED_KEY],
+      },
       ...seedChoice,
     ],
     "write",

@@ -9,6 +9,7 @@
 
 import type { WebhookEvent, WebhookDeliveryStatus } from "@/types";
 import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
+import { ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { SectionLabel } from "@/components/ui/section-label";
 import { fmtDateTimeShort } from "@/lib/format";
@@ -16,6 +17,7 @@ import {
   FAULT_CASES,
   FORWARD_BLOCK_REASONS,
   PROCESSED_REASONS,
+  VERIFICATION_FAILURE_TEXT,
 } from "@/lib/webhook-policy";
 import {
   verificationChip,
@@ -212,6 +214,82 @@ function DeliveryPipeline({ event }: { event: WebhookEvent }) {
   );
 }
 
+// ─── The developer's handler (#1268) ─────────────────────────────────────────
+
+/** Where verifying a delivery, both ways, is explained. */
+const VERIFY_DOCS = "/docs/webhooks#signature-verification-real-even-offline";
+
+/**
+ * What PayPal Emulator saw the developer's handler do about this delivery's
+ * signature. The Signature block above is PayPal Emulator's own verdict;
+ * this one is the handler's, and says so. Status is in the words; the hue
+ * only repeats it.
+ */
+function HandlerVerificationBlock({ event }: { event: WebhookEvent }) {
+  const stamp = event.handlerVerification ?? null;
+  const lines: { text: string; className: string }[] = [];
+  let docsLink = false;
+  if (stamp?.state === "verified") {
+    lines.push({
+      text: `Verified by your handler: verify-webhook-signature answered SUCCESS at ${fmtDateTimeShort(stamp.at)}.`,
+      className: "text-green-300",
+    });
+  } else if (stamp?.state === "failed") {
+    lines.push(
+      {
+        text: `Your handler's verify-webhook-signature call answered FAILURE at ${fmtDateTimeShort(stamp.at)}.`,
+        className: "text-red-300",
+      },
+      {
+        text: stamp.reason
+          ? VERIFICATION_FAILURE_TEXT[stamp.reason]
+          : "PayPal gives no reason.",
+        className: "text-zinc-300",
+      },
+    );
+  } else if (stamp?.state === "self-verified") {
+    lines.push({
+      text: "Your handler fetched the signing certificate while this delivery was in flight, so it verifies signatures itself.",
+      className: "text-green-300",
+    });
+  } else if (event.certFetchedAt && event.status === "DELIVERED") {
+    lines.push({
+      text: `Your handler fetched the signing certificate at ${fmtDateTimeShort(event.certFetchedAt)}. PayPal Emulator cannot see a self-check on each delivery.`,
+      className: "text-zinc-300",
+    });
+  } else {
+    lines.push({
+      text: "No verification by your handler seen yet.",
+      className: "text-zinc-300",
+    });
+    docsLink = true;
+  }
+  return (
+    <div
+      className="col-span-2 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5"
+      data-testid="handler-verification"
+    >
+      <p className="text-xs text-zinc-400">Your handler</p>
+      {lines.map((line) => (
+        <p key={line.text} className={`mt-1 text-xs ${line.className}`}>
+          {line.text}
+        </p>
+      ))}
+      {docsLink && (
+        <p className="mt-1 text-xs text-blue-400">
+          <ButtonLink
+            href={VERIFY_DOCS}
+            variant="link"
+            className="hover:text-blue-300"
+          >
+            Read how to verify a delivery
+          </ButtonLink>
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ─── Meta grid ────────────────────────────────────────────────────────────────
 
 export function EventMeta({ event }: { event: WebhookEvent }) {
@@ -314,6 +392,8 @@ export function EventMeta({ event }: { event: WebhookEvent }) {
           {verificationDetail(event)}
         </p>
       </div>
+
+      <HandlerVerificationBlock event={event} />
 
       {/* The stage's hint is a tooltip, which a keyboard or a screen reader
           never reaches, so a recorded reason is also written out here, as

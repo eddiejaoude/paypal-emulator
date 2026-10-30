@@ -289,6 +289,74 @@ describe("evidence in the meta grid", () => {
   });
 });
 
+describe("what the developer's handler did (#1268)", () => {
+  const AT = "2026-09-01T12:00:05.000Z";
+
+  function handlerBlock(over: Partial<WebhookEvent>): string {
+    render(<EventMeta event={event(over)} />);
+    return screen.getByTestId("handler-verification").textContent ?? "";
+  }
+
+  it.each([
+    [
+      "a SUCCESS",
+      { handlerVerification: { state: "verified", at: AT, reason: null } },
+      /^Your handlerVerified by your handler: verify-webhook-signature answered SUCCESS at .+\.$/,
+    ],
+    [
+      "a FAILURE the emulator explained",
+      {
+        handlerVerification: {
+          state: "failed",
+          at: AT,
+          reason: "webhook-id-mismatch",
+        },
+      },
+      /answered FAILURE at .+\.webhook_id is not the endpoint id this delivery was signed for\./,
+    ],
+    [
+      "a sandbox FAILURE, which carries no reason",
+      { handlerVerification: { state: "failed", at: AT, reason: null } },
+      /answered FAILURE at .+\.PayPal gives no reason\.$/,
+    ],
+    [
+      "a certificate fetch during the delivery",
+      {
+        handlerVerification: { state: "self-verified", at: AT, reason: null },
+      },
+      /fetched the signing certificate while this delivery was in flight, so it verifies signatures itself\.$/,
+    ],
+    [
+      "an accepted delivery after an earlier certificate fetch",
+      { handlerVerification: null, certFetchedAt: AT },
+      /fetched the signing certificate at .+\. PayPal Emulator cannot see a self-check on each delivery\.$/,
+    ],
+  ] as const)("says so in words for %s", (_name, over, expected) => {
+    expect(handlerBlock(over)).toMatch(expected);
+  });
+
+  it("says nothing was seen, and links to how, for an unstamped delivery nothing fetched a certificate for", () => {
+    expect(handlerBlock({ handlerVerification: null })).toContain(
+      "No verification by your handler seen yet.",
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Read how to verify a delivery" })
+        .getAttribute("href"),
+    ).toBe("/docs/webhooks#signature-verification-real-even-offline");
+  });
+
+  it("does not credit a certificate fetch to a delivery the handler never accepted", () => {
+    expect(
+      handlerBlock({
+        status: "FAILED",
+        handlerVerification: null,
+        certFetchedAt: AT,
+      }),
+    ).toContain("No verification by your handler seen yet.");
+  });
+});
+
 describe("the attempt timeline", () => {
   it("shows an optimistic in-flight row last, where the recorded attempt will land", () => {
     const { container } = render(

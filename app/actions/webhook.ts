@@ -33,7 +33,7 @@ import {
 import { insertWebhookEndpoint, removeWebhookEndpoint } from "@/lib/sync-store";
 import { TRACKED_EVENT_TYPES } from "@/lib/webhook-subscriptions";
 import { getTunnelState } from "@/lib/tunnel";
-import { getEvent } from "@/lib/webhook-store";
+import { getEvent, readWebhookCertFetchedAt } from "@/lib/webhook-store";
 import { toWebhookEvent } from "@/lib/event-mapping";
 import { mockWebhookEvents } from "@/lib/mock";
 import { forwardTargetProblem, forwardUrlSetting } from "@/lib/env";
@@ -122,12 +122,22 @@ export async function updateWebhookEndpointEvents(
  * Full detail (including the payload) for one webhook event. The event list
  * ships payload-free summaries to the client; the drawer fetches this on open,
  * so 200 full payloads are never serialised into the page at once.
+ *
+ * It carries when the handler last fetched the signing certificate too
+ * (#1268): the drawer's "Your handler" block names it for a delivery with no
+ * stamp of its own, because a handler caches the certificate and so cannot
+ * be seen self-verifying each delivery.
  */
 export async function getWebhookEventDetail(
   id: string,
 ): Promise<WebhookEvent | null> {
   const stored = await getEvent(id);
-  if (stored) return toWebhookEvent(stored);
+  if (stored) {
+    return {
+      ...toWebhookEvent(stored),
+      certFetchedAt: await readWebhookCertFetchedAt(),
+    };
+  }
   // Pre-sync static fallback events don't exist in the store
   return mockWebhookEvents().find((e) => e.id === id) ?? null;
 }
