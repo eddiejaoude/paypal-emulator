@@ -10,6 +10,7 @@ import {
   tokenIsValid,
   TOKEN_TTL_SECONDS,
 } from "@/lib/emulator/auth";
+import { emulatorAuthFailure } from "@/lib/emulator/handlers/router";
 
 /**
  * The emulator's OAuth internals: a token is honoured only until it expires,
@@ -79,13 +80,15 @@ describe("the token store at its bound", () => {
 
   it("full, an expired token is forgotten before the oldest live one", () => {
     const oldestLive = issueToken().accessToken;
-    const shortLived = issueToken(60).accessToken;
+    issueToken(60); // expires at start + 60s, before the next mint
     mintLive(MAX_TOKENS - 2);
 
     vi.setSystemTime(start + 61_000);
     const next = issueToken().accessToken;
 
-    expect(tokenIsValid(shortLived)).toBe(false);
+    // The short-lived token's own rejection proves nothing here: it is past
+    // its expiry either way. The witness is the oldest live token surviving
+    // a mint into a full store, which the old oldest-first eviction dropped.
     expect(tokenIsValid(oldestLive)).toBe(true);
     expect(tokenIsValid(next)).toBe(true);
   });
@@ -96,21 +99,23 @@ describe("the token store at its bound", () => {
     mintLive(MAX_TOKENS - 2);
 
     const next = issueToken().accessToken;
+    const gate = (token: string) =>
+      emulatorAuthFailure(
+        "v2/checkout/orders",
+        new Headers({ authorization: `Bearer ${token}` }),
+      );
 
-    // Still inside its hour, yet gone: the bound's only cost, answered the
-    // way PayPal answers any token it does not know.
-    expect(tokenIsValid(soonest)).toBe(false);
-    expect(
-      restAuthFailure(new Headers({ authorization: `Bearer ${soonest}` })),
-    ).toEqual({
+    // Still inside its hour, yet gone: the bound's only cost, and the REST
+    // gate answers it the way PayPal answers any token it does not know.
+    expect(gate(soonest)).toEqual({
       status: 401,
       body: {
         error: "invalid_token",
         error_description: "The token passed in was not found in the system",
       },
     });
-    expect(tokenIsValid(oldestLive)).toBe(true);
-    expect(tokenIsValid(next)).toBe(true);
+    expect(gate(oldestLive)).toBeNull();
+    expect(gate(next)).toBeNull();
   });
 });
 
