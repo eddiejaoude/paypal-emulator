@@ -136,7 +136,6 @@ test.describe("Seeded showcase data", () => {
     let dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("BILLING.SUBSCRIPTION.PAYMENT.FAILED");
     await expect(dialog).toContainText(SAMPLE_SUBSCRIBERS.obi);
-    await page.keyboard.press("Escape");
 
     // The authorization behind the AUTHORIZED showcase order
     await gotoDashboard(
