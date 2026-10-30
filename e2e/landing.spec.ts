@@ -31,7 +31,7 @@ test.describe("Landing page", () => {
     // Open-source positioning is explicit.
     await expect(page.getByText("Open source · MIT licensed")).toBeVisible();
 
-    await page.getByRole("link", { name: "Open the dashboard →" }).click();
+    await page.getByRole("link", { name: "Open the dashboard" }).click();
     await waitForSoftNavigation(page, /\/dashboard$/);
   });
 
@@ -380,7 +380,7 @@ test.describe("Landing page locality claims", () => {
     expect(body).not.toContain("No PayPal account and no calls to PayPal");
 
     // The detail lives with the mode documentation, one click away.
-    await page.getByRole("link", { name: "Modes, in detail →" }).click();
+    await page.getByRole("link", { name: "Modes, in detail" }).click();
     await waitForSoftNavigation(page, /\/docs\/modes$/);
     await expect(
       page.getByRole("heading", { level: 2, name: "What leaves your machine" }),
@@ -425,7 +425,7 @@ test.describe("Landing page feature inventory", () => {
     page,
   }) => {
     await page.goto("/");
-    await page.getByRole("link", { name: "View all features →" }).click();
+    await page.getByRole("link", { name: "View all features" }).click();
     await waitForSoftNavigation(page, /\/docs\/features$/);
 
     // The page's own sentence counts the cards from the same list, so the

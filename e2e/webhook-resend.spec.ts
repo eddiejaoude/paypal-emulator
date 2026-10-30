@@ -610,7 +610,9 @@ test.describe("/api/health/forward-target", () => {
       expect(
         results.passes
           .flatMap((rule) => rule.nodes)
-          .some((node) => node.html.includes("Webhooks →")),
+          .some((node) =>
+            node.html.startsWith('<span class="text-zinc-400">Webhooks '),
+          ),
       ).toBe(true);
     } finally {
       releaseProbe();

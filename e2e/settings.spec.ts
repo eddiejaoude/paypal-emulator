@@ -114,6 +114,14 @@ test.describe("Settings & subscriptions pages", () => {
       page.getByText(/offline emulator works against offline/),
     ).toBeVisible({ timeout: 30_000 });
     await expect(button).toBeFocused();
+    // …and the result is announced without moving it: the sentence is in
+    // the card's polite status region, the refusal's alert stays absent
+    // (#1171).
+    const card = page.getByTestId("test-credentials");
+    await expect(card.getByRole("status")).toContainText(
+      /offline emulator works against offline/,
+    );
+    await expect(card.getByRole("alert")).toHaveCount(0);
   });
 
   test("the forward target is a control on Webhooks & sync, and credentials are not env rows", async ({

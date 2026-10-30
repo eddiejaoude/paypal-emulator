@@ -94,7 +94,7 @@ export default async function SubscriptionsPage({
           className="self-start flex-shrink-0 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-700 hover:text-zinc-50"
           title="Define and apply plans as code on the Catalog page"
         >
-          Manage plans →
+          Manage plans <span aria-hidden="true">→</span>
         </Link>
       </div>
 

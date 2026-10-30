@@ -92,7 +92,7 @@ test.describe("Payments filters", () => {
     // Whether or not a second page exists, the footer nav carries the filter
     const nav = page.getByRole("navigation", { name: /payments pagination/ });
     await expect(nav).toBeVisible();
-    const nextLink = nav.getByRole("link", { name: "Next →" });
+    const nextLink = nav.getByRole("link", { name: "Next", exact: true });
     if ((await nextLink.count()) > 0) {
       const nextHref = await nextLink.getAttribute("href");
       expect(nextHref).toContain("q=ORD");
