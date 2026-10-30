@@ -4,7 +4,7 @@
  * `readState()` used to catch ENOENT and a JSON parse failure identically and
  * return the empty state, silently. Since Phase 2 that file is the ONLY place
  * a PayPal credential lives, and the empty state is what arms the first-run
- * wizard, so one hand-edited trailing comma — in a file the README and
+ * wizard, so one hand-edited trailing comma — in a file /docs/modes and
  * SECURITY.md both name — destroyed every stored profile:
  *
  *   1. `readState()` swallows the parse error and answers "nothing chosen";

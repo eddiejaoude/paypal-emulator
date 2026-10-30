@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { resetAllData } from "@/app/actions/reset";
 import { Button } from "@/components/ui/button";
@@ -70,14 +71,24 @@ const KEPT = LIST.format(RESET_KEEPS);
 
 /**
  * What replaced "It cannot be undone." (#1258): the reset saves a copy first,
- * and the Modes docs page has the manual restore. Only rows can be lost, so a store
- * with none gets no copy, and that is the one case with nothing to restore.
+ * and the Modes docs page has the manual restore, one click away rather than
+ * named in prose. Only rows can be lost, so a store with none gets no copy,
+ * and that is the one case with nothing to restore.
  */
-const BACKUP_SENTENCE =
-  "Before deleting, PayPal Emulator saves a copy of this environment's" +
-  " database as a .bak file in the data directory and keeps the two newest" +
-  ' copies. "Restore a reset from its backup", in the Modes docs at' +
-  " /docs/modes, explains how to restore one.";
+const BACKUP_SENTENCE = (
+  <>
+    Before deleting, PayPal Emulator saves a copy of this environment&apos;s
+    database as a .bak file in the data directory and keeps the two newest
+    copies.{" "}
+    <Link
+      href="/docs/modes#restore-a-reset-from-its-backup"
+      className="underline underline-offset-2 hover:text-red-100"
+    >
+      Restore a reset from its backup
+    </Link>
+    , in the Modes docs, explains how to restore one.
+  </>
+);
 
 /**
  * How long the done panel stays when it carries only a status. A panel that

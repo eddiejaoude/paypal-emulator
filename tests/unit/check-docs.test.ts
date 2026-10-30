@@ -1054,6 +1054,23 @@ describe("check:docs — contents lists", () => {
     expect(problems[0]).toMatchObject({ file: "README.md", line: 3 });
     expect(problems[0].message).toContain("#start, #testing");
   });
+
+  it("reports anything in the list that is not one link to a section", () => {
+    const listed = file(["start"], ["Start"]).replace(
+      "- [start](#start)\n",
+      [
+        "- [start](#start)",
+        "Read these in order.",
+        "- [Docs](https://example.com/docs)",
+        "- [start](#start) and [start](#start)",
+        "",
+      ].join("\n"),
+    );
+    const problems = tocProblems({ "README.md": listed });
+
+    expect(problems.map((p: { line: number }) => p.line)).toEqual([6, 7, 8]);
+    expect(problems[0].message).toContain("only list items");
+  });
 });
 
 describe("check:docs — line length", () => {

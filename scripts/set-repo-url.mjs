@@ -7,7 +7,7 @@
  *
  * Updates:
  *   - package.json          repository / homepage / bugs
- *   - README.md             the `git clone` line in Quick setup
+ *   - README.md             the `git clone` line in the 30-second start
  *   - .github/ISSUE_TEMPLATE/config.yml   the security-advisory link
  *
  * Idempotent: re-running with a new URL replaces the old one.
@@ -53,7 +53,7 @@ pkg.homepage = `${url}#readme`;
 pkg.bugs = { url: `${url}/issues` };
 writeFileSync(files.pkg, JSON.stringify(pkg, null, 2) + "\n");
 
-// README — the Quick setup clone line
+// README — the 30-second start's clone line
 const readme = readFileSync(files.readme, "utf8");
 const cloneLine = /git clone \S+ paypal-emulator/;
 if (!cloneLine.test(readme)) {

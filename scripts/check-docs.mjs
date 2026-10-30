@@ -1626,14 +1626,24 @@ function contentsProblems(source) {
     if (heading) sections.push({ slug: headingSlug(heading[1]), line: i + 1 });
   });
 
+  // Each line under the heading is either blank or one list item that is one
+  // link to a section, so "nothing else" is checked rather than claimed: a
+  // line of prose, an external link or a second link on one item is reported.
   const entries = []; // { slug, line }
+  const problems = [];
   for (let i = start + 1; i < lines.length; i++) {
     if (/^#{1,6}\s/.test(lines[i])) break;
-    for (const m of lines[i].matchAll(/\]\(#([^)\s]+)\)/g))
-      entries.push({ slug: decodeURIComponent(m[1]), line: i + 1 });
+    if (lines[i].trim() === "") continue;
+    const item = lines[i].match(/^\s*[-*]\s+\[[^\]]+\]\(#([^)\s]+)\)\s*$/);
+    if (item) entries.push({ slug: decodeURIComponent(item[1]), line: i + 1 });
+    else
+      problems.push({
+        line: i + 1,
+        message:
+          "only list items that each link one ## section belong in the contents list.",
+      });
   }
 
-  const problems = [];
   const sectionSlugs = new Set(sections.map((s) => s.slug));
   const entrySlugs = new Set(entries.map((e) => e.slug));
   for (const entry of entries)

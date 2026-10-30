@@ -243,7 +243,7 @@ The tools follow the target rather than the page: magic amounts, the `PayPal-Req
 
 ## Sample data implies the local emulator
 
-Clicking **Load sample data** in Settings → Webhooks & sync sets the API target to the local emulator _even when a sandbox app is selected_, so a demo can never fire a real API call. The sidebar's API target turns violet and reads **Local emulator**, the sync chip in the header reads "Sample data", and the emulator turns on.
+Clicking **Load sample data** in Settings → Webhooks & sync sets the API target to the local emulator _even when a sandbox app is selected_, so a demo can never fire a real API call. The sidebar's API target turns violet and reads **Local emulator**, the sync chip in the header reads "Sample data", and the emulator turns on. Per-type syncs are paused while the local emulator is the target: the emulator holds no account to fetch from, so transactions, plans and endpoints are the seeded dataset, not a sync of real data.
 
 Nothing is deleted by that. PayPal Emulator points every store at `offline.db` and seeds it only if it is empty; your synced sandbox rows stay in that app's own file and are on screen again the moment you switch the API target back.
 
