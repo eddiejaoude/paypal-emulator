@@ -1,0 +1,127 @@
+# Troubleshooting
+
+Each entry is named for what you see: the error, or the label on screen. It says why it happens, what to do, and which page explains the part involved. Search this page for the words in front of you.
+
+## Setup
+
+### EADDRINUSE: address already in use 127.0.0.1:2999
+
+`npm run dev` or `npm start` stops with `Error: listen EADDRINUSE: address already in use 127.0.0.1:2999`. Something else already listens on port 2999, most often a second PayPal Emulator started in another terminal. Stop that one, or start this one on another port with `npm run dev -- -p 3001`. PayPal Emulator's own URLs (the proxy URL on Connect, the startup block, the approve links) follow the port it is bound to, so your app's `PAYPAL_API_BASE` has to name the same port ([Run in CI](/docs/guides/run-in-ci#2-start-it-offline-on-a-fresh-data-directory) does this on a runner).
+
+### npm ci says EBADENGINE: Unsupported engine
+
+PayPal Emulator's `package.json` needs Node 24 or later and npm 11 or later, and its `.npmrc` turns that into a refusal rather than a warning, so an older Node stops at install instead of failing later somewhere less obvious. Switch to the Node version in `.nvmrc` (24.20.0), which comes with a recent enough npm, and run `npm ci` again.
+
+### Saving a sandbox app says the credentials were refused
+
+PayPal's sandbox refused the pair when PayPal Emulator exchanged it for a token, so nothing was stored. The same check runs in the first-run wizard, in the header's **+** and in Settings. PayPal's own code for that refusal is `invalid_client`, the name the **Test credentials** card and the error explainer use. Either the pair came from the **Live** tab of your app, or one half was mistyped. Copy both halves again from the **Sandbox** tab, as [where credentials come from](/docs/modes#where-credentials-come-from) describes.
+
+## Your app's calls
+
+### My app's calls do not appear on API Requests
+
+Only the recording proxy records. A `PAYPAL_API_BASE` of `http://localhost:2999/api/mock` reaches the emulator without recording anything, and PayPal's own host bypasses PayPal Emulator entirely. Point your app at `http://localhost:2999/api/paypal`, as [where your app's calls go](/docs/modes#where-your-apps-calls-go) shows. An app on PayPal's server SDK has no base URL setting at all and needs the preload in [point your app at it](/docs/guides/point-your-app#node-with-paypals-server-sdk).
+
+### My app gets invalid_client after switching to the sandbox
+
+Switching the **API target** moves where PayPal Emulator sends your app's calls, not the credentials your app sends: the proxy passes your app's own `Authorization` header to PayPal unchanged. The emulator accepts any pair, including `paypal-emulator-mock`, and PayPal's sandbox refuses that one with `invalid_client`. Put your sandbox app's client id and secret in your app's `.env`, restart it, and mint a new token through the proxy, as [the proxy routes; it does not authenticate for you](/docs/modes#the-proxy-routes-it-does-not-authenticate-for-you) explains. API Requests and the Overview show a hint when your app's last token request sent the emulator's pair to the sandbox, or a PayPal sandbox pair to the emulator.
+
+### My app gets 401 after switching back to the emulator
+
+The emulator accepts only tokens it minted itself, and forgets them when PayPal Emulator restarts. A token your app cached from PayPal's sandbox, or from an earlier run, answers `401` with `The token passed in was not found in the system`. Have your app mint a new token through the proxy's `/v1/oauth2/token`; with the emulator as the target any non-empty pair gets one.
+
+### 403 PAYPAL_EMULATOR_FORBIDDEN_HOST
+
+PayPal Emulator has no sign-in, so it answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`. The request reached the port under another name: a container's host name, the Android emulator's `10.0.2.2`, or a LAN address. Call it as `localhost` or `127.0.0.1` from the same machine. For a device, a simulator, a container or another machine, [phones, simulators and CI](/docs/mobile) lists the routes that go through a loopback address.
+
+### 403 PAYPAL_EMULATOR_FORBIDDEN_ORIGIN
+
+A route that changes something (a reset, a fire, a workflow run) refuses a request whose `Origin` header is not loopback, so a web page open in your browser cannot change your data. `curl`, a test runner and server-side code send no `Origin` and pass. Call it from your server or your test code, not from a page's own JavaScript ([who may call them](/docs/control-api#who-may-call-them)).
+
+### Which sandbox account approves an order
+
+The **personal** sandbox account: it is the buyer, and the business account is the one being paid. Sign in with it on PayPal's sandbox checkout. [Accounts](/dashboard/accounts) links to the developer portal page that lists your sandbox accounts and sets their passwords.
+
+## Webhooks
+
+### Nothing arrives at my handler
+
+Look at the header chip. **Webhooks: off** means no forward target is set, so PayPal Emulator stores each event on [Webhooks](/dashboard/webhooks) and sends it nowhere. Set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target), or in [Connect](/dashboard/connect) step 2. If Settings answers `Settings only forwards to this machine: localhost, 127.0.0.1 or [::1].`, your handler is on another host: set `PAYPAL_EMULATOR_FORWARD_URL` in PayPal Emulator's environment instead and restart it ([test your webhook handler](/docs/guides/test-your-webhook-handler#1-point-deliveries-at-your-route)).
+
+### Forwarding attempts show no answer
+
+PayPal Emulator has nowhere to deliver, or cannot reach where it delivers. The header chip reads **Webhooks: off** when no forward target is set, and names the host followed by **unreachable** when your app is not answering there. Start your app, or set the **Forward target** in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target). [Acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery) lists what PayPal is told in each case.
+
+### Webhook verification says FAILURE
+
+PayPal checked the signature and rejected it, so PayPal Emulator stores the delivery for inspection and never forwards it. That is a different state from PayPal Emulator failing to reach PayPal to ask, which holds the delivery and lets PayPal retry. ["PayPal said no" is not "PayPal Emulator could not ask"](/docs/webhooks#paypal-said-no-is-not-paypal-emulator-could-not-ask) tells the two apart.
+
+### verify-webhook-signature answers FAILURE in my handler
+
+The delivery reached your handler, and your handler's own verification call said `FAILURE`. Three causes, most common first:
+
+- **The body was parsed before verifying.** A JSON parser and a serializer can reorder keys and change spacing, so the string your handler sends as `webhook_event` is not the one that was signed. Read the raw body once and verify with that ([read the raw body before you parse it](/docs/guides/test-your-webhook-handler#2-read-the-raw-body-before-you-parse-it)).
+- **The webhook id is not the one the delivery was signed for.** Offline it is `WH-MOCK-EP-EMULATOR`, unless you registered an endpoint at your forward target, in which case it is that endpoint's id. Connect step 2 shows the value under **Verify deliveries**.
+- **The call went to PayPal instead of the emulator.** A handler that verifies against `api-m.sandbox.paypal.com` asks PayPal about a delivery PayPal never sent. Send the verification through `PAYPAL_API_BASE`, the recording proxy.
+
+The call is on [API Requests](/dashboard/requests) with its body, so you can compare what your handler sent with the delivery on Webhooks.
+
+### My handler answered 500 or another non-2xx
+
+The delivery drawer on [Webhooks](/dashboard/webhooks) lists the attempt with your handler's status, and its **Response** button shows the body your handler answered, usually the error that explains it. A delivery from the emulator is not redelivered on its own: fix the handler, then press **Retry forward** in the drawer. A delivery from PayPal's sandbox through the tunnel is redelivered by PayPal on its own schedule ([acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery)).
+
+## Data
+
+### Payments is empty after enabling Transaction Search
+
+A sync keeps getting `403` while PayPal still hands out a token minted before you enabled the feature: it returns the same token for up to nine hours, [according to an accepted Stack Overflow answer](https://stackoverflow.com/questions/60841785). PayPal Emulator drops its own copy as soon as PayPal refuses it, so the token to end is the one PayPal holds.
+
+Once a sync has been refused for that reason, the sync menu in the header offers **Mint a new token** on the sandbox target (not in the sandbox snapshot). Click it: PayPal Emulator asks PayPal to end the old token, mints a new one, and says whether the new one carries the reporting scope. If it does, click **Sync sandbox data**. If it still does not, Transaction Search is off for the app: turn it on at developer.paypal.com, then click **Mint a new token** again.
+
+Once the scope is live, a payment takes up to three hours to appear in Transaction Search ([PayPal's reporting API reference](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/reporting_transactions_v1.json)), so a sync that finds nothing is not a failure. [Syncing](/docs/modes#syncing) covers what a sync fetches.
+
+### Payments is empty on a new sandbox app
+
+A sandbox app's database is empty until its first sync, and the dashboard says so with a blue strip rather than filling itself in. Click **Sync sandbox data** in the sync menu. A payment your app made a moment ago can still be missing after that: Transaction Search takes up to three hours to publish one, and the entry above covers a sync that is refused. An order your app captures through the proxy is listed on Payments straight away, marked as observed ([why a purchase your app just made is not on these pages](/docs/modes#why-a-purchase-your-app-just-made-is-not-on-these-pages)).
+
+### Sample data I did not create
+
+The local emulator starts with a sample dataset, so every page has something to show: orders, subscribers, webhook deliveries and disputes that your app never made. A seeded webhook delivery carries a **sample** chip in the event feed. To start from an empty store, use **Reset all data** in Settings, under Maintenance, or `POST /api/paypal-emulator/reset?seed=none` from a test suite ([reset the store](/docs/control-api#reset-the-store)). Neither touches your sandbox apps' data.
+
+## MCP server
+
+### Bare 404 from the MCP endpoint
+
+It is disabled. Enable it from the toolbar ([enable it](/docs/mcp#enable-it)).
+
+### 403 from the MCP endpoint
+
+The request carried a non-loopback `Origin` (a browser page), or addressed PayPal Emulator by a hostname that is neither localhost nor a host in `PAYPAL_EMULATOR_TRUSTED_HOSTS`. MCP clients connecting to `127.0.0.1` send no Origin and pass.
+
+### 400 Unsupported MCP-Protocol-Version
+
+Your client pinned a retired revision. PayPal Emulator speaks `2025-06-18` only (the `data.supported` field in the error lists it); let the client negotiate at `initialize` instead of pinning.
+
+### A tool call fails with Unknown argument
+
+The argument name is not in that tool's schema. PayPal Emulator refuses undeclared arguments rather than dropping them, so a typo cannot quietly change what a call does (a mistyped refund `amount` would otherwise refund everything). Check the tool's `inputSchema` from `tools/list`.
+
+### The agent created something in the sandbox but a list is empty
+
+The mirror is stale: run the `sync` tool ([what the agent sees](/docs/mcp#what-the-agent-sees)).
+
+### sync refuses with parked in offline mode
+
+PayPal Emulator has a sandbox profile but is showing samples. Pass `exitOffline: true` to confirm leaving offline and calling real PayPal.
+
+### sync or set_mode says No sandbox credentials
+
+The answer is `No sandbox credentials: add a sandbox with + in the header.`: no sandbox profile is stored, so there is nothing to authenticate as. `sync` and `set_mode: "sandbox"` both refuse with this, and a browser gets the identical sentence. Add one from the **+** beside the sandbox chip in the header, or from the **Settings** page; PayPal has to accept the pair before it is stored, and no restart is involved.
+
+### PAYPAL_EMULATOR_OFFLINE=1 pins offline mode
+
+The process was started with offline pinned, so `set_mode: "sandbox"` cannot be honored whatever is stored. Remove the variable and restart PayPal Emulator.
+
+### PayPal's server answers The token passed in was not found in the system
+
+Its `PAYPAL_ACCESS_TOKEN` did not come from this local emulator, or PayPal Emulator has restarted since it did. Mint a new one as [run PayPal's server against the emulator](/docs/mcp#run-paypals-server-against-the-emulator) shows, and restart the server from your client.

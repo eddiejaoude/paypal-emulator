@@ -130,12 +130,4 @@ PayPal Emulator will not hand PayPal's server a sandbox token: no button, MCP to
 
 ## Troubleshooting
 
-- **Bare `404` from the endpoint**: it's disabled. Enable it from the toolbar.
-- **`403` from the endpoint**: the request carried a non-loopback `Origin` (a browser page), or addressed PayPal Emulator by a hostname that is neither localhost nor a host in `PAYPAL_EMULATOR_TRUSTED_HOSTS`. MCP clients connecting to `127.0.0.1` send no Origin and pass.
-- **`400` with "Unsupported MCP-Protocol-Version"**: your client pinned a retired revision. PayPal Emulator speaks `2025-06-18` only (the `data.supported` field in the error lists it); let the client negotiate at `initialize` instead of pinning.
-- **A tool call fails with "Unknown argument"**: the argument name isn't in that tool's schema. PayPal Emulator refuses undeclared arguments rather than dropping them, so a typo can't quietly change what a call does (a mistyped refund `amount` would otherwise refund everything). Check the tool's `inputSchema` from `tools/list`.
-- **Agent created something in sandbox but a list is empty**: the mirror is stale; run the `sync` tool.
-- **`sync` refuses with "parked in offline mode"**: PayPal Emulator has a sandbox profile but is showing samples. Pass `exitOffline: true` to confirm leaving offline and calling real PayPal.
-- **`No sandbox credentials: add a sandbox with + in the header.`**: no sandbox profile is stored, so there is nothing to authenticate as. `sync` and `set_mode: "sandbox"` both refuse with this, and a browser gets the identical sentence. Add one from the **+** beside the sandbox chip in the header, or from the **Settings** page; PayPal has to accept the pair before it is stored, and no restart is involved.
-- **`PAYPAL_EMULATOR_OFFLINE=1 pins offline mode`**: the process was started with offline pinned, so `set_mode: "sandbox"` cannot be honored whatever is stored. Remove the variable and restart PayPal Emulator.
-- **PayPal's server answers `The token passed in was not found in the system`**: its `PAYPAL_ACCESS_TOKEN` did not come from this local emulator, or PayPal Emulator has restarted since it did. Mint a new one as [run PayPal's server against the emulator](#run-paypals-server-against-the-emulator) shows, and restart the server from your client.
+A bare `404`, a `403`, an unsupported protocol version, an unknown argument, a stale list and the other errors an MCP client meets are entries in the [troubleshooting guide, under MCP server](/docs/guides/troubleshooting#mcp-server).
