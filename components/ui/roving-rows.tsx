@@ -211,14 +211,13 @@ const ROW_CONTROLS =
  * second) call `useRovingRow` directly instead; this covers the rest without
  * each table repeating the ref/tabIndex/handler wiring.
  *
- * A click on one of the row's own controls is that control's, not the
- * row's: the Subscriptions row carries a customer link, explanation chips
- * and the whole of SubscriberActions, and the Disputes row a payment link
- * and the dispute's responses (#1218). Without this the press ran the
- * control AND opened the row, two things for one press (#346). The keyboard
- * half is useRovingRow's `e.target !== e.currentTarget` rule; a
- * RowActionCell stops the click before it gets here, and this covers every
- * control a server-rendered row cannot hand an `onClick`.
+ * A press that lands ON one of the row's own controls is that control's,
+ * not the row's: a link, an explanation chip or a menu item no longer runs
+ * and opens the row too, two things for one press (#346, #1218). It covers
+ * the control only: text and gaps between controls are still the row's, so
+ * a cell of actions (a confirm question, a result line) still renders
+ * RowActionCell, which makes the whole cell the cell's. The keyboard half is
+ * useRovingRow's `e.target !== e.currentTarget` rule.
  */
 export function RovingRow({
   index,
@@ -249,9 +248,11 @@ export function RovingRow({
       onFocus={onFocus}
       onKeyDown={onKeyDown}
       onClick={(e) => {
-        const control =
-          e.target instanceof Element ? e.target.closest(ROW_CONTROLS) : null;
-        if (control && control !== e.currentTarget) return;
+        // `closest` from inside the row: no selector matches a `<tr>`, so a
+        // match is always a control within it.
+        if (e.target instanceof Element && e.target.closest(ROW_CONTROLS)) {
+          return;
+        }
         onOpen();
       }}
       aria-label={label}

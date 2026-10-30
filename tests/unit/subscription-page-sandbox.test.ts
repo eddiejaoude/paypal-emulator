@@ -50,6 +50,7 @@ function record(
   status: number,
   body: unknown,
   createdAt: string,
+  origin?: "explorer",
 ) {
   return logs.addApiLog({
     id,
@@ -62,6 +63,7 @@ function record(
     requestBody: "",
     responseBody: JSON.stringify(body),
     createdAt,
+    ...(origin ? { origin } : {}),
   });
 }
 
@@ -97,8 +99,18 @@ describe("on the sandbox target", () => {
       { id: ID, status: "ACTIVE" },
       "2026-05-02T10:00:00.000Z",
     );
-    // Newer, but neither is the subscription: a 404 is an error object, and
-    // the transactions list is a different resource under the same id.
+    // Newer, but none is the subscription as the app received it: a 404 is
+    // an error object, a read the API Explorer sent is PayPal Emulator's
+    // and not the app's, and the transactions list is a different resource
+    // under the same id.
+    await record(
+      "req-explorer",
+      `/v1/billing/subscriptions/${ID}`,
+      200,
+      { id: ID, status: "SUSPENDED" },
+      "2026-05-02T12:00:00.000Z",
+      "explorer",
+    );
     await record(
       "req-404",
       `/v1/billing/subscriptions/${ID}`,

@@ -909,21 +909,22 @@ export async function getApiLogSummariesForResource(
   }));
 }
 
-/** A recorded successful read, with the body the caller received. */
+/** A recorded successful read your app made, with the body it received. */
 export interface RecordedRead {
   id: string;
-  path: string;
-  status: number;
-  target: string;
   responseBody: string;
   createdAt: string;
 }
 
 /**
- * The newest successful `GET <path>` recorded for a resource, with its
- * stored response body, or null when none was recorded: what an object page
- * shows as "the resource as your app received it" when PayPal Emulator is
+ * The newest successful `GET <path>` your app made for a resource, with its
+ * stored response body, or null when it made none: what an object page
+ * shows as "the resource as your app receives it" when PayPal Emulator is
  * pointed at PayPal's sandbox and must not call PayPal to render (#1218).
+ *
+ * Your app's calls only (APP_CALL_SQL): a read the API Explorer, an MCP
+ * tool or a workflow sent is PayPal Emulator's, and labeling its answer as
+ * the app's would claim a call the app never made.
  *
  * `path` is the exact path the read addresses, with or without a query
  * string after it (`?fields=…`), so a call to a sub-resource such as
@@ -939,24 +940,27 @@ export async function getLatestRecordedRead(
 ): Promise<RecordedRead | null> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT l.id, l.path, l.status, l.target, l.response_body,
-                 l.created_at
+    sql: `SELECT l.id, l.response_body, l.created_at
             FROM api_log_resources r
             JOIN api_logs l ON l.id = r.log_id
            WHERE r.resource_id = ? AND r.resource_kind = ?
              AND l.method = 'GET' AND l.status BETWEEN 200 AND 299
              AND (l.path = ? OR l.path LIKE ? ${LIKE_ESCAPE})
+             AND ${APP_CALL_SQL}
            ORDER BY l.created_at DESC, l.id DESC
            LIMIT 1`,
-    args: [resourceId, kind, path, likeStartsWith(`${path}?`)],
+    args: [
+      resourceId,
+      kind,
+      path,
+      likeStartsWith(`${path}?`),
+      ...APP_CALL_ARGS,
+    ],
   });
   const row = result.rows[0];
   if (!row) return null;
   return {
     id: String(row.id),
-    path: String(row.path),
-    status: Number(row.status),
-    target: String(row.target),
     responseBody: String(row.response_body),
     createdAt: String(row.created_at),
   };

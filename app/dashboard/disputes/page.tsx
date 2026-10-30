@@ -8,6 +8,7 @@ import { DisputeActions } from "@/components/dashboard/dispute-actions";
 import { SimulateDisputeForm } from "@/components/dashboard/simulate-dispute";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { RovingRowsProvider } from "@/components/ui/roving-rows";
+import { RowActionCell } from "@/components/ui/row-action-cell";
 import { EmptyRow } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { Explanation } from "@/components/ui/explanation";
@@ -258,16 +259,23 @@ export default async function DisputesPage({
                       {fmtDateTimeMedium(dispute.updatedAt)}
                     </td>
                     <td className="px-5 py-4">
-                      <DisputeActions
-                        disputeId={dispute.id}
-                        resolved={dispute.status === "RESOLVED"}
-                        stage={dispute.lifeCycleStage}
-                        awaitingSeller={
-                          dispute.status === "WAITING_FOR_SELLER_RESPONSE"
-                        }
-                        offerPending={pendingOffers[dispute.id] === true}
-                        amount={dispute.amount}
-                      />
+                      {/* The whole cell is the cell's (#346): a confirm
+                          question and the text around the Offer and Evidence
+                          inputs are not controls, so without this a click on
+                          them opened the payment and dropped the form.
+                          `contents` keeps DisputeActions' own layout. */}
+                      <RowActionCell className="contents">
+                        <DisputeActions
+                          disputeId={dispute.id}
+                          resolved={dispute.status === "RESOLVED"}
+                          stage={dispute.lifeCycleStage}
+                          awaitingSeller={
+                            dispute.status === "WAITING_FOR_SELLER_RESPONSE"
+                          }
+                          offerPending={pendingOffers[dispute.id] === true}
+                          amount={dispute.amount}
+                        />
+                      </RowActionCell>
                     </td>
                   </ClickableTr>
                 ))}

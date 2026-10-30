@@ -330,7 +330,10 @@ async function Overview({
         </div>
       </section>
 
-      <section aria-labelledby="subscription-transactions-title">
+      {/* Unnamed: the table's scroller below is the region the heading
+          names, as components/docs/compatibility-matrix.tsx does, so a
+          landmark list reads one region for one table. */}
+      <section>
         <SectionLabel id="subscription-transactions-title" className="mb-4">
           Transactions
         </SectionLabel>
@@ -463,10 +466,10 @@ function Transactions({
       ) : (
         // On a phone the six columns scroll sideways: tabIndex and the
         // region role make that scroll reachable without a pointer (axe:
-        // scrollable-region-focusable, serious).
+        // scrollable-region-focusable, serious), named by the heading.
         <div
           role="region"
-          aria-label="Transactions table"
+          aria-labelledby="subscription-transactions-title"
           tabIndex={0}
           className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
         >

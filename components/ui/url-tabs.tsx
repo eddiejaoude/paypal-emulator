@@ -62,11 +62,14 @@ export function UrlTabs<Id extends string>({
         // 2px with a 2px offset, and 4px of padding clipped the leftmost
         // tab's ring against the container border.
         //
-        // `w-fit` from `sm:` up. `flex-1` spread four 7-to-15-character
-        // labels across 283px boxes each at 1440, which reads as a bar of
-        // four buttons rather than a tab strip, and made the selected pill a
-        // large low-contrast rectangle. Below `sm:` the 2x2 grid keeps the
-        // full width, where there is none to spare.
+        // `w-fit` from `sm:` up, two columns below it. The Settings strip set
+        // the rule: `flex-1` spread its four short labels across 283px boxes
+        // each at 1440, which read as a bar of buttons rather than a tab
+        // strip and made the selected pill a large low-contrast rectangle.
+        // Any strip keeps it for the same reason, whatever its tab count or
+        // label length (the subscription page has two tabs, one of them 38
+        // characters); below `sm:` the grid keeps the full width, where
+        // there is none to spare.
         className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 sm:flex sm:w-fit"
       >
         {tabs.map((t) => (

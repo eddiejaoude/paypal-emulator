@@ -10,6 +10,7 @@ import { PlanPrice } from "@/components/dashboard/plan-price";
 import { Badge } from "@/components/ui/badge";
 import { ClickableTr } from "@/components/ui/clickable-tr";
 import { RovingRowsProvider } from "@/components/ui/roving-rows";
+import { RowActionCell } from "@/components/ui/row-action-cell";
 import { fmtCurrency } from "@/lib/format";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
 import { Explanation } from "@/components/ui/explanation";
@@ -292,19 +293,28 @@ export default async function SubscriptionsPage({
                         />
                       </td>
                       <td className="px-5 py-4">
-                        <SubscriberActions
-                          subscriptionId={sub.id}
-                          status={sub.status}
-                          planId={sub.planId}
-                          inTrial={!!sub.trialEndsAt && sub.status === "ACTIVE"}
-                          plans={activePlans.map((p) => ({
-                            id: p.id,
-                            name: p.name,
-                            price: p.price,
-                          }))}
-                          offline={offline}
-                          nextChargeDate={nextChargeDay(sub)}
-                        />
+                        {/* The whole cell is the cell's (#346): the cancel
+                            question, a result line and the gaps between the
+                            buttons are not controls, so without this a click
+                            on them opened the row mid-confirmation.
+                            `contents` keeps SubscriberActions' own layout. */}
+                        <RowActionCell className="contents">
+                          <SubscriberActions
+                            subscriptionId={sub.id}
+                            status={sub.status}
+                            planId={sub.planId}
+                            inTrial={
+                              !!sub.trialEndsAt && sub.status === "ACTIVE"
+                            }
+                            plans={activePlans.map((p) => ({
+                              id: p.id,
+                              name: p.name,
+                              price: p.price,
+                            }))}
+                            offline={offline}
+                            nextChargeDate={nextChargeDay(sub)}
+                          />
+                        </RowActionCell>
                       </td>
                     </ClickableTr>
                   ))}
