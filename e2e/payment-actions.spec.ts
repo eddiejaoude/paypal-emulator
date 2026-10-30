@@ -201,7 +201,7 @@ test.describe("Payments page actions", () => {
     await expect(dismissals).toHaveCount(2);
   });
 
-  test("PENDING rows offer Approve → as a button, not an underlined link", async ({
+  test("PENDING rows offer Approve as a button, not an underlined link", async ({
     page,
     request,
   }) => {

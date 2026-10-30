@@ -18,7 +18,7 @@ const dialog = (page: Page) =>
   page.getByRole("dialog", { name: "Simulated buyer approval" });
 
 /**
- * Open the overlay from a row's Approve → control. A click that lands before
+ * Open the overlay from a row's Approve control. A click that lands before
  * hydration falls back to a full-page navigation (no interception), so
  * retry from the table if the dialog didn't appear.
  */
@@ -39,7 +39,7 @@ async function openOverlay(
 }
 
 test.describe("Approval overlay", () => {
-  test("Approve → opens the consent as an overlay; Escape returns to the table", async ({
+  test("Approve opens the consent as an overlay; Escape returns to the table", async ({
     page,
     request,
   }) => {
