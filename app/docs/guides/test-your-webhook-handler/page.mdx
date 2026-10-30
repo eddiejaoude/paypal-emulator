@@ -1,0 +1,100 @@
+import { SnippetCard } from "@/components/ui/snippet-card";
+import { nextWebhookHandler } from "@/components/dashboard/connect-snippets";
+
+# Test your webhook handler
+
+PayPal posts each event to the URL you registered and retries it until your handler answers with a 2xx ([PayPal's webhook guide](https://developer.paypal.com/api/rest/webhooks/)). A handler that is right does three things: it reads the body exactly as it arrived, it asks PayPal whether the signature is genuine, and it answers. This guide sets that up against the local emulator, with no tunnel, no public URL and no PayPal account, then shows where to read what your handler did. Each step links to the reference page that has the detail.
+
+You need PayPal Emulator running offline and your app pointed at it ([point your app at it](/docs/guides/point-your-app)).
+
+## 1. Point deliveries at your route
+
+Tell PayPal Emulator where your handler listens, in either of two places:
+
+- **The forward target**, in [Connect](/dashboard/connect) step 2 or in [Settings, under Webhooks & sync](/dashboard/settings?tab=webhooks#forward-target): for example `http://localhost:3000/api/webhooks/paypal`. The next delivery goes there, with no restart. Settings accepts this machine only (`localhost`, `127.0.0.1` or `[::1]`).
+- **`PAYPAL_EMULATOR_FORWARD_URL`** in PayPal Emulator's own environment, for a scripted start or a host Settings will not accept, such as a container or another machine on your network. It outranks the Settings field, which then shows as locked, and takes effect when PayPal Emulator restarts.
+
+The header chip names the target in effect. It reads **Webhooks: off** while there is none.
+
+**With no forward target set**, nothing is sent anywhere. An event PayPal Emulator creates (by a capture, say) is still stored and listed on [Webhooks](/dashboard/webhooks), with no delivery attempt, and every fire button refuses and says to set a target first.
+
+## 2. Read the raw body before you parse it
+
+The signature covers the exact bytes PayPal sent. Read the body once as text, verify with that string, and parse the same string afterwards. Parsing first and serializing the object again can reorder keys or change spacing, and then verification fails on a delivery nobody tampered with.
+
+- **Next.js route handlers**: `await req.text()`, never `await req.json()`, before verifying.
+- **Express**: mount `express.raw` on the webhook route, so `req.body` is a `Buffer` of the bytes that arrived. A global `app.use(express.json())` registered before the route parses the body first and leaves nothing raw to read, so keep the webhook route out of it.
+
+```js
+// server.mjs: an Express app's webhook route.
+app.post(
+  "/api/webhooks/paypal",
+  express.raw({ type: "application/json" }),
+  async (req, res) => {
+    const rawBody = req.body.toString("utf8");
+    // Verify rawBody as in step 3, then parse it: JSON.parse(rawBody).
+    res.sendStatus(200);
+  },
+);
+```
+
+- **Laravel and Django** refuse a POST with no CSRF token before your code runs (Laravel with a `419`, Django with a `403`), which reads like a PayPal Emulator fault. Exempt the webhook route; the signature is what authenticates it. [Handlers in other frameworks](/docs/webhooks#handlers-in-other-frameworks) has both exemptions.
+
+## 3. Verify the signature
+
+No PayPal server SDK has a verify method, so a handler verifies in one of two ways ([signature verification](/docs/webhooks#signature-verification-real-even-offline)):
+
+- **Postback**: `POST /v1/notifications/verify-webhook-signature` through the recording proxy, at `http://localhost:2999/api/paypal/v1/notifications/verify-webhook-signature`, with the five `PAYPAL-*` transmission headers, your webhook id, and the event exactly as received ([PayPal's reference](https://developer.paypal.com/docs/api/webhooks/v1/#verify-webhook-signature_post)). The emulator recomputes the signature: it answers `SUCCESS` for an untouched delivery and `FAILURE` for a changed one. Through the proxy, the same code verifies against PayPal's sandbox once you switch.
+- **Self-verification**: check the signature against the certificate the `PAYPAL-CERT-URL` header names, with no API call. PayPal's own Node sample verifies an emulator delivery unchanged ([self-verification](/docs/webhooks#self-verification-paypals-own-code-unchanged)).
+
+Either way the webhook id is part of what was signed. Offline it is `WH-MOCK-EP-EMULATOR`, unless you registered an endpoint whose URL is your forward target with `POST /v1/notifications/webhooks`, in which case it is that endpoint's id. Connect step 2 shows the value to use, under **Verify deliveries**, as `PAYPAL_WEBHOOK_ID`, and the certificate URL beside it.
+
+This is the Next.js handler Connect step 2 shows. It fails closed without `PAYPAL_WEBHOOK_ID`, reads the raw body, verifies with the postback, and answers `400` to anything that is not `SUCCESS`. Connect has the Laravel and Django versions too.
+
+<div className="mt-4">
+  <SnippetCard
+    code={nextWebhookHandler}
+    label="Next.js route handler"
+    lang="ts"
+    copyAriaLabel="Copy the Next.js route handler"
+  />
+</div>
+
+## 4. Fire events at it
+
+Three ways, from one event to a whole story:
+
+- **One event, now**: the **Fire PAYMENT.CAPTURE.COMPLETED at my handler** button in Connect step 2 sends a stand-in capture event to your forward target and shows what came back: the status, the latency and your handler's answer.
+- **Any event, about a real record**: the **Webhook Simulator** in the [Test Lab](/dashboard/sandbox) fires any tracked event type seeded with a stored order or subscriber, so your handler gets ids it can look up. Its delivery choices send one twice, two out of order, late, or as a fault test ([unhappy webhook delivery](/docs/failure-simulation#unhappy-webhook-delivery)). Capturing an order through the emulator also fires `PAYMENT.CAPTURE.COMPLETED` on its own.
+- **Every type, until each is proven**: the [handler coverage report](/docs/webhooks#handler-coverage-report) at the top of the Webhooks page lists each tracked event type with its verdict. A type that reads **Never seen** links to the Test Lab with that type preloaded. For a sequence in order, such as a subscriber's first quarter, run a [scripted scenario](/docs/scenarios).
+
+## 5. Read the result
+
+Open the delivery on [Webhooks](/dashboard/webhooks). Its drawer shows:
+
+- **The verification state.** An emulator delivery reads **PayPal Emulator-signed**: PayPal Emulator made the signature and checked it before forwarding ([the verification states](/docs/webhooks#the-verification-states)).
+- **Each delivery attempt**, with your handler's status and latency. The attempt's **Response** button shows what your handler answered: the first 4 KB of the body and its headers. A `500` there comes with the error your handler returned.
+- **Your handler's own verification.** Once your handler has called `verify-webhook-signature` through the proxy for this delivery, the drawer's **Your handler** row says what it was answered, for example "Verified by your handler: verify-webhook-signature answered SUCCESS". The call itself is on [API Requests](/dashboard/requests).
+
+**When your handler answers anything but a 2xx**, the attempt is listed with that status, and the coverage report counts the type as **Failing** until a later delivery is accepted. A delivery from the emulator is not redelivered on its own, because it is not PayPal's: fix the handler, then press **Retry forward** in the drawer to send the same stored bytes and headers again. A delivery that came from PayPal's sandbox through the tunnel is redelivered by PayPal on its own schedule, and PayPal Emulator relays each attempt ([acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery)).
+
+## 6. The events that need their own code
+
+Most handlers are written against `PAYMENT.CAPTURE.COMPLETED`, where `resource.id` is the capture and your order id is in `resource.supplementary_data.related_ids.order_id`. Two families do not look like it, and they are where handlers go wrong:
+
+- **Subscription renewals** arrive as `PAYMENT.SALE.COMPLETED`, not as a `BILLING.SUBSCRIPTION.*` event, with the subscription id in `resource.billing_agreement_id` ([the renewal quirk](/docs/subscriptions#the-renewal-quirk-every-handler-gets-wrong)). A sale with no `billing_agreement_id` is a one-off payment, not a renewal.
+- **Refunded and reversed renewals** arrive as `PAYMENT.SALE.REFUNDED` and `PAYMENT.SALE.REVERSED`, and the only id either names is `sale_id`. There is no `billing_agreement_id` to read, so your handler has to find the sale it stored for that renewal ([money going back out](/docs/subscriptions#money-going-back-out-salerefunded-and-salereversed)). The **Refund last payment** and **Reverse last payment** actions on a subscriber fire them offline.
+
+PayPal redelivers an event it did not see acknowledged, with the same `id`, so every branch has to be safe to run twice. The Test Lab's **Twice** delivery choice is how to prove it.
+
+## 7. Make it a test
+
+- **Unit tests**: **Export fixture library** on the Webhooks page saves every tracked event type as a signed delivery, plus a helper that turns one into the request your framework's test client takes ([export fixture library](/docs/webhooks#export-fixture-library)). The signatures verify against this install's emulator.
+- **End-to-end tests**: fire an event with `POST /api/paypal-emulator/webhooks/fire` and read what your handler answered with `GET /api/paypal-emulator/webhooks`, filtered by type, resource and time ([Control API](/docs/control-api#wait-for-a-webhook-in-a-test)). The fire answer already carries your handler's status, and the list holds every attempt for a test to assert on.
+- **On a CI runner**: [run in CI](/docs/guides/run-in-ci) starts PayPal Emulator for your suite, with `PAYPAL_EMULATOR_FORWARD_URL` pointing at your app.
+
+## 8. When it does not work
+
+- Nothing arrives: [Troubleshooting, nothing arrives at my handler](/docs/guides/troubleshooting#nothing-arrives-at-my-handler).
+- Your handler's verification answers `FAILURE`: [verify-webhook-signature answers FAILURE](/docs/guides/troubleshooting#verify-webhook-signature-answers-failure-in-my-handler).
+- Your handler answered with an error: [my handler answered 500](/docs/guides/troubleshooting#my-handler-answered-500-or-another-non-2xx).
