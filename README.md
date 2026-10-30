@@ -108,7 +108,9 @@ has four groups:
   [every feature](http://localhost:2999/docs/features).
 - **Guides**: point your app at it,
   [test your webhook handler](http://localhost:2999/docs/guides/test-your-webhook-handler),
-  run in CI, [troubleshooting](http://localhost:2999/docs/guides/troubleshooting),
+  run in CI, a
+  [VS Code recipe](http://localhost:2999/docs/guides/vs-code) that starts both
+  dev servers, [troubleshooting](http://localhost:2999/docs/guides/troubleshooting),
   phones and simulators, and two runnable examples: the
   [Next.js checkout](http://localhost:2999/docs/examples/nextjs-checkout)
   (`npm run demo` starts it beside PayPal Emulator) and

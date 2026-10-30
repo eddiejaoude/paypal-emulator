@@ -526,7 +526,7 @@ export const FEATURES: Feature[] = [
   {
     title: "Saved API workflows",
     summary:
-      "Save a PayPal lifecycle as ordered requests, built from recorded calls or Explorer drafts, with {{variable}} values extracted from one answer for the next request, assertions on status, fields, response schema, latency and webhooks, a pause for buyer approval, and a retry from the first failure that resends each step's PayPal-Request-Id. Runs go through the recording proxy to the emulator or the sandbox, never live PayPal, and a run offline says which steps have only emulator evidence behind them.",
+      "Save a PayPal lifecycle as ordered requests, built from recorded calls or Explorer drafts, with {{variable}} values extracted from one answer for the next request, assertions on status, fields, response schema, latency and webhooks, a pause for buyer approval, and a retry from the first failure that resends each step's PayPal-Request-Id. Runs go through the recording proxy to the emulator or the sandbox, never live PayPal, and a run offline says which steps have only emulator evidence behind them. Each workflow's page shows the curl step that runs it in your own CI.",
     href: "/docs/workflows",
     area: "Tooling & automation",
   },

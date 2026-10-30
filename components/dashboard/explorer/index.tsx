@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { MODE_CONTROL_LOCATION, MODE_LABEL } from "@/lib/mode-copy";
+import { EXPLORER_ID_PARAM, isInspectableId } from "@/lib/inspect-id";
 import type { TestLabTarget } from "@/lib/test-lab";
 import {
   buildExplorerRequest,
@@ -166,6 +167,14 @@ export function ExplorerClient({
     index.operations.some((candidate) => candidate.id === fromUrl)
       ? fromUrl
       : (initialOperationId ?? null);
+  // `?id=` fills the operation's one path parameter, so an object page's
+  // Open in API Explorer lands on its GET ready to send (#1223). Only an
+  // id-shaped value is taken (lib/inspect-id.ts) and only into a path with
+  // exactly one parameter; anything else is ignored and the form opens as
+  // it always has. A body or a header is never read from the URL.
+  const fromUrlId = searchParams.get(EXPLORER_ID_PARAM);
+  const pathIdFromUrl =
+    fromUrlId !== null && isInspectableId(fromUrlId) ? fromUrlId : undefined;
 
   const [detail, setDetail] = useState<CatalogOperationDetail | null>(null);
   const [pathParams, setPathParams] = useState<Record<string, string>>({});
@@ -237,12 +246,16 @@ export function ExplorerClient({
     [index.operations],
   );
 
-  /** Open a freshly loaded operation on an empty draft. */
-  function seedDraft(loaded: CatalogOperationDetail) {
+  /**
+   * Open a freshly loaded operation on an empty draft, with `pathId` in its
+   * path parameter when it has exactly one.
+   */
+  function seedDraft(loaded: CatalogOperationDetail, pathId?: string) {
     const loadedOperation = loaded.operation;
+    const names = pathParameterNames(loadedOperation.path);
     const nextPath: Record<string, string> = {};
-    for (const name of pathParameterNames(loadedOperation.path)) {
-      nextPath[name] = "";
+    for (const name of names) {
+      nextPath[name] = names.length === 1 && pathId ? pathId : "";
     }
     const nextQuery: Record<string, string> = {};
     for (const parameter of loadedOperation.parameters) {
@@ -314,6 +327,9 @@ export function ExplorerClient({
     if (requestedId.current === operationId) return;
     requestedId.current = operationId;
     setDetail(null);
+    // The `?id=` this load was asked with, so a later edit of the URL cannot
+    // fill a form it did not ask for.
+    const pathId = pathIdFromUrl;
     loading.run(() => loadExplorerOperation(operationId), {
       onSuccess: (result) => {
         if (!result.detail) return;
@@ -321,10 +337,10 @@ export function ExplorerClient({
         // an operation the URL no longer names is dropped, so A's form (and
         // A's Send) is never on screen under `?op=B`.
         if (result.detail.operation.id !== requestedId.current) return;
-        seedDraft(result.detail);
+        seedDraft(result.detail, pathId);
       },
     });
-  }, [operationId, loading, retryCount]);
+  }, [operationId, pathIdFromUrl, loading, retryCount]);
 
   function selectOperation(id: string) {
     if (id === operationId) return;
@@ -333,8 +349,10 @@ export function ExplorerClient({
     // address bar. Bodies and headers stay out of it: they carry customer data.
     const query = new URLSearchParams(searchParams.toString());
     query.set("op", id);
-    // A scenario handed over for one operation says nothing about another.
+    // A scenario handed over for one operation says nothing about another,
+    // and neither does the id an object page opened it with.
     query.delete("scenario");
+    query.delete(EXPLORER_ID_PARAM);
     window.history.pushState(null, "", `/dashboard/explorer?${query}`);
   }
 

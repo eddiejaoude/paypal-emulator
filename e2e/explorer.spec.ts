@@ -543,3 +543,33 @@ test.describe("API Explorer", () => {
     await expect(response).toContainText("INSTRUMENT_DECLINED");
   });
 });
+
+// #1223: an object page's Open in API Explorer hands over the record's id.
+test.describe("API Explorer ?id=", () => {
+  const GET_ORDER = "GET /v2/checkout/orders/{id}";
+
+  test("fills the operation's one path parameter, ready to send", async ({
+    page,
+    request,
+  }) => {
+    const order = await createOrder(request, { amount: "12.23" });
+    await page.goto(`${permalink(GET_ORDER)}&id=${order.id}`);
+    await expect(page.getByLabel("id (required)", { exact: true })).toHaveValue(
+      order.id,
+    );
+    await page.getByRole("button", { name: GET_ORDER }).click();
+    const response = page.getByRole("region", { name: "Response" });
+    await expect(response).toContainText("200", { timeout: 15_000 });
+    await expect(response).toContainText(order.id);
+  });
+
+  test("ignores an id that is not shaped like one, and the form opens as ?op= alone opens it", async ({
+    page,
+  }) => {
+    await page.goto(`${permalink(GET_ORDER)}&id=${encodeURIComponent("../x")}`);
+    await expect(page.getByLabel("id (required)", { exact: true })).toHaveValue(
+      "",
+    );
+    await expect(page.getByRole("button", { name: GET_ORDER })).toBeDisabled();
+  });
+});

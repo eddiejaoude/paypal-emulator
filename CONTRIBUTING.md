@@ -465,7 +465,7 @@ paypal-emulator/
 │   │   └── health/              # forward-target and example-store: is your app, or the bundled store, up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 30 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 31 pages
 │   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
 │   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
 │   └── dashboard/

@@ -90,6 +90,7 @@ import {
   getEvents,
   getEventsPage,
   getEventsForHealth,
+  getEventSummariesForPayoutBatch,
   getEventSummariesForResources,
   getEventSummariesForSubscription,
   countEvents,
@@ -281,6 +282,73 @@ async function timelineDeliveries(
     [...new Set(ids)],
     { limit: TIMELINE_DELIVERY_LIMIT, excludeMockSeeds },
   );
+  return { deliveries: events.map(toWebhookEventSummary), total };
+}
+
+/** What an object page's Events tab lists, and how many there are. */
+export interface ObjectDeliveries {
+  /** Newest first, at most the limit asked for. */
+  deliveries: WebhookEventSummary[];
+  /** Every delivery that matched, so the tab can say when it shows fewer. */
+  total: number;
+}
+
+/** Newest first, the order every Events tab lists in. */
+function newestFirst(deliveries: WebhookEventSummary[]): WebhookEventSummary[] {
+  return [...deliveries].sort(
+    (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
+  );
+}
+
+/**
+ * The deliveries that name any of `ids`, for an object page's Events tab
+ * (#1223): the payment, invoice and customer pages. The same predicate as
+ * the timelines (getEventSummariesForResources: what a delivery is about,
+ * the order a capture names, the subscription a sale names) under the same
+ * sample rule, so a tab never lists a delivery its Overview's timeline
+ * would not, with the sample deliveries standing in on an emulator whose
+ * seed has not run (orSampleDeliveries).
+ */
+export async function getDeliveriesNaming(
+  ids: readonly string[],
+  limit: number,
+): Promise<ObjectDeliveries> {
+  const unique = [...new Set(ids)];
+  const { excludeMockSeeds } = await sampleDeliveryRule();
+  const { events, total } = await getEventSummariesForResources(unique, {
+    limit,
+    excludeMockSeeds,
+  });
+  const read = await orSampleDeliveries(
+    { deliveries: events.map(toWebhookEventSummary), total },
+    (we) =>
+      unique.some(
+        (id) =>
+          paymentIdsNamedBy(we).includes(id) ||
+          subscriptionIdsNamedBy(we).includes(id),
+      ),
+  );
+  return {
+    deliveries: newestFirst(read.deliveries).slice(0, limit),
+    total: read.total,
+  };
+}
+
+/**
+ * The deliveries about one payout batch, for the payout page's Events tab
+ * (#1223), under the same sample rule as every other delivery read. A
+ * payout delivery names its batch only in the body
+ * (getEventSummariesForPayoutBatch), so it needs a read of its own.
+ */
+export async function getPayoutDeliveries(
+  batchId: string,
+  limit: number,
+): Promise<ObjectDeliveries> {
+  const { excludeMockSeeds } = await sampleDeliveryRule();
+  const { events, total } = await getEventSummariesForPayoutBatch(batchId, {
+    limit,
+    excludeMockSeeds,
+  });
   return { deliveries: events.map(toWebhookEventSummary), total };
 }
 

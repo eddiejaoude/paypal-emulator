@@ -29,6 +29,7 @@ import {
 import { appPageRoutes } from "./support/routes";
 import { openSimulateMenu } from "./support/simulate";
 import { TEST_LAB_TABS } from "@/lib/test-lab";
+import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
 
 /**
  * The automated accessibility audit (#73 §2.8): axe over every surface PayPal Emulator
@@ -1038,6 +1039,61 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(page, page.url());
   });
 
+  // A workflow page is a dynamic route, so the static walk never sees it,
+  // and the Run in CI card has two states (#1254): the CI step for a
+  // headless workflow, and the refusal for one with a buyer approval step.
+  test("a workflow's Run in CI card has no serious violations, with its step and with its refusal", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/dashboard/workflows");
+    await page.getByLabel("Workflow definition (JSON)").fill(
+      JSON.stringify({
+        format: WORKFLOW_FORMAT,
+        version: WORKFLOW_VERSION,
+        name: "Run in CI card audit (e2e)",
+        steps: [
+          {
+            kind: "request",
+            name: "Create order",
+            method: "POST",
+            path: "/v2/checkout/orders",
+            body: {
+              intent: "CAPTURE",
+              purchase_units: [
+                { amount: { currency_code: "USD", value: "8.00" } },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    await page.getByRole("button", { name: "Import workflow" }).click();
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
+    const ci = page.getByRole("region", { name: "Run in CI" });
+    // Operable from the keyboard, and the outcome is announced in its name.
+    const copy = ci.getByRole("button", { name: "Copy CI step" });
+    await copy.focus();
+    await page.keyboard.press("Enter");
+    await expect(ci.getByRole("button", { name: "Copied" })).toBeFocused();
+    await expectNoSeriousA11yViolations(
+      page,
+      "the Run in CI card with its step",
+    );
+
+    await page.goto("/dashboard/workflows");
+    await page
+      .getByRole("button", { name: "Add the checkout example" })
+      .click();
+    await waitForSoftNavigation(page, /\/dashboard\/workflows\/wf-/);
+    await expect(ci).toContainText("This workflow cannot run in CI.");
+    await expectNoSeriousA11yViolations(
+      page,
+      "the Run in CI card with its refusal",
+    );
+  });
+
   // #1218: the subscription page, followed from its row like the two above,
   // on both tabs and on the not-found state an unknown id gets.
   test("the subscription detail route, both tabs and its not-found page have no serious violations", async ({
@@ -1071,6 +1127,49 @@ test.describe("Accessibility", () => {
       page.getByRole("heading", { name: /No subscription has the id/ }),
     ).toBeVisible();
     await expectNoSeriousA11yViolations(page, page.url());
+  });
+
+  // #1223: every tab of the payment, invoice, payout and customer pages, and
+  // the inspector's not-found and refusal answers (`/dashboard/inspect` with
+  // no id is a static route, audited by the route loop above).
+  test("each object page tab and the object inspector have no serious violations", async ({
+    page,
+  }) => {
+    const pages = [
+      [`/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}`, "Payment views"],
+      [`/dashboard/invoices/${SAMPLE_INVOICES.paid}`, "Invoice views"],
+      [`/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}`, "Payout views"],
+      [
+        `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}`,
+        "Customer views",
+      ],
+    ] as const;
+    for (const [href, label] of pages) {
+      await page.goto(href);
+      const tabs = page.getByRole("tablist", { name: label });
+      const names = await tabs.getByRole("tab").allTextContents();
+      expect(names[0]).toBe("Overview");
+      for (const name of names) {
+        const tab = tabs.getByRole("tab", { name, exact: true });
+        await tab.click();
+        await expect(tab).toHaveAttribute("aria-selected", "true");
+        // Below the fold of the scrolling <main>, axe's color-contrast
+        // throws on a JSON block instead of checking it (#669).
+        await fitToViewport(page, page.locator("main"));
+        await expectNoSeriousA11yViolations(page, `${page.url()} (${name})`);
+      }
+    }
+
+    for (const [id, heading] of [
+      ["NO-RECORD-1223", "No record has the id NO-RECORD-1223"],
+      ["..%2Fx", /^No record has the id /],
+    ] as const) {
+      await page.goto(`/dashboard/inspect/${id}`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: heading }),
+      ).toBeVisible();
+      await expectNoSeriousA11yViolations(page, `/dashboard/inspect/${id}`);
+    }
   });
 
   test("every customer timeline kind pill meets text contrast", async ({

@@ -24,6 +24,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/guides/run-in-ci", "Run in CI"],
   ["/docs/guides/troubleshooting", "Troubleshooting"],
   ["/docs/configuration", "Configuration"],
+  ["/docs/guides/vs-code", "VS Code recipe"],
   ["/docs/emulator", "Emulator API coverage and behavior"],
   ["/docs/compatibility", "Compatibility evidence"],
   ["/docs/failure-simulation", "Failure simulation"],

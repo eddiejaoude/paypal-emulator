@@ -70,3 +70,42 @@ test.describe("Customers", () => {
     await page.waitForURL(/\/dashboard\/customers\?missing=/);
   });
 });
+
+// #1223: Logs and Events across the customer's records, and no Resource
+// JSON, because PayPal has no customer resource.
+test.describe("Customer object tabs", () => {
+  test("Events lists the deliveries about the customer's records, and the page says why there is no JSON", async ({
+    page,
+  }) => {
+    const href = `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}`;
+    await page.goto(href);
+    await expect(
+      page.getByText(/^PayPal has no customer resource/),
+    ).toBeVisible();
+    const tabs = page.getByRole("tablist", { name: "Customer views" });
+    await expect(tabs.getByRole("tab")).toHaveText([
+      "Overview",
+      "Logs",
+      "Events",
+    ]);
+
+    await tabs.getByRole("tab", { name: "Events" }).click();
+    await waitForSoftNavigation(page, /\?tab=events$/);
+    await expect(
+      page.getByRole("link", { name: "PAYMENT.CAPTURE.COMPLETED" }).first(),
+    ).toHaveAttribute("href", /^\/dashboard\/webhooks\?event=/);
+
+    await tabs.getByRole("tab", { name: "Logs" }).click();
+    await waitForSoftNavigation(page, /\?tab=logs$/);
+    await expect(
+      page.getByRole("heading", { name: "Recorded API calls" }),
+    ).toBeVisible();
+
+    // A tab this page does not have opens the Overview.
+    await page.goto(`${href}?tab=json`);
+    await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+});

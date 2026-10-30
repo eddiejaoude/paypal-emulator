@@ -13,6 +13,7 @@ import { tempDataDir } from "../support/temp-data-dir";
 import type * as ApiLogStoreModule from "@/lib/api-log-store";
 import type * as EnvModule from "@/lib/env";
 import type * as ResourceModule from "@/lib/subscription-resource";
+import type * as ResourceJsonModule from "@/lib/resource-json";
 
 tempDataDir("subscription-page-sandbox", {
   environment: "sandbox",
@@ -24,6 +25,7 @@ delete process.env.PAYPAL_EMULATOR_PAYPAL_API_BASE;
 let logs: typeof ApiLogStoreModule;
 let env: typeof EnvModule;
 let resource: typeof ResourceModule;
+let reads: typeof ResourceJsonModule;
 const network = vi.fn(() => {
   throw new Error("the subscription page must not call the network");
 });
@@ -36,6 +38,7 @@ beforeAll(async () => {
   logs = await import("@/lib/api-log-store");
   env = await import("@/lib/env");
   resource = await import("@/lib/subscription-resource");
+  reads = await import("@/lib/resource-json");
   vi.stubGlobal("fetch", network);
 });
 
@@ -73,7 +76,9 @@ describe("on the sandbox target", () => {
   });
 
   it("shows empty states, not errors, when no read is recorded, and calls nothing", async () => {
-    expect(await resource.getSubscriptionResourceJson(ID)).toEqual({
+    expect(
+      await reads.getResourceJson(reads.RESOURCE_READS.subscription, ID),
+    ).toEqual({
       source: { kind: "none" },
       text: null,
     });
@@ -139,7 +144,10 @@ describe("on the sandbox target", () => {
       "2026-05-04T10:00:00.000Z",
     );
 
-    const json = await resource.getSubscriptionResourceJson(ID);
+    const json = await reads.getResourceJson(
+      reads.RESOURCE_READS.subscription,
+      ID,
+    );
     expect(json.source).toEqual({
       kind: "recorded",
       logId: "req-new",

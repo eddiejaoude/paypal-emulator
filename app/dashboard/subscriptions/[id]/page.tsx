@@ -11,39 +11,30 @@ import {
   getApiLogSummariesForResource,
 } from "@/lib/api-log-store";
 import {
-  getSubscriptionResourceJson,
   getSubscriptionTransactions,
-  SUBSCRIPTION_READ_OPERATION,
   SUBSCRIPTION_TRANSACTIONS_OPERATION,
-  type AnswerSource,
   type SubscriptionTransactionRow,
 } from "@/lib/subscription-resource";
+import { RESOURCE_READS, type AnswerSource } from "@/lib/resource-json";
 import { simulatedBillingDays } from "@/lib/emulator/sales";
 import { isOffline } from "@/lib/env";
 import { nowIso } from "@/lib/now";
-import { firstParam } from "@/lib/search-params";
+import { selectedTab, tabLinks } from "@/lib/object-tabs";
 import { apiLogFilterHref } from "@/lib/request-filters";
-import { NO_CALLS_FOR_ID } from "@/lib/request-correlation";
 import { nextBillingLabel, nextChargeDay } from "@/lib/subscription-status";
-import {
-  fmtCurrency,
-  fmtDate,
-  fmtDateTimeFull,
-  fmtDateTimeMedium,
-  fmtTimeWithSeconds,
-  httpStatusClass,
-} from "@/lib/format";
+import { fmtCurrency, fmtDate, fmtDateTimeMedium } from "@/lib/format";
 import type { Money } from "@/lib/money";
 import { SubscriberActions } from "@/components/dashboard/subscriber-actions";
 import { SimulatedToChip } from "@/components/dashboard/simulated-to-chip";
 import { EventTimeline } from "@/components/dashboard/event-timeline";
-import { InspectJourneyLink } from "@/components/dashboard/inspect-journey-link";
+import { AnswerSourceLine } from "@/components/dashboard/answer-source-line";
+import { OpenInExplorer } from "@/components/dashboard/open-in-explorer";
+import { RecordedCalls } from "@/components/dashboard/recorded-calls";
+import { ResourceJsonTab } from "@/components/dashboard/resource-json-tab";
 import { Badge } from "@/components/ui/badge";
-import { ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyPanel } from "@/components/ui/empty-state";
 import { MoneyCell } from "@/components/ui/money-cell";
-import { ResourceJsonPanel } from "@/components/ui/resource-json-panel";
 import { SectionLabel } from "@/components/ui/section-label";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import type { BillingPlan, Subscriber } from "@/types";
@@ -60,13 +51,11 @@ interface PageProps {
  */
 const CORRELATED_CALLS_SHOWN = 5;
 
-type SubscriptionTabId = "overview" | "json";
-
-/** Tab order, left to right. The ids are public URL surface (`?tab=`). */
-const SUBSCRIPTION_TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "json", label: "Resource JSON (as your app receives it)" },
-] as const satisfies readonly { id: SubscriptionTabId; label: string }[];
+/**
+ * Tab order, left to right (lib/object-tabs.ts). No Logs or Events tab: the
+ * Overview already lists this subscription's calls and deliveries.
+ */
+const SUBSCRIPTION_TABS = ["overview", "json"] as const;
 
 /**
  * The route id names the subscription, so the tab can say which one without
@@ -103,10 +92,7 @@ export default async function SubscriptionDetailPage({
   // and links back to the list (not-found.tsx beside this file).
   if (!subscriber) notFound();
 
-  // The first `?tab=` value (a repeated one arrives as an array); Overview
-  // for an absent or unknown one.
-  const tab: SubscriptionTabId =
-    firstParam(rawTab) === "json" ? "json" : "overview";
+  const tab = selectedTab(rawTab, SUBSCRIPTION_TABS);
   const today = nowIso().slice(0, 10);
   const [offline, plans, simulatedTo] = await Promise.all([
     isOffline(),
@@ -143,18 +129,16 @@ export default async function SubscriptionDetailPage({
         <UrlTabs
           label="Subscription views"
           idPrefix="subscription"
-          tabs={SUBSCRIPTION_TABS.map((t) => ({
-            id: t.id,
-            label: t.label,
-            // Overview is the bare URL, so the address a list row opens is
-            // the address of the default tab.
-            href: t.id === "overview" ? href : `${href}?tab=${t.id}`,
-          }))}
+          tabs={tabLinks(href, SUBSCRIPTION_TABS)}
           selected={tab}
           panelClassName="flex flex-col gap-8"
         >
           {tab === "json" ? (
-            <ResourceJson id={subscriber.id} offline={offline} />
+            <ResourceJsonTab
+              read={RESOURCE_READS.subscription}
+              id={subscriber.id}
+              offline={offline}
+            />
           ) : (
             <Overview subscriber={subscriber} offline={offline} />
           )}
@@ -201,6 +185,10 @@ function SubscriptionHeader({
           </h1>
           <Badge status={sub.status} />
           <CopyButton text={sub.id} label="Copy subscription ID" />
+          <OpenInExplorer
+            operation={RESOURCE_READS.subscription.operation}
+            id={sub.id}
+          />
         </div>
         {/* Why, not just what: PayPal requires a reason on suspend and
             cancel, and the status alone never says which applies. */}
@@ -344,75 +332,17 @@ async function Overview({
         />
       </section>
 
-      <section aria-labelledby="subscription-calls-title">
-        <SectionLabel id="subscription-calls-title" className="mb-4">
-          Recorded API calls
-        </SectionLabel>
-        {calls.length === 0 ? (
-          <EmptyPanel
-            message={NO_CALLS_FOR_ID}
-            hint={
-              <>
-                Only calls that named{" "}
-                <span className="font-mono">{subscriber.id}</span> in their path
-                or response body are listed here.{" "}
-                <ButtonLink
-                  href="/docs/api-proxy"
-                  variant="link"
-                  className="text-blue-400 hover:text-blue-300"
-                >
-                  Point your app at the recording proxy
-                </ButtonLink>{" "}
-                and its calls land here.
-              </>
-            }
-          />
-        ) : (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-            <ul className="divide-y divide-zinc-800">
-              {calls.map((call) => (
-                <li
-                  key={call.id}
-                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3 text-xs"
-                >
-                  <span className="font-mono font-semibold text-zinc-300">
-                    {call.method}
-                  </span>
-                  <Link
-                    href={apiLogFilterHref({ log: call.id })}
-                    className="min-w-0 flex-1 rounded-sm font-mono break-all text-zinc-300 underline-offset-2 transition-colors hover:text-blue-400 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-                  >
-                    {call.path}
-                  </Link>
-                  <span
-                    className={`font-mono font-semibold ${call.status === 0 ? "text-red-400" : httpStatusClass(call.status)}`}
-                  >
-                    {call.status === 0 ? "network error" : call.status}
-                  </span>
-                  <span className="font-mono text-zinc-400">
-                    {fmtTimeWithSeconds(call.createdAt)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-zinc-800 px-5 py-3">
-              <ButtonLink
-                href={apiLogFilterHref({
-                  resource: subscriber.id,
-                  kind: "subscription",
-                })}
-                variant="link"
-                className="text-xs text-blue-400 hover:text-blue-300"
-              >
-                {callCount === 1
-                  ? "Open the call that named this id"
-                  : `Open all ${callCount} calls that named this id`}
-              </ButtonLink>
-              <InspectJourneyLink id={subscriber.id} className="text-xs" />
-            </div>
-          </div>
-        )}
-      </section>
+      <RecordedCalls
+        calls={calls}
+        total={callCount}
+        allHref={apiLogFilterHref({
+          resource: subscriber.id,
+          kind: "subscription",
+        })}
+        scope={<span className="font-mono">{subscriber.id}</span>}
+        journeyId={subscriber.id}
+        headingId="subscription-calls-title"
+      />
     </>
   );
 }
@@ -518,79 +448,5 @@ function Transactions({
         </div>
       )}
     </div>
-  );
-}
-
-/** Where an answer on this page came from, in one line. */
-function AnswerSourceLine({
-  source,
-  operation,
-}: {
-  source: Exclude<AnswerSource, { kind: "none" }>;
-  operation: string;
-}) {
-  if (source.kind === "emulator") {
-    return (
-      <>
-        The emulator&apos;s answer to{" "}
-        <span className="font-mono text-zinc-300">{operation}</span> for this
-        id, read now.
-      </>
-    );
-  }
-  return (
-    <>
-      The newest recorded answer to{" "}
-      <span className="font-mono text-zinc-300">{operation}</span>, from{" "}
-      <time dateTime={source.recordedAt}>
-        {fmtDateTimeFull(source.recordedAt)}
-      </time>
-      .{" "}
-      <Link
-        href={apiLogFilterHref({ log: source.logId })}
-        className="text-blue-400 underline-offset-2 hover:text-blue-300 hover:underline"
-      >
-        Open the recorded call
-      </Link>
-    </>
-  );
-}
-
-// ─── Resource JSON ────────────────────────────────────────────────────────────
-
-async function ResourceJson({ id, offline }: { id: string; offline: boolean }) {
-  const resource = await getSubscriptionResourceJson(id);
-  return (
-    <ResourceJsonPanel
-      title="Subscription"
-      operation={SUBSCRIPTION_READ_OPERATION}
-      json={resource.text}
-      source={
-        resource.source.kind === "none" ? (
-          offline ? (
-            "The emulator has no answer for this id yet."
-          ) : (
-            "Nothing recorded yet."
-          )
-        ) : (
-          <AnswerSourceLine
-            source={resource.source}
-            operation={SUBSCRIPTION_READ_OPERATION}
-          />
-        )
-      }
-      empty={
-        offline
-          ? {
-              message:
-                "The emulator does not hold this subscription yet, so it would answer 404.",
-              hint: "Load sample data in Settings to store the samples, then reload.",
-            }
-          : {
-              message: "No read of this subscription is recorded yet.",
-              hint: `Call ${SUBSCRIPTION_READ_OPERATION} through the recording proxy and its answer shows here. PayPal Emulator does not call PayPal to draw this page.`,
-            }
-      }
-    />
   );
 }

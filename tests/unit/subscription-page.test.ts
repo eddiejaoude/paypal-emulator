@@ -19,6 +19,7 @@ import { WEBHOOK_EVENTS } from "@/types";
 import type { Subscriber } from "@/types";
 import type * as PaypalModule from "@/lib/paypal";
 import type * as ResourceModule from "@/lib/subscription-resource";
+import type * as ResourceJsonModule from "@/lib/resource-json";
 import type * as SyncStoreModule from "@/lib/sync-store";
 import type * as WebhookStoreModule from "@/lib/webhook-store";
 
@@ -30,6 +31,7 @@ tempDataDir("subscription-page", {
 
 let paypal: typeof PaypalModule;
 let resource: typeof ResourceModule;
+let reads: typeof ResourceJsonModule;
 let store: typeof SyncStoreModule;
 let webhooks: typeof WebhookStoreModule;
 let bearer: string;
@@ -44,6 +46,7 @@ beforeAll(async () => {
   // reads it, the pattern tests/support/temp-data-dir.ts documents.
   paypal = await import("@/lib/paypal");
   resource = await import("@/lib/subscription-resource");
+  reads = await import("@/lib/resource-json");
   store = await import("@/lib/sync-store");
   webhooks = await import("@/lib/webhook-store");
   const { issueToken } = await import("@/lib/emulator/auth");
@@ -251,7 +254,7 @@ describe("getSubscriptionTransactions", () => {
   });
 });
 
-describe("getSubscriptionResourceJson", () => {
+describe("the subscription's Resource JSON", () => {
   it("equals the body GET /v1/billing/subscriptions/{id} answers through the proxy", async () => {
     // update_time is the instant of the read, so both reads share a clock.
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -264,7 +267,8 @@ describe("getSubscriptionResourceJson", () => {
       expect(answer.status).toBe(200);
       const received: unknown = await answer.json();
 
-      const json = await resource.getSubscriptionResourceJson(
+      const json = await reads.getResourceJson(
+        reads.RESOURCE_READS.subscription,
         SAMPLE_SUBSCRIBERS.chen,
       );
       expect(json.source).toEqual({ kind: "emulator" });
@@ -280,7 +284,10 @@ describe("getSubscriptionResourceJson", () => {
 
   it("has no JSON for an id the emulator does not hold", async () => {
     expect(
-      await resource.getSubscriptionResourceJson("I-NOT-A-SUBSCRIPTION"),
+      await reads.getResourceJson(
+        reads.RESOURCE_READS.subscription,
+        "I-NOT-A-SUBSCRIPTION",
+      ),
     ).toEqual({ source: { kind: "none" }, text: null });
   });
 });
