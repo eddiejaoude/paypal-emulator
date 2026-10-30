@@ -34,6 +34,7 @@ import {
   djangoUrls,
   djangoWebhookHandler,
   laravelCsrfExempt,
+  laravelServicesConfig,
   laravelWebhookHandler,
   nextWebhookHandler,
 } from "@/components/dashboard/connect-snippets";
@@ -99,6 +100,11 @@ describe("every step 2 handler", () => {
       expect(code).toMatch(
         /Signature did not verify["'],?\s*(\{ status: )?(status=)?400/,
       );
+      // Redelivery repeats the id, so every helper is told to be idempotent,
+      // once, above the switch (#1337 review).
+      expect(code).toContain(
+        "PayPal redelivers an unacknowledged event with the same id",
+      );
     },
   );
 
@@ -112,6 +118,26 @@ describe("every step 2 handler", () => {
     );
     expect(djangoUrls).toContain(
       'path("webhooks/paypal", views.paypal_webhook)',
+    );
+  });
+
+  it("Laravel reads its values through config(), which survives config:cache", () => {
+    // env() outside a config file answers null once `php artisan
+    // config:cache` has run (laravel.com/docs/12.x/configuration
+    // #configuration-caching), so the route never calls it (#1337 review).
+    expect(laravelWebhookHandler).not.toMatch(/\benv\('/);
+    for (const key of [
+      "api_base",
+      "client_id",
+      "client_secret",
+      "webhook_id",
+    ]) {
+      expect(laravelWebhookHandler).toContain(
+        `config('services.paypal.${key}')`,
+      );
+    }
+    expect(laravelServicesConfig).toMatch(
+      /'paypal' => \[\n\s+'api_base' => env\('PAYPAL_API_BASE'\),\n\s+'client_id' => env\('PAYPAL_CLIENT_ID'\),\n\s+'client_secret' => env\('PAYPAL_CLIENT_SECRET'\),\n\s+'webhook_id' => env\('PAYPAL_WEBHOOK_ID'\),\n\s+\]/,
     );
   });
 
@@ -130,6 +156,7 @@ describe("every step 2 handler", () => {
     Object.entries({
       ...HANDLERS,
       "Laravel CSRF": laravelCsrfExempt,
+      "Laravel services": laravelServicesConfig,
       "Django urls": djangoUrls,
     }),
   )(

@@ -271,6 +271,7 @@ Either way: an untampered delivery verifies `SUCCESS`; change the payload, trans
 [Connect](/dashboard/connect), step 2, has the handler for Next.js, Laravel and Django, each verifying with the postback above, because no PayPal server SDK ships a verify method. Two rules hold in every framework:
 
 - **Exempt the route from CSRF.** Laravel answers a POST with no CSRF token with a 419 and Django with a 403, before your handler runs, which reads like a PayPal Emulator fault. Laravel takes `$middleware->validateCsrfTokens(except: ['webhooks/paypal'])` in `bootstrap/app.php`; Django takes `@csrf_exempt` on the view. The signature is what authenticates the request instead.
+- **Read Laravel settings through `config()`.** Once `php artisan config:cache` (or `optimize`) has run, `env()` outside a config file returns null, so the Laravel handler reads its four values through a `paypal` entry in `config/services.php`, which Connect shows as its own card.
 - **Read the raw body once.** The signature covers the exact bytes PayPal sent, so parse from the string you read (`await req.text()`, `$request->getContent()`, `request.body.decode()`) and splice that string into `webhook_event` unchanged. Serializing the parsed JSON again can reorder keys and fail verification.
 
 ### PayPal Emulator's own receive route accepts both

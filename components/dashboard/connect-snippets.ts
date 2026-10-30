@@ -396,9 +396,14 @@ PAYPAL_EMULATOR_FORWARD_URL=${forwardUrl ?? "<your handler URL>"}`;
 //      (flagged, not revoked: PayPal retries, then suspends).
 //
 // Laravel and Django refuse a POST with no CSRF token, so their snippets
-// carry the exemption and say why. The helpers the branches call
-// (markOrderPaid and friends) are the developer's own, as they always were.
-// tests/unit/connect-snippets.test.ts holds every handler to this list.
+// carry the exemption and say why. Laravel reads its four values through
+// config(), from a config/services.php entry, because env() answers null
+// once `php artisan config:cache` (or `optimize`) has run on deploy
+// (laravel.com/docs/12.x/configuration#configuration-caching). Every
+// handler says once, above its switch, that PayPal redelivers an event with
+// the same id, so each helper has to be idempotent. The helpers the branches
+// call (markOrderPaid and friends) are the developer's own, as they always
+// were. tests/unit/connect-snippets.test.ts holds every handler to this list.
 
 export const nextWebhookHandler = `// app/api/webhooks/paypal/route.ts: your handler. It reads PAYPAL_API_BASE,
 // PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET from step 1's .env, plus
@@ -420,6 +425,8 @@ export async function POST(req: Request) {
   }
   const event = JSON.parse(rawBody);
 
+  // PayPal redelivers an unacknowledged event with the same id, so each
+  // helper must be a no-op the second time it sees its id (event.id is the key).
   switch (event.event_type) {
     case "PAYMENT.CAPTURE.COMPLETED": {
       // resource.id is the CAPTURE id. The order id you stored at create
@@ -492,17 +499,18 @@ async function verified(headers: Headers, rawBody: string, webhookId: string) {
 }`;
 
 export const laravelWebhookHandler = `<?php
-// routes/web.php: your handler. It reads PAYPAL_API_BASE, PAYPAL_CLIENT_ID
-// and PAYPAL_CLIENT_SECRET from step 1's .env, plus PAYPAL_WEBHOOK_ID, the
-// value under "Verify deliveries" on this page. Laravel answers a POST with
-// no CSRF token with a 419, so bootstrap/app.php (below) exempts this route.
-// PayPal's signature is what authenticates it instead.
+// routes/web.php: your handler. It reads PAYPAL_API_BASE, PAYPAL_CLIENT_ID,
+// PAYPAL_CLIENT_SECRET and PAYPAL_WEBHOOK_ID (the value under "Verify
+// deliveries" on this page) through config/services.php (below): env()
+// returns null here once php artisan config:cache has run. Laravel answers a
+// POST with no CSRF token with a 419, so bootstrap/app.php (below) exempts
+// this route. PayPal's signature is what authenticates it instead.
 use Illuminate\\Http\\Request;
 use Illuminate\\Support\\Facades\\Http;
 use Illuminate\\Support\\Facades\\Route;
 
 Route::post('/webhooks/paypal', function (Request $request) {
-    $webhookId = env('PAYPAL_WEBHOOK_ID');
+    $webhookId = config('services.paypal.webhook_id');
     if (! $webhookId) {
         // Fail closed: an event nobody verified is never acted on.
         return response('PAYPAL_WEBHOOK_ID is not set', 500);
@@ -513,9 +521,9 @@ Route::post('/webhooks/paypal', function (Request $request) {
 
     // No PayPal SDK has a verify method, so POST verify-webhook-signature.
     // The raw body goes in as webhook_event unchanged, never re-encoded.
-    $api = env('PAYPAL_API_BASE');
+    $api = config('services.paypal.api_base');
     $token = Http::asForm()
-        ->withBasicAuth(env('PAYPAL_CLIENT_ID'), env('PAYPAL_CLIENT_SECRET'))
+        ->withBasicAuth(config('services.paypal.client_id'), config('services.paypal.client_secret'))
         ->post("$api/v1/oauth2/token", ['grant_type' => 'client_credentials'])
         ->json('access_token');
     $header = fn (string $name) => json_encode((string) $request->header($name, ''));
@@ -536,6 +544,8 @@ Route::post('/webhooks/paypal', function (Request $request) {
 
     $event = json_decode($rawBody, true);
     $resource = $event['resource'];
+    // PayPal redelivers an unacknowledged event with the same id, so each
+    // helper must be a no-op the second time it sees its id ($event['id'] is the key).
     switch ($event['event_type']) {
         case 'PAYMENT.CAPTURE.COMPLETED':
             // resource id is the CAPTURE id. The order id you stored at
@@ -563,6 +573,20 @@ Route::post('/webhooks/paypal', function (Request $request) {
 
     return response('ok');
 });`;
+
+export const laravelServicesConfig = `<?php
+// config/services.php: add the paypal entry to the array this file returns.
+// The handler reads these through config(), which keeps working after
+// php artisan config:cache, where env() outside a config file returns null.
+return [
+    // ...the services already here, unchanged
+    'paypal' => [
+        'api_base' => env('PAYPAL_API_BASE'),
+        'client_id' => env('PAYPAL_CLIENT_ID'),
+        'client_secret' => env('PAYPAL_CLIENT_SECRET'),
+        'webhook_id' => env('PAYPAL_WEBHOOK_ID'),
+    ],
+];`;
 
 export const laravelCsrfExempt = `<?php
 // bootstrap/app.php: exempt the webhook route from CSRF. Without it, Laravel
@@ -641,6 +665,8 @@ def paypal_webhook(request):
     event = json.loads(raw_body)
     event_type = event["event_type"]
     resource = event["resource"]
+    # PayPal redelivers an unacknowledged event with the same id, so each
+    # helper must be a no-op the second time it sees its id (event["id"] is the key).
     if event_type == "PAYMENT.CAPTURE.COMPLETED":
         # resource id is the CAPTURE id. The order id you stored at create
         # time arrives in supplementary_data.

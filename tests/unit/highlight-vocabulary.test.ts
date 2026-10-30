@@ -16,6 +16,7 @@ import {
   forwardEnv,
   httpRecipe,
   laravelCsrfExempt,
+  laravelServicesConfig,
   laravelWebhookHandler,
   nextWebhookHandler,
   pythonSdkOverride,
@@ -65,6 +66,7 @@ const SNIPPETS: Record<string, [string, SnippetLang]> = {
   nextWebhookHandler: [nextWebhookHandler, "ts"],
   laravelWebhookHandler: [laravelWebhookHandler, "php"],
   laravelCsrfExempt: [laravelCsrfExempt, "php"],
+  laravelServicesConfig: [laravelServicesConfig, "php"],
   djangoWebhookHandler: [djangoWebhookHandler, "python"],
   djangoUrls: [djangoUrls, "python"],
   sandboxAppEnv: [sandboxAppEnv("http://localhost:2999/api/paypal"), "bash"],
@@ -161,7 +163,10 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
     // the Laravel cards paint like their neighbors without a `$name` or a
     // facade turning sky blue.
     const phpTypes = typesIn(
-      tokenizeSnippet(`${laravelWebhookHandler}\n${laravelCsrfExempt}`, "php"),
+      tokenizeSnippet(
+        `${laravelWebhookHandler}\n${laravelServicesConfig}\n${laravelCsrfExempt}`,
+        "php",
+      ),
     );
     expect(phpTypes).toEqual([
       "comment",
