@@ -51,7 +51,7 @@ Plans can carry a TRIAL billing cycle: one seeded plan has a 14-day free trial, 
 
 ## The renewal quirk every handler gets wrong
 
-Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` (a v1 _sale_ resource) with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. The local emulator, seeds, and scripted scenarios all reproduce this faithfully.
+Successful subscription billing does **not** arrive as a `BILLING.SUBSCRIPTION.*` event. It arrives as `PAYMENT.SALE.COMPLETED` (a v1 _sale_ resource) with the subscription id in `billing_agreement_id`. The sale has its own id; your handler must look up the subscription through `billing_agreement_id`, exactly as in production. The local emulator, seeds, and scripted scenarios all reproduce this faithfully. The handler in [Connect](/dashboard/connect), step 2, has the branch for Next.js, Laravel and Django: it extends the subscription named by `billing_agreement_id`, does nothing for a sale without one (a one-off payment), and flags `BILLING.SUBSCRIPTION.PAYMENT.FAILED` without revoking access.
 
 ## Dunning: the outstanding balance
 

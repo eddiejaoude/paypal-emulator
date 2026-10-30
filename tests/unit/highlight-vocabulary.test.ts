@@ -9,10 +9,16 @@ import {
   type TokenType,
 } from "@/lib/highlight";
 import {
+  djangoUrls,
+  djangoWebhookHandler,
   envOffline,
   fetchClient,
   forwardEnv,
   httpRecipe,
+  laravelCsrfExempt,
+  laravelServicesConfig,
+  laravelWebhookHandler,
+  nextWebhookHandler,
   pythonSdkOverride,
   sandboxAppEnv,
   sdkInit,
@@ -20,7 +26,6 @@ import {
   sdkShimScriptTag,
   serverAction,
   paypalEmulatorRedirect,
-  webhookHandler,
 } from "@/components/dashboard/connect-snippets";
 
 /**
@@ -57,7 +62,13 @@ const SNIPPETS: Record<string, [string, SnippetLang]> = {
   fetchClient: [fetchClient, "ts"],
   serverAction: [serverAction, "ts"],
   forwardEnv: [forwardEnv("http://localhost:3000/api/webhooks/paypal"), "bash"],
-  webhookHandler: [webhookHandler, "ts"],
+  forwardEnvUnset: [forwardEnv(null), "bash"],
+  nextWebhookHandler: [nextWebhookHandler, "ts"],
+  laravelWebhookHandler: [laravelWebhookHandler, "php"],
+  laravelCsrfExempt: [laravelCsrfExempt, "php"],
+  laravelServicesConfig: [laravelServicesConfig, "php"],
+  djangoWebhookHandler: [djangoWebhookHandler, "python"],
+  djangoUrls: [djangoUrls, "python"],
   sandboxAppEnv: [sandboxAppEnv("http://localhost:2999/api/paypal"), "bash"],
   httpRecipe: [httpRecipe("http://localhost:2999/api/paypal"), "bash"],
   pythonSdkOverride: [pythonSdkOverride, "python"],
@@ -134,19 +145,41 @@ describe("one token vocabulary, three dialects (#188, #400)", () => {
       if (lang !== "bash") expect(types, name).not.toContain("fn");
       for (const t of types) seen.add(t);
     }
-    // …and the corpus really was scanned. Measured, not assumed: the
-    // wizard's snippets hold no bare number, so `number` is absent from this
-    // set; `literal` is the preload's `null`, and `fn` its `npm`. The
-    // synthetic cases below show each type is reachable on its own.
+    // …and the corpus really was scanned. Measured, not assumed: `number`
+    // is the step 2 handlers' status codes (#1240), `literal` the preload's
+    // `null`, and `fn` its `npm`. The synthetic cases below show each type
+    // is reachable on its own.
     expect([...seen].sort()).toEqual([
       "comment",
       "fn",
       "keyword",
       "literal",
+      "number",
       "plain",
       "string",
       "type",
     ]);
+    // The PHP dialect (#1240) emits the shared five and nothing else, so
+    // the Laravel cards paint like their neighbors without a `$name` or a
+    // facade turning sky blue.
+    const phpTypes = typesIn(
+      tokenizeSnippet(
+        `${laravelWebhookHandler}\n${laravelServicesConfig}\n${laravelCsrfExempt}`,
+        "php",
+      ),
+    );
+    expect(phpTypes).toEqual([
+      "comment",
+      "keyword",
+      "number",
+      "plain",
+      "string",
+    ]);
+    expect(
+      tokenizeSnippet("// a\n# b\n/* c */ $x = 'it''s';", "php")
+        .filter((t) => t.type === "comment")
+        .map((t) => t.text),
+    ).toEqual(["// a", "# b", "/* c */"]);
     expect(
       typesIn(tokenizeSnippet("const ok = true;\nlet n = 4.5;", "ts")),
     ).toEqual(["keyword", "literal", "number", "plain"]);

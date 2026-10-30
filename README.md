@@ -30,7 +30,7 @@ Pick **Start offline instead** on the first run (or set `PAYPAL_EMULATOR_OFFLINE
 
 - The dashboard is populated with a complete sample dataset (orders, plans, subscribers, webhooks).
 - A local **PayPal API emulator** is served at `http://localhost:2999/api/mock`.
-- Point your own app's server-side integration at PayPal Emulator and build a full create → capture → webhook flow with no account. `npm run dev` prints the values below once as PayPal Emulator starts (under `[paypal-emulator] Wire your app to PayPal Emulator:`), with the API target, the webhook forward target and the MCP endpoint; on the sandbox target the credentials line says where to get your sandbox pair instead of printing one.
+- Point your own app's server-side integration at PayPal Emulator and build a full create → capture → webhook flow with no account. `npm run dev` prints the values below once as PayPal Emulator starts (under `[paypal-emulator] Wire your app to PayPal Emulator:`), with the API target, the webhook forward target, the **Webhook id** and **Cert URL** a handler verifies emulator deliveries with (`PAYPAL_WEBHOOK_ID=WH-MOCK-EP-EMULATOR` and the `PAYPAL-CERT-URL` they carry) and the MCP endpoint; on the sandbox target the credentials line says where to get your sandbox pair instead of printing one, and the webhook id line names the endpoint PayPal delivers to.
 
 ```env
 # .env in YOUR app — point it at PayPal Emulator
@@ -224,7 +224,7 @@ Either way there is nothing to restart: credentials go into PayPal Emulator's da
 
 Only the **first-run wizard's** add also switches PayPal Emulator to PayPal's sandbox. A later add (from the header **+** or Settings) stores and selects the app and leaves the API target where it is, so adding credentials never silently reroutes a running demo. Change the target yourself with **API target** at the foot of the sidebar, or with **Switch to PayPal sandbox & sync** in the header's sync menu. Saving an app always verifies the pair against PayPal's sandbox first, whichever target is current.
 
-`.env.local` is now optional and holds no credentials. The webhook forward target is the **Forward target** in Settings, under Webhooks & sync: it takes your app's handler on this machine (`localhost`, `127.0.0.1` or `[::1]`) and applies to the next event with no restart (see [Testing webhooks end-to-end](#testing-webhooks-end-to-end)). `PAYPAL_EMULATOR_FORWARD_URL` is the override for a host Settings will not accept, such as one on your LAN or in a container. It takes precedence, and the Settings field is locked while it is set. To use it, copy `.env.example` to `.env.local` and set it there:
+`.env.local` is now optional and holds no credentials. The webhook forward target is the **Forward target** in Settings, under Webhooks & sync, and the same field is step 2 of **Connect**: it takes your app's handler on this machine (`localhost`, `127.0.0.1` or `[::1]`) and applies to the next event with no restart (see [Testing webhooks end-to-end](#testing-webhooks-end-to-end)). `PAYPAL_EMULATOR_FORWARD_URL` is the override for a host Settings will not accept, such as one on your LAN or in a container. It takes precedence, and the field is locked while it is set. To use it, copy `.env.example` to `.env.local` and set it there:
 
 ```bash
 cp .env.example .env.local
@@ -305,7 +305,7 @@ The **Webhooks** page can change which events a registered endpoint receives, in
 
 This is where PayPal Emulator shines. The full flow:
 
-1. Set the **Forward target** in Settings → Webhooks & sync to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`). It applies to the next event with no restart. Settings accepts this machine only; for another host, set `PAYPAL_EMULATOR_FORWARD_URL` in `.env.local` instead, which takes precedence
+1. Set the **Forward target** in Settings → Webhooks & sync, or in step 2 of **Connect**, to your app's webhook handler (e.g. `http://localhost:3000/api/webhooks/paypal`). It applies to the next event with no restart. The field accepts this machine only; for another host, set `PAYPAL_EMULATOR_FORWARD_URL` in `.env.local` instead, which takes precedence. Connect step 2 also has the handler for Next.js, Laravel and Django, the webhook id and certificate URL to verify with, and **Fire PAYMENT.CAPTURE.COMPLETED at my handler**, which shows your handler's status, latency and answer with a link to the delivery
 2. Click **Enable tunnel** in the header: PayPal Emulator spins up a Cloudflare Quick Tunnel and registers it as a webhook endpoint with your PayPal app automatically
 3. Trigger a payment or subscription event in your integration
 4. PayPal sends the webhook to the tunnel → PayPal Emulator verifies the signature with PayPal → PayPal Emulator forwards it to your local handler → your handler's answer goes back to PayPal, so a handler that fails gets PayPal's own retries and every redelivery reaches it again ([details](http://localhost:2999/docs/webhooks#acknowledgment-and-redelivery))

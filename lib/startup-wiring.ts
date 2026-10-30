@@ -10,6 +10,8 @@ import {
   type ForwardUrlSource,
 } from "@/lib/env";
 import { isMcpEnabled } from "@/lib/mcp/enabled";
+import { certificateUrl, handlerWebhookId } from "@/lib/emulator/cert";
+import { getTunnelState } from "@/lib/tunnel";
 import {
   FORWARD_TARGET_LOCATION,
   LEAVE_SNAPSHOT_ACTION,
@@ -51,6 +53,15 @@ export interface StartupWiring {
   target: StartupApiTarget;
   forward: { url: string; source: ForwardUrlSource } | null;
   mcpEnabled: boolean;
+  /**
+   * The `PAYPAL_WEBHOOK_ID` a handler configures (`handlerWebhookId`, the
+   * rule Connect step 2 reads too): the tunnel endpoint's id while there is
+   * one, else the emulator's on the emulator target, else null, because on
+   * the sandbox target it is the id of the endpoint PayPal delivers to.
+   */
+  webhookId: string | null;
+  /** The `PAYPAL-CERT-URL` on those deliveries (`certificateUrl`). */
+  certUrl: string;
 }
 
 /** Where the dashboard lives under PayPal Emulator's origin. */
@@ -83,6 +94,8 @@ export async function readStartupWiring(): Promise<StartupWiring> {
         : { kind: "sandbox", snapshot: sandboxSnapshotActive() },
     forward: forwardUrlSetting(),
     mcpEnabled,
+    webhookId: handlerWebhookId(mode, getTunnelState().webhookId),
+    certUrl: certificateUrl(),
   };
 }
 
@@ -172,6 +185,22 @@ export function formatStartupWiring(wiring: StartupWiring): string {
     ],
     ["API target", targetLine(wiring.target)],
     ["Forward target", forwardLine(wiring.forward)],
+    [
+      "Webhook id",
+      wiring.webhookId === null
+        ? "the id of the endpoint PayPal delivers to; with the tunnel on, Connect shows it"
+        : onEmulator
+          ? `PAYPAL_WEBHOOK_ID=${wiring.webhookId} (for deliveries PayPal Emulator signs)`
+          : `PAYPAL_WEBHOOK_ID=${wiring.webhookId} (the tunnel's endpoint, which PayPal delivers to)`,
+    ],
+    [
+      "Cert URL",
+      // Served by the emulator, so it is off with it on the sandbox target
+      // (the offline gate in app/api/mock/[...path]/route.ts answers 409).
+      onEmulator
+        ? `${wiring.certUrl} (PAYPAL-CERT-URL on those deliveries)`
+        : `${wiring.certUrl} (PAYPAL-CERT-URL on deliveries PayPal Emulator signs; off while the API target is ${MODE_LABEL.sandbox})`,
+    ],
     [
       "MCP",
       `${mcpUrl} (${

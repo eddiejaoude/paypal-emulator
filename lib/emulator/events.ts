@@ -44,6 +44,7 @@ import {
   FAULT_CASES,
   type EventVerification,
   type FaultCase,
+  type ForwardAttemptResponse,
 } from "@/lib/webhook-policy";
 
 import { PAYPAL_AUTH_ALGO, signCertDelivery } from "@/lib/emulator/signature";
@@ -868,6 +869,12 @@ export interface DeliveryOutcome {
   error?: string;
   eventId: string;
   targetUrl: string;
+  /**
+   * What the handler answered (#1220), as the attempt stored it: absent when
+   * no answer arrived. Connect's "Fire at my handler" shows it beside the
+   * status (#1248), so the developer reads it without opening the drawer.
+   */
+  response?: ForwardAttemptResponse;
 }
 
 /**
@@ -996,6 +1003,7 @@ async function deliverOnce(
     error: result.attempt.error,
     eventId: envelope.id,
     targetUrl: forwardUrl,
+    ...(result.attempt.response ? { response: result.attempt.response } : {}),
   };
 }
 

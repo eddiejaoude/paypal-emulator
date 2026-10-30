@@ -331,8 +331,10 @@ const dedicatedProjects = [
     // ever report that step unconfigured (#444). health-history rides it for
     // the same reason: a handler answering 500 is half of what the Health
     // page's behavior history has to tell apart from an API failure (#353).
+    // connect-fire rides it for the locked forward target on Connect step 2
+    // and a fire that the sink answers (#1244, #1248).
     testMatch:
-      /(webhook-forward-policy|webhook-resend|search|journey-handler|health-history)\.spec\.ts/,
+      /(webhook-forward-policy|webhook-resend|search|journey-handler|health-history|connect-fire)\.spec\.ts/,
   },
   {
     name: "forward-bypass",
@@ -375,8 +377,9 @@ const dedicatedProjects = [
     // configured and dead: the widest chip state, the one that wrapped the
     // header at 1024px, and the red state the collapsed "Status" button has
     // to count (#1206). Offline, so the other chips are in their resting
-    // states too.
-    testMatch: /(destructive|header-status)\.spec\.ts/,
+    // states too. connect-unanswered rides it for the same dead target: a
+    // Connect fire nobody answers (#1248).
+    testMatch: /(destructive|header-status|connect-unanswered)\.spec\.ts/,
   },
   {
     name: "cassette",

@@ -187,6 +187,8 @@ the exactly-once promotion. Re-verify instead.
 
 PayPal decides whether to retry a delivery from the answer it gets: a 2xx means handled, anything else (or no answer at all) means try again, up to 25 times over three days ([PayPal's webhook guide](https://developer.paypal.com/api/rest/webhooks/rest/)). PayPal Emulator stands between PayPal and your handler, so for a tunnel delivery it waits for your handler and passes its answer on. PayPal's own retries are what recover a handler that failed.
 
+To see your handler's answer without a tunnel, use **Fire PAYMENT.CAPTURE.COMPLETED at my handler** in [Connect](/dashboard/connect), step 2. It sends a stand-in capture event to your forward target, changes none of PayPal Emulator's data, and states what came back: the status and latency (`HTTP 200 · 42 ms`), the body your handler answered, or the sentence for a delivery nobody answered. Each result links to the stored event on the Webhooks page, whose drawer has the attempt timeline. With no forward target set it refuses and puts focus in the forward target field above it.
+
 | Your handler                                                                 | PayPal is told | What happens next                                                                                                                                                                     |
 | ---------------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Answers 2xx                                                                  | 200            | Done.                                                                                                                                                                                 |
@@ -248,6 +250,8 @@ PayPal Emulator states it on every emulator and tunnel delivery it forwards, in 
 
 It is convenient but not magic, and it is a development convenience rather than an identity authority. The id is **inside** the signature, so a forwarded id that disagrees with what was signed can only make verification fail, but a handler that takes the id from the request will accept a genuine signature for any registration in the same PayPal app. A production handler reads `WEBHOOK_ID` from its own configuration and ignores the header, which is also what it must do when PayPal delivers to it directly.
 
+Both values your handler needs are on screen: [Connect](/dashboard/connect), step 2, under **Verify deliveries**, shows `PAYPAL_WEBHOOK_ID` (the emulator's own id on the emulator target; on PayPal's sandbox, the tunnel endpoint's id while the tunnel has one) and the `PAYPAL-CERT-URL` emulator deliveries carry, each with a Copy button, and the startup block prints them as **Webhook id** and **Cert URL**. The certificate route is part of the emulator, so it answers only while the API target is the emulator.
+
 ### Postback: `verify-webhook-signature`
 
 The emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes the signature instead of blindly answering SUCCESS**. Pass the parsed body you received as `webhook_event`, unmodified, and the seven fields PayPal requires. It reads whichever scheme the delivery wears:
@@ -263,6 +267,14 @@ sig = HMAC-SHA256(
 ```
 
 Either way: an untampered delivery verifies `SUCCESS`; change the payload, transmission id, timestamp, webhook id or signature and you get `FAILURE`, exactly like production. Your handler's rejection path is finally testable offline. (For the HMAC scheme `webhook_id` is still accepted but unchecked, because a polled event belongs to no local registration.)
+
+### Handlers in other frameworks
+
+[Connect](/dashboard/connect), step 2, has the handler for Next.js, Laravel and Django, each verifying with the postback above, because no PayPal server SDK ships a verify method. Two rules hold in every framework:
+
+- **Exempt the route from CSRF.** Laravel answers a POST with no CSRF token with a 419 and Django with a 403, before your handler runs, which reads like a PayPal Emulator fault. Laravel takes `$middleware->validateCsrfTokens(except: ['webhooks/paypal'])` in `bootstrap/app.php`; Django takes `@csrf_exempt` on the view. The signature is what authenticates the request instead.
+- **Read Laravel settings through `config()`.** Once `php artisan config:cache` (or `optimize`) has run, `env()` outside a config file returns null, so the Laravel handler reads its four values through a `paypal` entry in `config/services.php`, which Connect shows as its own card.
+- **Read the raw body once.** The signature covers the exact bytes PayPal sent, so parse from the string you read (`await req.text()`, `$request->getContent()`, `request.body.decode()`) and splice that string into `webhook_event` unchanged. Serializing the parsed JSON again can reorder keys and fail verification.
 
 ### PayPal Emulator's own receive route accepts both
 

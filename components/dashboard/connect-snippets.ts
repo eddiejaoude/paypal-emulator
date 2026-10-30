@@ -363,17 +363,70 @@ order = client.orders.create_order({
 })
 print(order.status_code, order.body.id)`;
 
-export function forwardEnv(forwardUrl: string): string {
-  return `# .env (PayPal Emulator): where PayPal Emulator delivers webhook events
-PAYPAL_EMULATOR_FORWARD_URL=${forwardUrl}`;
+/**
+ * The forward target as PayPal Emulator's environment sets it: the
+ * alternative Connect step 2 offers under its inline field (#1244), for a
+ * scripted start or a host the field refuses. `forwardUrl` is the target in
+ * effect, or null when there is none, so the block never names a target
+ * PayPal Emulator is not using.
+ */
+export function forwardEnv(forwardUrl: string | null): string {
+  return `# PayPal Emulator's environment, instead of the field above. It outranks the
+# field. Restart PayPal Emulator after changing it.
+PAYPAL_EMULATOR_FORWARD_URL=${forwardUrl ?? "<your handler URL>"}`;
 }
 
-export const webhookHandler = `// app/api/webhooks/paypal/route.ts: your handler
-// With real PayPal, verify each delivery first: POST the forwarded paypal-*
-// headers + your webhook id to /v1/notifications/verify-webhook-signature.
-export async function POST(req: Request) {
-  const event = await req.json();
+// ─── Step 2: the webhook handler, per framework (#1240) ────────────────────
+//
+// One handler per framework, and every one does the same four things in the
+// same order, because those are what a copied handler gets wrong:
+//
+//   1. Fails closed when PAYPAL_WEBHOOK_ID is unset: a 500 naming the
+//      variable, never a silent 200 for an event nobody verified.
+//   2. Reads the RAW body once. The signature covers the exact bytes PayPal
+//      sent, so the body is parsed from that string, never re-serialised.
+//   3. Verifies with the postback, because no PayPal server SDK has a verify
+//      method: a token from /v1/oauth2/token, then verify-webhook-signature
+//      with the five paypal-* headers, the webhook id and the raw body
+//      spliced in as webhook_event (the shape lib/paypal-api.ts builds,
+//      verifyPayPalWebhookSignature). Anything but SUCCESS answers 400.
+//   4. Switches on four events: the capture, the activation, the renewal
+//      (PAYMENT.SALE.COMPLETED, subscription id in billing_agreement_id, no
+//      action for a one-off sale without one) and the failed renewal
+//      (flagged, not revoked: PayPal retries, then suspends).
+//
+// Laravel and Django refuse a POST with no CSRF token, so their snippets
+// carry the exemption and say why. Laravel reads its four values through
+// config(), from a config/services.php entry, because env() answers null
+// once `php artisan config:cache` (or `optimize`) has run on deploy
+// (laravel.com/docs/12.x/configuration#configuration-caching). Every
+// handler says once, above its switch, that PayPal redelivers an event with
+// the same id, so each helper has to be idempotent. The helpers the branches
+// call (markOrderPaid and friends) are the developer's own, as they always
+// were. tests/unit/connect-snippets.test.ts holds every handler to this list.
 
+export const nextWebhookHandler = `// app/api/webhooks/paypal/route.ts: your handler. It reads PAYPAL_API_BASE,
+// PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET from step 1's .env, plus
+// PAYPAL_WEBHOOK_ID, the value under "Verify deliveries" on this page.
+const API = process.env.PAYPAL_API_BASE;
+
+export async function POST(req: Request) {
+  const webhookId = process.env.PAYPAL_WEBHOOK_ID;
+  if (!webhookId) {
+    // Fail closed: an event nobody verified is never acted on.
+    return new Response("PAYPAL_WEBHOOK_ID is not set", { status: 500 });
+  }
+
+  // The signature covers the exact bytes PayPal sent, so read the raw body
+  // once and parse it from that string.
+  const rawBody = await req.text();
+  if (!(await verified(req.headers, rawBody, webhookId))) {
+    return new Response("Signature did not verify", { status: 400 });
+  }
+  const event = JSON.parse(rawBody);
+
+  // PayPal redelivers an unacknowledged event with the same id, so each
+  // helper must be a no-op the second time it sees its id (event.id is the key).
   switch (event.event_type) {
     case "PAYMENT.CAPTURE.COMPLETED": {
       // resource.id is the CAPTURE id. The order id you stored at create
@@ -386,10 +439,263 @@ export async function POST(req: Request) {
     case "BILLING.SUBSCRIPTION.ACTIVATED":
       await activateSubscription(event.resource.id);
       break;
+    case "PAYMENT.SALE.COMPLETED": {
+      // A renewal. The subscription id is billing_agreement_id, not
+      // resource.id. A sale without one is a one-off payment, not a
+      // subscription's, so there is nothing to extend.
+      const subscriptionId = event.resource.billing_agreement_id;
+      if (subscriptionId) {
+        // The sale id is new for every payment: apply each renewal once.
+        await extendSubscription(subscriptionId, { saleId: event.resource.id });
+      }
+      break;
+    }
+    case "BILLING.SUBSCRIPTION.PAYMENT.FAILED":
+      // Flag it, do not revoke access: PayPal retries the payment, and sends
+      // BILLING.SUBSCRIPTION.SUSPENDED if the retries run out.
+      await flagPaymentFailed(event.resource.id);
+      break;
   }
 
   return new Response("ok");
+}
+
+// No PayPal SDK has a verify method, so POST verify-webhook-signature with
+// the delivery's paypal-* headers. The raw body goes in as webhook_event
+// unchanged: a JSON round trip can reorder keys and break the signature.
+async function verified(headers: Headers, rawBody: string, webhookId: string) {
+  const auth = Buffer.from(
+    \`\${process.env.PAYPAL_CLIENT_ID}:\${process.env.PAYPAL_CLIENT_SECRET}\`,
+  ).toString("base64");
+  const tokenRes = await fetch(\`\${API}/v1/oauth2/token\`, {
+    method: "POST",
+    headers: {
+      Authorization: \`Basic \${auth}\`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: "grant_type=client_credentials",
+  });
+  const { access_token } = await tokenRes.json();
+
+  const header = (name: string) => JSON.stringify(headers.get(name) ?? "");
+  const body =
+    \`{"auth_algo":\${header("paypal-auth-algo")},\` +
+    \`"cert_url":\${header("paypal-cert-url")},\` +
+    \`"transmission_id":\${header("paypal-transmission-id")},\` +
+    \`"transmission_sig":\${header("paypal-transmission-sig")},\` +
+    \`"transmission_time":\${header("paypal-transmission-time")},\` +
+    \`"webhook_id":\${JSON.stringify(webhookId)},\` +
+    \`"webhook_event":\${rawBody}}\`;
+  const res = await fetch(\`\${API}/v1/notifications/verify-webhook-signature\`, {
+    method: "POST",
+    headers: {
+      Authorization: \`Bearer \${access_token}\`,
+      "Content-Type": "application/json",
+    },
+    body,
+  });
+  const result = await res.json();
+  return result.verification_status === "SUCCESS";
 }`;
+
+export const laravelWebhookHandler = `<?php
+// routes/web.php: your handler. It reads PAYPAL_API_BASE, PAYPAL_CLIENT_ID,
+// PAYPAL_CLIENT_SECRET and PAYPAL_WEBHOOK_ID (the value under "Verify
+// deliveries" on this page) through config/services.php (below): env()
+// returns null here once php artisan config:cache has run. Laravel answers a
+// POST with no CSRF token with a 419, so bootstrap/app.php (below) exempts
+// this route. PayPal's signature is what authenticates it instead.
+use Illuminate\\Http\\Request;
+use Illuminate\\Support\\Facades\\Http;
+use Illuminate\\Support\\Facades\\Route;
+
+Route::post('/webhooks/paypal', function (Request $request) {
+    $webhookId = config('services.paypal.webhook_id');
+    if (! $webhookId) {
+        // Fail closed: an event nobody verified is never acted on.
+        return response('PAYPAL_WEBHOOK_ID is not set', 500);
+    }
+
+    // The signature covers the exact bytes PayPal sent: read the raw body.
+    $rawBody = $request->getContent();
+
+    // No PayPal SDK has a verify method, so POST verify-webhook-signature.
+    // The raw body goes in as webhook_event unchanged, never re-encoded.
+    $api = config('services.paypal.api_base');
+    $token = Http::asForm()
+        ->withBasicAuth(config('services.paypal.client_id'), config('services.paypal.client_secret'))
+        ->post("$api/v1/oauth2/token", ['grant_type' => 'client_credentials'])
+        ->json('access_token');
+    $header = fn (string $name) => json_encode((string) $request->header($name, ''));
+    $body = '{"auth_algo":' . $header('paypal-auth-algo')
+        . ',"cert_url":' . $header('paypal-cert-url')
+        . ',"transmission_id":' . $header('paypal-transmission-id')
+        . ',"transmission_sig":' . $header('paypal-transmission-sig')
+        . ',"transmission_time":' . $header('paypal-transmission-time')
+        . ',"webhook_id":' . json_encode($webhookId)
+        . ',"webhook_event":' . $rawBody . '}';
+    $status = Http::withToken($token)
+        ->withBody($body, 'application/json')
+        ->post("$api/v1/notifications/verify-webhook-signature")
+        ->json('verification_status');
+    if ($status !== 'SUCCESS') {
+        return response('Signature did not verify', 400);
+    }
+
+    $event = json_decode($rawBody, true);
+    $resource = $event['resource'];
+    // PayPal redelivers an unacknowledged event with the same id, so each
+    // helper must be a no-op the second time it sees its id ($event['id'] is the key).
+    switch ($event['event_type']) {
+        case 'PAYMENT.CAPTURE.COMPLETED':
+            // resource id is the CAPTURE id. The order id you stored at
+            // create time arrives in supplementary_data.
+            $orderId = $resource['supplementary_data']['related_ids']['order_id'] ?? null;
+            markOrderPaid($orderId, $resource['id']);
+            break;
+        case 'BILLING.SUBSCRIPTION.ACTIVATED':
+            activateSubscription($resource['id']);
+            break;
+        case 'PAYMENT.SALE.COMPLETED':
+            // A renewal. The subscription id is billing_agreement_id. A sale
+            // without one is a one-off payment, so there is nothing to
+            // extend. The sale id is new for every payment: apply each once.
+            if (! empty($resource['billing_agreement_id'])) {
+                extendSubscription($resource['billing_agreement_id'], $resource['id']);
+            }
+            break;
+        case 'BILLING.SUBSCRIPTION.PAYMENT.FAILED':
+            // Flag it, do not revoke access: PayPal retries the payment, and
+            // sends BILLING.SUBSCRIPTION.SUSPENDED if the retries run out.
+            flagPaymentFailed($resource['id']);
+            break;
+    }
+
+    return response('ok');
+});`;
+
+export const laravelServicesConfig = `<?php
+// config/services.php: add the paypal entry to the array this file returns.
+// The handler reads these through config(), which keeps working after
+// php artisan config:cache, where env() outside a config file returns null.
+return [
+    // ...the services already here, unchanged
+    'paypal' => [
+        'api_base' => env('PAYPAL_API_BASE'),
+        'client_id' => env('PAYPAL_CLIENT_ID'),
+        'client_secret' => env('PAYPAL_CLIENT_SECRET'),
+        'webhook_id' => env('PAYPAL_WEBHOOK_ID'),
+    ],
+];`;
+
+export const laravelCsrfExempt = `<?php
+// bootstrap/app.php: exempt the webhook route from CSRF. Without it, Laravel
+// answers PayPal's POST with a 419 before your handler runs. Keep the rest of
+// the file as it is and add the one line inside withMiddleware.
+use Illuminate\\Foundation\\Application;
+use Illuminate\\Foundation\\Configuration\\Middleware;
+
+return Application::configure(basePath: dirname(__DIR__))
+    // ->withRouting(...) and the rest, unchanged
+    ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->validateCsrfTokens(except: ['webhooks/paypal']);
+    })
+    ->create();`;
+
+export const djangoWebhookHandler = `# views.py: your handler. It reads PAYPAL_API_BASE, PAYPAL_CLIENT_ID and
+# PAYPAL_CLIENT_SECRET from step 1's .env, plus PAYPAL_WEBHOOK_ID, the value
+# under "Verify deliveries" on this page. Standard library only.
+import base64
+import json
+import os
+import urllib.request
+
+from django.http import HttpResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+
+def paypal_post(path, body, headers):
+    url = os.environ["PAYPAL_API_BASE"] + path
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(request) as response:
+        return json.load(response)
+
+
+# Django answers a POST with no CSRF token with a 403, so the view is exempt.
+# PayPal's signature is what authenticates it instead.
+@csrf_exempt
+@require_POST
+def paypal_webhook(request):
+    webhook_id = os.environ.get("PAYPAL_WEBHOOK_ID")
+    if not webhook_id:
+        # Fail closed: an event nobody verified is never acted on.
+        return HttpResponse("PAYPAL_WEBHOOK_ID is not set", status=500)
+
+    # The signature covers the exact bytes PayPal sent: read the raw body.
+    raw_body = request.body.decode()
+
+    # No PayPal SDK has a verify method, so POST verify-webhook-signature.
+    # The raw body goes in as webhook_event unchanged, never re-encoded.
+    pair = os.environ["PAYPAL_CLIENT_ID"] + ":" + os.environ["PAYPAL_CLIENT_SECRET"]
+    token = paypal_post("/v1/oauth2/token", b"grant_type=client_credentials", {
+        "Authorization": "Basic " + base64.b64encode(pair.encode()).decode(),
+        "Content-Type": "application/x-www-form-urlencoded",
+    })["access_token"]
+
+    def header(name):
+        return json.dumps(request.headers.get(name, ""))
+
+    body = (
+        '{"auth_algo":' + header("paypal-auth-algo")
+        + ',"cert_url":' + header("paypal-cert-url")
+        + ',"transmission_id":' + header("paypal-transmission-id")
+        + ',"transmission_sig":' + header("paypal-transmission-sig")
+        + ',"transmission_time":' + header("paypal-transmission-time")
+        + ',"webhook_id":' + json.dumps(webhook_id)
+        + ',"webhook_event":' + raw_body + "}"
+    )
+    result = paypal_post("/v1/notifications/verify-webhook-signature", body.encode(), {
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+    })
+    if result.get("verification_status") != "SUCCESS":
+        return HttpResponse("Signature did not verify", status=400)
+
+    event = json.loads(raw_body)
+    event_type = event["event_type"]
+    resource = event["resource"]
+    # PayPal redelivers an unacknowledged event with the same id, so each
+    # helper must be a no-op the second time it sees its id (event["id"] is the key).
+    if event_type == "PAYMENT.CAPTURE.COMPLETED":
+        # resource id is the CAPTURE id. The order id you stored at create
+        # time arrives in supplementary_data.
+        order_id = resource.get("supplementary_data", {}).get("related_ids", {}).get("order_id")
+        mark_order_paid(order_id, capture_id=resource["id"])
+    elif event_type == "BILLING.SUBSCRIPTION.ACTIVATED":
+        activate_subscription(resource["id"])
+    elif event_type == "PAYMENT.SALE.COMPLETED":
+        # A renewal. The subscription id is billing_agreement_id. A sale
+        # without one is a one-off payment, so there is nothing to extend.
+        # The sale id is new for every payment: apply each renewal once.
+        subscription_id = resource.get("billing_agreement_id")
+        if subscription_id:
+            extend_subscription(subscription_id, sale_id=resource["id"])
+    elif event_type == "BILLING.SUBSCRIPTION.PAYMENT.FAILED":
+        # Flag it, do not revoke access: PayPal retries the payment, and
+        # sends BILLING.SUBSCRIPTION.SUSPENDED if the retries run out.
+        flag_payment_failed(resource["id"])
+
+    return HttpResponse("ok")`;
+
+export const djangoUrls = `# urls.py: route PayPal's POST to the view.
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("webhooks/paypal", views.paypal_webhook),
+]`;
 
 /**
  * Step 3's `.env`. The variant that keeps `PAYPAL_API_BASE` on the recording
