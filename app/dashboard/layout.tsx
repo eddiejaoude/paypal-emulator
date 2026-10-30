@@ -46,7 +46,7 @@ import { buildSyncStatus } from "@/lib/sync-status";
 import { forwardTargetConfig } from "@/lib/forward-target";
 import { getTunnelState, getTunnelTarget } from "@/lib/tunnel";
 import { getPollerState } from "@/lib/poller";
-import { isMcpEnabled } from "@/lib/mcp/enabled";
+import { isMcpEnabled, mcpPinnedByEnv } from "@/lib/mcp/enabled";
 import { envDbExists, withDbEnv } from "@/lib/db";
 import { ensureOfflineSeed } from "@/lib/emulator/seed";
 import { LIVE_VERSION_HEADER } from "@/lib/event-bus";
@@ -623,6 +623,7 @@ export default async function DashboardLayout({
                 shell) for up to 2s on every navigation. */}
               <Header
                 initialMcpEnabled={mcpEnabled}
+                mcpPinned={mcpPinnedByEnv()}
                 initialTunnel={getTunnelState()}
                 initialPolling={getPollerState()}
                 tunnelTarget={getTunnelTarget()}
