@@ -25,6 +25,7 @@ import { exportFixtureLibrary } from "@/app/actions/fixtures";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useServerAction } from "@/components/ui/use-server-action";
+import { firstParam } from "@/lib/search-params";
 import { WEBHOOK_EVENT_PARAM } from "@/lib/webhook-event-href";
 
 // ─── Fixture library export ───────────────────────────────────────────────────
@@ -191,7 +192,11 @@ export function WebhooksClient({
   // the App Router, so useSearchParams re-renders this on an open AND on
   // Back, and a deep link opens the drawer on the server render. The route
   // is dynamic (the page awaits searchParams), so the first paint has it.
-  const selectedId = searchParams.get(WEBHOOK_EVENT_PARAM);
+  // Read through firstParam, as the page reads it for the seed: trimmed and
+  // bounded, so a padded `?event=%20WH-1%20` opens WH-1 on the page's copy
+  // rather than fetching an id no event has.
+  const selectedId =
+    firstParam(searchParams.get(WEBHOOK_EVENT_PARAM) ?? undefined) ?? null;
   // Whether the open drawer is the one this page was loaded with. That is
   // the only drawer with no history entry of its own: every other way in
   // on this page (a feed row, the sidebar's Activity links, the palette's

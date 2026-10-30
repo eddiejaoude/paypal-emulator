@@ -267,4 +267,17 @@ describe("the deep-linked event's server copy", () => {
     );
     expect(actions.detail).toHaveBeenCalledWith(ID);
   });
+
+  it("boundary: a whitespace-padded deep link opens on the page's copy of the trimmed id", () => {
+    // The page trims `?event=` (firstParam) before it reads the event, so
+    // the drawer must name the same id for the seed to reach it.
+    renderClient({
+      initialEventId: ID,
+      initialEvent: event(),
+      url: `?event=%20${ID}%20`,
+    });
+
+    expect(screen.getByText("Delivery attempts (1)")).toBeTruthy();
+    expect(actions.detail).not.toHaveBeenCalled();
+  });
 });
