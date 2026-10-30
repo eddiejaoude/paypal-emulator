@@ -4,15 +4,26 @@ Press **⌘K** (Ctrl+K on Windows/Linux) from anywhere in the dashboard to open 
 
 Type to filter; results are grouped and the highlighted row is the one **Enter** runs. Arrow keys move the highlight, **Esc** closes. Matching folds PayPal's separators to spaces, so `capture completed` finds `PAYMENT.CAPTURE.COMPLETED`.
 
-## Three kinds of result
+## Four kinds of result
 
 | Group       | What it is                                                                                      | Enter does                    |
 | ----------- | ----------------------------------------------------------------------------------------------- | ----------------------------- |
 | **Pages**   | Every dashboard page, from the one navigation definition the sidebar renders                    | Navigates to the page         |
 | **Actions** | Developer verbs: the same operations the [MCP tools](/docs/mcp) call                            | Runs the action, reports back |
 | **Records** | Orders, transactions, webhook events, and subscribers from your data (capped at 500 per source) | Opens the record's detail     |
+| **Inspect** | Offered alone, when a pasted id matches nothing above                                           | Opens the object inspector    |
 
 An empty query lists the pages, so ⌘K then arrow keys works before you type anything.
+
+## Paste any id
+
+Paste an id the palette does not index, such as a capture, invoice, payout, dispute or webhook event id, and it offers one row, `Inspect <id>`. Enter opens `/dashboard/inspect/<id>`, which looks the id up in every store PayPal Emulator keeps and in the request log:
+
+- One record has it: you land on that record's page, on its **Resource JSON** tab where it has one.
+- Several do (an id is only unique within one kind of resource): the page lists each one by kind.
+- None does: the page says "No record has the id" and lists the recorded calls that mention it.
+
+The row appears only for a query shaped like an id: letters, digits, hyphens and underscores, up to 128 characters. A query with a space or a slash gets no row, and a query that matches a record shows the record instead.
 
 ## Actions
 

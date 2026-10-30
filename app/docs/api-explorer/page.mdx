@@ -19,6 +19,8 @@ Neither can describe a different PayPal from the other, because both are generat
 
 Pick an operation from the search box: it matches on method, path, summary, API and tag, so "capture order" and "/v2/checkout" both find the same thing. The URL follows your pick as `?op=POST /v2/checkout/orders`, which makes it a link you can paste into an issue. Your body and headers never go in the URL: a draft can hold customer data.
 
+Each object page (a payment, subscription, invoice or payout) has **Open in API Explorer** in its header. It opens that resource's GET with the record's id already in the path, as `?op=GET /v2/checkout/orders/{id}&id=<order id>`. The Explorer reads `id` only to fill the operation's one path parameter, and only when it is shaped like an id (letters, digits, hyphens and underscores, up to 128 characters). Anything else is ignored and the operation opens as `?op=` alone opens it.
+
 On first visit, **Quick requests** offers six common read-only calls across products, plans, invoices, disputes, webhooks and balances. Each one works against the local emulator and has no required input, so you can choose it and send it immediately. The full catalog search remains directly above them.
 
 The request builder then gives you:

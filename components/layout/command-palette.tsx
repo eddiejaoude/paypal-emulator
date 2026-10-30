@@ -40,6 +40,7 @@ import {
 import { runJourneyAction } from "@/app/actions/journey";
 import { applyCatalogAction } from "@/app/actions/catalog";
 import { lockScroll, trapTabTarget } from "@/lib/focus-trap";
+import { inspectHref, isInspectableId } from "@/lib/inspect-id";
 import { SectionLabel } from "@/components/ui/section-label";
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -80,8 +81,8 @@ function IconArrow() {
 
 // ─── Item model ────────────────────────────────────────────────────────────────
 
-/** The four groups, in the order they render. */
-type PaletteGroup = "Pages" | "Settings" | "Actions" | "Records";
+/** The groups, in the order they render. */
+type PaletteGroup = "Pages" | "Settings" | "Actions" | "Records" | "Inspect";
 
 /** The badge each record type wears — the page/action badges are fixed. */
 const RECORD_TYPE_LABELS: Record<string, string> = {
@@ -109,7 +110,7 @@ type PaletteItem =
     }
   | {
       key: string;
-      group: "Settings" | "Records";
+      group: "Settings" | "Records" | "Inspect";
       badge: string;
       label: string;
       sub: string;
@@ -219,6 +220,26 @@ function recordItems(records: SearchItem[]): PaletteItem[] {
     href: r.href,
     search: haystack(r.id, r.label, r.sub),
   }));
+}
+
+/**
+ * The fallthrough for a pasted id the index does not hold (#1223): one row
+ * that opens the object inspector, which looks the id up in every store
+ * and the request log. Offered only for a value shaped like an id (the
+ * inspector's own pattern, so a query with a space or a slash gets none)
+ * and only once nothing else matched, so a record the index does hold is
+ * shown as itself rather than behind a lookup.
+ */
+function inspectItem(id: string): PaletteItem {
+  return {
+    key: "inspect",
+    group: "Inspect",
+    badge: "Inspect",
+    label: `Inspect ${id}`,
+    sub: "Find the payment, subscription, invoice, payout, dispute or webhook delivery with this id",
+    href: inspectHref(id),
+    search: "",
+  };
 }
 
 // ─── Running an action ─────────────────────────────────────────────────────────
@@ -409,12 +430,19 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   // Filtered, grouped, and flattened into the order the listbox renders. An
   // empty query shows just the Pages, so ⌘K → arrows works before typing.
+  // A query nothing matches gets the inspect fallthrough when it is shaped
+  // like an id, once the record index has answered: before that, a record
+  // the index holds could still match it.
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const typed = query.trim();
+    const q = typed.toLowerCase();
     const matches =
       q.length === 0
         ? index.filter((item) => item.group === "Pages")
         : index.filter((item) => item.search.includes(q));
+    if (matches.length === 0 && records !== null && isInspectableId(typed)) {
+      return [inspectItem(typed)];
+    }
 
     const flat: PaletteItem[] = [];
     for (const group of GROUP_ORDER) {
@@ -426,7 +454,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       );
     }
     return flat;
-  }, [query, index]);
+  }, [query, index, records]);
 
   // The index of the first row of each group in `results`, so a heading can be
   // rendered before it.

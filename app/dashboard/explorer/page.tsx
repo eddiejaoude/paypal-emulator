@@ -35,6 +35,8 @@ export default async function ExplorerPage({
 }) {
   // ?op=<operation id> is the permalink. Validated against the catalog, so a
   // stale or hand-typed id opens the picker instead of a dead selection.
+  // ?id=<resource id> fills that operation's one path parameter, which the
+  // client reads and checks against the inspector's id pattern (#1223).
   // Bodies and headers are never in the URL: they can carry customer data.
   const { op } = await searchParams;
   const requested = Array.isArray(op) ? op[0] : op;

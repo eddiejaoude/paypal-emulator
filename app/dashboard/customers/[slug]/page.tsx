@@ -4,21 +4,35 @@ import Link from "next/link";
 import {
   getCustomer,
   getCustomerTimeline,
+  getDeliveriesNaming,
   type CustomerTimelineEvent,
 } from "@/lib/paypal";
+import { getApiLogSummariesForResources } from "@/lib/api-log-store";
+import { isOffline } from "@/lib/env";
 import {
   fmtCurrency,
   fmtCurrencyList,
   fmtDate,
   fmtDateTimeMedium,
 } from "@/lib/format";
+import { selectedTab, tabLinks } from "@/lib/object-tabs";
 import { Badge } from "@/components/ui/badge";
+import {
+  DeliveryList,
+  EVENTS_SHOWN,
+  SANDBOX_DELIVERIES_HINT,
+} from "@/components/dashboard/delivery-list";
 import { PaymentProvenanceChip } from "@/components/dashboard/payment-provenance";
+import {
+  LOGS_SHOWN,
+  RecordedCalls,
+} from "@/components/dashboard/recorded-calls";
 import { TimelineKindPill } from "@/components/dashboard/timeline-kind-pill";
 import { SubscriberPriceCell } from "@/components/dashboard/subscriber-price";
 import { StatCard } from "@/components/ui/stat-card";
 import { EmptyRow, EmptyPanel } from "@/components/ui/empty-state";
-import { isOrder, paypalIdFor } from "@/types";
+import { UrlTabs } from "@/components/ui/url-tabs";
+import { isOrder, paypalIdFor, type Customer } from "@/types";
 import { getVaultTokensForEmail } from "@/lib/vault-store";
 import { DeleteSavedMethod } from "@/components/dashboard/saved-methods";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -28,7 +42,14 @@ import { subscriberHref } from "@/lib/subscriber-href";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
 }
+
+/**
+ * Tab order, left to right (lib/object-tabs.ts). No Resource JSON tab: PayPal
+ * has no customer resource for it to show (see the note under the header).
+ */
+const CUSTOMER_TABS = ["overview", "logs", "events"] as const;
 
 /** The saved methods heading, where focus goes after Forget removes a row. */
 const SAVED_METHODS_HEADING_ID = "saved-methods-heading";
@@ -98,8 +119,15 @@ export async function generateMetadata({
   return { title: `Customer ${decodeURIComponent(slug)}` };
 }
 
-export default async function CustomerDetailPage({ params }: PageProps) {
-  const { slug } = await params;
+/**
+ * One customer: everything PayPal Emulator holds under one payer email
+ * (#1223 adds the Logs and Events tabs across those records).
+ */
+export default async function CustomerDetailPage({
+  params,
+  searchParams,
+}: PageProps) {
+  const [{ slug }, { tab: rawTab }] = await Promise.all([params, searchParams]);
   const email = decodeURIComponent(slug);
   const customer = await getCustomer(email);
 
@@ -109,27 +137,17 @@ export default async function CustomerDetailPage({ params }: PageProps) {
     redirect(`/dashboard/customers?missing=${encodeURIComponent(email)}`);
   }
 
-  const { events: timeline, deliveries } = await getCustomerTimeline(customer);
-  // Saved payment methods are keyed by the buyer's email, like every other
-  // record this page groups (lib/vault-store.ts).
-  const savedMethods = await getVaultTokensForEmail(email);
-
   const { totals } = customer;
   const activePlanNames = customer.subscriptions
     .filter((s) => s.status === "ACTIVE")
     .map((s) => s.planName);
   const lastActive = getLastActive(customer);
-  // Averages only make sense within one currency — use the largest one and
-  // divide by the completed payments in that same currency. Both figures are
-  // whole-history, so the average does not change with the read cap.
-  const primarySpend = customer.spend[0];
-  const completedInPrimary = primarySpend?.completed ?? 0;
-  const avgPayment =
-    primarySpend && completedInPrimary > 0
-      ? primarySpend.total / completedInPrimary
-      : 0;
-
   const initials = getInitials(email);
+  const tab = selectedTab(rawTab, CUSTOMER_TABS);
+  const href = `/dashboard/customers/${encodeURIComponent(email)}`;
+  // Only the Overview reads these, so only the Overview pays for them.
+  const overview =
+    tab === "overview" ? await overviewRecords(customer, email) : null;
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-6 lg:p-8">
@@ -220,6 +238,158 @@ export default async function CustomerDetailPage({ params }: PageProps) {
         </div>
       </div>
 
+      {/* The one line #1223 asks for in place of a Resource JSON tab, so
+          its absence reads as a fact about PayPal and not as a gap here. */}
+      <p className="text-xs text-zinc-400">
+        PayPal has no customer resource: a customer here is a payer email PayPal
+        Emulator groups orders and subscriptions by, so there is no Resource
+        JSON to show.
+      </p>
+
+      <UrlTabs
+        label="Customer views"
+        idPrefix="customer"
+        tabs={tabLinks(href, CUSTOMER_TABS)}
+        selected={tab}
+        panelClassName="flex flex-col gap-8"
+      >
+        {overview ? (
+          <CustomerOverview
+            customer={customer}
+            activePlanNames={activePlanNames}
+            lastActive={lastActive}
+            {...overview}
+          />
+        ) : tab === "logs" ? (
+          <CustomerLogs customer={customer} />
+        ) : (
+          <CustomerEvents customer={customer} />
+        )}
+      </UrlTabs>
+    </div>
+  );
+}
+
+// ─── Tabs ─────────────────────────────────────────────────────────────────────
+
+/**
+ * The ids a delivery or a recorded call can name this customer's records
+ * by: the payments and subscriptions the Overview lists. Those are the
+ * capped recent lists (CUSTOMER_HISTORY_LIMIT each, newest first, see
+ * `Customer` in types/index.ts), unlike the page's whole-history `totals`,
+ * so the Logs and Events counts are across these records only, the same
+ * set the Overview's timeline draws, and both tabs say so beside the count
+ * (recordsNote).
+ */
+function customerRefs(customer: Customer) {
+  return [
+    ...customer.payments.map((payment) => ({
+      id: paypalIdFor(payment),
+      kind: isOrder(payment) ? ("order" as const) : ("transaction" as const),
+    })),
+    ...customer.subscriptions.map((sub) => ({
+      id: sub.id,
+      kind: "subscription" as const,
+    })),
+  ];
+}
+
+/** What a Logs or Events count is across, so it is not read as whole-history. */
+function recordsNote(customer: Customer): string {
+  const records = customer.payments.length + customer.subscriptions.length;
+  return `across the ${records} ${records === 1 ? "payment or subscription" : "payments and subscriptions"} listed on the Overview`;
+}
+
+/**
+ * The Logs tab: every recorded call that named one of the customer's
+ * listed payments or subscriptions, each once. No one API Requests filter
+ * names them all, so each call links to its own row, and each record's
+ * page has the calls for that record alone.
+ */
+async function CustomerLogs({ customer }: { customer: Customer }) {
+  const { calls, total } = await getApiLogSummariesForResources(
+    customerRefs(customer),
+    LOGS_SHOWN,
+  );
+  return (
+    <RecordedCalls
+      calls={calls}
+      total={total}
+      scope="one of this customer's payments or subscriptions"
+      headingId="customer-logs-title"
+      countNote={recordsNote(customer)}
+    />
+  );
+}
+
+/**
+ * The Events tab: the deliveries that named one of the customer's payments
+ * or subscriptions, the ones the Overview's timeline draws.
+ */
+async function CustomerEvents({ customer }: { customer: Customer }) {
+  const [offline, { deliveries, total }] = await Promise.all([
+    isOffline(),
+    getDeliveriesNaming(
+      customerRefs(customer).map((ref) => ref.id),
+      EVENTS_SHOWN,
+    ),
+  ]);
+  return (
+    <DeliveryList
+      deliveries={deliveries}
+      total={total}
+      emptyHint={
+        offline
+          ? "Events about this customer's orders and subscriptions land here as the emulator sends them."
+          : SANDBOX_DELIVERIES_HINT
+      }
+      headingId="customer-events-title"
+      countNote={recordsNote(customer)}
+    />
+  );
+}
+
+/**
+ * What only the Overview reads: the timeline and the saved methods. Read
+ * when the Overview is the tab on screen, and before rendering, so the
+ * Overview stays a plain component of the page's tree.
+ */
+async function overviewRecords(customer: Customer, email: string) {
+  const [{ events: timeline, deliveries }, savedMethods] = await Promise.all([
+    getCustomerTimeline(customer),
+    // Saved payment methods are keyed by the buyer's email, like every other
+    // record this page groups (lib/vault-store.ts).
+    getVaultTokensForEmail(email),
+  ]);
+  return { timeline, deliveries, savedMethods };
+}
+
+/** The Overview tab: the customer page as it was before the tabs. */
+function CustomerOverview({
+  customer,
+  activePlanNames,
+  lastActive,
+  timeline,
+  deliveries,
+  savedMethods,
+}: {
+  customer: Customer;
+  activePlanNames: string[];
+  lastActive: string | null;
+} & Awaited<ReturnType<typeof overviewRecords>>) {
+  const { totals } = customer;
+  // Averages only make sense within one currency — use the largest one and
+  // divide by the completed payments in that same currency. Both figures are
+  // whole-history, so the average does not change with the read cap.
+  const primarySpend = customer.spend[0];
+  const completedInPrimary = primarySpend?.completed ?? 0;
+  const avgPayment =
+    primarySpend && completedInPrimary > 0
+      ? primarySpend.total / completedInPrimary
+      : 0;
+
+  return (
+    <>
       {/* Stats */}
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
@@ -469,7 +639,16 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           Saved payment methods
         </SectionLabel>
         <div className="rounded-lg border border-zinc-800 bg-zinc-900">
-          <div className="overflow-x-auto">
+          {/* On a phone the five columns scroll sideways, and with no saved
+              method the table holds nothing focusable: tabIndex and the
+              region role make that scroll reachable without a pointer (axe:
+              scrollable-region-focusable, serious), named by the heading. */}
+          <div
+            role="region"
+            aria-labelledby={SAVED_METHODS_HEADING_ID}
+            tabIndex={0}
+            className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500"
+          >
             <table className="w-full min-w-[36rem] text-sm">
               <thead>
                 <tr className="border-b border-zinc-800">
@@ -652,6 +831,6 @@ export default async function CustomerDetailPage({ params }: PageProps) {
           </div>
         </div>
       </section>
-    </div>
+    </>
   );
 }

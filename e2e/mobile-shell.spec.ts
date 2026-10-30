@@ -6,7 +6,13 @@ import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { holdNavigation } from "./support/hold-navigation";
 import { waitForSoftNavigation } from "./support/navigation";
 import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
-import { SAMPLE_SUBSCRIBERS } from "@/lib/sample-ids";
+import {
+  SAMPLE_EMAILS,
+  SAMPLE_INVOICES,
+  SAMPLE_ORDERS,
+  SAMPLE_PAYOUT_BATCHES,
+  SAMPLE_SUBSCRIBERS,
+} from "@/lib/sample-ids";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -117,6 +123,38 @@ test.describe("Dashboard shell on a Pixel 7", () => {
       );
       // Below the fold of the scrolling <main>, axe's color-contrast throws
       // on the JSON block instead of checking it (#669, fitToViewport).
+      await fitToViewport(page, page.locator("main"));
+      await expectNoSeriousA11yViolations(page, `${route} on a Pixel 7`);
+    });
+  }
+
+  // #1223: every tab of the payment, invoice, payout and customer pages, and
+  // the object inspector's not-found answer, at a phone's width: no serious
+  // axe finding and no sideways scroll from a long id or the JSON.
+  for (const route of [
+    ...["", "?tab=json", "?tab=logs", "?tab=events"].flatMap((tab) => [
+      `/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}${tab}`,
+      `/dashboard/invoices/${SAMPLE_INVOICES.paid}${tab}`,
+      `/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}${tab}`,
+    ]),
+    ...["", "?tab=logs", "?tab=events"].map(
+      (tab) =>
+        `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}${tab}`,
+    ),
+    "/dashboard/inspect/NO-RECORD-1223",
+  ]) {
+    test(`${route} has no serious violations and no sideways scroll`, async ({
+      page,
+    }) => {
+      await page.goto(route);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const { scrollWidth, innerWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(scrollWidth, `${route} scrolls sideways`).toBeLessThanOrEqual(
+        innerWidth,
+      );
       await fitToViewport(page, page.locator("main"));
       await expectNoSeriousA11yViolations(page, `${route} on a Pixel 7`);
     });
