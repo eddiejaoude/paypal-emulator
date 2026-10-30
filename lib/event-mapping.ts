@@ -148,6 +148,7 @@ export function toWebhookEventSummary(
     processed: e.processed ?? null,
     processedReason: e.processedReason ?? null,
     faultCase: e.faultCase ?? null,
+    handlerVerification: e.handlerVerification ?? null,
     timestamp: e.receivedAt,
     retries: retryCount(e.attempts),
     attempts,

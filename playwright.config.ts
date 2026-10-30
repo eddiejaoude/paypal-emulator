@@ -331,10 +331,13 @@ const dedicatedProjects = [
     // ever report that step unconfigured (#444). health-history rides it for
     // the same reason: a handler answering 500 is half of what the Health
     // page's behavior history has to tell apart from an API failure (#353).
+    // webhook-verify rides it because a delivery is stamped as verified by
+    // the developer's handler only when a forward to that handler carried
+    // its transmission id (#1268), and this is the server that forwards.
     // connect-fire rides it for the locked forward target on Connect step 2
     // and a fire that the sink answers (#1244, #1248).
     testMatch:
-      /(webhook-forward-policy|webhook-resend|search|journey-handler|health-history|connect-fire)\.spec\.ts/,
+      /(webhook-forward-policy|webhook-resend|search|journey-handler|health-history|webhook-verify|connect-fire)\.spec\.ts/,
   },
   {
     name: "forward-bypass",

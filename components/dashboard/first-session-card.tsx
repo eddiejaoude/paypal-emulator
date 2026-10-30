@@ -6,14 +6,16 @@ import { cn } from "@/lib/cn";
 import type { FirstSessionStep } from "@/lib/first-session";
 
 /**
- * The first-session card at the top of the Overview (#1027): four links, each
+ * The first-session card at the top of the Overview (#1027): five links, each
  * with a tick derived from stored data (lib/first-session.ts), and a dismiss
  * that holds for good.
  *
  * Kept to one short block so the stat cards below stay near the fold: the
- * four rows sit side by side from xl, two by two from sm. A tick is a shape
- * AND a word (the check against the empty ring, and the visually hidden
- * "Done" or "To do"), never a color alone.
+ * five rows sit side by side from xl, three and two from lg, and two by two
+ * from sm with the fifth across the whole width, so no width leaves one row
+ * alone in half a line. A tick is a shape AND a word (the check against the
+ * empty ring, and the visually hidden "Done" or "To do"), never a color
+ * alone.
  */
 export function FirstSessionCard({ steps }: { steps: FirstSessionStep[] }) {
   const done = steps.filter((step) => step.done).length;
@@ -39,14 +41,14 @@ export function FirstSessionCard({ steps }: { steps: FirstSessionStep[] }) {
         </div>
         <FirstSessionDismiss allDone={allDone} />
       </div>
-      <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {steps.map((step) => (
           <li
             key={step.id}
             data-testid="first-session-step"
             data-step={step.id}
             data-done={step.done ? "true" : "false"}
-            className="relative flex min-w-0 items-start gap-2.5"
+            className="relative flex min-w-0 items-start gap-2.5 sm:max-lg:last:col-span-2"
           >
             <StepMark done={step.done} />
             <div className="min-w-0">

@@ -8,8 +8,9 @@ import crc32 from "buffer-crc32";
 import { createClient } from "@libsql/client";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
+import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
-import { MOCK, authed, capturedOrder } from "./support/api";
+import { MOCK, PROXY, authed, capturedOrder } from "./support/api";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
@@ -23,12 +24,17 @@ import { SAMPLE_EVENTS } from "@/lib/sample-ids";
  * `SHA256withRSA` over
  * `transmission_id|transmission_time|webhook_id|crc32(body)` — then proves
  * tampering is caught either way.
+ *
+ * It rides the "forward" server (playwright.config.ts): a delivery is only
+ * stamped as verified by the developer's handler when a forward to that
+ * handler carried its transmission id (#1268), and this is the server whose
+ * deliveries go somewhere, the recording sink.
  */
 
 const SIGNING_KEY = "paypal-emulator-offline-signing-key";
 
 /** This project's PayPal Emulator server writes here (see e2e/support/data-dirs.mjs). */
-const DATA_DIR = E2E_DATA_DIRS.offline;
+const DATA_DIR = E2E_DATA_DIRS.forward;
 
 function sign(
   transmissionId: string,
@@ -335,5 +341,86 @@ test.describe("Certificate-based verification — PayPal's own method", () => {
         transmission_time: "2020-01-01T00:00:00Z",
       }),
     ).toBe("FAILURE");
+  });
+});
+
+// ─── The handler's verdict, stamped on the delivery (#1268) ─────────────────
+
+test.describe("Your handler's verify call, stamped on the delivery", () => {
+  // Audit the drawer at rest, as e2e/a11y.spec.ts does: in motion axe
+  // measures the fading attempt rows mid-transition.
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+  test("an untampered postback is stamped SUCCESS, a re-serialized one FAILURE with its reason", async ({
+    page,
+    request,
+  }) => {
+    const orderId = await capturedOrder(request);
+    const delivery = await emulatorDelivery(orderId);
+    const event = JSON.parse(delivery.rawBody) as Record<string, unknown>;
+    const postback = async (webhookEvent: unknown) =>
+      request.post(`${PROXY}/v1/notifications/verify-webhook-signature`, {
+        headers: await authed(request),
+        data: {
+          auth_algo: delivery.headers["paypal-auth-algo"],
+          cert_url: delivery.headers["paypal-cert-url"],
+          transmission_id: delivery.headers["paypal-transmission-id"],
+          transmission_sig: delivery.headers["paypal-transmission-sig"],
+          transmission_time: delivery.headers["paypal-transmission-time"],
+          webhook_id: delivery.headers["x-paypal-emulator-webhook-id"],
+          webhook_event: webhookEvent,
+        },
+      });
+    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+    const handler = drawer.getByTestId("handler-verification");
+
+    // Untampered, through the recording proxy as a handler calls it.
+    const ok = await postback(event);
+    expect(ok.status()).toBe(200);
+    expect(await ok.text()).toBe('{"verification_status":"SUCCESS"}');
+    expect(ok.headers()["x-paypal-emulator-verification-reason"]).toBe(
+      undefined,
+    );
+    await page.goto(`/dashboard/webhooks?event=${delivery.id}`);
+    await expect(handler).toContainText(
+      "Verified by your handler: verify-webhook-signature answered SUCCESS at",
+    );
+
+    // The same event with its keys in another order: equal JSON, other bytes.
+    const failed = await postback(
+      Object.fromEntries(Object.entries(event).reverse()),
+    );
+    expect(failed.status()).toBe(200);
+    expect(await failed.text()).toBe('{"verification_status":"FAILURE"}');
+    expect(failed.headers()["x-paypal-emulator-verification-reason"]).toBe(
+      "body-modified",
+    );
+    const bodySentence =
+      "webhook_event is not the body you received, byte for byte. Post it back exactly as received: parsing and re-serializing it can change it.";
+
+    await page.goto(`/dashboard/webhooks?event=${delivery.id}`);
+    await expect(handler).toContainText(
+      "Your handler's verify-webhook-signature call answered FAILURE at",
+    );
+    await expect(handler).toContainText(bodySentence);
+    // The stamped drawer, audited with the block in it.
+    await fitToViewport(page, drawer);
+    await expectNoSeriousA11yViolations(
+      page,
+      "/dashboard/webhooks with a delivery your handler's FAILURE stamped",
+    );
+
+    // The API Requests row of the FAILURE says why, above its body. ?log=
+    // opens that row on load (#1336), so it is read without a click; the
+    // toggle's Collapse label proves it is the open one.
+    const logId = failed.headers()["x-paypal-emulator-log-id"];
+    expect(logId).toBeTruthy();
+    await page.goto(`/dashboard/requests?log=${logId}`);
+    await expect(
+      page.getByRole("button", { name: /Collapse request POST/ }),
+    ).toBeVisible();
+    await expect(page.getByTestId("verification-reason")).toHaveText(
+      `Why FAILURE: ${bodySentence}`,
+    );
   });
 });
