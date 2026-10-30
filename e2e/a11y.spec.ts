@@ -385,6 +385,16 @@ test.describe("Accessibility", () => {
       await expect(
         drawer.getByRole("group", { name: "Response body" }),
       ).toBeVisible();
+      // The "Your handler" block (#1268) is in the audit too: plain text
+      // and a docs link here, because this server forwards nowhere and so
+      // nothing can stamp a delivery. The stamped block is audited on the
+      // forwarding server, in e2e/webhook-verify.spec.ts.
+      await expect(drawer.getByTestId("handler-verification")).toContainText(
+        "No verification by your handler seen yet.",
+      );
+      await expect(
+        drawer.getByRole("link", { name: "Read how to verify a delivery" }),
+      ).toBeVisible();
       // The same axe-core workaround as the test above (#669).
       await fitToViewport(page, drawer);
       await expectNoSeriousA11yViolations(
@@ -1079,6 +1089,41 @@ test.describe("Accessibility", () => {
       page,
       "the Run in CI card with its refusal",
     );
+  });
+
+  // #1218: the subscription page, followed from its row like the two above,
+  // on both tabs and on the not-found state an unknown id gets.
+  test("the subscription detail route, both tabs and its not-found page have no serious violations", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/subscriptions");
+    await page
+      .locator(`a[href="/dashboard/subscriptions/${SAMPLE_SUBSCRIBERS.chen}"]`)
+      .click();
+    await waitForSoftNavigation(
+      page,
+      `/dashboard/subscriptions/${SAMPLE_SUBSCRIBERS.chen}`,
+    );
+    await expect(page.getByText("Lifecycle timeline")).toBeVisible();
+    await expectNoSeriousA11yViolations(page, page.url());
+
+    await page
+      .getByRole("tab", { name: "Resource JSON (as your app receives it)" })
+      .click();
+    await waitForSoftNavigation(page, /\?tab=json$/);
+    await expect(
+      page.getByRole("group", { name: "Subscription JSON" }),
+    ).toBeVisible();
+    // Below the fold of the scrolling <main>, axe's color-contrast throws
+    // on the JSON block instead of checking it (#669, fitToViewport).
+    await fitToViewport(page, page.locator("main"));
+    await expectNoSeriousA11yViolations(page, page.url());
+
+    await page.goto("/dashboard/subscriptions/I-NO-SUCH-ID");
+    await expect(
+      page.getByRole("heading", { name: /No subscription has the id/ }),
+    ).toBeVisible();
+    await expectNoSeriousA11yViolations(page, page.url());
   });
 
   test("every customer timeline kind pill meets text contrast", async ({

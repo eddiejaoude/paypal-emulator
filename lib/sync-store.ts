@@ -20,6 +20,7 @@ import {
   getDbForEnv,
   OFFLINE_SEED_DECLINED_KEY,
   removeOrphanedEnvDbs,
+  WEBHOOK_CERT_FETCHED_KEY,
 } from "./db";
 import { RESET_TABLES, type ResetSeed } from "./data-reset";
 import type { DbEnv } from "./state-store";
@@ -1966,31 +1967,6 @@ export async function getSubscriberById(
   return row ? rowToSubscriber(row) : null;
 }
 
-/**
- * Where a stored subscriber sits in getSubscribers' order: how many rows sort
- * before it, so 0 is the newest. null when no row has the id.
- *
- * Counted, not listed: "before" is the same `created_at DESC, id DESC` order
- * getSubscribers pages by, so a row whose created_at ties another's still
- * gets the position its page shows it at (#586).
- */
-export async function getSubscriberPosition(
-  id: string,
-): Promise<number | null> {
-  const db = await getDb();
-  const result = await db.execute({
-    sql: `SELECT COUNT(s.id) AS ahead
-          FROM (SELECT created_at, id FROM subscribers WHERE id = ?) AS t
-          LEFT JOIN subscribers AS s
-            ON s.created_at > t.created_at
-            OR (s.created_at = t.created_at AND s.id > t.id)
-          GROUP BY t.id`,
-    args: [id],
-  });
-  const row = result.rows[0];
-  return row ? Number(row.ahead) : null;
-}
-
 export async function hasSubscribers(): Promise<boolean> {
   const db = await getDb();
   const result = await db.execute(`SELECT 1 FROM subscribers LIMIT 1`);
@@ -2688,6 +2664,13 @@ export async function resetAllPayPalEmulatorData(
   await db.batch(
     [
       ...Object.keys(RESET_TABLES).map((table) => `DELETE FROM ${table}`),
+      // The handler's certificate fetch is a fact about the deliveries this
+      // just deleted, so it goes with them (#1268): left behind, it would
+      // tick the first-session card's verify row on an empty store.
+      {
+        sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+        args: [WEBHOOK_CERT_FETCHED_KEY],
+      },
       ...seedChoice,
     ],
     "write",

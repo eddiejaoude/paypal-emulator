@@ -24,7 +24,14 @@ import {
   type ResourceRef,
 } from "@/lib/request-correlation";
 import { scenarioById, scenarioOperationFor } from "@/lib/sandbox-scenarios";
-import { RECORDED_ORIGIN_LABELS } from "@/lib/proxy-headers";
+import {
+  RECORDED_ORIGIN_LABELS,
+  VERIFICATION_REASON_HEADER,
+} from "@/lib/proxy-headers";
+import {
+  isVerificationFailureReason,
+  VERIFICATION_FAILURE_TEXT,
+} from "@/lib/webhook-policy";
 import type { AuthAssertionClaims } from "@/lib/redact";
 import { buildCurlCommand } from "@/lib/curl";
 import { buildHar, exportFileName } from "@/lib/har";
@@ -57,6 +64,7 @@ import {
 import { replayRecordedRequest } from "@/app/actions/requests";
 import { useTimeout } from "@/lib/use-timeout";
 import { ARRIVAL_FEEDBACK_MS } from "@/lib/motion";
+import { prettyJson } from "@/lib/pretty-json";
 import { IconChevron } from "@/components/ui/icons";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -145,14 +153,6 @@ function download(fileName: string, text: string, type: string): void {
 /** `freshIds` at rest: one shared empty Set, so clearing it never re-renders. */
 const NO_FRESH: ReadonlySet<string> = new Set();
 
-function pretty(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
 /**
  * Plain-language explanation of a failed request, rendered under the
  * response body: what the error means, the likely cause, and the fix —
@@ -198,7 +198,7 @@ function Body({ title, text }: { title: string; text: string }) {
         <CopyButton text={text} label="Copy" />
       </div>
       <JsonBlock
-        text={pretty(text)}
+        text={prettyJson(text)}
         label={title}
         className="max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
       />
@@ -231,6 +231,23 @@ function ResponseHeaders({ log }: { log: ApiLogEntry }) {
         {text}
       </pre>
     </section>
+  );
+}
+
+/**
+ * Why a verify-webhook-signature call answered FAILURE (#1268), from the
+ * reason header the row recorded: the header is listed with the others
+ * above, and this says what it means. Nothing for any other row, or for a
+ * code this build does not know.
+ */
+function VerificationReason({ log }: { log: ApiLogEntry }) {
+  const code = log.responseHeaders?.[VERIFICATION_REASON_HEADER] ?? "";
+  if (!isVerificationFailureReason(code)) return null;
+  return (
+    <p className="text-xs text-zinc-300" data-testid="verification-reason">
+      <span className="font-medium text-red-300">Why FAILURE:</span>{" "}
+      {VERIFICATION_FAILURE_TEXT[code]}
+    </p>
   );
 }
 
@@ -618,7 +635,7 @@ function ReplayEditor({ log }: { log: ApiLogEntry }) {
       {answer &&
         (answer.body ? (
           <JsonBlock
-            text={pretty(answer.body)}
+            text={prettyJson(answer.body)}
             label="Replay response body"
             className="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-xs"
           />
@@ -1224,6 +1241,7 @@ export function RequestsClient({
                               <ReplayEditor log={log} />
                             )}
                             <Body title="Request body" text={log.requestBody} />
+                            <VerificationReason log={log} />
                             <Body
                               title="Response body"
                               text={log.responseBody}

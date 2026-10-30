@@ -99,6 +99,8 @@ vi.mock("@/lib/tunnel-webhook", () => ({
 const setMcpEnabled = vi.fn(async () => {});
 vi.mock("@/lib/mcp/enabled", () => ({
   setMcpEnabled: () => setMcpEnabled(),
+  // Unpinned, so the toggle reaches the write this file counts.
+  mcpPinnedByEnv: () => false,
 }));
 
 /** Hosts that are NOT this machine, including one that only looks like it. */

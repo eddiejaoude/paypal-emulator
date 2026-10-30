@@ -116,6 +116,8 @@ Offline, a run first checks that the emulator serves every request in it; a work
 
 ## Running from the command line
 
+On a CI runner, a shell script can run saved workflows over HTTP instead, beside your own tests: [Run in CI](/docs/guides/run-in-ci#5-assert-saved-workflows-optional) has the recipe.
+
 `npm run workflows:run` runs saved workflows without the dashboard, so a local CI step fails when a PayPal lifecycle your integration depends on regresses. Build PayPal Emulator with `npm run build` after each PayPal Emulator update, because the command starts whatever that build holds, then name each workflow by its saved id or by the path of an exported definition:
 
 ```bash

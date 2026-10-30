@@ -20,7 +20,13 @@
  * static when the OS asks for it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import type { ApiLogEntry } from "@/lib/api-log-store";
 import { RequestsClient } from "@/components/dashboard/requests-client";
 import { replayRecordedRequest } from "@/app/actions/requests";
@@ -428,6 +434,50 @@ describe("the answer's recorded headers (#1220)", () => {
     expect(expanded(log(`${CONNECTION_TEST_LOG_ID_PREFIX}abc`))).toBe(
       "Not recorded: PayPal Emulator's own credential checks do not store response headers.",
     );
+  });
+});
+
+describe("why a verification answered FAILURE (#1268)", () => {
+  function open(entry: ApiLogEntry): void {
+    table([entry]);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Expand request GET /v2/checkout/orders/${entry.id}`,
+      }),
+    );
+  }
+
+  it("writes the reason header out as a sentence, above the response body", () => {
+    open(
+      log("VERIFY-FAILED", {
+        responseBody: '{"verification_status":"FAILURE"}',
+        responseHeaders: {
+          "content-type": "application/json",
+          "x-paypal-emulator-verification-reason": "body-modified",
+        },
+      }),
+    );
+    const line = screen.getByTestId("verification-reason");
+    expect(line.textContent).toBe(
+      "Why FAILURE: webhook_event is not the body you received, byte for byte. Post it back exactly as received: parsing and re-serializing it can change it.",
+    );
+    // Read before the body it explains.
+    const body = screen.getByText("Response body").closest("section");
+    expect(line.nextElementSibling).toBe(body);
+  });
+
+  it("says nothing for a row without the header, or with a code this build does not know", () => {
+    open(log("VERIFY-OK", { responseHeaders: {} }));
+    expect(screen.queryByTestId("verification-reason")).toBeNull();
+    cleanup();
+    open(
+      log("VERIFY-NEWER", {
+        responseHeaders: {
+          "x-paypal-emulator-verification-reason": "from-a-newer-build",
+        },
+      }),
+    );
+    expect(screen.queryByTestId("verification-reason")).toBeNull();
   });
 });
 
