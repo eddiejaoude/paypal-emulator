@@ -91,10 +91,10 @@ const GeneratedCode = dynamic(
 /**
  * The origin the recorded paths hang off. `window` is absent during the
  * server render pass, so the dev-port fallback is what a server render would
- * produce — but nothing calls this then: the only caller is `curlFor`, in the
- * expanded detail panel, and no row is expanded until a click sets
- * `expandedId`. So the fallback never reaches the user, and never differs
- * between the server render and hydration.
+ * produce — but it never reaches the user. The callers build clipboard text
+ * and downloads, never markup: a row a `?log=` link expands is rendered on
+ * the server, but its copy buttons only read their text when clicked, after
+ * hydration, when this answers with the real origin.
  */
 function proxyOrigin(): string {
   return typeof window !== "undefined"
@@ -116,6 +116,15 @@ function curlFor(log: ApiLogEntry): string {
     headers: log.requestHeaders,
     body: log.requestBody || undefined,
   });
+}
+
+/**
+ * The absolute link to one recorded call: `?log=<id>`, which narrows the
+ * list to that call and opens it. Absolute because it is for pasting into
+ * another tab, a chat or an issue.
+ */
+function logLink(log: ApiLogEntry): string {
+  return `${proxyOrigin()}${apiLogFilterHref({ log: log.id })}`;
 }
 
 /** Save `text` as a file, the way the diagnostic bundle does (#84). */
@@ -733,7 +742,16 @@ export function RequestsClient({
   /** Matching calls in the whole table, or every recorded call unfiltered. */
   total: number;
 }) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  // A `?log=` link names one call: open it, so the response the link was
+  // shared for is on screen. Seeded once; the page keys this component on
+  // `filter.log` so following another `?log=` link seeds afresh (#187's
+  // props-seeded state). A click never writes `?log=` back: the parameter
+  // narrows the list to one call, so a refresh would hide the rest.
+  const [expandedId, setExpandedId] = useState<string | null>(() =>
+    filter.log !== undefined && logs.some((l) => l.id === filter.log)
+      ? filter.log
+      : null,
+  );
   const [replayingId, setReplayingId] = useState<string | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [codeId, setCodeId] = useState<string | null>(null);
@@ -1101,6 +1119,11 @@ export function RequestsClient({
                                   <CopyButton
                                     text={curlFor(log)}
                                     label="Copy as curl"
+                                  />
+                                  <CopyButton
+                                    text={logLink(log)}
+                                    label="Copy link"
+                                    ariaLabel={`Copy link to call ${log.id}`}
                                   />
                                   <Button
                                     onClick={() =>

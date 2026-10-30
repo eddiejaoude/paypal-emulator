@@ -240,6 +240,14 @@ test.describe("Workflows", () => {
     await expect(page.getByRole("main")).toContainText(
       `/v2/checkout/orders/${orderId}/capture`,
     );
+    // The link names one call, so that call is open with its answer (#1261).
+    const linkedCall = page.getByRole("button", {
+      name: `Collapse request POST /v2/checkout/orders/${orderId}/capture`,
+    });
+    await expect(linkedCall).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      page.getByText("Response headers", { exact: true }),
+    ).toBeVisible();
     // Applying another filter keeps the workflow's exact-row lookup. The
     // filter form submits from FormData, so the linked log id must ride as a
     // hidden input rather than disappear on the first investigation.
@@ -256,6 +264,8 @@ test.describe("Workflows", () => {
     await expect(
       page.getByText(/1 call that matches every active filter/),
     ).toBeVisible();
+    // Still open beside the other filter.
+    await expect(linkedCall).toHaveAttribute("aria-expanded", "true");
     await page.goto(runUrl);
 
     await page.getByRole("button", { name: "Retry from step 3" }).click();

@@ -1,11 +1,36 @@
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { authed } from "./support/api";
+import { expectNoSeriousA11yViolations } from "./support/axe";
+import { focusByTab } from "./support/focus";
 import { waitForSoftNavigation } from "./support/navigation";
 import {
+  SAMPLE_EVENTS,
   SAMPLE_NAMES,
   SAMPLE_ORDERS,
   SAMPLE_TRANSACTIONS,
 } from "@/lib/sample-ids";
+
+/** Where the seeded capture's "Webhook fired" entry opens its delivery. */
+const CAPTURE_EVENT_HREF = `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`;
+
+/**
+ * The timeline's link to the seeded capture delivery, once every "Webhook
+ * fired" link in `scope` is checked to open one delivery by its id. Found by
+ * href rather than position: other deliveries can name the same payment.
+ */
+async function captureDeliveryLink(scope: Page | Locator): Promise<Locator> {
+  const fired = scope.getByRole("link", { name: "Webhook fired" });
+  await expect(fired.first()).toBeVisible();
+  const hrefs = await fired.evaluateAll((links) =>
+    links.map((link) => link.getAttribute("href") ?? ""),
+  );
+  for (const href of hrefs) {
+    expect(href).toMatch(/^\/dashboard\/webhooks\?event=[^&]+$/);
+  }
+  expect(hrefs).toContain(CAPTURE_EVENT_HREF);
+  return fired.nth(hrefs.indexOf(CAPTURE_EVENT_HREF));
+}
 
 test.describe("Payments", () => {
   test("the old /dashboard/orders URL permanently redirects here", async ({
@@ -48,6 +73,75 @@ test.describe("Payments", () => {
     await expect(page.getByText("Payment timeline")).toBeVisible();
     // A completed ORDER keeps capture language — that lifecycle is real.
     await expect(page.getByText("Payment captured").first()).toBeVisible();
+  });
+
+  test("the expanded row's webhook entry links to its delivery (#1261)", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.chenCaptured}`);
+    await page
+      .getByRole("button", {
+        name: new RegExp(`timeline for payment ${SAMPLE_ORDERS.chenCaptured}`),
+      })
+      .click();
+    const fired = await captureDeliveryLink(page);
+    // Every webhook label reads the same, so the detail line tells them apart.
+    await expect(fired).toHaveAccessibleDescription(
+      /^PAYMENT\.CAPTURE\.COMPLETED → DELIVERED/,
+    );
+    // Only deliveries are links: the lifecycle steps stay text.
+    await expect(page.getByText("Payment captured").first()).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Payment captured" }),
+    ).toHaveCount(0);
+
+    await fired.click();
+    await waitForSoftNavigation(
+      page,
+      (url) => url.searchParams.get("event") === SAMPLE_EVENTS.captureCompleted,
+    );
+    await expect(page.getByRole("dialog")).toContainText(
+      SAMPLE_EVENTS.captureCompleted,
+    );
+  });
+
+  test("the payment page's webhook entry is a described link a keyboard reaches and opens (#1261)", async ({
+    page,
+  }) => {
+    await page.goto(`/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}`);
+    const fired = await captureDeliveryLink(page);
+    await expect(fired).toHaveAccessibleDescription(
+      /^PAYMENT\.CAPTURE\.COMPLETED → DELIVERED/,
+    );
+    for (const step of [
+      "Order created",
+      "Payer approved",
+      "Payment captured",
+    ]) {
+      await expect(page.getByRole("link", { name: step })).toHaveCount(0);
+    }
+    // At least 24 by 24 CSS pixels, padding included.
+    const box = await fired.boundingBox();
+    expect(box?.height).toBeGreaterThanOrEqual(24);
+    expect(box?.width).toBeGreaterThanOrEqual(24);
+    await expectNoSeriousA11yViolations(
+      page,
+      `/dashboard/payments/${SAMPLE_ORDERS.chenCaptured} with its timeline links`,
+    );
+
+    await focusByTab(page, fired);
+    await page.keyboard.press("Enter");
+    await waitForSoftNavigation(
+      page,
+      (url) => url.searchParams.get("event") === SAMPLE_EVENTS.captureCompleted,
+    );
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(SAMPLE_EVENTS.captureCompleted);
+    await expect(
+      dialog.getByRole("button", { name: "Close event details" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
   });
 
   test("order id links to the detail page", async ({ page }) => {

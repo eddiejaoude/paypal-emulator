@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -66,6 +66,9 @@ const TIMELINE_LABEL: Record<PaymentTimelineEvent["type"], string> = {
 // ─── Timeline ─────────────────────────────────────────────────────────────────
 
 function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
+  // Several rows can be expanded at once, so each timeline's detail ids
+  // carry their own prefix.
+  const idPrefix = useId();
   return (
     <div className="px-5 pb-5 pt-3">
       <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-4">
@@ -73,41 +76,57 @@ function PaymentTimeline({ events }: { events: PaymentTimelineEvent[] }) {
           Payment timeline
         </SectionLabel>
         <div className="space-y-0">
-          {withKeys(events, paymentTimelineKey).map(({ key, row: ev }, i) => (
-            <div key={key} className="flex items-start gap-3">
-              {/* Dot + connector */}
-              <div className="flex flex-col items-center">
-                <div
-                  className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
-                />
-                {i < events.length - 1 && (
+          {withKeys(events, paymentTimelineKey).map(({ key, row: ev }, i) => {
+            // Every webhook entry reads "Webhook fired", so its link is
+            // described by its detail line to tell one delivery from the next.
+            const detailId = `${idPrefix}-detail-${i}`;
+            const labelClass = `text-xs font-medium ${TIMELINE_LABEL[ev.type]}`;
+            return (
+              <div key={key} className="flex items-start gap-3">
+                {/* Dot + connector */}
+                <div className="flex flex-col items-center">
                   <div
-                    className="w-px flex-1 bg-zinc-800 mt-1"
-                    style={{ minHeight: "28px" }}
+                    className={`mt-0.5 h-2 w-2 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
                   />
-                )}
-              </div>
-
-              {/* Text */}
-              <div className="flex-1 min-w-0 pb-4">
-                <div className="flex items-baseline justify-between gap-4">
-                  <span
-                    className={`text-xs font-medium ${TIMELINE_LABEL[ev.type]}`}
-                  >
-                    {ev.label}
-                  </span>
-                  <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
-                    {fmtTimeWithSeconds(ev.timestamp)}
-                  </span>
+                  {i < events.length - 1 && (
+                    <div
+                      className="w-px flex-1 bg-zinc-800 mt-1"
+                      style={{ minHeight: "28px" }}
+                    />
+                  )}
                 </div>
-                {ev.detail && (
-                  <p className="mt-0.5 font-mono text-xs text-zinc-400">
-                    {ev.detail}
-                  </p>
-                )}
+
+                {/* Text */}
+                <div className="flex-1 min-w-0 pb-4">
+                  <div className="flex items-baseline justify-between gap-4">
+                    {ev.href ? (
+                      // py/-my: a 24px tall target without moving the row.
+                      <Link
+                        href={ev.href}
+                        aria-describedby={ev.detail ? detailId : undefined}
+                        className={`${labelClass} -my-1 rounded-sm py-1 transition-colors hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500`}
+                      >
+                        {ev.label}
+                      </Link>
+                    ) : (
+                      <span className={labelClass}>{ev.label}</span>
+                    )}
+                    <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
+                      {fmtTimeWithSeconds(ev.timestamp)}
+                    </span>
+                  </div>
+                  {ev.detail && (
+                    <p
+                      id={detailId}
+                      className="mt-0.5 font-mono text-xs text-zinc-400"
+                    >
+                      {ev.detail}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

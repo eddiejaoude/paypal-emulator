@@ -199,7 +199,7 @@ Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-i
 
 `User-Agent` and `PayPal-Auth-Assertion` are recorded but not forwarded. The target therefore answers a call that carried an assertion as the account that owns the access token, not as the merchant the assertion names, and the call's Correlation panel says so.
 
-Every answer the proxy gives also carries `x-paypal-emulator-log-id`, the id of the row it recorded for that call. `/dashboard/requests?log=<id>` opens exactly that row, which is how a [workflow](/docs/workflows) run links each step to the call it made.
+Every answer the proxy gives also carries `x-paypal-emulator-log-id`, the id of the row it recorded for that call. `/dashboard/requests?log=<id>` opens exactly that row, expanded with its response, which is how a [workflow](/docs/workflows) run links each step to the call it made. **Copy link** in an open row copies that URL. Expanding a row by hand leaves the address bar alone, because `?log=` narrows the list to that one call.
 
 Like everything in PayPal Emulator, the proxy only answers requests addressed to localhost or a host in `PAYPAL_EMULATOR_TRUSTED_HOSTS`. The host gate gives two answers to anything else: a request that came through the Cloudflare tunnel gets an empty 404, and any other Host that is neither localhost nor trusted (a phone, a container, the Android emulator's `10.0.2.2`) gets `403 PAYPAL_EMULATOR_FORBIDDEN_HOST` with a message saying how to reach PayPal Emulator instead ([Phones, simulators and CI](/docs/mobile)). A request carrying a non-loopback `Origin` header (i.e. one a browser page sent) gets `403 PAYPAL_EMULATOR_FORBIDDEN_ORIGIN`, whatever its Host. Server-side callers send no `Origin`, so they are unaffected.
 
