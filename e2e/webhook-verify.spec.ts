@@ -410,11 +410,15 @@ test.describe("Your handler's verify call, stamped on the delivery", () => {
       "/dashboard/webhooks with a delivery your handler's FAILURE stamped",
     );
 
-    // The API Requests row of the FAILURE says why, above its body.
+    // The API Requests row of the FAILURE says why, above its body. ?log=
+    // opens that row on load (#1336), so it is read without a click; the
+    // toggle's Collapse label proves it is the open one.
     const logId = failed.headers()["x-paypal-emulator-log-id"];
     expect(logId).toBeTruthy();
     await page.goto(`/dashboard/requests?log=${logId}`);
-    await page.getByRole("button", { name: /Expand request POST/ }).click();
+    await expect(
+      page.getByRole("button", { name: /Collapse request POST/ }),
+    ).toBeVisible();
     await expect(page.getByTestId("verification-reason")).toHaveText(
       `Why FAILURE: ${bodySentence}`,
     );

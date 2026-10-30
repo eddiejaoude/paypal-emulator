@@ -53,22 +53,21 @@ export default async function WebhooksPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    event?: string;
     page?: string;
     health?: string;
     from?: string;
     to?: string;
   }>;
 }) {
-  // ?event=<id> deep-links straight into the payload drawer (used by Cmd+K
-  // search results). Reading searchParams also keeps this page dynamic.
-  const {
-    event,
-    page: pageParam,
-    health: healthParam,
-    from,
-    to,
-  } = await searchParams;
+  // `?event=<id>` (the open drawer) is the client's to read: WebhooksClient
+  // takes it from useSearchParams so opening, closing and Back keep it in
+  // step (#1261). Reading searchParams here keeps this page dynamic, and on
+  // a dynamic route useSearchParams answers during the server render
+  // (node_modules/next/dist/docs, use-search-params.md, "Dynamic Rendering"),
+  // so a deep link paints with its drawer open. No Suspense boundary around
+  // the client: a "Loading" fallback was seen streaming in place of that
+  // first paint, and nothing here is prerendered for a boundary to protect.
+  const { page: pageParam, health: healthParam, from, to } = await searchParams;
   const override = getUnverifiedForwardOverride();
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
   // A count on the Health page links here with its outcome and window. An
@@ -144,7 +143,6 @@ export default async function WebhooksPage({
       overrideActive={override}
       activeTunnelWebhookId={tunnelState.webhookId}
       onDeleteEndpoint={deleteWebhookEndpoint}
-      initialEventId={event ?? null}
       healthFilter={
         healthFilter && filtered
           ? {

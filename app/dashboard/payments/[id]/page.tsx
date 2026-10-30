@@ -329,43 +329,60 @@ export default async function PaymentDetailPage({ params }: PageProps) {
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-6">
             <div className="space-y-0">
               {withKeys(payment.timeline, paymentTimelineKey).map(
-                ({ key, row: ev }, i) => (
-                  <div key={key} className="flex items-start gap-4">
-                    {/* Dot + connector */}
-                    <div className="flex flex-col items-center">
-                      <div
-                        className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
-                      />
-                      {i < payment.timeline.length - 1 && (
+                ({ key, row: ev }, i) => {
+                  // Every webhook entry reads "Webhook fired", so its link is
+                  // described by its detail line (the event type and outcome)
+                  // to tell one delivery from the next.
+                  const detailId = `payment-timeline-detail-${i}`;
+                  const labelClass = `text-sm font-medium ${TIMELINE_LABEL[ev.type]}`;
+                  return (
+                    <div key={key} className="flex items-start gap-4">
+                      {/* Dot + connector */}
+                      <div className="flex flex-col items-center">
                         <div
-                          className="w-px flex-1 bg-zinc-800 mt-1.5"
-                          style={{ minHeight: "36px" }}
+                          className={`mt-1 h-2.5 w-2.5 flex-shrink-0 rounded-full ${TIMELINE_DOT[ev.type]}`}
                         />
-                      )}
-                    </div>
-
-                    {/* Content */}
-                    <div className="flex-1 min-w-0 pb-6">
-                      <div className="flex items-baseline justify-between gap-4">
-                        <span
-                          className={`text-sm font-medium ${TIMELINE_LABEL[ev.type]}`}
-                        >
-                          {ev.label}
-                        </span>
-                        <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
-                          {fmtTimeWithSeconds(ev.timestamp)}
-                        </span>
+                        {i < payment.timeline.length - 1 && (
+                          <div
+                            className="w-px flex-1 bg-zinc-800 mt-1.5"
+                            style={{ minHeight: "36px" }}
+                          />
+                        )}
                       </div>
-                      {ev.detail && (
-                        <p
-                          className={`mt-1 font-mono text-xs ${TIMELINE_DETAIL[ev.type]}`}
-                        >
-                          {ev.detail}
-                        </p>
-                      )}
+
+                      {/* Content */}
+                      <div className="flex-1 min-w-0 pb-6">
+                        <div className="flex items-baseline justify-between gap-4">
+                          {ev.href ? (
+                            // py/-my: a 24px tall target without moving the row.
+                            <Link
+                              href={ev.href}
+                              aria-describedby={
+                                ev.detail ? detailId : undefined
+                              }
+                              className={`${labelClass} -my-0.5 rounded-sm py-0.5 transition-colors hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500`}
+                            >
+                              {ev.label}
+                            </Link>
+                          ) : (
+                            <span className={labelClass}>{ev.label}</span>
+                          )}
+                          <span className="flex-shrink-0 font-mono text-xs text-zinc-400">
+                            {fmtTimeWithSeconds(ev.timestamp)}
+                          </span>
+                        </div>
+                        {ev.detail && (
+                          <p
+                            id={detailId}
+                            className={`mt-1 font-mono text-xs ${TIMELINE_DETAIL[ev.type]}`}
+                          >
+                            {ev.detail}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ),
+                  );
+                },
               )}
             </div>
           </div>

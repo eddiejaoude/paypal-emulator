@@ -23,6 +23,7 @@ import { groupActivity, type ActivityEntry } from "@/lib/activity-groups";
 import { listPayments, listWebhookEvents, listSubscribers } from "@/lib/paypal";
 import { SUBSCRIPTION_STATUS_PRESENTATION } from "@/lib/subscription-status";
 import { subscriberHref } from "@/lib/subscriber-href";
+import { webhookEventHref } from "@/lib/webhook-event-href";
 import { customerLabelFor, paypalIdFor } from "@/types";
 import type { ActivityGroup, ActivityItem, ActivityStatus } from "@/types";
 
@@ -131,7 +132,7 @@ async function readActivityEntries(limit: number): Promise<ActivityEntry[]> {
           e.status === "BLOCKED"
             ? "PayPal Emulator refused to forward this delivery: its signature did not verify. It was never sent to your app."
             : undefined,
-        href: "/dashboard/webhooks",
+        href: webhookEventHref(e.id),
         timestamp: e.timestamp,
         status:
           e.status === "DELIVERED"

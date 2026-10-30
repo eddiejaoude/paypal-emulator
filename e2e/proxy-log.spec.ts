@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { readFileSync } from "node:fs";
@@ -6,7 +6,10 @@ import { createClient } from "@libsql/client";
 import { PROXY, authed, createOrder, mintToken } from "./support/api";
 import { at } from "@/tests/support/at";
 import { expectNoSeriousA11yViolations, fitToViewport } from "./support/axe";
-import { waitForSoftNavigation } from "./support/navigation";
+import {
+  expectSameDocumentURL,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import { focusByTab } from "./support/focus";
 import {
   NO_CALLS_FOR_ID,
@@ -1610,6 +1613,141 @@ test.describe("Searching and filtering the request log", () => {
       });
       expect(focusRing, name).not.toBe("none none");
     }
+  });
+});
+
+test.describe("Linking to one recorded call (#1261)", () => {
+  /**
+   * One call through the proxy that answers 404, and the id PayPal Emulator
+   * recorded it under: what a workflow step's link names.
+   */
+  async function recordCall(
+    request: APIRequestContext,
+    path: string,
+  ): Promise<string> {
+    const res = await request.get(`${PROXY}${path}`, {
+      headers: await authed(request),
+    });
+    expect(res.status()).toBe(404);
+    const id = res.headers()["x-paypal-emulator-log-id"] ?? "";
+    expect(id).toMatch(/^req-/);
+    return id;
+  }
+
+  const expander = (page: Page, path: string) =>
+    page.getByRole("button", {
+      name: new RegExp(`^(Expand|Collapse) request GET ${path}$`),
+    });
+
+  test("?log= opens that call with its response, alone or beside another filter", async ({
+    page,
+    request,
+  }) => {
+    const path = `/v2/checkout/orders/LOG-1261-${Date.now()}`;
+    const id = await recordCall(request, path);
+
+    for (const query of [`log=${id}`, `status=failed&log=${id}`]) {
+      await page.goto(`/dashboard/requests?${query}`);
+      await expect(expander(page, path), query).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      await expect(
+        page.getByText("Response headers", { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText(/RESOURCE_NOT_FOUND/).first()).toBeVisible();
+    }
+  });
+
+  test("boundary: a ?log= id no row has expands nothing, and the header reads as before", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard/requests?log=req-never-recorded-1261");
+    await expect(page.getByText("One recorded call")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Collapse request / }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("Response headers", { exact: true }),
+    ).toHaveCount(0);
+  });
+
+  test("boundary: following another ?log= link from the page opens that call instead", async ({
+    page,
+    request,
+  }) => {
+    const run = Date.now();
+    const first = `/v2/checkout/orders/LOG-1261-A-${run}`;
+    const second = `/v2/checkout/orders/LOG-1261-B-${run}`;
+    const firstId = await recordCall(request, first);
+    const secondId = await recordCall(request, second);
+    const filters = page.getByRole("region", { name: "Search and filter" });
+    const viewName = `Second call ${run}`;
+
+    // A saved view is a link on the page to another ?log=, so following it
+    // is a soft navigation that keeps the list mounted (#187).
+    await page.goto(`/dashboard/requests?log=${secondId}`);
+    await filters
+      .getByLabel("Save these filters as a view", { exact: true })
+      .fill(viewName);
+    await filters.getByRole("button", { name: "Save view" }).click();
+    const view = filters.getByRole("link", { name: viewName });
+    await expect(view).toBeVisible();
+
+    await page.goto(`/dashboard/requests?log=${firstId}`);
+    await expect(expander(page, first)).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await view.click();
+    await waitForSoftNavigation(
+      page,
+      (url) => url.searchParams.get("log") === secondId,
+    );
+    await expect(expander(page, second)).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    await filters
+      .getByRole("button", { name: `Delete the saved view ${viewName}` })
+      .click();
+    await expect(view).toHaveCount(0);
+  });
+
+  test("a click expands without writing ?log=, and Copy link copies the absolute ?log= URL", async ({
+    page,
+    context,
+    request,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const path = `/v2/checkout/orders/LOG-1261-COPY-${Date.now()}`;
+    const id = await recordCall(request, path);
+    const listUrl = `/dashboard/requests?q=${encodeURIComponent(path)}`;
+
+    await page.goto(listUrl);
+    await expander(page, path).click();
+    await expect(expander(page, path)).toHaveAttribute("aria-expanded", "true");
+    await expectSameDocumentURL(
+      page,
+      (url) => !url.searchParams.has("log") && url.searchParams.has("q"),
+    );
+
+    const copy = page.getByRole("button", { name: `Copy link to call ${id}` });
+    // Reachable from the keyboard, and it announces what happened.
+    await focusByTab(page, copy);
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("button", { name: "Copied", exact: true }),
+    ).toBeVisible();
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clip).toBe(
+      new URL(`/dashboard/requests?log=${encodeURIComponent(id)}`, page.url())
+        .href,
+    );
+
+    await page.goto(clip);
+    await expect(expander(page, path)).toHaveAttribute("aria-expanded", "true");
   });
 });
 

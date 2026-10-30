@@ -601,6 +601,11 @@ export interface PaymentTimelineEvent {
   detail?: string;
   timestamp: string;
   type: "info" | "success" | "error" | "webhook";
+  /**
+   * The delivery this entry is, open in the Webhooks drawer. Set on stored
+   * webhook entries only: no other step has a page of its own to open.
+   */
+  href?: string;
 }
 
 /**

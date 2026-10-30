@@ -21,6 +21,7 @@ import {
   NO_ANSWER,
   NO_REAL_DELIVERIES,
 } from "@/lib/webhook-health";
+import { webhookEventHref } from "@/lib/webhook-event-href";
 import { ACTIVITY_EMPTY_HINT } from "@/lib/sync-status";
 import {
   METRIC_DEFINITIONS,
@@ -518,7 +519,7 @@ export default async function OverviewPage() {
                 <FreshRow key={event.id} id={event.id}>
                   {/* Deep-link straight into this event's payload drawer */}
                   <Link
-                    href={`/dashboard/webhooks?event=${encodeURIComponent(event.id)}`}
+                    href={webhookEventHref(event.id)}
                     className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors duration-150 hover:bg-zinc-800/40 focus-visible:bg-zinc-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 motion-reduce:transition-none"
                   >
                     <div className="min-w-0">

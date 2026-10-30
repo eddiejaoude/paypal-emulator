@@ -365,6 +365,30 @@ describe("timelines with more than 200 newer deliveries stored", () => {
     ]);
   });
 
+  it("happy path: each webhook entry links to its own delivery, on the payment page and in its list row (#1261)", async () => {
+    const payment = await getPaymentWithTimeline(ORDER_ID);
+    const page = await listPaymentsWithTimelinePage(1, 10, { q: ORDER_ID });
+    const expected = [
+      "/dashboard/webhooks?event=WH-OLDER-APPROVED",
+      "/dashboard/webhooks?event=WH-OLDER-CAPTURED",
+    ];
+
+    for (const timeline of [payment?.timeline, page.payments[0]?.timeline]) {
+      expect(
+        timeline?.filter((e) => e.type === "webhook").map((e) => e.href),
+      ).toEqual(expected);
+    }
+  });
+
+  it("boundary: no entry other than a webhook delivery is a link", async () => {
+    const payment = await getPaymentWithTimeline(ORDER_ID);
+    const others = payment?.timeline.filter((e) => e.type !== "webhook") ?? [];
+
+    // Order created and the capture, at least: an empty list proves nothing.
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.filter((e) => e.href !== undefined)).toEqual([]);
+  });
+
   it("boundary: 201 newer deliveries for other resources do not push the payment's out of its list row timeline either", async () => {
     const page = await listPaymentsWithTimelinePage(1, 10, { q: ORDER_ID });
 
