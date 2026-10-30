@@ -60,10 +60,11 @@ export interface StartupWiring {
    */
   mcpPinned: boolean;
   /**
-   * The `PAYPAL_WEBHOOK_ID` a handler configures (`handlerWebhookId`, the
-   * rule Connect step 2 reads too): the tunnel endpoint's id while there is
-   * one, else the emulator's on the emulator target, else null, because on
-   * the sandbox target it is the id of the endpoint PayPal delivers to.
+   * The `PAYPAL_WEBHOOK_ID` a handler configures (`handlerWebhookId` in
+   * lib/emulator/cert.ts, the rule Connect step 2 reads too): the emulator's
+   * on the emulator target, tunnel or not; on PayPal's sandbox the tunnel
+   * endpoint's id while the tunnel has one, else null, because then it is
+   * the id of the endpoint PayPal delivers to.
    */
   webhookId: string | null;
   /** The `PAYPAL-CERT-URL` on those deliveries (`certificateUrl`). */
