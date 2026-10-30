@@ -7,6 +7,7 @@
  * recorded that the page's diff and the target-naming label are the
  * confirmation. The Server Action is the one seam mocked.
  */
+import { Profiler } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
@@ -201,5 +202,50 @@ describe("Catalog Apply", () => {
     expect(apply("Apply to sandbox").matches(":disabled")).toBe(false);
     await user.keyboard("{Enter}");
     expect(screen.getByRole("button", { name: "Keep" })).toBeTruthy();
+  });
+
+  it("shows a refusal in the same commit that re-enables Apply (#910)", async () => {
+    const refused = Promise.withResolvers<{ success: false; error: string }>();
+    vi.mocked(applyCatalogAction).mockReturnValueOnce(refused.promise);
+    // What each commit put on screen: whether the refusal shows, and whether
+    // Apply is still disabled beside it. A refusal set ahead of the end of
+    // pending commits once with both, which is the split #910 removed.
+    const commits: { refusal: boolean; disabled: boolean }[] = [];
+    const user = userEvent.setup();
+    render(
+      <Profiler
+        id="apply"
+        onRender={() => {
+          const button = document.body.querySelector("button");
+          commits.push({
+            refusal: (document.body.textContent ?? "").includes(
+              "PayPal refused the plan",
+            ),
+            disabled: button?.disabled ?? false,
+          });
+        }}
+      >
+        <CatalogApply
+          status="drift"
+          mode="sandbox"
+          counts={{ create: 1, update: 0 }}
+        />
+      </Profiler>,
+    );
+
+    await user.click(apply("Apply to sandbox"));
+    await user.click(screen.getByRole("button", { name: "Yes, apply" }));
+    refused.resolve({
+      success: false,
+      error: "PayPal refused the plan: INVALID_PARAMETER_VALUE.",
+    });
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(apply("Apply to sandbox")),
+    );
+    expect(commits.some((commit) => commit.refusal)).toBe(true);
+    expect(
+      commits.filter((commit) => commit.refusal && commit.disabled),
+    ).toEqual([]);
   });
 });

@@ -111,12 +111,15 @@ export function CatalogApply({ status, mode, counts }: Props) {
   function apply() {
     setConfirming(false);
     setDone(null);
-    settleTo.current = null;
+    // A refusal returns focus to Apply, so that is the default and only an
+    // applied result overwrites it. No onError: without one the hook sets
+    // `error` in the same transition that ends pending, so the refusal never
+    // shows beside a disabled "Applying…" button (#910, RunHandlers).
+    settleTo.current = "apply";
     run(applyCatalogAction, {
       onSuccess: (res) => {
         if (res.blocked) {
           setError("Nothing applied: an immutable change needs a revision.");
-          settleTo.current = "apply";
         } else {
           const n = res.applied?.length ?? 0;
           setDone(
@@ -126,10 +129,6 @@ export function CatalogApply({ status, mode, counts }: Props) {
           );
           settleTo.current = "result";
         }
-      },
-      onError: (message) => {
-        setError(message);
-        settleTo.current = "apply";
       },
     });
   }
