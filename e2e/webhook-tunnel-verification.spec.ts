@@ -668,7 +668,6 @@ test.describe("What the Webhooks page shows", () => {
     await expect(dialog.getByText("Verified by PayPal")).toBeVisible();
     await expect(dialog.getByText("DELIVERED").first()).toBeVisible();
     await expect(dialog.getByText("Applied", { exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
 
     // Failed delivery: stored with its reason, not forwarded, not applied.
     await page.goto(`/dashboard/webhooks?event=tx-${failedId}`);
@@ -678,7 +677,6 @@ test.describe("What the Webhooks page shows", () => {
       "Not forwarded to your app",
     );
     await expect(dialog.getByText("Not applied")).toBeVisible();
-    await page.keyboard.press("Escape");
 
     // Held delivery: the action offered is RE-VERIFY, not retry.
     await page.goto(`/dashboard/webhooks?event=tx-${heldId}`);
