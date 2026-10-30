@@ -55,10 +55,16 @@ export const TOKEN_TTL_SECONDS = 32400;
  *
  * At PayPal's nine-hour lifetime, holding this many live tokens means minting
  * more than 1.5 a second for nine hours straight, far past any test suite
- * (the full e2e run mints hundreds). A full store measured about 5 MiB of
- * heap, and a mint at the bound walks it in a few milliseconds. The bound
- * was 500 with oldest-first eviction, which dropped the token the server
- * itself caches for nine hours once a suite minted 500 more (issue #1334).
+ * (the full e2e run mints hundreds). Measured on this store's own shape
+ * (Node 24.20.0, heapUsed after two forced GCs, 50,000 tokens minted through
+ * issueToken or issueLoginTokens): a full store of merchant records holds
+ * about 26 MiB, most of it the token strings `randomId` builds (the same
+ * tokens in a `Map<string, number>` hold about 24 MiB); a full store of login
+ * records, each with its own grant, about 13 MiB. A mint at the bound walks
+ * it in under half a millisecond at the median, under 3 ms at worst. The
+ * bound was 500 with oldest-first eviction, which dropped the token the
+ * server itself caches for nine hours once a suite minted 500 more (issue
+ * #1334).
  */
 export const MAX_TOKENS = 50_000;
 
