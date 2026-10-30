@@ -2,12 +2,12 @@
  * The first-session card's ticks and its dismissal (lib/first-session.ts,
  * #1027), against a real store in a throwaway data dir.
  *
- * One install walked from a fresh offline start to all four rows done, in
+ * One install walked from a fresh offline start to all five rows done, in
  * order, because each acceptance criterion is a claim about what does NOT
  * tick as much as what does: the seeded samples, the credential test, a call
- * PayPal Emulator sent itself (#1052) and an example-store recording all leave the
- * developer's rows alone, and each of those is asserted before the thing
- * that should tick arrives.
+ * PayPal Emulator sent itself (#1052), an example-store recording and a
+ * handler's FAILURE all leave the developer's rows alone, and each of those
+ * is asserted before the thing that should tick arrives.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,7 +53,13 @@ const { ACTIVE_PROFILE_KEY, FORWARD_URL_KEY, setConfig } =
 const { CONNECTION_TEST_LOG_ID_PREFIX } = await import("@/lib/error-groups");
 const { MOCK_EVENT_ID_PREFIX, MOCK_REQUEST_ID_PREFIX } =
   await import("@/lib/sample-ids");
-const { addAttempt, addEvent } = await import("@/lib/webhook-store");
+const {
+  addAttempt,
+  addEvent,
+  recordHandlerVerification,
+  recordWebhookCertFetch,
+} = await import("@/lib/webhook-store");
+const { WEBHOOK_CERT_FETCHED_KEY } = await import("@/lib/db");
 const { dismissFirstSessionCard } = await import("@/app/actions/first-session");
 
 let clock = 0;
@@ -100,6 +106,7 @@ async function deliver(
   id: string,
   statuses: readonly (number | null)[],
   faultCase?: "receiver-timeout",
+  transmissionId?: string,
 ): Promise<void> {
   clock += 1;
   const at = new Date(Date.UTC(2026, 0, 1, 13, 0, clock)).toISOString();
@@ -128,6 +135,7 @@ async function deliver(
         ? { error: "connect ECONNREFUSED 127.0.0.1:3000" }
         : {}),
       trigger: "delivery",
+      ...(transmissionId ? { transmissionId } : {}),
     });
   }
 }
@@ -170,7 +178,40 @@ describe("the first session card", () => {
       "record",
       "forward",
       "sandbox",
+      "verify",
     ]);
+    expect(await stepDetail("verify")).toBe(
+      "Verify one delivery in your handler, by postback or with the signing certificate.",
+    );
+  });
+
+  it("never ticks Verify a webhook for a seeded sample or a FAILURE, and says where the FAILURE is", async () => {
+    // A sample stamped verified is still a sample.
+    const sample = `${MOCK_EVENT_ID_PREFIX}VERIFY-1`;
+    await deliver(sample, [500], undefined, sample);
+    expect(
+      await recordHandlerVerification({
+        transmissionId: sample,
+        eventId: `WH-EVT-${sample}`,
+        verdict: "verified",
+        reason: null,
+      }),
+    ).toBe(true);
+    expect(await doneSteps()).toEqual([]);
+
+    await deliver("WH-MOCK-VERIFY-FAILED", [500], undefined, "TX-FAILED");
+    expect(
+      await recordHandlerVerification({
+        transmissionId: "TX-FAILED",
+        eventId: "WH-EVT-WH-MOCK-VERIFY-FAILED",
+        verdict: "failed",
+        reason: "body-modified",
+      }),
+    ).toBe(true);
+    expect(await doneSteps()).toEqual([]);
+    expect(await stepDetail("verify")).toBe(
+      "Your handler called verify-webhook-signature and got FAILURE. Open the delivery to see why.",
+    );
   });
 
   it("does not tick Connect for the credential test alone", async () => {
@@ -272,6 +313,45 @@ describe("the first session card", () => {
       "record",
       "forward",
       "sandbox",
+    ]);
+  });
+
+  it("ticks Verify a webhook on a certificate fetch alone", async () => {
+    await recordWebhookCertFetch();
+    expect(await doneSteps()).toEqual([
+      "connect",
+      "record",
+      "forward",
+      "sandbox",
+      "verify",
+    ]);
+    expect(await stepDetail("verify")).toBe(
+      "Your handler has verified a delivery from PayPal Emulator.",
+    );
+
+    // Forgotten again, so the next case proves the postback on its own.
+    const db = await getDb();
+    await db.execute({
+      sql: `DELETE FROM paypal_emulator_config WHERE key = ?`,
+      args: [WEBHOOK_CERT_FETCHED_KEY],
+    });
+    expect(await doneSteps()).not.toContain("verify");
+  });
+
+  it("ticks Verify a webhook on one real delivery the handler verified", async () => {
+    await deliver("WH-MOCK-VERIFY-OK", [200], undefined, "TX-OK");
+    await recordHandlerVerification({
+      transmissionId: "TX-OK",
+      eventId: "WH-EVT-WH-MOCK-VERIFY-OK",
+      verdict: "verified",
+      reason: null,
+    });
+    expect(await doneSteps()).toEqual([
+      "connect",
+      "record",
+      "forward",
+      "sandbox",
+      "verify",
     ]);
   });
 

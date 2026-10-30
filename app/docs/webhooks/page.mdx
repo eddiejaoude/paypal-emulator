@@ -246,6 +246,8 @@ PayPal Emulator states it on every emulator and tunnel delivery it forwards, in 
 
 It is convenient but not magic, and it is a development convenience rather than an identity authority. The id is **inside** the signature, so a forwarded id that disagrees with what was signed can only make verification fail, but a handler that takes the id from the request will accept a genuine signature for any registration in the same PayPal app. A production handler reads `WEBHOOK_ID` from its own configuration and ignores the header, which is also what it must do when PayPal delivers to it directly.
 
+**A certificate fetch counts as verifying.** PayPal Emulator cannot watch your handler check a signature locally, but it can see the one request self-verification makes: the `GET` of `PAYPAL-CERT-URL`. When your handler fetches the certificate while a delivery is on its way to it, and then accepts that delivery with a 2xx, the delivery is marked **self-verified** (see [which deliveries your handler verified](#which-deliveries-your-handler-verified)). Only that delivery can be: the certificate is served `immutable` and PayPal asks handlers to cache it, so a well-behaved handler fetches it once and every later delivery shows no request at all. Those later deliveries are not marked one by one; the drawer says when the certificate was fetched instead, and the Overview's **Verify a webhook** row ticks on the fetch alone.
+
 ### Postback: `verify-webhook-signature`
 
 The emulator's `POST /v1/notifications/verify-webhook-signature` **recomputes the signature instead of blindly answering SUCCESS**. Pass the parsed body you received as `webhook_event`, unmodified, and the seven fields PayPal requires. It reads whichever scheme the delivery wears:
@@ -261,6 +263,46 @@ sig = HMAC-SHA256(
 ```
 
 Either way: an untampered delivery verifies `SUCCESS`; change the payload, transmission id, timestamp, webhook id or signature and you get `FAILURE`, exactly like production. Your handler's rejection path is finally testable offline. (For the HMAC scheme `webhook_id` is still accepted but unchecked, because a polled event belongs to no local registration.)
+
+#### Why FAILURE: the reason header
+
+PayPal answers a bare `{"verification_status":"FAILURE"}` and never says which field was wrong. The emulator holds the delivery it signed, so it works out why, and puts the answer in a response header. **The body stays PayPal's, byte for byte**, so your handler sees exactly what production sends:
+
+```text
+HTTP/1.1 200 OK
+content-type: application/json
+x-paypal-emulator-verification-reason: body-modified
+
+{"verification_status":"FAILURE"}
+```
+
+A `SUCCESS` never carries the header, and neither does the `400` for a request missing one of the seven fields. The header passes through the [recording proxy](/docs/api-proxy), is recorded on the API Requests row, and the row says why in a sentence above its response body. Poll-mode verifications the proxy answers itself carry it too. A sandbox `FAILURE` does not: PayPal holds the key material and gives no reason. The first reason that applies is the one named, in this order:
+
+| Reason                       | What it means                                                                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unknown-event`              | webhook_event.id is not an event PayPal Emulator delivered. Post back the body of a delivery you received.                                                   |
+| `unknown-transmission-id`    | transmission_id is not one this delivery was sent with. Use the PAYPAL-TRANSMISSION-ID header from the delivery.                                             |
+| `fault-case`                 | This delivery is a Test Lab fault case built to fail verification, so FAILURE is the correct answer.                                                         |
+| `cert-scheme-mismatch`       | cert_url or auth_algo is not what this delivery was sent with. Use the PAYPAL-CERT-URL and PAYPAL-AUTH-ALGO headers from the delivery.                       |
+| `transmission-time-mismatch` | transmission_time is not the one this delivery was signed with. Use the PAYPAL-TRANSMISSION-TIME header from the delivery.                                   |
+| `webhook-id-mismatch`        | webhook_id is not the endpoint id this delivery was signed for. Use the x-paypal-emulator-webhook-id header from the delivery.                               |
+| `body-modified`              | webhook_event is not the body you received, byte for byte. Post it back exactly as received: parsing and re-serializing it can change it.                    |
+| `signature-mismatch`         | Every other field matches the delivery, so transmission_sig is not the signature it was sent with. Use the PAYPAL-TRANSMISSION-SIG header from the delivery. |
+
+`webhook-id-mismatch` only applies to the certificate scheme, because the HMAC does not sign the webhook id. `body-modified` is the one [PayPal warns about](https://developer.paypal.com/api/rest/webhooks/rest/#message-verification): a body parsed to an object and serialized again can come back with its keys or numbers changed, and then it is not what was signed.
+
+### Which deliveries your handler verified
+
+The **Signature** block in a delivery's drawer is PayPal Emulator's own verdict. The **Your handler** block below it is your handler's, from what PayPal Emulator saw it do:
+
+- **Verified by your handler**: your handler's `verify-webhook-signature` call about this delivery answered `SUCCESS`.
+- **FAILURE**: it answered `FAILURE`, followed by the reason above (or "PayPal gives no reason." for a sandbox answer).
+- **Self-verified**: your handler fetched the signing certificate while this delivery was in flight, and accepted it.
+- Nothing seen yet, with a link back here. For a delivery your handler accepted after an earlier certificate fetch, the block names when the fetch happened instead.
+
+A call marks a delivery only when the transmission id it names went out with that delivery to your handler, so PayPal Emulator's own checks before it forwards anything never count. Most handlers verify before they answer, while the delivery is still on its way, and that counts too. A call PayPal Emulator sends itself (the API Explorer, a workflow run) never marks anything. The latest `SUCCESS` or `FAILURE` wins, and a certificate fetch never replaces either. Against the sandbox, PayPal's own answer marks the delivery, without a reason.
+
+The same mark is `handlerVerification` on each event the [control API](/docs/control-api#read-webhook-deliveries) lists, so a test can assert that your handler verified a delivery, and the Overview's first session card ticks **Verify a webhook** on the first real delivery your handler verified.
 
 ### PayPal Emulator's own receive route accepts both
 

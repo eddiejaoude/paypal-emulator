@@ -14,10 +14,16 @@ import {
   SET_FORWARD_TARGET_NEXT_STEP,
 } from "@/lib/mode-copy";
 import { getConfig, hasStoredCredentials, setConfig } from "@/lib/state-store";
-import { hasAcceptedRealDelivery } from "@/lib/webhook-store";
+import {
+  hasAcceptedRealDelivery,
+  hasHandlerVerifiedDelivery,
+  latestHandlerVerification,
+  readWebhookCertFetchedAt,
+} from "@/lib/webhook-store";
+import type { HandlerVerificationState } from "@/lib/webhook-policy";
 
 /**
- * The first-session card on the Overview (#1027): four rows a new install
+ * The first-session card on the Overview (#1027): five rows a new install
  * works through, each a link to the control that does it and a tick derived
  * from data PayPal Emulator already stores. No evidence pipeline of its own and no
  * second stepper: the guided journey recorder (#444) is still the place that
@@ -40,7 +46,14 @@ import { hasAcceptedRealDelivery } from "@/lib/webhook-store";
  *            app behind it may not be running, and the header chip can say
  *            so while this row claims the opposite (#1181). The card never
  *            dials the target itself;
- *   sandbox  a stored sandbox app (hasStoredCredentials).
+ *   sandbox  a stored sandbox app (hasStoredCredentials);
+ *   verify   the handler verified a real delivery (#1268): its
+ *            verify-webhook-signature call about one answered SUCCESS, or it
+ *            fetched the signing certificate while one was in flight
+ *            (hasHandlerVerifiedDelivery), or it has fetched the certificate
+ *            at all (readWebhookCertFetchedAt), because a handler caches the
+ *            certificate and a later delivery cannot show the fetch. A
+ *            FAILURE leaves it undone and says where to look.
  */
 
 /**
@@ -60,7 +73,7 @@ export async function dismissFirstSession(): Promise<void> {
   await setConfig(DISMISSED_KEY, "true");
 }
 
-/** What the four ticks are derived from, read once per render. */
+/** What the five ticks are derived from, read once per render. */
 export interface FirstSessionFacts {
   developerCall: boolean;
   /** The sources of every saved journey, each named once. */
@@ -69,13 +82,29 @@ export interface FirstSessionFacts {
   /** A real delivery, not a sample or a fault test, the handler accepted. */
   acceptedDelivery: boolean;
   sandboxApp: boolean;
+  /** A real delivery the handler verified, by postback or certificate. */
+  verifiedDelivery: boolean;
+  /** The handler has fetched the signing certificate. */
+  certFetched: boolean;
+  /** The most recent handler stamp on a real delivery, or null. */
+  latestHandlerVerification: HandlerVerificationState | null;
 }
 
 export async function readFirstSessionFacts(): Promise<FirstSessionFacts> {
-  const [developerCall, journeySources, acceptedDelivery] = await Promise.all([
+  const [
+    developerCall,
+    journeySources,
+    acceptedDelivery,
+    verifiedDelivery,
+    certFetchedAt,
+    latest,
+  ] = await Promise.all([
     hasDeveloperProxyCall(),
     savedJourneySources(),
     hasAcceptedRealDelivery(),
+    hasHandlerVerifiedDelivery(),
+    readWebhookCertFetchedAt(),
+    latestHandlerVerification(),
   ]);
   return {
     developerCall,
@@ -83,10 +112,18 @@ export async function readFirstSessionFacts(): Promise<FirstSessionFacts> {
     forwardTarget: hasForwardUrl(),
     acceptedDelivery,
     sandboxApp: hasStoredCredentials(),
+    verifiedDelivery,
+    certFetched: certFetchedAt !== null,
+    latestHandlerVerification: latest,
   };
 }
 
-export type FirstSessionStepId = "connect" | "record" | "forward" | "sandbox";
+export type FirstSessionStepId =
+  "connect" | "record" | "forward" | "sandbox" | "verify";
+
+/** Where verifying a delivery, by postback or by certificate, is explained. */
+const VERIFY_WEBHOOK_HREF =
+  "/docs/webhooks#signature-verification-real-even-offline";
 
 export interface FirstSessionStep {
   id: FirstSessionStepId;
@@ -129,6 +166,7 @@ export function firstSessionSteps(
   const appJourney = facts.journeySources.includes("app");
   const otherJourneys = facts.journeySources.some((source) => source !== "app");
   const forwarded = facts.forwardTarget && facts.acceptedDelivery;
+  const verified = facts.verifiedDelivery || facts.certFetched;
   return [
     {
       id: "connect",
@@ -169,6 +207,17 @@ export function firstSessionSteps(
       detail: facts.sandboxApp
         ? "A sandbox app is stored, so PayPal Emulator can switch to PayPal's sandbox."
         : "Store a PayPal sandbox app so PayPal Emulator can test against PayPal's sandbox as well as its emulator.",
+    },
+    {
+      id: "verify",
+      label: "Verify a webhook",
+      href: VERIFY_WEBHOOK_HREF,
+      done: verified,
+      detail: verified
+        ? "Your handler has verified a delivery from PayPal Emulator."
+        : facts.latestHandlerVerification === "failed"
+          ? "Your handler called verify-webhook-signature and got FAILURE. Open the delivery to see why."
+          : "Verify one delivery in your handler, by postback or with the signing certificate.",
     },
   ];
 }

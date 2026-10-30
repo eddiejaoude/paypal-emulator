@@ -130,7 +130,12 @@ curl "http://127.0.0.1:2999/api/paypal-emulator/webhooks?type=PAYMENT.CAPTURE.CO
       "forwardBlockReason": null,
       "processed": true,
       "processedReason": null,
-      "faultCase": null
+      "faultCase": null,
+      "handlerVerification": {
+        "state": "verified",
+        "at": "2026-10-29T16:12:03.015Z",
+        "reason": null
+      }
     }
   ],
   "total": 1,
@@ -150,6 +155,8 @@ Every query parameter is optional:
 | `offset`   | How many matching deliveries to skip, for the next page. Defaults to 0.                                                                                                                                     |
 
 `total` is how many deliveries match, however many the page holds. An event never carries its body or headers: read one delivery's body from the emulator at `GET /api/mock/v1/notifications/webhooks-events/{id}`. In an attempt, `status` is what your handler answered, or `null` when it did not answer, and then `error` says why. `forwarded` is `true` once an attempt was answered with a 2xx.
+
+`handlerVerification` is what PayPal Emulator saw your handler do about the delivery's signature, or `null` when it saw nothing: `state` is `verified` or `failed` from its `verify-webhook-signature` call, or `self-verified` from a certificate fetch while the delivery was in flight; `at` is when; `reason` is why a `failed` failed (one of the [reason codes](/docs/webhooks#why-failure-the-reason-header)), and `null` otherwise or for a sandbox answer. See [which deliveries your handler verified](/docs/webhooks#which-deliveries-your-handler-verified).
 
 | Answer                                  | When                                                                                  |
 | --------------------------------------- | ------------------------------------------------------------------------------------- |

@@ -23,7 +23,17 @@ import {
   removeWebhookEndpoint,
 } from "@/lib/sync-store";
 import { resendWebhookDelivery } from "@/lib/emulator/events";
-import { getEvent } from "@/lib/webhook-store";
+import { getEvent, recordWebhookCertFetch } from "@/lib/webhook-store";
+import {
+  explainVerificationFailure,
+  readVerifyPostback,
+  stampHandlerVerdict,
+} from "@/lib/handler-verification";
+import {
+  ORIGIN_HEADER,
+  parsePayPalEmulatorOrigin,
+  VERIFICATION_REASON_HEADER,
+} from "@/lib/proxy-headers";
 import {
   decideForward,
   FAULT_CASES,
@@ -807,10 +817,28 @@ export async function handleResendWebhookEvent(
  * A request for any other id 404s rather than serving the current
  * certificate: a handler holding a certificate from a previous install has to
  * learn that it is stale, not silently verify against a new key.
+ *
+ * A fetch over HTTP (`headers` present) is noted as the developer's handler
+ * verifying by PayPal's self-verification method (#1268): the delivery in
+ * flight when it happened is stamped `self-verified` once the handler
+ * accepts it, and the first-session card ticks its verify row. Noting it
+ * must never cost the handler its certificate, so a store fault is logged
+ * and the PEM served anyway.
  */
-export function handleGetWebhookCert(id: string): EmulatorResponse {
+export async function handleGetWebhookCert(
+  id: string,
+  headers?: Headers,
+): Promise<EmulatorResponse> {
   const { certId, certPem } = signingMaterial();
   if (id !== certId) return notFound(`Certificate ${id} not found`);
+  if (headers) {
+    await recordWebhookCertFetch().catch((error: unknown) => {
+      console.warn(
+        "[paypal-emulator] could not note the signing certificate fetch",
+        error,
+      );
+    });
+  }
   return {
     status: 200,
     body: certPem,
@@ -825,7 +853,27 @@ export function handleGetWebhookCert(id: string): EmulatorResponse {
 
 // ─── Webhook signature verification ─────────────────────────────────────────────
 
-export function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
+/**
+ * `POST /v1/notifications/verify-webhook-signature`, answered by recomputing
+ * the signature (see below), with two additions that never touch the wire
+ * body (#1268):
+ *
+ *   • on FAILURE, the `x-paypal-emulator-verification-reason` header names
+ *     why (lib/emulator/verification-diagnosis.ts). Worked out only after
+ *     the verdict is FAILURE, so a SUCCESS costs no extra read;
+ *   • a call that arrived over HTTP (`headers` present) and carries no
+ *     PayPal Emulator origin is the developer's handler asking, so the
+ *     delivery it names is stamped with the verdict. An in-process caller
+ *     passes no headers, and the proxy passes the origin of a call PayPal
+ *     Emulator sent itself (the API Explorer, a workflow), so neither
+ *     stamps.
+ *
+ * A request missing a field still answers the 400 below, with neither.
+ */
+export async function handleVerifyWebhookSignature(
+  body: Json,
+  headers?: Headers,
+): Promise<EmulatorResponse> {
   // All seven fields are required at real PayPal, and an emulator that
   // answers SUCCESS to a request missing four of them is the worst possible
   // lie: the integration ships a verification call that can never pass.
@@ -868,9 +916,7 @@ export function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
   ]);
   if (invalid) return invalid;
 
-  const transmissionId = asString(body.transmission_id);
-  const transmissionTime = asString(body.transmission_time);
-  const transmissionSig = asString(body.transmission_sig);
+  const postback = readVerifyPostback(body);
 
   // Two schemes, and the delivery itself says which one it wears. A cert_url
   // pointing at the emulator's certificate route means the certificate
@@ -888,23 +934,28 @@ export function handleVerifyWebhookSignature(body: Json): EmulatorResponse {
   // The algorithm has to say SHA256withRSA as well: a delivery claiming some
   // other algorithm was not signed the way this scheme verifies.
   const ok =
-    isEmulatorCertUrl(asString(body.cert_url)) &&
-    asString(body.auth_algo) === PAYPAL_AUTH_ALGO
+    isEmulatorCertUrl(postback.certUrl) &&
+    postback.authAlgo === PAYPAL_AUTH_ALGO
       ? verifyCertDelivery({
-          transmissionId,
-          transmissionTime,
-          transmissionSig,
-          webhookId: asString(body.webhook_id),
-          rawBody: JSON.stringify(body.webhook_event),
+          transmissionId: postback.transmissionId,
+          transmissionTime: postback.transmissionTime,
+          transmissionSig: postback.transmissionSig,
+          webhookId: postback.webhookId,
+          rawBody: JSON.stringify(postback.webhookEvent),
         })
       : verifyWebhookDelivery({
-          transmissionId,
-          transmissionTime,
-          transmissionSig,
-          webhookEvent: body.webhook_event,
+          transmissionId: postback.transmissionId,
+          transmissionTime: postback.transmissionTime,
+          transmissionSig: postback.transmissionSig,
+          webhookEvent: postback.webhookEvent,
         });
+  const reason = ok ? null : await explainVerificationFailure(postback);
+  if (headers && !parsePayPalEmulatorOrigin(headers.get(ORIGIN_HEADER))) {
+    await stampHandlerVerdict(postback, ok ? "verified" : "failed", reason);
+  }
   return {
     status: 200,
     body: { verification_status: ok ? "SUCCESS" : "FAILURE" },
+    ...(reason ? { headers: { [VERIFICATION_REASON_HEADER]: reason } } : {}),
   };
 }

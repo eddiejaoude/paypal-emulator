@@ -1,20 +1,25 @@
 import "server-only";
 
 import type { Row } from "@libsql/client";
-import { getDb } from "./db";
+import { getDb, WEBHOOK_CERT_FETCHED_KEY } from "./db";
 import {
   FORWARD_BLOCK_REASONS,
   isFaultCase,
   isProcessedReason,
+  isVerificationFailureReason,
   type DeliveryOrigin,
   type EventVerification,
   type FaultCase,
   type ForwardAttemptResponse,
   type ForwardBlockReason,
   type ForwardTrigger,
+  type HandlerVerification,
+  type HandlerVerificationState,
   type ProcessedReason,
   type ProcessRecord,
+  type VerificationFailureReason,
 } from "./webhook-policy";
+import { inFlightForward } from "./forward";
 import { isMockEvent } from "./webhook-health";
 import { MOCK_EVENT_ID_PREFIX } from "./sample-ids";
 import { parseEnum, parseJson } from "./row-parse";
@@ -67,6 +72,13 @@ export interface ForwardAttempt {
    * so only the reads that go through rowToEvent (the drawer's) carry it.
    */
   response?: ForwardAttemptResponse;
+  /**
+   * The handler's own postback verdict on this delivery, reached while this
+   * attempt was on the wire (lib/forward.ts, #1268). Never stored with the
+   * attempt: addAttempt and addEvent move it onto the row's
+   * handler_verification columns, where every other verdict lands.
+   */
+  handlerVerification?: HandlerVerification;
 }
 
 /**
@@ -163,6 +175,15 @@ export interface ReceivedEventSummary {
    * rate.
    */
   faultCase?: FaultCase | null;
+  /**
+   * What PayPal Emulator saw the developer's HANDLER do about this delivery's
+   * signature (#1268): its verify-webhook-signature answer, or a certificate
+   * fetch while the delivery was in flight. Null when nothing was seen.
+   * Never written by the insert paths: only recordHandlerVerification and
+   * the attempt writes stamp it, so a sample re-base or a poller re-upsert
+   * leaves it alone.
+   */
+  handlerVerification?: HandlerVerification | null;
 }
 
 /** A stored delivery with the bytes PayPal sent — the drawer's shape. */
@@ -264,7 +285,35 @@ const PRUNABLE = `verification NOT IN ('verified', 'paypal-emulator-signed', 'po
 const EVENT_COLUMNS = `id, type, received_at, forwarded, attempts,
   verification, delivery_origin, forward_block_reason, processed_state,
   processed_reason, verification_webhook_id, resource_id, resource_type,
-  related_order_id, related_subscription_id, fault_case`;
+  related_order_id, related_subscription_id, fault_case,
+  handler_verification, handler_verification_at, handler_verification_reason`;
+
+const HANDLER_VERIFICATION_STATES: readonly HandlerVerificationState[] = [
+  "verified",
+  "failed",
+  "self-verified",
+];
+
+/**
+ * The stored stamp, or null. An unknown state or a missing time reads as no
+ * stamp, and an unknown reason as none, as the other columns' unknown names
+ * do, so an older or damaged row never breaks the feed read.
+ */
+function rowToHandlerVerification(row: Row): HandlerVerification | null {
+  const stored = String(row.handler_verification ?? "");
+  const state = HANDLER_VERIFICATION_STATES.find((known) => known === stored);
+  const at = row.handler_verification_at
+    ? String(row.handler_verification_at)
+    : "";
+  if (!state || !at) return null;
+  const reason = String(row.handler_verification_reason ?? "");
+  return {
+    state,
+    at,
+    reason:
+      state === "failed" && isVerificationFailureReason(reason) ? reason : null,
+  };
+}
 
 function rowToEventSummary(row: Row): ReceivedEventSummary {
   const fault = row.fault_case ? String(row.fault_case) : "";
@@ -307,6 +356,7 @@ function rowToEventSummary(row: Row): ReceivedEventSummary {
     // An unknown name reads as an ordinary delivery rather than failing
     // the whole feed read, as parseEnum does for the columns above.
     faultCase: isFaultCase(fault) ? fault : null,
+    handlerVerification: rowToHandlerVerification(row),
   };
 }
 
@@ -344,10 +394,12 @@ function splitAttempts(attempts: readonly ForwardAttempt[]): {
   responses: string;
 } {
   const responses: Record<string, ForwardAttemptResponse> = {};
-  const bare = attempts.map(({ response, ...attempt }, index) => {
-    if (response) responses[String(index)] = response;
-    return attempt;
-  });
+  const bare = attempts.map(
+    ({ response, handlerVerification: _verdict, ...attempt }, index) => {
+      if (response) responses[String(index)] = response;
+      return attempt;
+    },
+  );
   return {
     attempts: JSON.stringify(bare),
     responses: JSON.stringify(responses),
@@ -548,10 +600,17 @@ export function eventUpserts(events: ReceivedEvent[]) {
  * The emulator calls this once per event it fires, so that is when the
  * delivery reaches the health history. The seeder writes through addEvents,
  * and its fixed-id samples are excluded by id regardless.
+ *
+ * The emulator also stores a delivery's FIRST attempt through here, after
+ * the handler answered it, so each attempt's handler verdict lands here as
+ * it does in addAttempt (#1268).
  */
 export async function addEvent(event: ReceivedEvent): Promise<void> {
   const db = await getDb();
   await db.execute(eventUpsert(event));
+  for (const attempt of event.attempts) {
+    await stampFromAttempt(event.id, attempt);
+  }
   await recordHealthSamples(storedDeliverySamples(event));
 }
 
@@ -1184,6 +1243,9 @@ export async function getSampleDeliveries(): Promise<ReceivedEvent[]> {
  * `json_array_length(attempts)` there is the index the attempt is appended
  * at, and two concurrent appends can never file an answer under the other's
  * attempt.
+ *
+ * What the handler did about the signature while the attempt was on the
+ * wire is stamped right after (stampFromAttempt, #1268).
  */
 export async function addAttempt(
   id: string,
@@ -1192,7 +1254,7 @@ export async function addAttempt(
   const db = await getDb();
   const accepted =
     attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
-  const { response, ...bare } = attempt;
+  const { response, handlerVerification: _verdict, ...bare } = attempt;
   const answer = response ? JSON.stringify(response) : null;
   const result = await db.execute({
     sql: `UPDATE webhook_events
@@ -1207,12 +1269,178 @@ export async function addAttempt(
            WHERE id = ?`,
     args: [JSON.stringify(bare), answer, answer, accepted ? 1 : 0, id],
   });
+  if (result.rowsAffected === 0) return;
+  await stampFromAttempt(id, attempt);
   // Every attempt is one handler answer in the health history (#353), in the
   // bucket of the attempt itself: a retry an hour later is evidence about
   // the handler an hour later.
-  if (result.rowsAffected > 0 && !isMockEvent({ id })) {
+  if (!isMockEvent({ id })) {
     await recordHealthSamples([attemptHealthSample(attempt)]);
   }
+}
+
+// ─── The handler's own verification (#1268) ──────────────────────────────────
+
+/**
+ * Stamp what the handler did about the signature while one attempt was on
+ * the wire, once that attempt is stored.
+ *
+ * A postback verdict the attempt carries (lib/forward.ts) is written as is:
+ * the latest postback wins, whichever way it went. Then, for an attempt the
+ * handler accepted 2xx, a certificate fetch inside the attempt's window
+ * (from `timestamp - latencyMs`, when the request went out, to `timestamp`)
+ * is PayPal's self-verification method: `self-verified`, written only where
+ * nothing is stamped yet, so it never overwrites a postback verdict. A
+ * handler caches the certificate, so later deliveries cannot be told apart
+ * this way, and are not stamped.
+ */
+async function stampFromAttempt(
+  id: string,
+  attempt: ForwardAttempt,
+): Promise<void> {
+  const db = await getDb();
+  const verdict = attempt.handlerVerification;
+  if (verdict) {
+    await db.execute({
+      sql: `UPDATE webhook_events
+               SET handler_verification = ?, handler_verification_at = ?,
+                   handler_verification_reason = ?
+             WHERE id = ?`,
+      args: [verdict.state, verdict.at, verdict.reason, id],
+    });
+  }
+  const accepted =
+    attempt.status !== null && attempt.status >= 200 && attempt.status < 300;
+  const sentAt = Date.parse(attempt.timestamp) - attempt.latencyMs;
+  if (!accepted || !Number.isFinite(sentAt)) return;
+  await db.execute({
+    sql: `UPDATE webhook_events
+             SET handler_verification = 'self-verified',
+                 handler_verification_at = (
+                   SELECT value FROM paypal_emulator_config WHERE key = ?),
+                 handler_verification_reason = NULL
+           WHERE id = ?
+             AND handler_verification IS NULL
+             AND EXISTS (SELECT 1 FROM paypal_emulator_config
+                          WHERE key = ? AND value >= ? AND value <= ?)`,
+    args: [
+      WEBHOOK_CERT_FETCHED_KEY,
+      id,
+      WEBHOOK_CERT_FETCHED_KEY,
+      new Date(sentAt).toISOString(),
+      attempt.timestamp,
+    ],
+  });
+}
+
+/**
+ * Stamp the handler's verify-webhook-signature verdict on the delivery it
+ * names, and report whether one was stamped.
+ *
+ * Only a delivery one of whose forwards carried `transmissionId` is ever
+ * stamped: that is what makes the call the HANDLER's. PayPal Emulator's own
+ * checks before a forward (lib/webhook-ingest.ts) name a transmission id no
+ * forward has carried yet, and so does any id the handler never received.
+ *
+ * A forward still on the wire (the usual case: a handler verifies before it
+ * answers) has no stored attempt yet, so the verdict is parked on it and
+ * lands with its attempt (stampFromAttempt). Otherwise the stored row is
+ * stamped now. Either way the latest postback wins: a SUCCESS after a
+ * FAILURE replaces it, and so does the reverse.
+ */
+export async function recordHandlerVerification(input: {
+  transmissionId: string;
+  eventId: string;
+  verdict: "verified" | "failed";
+  reason: VerificationFailureReason | null;
+}): Promise<boolean> {
+  if (!input.transmissionId || !input.eventId) return false;
+  const stamp: HandlerVerification = {
+    state: input.verdict,
+    at: nowIso(),
+    reason: input.verdict === "failed" ? input.reason : null,
+  };
+  const inFlight = inFlightForward(input.transmissionId);
+  if (inFlight && payloadEventId(inFlight.rawBody) === input.eventId) {
+    inFlight.verdict = stamp;
+    return true;
+  }
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `UPDATE webhook_events
+             SET handler_verification = ?, handler_verification_at = ?,
+                 handler_verification_reason = ?
+           WHERE (id = ? OR payload_event_id = ?)
+             AND EXISTS (SELECT 1 FROM json_each(webhook_events.attempts)
+                          WHERE json_extract(value, '$.transmissionId') = ?)`,
+    args: [
+      stamp.state,
+      stamp.at,
+      stamp.reason,
+      input.eventId,
+      input.eventId,
+      input.transmissionId,
+    ],
+  });
+  return result.rowsAffected > 0;
+}
+
+/**
+ * Note that the developer's handler fetched the signing certificate just
+ * now (`GET /v1/notifications/certs/{id}` over HTTP). Per database, like
+ * every other fact the first-session card reads, and cleared by a reset
+ * (resetAllPayPalEmulatorData in lib/sync-store.ts).
+ */
+export async function recordWebhookCertFetch(): Promise<void> {
+  const db = await getDb();
+  await db.execute({
+    sql: `INSERT INTO paypal_emulator_config (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = MAX(value, excluded.value)`,
+    args: [WEBHOOK_CERT_FETCHED_KEY, nowIso()],
+  });
+}
+
+/** When the handler last fetched the signing certificate, or null. */
+export async function readWebhookCertFetchedAt(): Promise<string | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT value FROM paypal_emulator_config WHERE key = ? LIMIT 1`,
+    args: [WEBHOOK_CERT_FETCHED_KEY],
+  });
+  const value = result.rows[0]?.value;
+  return typeof value === "string" ? value : null;
+}
+
+/**
+ * Whether the handler has verified a real delivery, by postback or by the
+ * certificate: the first-session card's verify tick. Seeded MOCK-RCV-*
+ * samples never count.
+ */
+export async function hasHandlerVerifiedDelivery(): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT 1 FROM webhook_events
+           WHERE handler_verification IN ('verified', 'self-verified')
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+           LIMIT 1`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
+  });
+  return result.rows.length > 0;
+}
+
+/** The most recent stamp on a real delivery, or null for none. */
+export async function latestHandlerVerification(): Promise<HandlerVerificationState | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT handler_verification FROM webhook_events
+           WHERE handler_verification IS NOT NULL
+             AND id NOT LIKE ? ${LIKE_ESCAPE}
+           ORDER BY handler_verification_at DESC
+           LIMIT 1`,
+    args: [likeStartsWith(MOCK_EVENT_ID_PREFIX)],
+  });
+  const stored = String(result.rows[0]?.handler_verification ?? "");
+  return HANDLER_VERIFICATION_STATES.find((state) => state === stored) ?? null;
 }
 
 /**

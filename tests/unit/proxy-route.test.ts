@@ -289,6 +289,75 @@ describe("forwarding to PayPal's sandbox", () => {
     expect(loggedTarget()).toBe("sandbox");
   });
 
+  /** The handler-verification stamps the proxy asked the store to write. */
+  function stamps(): unknown[][] {
+    return hoisted.executed
+      .filter((statement) =>
+        statement.sql.includes("SET handler_verification = ?"),
+      )
+      .map((statement) => statement.args);
+  }
+
+  const SANDBOX_POSTBACK = JSON.stringify({
+    transmission_id: "8b2fd090-real-paypal",
+    webhook_event: { id: "WH-1268-SANDBOX" },
+  });
+
+  it("stamps PayPal's verdict on the delivery a handler's call names, with no reason (#1268)", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ verification_status: "FAILURE" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const res = await post(
+      proxyRequest("v1/notifications/verify-webhook-signature", {
+        headers: { "content-type": "application/json" },
+        body: SANDBOX_POSTBACK,
+      }),
+    );
+
+    // PayPal's answer, untouched: no reason, because PayPal gives none.
+    expect(await res.json()).toEqual({ verification_status: "FAILURE" });
+    expect(res.headers.get("x-paypal-emulator-verification-reason")).toBeNull();
+    expect(stamps()).toEqual([
+      [
+        "failed",
+        expect.any(String),
+        null,
+        "WH-1268-SANDBOX",
+        "WH-1268-SANDBOX",
+        "8b2fd090-real-paypal",
+      ],
+    ]);
+  });
+
+  it("stamps nothing for PayPal Emulator's own sender, and never tells PayPal who it was", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ verification_status: "SUCCESS" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    await post(
+      proxyRequest("v1/notifications/verify-webhook-signature", {
+        headers: {
+          "content-type": "application/json",
+          "x-paypal-emulator-origin": "explorer",
+        },
+        body: SANDBOX_POSTBACK,
+      }),
+    );
+
+    expect(stamps()).toEqual([]);
+    const sent = fetchMock.mock.calls[0]?.[1] as {
+      headers: Record<string, string>;
+    };
+    expect(Object.keys(sent.headers)).not.toContain("x-paypal-emulator-origin");
+  });
+
   it("forwards the OAuth exchange", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ token_type: "Bearer" }), {
@@ -792,7 +861,7 @@ describe("the answer's headers on the recorded row (#1220)", () => {
     });
   });
 
-  it("stores the poll-mode verification marker on the answer PayPal Emulator gives itself", async () => {
+  it("stores the poll-mode verification marker, and why it failed, on the answer PayPal Emulator gives itself", async () => {
     const res = await post(
       proxyRequest("v1/notifications/verify-webhook-signature", {
         headers: { "content-type": "application/json" },
@@ -807,9 +876,13 @@ describe("the answer's headers on the recorded row (#1220)", () => {
 
     expect(res.status).toBe(200);
     expect(fetchMock).not.toHaveBeenCalled();
+    // No delivery carries WH-1220, which is the first reason that applies
+    // (#1268); the body stays PayPal's own.
+    expect(await res.json()).toEqual({ verification_status: "FAILURE" });
     expect(loggedResponseHeaders()).toEqual({
       "content-type": "application/json",
       "x-paypal-emulator-verified-by": "paypal-emulator-poll-signature",
+      "x-paypal-emulator-verification-reason": "unknown-event",
     });
   });
 });

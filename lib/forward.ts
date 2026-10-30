@@ -6,6 +6,7 @@ import {
   NON_TEXT_BODY_PLACEHOLDER,
   type FaultCase,
   type ForwardAttemptResponse,
+  type HandlerVerification,
 } from "@/lib/webhook-policy";
 import { nowIso } from "@/lib/now";
 import {
@@ -279,6 +280,54 @@ export interface ForwardResult {
   attempt: ForwardAttempt;
 }
 
+// ─── Forwards on the wire (#1268) ────────────────────────────────────────────
+//
+// A handler verifies a delivery WHILE it handles it: it calls
+// verify-webhook-signature (or fetches the signing certificate) and only then
+// answers 2xx. At that moment the attempt is not stored yet, and for the first
+// delivery of an emulator event neither is the row: both are written once the
+// handler has answered. So the forward itself is what the verify call has to
+// find, and this map is where it looks.
+//
+// Keyed by the transmission id the forward carries, the one id a postback
+// repeats from the delivery's headers. Process-global like the emulator's
+// idempotency cache (app/api/mock/[...path]/route.ts), because the handler's
+// verify call arrives as a separate request to the same process.
+
+/** One forward that has been sent and not yet answered. */
+export interface InFlightForward {
+  readonly transmissionId: string;
+  /** The headers on the wire, PayPal's and PayPal Emulator's markers. */
+  readonly headers: Readonly<Record<string, string>>;
+  /** The exact body on the wire. */
+  readonly rawBody: string;
+  /**
+   * The handler's postback verdict on this delivery, the latest call
+   * winning, until forwardToApp hands it to the attempt it returns.
+   */
+  verdict: HandlerVerification | null;
+}
+
+const globalForForwards = globalThis as unknown as {
+  __paypalEmulatorInFlightForwards?: Map<string, InFlightForward>;
+};
+
+function inFlightForwardMap(): Map<string, InFlightForward> {
+  return (globalForForwards.__paypalEmulatorInFlightForwards ??= new Map());
+}
+
+/** The forward on the wire right now that carries this transmission id. */
+export function inFlightForward(
+  transmissionId: string,
+): InFlightForward | undefined {
+  return inFlightForwardMap().get(transmissionId);
+}
+
+/** Every forward on the wire right now. A handful at most. */
+export function inFlightForwards(): InFlightForward[] {
+  return [...inFlightForwardMap().values()];
+}
+
 /**
  * POST a delivery. `timeoutMs` is the deadline, FORWARD_TIMEOUT_MS unless a
  * `receiver-timeout` fault case asks for a shorter one, or the tunnel path
@@ -298,12 +347,54 @@ export interface ForwardResult {
  * The attempt records which delivery went out, read from the headers that
  * went on the wire, so every path labels its attempts the same way and the
  * feed can tell PayPal's redelivery from the original and from a retry.
+ *
+ * While it is on the wire the forward is findable by its transmission id
+ * (inFlightForward above). A verdict the handler's postback reached in that
+ * window comes back on the attempt as `handlerVerification`, and the store
+ * applies it when the attempt is written (addAttempt and addEvent in
+ * lib/webhook-store.ts). A second forward with the same transmission id
+ * replaces the first in the map and is the one a verify call finds; each
+ * removes only its own entry, as the emulator's idempotency reservations do.
  */
 export async function forwardToApp(
   targetUrl: string,
   headers: Record<string, string>,
   body: string,
   timeoutMs: number = FORWARD_TIMEOUT_MS,
+): Promise<ForwardResult> {
+  const transmissionId = headers["paypal-transmission-id"];
+  if (!transmissionId) {
+    return postDelivery(targetUrl, headers, body, timeoutMs);
+  }
+  const entry: InFlightForward = {
+    transmissionId,
+    headers,
+    rawBody: body,
+    verdict: null,
+  };
+  const forwards = inFlightForwardMap();
+  forwards.set(transmissionId, entry);
+  try {
+    const result = await postDelivery(targetUrl, headers, body, timeoutMs);
+    return entry.verdict
+      ? {
+          ...result,
+          attempt: { ...result.attempt, handlerVerification: entry.verdict },
+        }
+      : result;
+  } finally {
+    if (forwards.get(transmissionId) === entry) {
+      forwards.delete(transmissionId);
+    }
+  }
+}
+
+/** The POST itself, and the attempt it records. */
+async function postDelivery(
+  targetUrl: string,
+  headers: Record<string, string>,
+  body: string,
+  timeoutMs: number,
 ): Promise<ForwardResult> {
   const start = Date.now();
   const sent: Pick<ForwardAttempt, "transmissionId" | "trigger"> = {
