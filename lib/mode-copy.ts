@@ -170,6 +170,17 @@ export const DEV_SERVER_NEXT_STEP =
   "Check that the dev server is still running and send again.";
 
 /**
+ * The next step after an approval names an order or subscription that is
+ * not there: the approval page (app/actions/approval.ts, beside the
+ * handler's "Order <id> not found") and the MCP `cancel_approval` tool
+ * (lib/emulator/handlers/approve.ts) both append it, as the approval card's
+ * own not-found copy does (components/approval/approval-card.tsx), so a
+ * reader is told what to do as well as what happened (#495, #1185 review).
+ */
+export const APPROVAL_NOT_FOUND_NEXT_STEP =
+  "It may have been removed by a data reset: create it again and open its approve link.";
+
+/**
  * The path PayPal Emulator's MCP endpoint answers on (app/api/mcp/route.ts). Shared by
  * the toolbar toggle, which shows it under the browser's origin, and the
  * startup wiring block (lib/startup-wiring.ts), which prints it under

@@ -783,7 +783,8 @@ describe("dispute and buyer approval offline", () => {
     // which names no id (#1185).
     expect(await approval.approveOrderAction("ORD-NO-SUCH-TOKEN")).toEqual({
       success: false,
-      error: "Order ORD-NO-SUCH-TOKEN not found",
+      error:
+        "Order ORD-NO-SUCH-TOKEN not found. It may have been removed by a data reset: create it again and open its approve link.",
     });
   });
 

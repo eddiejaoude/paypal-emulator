@@ -28,6 +28,7 @@ import {
   type IgnoredReturnUrl,
 } from "@/lib/approval-redirect";
 import { errorBodyMessage } from "@/lib/paypal-errors";
+import { APPROVAL_NOT_FOUND_NEXT_STEP } from "@/lib/mode-copy";
 
 export type ApproveOrderResult = ActionResult<{
   /**
@@ -83,8 +84,10 @@ export async function approveOrderAction(
     // The approve handler's notFound (lib/emulator/wire.ts) names the id in
     // `message` ("Order ORD-… not found"); its `details` carry PayPal's
     // generic sentence, which names nothing. Which id was wrong is the
-    // useful half for the page and for an agent's approve tool (#1185).
-    return fail(message);
+    // useful half for the page and for an agent's approve tool (#1185), and
+    // the next step is the approval card's own (#495: a refusal here says
+    // what to do, not only what failed).
+    return fail(`${message}. ${APPROVAL_NOT_FOUND_NEXT_STEP}`);
   }
   if (res.status !== 200) {
     return fail(errorBodyMessage(res.body, APPROVAL_REFUSED));
