@@ -1784,6 +1784,10 @@ const TIMESTAMP_TABLES = [
   },
   { table: "subscribers", key: "id", columns: ["created_at", "first_seen_at"] },
   { table: "synced_plans", key: "id", columns: ["created_at"] },
+  // Products and webhook endpoints joined in #911: both lists order by
+  // `created_at` as TEXT too.
+  { table: "synced_products", key: "id", columns: ["created_at"] },
+  { table: "synced_webhook_endpoints", key: "id", columns: ["created_at"] },
 ] as const;
 
 /**

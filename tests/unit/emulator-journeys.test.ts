@@ -42,7 +42,6 @@ import { tempDataDir } from "../support/temp-data-dir";
 import { JOURNEY_CATALOG } from "@/lib/journey-catalog";
 import { MOCK_REQUEST_ID_PREFIX } from "@/lib/sample-ids";
 import type * as JourneysModule from "@/lib/emulator/journeys";
-import type * as SyncStoreModule from "@/lib/sync-store";
 import { at } from "../support/at";
 
 tempDataDir("journeys", {
@@ -50,8 +49,24 @@ tempDataDir("journeys", {
   credentials: false,
   noForwardUrl: true,
 });
-let journeys: typeof JourneysModule;
-let store: typeof SyncStoreModule;
+
+// Imported at module level, after the call above, not in the beforeAll
+// below: loading the journeys, proxy and emulator route graph is nearly all
+// of this file's setup, and a hook is timed while module evaluation is not
+// (vitest has testTimeout and hookTimeout, no import timeout). Inside the
+// hook it took 3.3s to 9.8s of the 10s hookTimeout across 19 loaded runs
+// (1-minute load averages 42 to 230 on 14 cores), 97% or more of it these
+// imports and at most 0.3s the seed, and a 20th run failed with "Hook timed
+// out in 10000ms" before the first import returned (#937). Same shape as
+// paypal-read-model.test.ts. Still after tempDataDir: the emulator route
+// reads the data directory this file redirected, and the forward base has to
+// be the one the proxy will really dial.
+const journeys = await import("@/lib/emulator/journeys");
+const store = await import("@/lib/sync-store");
+const { seedOfflineData } = await import("@/lib/emulator/seed");
+const { getApiBase } = await import("@/lib/env");
+const proxy = await import("@/app/api/paypal/[...path]/route");
+const emulator = await import("@/app/api/mock/[...path]/route");
 
 /** The handlers one route exports, by the methods a journey sends. */
 type RouteHandlers = Record<string, (req: Request) => Promise<Response>>;
@@ -68,18 +83,9 @@ type Intercept = (method: string, url: string) => Response | null;
 let intercept: Intercept | null = null;
 
 beforeAll(async () => {
-  journeys = await import("@/lib/emulator/journeys");
-  store = await import("@/lib/sync-store");
   // The sample dataset gives subscriber-lifecycle a real plan to bill.
-  const { seedOfflineData } = await import("@/lib/emulator/seed");
   await seedOfflineData("manual");
 
-  // Deferred like the modules above: the emulator route reads the data
-  // directory this file redirected, and the forward base has to be the one
-  // the proxy will really dial.
-  const { getApiBase } = await import("@/lib/env");
-  const proxy = await import("@/app/api/paypal/[...path]/route");
-  const emulator = await import("@/app/api/mock/[...path]/route");
   const served: { base: string; handlers: RouteHandlers }[] = [
     {
       base: PROXY_BASE,

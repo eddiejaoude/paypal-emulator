@@ -65,15 +65,12 @@ describe("redactForStorage — OAuth token exchange", () => {
     // `toString`, `hasOwnProperty` and `valueOf` were already masked before
     // the fix: lowercased, they are no longer Object.prototype members. They
     // stay as a guard in case the lowercasing ever changes.
-    // `__proto__` is left out: the copy drops that field before the lookup
-    // can be observed (#777).
-    const inherited = {
-      constructor: "c",
-      Constructor: "C",
-      toString: "t",
-      hasOwnProperty: "h",
-      valueOf: "v",
-    };
+    // `__proto__` arrives through JSON.parse so it is an own field, as it is
+    // in a real body; the copy used to drop it through the setter (#777).
+    const inherited = JSON.parse(
+      '{"__proto__":"p","constructor":"c","Constructor":"C",' +
+        '"toString":"t","hasOwnProperty":"h","valueOf":"v"}',
+    ) as Record<string, string>;
     const { responseBody } = redactForStorage({
       path: "/v1/oauth2/token",
       requestBody: "",
@@ -372,13 +369,8 @@ describe("redactForStorage — every other path", () => {
   it("boundary: leaves fields named after keys every object inherits alone", () => {
     // SECRET_KEYS is an object literal, so a bare index found Object's own
     // members and masked a field named `constructor` or `__proto__` (#719).
-    // Only the form body carries `__proto__`: the JSON copy in maskJsonValue
-    // drops that field before the lookup can be observed (#777).
-    const json = JSON.stringify({
-      constructor: "c",
-      toString: "t",
-      hasOwnProperty: "h",
-    });
+    const json =
+      '{"__proto__":"p","constructor":"c","toString":"t","hasOwnProperty":"h"}';
     const form = "__proto__=p&constructor=c&toString=t&hasOwnProperty=h";
     for (const requestBody of [json, form]) {
       expect(
@@ -389,6 +381,33 @@ describe("redactForStorage — every other path", () => {
         }).requestBody,
       ).toBe(requestBody);
     }
+  });
+
+  it("boundary: keeps a __proto__ field as data instead of dropping it", () => {
+    // The copy assigned `out[key] = …`, which hit Object.prototype's setter:
+    // a string was ignored and the field vanished from the log (#777).
+    expect(
+      redactForStorage({
+        path: "/v2/checkout/orders",
+        requestBody: '{"__proto__":"x","id":"1"}',
+        responseBody: "",
+      }).requestBody,
+    ).toBe('{"__proto__":"x","id":"1"}');
+  });
+
+  it("boundary: masks a credential inside an object-valued __proto__", () => {
+    // An object value used to become the copy's prototype, so the field and
+    // everything under it vanished; now it is walked and masked like any
+    // other member, and nothing reaches Object.prototype.
+    const { requestBody } = redactForStorage({
+      path: "/v2/checkout/orders",
+      requestBody: '{"__proto__":{"access_token":"tok","polluted":"yes"}}',
+      responseBody: "",
+    });
+    expect(requestBody).toBe(
+      `{"__proto__":{"access_token":"${MASK}","polluted":"yes"}}`,
+    );
+    expect(Object.hasOwn(Object.prototype, "polluted")).toBe(false);
   });
 });
 

@@ -126,7 +126,13 @@ function isSecretKey(
   return name === "number" && parentKey?.toLowerCase() === "card";
 }
 
-/** Recursively replace credential-bearing values, leaving the shape intact. */
+/**
+ * Recursively replace credential-bearing values, leaving the shape intact.
+ *
+ * Copies go through Object.fromEntries, which defines own properties: a
+ * parsed `__proto__` field stays data. `out[key] = …` would hit
+ * Object.prototype's setter instead and silently drop the field.
+ */
 function maskJsonValue(
   value: unknown,
   parentKey: string | null,
@@ -136,15 +142,14 @@ function maskJsonValue(
     return value.map((item) => maskJsonValue(item, parentKey, alsoSecret));
   }
   if (typeof value === "object" && value !== null) {
-    const out: Record<string, unknown> = {};
-    for (const [key, child] of Object.entries(
-      value as Record<string, unknown>,
-    )) {
-      out[key] = isSecretKey(key, parentKey, alsoSecret)
-        ? MASK
-        : maskJsonValue(child, key, alsoSecret);
-    }
-    return out;
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, child]) => [
+        key,
+        isSecretKey(key, parentKey, alsoSecret)
+          ? MASK
+          : maskJsonValue(child, key, alsoSecret),
+      ]),
+    );
   }
   return value;
 }
@@ -230,14 +235,16 @@ function maskBody(body: string, rule: BodyRule): string {
     // Not JSON — the form and free-text paths below handle it.
   }
   if (typeof parsed === "object" && parsed !== null) {
-    if (rule.visible && !Array.isArray(parsed)) {
+    const visible = rule.visible;
+    if (visible && !Array.isArray(parsed)) {
       const whole = parsed as Record<string, unknown>;
-      const out: Record<string, unknown> = {};
-      for (const [key, child] of Object.entries(whole)) {
-        out[key] = rule.visible(key, whole)
-          ? maskJsonValue(child, key, alsoSecret)
-          : MASK;
-      }
+      // fromEntries as in maskJsonValue: a parsed `__proto__` stays data.
+      const out = Object.fromEntries(
+        Object.entries(whole).map(([key, child]) => [
+          key,
+          visible(key, whole) ? maskJsonValue(child, key, alsoSecret) : MASK,
+        ]),
+      );
       return JSON.stringify(out);
     }
     return JSON.stringify(maskJsonValue(parsed, null, alsoSecret));

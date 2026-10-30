@@ -698,7 +698,7 @@ const AUTHORIZATION_CAPTURE_RUN_848: SandboxComparison = {
     "a partial capture, a capture reaching the authorized amount reads " +
     "`final_capture` true, 0.00 and 10.005 are CANNOT_BE_ZERO_OR_NEGATIVE " +
     "and DECIMAL_PRECISION, and each capture's `up` link names the " +
-    "authorization where the emulator's names the order (#916). Measured " +
+    "authorization, as the emulator's does since #916. Measured " +
     "by hand on #691: capturing a DENIED card authorization is 422 " +
     "AUTHORIZATION_DENIED, as the emulator answers. Measured by hand on " +
     "#968 (2026-10-09), on a JPY 1000 authorization: JPY 10.5, 10.000 and " +
@@ -719,7 +719,7 @@ const AUTHORIZATION_READ_RUN_848: SandboxComparison = {
     "`network_transaction_reference`, `payee` and `processor_response`: " +
     "both recorded as known drift (#791). Measured by hand the same day: " +
     "sandbox keeps those links on a CAPTURED or VOIDED authorization too, " +
-    "where the emulator offers `self` and `up` alone (#917)",
+    "as the emulator does since #917",
 };
 
 /**
@@ -845,6 +845,60 @@ const AUTHORIZATION_VOID_RUN_847 = preferRun847(
     "RETURN=REPRESENTATION is read in any case, and a list naming it or " +
     "return=bogus answer 204 and are never refused.",
   AUTHORIZATION_VOID_RUN_691,
+);
+
+/**
+ * The credentialed Orders v2 run for #916 and #917, on 2026-10-29, executed
+ * on that branch and cited at f469b65, the integration/next-20 commit it was
+ * cut from, for the reason ORDERS_RUN_624 gives. A probe by hand the same
+ * day, on three 10.00 card authorizations, measured the same links on the
+ * order's read too (recorded on the pull request that closed both issues).
+ */
+const AUTHORIZATION_LINKS_RUN_916 = {
+  commit: "f469b65",
+  date: "2026-10-29",
+  run:
+    "credentialed Orders v2 run for #916 and #917 (executed on that " +
+    "branch and cited at f469b65, the integration/next-20 commit it was " +
+    "cut from): every authorization step green, the three new reads " +
+    "among them",
+} as const;
+
+/** A row's comparison under #916's run: what it adds, then what stood. */
+function authorizationLinksRun916(
+  adds: string,
+  before: SandboxComparison,
+): SandboxComparison {
+  return {
+    kind: "compared",
+    commit: AUTHORIZATION_LINKS_RUN_916.commit,
+    date: AUTHORIZATION_LINKS_RUN_916.date,
+    what: `${AUTHORIZATION_LINKS_RUN_916.run}. ${adds} Before it, ${before.what}`,
+  };
+}
+
+const AUTHORIZATION_CAPTURE_RUN_916 = authorizationLinksRun916(
+  "The whole capture's `up` link names the authorization on both " +
+    "surfaces, which the step asserts because the drift diff reads a " +
+    "link's rel and method, not its href.",
+  AUTHORIZATION_CAPTURE_RUN_847,
+);
+
+const CAPTURE_READ_RUN_916 = authorizationLinksRun916(
+  "An authorization's capture read on its own links `up` to the " +
+    "authorization and names it in `related_ids` beside the order, on " +
+    "both surfaces; sandbox adds `disbursement_mode`, recorded as known " +
+    "drift (#1310).",
+  MONEY_PATH_RUN_693,
+);
+
+const AUTHORIZATION_READ_RUN_916 = authorizationLinksRun916(
+  "A CAPTURED and a VOIDED authorization read 200 with their `capture` " +
+    "and `void` links on both surfaces; sandbox also offers " +
+    "`reauthorize`, and its voided read carries `payee` and " +
+    "`processor_response` but no `network_transaction_reference`: known " +
+    "drift (#791).",
+  AUTHORIZATION_READ_RUN_848,
 );
 
 const SUBSCRIPTION_CREATE_RUN_847 = preferRun847(
@@ -1579,7 +1633,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ],
     scenarios: [ORDERS],
     driftFields: ["keyPaths"],
-    sandbox: AUTHORIZATION_CAPTURE_RUN_847,
+    sandbox: AUTHORIZATION_CAPTURE_RUN_916,
   }),
   row({
     operation: "POST /v2/payments/authorizations/{id}/void",
@@ -1594,8 +1648,8 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     ungated: null,
     differences: [],
     scenarios: [ORDERS],
-    driftFields: [],
-    sandbox: MONEY_PATH_RUN_693,
+    driftFields: ["keyPaths"],
+    sandbox: CAPTURE_READ_RUN_916,
   }),
   row({
     operation: "GET /v2/payments/authorizations/{id}",
@@ -1603,7 +1657,7 @@ export const COMPATIBILITY_MATRIX: readonly MatrixRow[] = [
     differences: [],
     scenarios: [ORDERS],
     driftFields: ["keyPaths", "links"],
-    sandbox: AUTHORIZATION_READ_RUN_848,
+    sandbox: AUTHORIZATION_READ_RUN_916,
   }),
   row({
     operation: "GET /v2/payments/refunds/{id}",

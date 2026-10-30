@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { paintedContrast } from "./support/contrast";
-import { waitForRailHydrated } from "./support/nav-groups";
 import {
   waitForDashboardSkeleton,
+  waitForShellHydrated,
   waitForSoftNavigation,
 } from "./support/navigation";
 
@@ -57,7 +57,7 @@ test.describe("Folded rail sections", () => {
     page,
   }) => {
     await page.goto("/dashboard");
-    await waitForRailHydrated(page);
+    await waitForShellHydrated(page);
     const rail = page.locator("aside");
     const resources = rail.getByRole("button", { name: /^Resources/ });
     const observe = rail.getByRole("button", { name: /^Observe/ });

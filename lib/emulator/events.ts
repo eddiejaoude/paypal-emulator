@@ -301,7 +301,8 @@ export function buildResourcePayload(
 
   // ── Authorization events (intent=AUTHORIZE flow) ─────────────────────────
   // Like captures: resource.id is the AUTHORIZATION id; the order id travels
-  // in supplementary_data.related_ids.order_id.
+  // in supplementary_data.related_ids.order_id. The event's links are
+  // PayPal's sample's, not the API's (AuthorizationView in wire.ts).
   if (eventType.startsWith("PAYMENT.AUTHORIZATION.")) {
     return {
       resourceType: "authorization",
@@ -309,6 +310,7 @@ export function buildResourcePayload(
         authorizationId: authorizationIdFor(id),
         orderId: id,
         status: eventType.includes("VOIDED") ? "VOIDED" : "CREATED",
+        view: "event",
         amount,
         currency,
         createTime: now,
@@ -546,7 +548,9 @@ export function buildResourcePayload(
 
   // ── Default: PAYMENT.CAPTURE.COMPLETED / DECLINED / DENIED / PENDING ──────
   // A failed capture is DECLINED in Payments v2 and DENIED in v1; either name
-  // describes the same capture, whose own status field reads DECLINED.
+  // describes the same capture, whose own status field reads DECLINED. A
+  // capture of an AUTHORIZE order names its authorization, as its read does
+  // (captureFor in lib/emulator/handlers/payment-objects.ts).
   const isPending = eventType === WEBHOOK_EVENTS.CAPTURE_PENDING;
   const captureId = resource?.captureId ?? captureIdFor(id);
 
@@ -555,6 +559,9 @@ export function buildResourcePayload(
     payload: buildCapture({
       captureId,
       orderId: id,
+      ...(resource?.intent === "AUTHORIZE"
+        ? { authorizationId: authorizationIdFor(id) }
+        : {}),
       status:
         eventType.includes("DECLINED") || eventType.includes("DENIED")
           ? "DECLINED"

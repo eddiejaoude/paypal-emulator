@@ -387,7 +387,7 @@ test.describe("A long sandbox list on a Pixel 7", () => {
  * text any pager carries: INVOICING.INVOICE.PAID (#627). At 412px the hint and
  * the controls cannot share one row, and the count line has to be the side
  * that gives way. Before, the controls did: "Page 2 of 2" broke onto three
- * lines and "Next →" stacked its arrow under the word.
+ * lines and "Next" stacked its arrow under the word.
  *
  * This is a width check, which the header leaves to e2e/responsive.spec.ts,
  * and it lives here anyway for two reasons. The issue's acceptance criterion
@@ -471,13 +471,14 @@ test.describe("The Invoices pager on a Pixel 7", () => {
     });
     const count = pager.getByText("INVOICING.INVOICE.PAID");
     const current = pager.getByText(/^Page 2 of \d+$/);
-    const prev = pager.getByRole("link", { name: "← Prev" });
-    const next = pager.getByText("Next →");
+    const prev = pager.getByRole("link", { name: "Previous", exact: true });
+    // By text, not by role: on the last page Next is a disabled span.
+    const next = pager.getByText(/^Next\b/);
     await expect(current).toBeVisible();
 
     expect(await renderedLines(current), "Page 2 of N").toBe(1);
-    expect(await renderedLines(prev), "← Prev").toBe(1);
-    expect(await renderedLines(next), "Next →").toBe(1);
+    expect(await renderedLines(prev), "Previous").toBe(1);
+    expect(await renderedLines(next), "Next").toBe(1);
     // The squeeze went to the count line instead…
     expect(await renderedLines(count), "count line").toBeGreaterThan(1);
 

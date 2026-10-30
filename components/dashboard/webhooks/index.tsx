@@ -8,7 +8,11 @@
  */
 
 import React, { useCallback, useState } from "react";
-import type { WebhookEventSummary, WebhookEndpoint } from "@/types";
+import type {
+  WebhookEvent,
+  WebhookEventSummary,
+  WebhookEndpoint,
+} from "@/types";
 import type { DeleteWebhookResult } from "@/app/actions/webhook";
 import { ForwardStatus } from "@/components/dashboard/webhooks/forward-status";
 import { CoverageStrip } from "@/components/dashboard/webhooks/coverage-strip";
@@ -137,6 +141,13 @@ interface Props {
   /** Event to preselect in the drawer (from ?event= deep links). */
   initialEventId?: string | null;
   /**
+   * That event in full, read on the server with the page so the deep link
+   * opens on its content (`null` when the id names no event). Handed to the
+   * drawer for the open the URL asked for and no other: once that drawer
+   * closes, or a row is picked, every open from the feed fetches.
+   */
+  initialEvent?: WebhookEvent | null;
+  /**
    * Set while the feed holds the deliveries behind one count on the Health
    * page (#353): what the list is, how many it holds, and the query that
    * keeps it on paging. `total` above still counts every stored event, which
@@ -163,10 +174,24 @@ export function WebhooksClient({
   activeTunnelWebhookId,
   onDeleteEndpoint,
   initialEventId = null,
+  initialEvent,
   healthFilter = null,
 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
-  const closeDrawer = useCallback(() => setSelectedId(null), []);
+  // The server's copy is as old as the page load. A Retry forward in the
+  // deep-linked drawer re-reads the event and refreshes the page, but a row
+  // reopened before that refresh lands would remount on the stale copy, and
+  // a mounted drawer reads its seed once. So the seed is spent by the first
+  // close or pick, and from then on the drawer fetches like any other open.
+  const [seedSpent, setSeedSpent] = useState(false);
+  const closeDrawer = useCallback(() => {
+    setSeedSpent(true);
+    setSelectedId(null);
+  }, []);
+  const openEvent = useCallback((id: string) => {
+    setSeedSpent(true);
+    setSelectedId(id);
+  }, []);
 
   const {
     delivered,
@@ -260,7 +285,7 @@ export function WebhooksClient({
             acceptanceOf={acceptanceOf}
             seededSamples={seededSamples}
             filterParams={healthFilter?.params}
-            onSelect={setSelectedId}
+            onSelect={openEvent}
           />
         </div>
       </div>
@@ -269,6 +294,7 @@ export function WebhooksClient({
       {selectedId && (
         <EventDrawer
           eventId={selectedId}
+          initialEvent={seedSpent ? undefined : initialEvent}
           onClose={closeDrawer}
           overrideActive={overrideActive}
         />

@@ -132,7 +132,6 @@ test.describe("PAYPAL_EMULATOR_FORWARD_UNVERIFIED bypass", () => {
     await expect(
       dialog.getByText(/PAYPAL_EMULATOR_FORWARD_UNVERIFIED=true/),
     ).toBeVisible();
-    await page.keyboard.press("Escape");
   });
 
   test("the bypass is announced on the Webhooks page and in the header", async ({

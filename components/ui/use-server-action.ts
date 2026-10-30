@@ -226,8 +226,8 @@ export function useServerAction(
  * until Firefox 151 and WebKit 26.5 (whatwg/html#8392). So a caller whose
  * pressed control stays mounted at settle passes it as `own`
  * (settings-cassette.tsx, settings-credentials.tsx, first-session-dismiss.tsx,
- * leave-snapshot-button.tsx and sync-indicator.tsx do): focus already there
- * is not taken from anyone either. Without it,
+ * leave-snapshot-button.tsx, sync-indicator.tsx and sandbox-comparison.tsx
+ * do): focus already there is not taken from anyone either. Without it,
  * those browsers would silently withhold the restoration.
  *
  * Call it at the moment of focusing, not when the action was sent: the

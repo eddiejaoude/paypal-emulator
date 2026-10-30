@@ -276,6 +276,7 @@ describe("buildAuthorization", () => {
       authorizationId: "AUTH-AUT001",
       orderId: "ORD-AUT001",
       status: "CREATED",
+      view: "api",
       amount: 250,
       currency: "USD",
       createTime: NOW,
@@ -300,19 +301,65 @@ describe("buildAuthorization", () => {
     expect(rels(authorization)).toEqual(["self", "capture", "void", "up"]);
   });
 
-  it("drops capture and void once the authorization is closed", () => {
-    const voided = pin(
-      "authorization-voided",
+  /** An authorization of ORD-AUT002 in `status`, as `view` shapes it. */
+  function closed(
+    name: string,
+    status: "CAPTURED" | "VOIDED" | "DENIED",
+    view: "api" | "event",
+  ): Record<string, unknown> {
+    return pin(
+      name,
       buildAuthorization({
         authorizationId: "AUTH-AUT002",
         orderId: "ORD-AUT002",
-        status: "VOIDED",
+        status,
+        view,
         amount: 10,
         currency: "USD",
         createTime: NOW,
       }),
     );
-    expect(rels(voided)).toEqual(["self", "up"]);
+  }
+
+  it("keeps capture and void on a CAPTURED or VOIDED read, as sandbox does (#917)", () => {
+    // Measured on sandbox 2026-10-29: a read after a whole capture, after a
+    // partial capture and a void, and after a void alone each carried self,
+    // capture, void, reauthorize (not served, known drift) and up.
+    for (const status of ["CAPTURED", "VOIDED"] as const) {
+      const read = closed(
+        `authorization-${status.toLowerCase()}`,
+        status,
+        "api",
+      );
+      expect(rels(read)).toEqual(["self", "capture", "void", "up"]);
+      expect(at(links(read), 1)).toEqual({
+        href: `${BASE}/v2/payments/authorizations/AUTH-AUT002/capture`,
+        rel: "capture",
+        method: "POST",
+      });
+    }
+  });
+
+  it("drops capture and void from a closed authorization's event, as PayPal's sample does", () => {
+    // Boundary: the event surface keeps PAYMENT.AUTHORIZATION.VOIDED's
+    // sample shape, and an open one offers both on either surface.
+    expect(
+      rels(closed("authorization-voided-event", "VOIDED", "event")),
+    ).toEqual(["self", "up"]);
+    expect(
+      rels(closed("authorization-captured-event", "CAPTURED", "event")),
+    ).toEqual(["self", "up"]);
+    expect(rels(authorization)).toEqual(["self", "capture", "void", "up"]);
+  });
+
+  it("offers neither on a DENIED authorization, on either surface", () => {
+    expect(rels(closed("authorization-denied", "DENIED", "api"))).toEqual([
+      "self",
+      "up",
+    ]);
+    expect(
+      rels(closed("authorization-denied-event", "DENIED", "event")),
+    ).toEqual(["self", "up"]);
   });
 });
 
@@ -1355,6 +1402,66 @@ describe("buildCapture views", () => {
     expect(nested).not.toHaveProperty("payee");
     // The `up` link to the order stays: sandbox's nested capture has it.
     expect(rels(nested)).toContain("up");
+  });
+
+  it("links an authorization's capture up to its authorization in every view (#916)", () => {
+    // Measured on sandbox 2026-10-29: the 201, the capture read and the
+    // capture inside the order's read each link `up` to the authorization,
+    // and the read's related_ids names it beside the order.
+    const authorizationUp = {
+      href: `${BASE}/v2/payments/authorizations/AUTH-VIEW01`,
+      rel: "up",
+      method: "GET",
+    };
+    for (const view of ["payments", "order", "authorization"] as const) {
+      const capture = pin(
+        `authorization-capture-${view}`,
+        buildCapture({ ...input, authorizationId: "AUTH-VIEW01", view }),
+      );
+      expect(rels(capture)).toEqual(["self", "refund", "up"]);
+      expect(at(links(capture), 2)).toEqual(authorizationUp);
+    }
+
+    const alone = buildCapture({
+      ...input,
+      authorizationId: "AUTH-VIEW01",
+      view: "payments",
+    });
+    expect(alone.supplementary_data).toEqual({
+      related_ids: { order_id: "ORD-VIEW01", authorization_id: "AUTH-VIEW01" },
+    });
+    // The 201 still carries no supplementary_data (CaptureView).
+    expect(
+      buildCapture({
+        ...input,
+        authorizationId: "AUTH-VIEW01",
+        view: "authorization",
+      }),
+    ).not.toHaveProperty("supplementary_data");
+  });
+
+  it("keeps a CAPTURE order's capture linking its order", () => {
+    // Boundary: no authorization id is the order's own capture.
+    const capture = buildCapture({ ...input, view: "payments" });
+    expect(at(links(capture), 2)).toEqual({
+      href: `${BASE}/v2/checkout/orders/ORD-VIEW01`,
+      rel: "up",
+      method: "GET",
+    });
+  });
+
+  it("names no authorization when the capture names no order", () => {
+    // Boundary: a synced capture whose id is the order's own names neither,
+    // so an authorization id cannot invent an `up` link or related_ids.
+    const synced = buildCapture({
+      ...input,
+      captureId: "8AB12345CD678901E",
+      orderId: "8AB12345CD678901E",
+      authorizationId: "8AB12345CD678901E",
+      view: "payments",
+    });
+    expect(rels(synced)).toEqual(["self", "refund"]);
+    expect(synced).not.toHaveProperty("supplementary_data");
   });
 });
 

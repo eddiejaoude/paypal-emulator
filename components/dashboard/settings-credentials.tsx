@@ -213,7 +213,8 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
    * disable is what dropped it: the rule every action row shares,
    * `settledFocusIsFree` in use-server-action.ts. The button stays mounted
    * either way, so the result card below it is the next thing a reader
-   * reaches, and a refusal is announced through its alert.
+   * reaches, a refusal is announced through its alert and a success through
+   * the polite status region below (#1171).
    */
   const button = useRef<HTMLButtonElement>(null);
   const pressed = useRef(false);
@@ -273,19 +274,30 @@ function TestCredentialsPanel({ mode }: { mode: string }) {
         </Button>
       </div>
 
-      {result?.success && (
-        <div className="mt-3 rounded-md border border-green-900/40 bg-green-950/20 px-3 py-2.5">
-          <p className="text-xs text-green-400">
-            {result.profile} works against {result.mode}: PayPal returned a
-            token
-            {result.expiresInSeconds
-              ? ` valid for ${result.expiresInSeconds}s`
-              : ""}
-            {result.scopeCount ? ` with ${result.scopeCount} scopes` : ""}
-            {result.appId ? ` for app ${result.appId}` : ""}.
-          </p>
-        </div>
-      )}
+      {/* A polite live region that is on the page BEFORE the success
+          sentence fills it, so the result is announced and not only painted
+          (#1171): a region mounted together with its text is not reliably
+          read out. The same always-mounted `role="status"` the sync and
+          forward-target cards use. Empty, it takes no space. The refusal
+          stays outside it, in its own alert, so a failure is not announced
+          twice. */}
+      <div role="status">
+        {result?.success && (
+          <div className="mt-3 rounded-md border border-green-900/40 bg-green-950/20 px-3 py-2.5">
+            <p className="text-xs text-green-400">
+              {result.profile} works against {result.mode}: PayPal returned a
+              token
+              {result.expiresInSeconds
+                ? ` valid for ${result.expiresInSeconds}s`
+                : ""}
+              {result.scopeCount
+                ? ` with ${result.scopeCount} scope${result.scopeCount === 1 ? "" : "s"}`
+                : ""}
+              {result.appId ? ` for app ${result.appId}` : ""}.
+            </p>
+          </div>
+        )}
+      </div>
 
       {result && !result.success && (
         <div className="mt-3 rounded-md border border-red-900/50 bg-red-950/20 px-3 py-2.5">

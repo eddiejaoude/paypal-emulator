@@ -98,6 +98,40 @@ function expectRefusal(
   expect(fetchTrap).not.toHaveBeenCalled();
 }
 
+/**
+ * Run `act` with the emulator's plan read rejecting as SQLite does under
+ * write contention, and hold its answer to the house copy rule (#1164): a
+ * failed result whose error names the surface and a next step and never the
+ * store's own message, and the cause logged once under the reference the
+ * error gives.
+ */
+async function expectStoreFault(
+  act: () => Promise<{ success: boolean; error?: string }>,
+  surface: string,
+): Promise<void> {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  planReads.fail = true;
+  try {
+    const result = await act();
+    expect(result).toEqual({ success: false, error: expect.any(String) });
+    expect(result.error).not.toMatch(/SQLITE|locked/);
+    expect(result.error).toContain(`PayPal Emulator could not ${surface}.`);
+    expect(result.error).toContain("Reload the page to see what changed");
+    const reference = /under reference ([0-9a-f]{8})\.$/.exec(
+      result.error ?? "",
+    )?.[1];
+    expect(reference).toBeDefined();
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining(`reference ${String(reference)}`),
+      new Error("SQLITE_BUSY: database is locked"),
+    );
+  } finally {
+    planReads.fail = false;
+    logged.mockRestore();
+  }
+}
+
 // ─── Disputes ────────────────────────────────────────────────────────────────
 
 const DISPUTE_ACTIONS = [
@@ -413,6 +447,39 @@ describe("subscription actions offline", () => {
     );
   });
 
+  it("reviseSubscriber answers a failed plan read with a sentence and a reference (#1164)", async () => {
+    // The revise reads the plans to find its target; that read failing is a
+    // fault of PayPal Emulator's, not a refusal of the plan change.
+    const before = await store.getSubscriberById("I-TT0004");
+    await expectStoreFault(
+      () => subscription.reviseSubscriber("I-TT0004", "P-TT000001"),
+      "change that subscription's plan",
+    );
+    expect((await store.getSubscriberById("I-TT0004"))?.planId).toBe(
+      before?.planId,
+    );
+  });
+
+  it("approveSubscriber answers a failed plan read with a sentence and a reference (#1164)", async () => {
+    await store.upsertSubscriber({
+      id: "I-TT0005",
+      planId: "P-TT000001",
+      planName: "Pro Monthly",
+      email: "approve.read.fails@example.com",
+      status: "APPROVAL_PENDING",
+      nextBillingDate: "—",
+      price: { amount: 29, currency: "USD" },
+      createdAt: "2026-06-01T00:00:00Z",
+    });
+    await expectStoreFault(
+      () => subscription.approveSubscriber("I-TT0005"),
+      "approve that subscription",
+    );
+    expect((await store.getSubscriberById("I-TT0005"))?.status).toBe(
+      "APPROVAL_PENDING",
+    );
+  });
+
   it("suspending a cancelled subscription is refused by the emulator", async () => {
     // I-TT0001 was cancelled above — terminal, so the emulator's own
     // lifecycle guard answers, and the action surfaces ITS message rather
@@ -482,7 +549,8 @@ describe("dispute and buyer approval offline", () => {
   it("approveOrderAction returns a failed result when the plan read fails", async () => {
     // A subscription token reaches the trial lookup, the one plan read on the
     // approve path. A rejection there must come back as the ActionResult the
-    // approval page renders inline, not escape into app/error.tsx.
+    // approval page renders inline, not escape into app/error.tsx, and the
+    // buyer reads a sentence and a reference, not the store's message (#1164).
     await store.upsertSubscriber({
       id: "I-APPR0001",
       planId: "P-TT000001",
@@ -493,15 +561,10 @@ describe("dispute and buyer approval offline", () => {
       price: { amount: 29, currency: "USD" },
       createdAt: "2026-06-01T00:00:00Z",
     });
-    planReads.fail = true;
-    try {
-      await expect(approval.approveOrderAction("I-APPR0001")).resolves.toEqual({
-        success: false,
-        error: expect.any(String),
-      });
-    } finally {
-      planReads.fail = false;
-    }
+    await expectStoreFault(
+      () => approval.approveOrderAction("I-APPR0001"),
+      "approve that",
+    );
     // Refused before any write: the subscription is still awaiting approval.
     expect((await store.getSubscriberById("I-APPR0001"))?.status).toBe(
       "APPROVAL_PENDING",

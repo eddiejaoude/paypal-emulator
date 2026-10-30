@@ -544,30 +544,6 @@ export function ExplorerClient({
           landmark that earns its place here. */}
       <div className="order-1 flex min-w-0 flex-col gap-5 lg:order-2 lg:sticky lg:top-6 lg:self-start">
         {build && <RequestPreview build={build} />}
-        {/* The draft as a reusable step: the same draft Send would send,
-            re-built on the server by addStepToWorkflow (#361). Collapsed,
-            so the sticky rail stays the request and its answer, and the
-            form is mounted only while open, so the saved workflows are read
-            when the developer asks to save rather than on every edit that
-            makes the draft buildable. Controlled, so a draft that stops
-            building and builds again keeps it open. */}
-        {build?.ok && (
-          <details
-            open={savingStep}
-            onToggle={(event) => setSavingStep(event.currentTarget.open)}
-            className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-3"
-          >
-            <summary className="cursor-pointer text-sm font-medium text-zinc-200">
-              Save as a workflow step
-            </summary>
-            {savingStep && (
-              <AddToWorkflow
-                source={{ kind: "explorer", draft }}
-                className="mt-3"
-              />
-            )}
-          </details>
-        )}
         <ResponsePane answer={answer} pending={sending.isPending} />
       </div>
 
@@ -1285,6 +1261,35 @@ export function ExplorerClient({
                 </div>
               </div>
             </form>
+            {/* The draft as a reusable step: the same draft Send would send,
+                re-built on the server by addStepToWorkflow (#361). Under
+                Send, outside the form (it is a form of its own), and NOT in
+                the sticky rail: opened there it made the rail taller than
+                the dashboard's scroll area (822px against 595px at
+                1280x720), and a stuck rail never scrolls its own bottom
+                into view, so "Add as a step" sat below the window even
+                with keyboard focus on it (#920). Collapsed, and the form
+                is mounted only while open, so the saved workflows are read
+                when the developer asks to save rather than on every edit
+                that makes the draft buildable. Controlled, so a draft that
+                stops building and builds again keeps it open. */}
+            {build?.ok && (
+              <details
+                open={savingStep}
+                onToggle={(event) => setSavingStep(event.currentTarget.open)}
+                className="rounded-lg border border-zinc-800 bg-zinc-900 px-5 py-3"
+              >
+                <summary className="cursor-pointer text-sm font-medium text-zinc-200">
+                  Save as a workflow step
+                </summary>
+                {savingStep && (
+                  <AddToWorkflow
+                    source={{ kind: "explorer", draft }}
+                    className="mt-3"
+                  />
+                )}
+              </details>
+            )}
           </>
         )}
       </div>

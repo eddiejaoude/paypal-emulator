@@ -218,7 +218,7 @@ describe("the same order rows against the local emulator", () => {
   it("sends a pending order to buyer approval", () => {
     renderActions("PENDING", true);
 
-    expect(screen.getByRole("button", { name: "Approve →" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 
   it("offers eCheck settlement on a pending capture", () => {

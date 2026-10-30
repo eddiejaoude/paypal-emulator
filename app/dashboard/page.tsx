@@ -417,7 +417,7 @@ export default async function OverviewPage() {
               href="/dashboard/payments"
               className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
             >
-              View all →
+              View all payments <span aria-hidden="true">→</span>
             </Link>
           </div>
           <FreshRowsProvider>
@@ -488,7 +488,7 @@ export default async function OverviewPage() {
               href="/dashboard/webhooks"
               className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
             >
-              View all →
+              View all webhook events <span aria-hidden="true">→</span>
             </Link>
           </div>
           <FreshRowsProvider>
@@ -546,7 +546,7 @@ export default async function OverviewPage() {
               href="/dashboard/activity"
               className="text-xs text-zinc-400 transition-colors hover:text-zinc-300"
             >
-              View all →
+              View all activity <span aria-hidden="true">→</span>
             </Link>
           </div>
           <FreshRowsProvider>

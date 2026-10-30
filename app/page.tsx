@@ -207,7 +207,7 @@ export default function Home() {
               href="/dashboard"
               className="rounded-lg bg-zinc-50 px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
             >
-              Open the dashboard →
+              Open the dashboard <span aria-hidden="true">→</span>
             </Link>
             <Link
               href="/docs"
@@ -293,7 +293,7 @@ export default function Home() {
               href="/docs/modes"
               className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-100"
             >
-              Modes, in detail →
+              Modes, in detail <span aria-hidden="true">→</span>
             </Link>
           </p>
         </section>
@@ -319,7 +319,7 @@ export default function Home() {
               href="/docs/features"
               className="text-sm font-medium text-zinc-300 transition-colors hover:text-zinc-100"
             >
-              View all features →
+              View all features <span aria-hidden="true">→</span>
             </Link>
           </div>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -334,7 +334,7 @@ export default function Home() {
                   {f.desc}
                 </p>
                 <p className="mt-3 text-xs text-zinc-400 transition-colors group-hover:text-zinc-400">
-                  Docs →
+                  Docs <span aria-hidden="true">→</span>
                 </p>
               </Link>
             ))}
