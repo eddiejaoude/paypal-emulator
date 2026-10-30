@@ -430,7 +430,7 @@ paypal-emulator/
 │       ├── activity/            # Full activity feed, grouped by payment or subscription, paginated
 │       ├── connect/             # Point your app at PayPal Emulator; offline → sandbox
 │       ├── payments/            # Payments list + timeline (+ detail pages)
-│       ├── subscriptions/       # Billing plans + subscribers
+│       ├── subscriptions/       # Billing plans + subscribers (+ per-subscription pages)
 │       ├── customers/           # Customer profiles (payments + subs joined on email), with their vault
 │       ├── disputes/            # Disputes list + the responses each one accepts
 │       ├── invoices/            # Invoicing v2 list (+ per-invoice pages)

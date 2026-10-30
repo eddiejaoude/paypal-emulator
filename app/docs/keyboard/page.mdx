@@ -43,7 +43,7 @@ The letters live next to the pages in [`components/layout/nav-items.ts`](https:/
 
 ## Inside a table
 
-The Payments, Webhooks, API Requests, Customers, Activity, Invoices and Payouts tables carry a cursor. It starts on the first row, so you never have to reach for the mouse to open the first thing you see.
+The Payments, Subscriptions, Webhooks, API Requests, Customers, Disputes, Activity, Invoices and Payouts tables carry a cursor. It starts on the first row, so you never have to reach for the mouse to open the first thing you see. A Subscriptions row opens the subscription's own page, and a Disputes row opens the disputed payment.
 
 | Keys                        | Action                                                                 |
 | --------------------------- | ---------------------------------------------------------------------- |
@@ -52,8 +52,8 @@ The Payments, Webhooks, API Requests, Customers, Activity, Invoices and Payouts 
 | <kbd>Enter</kbd>            | Open the focused row: its drawer, its detail page or its inline expand |
 | <kbd>Esc</kbd>              | Close the drawer and return focus to the row that opened it            |
 
-Exactly one row is in the Tab order at a time, so <kbd>Tab</kbd> reaches the list in a single stop and moves past it rather than through every row.
+Exactly one row is in the Tab order at a time, so <kbd>Tab</kbd> reaches the list in a single stop and moves past it rather than through every row. The buttons and links inside a row stay their own: pressing one does what it says and does not open the row.
 
 ## Why the ignore rules matter
 
-A global <kbd>/</kbd> that stole the slash out of a URL you were pasting into a filter would be worse than no shortcut at all. So the keyboard layer stands down whenever the event's target is an `input`, `textarea`, `select` or a `contenteditable` region, and whenever any dialog is open. The command palette (<kbd>⌘</kbd><kbd>K</kbd>) and the webhook payload drawer keep every key while they are up.
+A global <kbd>/</kbd> that stole the slash out of a URL you were pasting into a filter would be worse than no shortcut at all. So the keyboard layer stands down whenever the event's target is an `input`, `textarea`, `select` or a `contenteditable` region, and whenever any dialog is open. The command palette (<kbd>⌘</kbd><kbd>K</kbd>) and the webhook payload drawer keep every key while they are up, and an open menu inside a row (a subscription's **Simulate** menu) keeps its arrow keys.

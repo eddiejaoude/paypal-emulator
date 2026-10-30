@@ -1073,6 +1073,70 @@ export async function getEventSummariesForResources(
   return { events, total: Number(count.rows[0]?.count ?? 0) };
 }
 
+/**
+ * Every delivery about one subscription, newest first and payload-free: the
+ * subscription page's timeline (#1218).
+ *
+ * getEventSummariesForResources with the subscription's id finds the
+ * `BILLING.SUBSCRIPTION.*` deliveries (their resource is the subscription)
+ * and the `PAYMENT.SALE.COMPLETED` ones (they name it in
+ * `related_subscription_id`). It cannot find a refund or a reversal of one
+ * of its sales: a v1 refund names only the `sale_id` it reversed, exactly
+ * like production, so the third predicate matches those against the sale
+ * ids the subscription's own sales carry, the same join
+ * getSubscriptionSaleDeliveries makes for the transactions list.
+ *
+ * Unlike that ledger read, a delivery whose signature failed is kept: a
+ * timeline lists what arrived, and the Webhooks drawer it links to says why
+ * it was refused. The body is read only for the two refund types, and only
+ * when it parses, so a stored body that is not JSON cannot fail the read.
+ *
+ * `limit` and `total` follow getEventSummariesForResources: the total is
+ * counted only when the read came back full.
+ */
+export async function getEventSummariesForSubscription(
+  subscriptionId: string,
+  opts: { limit: number; excludeMockSeeds: boolean },
+): Promise<{ events: ReceivedEventSummary[]; total: number }> {
+  if (!subscriptionId) return { events: [], total: 0 };
+  const sales = `WITH sales AS (
+                   SELECT resource_id FROM webhook_events
+                    WHERE type = ? AND related_subscription_id = ?
+                 )`;
+  const where = `WHERE (resource_id = ?
+                        OR related_subscription_id = ?
+                        OR (type IN (?, ?)
+                            AND CASE WHEN json_valid(raw_body)
+                                     THEN json_extract(raw_body, '$.resource.sale_id')
+                                END IN (SELECT resource_id FROM sales)))
+                 ${opts.excludeMockSeeds ? `AND id NOT LIKE ? ${LIKE_ESCAPE}` : ""}`;
+  const whereArgs: string[] = [
+    WEBHOOK_EVENTS.SALE_COMPLETED,
+    subscriptionId,
+    subscriptionId,
+    subscriptionId,
+    WEBHOOK_EVENTS.SALE_REFUNDED,
+    WEBHOOK_EVENTS.SALE_REVERSED,
+  ];
+  if (opts.excludeMockSeeds) {
+    whereArgs.push(likeStartsWith(MOCK_EVENT_ID_PREFIX));
+  }
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `${sales} SELECT ${EVENT_COLUMNS} FROM webhook_events ${where}
+           ORDER BY received_at DESC, id DESC
+           LIMIT ?`,
+    args: [...whereArgs, opts.limit],
+  });
+  const events = result.rows.map(rowToEventSummary);
+  if (events.length < opts.limit) return { events, total: events.length };
+  const count = await db.execute({
+    sql: `${sales} SELECT COUNT(*) AS count FROM webhook_events ${where}`,
+    args: whereArgs,
+  });
+  return { events, total: Number(count.rows[0]?.count ?? 0) };
+}
+
 /** What `findEvents` narrows by. Every filter is optional; `limit` is not. */
 export interface EventFilter {
   /** An exact event name, e.g. PAYMENT.CAPTURE.COMPLETED. */

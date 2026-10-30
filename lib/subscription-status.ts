@@ -18,7 +18,11 @@
  */
 
 import { SUBSCRIPTION_STATUSES } from "@/types";
-import type { DocumentedSubscriptionStatus, SubscriptionStatus } from "@/types";
+import type {
+  DocumentedSubscriptionStatus,
+  Subscriber,
+  SubscriptionStatus,
+} from "@/types";
 import { fmtDate } from "@/lib/format";
 
 /** True when `value` is a status PayPal documents today. */
@@ -212,6 +216,20 @@ export function nextBillingTime(stored: string | undefined): number | null {
   if (!stored) return null;
   const time = Date.parse(stored);
   return Number.isNaN(time) ? null : time;
+}
+
+/**
+ * The calendar day (yyyy-mm-dd, UTC) a subscriber next charges: its trial
+ * end while in a trial, otherwise its next billing date. Undefined when
+ * nothing is scheduled. Nothing bills before it, so it is the first day
+ * Advance to date… offers, on the Subscriptions list and the subscription
+ * page alike.
+ */
+export function nextChargeDay(
+  sub: Pick<Subscriber, "trialEndsAt" | "nextBillingDate">,
+): string | undefined {
+  const time = nextBillingTime(sub.trialEndsAt || sub.nextBillingDate);
+  return time === null ? undefined : new Date(time).toISOString().slice(0, 10);
 }
 
 /** The two things an absent next billing date can mean, and nothing else. */
