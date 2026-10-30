@@ -43,6 +43,7 @@ import {
 
 export function Header({
   initialMcpEnabled = false,
+  mcpPinned = false,
   initialTunnel,
   initialPolling,
   tunnelTarget,
@@ -57,6 +58,8 @@ export function Header({
 }: {
   /** Server-read MCP flag — saves the toggle a mount fetch and a pop-in. */
   initialMcpEnabled?: boolean;
+  /** PAYPAL_EMULATOR_MCP=1: the toggle shows the pin instead of a disable button. */
+  mcpPinned?: boolean;
   /**
    * The rest of the toolbar's state, read on the server the same way (#94).
    * Every chip here used to fetch its own value on mount — four requests per
@@ -255,7 +258,7 @@ export function Header({
             />
 
             {/* MCP endpoint toggle */}
-            <McpToggle initialEnabled={initialMcpEnabled} />
+            <McpToggle initialEnabled={initialMcpEnabled} pinned={mcpPinned} />
           </StatusGroup>
         </div>
       </header>

@@ -177,6 +177,26 @@ export const DEV_SERVER_NEXT_STEP =
  */
 export const MCP_PATH = "/api/mcp";
 
+/**
+ * The command that registers PayPal Emulator's MCP endpoint with Claude Code,
+ * for the endpoint URL `mcpUrl`. Shared by the toolbar popover, which builds
+ * it under the browser's origin, and the startup wiring block, which prints
+ * it under PayPal Emulator's, so the copied and the printed command are one
+ * string.
+ */
+export function mcpConnectCommand(mcpUrl: string): string {
+  return `claude mcp add --transport http paypal-emulator ${mcpUrl}`;
+}
+
+/**
+ * Why the toolbar offers no way to turn MCP off: PAYPAL_EMULATOR_MCP=1 holds
+ * it on (lib/mcp/enabled.ts), stated with the thing that has to change, as
+ * OFFLINE_PIN_HINT states the offline pin.
+ */
+export const MCP_PIN_HINT =
+  "PAYPAL_EMULATOR_MCP=1 keeps the MCP endpoint on; unset it and restart to " +
+  "turn it off.";
+
 // ─── Webhook forward target ───────────────────────────────────────────────────
 
 /**

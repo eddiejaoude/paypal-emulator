@@ -91,6 +91,19 @@ export interface McpTool {
   handler: (args: Record<string, unknown>) => Promise<unknown>;
 }
 
+/**
+ * What the transport hands the dispatcher besides the message and the tools.
+ *
+ * `instructions` is the `InitializeResult.instructions` text (MCP 2025-06-18
+ * lifecycle), a thunk so this module stays pure: the route builds it from
+ * PayPal Emulator's wiring (lib/startup-wiring.ts formatMcpInstructions), and
+ * only `initialize` calls it, so no other method pays for the state read.
+ * Absent, `initialize` answers without the member, as the spec allows.
+ */
+export interface McpContext {
+  instructions?: () => Promise<string>;
+}
+
 // ─── Reply builders ────────────────────────────────────────────────────────────
 
 function ok(id: JsonRpcResponse["id"], result: unknown): JsonRpcResponse {
@@ -174,6 +187,7 @@ function asText(value: unknown): string {
 export async function handleMessage(
   message: unknown,
   tools: McpTool[],
+  context: McpContext = {},
 ): Promise<JsonRpcResponse | null> {
   if (
     typeof message !== "object" ||
@@ -213,11 +227,15 @@ export async function handleMessage(
       const protocolVersion = SUPPORTED_VERSIONS.includes(requested)
         ? requested
         : PROTOCOL_VERSION;
+      const instructions = context.instructions
+        ? await context.instructions()
+        : undefined;
       return reply(
         ok(id, {
           protocolVersion,
           capabilities: { tools: {} },
           serverInfo: SERVER_INFO,
+          ...(instructions ? { instructions } : {}),
         }),
       );
     }
