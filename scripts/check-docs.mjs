@@ -9,8 +9,8 @@
  * runs in CI and in a pre-push loop identically.
  *
  *   env          Every `process.env.<NAME>` read under lib/, app/, scripts/,
- *                e2e/ or a root config appears in the README Configuration
- *                table.
+ *                e2e/ or a root config has a row in the Configuration table
+ *                of app/docs/configuration/page.mdx (/docs/configuration).
  *   env-known    Every `PAYPAL_EMULATOR_*` name read on that same surface is
  *                in lib/env-names.mjs, the list the boot checks the
  *                environment against, and every name there is read.
@@ -84,7 +84,7 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
- * Where `process.env` reads are audited against the README table. `e2e/` is
+ * Where `process.env` reads are audited against the Configuration table. `e2e/` is
  * in there because the harness has knobs of its own (the port window, the
  * frozen clock) and they rot the same way; the repo root — proxy.ts included
  * — is audited as a whole rather than by file name, so a new config reading
@@ -94,6 +94,14 @@ const ENV_ROOTS = ["lib", "app", "scripts", "e2e"];
 
 /** How the env failures name the audited surface. */
 const ENV_SURFACE = "lib/, app/, scripts/, e2e/ or a root config";
+
+/**
+ * The page whose Configuration table the env checks read (#1275). It used to
+ * be a section of README.md, which made the README the longest file a new
+ * reader opened; the table is a reference, so it lives with the reference
+ * pages under /docs and is served at /docs/configuration.
+ */
+const CONFIG_PAGE = "app/docs/configuration/page.mdx";
 
 /**
  * Where an environment answer captured at module load is a bug (check:
@@ -201,7 +209,7 @@ const BARE_ROUTE = /(?<![\w./-])(\/(?:docs|dashboard|setup)(?:\/[\w~-]+)*)/g;
 
 const ALLOWLIST = {
   /**
-   * Environment variables that must NOT be in the README's Configuration
+   * Environment variables that must NOT be in the Configuration page's
    * table: they are provided by a platform, not set by a PayPal Emulator user.
    */
   env: {
@@ -255,14 +263,14 @@ const ALLOWLIST = {
   },
 
   /**
-   * Variables that are deliberately in the README table but NOT in
+   * Variables that are deliberately in the Configuration table but NOT in
    * .env.example, or the other way round — because .env.example is what you
    * copy to .env.local, and not every documented variable is read from
    * there.
    */
   envExample: {
     PAYPAL_ENVIRONMENT:
-      "Only read by the live-intent boot refusal (lib/env-flags.ts). Offering it in .env.example would advertise a variable whose only remaining value refuses to start. PayPal Emulator takes NO credentials from the environment, which is why PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET have no row in the README table and no exception here.",
+      "Only read by the live-intent boot refusal (lib/env-flags.ts). Offering it in .env.example would advertise a variable whose only remaining value refuses to start. PayPal Emulator takes NO credentials from the environment, which is why PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET have no row in the Configuration table and no exception here.",
     PAYPAL_EMULATOR_URL:
       "Read by the `npm run catalog:*` CLI, which does not load .env.local.",
     CLOUDFLARED_AUTO_INSTALL:
@@ -382,7 +390,7 @@ function filesUnder(root, roots) {
  * Whether a module opens with the `"use server"` directive, which is what
  * makes it a Server Action module rather than a helper living beside them:
  * app/actions/result.ts is `server-only` and exports the shared result type,
- * and counting it as an action would make the README's number mean something
+ * and counting it as an action would make the docs' number mean something
  * other than what it says.
  *
  * Only the module-level position counts: comments and blank lines are
@@ -930,9 +938,9 @@ export function checkDocs({ root = process.cwd() } = {}) {
     return anchorCache.get(abs);
   };
 
-  // ── env: process.env reads vs. the README Configuration table ────────────
-  const readmePath = join(root, "README.md");
-  const documented = documentedEnvVars(readmePath);
+  // ── env: process.env reads vs. the Configuration table ───────────────────
+  const configPath = join(root, CONFIG_PAGE);
+  const documented = documentedEnvVars(configPath);
   const reads = new Map(); // NAME -> { file, line }
   for (const abs of [...filesUnder(root, ENV_ROOTS), ...rootCodeFiles(root)]) {
     if (!CODE_EXT.has(extname(abs))) continue;
@@ -962,7 +970,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env",
         where.file,
         where.line,
-        `${name} is read here but missing from the README Configuration table. Document it or allowlist it in scripts/check-docs.mjs with a reason.`,
+        `${name} is read here but missing from the Configuration table in ${CONFIG_PAGE}. Document it or allowlist it in scripts/check-docs.mjs with a reason.`,
       );
     }
   }
@@ -970,7 +978,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
     if (!reads.has(name)) {
       fail(
         "env",
-        readmePath,
+        configPath,
         line,
         `${name} is documented in the Configuration table but never read under ${ENV_SURFACE}. Is the row stale?`,
       );
@@ -1064,7 +1072,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
       if (offered.has(name) || exempt(name)) continue;
       fail(
         "env-example",
-        readmePath,
+        configPath,
         line,
         `${name} is in the Configuration table but not in .env.example. Offer it there (commented out is fine) or allowlist it in scripts/check-docs.mjs with a reason.`,
       );
@@ -1075,7 +1083,7 @@ export function checkDocs({ root = process.cwd() } = {}) {
         "env-example",
         envExamplePath,
         line,
-        `${name} is offered in .env.example but has no row in the README Configuration table.`,
+        `${name} is offered in .env.example but has no row in the Configuration table in ${CONFIG_PAGE}.`,
       );
     }
   }
@@ -1528,24 +1536,17 @@ export function checkDocs({ root = process.cwd() } = {}) {
   };
 }
 
-/** README Configuration table rows: variable name -> line number. */
-function documentedEnvVars(readmePath) {
+/**
+ * Configuration table rows: variable name -> line number. Every table row
+ * outside a fence whose first cell is a variable name in backticks counts,
+ * because the page is the reference for exactly those names.
+ */
+function documentedEnvVars(configPath) {
   const documented = new Map();
-  if (!existsSync(readmePath)) return documented;
-  const lines = readFileSync(readmePath, "utf8").split("\n");
-  let inTable = false;
-  lines.forEach((line, i) => {
-    if (/^##\s+Configuration\s*$/.test(line)) {
-      inTable = true;
-      return;
-    }
-    if (!inTable) return;
-    if (/^##\s/.test(line)) {
-      inTable = false;
-      return;
-    }
+  if (!existsSync(configPath)) return documented;
+  linesOutsideFences(readFileSync(configPath, "utf8")).forEach((line, i) => {
     const cell = line.match(/^\|\s*`([A-Z][A-Z0-9_]*)`\s*\|/);
-    if (cell) documented.set(cell[1], i + 1);
+    if (cell && !documented.has(cell[1])) documented.set(cell[1], i + 1);
   });
   return documented;
 }

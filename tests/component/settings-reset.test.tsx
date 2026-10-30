@@ -79,7 +79,7 @@ describe("the confirm strip", () => {
     expect(text).toContain("saves a copy of this environment's database");
     expect(text).toContain(".bak file in the data directory");
     expect(text).toContain("keeps the two newest copies");
-    expect(text).toContain('"Syncing your data"');
+    expect(text).toContain('"Restore a reset from its backup"');
     // A copy is saved first, so neither claim of irreversibility is true.
     expect(text).not.toMatch(/cannot be undone|permanently/i);
   });

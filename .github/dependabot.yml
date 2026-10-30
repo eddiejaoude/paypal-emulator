@@ -12,7 +12,7 @@ version: 2
 updates:
   - package-ecosystem: npm
     # The checkout demo has its own package.json and lockfile, and a developer
-    # following README "Run the independent Next.js checkout demo" installs
+    # following the demo's docs page (/docs/examples/nextjs-checkout) installs
     # them, so it is watched like PayPal Emulator itself (#833). One entry rather than
     # two so the groups and exclusions below span both directories: a next or
     # react bump lands in PayPal Emulator and the demo in the same PR, and the demo

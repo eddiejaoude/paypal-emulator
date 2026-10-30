@@ -89,7 +89,7 @@ export function credentialLooksPlausible(value: string): boolean {
 }
 
 /**
- * The client id the emulator documents (README "Run offline"), used as both
+ * The client id the emulator documents (README "30-second start"), used as both
  * halves of the pair. Not a secret: the emulator's token handler accepts any
  * non-empty pair, and PayPal's sandbox refuses this one.
  */

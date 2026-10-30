@@ -50,17 +50,33 @@ Click **Start offline instead** to get the sample dataset, or export
 `PAYPAL_EMULATOR_OFFLINE=1` to pin offline and skip the wizard for good. That is also
 what the test servers and CI do.
 
+Publishing or forking this template? Stamp your repository URL into the
+README's clone line, `package.json` and the issue templates in one go:
+
+```bash
+npm run set-repo-url -- https://github.com/you/your-repo
+```
+
+The `cloudflared` binary is **not** downloaded automatically. The upstream
+package fetches whatever release is newest and verifies nothing, so PayPal
+Emulator does the download itself against a per-platform SHA-256 pin and
+deletes any binary the dependency planted without that provenance.
+`npm run tunnel:install` fetches the pinned release from Cloudflare's GitHub
+releases once (or set `CLOUDFLARED_AUTO_INSTALL=1` during `npm install`, for
+example on a CI runner). Everything except the tunnel works without it.
+
 ## Before you open a PR
 
-GitHub Actions is **off for this repository** (the monthly allowance is spent),
-so nothing runs on your pull request and no green check guards `main`. The
+GitHub Actions is **off for this repository** (the monthly allowance is spent,
+which is a decision rather than an outage), so nothing runs on your pull
+request and no green check guards `main`. The
 workflows under `.github/workflows/` are kept for the month the allowance
 comes back; until then this list is the gate, it runs on your machine, and
 `.husky/pre-push` runs it for you:
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (env table, .env.example, known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, anchors, architecture citations)
+npm run check:docs        # documentation drift (the Configuration page, .env.example, known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, anchors, architecture citations)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
@@ -402,6 +418,133 @@ not `git branch --merged`: a pull request squash merged straight to `main`
 never shows as merged to git, and one that went through an integration
 branch shows only when that integration branch reached `main` with a merge
 commit.
+
+## Project structure
+
+The tree below is checked: `npm run check:docs` fails on a path it draws that
+the repository does not have, and on a count it states that the tree does not
+hold (see [Documentation checks](#documentation-checks)).
+
+```
+paypal-emulator/
+├── proxy.ts                     # Host gate: tunnel traffic may only POST the webhook route
+├── paypal.catalog.ts            # Catalog-as-code source (override with PAYPAL_EMULATOR_CATALOG_FILE)
+├── playwright.config.ts         # One e2e PayPal Emulator server per environment a spec needs, and the projects
+├── app/
+│   ├── page.tsx                 # Landing page
+│   ├── error.tsx                # Route error boundary
+│   ├── global-error.tsx         # The root boundary — a crash in the layout itself
+│   ├── actions/                 # 29 Server Action modules + the shared result helper
+│   ├── api/
+│   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
+│   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)
+│   │   ├── mcp/                 # MCP server over Streamable HTTP, off by default
+│   │   ├── catalog/[action]/    # What the `npm run catalog:*` CLI talks to (PAYPAL_EMULATOR_URL)
+│   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to your app
+│   │   ├── paypal-emulator/              # sync-status, search, activity (+ seen), health, workflows (+ run), csp-report, and the SSE stream
+│   │   └── health/              # forward-target and example-store: is your app, or the bundled store, up?
+│   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
+│   ├── setup/                   # Optional credential wizard (offline needs none)
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 30 pages
+│   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
+│   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
+│   └── dashboard/
+│       ├── page.tsx             # Overview stats
+│       ├── @modal/              # Parallel slot: /approve intercepted as a dialog
+│       ├── activity/            # Full activity feed, grouped by payment or subscription, paginated
+│       ├── connect/             # Point your app at PayPal Emulator; offline → sandbox
+│       ├── payments/            # Payments list + timeline (+ detail pages)
+│       ├── subscriptions/       # Billing plans + subscribers (+ per-subscription pages)
+│       ├── customers/           # Customer profiles (payments + subs joined on email), with their vault
+│       ├── disputes/            # Disputes list + the responses each one accepts
+│       ├── invoices/            # Invoicing v2 list (+ per-invoice pages)
+│       ├── payouts/             # Payout batches and their items (+ per-batch pages)
+│       ├── webhooks/            # Event feed, payload inspector, endpoint manager
+│       ├── requests/            # Recording proxy log + error explainer
+│       ├── journeys/            # Recorded journeys: the list, the guided recording, one saved journey
+│       ├── sandbox/             # Test Lab: API tester + webhook simulator
+│       ├── explorer/            # API Explorer: any published PayPal operation, as a form
+│       ├── workflows/           # Saved API workflows: the list, one workflow's runs and definition
+│       ├── catalog/             # Catalog-as-code browser, editor and apply
+│       ├── accounts/            # Sandbox buyer/seller accounts, test cards
+│       ├── health/              # Readiness checks (mode-aware) and behavior history
+│       ├── logs/                # Sync run history
+│       ├── paypal-emulator-throw/        # The same throw, inside the dashboard layout
+│       └── settings/            # Credentials, sync controls, chaos, cassettes, data management
+├── components/
+│   ├── landing/                 # The landing page's flow diagram (@xyflow/react)
+│   ├── layout/
+│   │   ├── sidebar.tsx          # Grouped nav with foldable sections + activity feed + unseen badges
+│   │   ├── activity-icon.tsx    # One icon + color map per feed item type
+│   │   ├── nav-items.ts         # The nav pages, labels and groups — one definition
+│   │   ├── header/              # The top bar: search, sync chip, relay + MCP toggles
+│   │   └── command-palette.tsx  # Cmd+K search over pages, actions and records
+│   ├── dashboard/               # Page-specific client components
+│   │   ├── test-lab/            # Test Lab: one module per panel + the shared console
+│   │   ├── explorer/            # API Explorer: operation picker, schema form, response
+│   │   ├── workflows/           # Workflows: create, run controls, run view, definition editor
+│   │   ├── webhooks/            # Event feed, payload drawer, endpoints, coverage strip
+│   │   └── catalog/             # Catalog editor state, validation and generated code
+│   ├── approval/                # The approval card and its Approve / Cancel buttons
+│   ├── docs/                    # The docs nav + the matrix /docs/features renders
+│   ├── dev/                     # throw-on-render, what the two throw routes render
+│   └── ui/                      # Badge, StatCard, empty states, shared primitives
+├── lib/
+│   ├── emulator/
+│   │   ├── handlers.ts          # Public entry — re-exports the router
+│   │   ├── handlers/            # One module per PayPal API (orders, payments, …) + router.ts
+│   │   ├── events.ts            # Webhook envelopes, delivery, lifecycle transitions
+│   │   ├── openapi/             # PayPal's published request contracts (pinned) + the validator
+│   │   └── seed.ts              # Sample dataset seeding for offline mode
+│   ├── catalog/                 # Catalog-as-code: load, diff, apply, codegen, lockfile
+│   ├── explorer/                # The generated operation catalog + request building
+│   ├── workflow.ts              # Saved workflows: the declarative format, templates, assertions
+│   ├── workflow-runner.ts       # Runs a workflow: pauses, resumes, retries with the same request ids
+│   ├── workflow-store.ts        # Workflow definitions as files, runs per environment
+│   ├── mcp/                     # The MCP server, its tools and their validation
+│   ├── db.ts                    # LibSQL (SQLite) singleton + schema
+│   ├── env.ts                   # Mode resolution (offline/sandbox) + config helpers
+│   ├── paypal.ts                # Data layer — reads SQLite after sync, falls back to mock
+│   ├── paypal-api.ts            # PayPal REST API client (real HTTP, used by sync + sandbox)
+│   ├── sync-store.ts            # SQLite read/write + sync_meta tracking
+│   ├── webhook-store.ts         # Received-event persistence + forward attempts
+│   ├── tunnel.ts                # cloudflared process manager
+│   ├── activity.ts              # Activity feed builder — sidebar panel and page
+│   ├── activity-groups.ts       # Correlates the feed into the Activity page's expandable groups
+│   ├── activity-store.ts        # Ingest-time unseen count + the seen watermark
+│   ├── event-bus.ts             # In-process events → SSE stream
+│   ├── format.ts                # Date, currency, duration formatters
+│   └── mock.ts                  # Static fallback sample data (pre-sync only)
+├── scripts/
+│   ├── check-docs.mjs           # npm run check:docs — the documentation drift gate
+│   ├── populated-data-dir-gate.mjs  # npm run test:unit:populated: the unit suite against a data dir with data in it
+│   ├── audit-gate.mjs           # npm run audit:prod: production dependency advisories, PayPal Emulator and the checkout demo
+│   ├── coverage-merge.mjs       # npm run coverage:merge — unit + e2e into one report
+│   ├── coverage-gate.mjs        # npm run coverage:gate — the floors and the patch gate
+│   ├── git-env.mjs              # Child environment without inherited GIT_* variables
+│   ├── coverage-e2e.mjs         # Builds coverage/e2e once the servers have flushed, then checks e2e.lines
+│   ├── coverage-common.mjs      # Shared configuration for the three coverage scripts
+│   ├── flaky-report.mjs         # Names the specs that failed and then passed on retry
+│   ├── catalog.mjs              # npm run catalog:status | plan | apply
+│   ├── vendor-openapi.mjs       # npm run paypal:vendor | paypal:check, the pinned PayPal documents
+│   ├── openapi-drift.mjs        # npm run paypal:drift, is the pin still what upstream main serves?
+│   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
+│   ├── clean.mjs                # npm run clean: removes build, test and coverage output, never .paypal-emulator
+│   ├── demo.mjs                 # npm run demo: PayPal Emulator and the checkout demo together, offline
+│   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
+│   ├── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
+│   └── workflows-run.mjs        # npm run workflows:run: saved workflows, headless, for local CI
+├── tests/
+│   ├── unit/                    # Vitest project `unit` — logic, stores, policies, scripts
+│   ├── component/               # Vitest project `component` — one component or hook
+│   ├── contract/                # Opt-in contracts against PayPal's sandbox (credentials)
+│   └── support/                 # Shared helpers: temp data dirs, indexed reads
+├── e2e/
+│   ├── support/                 # The port map, the coverage fixture, the loopback fakes
+│   └── visual.spec.ts-snapshots/ # The committed macOS and Linux baselines
+└── types/
+    └── index.ts                 # Shared types — incl. the Order / PaymentTransaction split
+```
 
 ## Refreshing the pinned PayPal documents
 
@@ -815,6 +958,88 @@ because a red test feels like proof.
   that in one session, and the second adopted the habit only after paying for
   it. Where the code under test takes a path override, seed a copy under
   `/tmp` and leave the tree alone.
+
+### The npm scripts
+
+Every script the suites and the gate use, in one place:
+
+```bash
+npm test                  # full Playwright e2e suite
+npm run test:ui           # interactive Playwright UI mode
+npm run test:unit         # vitest unit + component projects (status mappings, currency-safe aggregates)
+npm run test:unit:populated # the unit suite in a throwaway worktree whose .paypal-emulator/ has data: the case #285 broke
+npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
+npm run check:docs        # documentation drift: the Configuration page + .env.example, the known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations
+npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
+npm run clean             # removes .next, coverage, .coverage, playwright-report, test-results, .tmp-*; never .paypal-emulator
+npm run bundle:routes     # First Load JS per route from the build manifests (raw, gzip, page only); defaults to the two journeys routes
+```
+
+`npm run bundle:routes` measures whatever `.next/` holds and never builds, so
+run `npm run build` first; a stale build gives stale numbers, and a missing
+build or route exits non-zero naming the missing file. Pass routes as their
+`app/` page paths to measure others, quoting any with brackets so the shell
+leaves them alone:
+`npm run bundle:routes -- /dashboard/webhooks '/dashboard/payments/[id]'`.
+Sizes are in kB of 1024 bytes. Next.js 16 no longer prints First Load JS in
+`next build` output, so this is the number to quote before and after a bundle
+change.
+
+### Test servers and their data
+
+The e2e suite runs one PayPal Emulator server per environment a spec needs,
+each on its own port. Two data directories sit side by side at the repository
+root and have different owners: `.paypal-emulator/` is your developer data
+(databases, webhook history, cassettes, the offline signing key and your
+sandbox credentials), and `.paypal-emulator-e2e/` is disposable test data.
+Each of the 12 servers owns one child of `.paypal-emulator-e2e/`
+(`.paypal-emulator-e2e/offline/`, `.paypal-emulator-e2e/switch/`,
+`.paypal-emulator-e2e/visual/`, …, named in `e2e/support/data-dirs.mjs`) and
+wipes it when it boots. The wipe refuses, before deleting anything, every path
+that is not one of those children: `.paypal-emulator/` and anything in it, the
+repository root, `.paypal-emulator-e2e/` itself, its siblings, a `..` path,
+and a symbolic link. So nothing the suite does touches your real
+`.paypal-emulator/` data, nor your working tree: each server's catalog file
+and catalog lockfile are pointed inside that same throwaway directory, and a
+reporter compares `git status --porcelain` from before the run to after and
+fails the run if anything moved. `.paypal-emulator-e2e/` can be deleted
+whenever no e2e run is going. A machine that ran the suite before #830 also
+carries stale test data that no reset touches now, because the wipe refuses
+`.paypal-emulator-e2e/` itself: the flat `.paypal-emulator-*` directories at
+the root (`.paypal-emulator-switch/`, `.paypal-emulator-visual/`, …), and the
+old offline server's data directly in `.paypal-emulator-e2e/`, which is every
+entry there that is not one of the 12 children (`offline.db` and its
+`-wal`/`-shm` files, `state.json`, `paypal.catalog.generated.ts`,
+`paypal.catalog.lock.json`, `cassettes/`). All of it is disposable and stays
+gitignored; delete it once no test server is running. Nothing migrates those
+databases.
+
+Most specs run against the offline server on port 3999. Four more carry dummy
+credentials with every PayPal call routed to a loopback fake
+(`e2e/support/fake-paypal.mjs`), the only way a successful sync, a registered
+tunnel webhook, cassette recording and a _failed_ first sync can each be
+proven. So the suite never reads your credentials and never leaves the
+machine. The environment-switch server used to be the exception, and it made
+more calls than anyone had counted: two token exchanges per forward switch
+(the first-sync attempt, plus the Overview's balance card, whose one-entry
+60-second cache the mode flip invalidates) and one more per uncached
+`/dashboard` render. It now gets those same 401s from a fake of its own
+(#229). `playwright.config.ts` explains each server, and `E2E_PORT` shifts the
+whole port window when 3999 is busy.
+
+### What the suites cover
+
+The e2e suite covers the dashboard pages, the stateful emulator lifecycle (create →
+approve → capture → refund, including the real 422 error shapes and the
+subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook
+receive/replay/retry route, the tunnel host gate, the MCP endpoint (enable
+from the toolbar → initialize → tools/list → tools/call), and the surface
+audits: axe over every route the app ships, a Pixel 7 project, a WebKit
+project, and the frozen-clock visual baselines. Unit tests cover the PayPal
+Transaction Search status mapping, the per-currency revenue/refund/fee
+aggregates against a real temporary SQLite database, the order/transaction
+split (reporting rows carry no intent, reference id + type survive a round
+trip), and the MCP JSON-RPC protocol layer and tool-registry contract.
 
 ## PayPal sandbox contract suite
 
@@ -1608,12 +1833,12 @@ problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the README Configuration table, and every row is still read. A variable named in a comment is prose about it, not a read                                                                                                 |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the Configuration table of `app/docs/configuration/page.mdx` (served at `/docs/configuration`), and every row is still read. A variable named in a comment is prose about it, not a read                                 |
 | `env-known`    | Every `PAYPAL_EMULATOR_*` name read on that same surface is listed in `lib/env-names.mjs`, the list the boot checks the environment against to warn about an unknown variable, and every name listed there is still read                                                                                                        |
 | `env-lazy`     | No module under `lib/`, `app/` or `components/` captures an environment answer as it loads: neither a module-scope `process.env` read nor a module-scope call to a module that answers from one. `ALLOWLIST.envAtLoad` holds the exceptions with the reason each value cannot change within the process                         |
 | `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
 | `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
-| `counts`       | Every number a doc states about the tree (the README's "N Server Action modules") is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                                            |
+| `counts`       | Every number a doc states about the tree (the project tree's "N Server Action modules", above) is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                               |
 | `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
@@ -1817,6 +2042,20 @@ on purpose: the point is to catch the copy, not the code.
   [Tests](#tests).
 - Match the existing code style; the linter and prettier settle formatting
   arguments.
+
+## Tech stack
+
+- [Next.js](https://nextjs.org): App Router, Server Components, Server Actions
+- [React 19](https://react.dev)
+- [TypeScript 5](https://typescriptlang.org): strict mode
+- [Tailwind CSS v4](https://tailwindcss.com)
+- [@libsql/client](https://github.com/tursodatabase/libsql-client-ts): local SQLite via LibSQL
+- [@next/mdx](https://github.com/vercel/next.js/tree/canary/packages/next-mdx) + [remark-gfm](https://github.com/remarkjs/remark-gfm): every page under `/docs` is MDX, tables and all
+- [@xyflow/react](https://reactflow.dev): the landing page's flow diagram
+- [Geist](https://vercel.com/font): the typeface, self-hosted from the `geist` package rather than fetched at runtime
+- [cloudflared](https://github.com/JacobLinCool/node-cloudflared): tunnel binary, opt-in download via `npm run tunnel:install`
+
+No external database. No auth service. No hosted service behind PayPal Emulator. Credentials live in PayPal Emulator's own data directory, are read server-side only, and are sent nowhere except PayPal's own API.
 
 ## Releases
 

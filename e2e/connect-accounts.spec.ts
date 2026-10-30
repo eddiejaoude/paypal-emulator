@@ -261,7 +261,7 @@ test.describe("Connect wizard", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/dashboard/connect");
     // This server is not on 2999: PAYPAL_EMULATOR_MOCK_URL names its own port
-    // (playwright.config.ts), the override README documents for that case.
+    // (playwright.config.ts), the override /docs/configuration documents for that case.
     const port = new URL(page.url()).port;
     expect(port).not.toBe("2999");
     const isProxyOnPort = (url: string) => {

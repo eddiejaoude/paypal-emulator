@@ -70,14 +70,14 @@ const KEPT = LIST.format(RESET_KEEPS);
 
 /**
  * What replaced "It cannot be undone." (#1258): the reset saves a copy first,
- * and the README has the manual restore. Only rows can be lost, so a store
+ * and the Modes docs page has the manual restore. Only rows can be lost, so a store
  * with none gets no copy, and that is the one case with nothing to restore.
  */
 const BACKUP_SENTENCE =
   "Before deleting, PayPal Emulator saves a copy of this environment's" +
   " database as a .bak file in the data directory and keeps the two newest" +
-  ' copies. The README section "Syncing your data" explains how to restore' +
-  " one.";
+  ' copies. "Restore a reset from its backup", in the Modes docs at' +
+  " /docs/modes, explains how to restore one.";
 
 /**
  * How long the done panel stays when it carries only a status. A panel that

@@ -379,3 +379,25 @@ An order capture that completes sends two events, in this order: `PAYMENT.CAPTUR
 ## From the dashboard
 
 Everything above is also clickable. The **Payments** table has per-row actions matched to state (Capture / Authorize on approved rows, Capture + Void on authorized rows, Refund on completed rows (full or partial: the confirm step takes an amount, and partially-refunded rows offer **Refund more** with the remainder prefilled), Settle / Fail settlement on pending eCheck rows, an **Approve →** button on pending rows), plus search and date-range filters. Each order's detail page offers the same actions as its row. The **Test Lab** page (`/dashboard/sandbox`) walks the same flows as forms with a live request/response viewer.
+
+## PayPal API references
+
+The PayPal references PayPal Emulator is built against, by feature:
+
+| Feature                  | API                                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| One-off payments         | [Orders v2](https://developer.paypal.com/docs/api/orders/v2/)                            |
+| Captures, refunds, voids | [Payments v2](https://developer.paypal.com/docs/api/payments/v2/)                        |
+| Shipment tracking        | [Orders v2: Add Tracking](https://developer.paypal.com/docs/api/orders/v2/#orders_track) |
+| Transaction history      | [Transaction Search v1](https://developer.paypal.com/docs/api/transaction-search/v1/)    |
+| Account balances         | [Balances](https://developer.paypal.com/docs/api/transaction-search/v1/#balances_get)    |
+| Recurring billing        | [Subscriptions v1](https://developer.paypal.com/docs/api/subscriptions/v1/)              |
+| Products a plan sells    | [Catalog Products v1](https://developer.paypal.com/docs/api/catalog-products/v1/)        |
+| Invoices                 | [Invoicing v2](https://developer.paypal.com/docs/api/invoicing/v2/)                      |
+| Payouts                  | [Payouts v1](https://developer.paypal.com/docs/api/payments.payouts-batch/v1/)           |
+| Buyer disputes           | [Customer Disputes v1](https://developer.paypal.com/docs/api/customer-disputes/v1/)      |
+| Saved payment methods    | [Payment Method Tokens v3](https://developer.paypal.com/docs/api/payment-tokens/v3/)     |
+| Webhook management       | [Webhooks v1](https://developer.paypal.com/docs/api/webhooks/v1/)                        |
+| Webhook simulation       | [Simulate Event](https://developer.paypal.com/docs/api/webhooks/v1/#simulate-event)      |
+
+Coverage is operation-specific rather than all-or-nothing by API family. The emulator serves the core flows listed above, but Transaction Search, PayPal's `simulate-event`, and operations in several otherwise supported families still require sandbox. The [coverage table](#coverage-compared-with-paypal-sandbox) at the top of this page lists route-complete, partial, and unserved APIs, every missing operation, sandbox-only PayPal Emulator features, and fidelity limits. Served request contracts use slices of PayPal's own OpenAPI documents, vendored under `lib/emulator/openapi/specs/` at a pinned commit. For what is known about one operation rather than one family, the [compatibility evidence matrix](/docs/compatibility) carries a row per served operation, and says `not verified` where the repository holds no evidence.

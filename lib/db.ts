@@ -252,7 +252,7 @@ function removeDbFiles(path: string): void {
 //
 // "Reset all data" copies the environment's file before it deletes anything
 // (#1258), so a reset run by a test suite or an agent against the wrong data
-// dir is recoverable by hand (README "Syncing your data").
+// dir is recoverable by hand (/docs/modes, "Restore a reset from its backup").
 
 /**
  * The stamp in a backup's name: the UTC instant in ISO 8601 basic format, to

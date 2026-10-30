@@ -67,8 +67,8 @@ const STATS: Array<{ value: string; label: string }> = [
  * sandbox app exchanges the pair for a real token whichever target is set
  * (app/actions/credentials.ts).
  *
- * The wording is kept in step with /docs/modes, the README, and SECURITY.md,
- * so the four surfaces can be diffed by eye.
+ * The wording is kept in step with /docs/modes, SECURITY.md and the README's
+ * "Runs on your machine" note, so the four surfaces can be diffed by eye.
  */
 const DATA_FLOW: Array<{ mode: string; detail: string }> = [
   {
@@ -218,10 +218,11 @@ export default function Home() {
             <GitHubLink className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100" />
           </div>
 
-          {/* Quick start. The comment says what README:11 says, because a
-              fresh clone does not boot straight into the dashboard: the
-              first-run gate (#274) asks for a sandbox app, and the wizard's
-              "Start offline instead" is the no-account way past it (#1017).
+          {/* Quick start. The comment says what the README's 30-second
+              start says, because a fresh clone does not boot straight into
+              the dashboard: the first-run gate (#274) asks for a sandbox
+              app, and the wizard's "Start offline instead" is the
+              no-account way past it (#1017).
               Two comment lines of their own, so neither one is wider than
               the git clone line above them. */}
           <pre className="mt-10 max-w-xl overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-900/60 p-4 font-mono text-xs leading-relaxed text-zinc-300">

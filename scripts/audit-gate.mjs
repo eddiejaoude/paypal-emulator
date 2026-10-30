@@ -37,7 +37,7 @@
  * Two packages are audited, each from its own lockfile (AUDITED_PACKAGES):
  * PayPal Emulator at the repository root, and examples/nextjs-checkout, which has its
  * own package.json and package-lock.json and is what a developer following
- * the README demo steps installs. The demo once sat on a next release with a
+ * the demo's docs page (/docs/examples/nextjs-checkout) installs. The demo once sat on a next release with a
  * critical advisory after PayPal Emulator had moved off it, because nothing audited it
  * (#833). Every line and step-summary section names the package it is about.
  *

@@ -1053,7 +1053,7 @@ describe("commands that delete the whole data directory", () => {
       hits,
       "that directory holds state.json, the stored sandbox credentials: " +
         "name Reset all data in Settings, or one environment's database " +
-        "files (README.md, Syncing your data):\n" +
+        "files (/docs/modes, Reset all data):\n" +
         hits.join("\n"),
     ).toEqual([]);
   });
