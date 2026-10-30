@@ -134,9 +134,14 @@ export function thrownMessage(
  * message from the reader. A non-2xx answer is returned as it is: that is the
  * handler's refusal, phrased for a reader (#1164).
  *
- * Wrapped around the handler call alone, so the throws an action's other
- * work can meet (a `PayPalApiError` on the online path) keep their own
- * words.
+ * Wrapped around the handler call and nothing else the action does, so the
+ * throws an action's other work can meet (a `PayPalApiError` on the online
+ * path) keep their own words. Where the call is recorded as the HTTP call it
+ * stands in for (`recordedEmulatorCall` in lib/api-log-record.ts, from
+ * app/actions/subscription.ts and app/actions/vault.ts), the recording sits
+ * inside the wrap: the API log row keeps the handler's own message, and a
+ * failure of the log write itself is filed under the same reference as a
+ * handler throw, its cause logged in the terminal like one.
  */
 export async function handlerAnswer<T>(answer: () => Promise<T>): Promise<T> {
   try {
