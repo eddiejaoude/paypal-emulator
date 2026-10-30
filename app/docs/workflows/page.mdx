@@ -12,7 +12,7 @@ The Workflows page offers three starts:
 - **Create workflow** starts an empty one with the name you give it.
 - **Import workflow** takes a definition another PayPal Emulator exported with **Copy definition**.
 
-A request you already sent becomes a step from where you sent it. On API Requests, expand a row and press **Add to workflow**. In the API Explorer, open **Save as a workflow step** under the request preview. Both add the request as the next step of the workflow you pick, or start a new one with it, and neither keeps the `Authorization` or `PayPal-Request-Id` the original carried: each run mints its own. A recorded step starts with one assertion, the status it answered when it was recorded. The step keeps the concrete ids it was sent with, so the next edit is to replace them with variables such as `{{order_id}}`.
+A request you already sent becomes a step from where you sent it. On API Requests, expand a row and press **Add to workflow**. In the API Explorer, open **Save as a workflow step** below the request form, under the button that sends the request. Both add the request as the next step of the workflow you pick, or start a new one with it, and neither keeps the `Authorization` or `PayPal-Request-Id` the original carried: each run mints its own. A recorded step starts with one assertion, the status it answered when it was recorded. The step keeps the concrete ids it was sent with, so the next edit is to replace them with variables such as `{{order_id}}`.
 
 ## The definition
 
