@@ -1,0 +1,163 @@
+# Run in CI
+
+Your own test suite can run against PayPal Emulator on any CI runner that has Node and a shell: start it in the background, wait until it answers, point your tests at it, and keep what failed. This page is one shell script you drop into your runner's job, step by step. It needs `npm`, `node`, `curl` and `jq` (`node` can stand in for `jq`, see [step 5](#5-assert-saved-workflows-optional)), plus the shell and its standard utilities (`mkdir`, `mktemp`, `cp`, `cat`, `sleep`; `kill` is a shell builtin). Nothing in it depends on which CI service runs it, and nothing reaches PayPal.
+
+## The script
+
+Run it from your app's folder, with `EMULATOR_DIR` naming a checkout of PayPal Emulator that step 1 built. Each numbered block below explains one part of it.
+
+```bash
+#!/usr/bin/env bash
+# ci-with-paypal-emulator.sh: start PayPal Emulator offline, wait until it is
+# ready, run your tests against it, keep what failed, stop it.
+set -euo pipefail
+
+EMULATOR_DIR=${EMULATOR_DIR:?set EMULATOR_DIR to your PayPal Emulator checkout}
+EMULATOR_PORT=${EMULATOR_PORT:-2999}
+EMULATOR_URL="http://127.0.0.1:$EMULATOR_PORT"
+ARTIFACTS=${ARTIFACTS:-"$PWD/paypal-emulator-artifacts"}
+WORKFLOWS=${WORKFLOWS:-}
+
+# 2. A fresh data directory per job, kept with the log for the artifacts.
+mkdir -p "$ARTIFACTS"
+LOG="$ARTIFACTS/paypal-emulator.log"
+DATA_DIR=$(mktemp -d "$ARTIFACTS/data.XXXXXX")
+
+# 5. Your saved workflow definitions, copied in before the server starts.
+if [ -d flows ]; then
+  mkdir -p "$DATA_DIR/workflows"
+  cp flows/wf-*.json "$DATA_DIR/workflows/"
+fi
+
+# 3. Refuse a port something already answers on, rather than test against it.
+if curl -s -o /dev/null --max-time 5 "$EMULATOR_URL/"; then
+  echo "Something already answers on $EMULATOR_URL. Stop it or set EMULATOR_PORT." >&2
+  exit 1
+fi
+
+# 2. Start PayPal Emulator in the background, offline, logging to a file.
+(
+  cd "$EMULATOR_DIR"
+  PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_DATA_DIR="$DATA_DIR" \
+    exec npm start -- -p "$EMULATOR_PORT"
+) >"$LOG" 2>&1 &
+EMULATOR_PID=$!
+# 7. Stop it however the script ends.
+trap 'kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+
+# 3. Wait until it is ready: at most 120 seconds, and not after it exits.
+deadline=$((SECONDS + 120))
+until curl -fsS "$EMULATOR_URL/api/paypal-emulator/ready" >/dev/null 2>&1; do
+  if ! kill -0 "$EMULATOR_PID" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+    echo "PayPal Emulator did not become ready. Its log:" >&2
+    cat "$LOG" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
+# 4. Point your tests at it and run them, from an empty store.
+curl -fsS -X POST "$EMULATOR_URL/api/paypal-emulator/reset?seed=none" >/dev/null
+export PAYPAL_API_BASE="$EMULATOR_URL/api/paypal"
+export PAYPAL_CLIENT_ID=paypal-emulator-mock
+export PAYPAL_CLIENT_SECRET=paypal-emulator-mock
+npm test
+
+# 5. Run each saved workflow and fail unless it passed.
+for id in $WORKFLOWS; do
+  curl -sS -X POST "$EMULATOR_URL/api/paypal-emulator/workflows/run" \
+    -H 'content-type: application/json' -d "{\"workflowId\":\"$id\"}" \
+    -o "$ARTIFACTS/$id.json"
+  jq -e '., .status == "passed"' "$ARTIFACTS/$id.json"
+done
+```
+
+The script exits `0` only when your tests passed and every workflow passed. Any other exit status fails the job.
+
+## 1. Get PayPal Emulator
+
+Check out PayPal Emulator into a folder beside your app, with your runner's own checkout step or a plain clone, at a **pinned commit** rather than the tip of `main`, so a change to PayPal Emulator cannot break your build on a day you changed nothing. Then, in that folder:
+
+```bash
+npm ci
+npm run build
+```
+
+`npm ci` refuses a Node or npm older than PayPal Emulator's `package.json` allows (`EBADENGINE`), so install the Node version in its `.nvmrc` first. The build is the slow part. A runner that can cache folders between jobs saves time on two: npm's download cache (`~/.npm`), keyed by the hash of `package-lock.json`, and Next.js's build cache (`.next/cache`), which [Next.js documents for CI](https://nextjs.org/docs/app/guides/ci-build-caching).
+
+## 2. Start it offline, on a fresh data directory
+
+`PAYPAL_EMULATOR_OFFLINE=1` pins the local emulator: no step needs a PayPal account, and nothing leaves the runner. `PAYPAL_EMULATOR_DATA_DIR` moves PayPal Emulator's data directory (databases, request log, workflow runs) to a new, empty one, so no state leaks from one job into the next and nothing from a developer's own `.paypal-emulator` folder is read. `npm start` serves the build on `127.0.0.1:2999`; `-- -p` moves it to `EMULATOR_PORT` when 2999 is taken on your runner, and PayPal Emulator's own URLs follow the port it is bound to.
+
+The server's output goes to `paypal-emulator.log` in the artifacts folder, which is the first thing to read when a job fails.
+
+## 3. Wait until it is ready
+
+`GET /api/paypal-emulator/ready` answers `200` once the database is open and, offline, the sample dataset is loaded ([Control API](/docs/control-api#wait-until-it-is-ready)). Before the server listens there is no answer at all, so the loop treats a refused connection as "not yet" and asks again each second.
+
+The loop fails the job, with the server's log printed, in two cases: two minutes pass without a `200`, or the server process has exited (a failed start ends it early rather than waiting out the clock). Before starting anything, the script also refuses a port that already answers HTTP, because a second PayPal Emulator or another app answering there would otherwise pass the readiness check for this one.
+
+## 4. Point your tests at it
+
+Your tests read the same three variables your app does ([Point your app at it](/docs/guides/point-your-app)): the recording proxy as `PAYPAL_API_BASE`, and `paypal-emulator-mock` as the client id and secret. Every call your tests make is then recorded in the data directory, which is what makes a failed job readable afterwards.
+
+The reset before `npm test` empties the store (`seed=none`), so tests start from nothing they did not create. Drop `?seed=none` if your tests expect the sample dataset. A suite that resets before each test calls the same route from its own setup, as [in a test suite](/docs/control-api#in-a-test-suite) shows.
+
+If your tests start your app and expect its webhook handler to be called, tell PayPal Emulator where it is: add `PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:3000/api/webhooks/paypal` (your app's route) to the start line in step 2. A test asserts what the handler answered with `GET /api/paypal-emulator/webhooks` ([test your webhook handler](/docs/guides/test-your-webhook-handler#7-make-it-a-test)).
+
+## 5. Assert saved workflows (optional)
+
+A [workflow](/docs/workflows) you saved in the dashboard runs here too, with every assertion it carries:
+
+1. On the workflow's page, copy the definition with **Copy definition** and commit it to your app's repository as `flows/wf-0123456789ab.json`. The file name is the id the run route takes: `wf-` and twelve hex digits of your choosing, one per workflow. The script copies every `flows/wf-*.json` into the data directory before the server starts.
+2. Set `WORKFLOWS="wf-0123456789ab"` (space-separated for several) to name the ones to run. Once your tests have passed, the script runs each through `POST /api/paypal-emulator/workflows/run`.
+
+The route answers the run's result as JSON, and the script keeps it as `<id>.json` in the artifacts folder. `jq -e` prints it, then exits non-zero unless `.status` is `"passed"`. On a failed run the printed result names the step, the check, what was expected and what was observed, under `firstFailure`. Without `jq`, `node` reads the same file:
+
+```bash
+node -e '
+const result = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+console.log(JSON.stringify(result, null, 2));
+process.exit(result.status === "passed" ? 0 : 1);
+' "$ARTIFACTS/$id.json"
+```
+
+The route refuses what it cannot run, and the printed body says why:
+
+| Answer                                      | When                                                                                                    |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `404 PAYPAL_EMULATOR_WORKFLOW_NOT_FOUND`    | No file in the data directory has that id, or the file is not a valid workflow. The message says which. |
+| `422 PAYPAL_EMULATOR_WORKFLOW_NOT_HEADLESS` | The workflow has a buyer approval step. Nobody is on the runner to approve, so nothing is sent.         |
+| `400 PAYPAL_EMULATOR_BAD_REQUEST`           | The id is not `wf-` and twelve hex digits.                                                              |
+| `409 PAYPAL_EMULATOR_WORKFLOW_NOT_RUN`      | PayPal Emulator did not start the run. The message carries the reason.                                  |
+
+Run a workflow with an approval step from the Workflows page instead.
+
+## 6. Keep what failed
+
+Upload the artifacts folder when the job fails. It holds:
+
+- `paypal-emulator.log`: everything the server printed.
+- `data.XXXXXX/`: the job's data directory. Its database holds every request your tests sent through the proxy and every workflow run, with their answers, so a failed job can be read afterwards. Offline it holds no PayPal credentials. It does hold this job's webhook signing key, which only ever signs test events and is new in every data directory.
+- `<id>.json`: each workflow's result.
+
+## 7. Stop it
+
+The `trap` stops PayPal Emulator when the script ends, passed or failed. A fresh data directory per job means there is nothing to clean up between runs, and the next job starts from an empty one.
+
+## Containers
+
+PayPal Emulator answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`, and `npm start` binds `127.0.0.1`. The simplest setup runs the script, PayPal Emulator and your tests in one container or network namespace, which needs nothing more.
+
+If your app's tests run in a container of their own, two things change:
+
+- Start PayPal Emulator with a bind that container can reach: replace `-p "$EMULATOR_PORT"` in step 2 with `-p "$EMULATOR_PORT" -H 0.0.0.0`, or the address of the network the containers share.
+- Add the host name the tests use to reach it to the start line, for example `PAYPAL_EMULATOR_TRUSTED_HOSTS=paypal-emulator`, and use that name in `PAYPAL_API_BASE`.
+
+A host you list gets the same access as localhost, the reset included, and so does everything that can reach the port under that name. Only the Host check widens: a browser page still cannot reset or fire anything, because the `Origin` check is unchanged ([reaching PayPal Emulator from a container](/docs/modes#reaching-paypal-emulator-from-a-container-emulator-or-phone)).
+
+## When it does not work
+
+- The readiness loop timed out: read the printed log. [Troubleshooting](/docs/guides/troubleshooting#setup) lists what a failed start says.
+- A call answers `403 PAYPAL_EMULATOR_FORBIDDEN_HOST`: the tests address PayPal Emulator by a name it does not answer to. See [Containers](#containers).
+- A workflow fails only in CI: compare its result file with a run of the same workflow from the Workflows page, which shows each step's recorded request and answer.
