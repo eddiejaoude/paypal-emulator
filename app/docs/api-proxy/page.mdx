@@ -195,7 +195,7 @@ Your `Authorization` header is **forwarded but never stored**: recorded headers 
 ## Forwarded headers
 
 Request: `authorization`, `content-type`, `accept`, `prefer`, `paypal-request-id`, `paypal-partner-attribution-id`, `paypal-mock-response`.
-Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-idempotent-replay`.
+Response: `content-type`, `paypal-debug-id`, `retry-after`, `x-paypal-emulator-idempotent-replay`, `x-paypal-emulator-verification-reason`.
 
 `User-Agent` and `PayPal-Auth-Assertion` are recorded but not forwarded. The target therefore answers a call that carried an assertion as the account that owns the access token, not as the merchant the assertion names, and the call's Correlation panel says so.
 
