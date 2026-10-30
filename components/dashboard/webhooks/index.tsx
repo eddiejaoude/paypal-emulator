@@ -143,7 +143,8 @@ interface Props {
   /**
    * That event in full, read on the server with the page so the deep link
    * opens on its content (`null` when the id names no event). Handed to the
-   * drawer only while it shows that id: a row opened from the feed fetches.
+   * drawer for the open the URL asked for and no other: once that drawer
+   * closes, or a row is picked, every open from the feed fetches.
    */
   initialEvent?: WebhookEvent | null;
   /**
@@ -177,7 +178,20 @@ export function WebhooksClient({
   healthFilter = null,
 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
-  const closeDrawer = useCallback(() => setSelectedId(null), []);
+  // The server's copy is as old as the page load. A Retry forward in the
+  // deep-linked drawer re-reads the event and refreshes the page, but a row
+  // reopened before that refresh lands would remount on the stale copy, and
+  // a mounted drawer reads its seed once. So the seed is spent by the first
+  // close or pick, and from then on the drawer fetches like any other open.
+  const [seedSpent, setSeedSpent] = useState(false);
+  const closeDrawer = useCallback(() => {
+    setSeedSpent(true);
+    setSelectedId(null);
+  }, []);
+  const openEvent = useCallback((id: string) => {
+    setSeedSpent(true);
+    setSelectedId(id);
+  }, []);
 
   const {
     delivered,
@@ -271,7 +285,7 @@ export function WebhooksClient({
             acceptanceOf={acceptanceOf}
             seededSamples={seededSamples}
             filterParams={healthFilter?.params}
-            onSelect={setSelectedId}
+            onSelect={openEvent}
           />
         </div>
       </div>
@@ -280,9 +294,7 @@ export function WebhooksClient({
       {selectedId && (
         <EventDrawer
           eventId={selectedId}
-          initialEvent={
-            selectedId === initialEventId ? initialEvent : undefined
-          }
+          initialEvent={seedSpent ? undefined : initialEvent}
           onClose={closeDrawer}
           overrideActive={overrideActive}
         />
