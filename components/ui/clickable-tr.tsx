@@ -15,6 +15,8 @@ interface Props {
    * and the row is simply always in the tab order.
    */
   index?: number;
+  /** The row's element id, for a link or a test that names one row. */
+  id?: string;
 }
 
 /**
@@ -45,6 +47,7 @@ export function ClickableTr({
   className,
   label,
   index = 0,
+  id,
 }: Props) {
   const router = useRouter();
 
@@ -53,6 +56,7 @@ export function ClickableTr({
       index={index}
       label={label}
       className={className}
+      id={id}
       onOpen={() => router.push(href)}
     >
       {children}

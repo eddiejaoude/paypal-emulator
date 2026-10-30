@@ -2,16 +2,12 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { ButtonLink } from "@/components/ui/button";
-import { onTabKeyDown } from "@/components/ui/tab-keys";
+import { UrlTabs } from "@/components/ui/url-tabs";
 import {
   SETTINGS_TABS,
   tabForAnchor,
   type SettingsTabId,
 } from "@/app/dashboard/settings/tabs";
-
-const tabDomId = (id: SettingsTabId) => `settings-tab-${id}`;
-const panelDomId = (id: SettingsTabId) => `settings-panel-${id}`;
 
 /**
  * `?tab=` first, then whatever else was on the URL — a filter or a deep-link
@@ -32,14 +28,12 @@ interface Props {
 }
 
 /**
- * The Settings page's tablist, and the one panel that is mounted.
+ * The Settings page's tablist (components/ui/url-tabs.tsx), and the one panel
+ * that is mounted.
  *
- * The tabs are links, not buttons: `?tab=` is the single source of truth
- * (app/dashboard/settings/tabs.ts says why), so switching tabs has to be a
- * navigation. Anything else would leave the URL disagreeing with the screen
- * the moment a Server Action on one of these sections revalidated the page.
- * Links also give middle-click, the back button and "copy link address" for
- * free.
+ * `?tab=` is the single source of truth (app/dashboard/settings/tabs.ts says
+ * why), which UrlTabs keeps by making each tab a link. What this adds is the
+ * old `#anchor` bookmark, which the server never sees.
  */
 export function SettingsTabs({ selected, explicit, query, children }: Props) {
   const router = useRouter();
@@ -79,69 +73,18 @@ export function SettingsTabs({ selected, explicit, query, children }: Props) {
   }, [selected, explicit, query, router]);
 
   return (
-    <>
-      <div
-        role="tablist"
-        aria-label="Settings sections"
-        onKeyDown={onTabKeyDown}
-        // `p-1.5`, not the `p-1` the wizard's tablists use: the focus ring is
-        // 2px with a 2px offset, and 4px of padding clipped the leftmost
-        // tab's ring against the container border.
-        //
-        // `w-fit` from `sm:` up. `flex-1` spread four 7-to-15-character
-        // labels across 283px boxes each at 1440, which reads as a bar of
-        // four buttons rather than a tab strip — and made the selected pill a
-        // large low-contrast rectangle. Below `sm:` the 2x2 grid keeps the
-        // full width, where there is none to spare.
-        className="grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 sm:flex sm:w-fit"
-      >
-        {SETTINGS_TABS.map((t) => (
-          <ButtonLink
-            key={t.id}
-            href={tabHref(t.id, query)}
-            variant="ghost"
-            size="none"
-            role="tab"
-            id={tabDomId(t.id)}
-            aria-selected={t.id === selected}
-            // Only the selected tab's panel is mounted, so only the selected
-            // tab can honestly point at one.
-            aria-controls={t.id === selected ? panelDomId(t.id) : undefined}
-            tabIndex={t.id === selected ? 0 : -1}
-            // A tab's selected paint is state, not a button weight, so it
-            // stays here rather than in the variant.
-            //
-            // The border is the selected cue, borrowed from the "Client
-            // flavor" sub-tabs in connect-wizard.tsx: `bg-zinc-800` alone is
-            // 1.19:1 against the tablist's own `bg-zinc-900` — and is that
-            // container's border colour too, so the pill read as part of the
-            // frame. `border-zinc-600` measures 2.29:1 against it and adds an
-            // edge rather than another shade of grey.
-            //
-            // Hover is scoped to the UNSELECTED tabs. The ghost variant's
-            // `hover:text-zinc-200` landed on all four regardless of state,
-            // so hovering an unselected tab brought it to within 1.22:1 of
-            // the selected label while hovering the SELECTED tab made it
-            // dimmer than at rest (#fafafa -> #e4e4e7).
-            className={`rounded-md border px-3 py-2 text-center text-xs font-medium ${
-              t.id === selected
-                ? "border-zinc-600 bg-zinc-800 text-zinc-50 hover:text-zinc-50"
-                : "border-transparent hover:text-zinc-300"
-            }`}
-          >
-            {t.label}
-          </ButtonLink>
-        ))}
-      </div>
-
-      <div
-        role="tabpanel"
-        id={panelDomId(selected)}
-        aria-labelledby={tabDomId(selected)}
-        className="flex flex-col gap-6"
-      >
-        {children}
-      </div>
-    </>
+    <UrlTabs
+      label="Settings sections"
+      idPrefix="settings"
+      tabs={SETTINGS_TABS.map((t) => ({
+        id: t.id,
+        label: t.label,
+        href: tabHref(t.id, query),
+      }))}
+      selected={selected}
+      panelClassName="flex flex-col gap-6"
+    >
+      {children}
+    </UrlTabs>
   );
 }

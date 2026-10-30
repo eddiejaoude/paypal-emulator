@@ -43,18 +43,10 @@ import {
 import { TRUNCATED_SUFFIX } from "@/lib/redact";
 import { fmtTimeWithSeconds, httpStatusClass } from "@/lib/format";
 import { deliveryAttemptKey, withKeys } from "@/lib/list-keys";
+import { prettyJson } from "@/lib/pretty-json";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { JsonBlock } from "@/components/ui/json-view";
-
-/** A JSON body pretty-printed, anything else exactly as it arrived. */
-function pretty(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
 
 /**
  * Every multi-byte character the cut can stop short of is under 4 bytes,
@@ -123,7 +115,7 @@ export function AttemptResponse({
         ) : (
           <>
             <JsonBlock
-              text={pretty(body)}
+              text={prettyJson(body)}
               label="Response body"
               className={PANEL_BLOCK}
             />

@@ -31,6 +31,13 @@ import { isTypingTarget, nextRowIndex } from "@/lib/use-key-sequence";
  * the list in one stop and Shift+Tab leaves it, instead of visiting every row.
  */
 
+/**
+ * The widgets that own the keys the cursor walks with, so a press inside one
+ * is the widget's: a menu and a listbox walk their own items with the
+ * arrows, and a tablist its tabs.
+ */
+const KEY_OWNING_WIDGETS = '[role="menu"], [role="listbox"], [role="tablist"]';
+
 interface RovingRowsValue {
   /** The row the cursor is on. */
   activeIndex: number;
@@ -84,6 +91,15 @@ export function RovingRowsProvider({
       // payload drawer owns its own Escape and Tab cycle).
       if (isTypingTarget(e.target as HTMLElement | null)) return;
       if (document.querySelector('[role="dialog"], [aria-modal="true"]'))
+        return;
+      // ...and to a widget inside a row that owns its arrow keys: the
+      // Simulate menu on a subscription row walks its items with ↓/↑, and
+      // the cursor moving on the same press took focus out of the open menu
+      // (#1218). A key the widget already handled arrives preventDefaulted.
+      if (
+        e.defaultPrevented ||
+        (e.target instanceof Element && e.target.closest(KEY_OWNING_WIDGETS))
+      )
         return;
 
       const next = nextRowIndex(e.key, activeRef.current, countRef.current);
@@ -181,18 +197,35 @@ export function useRovingRow({
 }
 
 /**
+ * The controls a row can carry that do something of their own when clicked:
+ * a link, a button, a form control, a menu item.
+ */
+const ROW_CONTROLS =
+  'a[href], button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="menuitem"]';
+
+/**
  * A `<tr>` already wired into the cursor — the common case, where a row is a
  * focusable element with an accessible name and one open action.
  *
  * Rows that need to render more than a single `<tr>` (an inline expand adds a
  * second) call `useRovingRow` directly instead; this covers the rest without
  * each table repeating the ref/tabIndex/handler wiring.
+ *
+ * A click on one of the row's own controls is that control's, not the
+ * row's: the Subscriptions row carries a customer link, explanation chips
+ * and the whole of SubscriberActions, and the Disputes row a payment link
+ * and the dispute's responses (#1218). Without this the press ran the
+ * control AND opened the row, two things for one press (#346). The keyboard
+ * half is useRovingRow's `e.target !== e.currentTarget` rule; a
+ * RowActionCell stops the click before it gets here, and this covers every
+ * control a server-rendered row cannot hand an `onClick`.
  */
 export function RovingRow({
   index,
   onOpen,
   label,
   className,
+  id,
   children,
 }: {
   index: number;
@@ -200,6 +233,8 @@ export function RovingRow({
   /** The row's accessible name. */
   label: string;
   className?: string;
+  /** The row's element id, for a link or a test that names one row. */
+  id?: string;
   children: React.ReactNode;
 }) {
   const { rowRef, tabIndex, onFocus, onKeyDown } = useRovingRow({
@@ -209,10 +244,16 @@ export function RovingRow({
   return (
     <tr
       ref={rowRef}
+      id={id}
       tabIndex={tabIndex}
       onFocus={onFocus}
       onKeyDown={onKeyDown}
-      onClick={onOpen}
+      onClick={(e) => {
+        const control =
+          e.target instanceof Element ? e.target.closest(ROW_CONTROLS) : null;
+        if (control && control !== e.currentTarget) return;
+        onOpen();
+      }}
       aria-label={label}
       className={`cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-500 ${className ?? ""}`}
     >

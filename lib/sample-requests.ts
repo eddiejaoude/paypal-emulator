@@ -4,9 +4,12 @@ import type { ApiLogEntry } from "@/lib/api-log-store";
 import {
   MOCK_REQUEST_ID_PREFIX,
   SAMPLE_CAPTURES,
+  SAMPLE_EMAILS,
   SAMPLE_ORDERS,
+  SAMPLE_PLANS,
   SAMPLE_RETRY_REQUEST_ID,
   SAMPLE_STALE_SUBSCRIPTION_ID,
+  SAMPLE_SUBSCRIBERS,
   SAMPLE_WEBHOOK_ENDPOINTS,
 } from "@/lib/sample-ids";
 
@@ -20,9 +23,10 @@ import {
  * dataset: authenticate, hit a rate limit creating the sample captured order
  * and retry with the SAME PayPal-Request-Id, capture too early (422
  * ORDER_NOT_APPROVED), capture after approval (the capture the seeded event
- * feed shows), plus a stale-id 404. Ids use the MOCK_REQUEST_ID_PREFIX so the
- * first real sync can sweep samples while keeping requests the developer's
- * own app genuinely made against the emulator.
+ * feed shows), create the sample subscription, plus a stale-id 404. Ids use
+ * the MOCK_REQUEST_ID_PREFIX so the first real sync can sweep samples while
+ * keeping requests the developer's own app genuinely made against the
+ * emulator.
  */
 
 const minutesAgo = (m: number) =>
@@ -181,6 +185,43 @@ export function buildSampleApiLogs(): ApiLogEntry[] {
         ],
       }),
       createdAt: minutesAgo(42),
+    },
+    // Sarah Chen's subscription being created, so the sample subscriber's
+    // own page has the call that made it to show (#1218). Its answer is the
+    // create 201 PayPal sends: APPROVAL_PENDING, with the buyer's approve
+    // link, and the subscription id the call is correlated by.
+    {
+      id: `${MOCK_REQUEST_ID_PREFIX}008`,
+      method: "POST",
+      path: "/v1/billing/subscriptions",
+      status: 201,
+      durationMs: 52,
+      target: "emulator",
+      debugId: "mock-SAMPLE0201S",
+      requestHeaders: JSON_POST,
+      responseHeaders: jsonAnswer("mock-SAMPLE0201S"),
+      requestBody: JSON.stringify({
+        plan_id: SAMPLE_PLANS.proMonthly,
+        subscriber: { email_address: SAMPLE_EMAILS.chen },
+      }),
+      responseBody: JSON.stringify({
+        id: SAMPLE_SUBSCRIBERS.chen,
+        plan_id: SAMPLE_PLANS.proMonthly,
+        status: "APPROVAL_PENDING",
+        links: [
+          {
+            href: `http://localhost:2999/api/paypal/v1/billing/subscriptions/${SAMPLE_SUBSCRIBERS.chen}`,
+            rel: "self",
+            method: "GET",
+          },
+          {
+            href: `http://localhost:2999/api/mock/approve?token=${SAMPLE_SUBSCRIBERS.chen}`,
+            rel: "approve",
+            method: "GET",
+          },
+        ],
+      }),
+      createdAt: minutesAgo(38),
     },
     {
       id: `${MOCK_REQUEST_ID_PREFIX}006`,

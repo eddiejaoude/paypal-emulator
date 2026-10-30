@@ -909,6 +909,59 @@ export async function getApiLogSummariesForResource(
   }));
 }
 
+/** A recorded successful read, with the body the caller received. */
+export interface RecordedRead {
+  id: string;
+  path: string;
+  status: number;
+  target: string;
+  responseBody: string;
+  createdAt: string;
+}
+
+/**
+ * The newest successful `GET <path>` recorded for a resource, with its
+ * stored response body, or null when none was recorded: what an object page
+ * shows as "the resource as your app received it" when PayPal Emulator is
+ * pointed at PayPal's sandbox and must not call PayPal to render (#1218).
+ *
+ * `path` is the exact path the read addresses, with or without a query
+ * string after it (`?fields=…`), so a call to a sub-resource such as
+ * `…/transactions` is never taken for a read of the resource itself.
+ * Narrowed through api_log_resources first, the indexed half
+ * (idx_alr_resource_kind), so only the calls that named the id are read.
+ * Only a 2xx answer is the resource: a 404 body is an error object.
+ */
+export async function getLatestRecordedRead(
+  resourceId: string,
+  kind: ResourceKind,
+  path: string,
+): Promise<RecordedRead | null> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: `SELECT l.id, l.path, l.status, l.target, l.response_body,
+                 l.created_at
+            FROM api_log_resources r
+            JOIN api_logs l ON l.id = r.log_id
+           WHERE r.resource_id = ? AND r.resource_kind = ?
+             AND l.method = 'GET' AND l.status BETWEEN 200 AND 299
+             AND (l.path = ? OR l.path LIKE ? ${LIKE_ESCAPE})
+           ORDER BY l.created_at DESC, l.id DESC
+           LIMIT 1`,
+    args: [resourceId, kind, path, likeStartsWith(`${path}?`)],
+  });
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    path: String(row.path),
+    status: Number(row.status),
+    target: String(row.target),
+    responseBody: String(row.response_body),
+    createdAt: String(row.created_at),
+  };
+}
+
 /**
  * Every call a recording captured, oldest first: the order it happened in.
  *

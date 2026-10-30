@@ -78,7 +78,7 @@ import {
   hasSubscribers,
   getSubscribers,
   countSubscribers,
-  getSubscriberPosition,
+  getSubscriberById,
   getCustomerSummariesPage,
   countCustomers,
   getCustomerRecords,
@@ -91,6 +91,7 @@ import {
   getEventsPage,
   getEventsForHealth,
   getEventSummariesForResources,
+  getEventSummariesForSubscription,
   countEvents,
   countBlockedEvents,
   countPendingVerification,
@@ -502,30 +503,121 @@ export async function listSubscribersPage(
 }
 
 /**
- * The listSubscribersPage page that holds one subscriber, or null when the
- * list does not hold it at all, so a link to a single subscriber can open the
- * page its row is on rather than page 1 (#586).
+ * One subscriber by its subscription id, from the same source the list reads
+ * (listSubscribersPage): a stored row once there is one, otherwise the sample
+ * with that id where the samples stand in. Null when neither holds it, which
+ * the subscription page answers with its not-found state (#1218).
  *
- * Same source as the list: a stored row is found by its position in the
- * stored order, and a sample by its place in the sample set, but only while
- * the samples are what the list shows (no stored rows, samples standing in).
  * The stored lookup runs first because finding the row already proves stored
- * rows exist, so the common case is one read.
+ * rows exist, so the common case is one read. A sample is only an answer
+ * while the list shows samples: one stored row replaces them all.
  */
-export async function findSubscriberPage(
-  id: string,
-  pageSize: number,
-): Promise<number | null> {
-  let position = await getSubscriberPosition(id);
-  if (
-    position === null &&
-    !(await hasSubscribers()) &&
-    (await samplesStandIn(hasSynced))
-  ) {
-    const index = mockSubscribers.findIndex((s) => s.id === id);
-    position = index === -1 ? null : index;
+export async function getSubscriber(id: string): Promise<Subscriber | null> {
+  const stored = await getSubscriberById(id);
+  if (stored) return stored;
+  if ((await hasSubscribers()) || !(await samplesStandIn(hasSynced))) {
+    return null;
   }
-  return position === null ? null : Math.floor(position / pageSize) + 1;
+  return mockSubscribers.find((s) => s.id === id) ?? null;
+}
+
+/** One subscription's lifecycle, and how much of its delivery history it holds. */
+export interface SubscriptionTimeline {
+  /** Newest first. */
+  events: PaymentTimelineEvent[];
+  /**
+   * `total` exceeds `read` only when TIMELINE_DELIVERY_LIMIT cut the oldest
+   * deliveries, which the page then says (the customer timeline's rule).
+   */
+  deliveries: { read: number; total: number };
+}
+
+/**
+ * What each delivery on a subscription's timeline says happened to it.
+ * BILLING.SUBSCRIPTION.* events are its state changes; PAYMENT.SALE.* are
+ * its money, which PayPal reports as sales rather than as a subscription
+ * event (the renewal quirk app/docs/subscriptions/page.mdx explains). The
+ * event's own name stays in the entry's detail line, so a type this table
+ * does not list still says what arrived.
+ */
+const SUBSCRIPTION_DELIVERY_LABELS: Partial<Record<string, string>> = {
+  [WEBHOOK_EVENTS.SUBSCRIPTION_CREATED]: "Subscription created",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_ACTIVATED]: "Subscription activated",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_UPDATED]: "Subscription updated",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_SUSPENDED]: "Subscription suspended",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_CANCELLED]: "Subscription cancelled",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_EXPIRED]: "Subscription expired",
+  [WEBHOOK_EVENTS.SUBSCRIPTION_PAYMENT_FAILED]: "Payment failed",
+  [WEBHOOK_EVENTS.SALE_COMPLETED]: "Payment completed",
+  [WEBHOOK_EVENTS.SALE_REFUNDED]: "Payment refunded",
+  [WEBHOOK_EVENTS.SALE_REVERSED]: "Payment reversed",
+};
+
+/**
+ * One subscription's lifecycle as one list (#1218): the row's own creation,
+ * then every delivery about it, each entry linking to that delivery in the
+ * Webhooks drawer.
+ *
+ * The deliveries are the state changes. The subscriber row keeps only its
+ * current status, so the history of how it got there is the events PayPal
+ * (or the emulator) sent: the BILLING.SUBSCRIPTION.* ones naming it, its
+ * PAYMENT.SALE.COMPLETED sales through `billing_agreement_id`, and the
+ * refunds and reversals of those sales through `sale_id`
+ * (getEventSummariesForSubscription). The status the header shows is the
+ * row's; the timeline is the evidence for it.
+ */
+export async function getSubscriptionTimeline(
+  sub: Subscriber,
+): Promise<SubscriptionTimeline> {
+  const [{ deliveries, total }, saleTimes] = await Promise.all([
+    subscriptionDeliveries(sub.id),
+    recordedSaleTimes([sub.id]),
+  ]);
+
+  const events: PaymentTimelineEvent[] = [
+    {
+      label: "Subscription created",
+      detail: `${sub.planName} · ${sub.price ? `${fmtCurrency(sub.price.amount, sub.price.currency)}/period` : "price unknown"}`,
+      timestamp: sub.createdAt,
+      type: "info",
+    },
+  ];
+  for (const we of deliveries) {
+    events.push({
+      label: SUBSCRIPTION_DELIVERY_LABELS[we.type] ?? "Webhook fired",
+      detail: `${webhookTimelineDetail(we)}${billedDetail(we, saleTimes)}`,
+      timestamp: we.timestamp,
+      type: "webhook",
+      href: webhookEventHref(we.id),
+    });
+  }
+
+  return {
+    events: events.sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+    ),
+    deliveries: { read: deliveries.length, total },
+  };
+}
+
+/**
+ * The stored deliveries about one subscription, under the sample rule every
+ * timeline read follows, with the samples standing in on an emulator whose
+ * seed has not run (orSampleDeliveries).
+ */
+async function subscriptionDeliveries(
+  id: string,
+): Promise<{ deliveries: WebhookEventSummary[]; total: number }> {
+  const { excludeMockSeeds } = await sampleDeliveryRule();
+  const { events, total } = await getEventSummariesForSubscription(id, {
+    limit: TIMELINE_DELIVERY_LIMIT,
+    excludeMockSeeds,
+  });
+  return orSampleDeliveries(
+    { deliveries: events.map(toWebhookEventSummary), total },
+    (we) => subscriptionIdsNamedBy(we).includes(id),
+  );
 }
 
 // ─── Customers ───────────────────────────────────────────────────────────────
@@ -725,22 +817,44 @@ export interface CustomerTimeline {
 }
 
 /**
- * The deliveries a customer timeline matches against: the stored ones that
- * name the customer's order and subscription ids (timelineDeliveries).
+ * A timeline's stored deliveries, or the sample deliveries `keep` selects
+ * when they stand in.
  *
  * One fallback, the one the Webhooks page has (listWebhookEventsPage): on
  * the emulator before its seed has run, the store is empty and the customer
- * itself was read from the samples, so the sample deliveries stand in.
- * Anywhere else an empty answer is genuinely empty.
+ * or subscription itself was read from the samples, so the sample
+ * deliveries stand in. Anywhere else an empty answer is genuinely empty.
  */
-async function customerDeliveries(
-  ids: readonly string[],
+async function orSampleDeliveries(
+  stored: { deliveries: WebhookEventSummary[]; total: number },
+  keep: (delivery: WebhookEventSummary) => boolean = () => true,
 ): Promise<{ deliveries: WebhookEventSummary[]; total: number }> {
-  const stored = await timelineDeliveries(ids);
   if (stored.total > 0 || !(await isOffline())) return stored;
   if ((await countEvents()) > 0) return stored;
-  const samples = mockWebhookEvents();
+  const samples = mockWebhookEvents().filter(keep);
   return { deliveries: samples, total: samples.length };
+}
+
+/**
+ * The day a sale delivery's payment billed, as a detail suffix, when it is
+ * not the day the sale was delivered: an advanced cycle is delivered today
+ * and dated the day it pays for. The same date the Subscriptions page's chip
+ * and GET …/transactions name, read from the sales ledger (`saleTimes`,
+ * recordedSaleTimes). Empty for every other delivery.
+ */
+function billedDetail(
+  we: WebhookEventSummary,
+  saleTimes: ReadonlyMap<string, string>,
+): string {
+  const billedAt =
+    we.type === WEBHOOK_EVENTS.SALE_COMPLETED
+      ? Date.parse(saleTimes.get(we.resourceId) ?? "")
+      : NaN;
+  if (Number.isNaN(billedAt)) return "";
+  const billedDay = new Date(billedAt).toISOString().slice(0, 10);
+  return billedDay !== new Date(we.timestamp).toISOString().slice(0, 10)
+    ? ` · Billed ${billedDay}`
+    : "";
 }
 
 /**
@@ -842,7 +956,11 @@ export async function getCustomerTimeline(
   const orderIds = new Set(customer.payments.map(paypalIdFor));
   const subIds = new Set(customer.subscriptions.map((s) => s.id));
   const [{ deliveries, total }, saleTimes] = await Promise.all([
-    customerDeliveries([...orderIds, ...subIds]),
+    // The stored deliveries that name the customer's order and subscription
+    // ids (timelineDeliveries).
+    timelineDeliveries([...orderIds, ...subIds]).then((stored) =>
+      orSampleDeliveries(stored),
+    ),
     // When each of the customer's subscription sales billed, from the sales
     // ledger: an advanced cycle is delivered today and dated the day it
     // pays for, and the timeline names both.
@@ -875,26 +993,11 @@ export async function getCustomerTimeline(
             ? "Blocked by PayPal Emulator: signature not verified, never forwarded"
             : "Not forwarded";
 
-    // The same date the Subscriptions page's chip and GET …/transactions
-    // name, shown only when it is not the day the sale was delivered.
-    const billedAt =
-      we.type === WEBHOOK_EVENTS.SALE_COMPLETED
-        ? Date.parse(saleTimes.get(we.resourceId) ?? "")
-        : NaN;
-    const billedDay = Number.isNaN(billedAt)
-      ? null
-      : new Date(billedAt).toISOString().slice(0, 10);
-    const billedDetail =
-      billedDay !== null &&
-      billedDay !== new Date(we.timestamp).toISOString().slice(0, 10)
-        ? ` · Billed ${billedDay}`
-        : "";
-
     events.push({
       id: `webhook-${we.id}`,
       kind: "webhook",
       label: we.type,
-      detail: `${deliveryDetail}${billedDetail}`,
+      detail: `${deliveryDetail}${billedDetail(we, saleTimes)}`,
       timestamp: we.timestamp,
       color,
       href: webhookEventHref(we.id),
@@ -1390,10 +1493,9 @@ function buildTimeline(
     paymentIdsNamedBy(e).includes(payment.id),
   );
   for (const we of related) {
-    const latency = we.attempts[0]?.latencyMs;
     events.push({
       label: "Webhook fired",
-      detail: `${we.type} → ${we.status}${latency ? ` (${latency}ms)` : ""}`,
+      detail: webhookTimelineDetail(we),
       timestamp: we.timestamp,
       type: "webhook",
       href: webhookEventHref(we.id),
@@ -1403,6 +1505,17 @@ function buildTimeline(
   return events.sort(
     (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
   );
+}
+
+/**
+ * A delivery's detail line on the payment and subscription timelines, which
+ * share one renderer (components/dashboard/event-timeline.tsx): the event's
+ * own name, how its delivery ended, and the handler's latency when it
+ * answered.
+ */
+function webhookTimelineDetail(we: WebhookEventSummary): string {
+  const latency = we.attempts[0]?.latencyMs;
+  return `${we.type} → ${we.status}${latency ? ` (${latency}ms)` : ""}`;
 }
 
 export interface PaymentsPage {

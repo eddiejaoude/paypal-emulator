@@ -861,7 +861,7 @@ describe("created_at is written in one fixed-width UTC form (#862)", () => {
     expect(summary?.lastActive).toBe("2026-08-01T10:00:37.500Z");
   });
 
-  it("boundary, same second: subscribers list, position and first seen agree with the instants", async () => {
+  it("boundary, same second: subscribers list and first seen agree with the instants", async () => {
     await store.upsertSubscriber(
       subscriber({ id: "I-OLDER", createdAt: "2026-08-01T10:00:37Z" }),
     );
@@ -873,8 +873,6 @@ describe("created_at is written in one fixed-width UTC form (#862)", () => {
       "I-NEWER",
       "I-OLDER",
     ]);
-    expect(await store.getSubscriberPosition("I-NEWER")).toBe(0);
-    expect(await store.getSubscriberPosition("I-OLDER")).toBe(1);
     expect(
       (await store.getSubscribersByEmail("subscriber@example.com")).firstSeen,
     ).toBe("2026-08-01T10:00:37.000Z");

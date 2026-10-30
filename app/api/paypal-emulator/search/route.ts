@@ -80,7 +80,7 @@ export async function GET(req: Request): Promise<Response> {
         id: s.id,
         label: s.email,
         sub: `${s.planName} · ${s.status}`,
-        // Opens the Subscriptions page that holds this row, scrolled to it
+        // Opens the subscription's own page
         href: subscriberHref(s.id),
       })),
     ];
