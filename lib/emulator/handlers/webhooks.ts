@@ -821,7 +821,10 @@ export async function handleResendWebhookEvent(
  * A fetch over HTTP (`headers` present) is noted as the developer's handler
  * verifying by PayPal's self-verification method (#1268): the delivery in
  * flight when it happened is stamped `self-verified` once the handler
- * accepts it, and the first-session card ticks its verify row. Noting it
+ * accepts it, and the first-session card ticks its verify row. A fetch
+ * PayPal Emulator sent itself (the API Explorer, a replay, a workflow: the
+ * proxy passes their `x-paypal-emulator-origin` on) is served and not
+ * noted, as the verify handler below stamps nothing for one. Noting it
  * must never cost the handler its certificate, so a store fault is logged
  * and the PEM served anyway.
  */
@@ -831,7 +834,7 @@ export async function handleGetWebhookCert(
 ): Promise<EmulatorResponse> {
   const { certId, certPem } = signingMaterial();
   if (id !== certId) return notFound(`Certificate ${id} not found`);
-  if (headers) {
+  if (headers && !parsePayPalEmulatorOrigin(headers.get(ORIGIN_HEADER))) {
     await recordWebhookCertFetch().catch((error: unknown) => {
       console.warn(
         "[paypal-emulator] could not note the signing certificate fetch",
