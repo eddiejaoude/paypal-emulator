@@ -189,6 +189,10 @@ const DOC_FILES = [
       f.startsWith(".github/ISSUE_TEMPLATE/") &&
       (f.endsWith(".md") || f.endsWith(".yml")),
   ),
+  // The contributor reference CONTRIBUTING.md hands its long sections to (#871).
+  ...[...TRACKED_FILES].filter(
+    (f) => f.startsWith("docs/") && f.endsWith(".md"),
+  ),
   ...[...TRACKED_FILES].filter(
     (f) => f.startsWith("app/docs/") && f.endsWith(".mdx"),
   ),

@@ -4,7 +4,7 @@
  *
  *   npm run check:docs
  *
- * Eleven deterministic, repository-local checks. No network, no crawler, no
+ * Thirteen deterministic, repository-local checks. No network, no crawler, no
  * deployment: everything is answered from the files in the working tree, so it
  * runs in CI and in a pre-push loop identically.
  *
@@ -40,6 +40,11 @@
  *                `*.architecture.json` in the tree, not only under `docs/`)
  *                is inside an existing file and still contains the string
  *                its sibling `*.citations.json` names for it (#540).
+ *   toc          README.md and CONTRIBUTING.md each open with a `## Contents`
+ *                list that links every `##` section below it, in order, and
+ *                nothing else (#871).
+ *   line-length  No line of README.md or CONTRIBUTING.md is longer than
+ *                1000 characters (#871).
  *
  * Failures print as `file:line: message` so the fix is one jump away.
  *
@@ -102,6 +107,19 @@ const ENV_SURFACE = "lib/, app/, scripts/, e2e/ or a root config";
  * pages under /docs and is served at /docs/configuration.
  */
 const CONFIG_PAGE = "app/docs/configuration/page.mdx";
+
+/**
+ * The files a contributor or a new user opens first (check: toc and
+ * line-length, #871). Each opens with a contents list of its `##` sections,
+ * and none carries a line too long to read in a diff or an editor.
+ */
+const OUTLINED_FILES = ["README.md", "CONTRIBUTING.md"];
+
+/** The heading the contents list sits under in each of OUTLINED_FILES. */
+const CONTENTS_HEADING = "Contents";
+
+/** The longest line OUTLINED_FILES may carry, in characters (check: line-length). */
+const LINE_LIMIT = 1000;
 
 /**
  * Where an environment answer captured at module load is a bug (check:
@@ -1489,6 +1507,38 @@ export function checkDocs({ root = process.cwd() } = {}) {
       );
   }
 
+  // ── toc: the contents list of README.md and CONTRIBUTING.md ──────────────
+  // A contents list is a claim about the outline under it, and it rots the
+  // way the outline changes: a section added, renamed or moved. `anchors`
+  // already proves each entry lands on a heading; this proves the list is the
+  // outline, so a reader who scans it finds every section and no other (#871).
+  for (const name of OUTLINED_FILES) {
+    const abs = join(root, name);
+    if (!existsSync(abs)) continue;
+    for (const { line, message } of contentsProblems(readFileSync(abs, "utf8")))
+      fail("toc", abs, line, message);
+  }
+
+  // ── line-length: the files a new reader opens first ──────────────────────
+  // A 2000-character paragraph on one line is unreadable in a diff and in
+  // most editors, and README.md carried seven of them (#871).
+  for (const name of OUTLINED_FILES) {
+    const abs = join(root, name);
+    if (!existsSync(abs)) continue;
+    readFileSync(abs, "utf8")
+      .split("\n")
+      .forEach((text, i) => {
+        const length = [...text].length;
+        if (length > LINE_LIMIT)
+          fail(
+            "line-length",
+            abs,
+            i + 1,
+            `this line is ${length} characters; the limit is ${LINE_LIMIT}. Wrap it, or split it into shorter paragraphs.`,
+          );
+      });
+  }
+
   // ── stale exceptions ─────────────────────────────────────────────────────
   for (const name of Object.keys(ALLOWLIST.env))
     if (!used.env.has(name))
@@ -1549,6 +1599,65 @@ function documentedEnvVars(configPath) {
     if (cell && !documented.has(cell[1])) documented.set(cell[1], i + 1);
   });
   return documented;
+}
+
+/**
+ * What is wrong with a file's contents list, as `{ line, message }`: no
+ * `## Contents` heading, an entry that is not a `##` section of the file, a
+ * `##` section the list leaves out, or the right entries in the wrong order.
+ */
+function contentsProblems(source) {
+  const lines = linesOutsideFences(source);
+  const isContents = (line) =>
+    new RegExp(`^##\\s+${CONTENTS_HEADING}\\s*$`).test(line);
+  const start = lines.findIndex(isContents);
+  if (start === -1)
+    return [
+      {
+        line: 1,
+        message: `no "## ${CONTENTS_HEADING}" list. Open the file with one that links each ## section.`,
+      },
+    ];
+
+  const sections = []; // { slug, line }
+  lines.forEach((line, i) => {
+    if (i <= start) return;
+    const heading = line.match(/^##\s+(.+?)\s*#*\s*$/);
+    if (heading) sections.push({ slug: headingSlug(heading[1]), line: i + 1 });
+  });
+
+  const entries = []; // { slug, line }
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^#{1,6}\s/.test(lines[i])) break;
+    for (const m of lines[i].matchAll(/\]\(#([^)\s]+)\)/g))
+      entries.push({ slug: decodeURIComponent(m[1]), line: i + 1 });
+  }
+
+  const problems = [];
+  const sectionSlugs = new Set(sections.map((s) => s.slug));
+  const entrySlugs = new Set(entries.map((e) => e.slug));
+  for (const entry of entries)
+    if (!sectionSlugs.has(entry.slug))
+      problems.push({
+        line: entry.line,
+        message: `#${entry.slug} is in the contents list but is not a ## section after it.`,
+      });
+  for (const section of sections)
+    if (!entrySlugs.has(section.slug))
+      problems.push({
+        line: section.line,
+        message: `this ## section (#${section.slug}) is missing from the contents list.`,
+      });
+  if (problems.length === 0) {
+    const listed = entries.map((e) => e.slug).join("\n");
+    const outline = sections.map((s) => s.slug).join("\n");
+    if (listed !== outline)
+      problems.push({
+        line: start + 1,
+        message: `the contents list is not in the order of the ## sections: ${sections.map((s) => `#${s.slug}`).join(", ")}.`,
+      });
+  }
+  return problems;
 }
 
 // ─── CLI ────────────────────────────────────────────────────────────────────

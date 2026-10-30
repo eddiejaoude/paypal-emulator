@@ -989,6 +989,120 @@ describe("check:docs — counted claims", () => {
   });
 });
 
+describe("check:docs — contents lists", () => {
+  /** A file whose contents list links `entries`, followed by `sections`. */
+  const file = (entries: string[], sections: string[]) =>
+    [
+      "# Title",
+      "",
+      "## Contents",
+      "",
+      ...entries.map((slug) => `- [${slug}](#${slug})`),
+      "",
+      ...sections.flatMap((heading) => [`## ${heading}`, "", "Text.", ""]),
+    ].join("\n");
+
+  const tocProblems = (files: Record<string, string>) =>
+    problemsOf(repo(files)).filter((p: { check: string }) => p.check === "toc");
+
+  it("accepts a list that links every ## section in order", () => {
+    expect(
+      tocProblems({
+        "README.md": file(["start", "two-words"], ["Start", "Two words"]),
+        "CONTRIBUTING.md": file(["setup"], ["Setup"]),
+      }),
+    ).toEqual([]);
+  });
+
+  it("reports a file with no contents list", () => {
+    const problems = tocProblems({
+      "README.md": readme(),
+      "CONTRIBUTING.md": "# Contributing\n\n## Setup\n\nText.\n",
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "CONTRIBUTING.md", line: 1 });
+    expect(problems[0].message).toContain('"## Contents"');
+  });
+
+  it("reports a ## section the list leaves out, at the section", () => {
+    const problems = tocProblems({
+      "README.md": file(["start"], ["Start", "Testing"]),
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "README.md", line: 11 });
+    expect(problems[0].message).toContain("#testing");
+  });
+
+  it("reports an entry that is not a ## section after the list", () => {
+    const problems = tocProblems({
+      "README.md": file(["start", "gone"], ["Start"]),
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "README.md", line: 6 });
+    expect(problems[0].message).toContain("#gone");
+  });
+
+  it("reports the right entries in the wrong order", () => {
+    const problems = tocProblems({
+      "README.md": file(["testing", "start"], ["Start", "Testing"]),
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ file: "README.md", line: 3 });
+    expect(problems[0].message).toContain("#start, #testing");
+  });
+});
+
+describe("check:docs — line length", () => {
+  const lengthProblems = (files: Record<string, string>) =>
+    problemsOf(repo(files)).filter(
+      (p: { check: string }) => p.check === "line-length",
+    );
+
+  it("accepts a line of exactly 1000 characters", () => {
+    expect(
+      lengthProblems({
+        "README.md": readme("x".repeat(1000)),
+        "CONTRIBUTING.md": outlined("Contributing", "x".repeat(1000)),
+      }),
+    ).toEqual([]);
+  });
+
+  it("reports a line of 1001 characters, in either file", () => {
+    const problems = lengthProblems({
+      "README.md": readme("x".repeat(1001)),
+      "CONTRIBUTING.md": outlined("Contributing", "x".repeat(1001)),
+    });
+
+    expect(problems).toHaveLength(2);
+    expect(problems.map((p: { file: string }) => p.file).sort()).toEqual([
+      "CONTRIBUTING.md",
+      "README.md",
+    ]);
+    expect(problems[0]).toMatchObject({ line: 11 });
+    expect(problems[0].message).toContain("1001 characters");
+  });
+
+  it("counts characters, not UTF-16 code units", () => {
+    // An arrow or an emoji in a docs line is one character to a reader.
+    expect(
+      lengthProblems({ "README.md": readme("→".repeat(999) + "😀") }),
+    ).toEqual([]);
+  });
+
+  it("leaves other docs alone", () => {
+    expect(
+      lengthProblems({
+        "README.md": readme(),
+        "app/docs/modes/page.mdx": `# Modes\n\n${"x".repeat(1500)}\n`,
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("check:docs — .env.example", () => {
   // Fixtures here are built on a variable with no allowlist entry of its
   // own: an exempted name would prove the exemption in
