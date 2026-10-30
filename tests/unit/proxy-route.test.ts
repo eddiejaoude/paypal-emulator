@@ -289,21 +289,14 @@ describe("forwarding to PayPal's sandbox", () => {
     expect(loggedTarget()).toBe("sandbox");
   });
 
-  /** The handler-verification stamps the proxy asked the store to write. */
-  function stamps(): unknown[][] {
-    return hoisted.executed
-      .filter((statement) =>
-        statement.sql.includes("SET handler_verification = ?"),
-      )
-      .map((statement) => statement.args);
-  }
-
   const SANDBOX_POSTBACK = JSON.stringify({
     transmission_id: "8b2fd090-real-paypal",
     webhook_event: { id: "WH-1268-SANDBOX" },
   });
 
-  it("stamps PayPal's verdict on the delivery a handler's call names, with no reason (#1268)", async () => {
+  // What the sandbox verdict stamps is pinned against a real store in
+  // tests/unit/handler-verification.test.ts; this file owns the wire.
+  it("hands PayPal's verify answer back untouched, with no reason header (#1268)", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ verification_status: "FAILURE" }), {
         status: 200,
@@ -318,22 +311,15 @@ describe("forwarding to PayPal's sandbox", () => {
       }),
     );
 
-    // PayPal's answer, untouched: no reason, because PayPal gives none.
+    // No reason: PayPal gives none, and the proxy invents none.
     expect(await res.json()).toEqual({ verification_status: "FAILURE" });
     expect(res.headers.get("x-paypal-emulator-verification-reason")).toBeNull();
-    expect(stamps()).toEqual([
-      [
-        "failed",
-        expect.any(String),
-        null,
-        "WH-1268-SANDBOX",
-        "WH-1268-SANDBOX",
-        "8b2fd090-real-paypal",
-      ],
-    ]);
+    expect(loggedResponseHeaders()).toEqual({
+      "content-type": "application/json",
+    });
   });
 
-  it("stamps nothing for PayPal Emulator's own sender, and never tells PayPal who it was", async () => {
+  it("never tells PayPal which part of PayPal Emulator sent a verify call", async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ verification_status: "SUCCESS" }), {
         status: 200,
@@ -351,7 +337,6 @@ describe("forwarding to PayPal's sandbox", () => {
       }),
     );
 
-    expect(stamps()).toEqual([]);
     const sent = fetchMock.mock.calls[0]?.[1] as {
       headers: Record<string, string>;
     };
