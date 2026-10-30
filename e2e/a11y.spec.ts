@@ -1070,6 +1070,49 @@ test.describe("Accessibility", () => {
     await expectNoSeriousA11yViolations(page, page.url());
   });
 
+  // #1223: every tab of the payment, invoice, payout and customer pages, and
+  // the inspector's not-found and refusal answers (`/dashboard/inspect` with
+  // no id is a static route, audited by the route loop above).
+  test("each object page tab and the object inspector have no serious violations", async ({
+    page,
+  }) => {
+    const pages = [
+      [`/dashboard/payments/${SAMPLE_ORDERS.chenCaptured}`, "Payment views"],
+      [`/dashboard/invoices/${SAMPLE_INVOICES.paid}`, "Invoice views"],
+      [`/dashboard/payouts/${SAMPLE_PAYOUT_BATCHES.success}`, "Payout views"],
+      [
+        `/dashboard/customers/${encodeURIComponent(SAMPLE_EMAILS.chen)}`,
+        "Customer views",
+      ],
+    ] as const;
+    for (const [href, label] of pages) {
+      await page.goto(href);
+      const tabs = page.getByRole("tablist", { name: label });
+      const names = await tabs.getByRole("tab").allTextContents();
+      expect(names[0]).toBe("Overview");
+      for (const name of names) {
+        const tab = tabs.getByRole("tab", { name, exact: true });
+        await tab.click();
+        await expect(tab).toHaveAttribute("aria-selected", "true");
+        // Below the fold of the scrolling <main>, axe's color-contrast
+        // throws on a JSON block instead of checking it (#669).
+        await fitToViewport(page, page.locator("main"));
+        await expectNoSeriousA11yViolations(page, `${page.url()} (${name})`);
+      }
+    }
+
+    for (const [id, heading] of [
+      ["NO-RECORD-1223", "No record has the id NO-RECORD-1223"],
+      ["..%2Fx", /^No record has the id /],
+    ] as const) {
+      await page.goto(`/dashboard/inspect/${id}`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: heading }),
+      ).toBeVisible();
+      await expectNoSeriousA11yViolations(page, `/dashboard/inspect/${id}`);
+    }
+  });
+
   test("every customer timeline kind pill meets text contrast", async ({
     page,
   }) => {
