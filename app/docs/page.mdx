@@ -61,6 +61,7 @@ The sample data isn't filler: it demonstrates every feature. The Payments table 
 - [Test your webhook handler](/docs/guides/test-your-webhook-handler): forward deliveries to your route, verify the signature, fire events and read what your handler answered
 - [Run in CI](/docs/guides/run-in-ci): one shell script for any runner that starts PayPal Emulator, waits until it is ready, runs your tests and saved workflows, and keeps what failed
 - [Troubleshooting](/docs/guides/troubleshooting): what to do, by the error or label you see
+- [VS Code recipe](/docs/guides/vs-code): start PayPal Emulator and your app from one launch in VS Code, then open the dashboard
 - [Phones, simulators and CI](/docs/mobile): reach PayPal Emulator from the Android emulator, an iOS simulator, a device on your LAN or a GitHub Actions job, and what the `403` a device gets means
 
 Two runnable applications, not snippets. `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through PayPal Emulator's proxy and then verifies the webhook PayPal Emulator forwards back: the whole integration seen from outside PayPal Emulator.

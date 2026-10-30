@@ -28,6 +28,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
       ["/docs/guides/test-your-webhook-handler", "Test your webhook handler"],
       ["/docs/guides/run-in-ci", "Run in CI"],
       ["/docs/guides/troubleshooting", "Troubleshooting"],
+      ["/docs/guides/vs-code", "VS Code recipe"],
       ["/docs/mobile", "Phones, simulators and CI"],
       ["/docs/examples/nextjs-checkout", "Next.js checkout"],
       ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample"],
