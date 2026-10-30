@@ -127,8 +127,16 @@ const components: MDXComponents = {
       </div>
     );
   },
+  // tabIndex 0 for the reason the code block above has it: at phone width a
+  // wide table scrolls sideways inside this wrapper, and a scrollable region
+  // that cannot take focus cannot be scrolled from the keyboard (axe:
+  // scrollable-region-focusable, serious, on seven docs pages at the
+  // Pixel 7 width before this).
   table: (props) => (
-    <div className="mt-4 overflow-x-auto rounded-lg border border-zinc-800">
+    <div
+      tabIndex={0}
+      className="mt-4 overflow-x-auto rounded-lg border border-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+    >
       <table className="w-full text-sm" {...props} />
     </div>
   ),
