@@ -26,7 +26,12 @@ import {
   clearPendingRevise,
   getPendingRevise,
 } from "@/lib/emulator/revise-context";
-import { completeCardChallenge } from "@/lib/emulator/payment-source";
+import {
+  completeCardChallenge,
+  getPaymentSource,
+} from "@/lib/emulator/payment-source";
+import { orderWireStatus } from "@/lib/emulator/handlers/orders";
+import { APPROVAL_NOT_FOUND_NEXT_STEP } from "@/lib/mode-copy";
 import { getVaultTokenById } from "@/lib/vault-store";
 import { approveSetupToken } from "@/lib/emulator/handlers/vault";
 import { notFound, type EmulatorResponse } from "@/lib/emulator/wire";
@@ -250,11 +255,19 @@ export async function handleApprove(
  * "Awaits the buyer" is the same rule `handleApprove` acts on above: a
  * PENDING order, an APPROVAL_PENDING subscription, or an ACTIVE one with a
  * pending revise. Anything else has nothing to cancel and is refused with
- * its status named. Unknown ids answer `handleApprove`'s own sentences.
+ * its status named. Unknown ids answer `handleApprove`'s own sentences, with
+ * the approval page's next step.
+ *
+ * An order's status is the one the Orders API answers for it
+ * (`orderWireStatus`: CREATED or PAYER_ACTION_REQUIRED while unapproved),
+ * not the stored row's PENDING, so an agent can compare it with what
+ * `GET /v2/checkout/orders/{id}` said. A subscription's stored status is
+ * already the API's word.
  */
 export interface CancelledApproval {
   /** Always false: a cancel changes nothing, here or at PayPal. */
   changed: false;
+  /** The status the Orders or Subscriptions API reports for it. */
   status: string;
   /** cancel_url with PayPal's query appended, or null when none was sent. */
   cancelUrl: string | null;
@@ -272,7 +285,12 @@ export async function cancelApproval(token: string): Promise<CancelApproval> {
   let pending: string | null;
   if (token.startsWith("I-")) {
     const sub = await getSubscriberById(token);
-    if (!sub) return { ok: false, error: `Subscription ${token} not found` };
+    if (!sub) {
+      return {
+        ok: false,
+        error: `Subscription ${token} not found. ${APPROVAL_NOT_FOUND_NEXT_STEP}`,
+      };
+    }
     noun = "Subscription";
     status = sub.status;
     const revise = getPendingRevise(token);
@@ -284,12 +302,17 @@ export async function cancelApproval(token: string): Promise<CancelApproval> {
           : null;
   } else {
     const order = await getOrderById(token);
-    if (!order) return { ok: false, error: `Order ${token} not found` };
+    if (!order) {
+      return {
+        ok: false,
+        error: `Order ${token} not found. ${APPROVAL_NOT_FOUND_NEXT_STEP}`,
+      };
+    }
     noun = "Order";
-    status = order.status;
+    status = orderWireStatus(order, getPaymentSource(order.id));
     pending =
       order.status === "PENDING"
-        ? `order ${token} is still PENDING (not approved)`
+        ? `order ${token} is still ${status} (not approved)`
         : null;
   }
   if (pending === null) {

@@ -549,7 +549,7 @@ describe("approve_order, offline", () => {
   it("boundary: an unknown order id is the emulator's not-found, as an error", async () => {
     expectRefusal(
       await callTool("approve_order", { orderId: "ORD-NO-SUCH-ORDER" }),
-      "Order ORD-NO-SUCH-ORDER not found",
+      "Order ORD-NO-SUCH-ORDER not found. It may have been removed by a data reset: create it again and open its approve link.",
     );
   });
 
@@ -616,12 +616,14 @@ describe("cancel_approval, offline", () => {
       cancel_url: CANCEL_URL,
     });
 
+    // The Orders API's word for it (CREATED), not the stored row's PENDING:
+    // the status an agent compares with GET /v2/checkout/orders/{id}.
     expect(payloadOf(await callTool("cancel_approval", { token: id }))).toEqual(
       {
         changed: false,
-        status: "PENDING",
+        status: "CREATED",
         cancelUrl: `${CANCEL_URL}?token=${id}`,
-        message: `Buyer cancel simulated: order ${id} is still PENDING (not approved), and nothing changed, exactly like production. PayPal sends the buyer to ${CANCEL_URL}?token=${id}. It can still be approved.`,
+        message: `Buyer cancel simulated: order ${id} is still CREATED (not approved), and nothing changed, exactly like production. PayPal sends the buyer to ${CANCEL_URL}?token=${id}. It can still be approved.`,
       },
     );
     expect(await orderStatus(id)).toBe("CREATED");
@@ -645,6 +647,26 @@ describe("cancel_approval, offline", () => {
     ).toMatchObject({ changed: false, cancelUrl: null });
   });
 
+  it("boundary: a PayPal wallet order reports PAYER_ACTION_REQUIRED, as the Orders API does", async () => {
+    const res = await emulator("POST", ["v2", "checkout", "orders"], {
+      intent: "CAPTURE",
+      purchase_units: [{ amount: { currency_code: "USD", value: "24.00" } }],
+      payment_source: {
+        paypal: { experience_context: { cancel_url: CANCEL_URL } },
+      },
+    });
+    const id = String(res.body.id);
+    expect(await orderStatus(id)).toBe("PAYER_ACTION_REQUIRED");
+
+    expect(
+      payloadOf(await callTool("cancel_approval", { token: id })),
+    ).toMatchObject({
+      changed: false,
+      status: "PAYER_ACTION_REQUIRED",
+      cancelUrl: `${CANCEL_URL}?token=${id}`,
+    });
+  });
+
   it("boundary: a pending subscription gets PayPal's subscription query on its cancel_url", async () => {
     const id = await createSubscription({
       application_context: { return_url: RETURN_URL, cancel_url: CANCEL_URL },
@@ -662,8 +684,14 @@ describe("cancel_approval, offline", () => {
   });
 
   it.each([
-    ["ORD-NO-SUCH-ORDER", "Order ORD-NO-SUCH-ORDER not found"],
-    ["I-NOSUCHSUB0001", "Subscription I-NOSUCHSUB0001 not found"],
+    [
+      "ORD-NO-SUCH-ORDER",
+      "Order ORD-NO-SUCH-ORDER not found. It may have been removed by a data reset: create it again and open its approve link.",
+    ],
+    [
+      "I-NOSUCHSUB0001",
+      "Subscription I-NOSUCHSUB0001 not found. It may have been removed by a data reset: create it again and open its approve link.",
+    ],
   ])(
     "boundary: an unknown id %s is the emulator's not-found",
     async (token, text) => {

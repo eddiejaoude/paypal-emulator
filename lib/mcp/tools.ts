@@ -652,7 +652,9 @@ export const TOOLS: McpTool[] = [
       "Offline only, and changes nothing. Stand in for the buyer clicking " +
       "Cancel at checkout for an order or a subscription (I-…) that awaits " +
       "approval: returns `{ changed: false, status, cancelUrl, message }`, " +
-      "where `cancelUrl` is the create's cancel_url with PayPal's query " +
+      "where `status` is what the Orders or Subscriptions API reports " +
+      "(CREATED or PAYER_ACTION_REQUIRED for an unapproved order), and " +
+      "`cancelUrl` is the create's cancel_url with PayPal's query " +
       "appended (?token=<id> for an order), the redirect your app's cancel " +
       "handler receives, or null when none was sent. PayPal Emulator never " +
       "requests that URL. Refused when nothing awaits approval.",
