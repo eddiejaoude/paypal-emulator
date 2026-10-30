@@ -2,7 +2,11 @@ import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./support/coverage-fixture";
 import { PROXY, approveOrder, authed } from "./support/api";
 import { expectNoSeriousA11yViolations } from "./support/axe";
-import { waitForSoftNavigation } from "./support/navigation";
+import {
+  gotoDashboard,
+  waitForShellHydrated,
+  waitForSoftNavigation,
+} from "./support/navigation";
 import { WORKFLOW_FORMAT, WORKFLOW_VERSION } from "@/lib/workflow";
 
 /**
@@ -369,10 +373,18 @@ test.describe("Workflows", () => {
       page.getByLabel("Definition", { exact: true }),
     ).not.toContainText(requestId);
 
-    await page.goto("/dashboard/explorer?op=POST+%2Fv2%2Fcheckout%2Forders");
+    // Both presses below land on handlers only once React has hydrated the
+    // page: the save-step form mounts from the disclosure's toggle handler,
+    // and Run workflow is an onClick button. A press before that is
+    // swallowed and surfaces only as a wait running out (#920).
+    await gotoDashboard(
+      page,
+      "/dashboard/explorer?op=POST+%2Fv2%2Fcheckout%2Forders",
+    );
     await expect(
       page.getByRole("heading", { name: "Create order" }),
     ).toBeVisible();
+    await waitForShellHydrated(page);
     await page.getByText("Save as a workflow step").click();
     const fromDraft = page.getByRole("form", { name: "Add to workflow" });
     await fromDraft.getByLabel("Workflow", { exact: true }).selectOption({
@@ -390,8 +402,9 @@ test.describe("Workflows", () => {
       "Added as step 2.",
     );
 
-    await page.goto(workflowUrl);
+    await gotoDashboard(page, workflowUrl);
     await expect(page.getByText(/^Step 2: /)).toBeVisible();
+    await waitForShellHydrated(page);
     await page.getByRole("button", { name: "Run workflow" }).click();
     // The run is finished when its page is: the action runs every step,
     // then lands on ?run=<id>, and the summary card only exists once that

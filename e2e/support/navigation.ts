@@ -86,6 +86,22 @@ export async function gotoDashboard(page: Page, url: string): Promise<void> {
 }
 
 /**
+ * Resolves once the dashboard shell has hydrated, so a click or key reaches
+ * its handler rather than server-rendered markup with none: a press before
+ * that is swallowed with no trace. `data-hydrated` on the header's search
+ * trigger is the shell's own report of that (#121, #135), the gate
+ * e2e/search.spec.ts and e2e/payment-actions.spec.ts already wait on.
+ * {@link gotoDashboard} waits for the page to be revealed, not hydrated, so a
+ * test that acts on the page after it calls this as well.
+ */
+export async function waitForShellHydrated(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: /Search/ })).toHaveAttribute(
+    "data-hydrated",
+    "true",
+  );
+}
+
+/**
  * Asserts a URL that never leaves the document: a hash-only link, or a
  * control that rewrites the query through `window.history.pushState`
  * (the Test Lab's tabs, the API Explorer's `?op=`). Nothing reaches the
