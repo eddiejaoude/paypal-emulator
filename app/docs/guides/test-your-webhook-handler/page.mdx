@@ -72,9 +72,9 @@ Three ways, from one event to a whole story:
 
 Open the delivery on [Webhooks](/dashboard/webhooks). Its drawer shows:
 
-- **The verification state.** An emulator delivery reads `paypal-emulator-signed`: PayPal Emulator made the signature and checked it before forwarding ([the verification states](/docs/webhooks#the-verification-states)).
+- **The verification state.** An emulator delivery reads **PayPal Emulator-signed**: PayPal Emulator made the signature and checked it before forwarding ([the verification states](/docs/webhooks#the-verification-states)).
 - **Each delivery attempt**, with your handler's status and latency. The attempt's **Response** button shows what your handler answered: the first 4 KB of the body and its headers. A `500` there comes with the error your handler returned.
-- **Your handler's own verification**, on [API Requests](/dashboard/requests): the `verify-webhook-signature` call your handler made through the proxy, with the `SUCCESS` or `FAILURE` it was answered.
+- **Your handler's own verification.** Once your handler has called `verify-webhook-signature` through the proxy for this delivery, the drawer's **Your handler** row says what it was answered, for example "Verified by your handler: verify-webhook-signature answered SUCCESS". The call itself is on [API Requests](/dashboard/requests).
 
 **When your handler answers anything but a 2xx**, the attempt is listed with that status, and the coverage report counts the type as **Failing** until a later delivery is accepted. A delivery from the emulator is not redelivered on its own, because it is not PayPal's: fix the handler, then press **Retry forward** in the drawer to send the same stored bytes and headers again. A delivery that came from PayPal's sandbox through the tunnel is redelivered by PayPal on its own schedule, and PayPal Emulator relays each attempt ([acknowledgment and redelivery](/docs/webhooks#acknowledgment-and-redelivery)).
 
