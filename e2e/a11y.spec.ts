@@ -384,6 +384,16 @@ test.describe("Accessibility", () => {
       await expect(
         drawer.getByRole("group", { name: "Response body" }),
       ).toBeVisible();
+      // The "Your handler" block (#1268) is in the audit too: plain text
+      // and a docs link here, because this server forwards nowhere and so
+      // nothing can stamp a delivery. The stamped block is audited on the
+      // forwarding server, in e2e/webhook-verify.spec.ts.
+      await expect(drawer.getByTestId("handler-verification")).toContainText(
+        "No verification by your handler seen yet.",
+      );
+      await expect(
+        drawer.getByRole("link", { name: "Read how to verify a delivery" }),
+      ).toBeVisible();
       // The same axe-core workaround as the test above (#669).
       await fitToViewport(page, drawer);
       await expectNoSeriousA11yViolations(
