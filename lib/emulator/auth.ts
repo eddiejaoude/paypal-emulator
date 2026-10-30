@@ -86,22 +86,22 @@ export function issueToken(expiresInSeconds: number = TOKEN_TTL_SECONDS): {
  * Make room for one more token in a full store: every expired token goes
  * first, and only when none has expired does the live token closest to its
  * expiry go, because it has the least life left to lose. Runs only at the
- * bound, so an ordinary mint never walks the store.
+ * bound, so an ordinary mint never walks the store, and walks it once: the
+ * live token closest to expiry is tracked during the expired pass. Deleting
+ * the current entry mid-iteration is safe on a Map.
  */
 function evictForRoom(store: Map<string, number>, now: number): void {
-  for (const [token, expiresAt] of store) {
-    if (expiresAt <= now) store.delete(token);
-  }
-  if (store.size < MAX_TOKENS) return;
-
   let soonest: string | null = null;
   let soonestExpiry = Infinity;
   for (const [token, expiresAt] of store) {
-    if (expiresAt < soonestExpiry) {
+    if (expiresAt <= now) {
+      store.delete(token);
+    } else if (expiresAt < soonestExpiry) {
       soonest = token;
       soonestExpiry = expiresAt;
     }
   }
+  if (store.size < MAX_TOKENS) return;
   if (soonest !== null) store.delete(soonest);
 }
 
