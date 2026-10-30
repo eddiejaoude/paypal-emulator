@@ -27,7 +27,7 @@ Save this as `.vscode/tasks.json` in your app's folder:
         "owner": "paypal-emulator",
         "pattern": { "regexp": "(?!)" },
         "background": {
-          "activeBegins": true,
+          "activeOnStart": true,
           "beginsPattern": "next dev",
           "endsPattern": "Ready in"
         }
@@ -42,7 +42,7 @@ Save this as `.vscode/tasks.json` in your app's folder:
         "owner": "app",
         "pattern": { "regexp": "(?!)" },
         "background": {
-          "activeBegins": true,
+          "activeOnStart": true,
           "beginsPattern": "^> ",
           "endsPattern": "[Rr]eady in"
         }
@@ -58,7 +58,7 @@ Save this as `.vscode/tasks.json` in your app's folder:
 }
 ```
 
-- **Two background tasks.** A dev server never exits, so each task is marked `isBackground` and VS Code treats it as ready when its output matches `endsPattern`. PayPal Emulator's `npm run dev` prints `✓ Ready in` followed by the start time once it answers, which is the line `Ready in` matches. `activeBegins` counts each task as starting from its first line; `beginsPattern` marks a restart and must never match the ready line, which is why it names a line npm prints as it starts the script.
+- **Two background tasks.** A dev server never exits, so each task is marked `isBackground` and VS Code treats it as ready when its output matches `endsPattern`. PayPal Emulator's `npm run dev` prints `✓ Ready in` followed by the start time once it answers, which is the line `Ready in` matches. `activeOnStart` counts each task as active from its start, so a server whose output never matches `beginsPattern` (Django's or Laravel's) is still watched for its ready line. `beginsPattern` only marks a restart, and must never match the ready line, which is why it names a line npm prints as it starts the script.
 - **Your app's ready line.** `[Rr]eady in` matches a Next.js app (`✓ Ready in 1.2s`) and a Vite app (`VITE v6.0.0  ready in 300 ms`). For another server, set `endsPattern` to a regular expression that matches the line it prints once it is listening: `Quit the server with` for Django's `runserver`, `Server running on` for Laravel's `php artisan serve`.
 - **One task for both.** `PayPal Emulator and app` starts the two in parallel and finishes when both are ready. Run it on its own with **Tasks: Run Task** in the command palette.
 - **No problems reported.** The `(?!)` pattern never matches, so neither task adds entries to the Problems panel: the matcher is there only to say when the server is ready.
