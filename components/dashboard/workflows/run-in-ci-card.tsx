@@ -85,6 +85,19 @@ export function RunInCiCard({
             <code className="font-mono text-zinc-300">.paypal-emulator</code> in
             the clone when it is not set).
           </p>
+          <p className="text-xs text-zinc-400">
+            With the Run in CI guide&apos;s script, commit the definition as{" "}
+            <code className="font-mono text-zinc-300">
+              flows/{workflowId}.json
+            </code>{" "}
+            and add{" "}
+            <code className="font-mono text-zinc-300">{workflowId}</code> to{" "}
+            <code className="font-mono text-zinc-300">WORKFLOWS</code> instead:
+            it copies the file in and runs this step for you, on its{" "}
+            <code className="font-mono text-zinc-300">EMULATOR_PORT</code>. If
+            your job serves PayPal Emulator on a port other than 2999 any other
+            way, change the port in the step to match.
+          </p>
         </div>
       )}
       <p className="mt-3 text-xs text-zinc-400">

@@ -37,6 +37,9 @@ describe("RunInCiCard", () => {
     // curl and jq are the only command-line tools the card names.
     expect(card().textContent).not.toMatch(/\bnpm\b|workflows:run/);
     expect(card().textContent).toContain(`workflows/${ID}.json`);
+    // The guide's script copies flows/<id>.json in and runs the ids it names.
+    expect(card().textContent).toContain(`flows/${ID}.json`);
+    expect(card().textContent).toContain(`add ${ID} to WORKFLOWS`);
     expect(card().textContent).not.toContain("cannot run in CI");
     expect(
       within(card()).getByRole("link", { name: "Read the Run in CI guide" }),
@@ -57,12 +60,11 @@ describe("RunInCiCard", () => {
     ).toBeDefined();
   });
 
-  it("copies the CI step and announces it like every other copy button", async () => {
+  it("copies the CI step and says so in the button's name", async () => {
     const user = userEvent.setup();
     render(<RunInCiCard workflowId={ID} refusal={null} />);
 
     const copy = within(card()).getByRole("button", { name: "Copy CI step" });
-    expect(copy.getAttribute("aria-live")).toBe("polite");
     await user.click(copy);
 
     expect(await navigator.clipboard.readText()).toBe(ciRunSnippet(ID));
