@@ -408,6 +408,45 @@ test.describe("Webhooks page", () => {
     await expect(row).toBeFocused();
   });
 
+  test("a delivery opened from the sidebar's Activity on this page closes by popping its own history entry (#1261)", async ({
+    page,
+    request,
+  }) => {
+    // A delivery of this test's own, so it is the newest Activity item.
+    const eventId = `WH-E2E-1261-SIDEBAR-${Date.now()}`;
+    await deliverSigned(request, eventId);
+    await page.goto("/dashboard/customers");
+    await page.goto("/dashboard/webhooks");
+
+    // A next/link to ?event= on the page it is already on: a same-document
+    // navigation that pushed its own entry, as a feed row does.
+    await page
+      .getByRole("list", { name: "Recent activity" })
+      .getByRole("link", { name: new RegExp(`CAP-${eventId}`) })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(eventId);
+    await expectSameDocumentURL(
+      page,
+      (url) => url.searchParams.get("event") === eventId,
+    );
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expectSameDocumentURL(
+      page,
+      (url) => url.pathname === "/dashboard/webhooks" && url.search === "",
+    );
+
+    // Closing popped that entry, so one Back is the page before, not a
+    // second copy of the feed.
+    await page.goBack();
+    await waitForSoftNavigation(
+      page,
+      (url) => url.pathname === "/dashboard/customers",
+    );
+  });
+
   test("boundary: a drawer landed on by link closes in place, and Back then leaves the page (#1261)", async ({
     page,
   }) => {

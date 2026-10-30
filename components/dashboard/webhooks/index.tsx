@@ -174,18 +174,20 @@ export function WebhooksClient({
   // Back, and a deep link opens the drawer on the server render. The route
   // is dynamic (the page awaits searchParams), so the first paint has it.
   const selectedId = searchParams.get(WEBHOOK_EVENT_PARAM);
-  // Whether the open drawer was opened from the feed, so it has a history
-  // entry of its own to pop. A drawer landed on with `?event=` (a link from
-  // a timeline, the palette or a pasted URL) has none: popping would leave
-  // the page instead of closing the drawer.
-  const openedInPage = useRef(false);
+  // Whether the open drawer is the one this page was loaded with. That is
+  // the only drawer with no history entry of its own: every other way in
+  // on this page (a feed row, the sidebar's Activity links, the palette's
+  // router.push) is a same-document navigation that pushed one, so closing
+  // pops it. A landed drawer (a link from another page, a pasted URL) is
+  // closed in place instead, because popping would leave the page. Cleared
+  // on its first close; nothing after that was loaded with the document.
+  const landedWithEvent = useRef(selectedId !== null);
 
   const openEvent = useCallback(
     (id: string) => {
       // Every other parameter (page, health, from, to) is kept.
       const query = new URLSearchParams(searchParams.toString());
       query.set(WEBHOOK_EVENT_PARAM, id);
-      openedInPage.current = true;
       window.history.pushState(
         null,
         "",
@@ -199,13 +201,13 @@ export function WebhooksClient({
   // drawer's focus effect depends on onClose, and re-running it would move
   // focus back into the dialog mid-close.
   const closeDrawer = useCallback(() => {
-    if (openedInPage.current) {
-      openedInPage.current = false;
+    if (!landedWithEvent.current) {
       // The same as the browser's Back: the feed's URL comes back, and a
       // later Back leaves the page rather than reopening the drawer.
       window.history.back();
       return;
     }
+    landedWithEvent.current = false;
     const query = new URLSearchParams(window.location.search);
     query.delete(WEBHOOK_EVENT_PARAM);
     const rest = query.toString();
