@@ -440,6 +440,38 @@ describe("why Send is off", () => {
   });
 });
 
+describe("?id= (#1223)", () => {
+  async function openWithId(id: string) {
+    actions.load.mockResolvedValue({
+      success: true,
+      detail: detail(operation(REQUIRE_EVIDENCE)),
+    } satisfies ExplorerOperationResult);
+    routing.params = new URLSearchParams({ op: REQUIRE_EVIDENCE.id, id });
+    render(<ExplorerClient index={INDEX} target="sandbox" />);
+    await act(async () => {});
+  }
+
+  it("fills the operation's one path parameter with an id-shaped value", async () => {
+    await openWithId("PP-D-123");
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", false);
+    expect(
+      screen.getByRole("region", { name: "Request" }).textContent,
+    ).toContain("/v1/customer/disputes/PP-D-123/require-evidence");
+  });
+
+  it("ignores a value that is not an id, leaving the form as ?op= alone opens it", async () => {
+    await openWithId("../x");
+    expect(
+      screen.getByRole("button", { name: REQUIRE_EVIDENCE.id }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("region", { name: "Request" }).textContent,
+    ).toContain("id is required");
+  });
+});
+
 describe("examples", () => {
   it("loads one only when asked, and offers a choice when there are several", async () => {
     await open(
