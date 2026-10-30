@@ -282,7 +282,14 @@ export const TOOLS: McpTool[] = [
       "predates PayPal Emulator tracking it: null means unknown, not 'no'). A false " +
       "`processed` may carry `processedReason` (body-not-json | no-resource " +
       "| no-subscription-id | no-price | unsupported-event-type | failed; failed " +
-      "means the server log has the error under the event id).",
+      "means the server log has the error under the event id). " +
+      "`handlerVerification` is what PayPal Emulator saw your handler do " +
+      "about the signature: `{ state, at, reason }` with state verified | " +
+      "failed (its verify-webhook-signature call) | self-verified (it " +
+      "fetched the signing certificate while the delivery was in flight), " +
+      "or null when nothing was seen; `reason` is set only on a failed the " +
+      "emulator could explain (see the x-paypal-emulator-verification-reason " +
+      "codes in the webhooks docs).",
     inputSchema: object(limitProp(200)),
     handler: async (args) => {
       const { listWebhookEventsWithPayloads } = await import("@/lib/paypal");
