@@ -4,6 +4,7 @@ import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { waitForSoftNavigation } from "./support/navigation";
+import { expectNotAPayPalProjectAtEndOfMain } from "./support/not-a-paypal-project";
 import type { Locator, Page } from "@playwright/test";
 
 /**
@@ -73,7 +74,9 @@ test.describe("Dashboard shell on a Pixel 7", () => {
     expect(device.layoutWidth).toBeLessThan(500);
   });
 
-  test("no dashboard route scrolls the document sideways", async ({ page }) => {
+  test("no dashboard route scrolls the document sideways, and each ends <main> saying it is not a PayPal project", async ({
+    page,
+  }) => {
     await page.goto("/dashboard");
     await tapOpenDrawer(page);
     const routes = await navRoutes(page);
@@ -90,6 +93,9 @@ test.describe("Dashboard shell on a Pixel 7", () => {
         scrollWidth,
         `${route} scrolls the document sideways at ${innerWidth}px on a Pixel 7`,
       ).toBeLessThanOrEqual(innerWidth);
+      // #1361: in <main>, not in the rail, so a phone reads it without
+      // opening the drawer.
+      await expectNotAPayPalProjectAtEndOfMain(page, route);
     }
   });
 

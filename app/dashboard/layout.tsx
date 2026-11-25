@@ -10,6 +10,7 @@ import {
 import { Header } from "@/components/layout/header";
 import { NavDrawerProvider } from "@/components/layout/nav-drawer";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
+import { NOT_A_PAYPAL_PROJECT } from "@/lib/project-status-copy";
 import { PreservedStateNotice } from "@/components/layout/preserved-state-notice";
 import { LeaveSnapshotButton } from "@/components/layout/leave-snapshot-button";
 import { ToastProvider } from "@/components/ui/toast";
@@ -671,6 +672,18 @@ export default async function DashboardLayout({
               {/* Scoped page transition (#523): a route swap fades the page
                   inside here; a refresh, the rail and the toolbar do not. */}
               <PageTransition>{children}</PageTransition>
+              {/* Every dashboard route says it is not PayPal's (#1361), here
+                  rather than in the rail: a line in the rail's footer cost
+                  the nav 24.5px at 1280x720 and pushed its folded headings
+                  out of sight, and below `md` it would only show with the
+                  drawer open. No top margin and no mt-auto: PageTransition's
+                  flex-1 wrapper already takes the free height, so this sits
+                  at the bottom of a short page and after a long one, below
+                  that page's own bottom padding. Outside PageTransition, so
+                  it holds still through a route change. */}
+              <p className="px-4 pb-4 text-[11px] text-zinc-400 sm:px-6 sm:pb-6 lg:px-8 lg:pb-8">
+                {NOT_A_PAYPAL_PROJECT}
+              </p>
             </main>
           </div>
           {modal}

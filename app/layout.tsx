@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "PayPal Emulator",
-  description: "Local developer dashboard for PayPal integrations",
+  description: "Local developer dashboard for PayPal integrations, in beta.",
   // icon.tsx generates the >_ favicon — suppress the static favicon.ico
   icons: { icon: "/icon" },
 };
