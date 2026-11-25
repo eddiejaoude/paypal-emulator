@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import type { DashboardStats, HealthCheck, WebhookEvent } from "@/types";
 import { OFFLINE_PIN_HINT } from "@/lib/mode-copy";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
+import pkg from "@/package.json";
 
 /**
  * The MCP endpoint + its toolbar toggle.
@@ -147,6 +148,9 @@ test.describe("MCP endpoint", () => {
     expect(init.status()).toBe(200);
     const initBody = await init.json();
     expect(initBody.result.serverInfo.name).toBe("paypal-emulator");
+    // #1361: the release a client is talking to, read from package.json the
+    // way the server reads it, so a bump cannot leave the reply behind.
+    expect(initBody.result.serverInfo.version).toBe(pkg.version);
     expect(initBody.result.protocolVersion).toBe("2025-06-18");
 
     // The negotiated revision is then accepted as the request header.

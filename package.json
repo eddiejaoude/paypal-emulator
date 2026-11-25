@@ -1,8 +1,8 @@
 {
   "name": "paypal-emulator",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "private": true,
-  "description": "Local developer dashboard for your PayPal integration: inspect orders, subscriptions, webhooks, and customers; test handlers via a built-in stateful PayPal API emulator or a Cloudflare tunnel.",
+  "description": "Local developer dashboard for your PayPal integration: inspect orders, subscriptions, webhooks, and customers; test handlers via a built-in stateful PayPal API emulator or a Cloudflare tunnel. This is not a PayPal project.",
   "license": "MIT",
   "engines": {
     "node": ">=24",
