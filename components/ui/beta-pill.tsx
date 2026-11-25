@@ -14,6 +14,11 @@ import { cn } from "@/lib/cn";
  * Sentence case, so no `uppercase tracking-wider`: the house voice rules say
  * "not ALL CAPS for emphasis".
  *
+ * Its width is budgeted by the dashboard rail's brand row, which has 9.5px
+ * to spare beside it (measured, and explained at the brand row in
+ * components/layout/sidebar.tsx). Widen the padding or the text and the
+ * rail's logo mark shrinks first, so measure the rail after any change.
+ *
  * `className` is merged with `cn`, so a caller can add a display rule (the
  * landing header hides it below `sm`, where the name has no room for it).
  */

@@ -523,10 +523,13 @@ function SidebarPanel({
   return (
     <>
       {/* Logo */}
-      {/* gap-2 and the pill's px-1.5 are what fit "PayPal Emulator" on one
-          line in the 224px rail (measured: 9.5px to spare with the
-          sentence-case pill, 5px when it was upper case with wide tracking);
-          at gap-2.5 and px-2 the name wrapped to two lines. */}
+      {/* The brand row's width budget, measured at 1280x720 in the 224px
+          rail: gap-2 with the BetaPill's px-1.5 leaves 9.5px to spare (the
+          upper-case pill with wide tracking left 5px). gap-2.5 with px-2
+          costs 8px and still fits, with 1.5px to spare. Past the budget
+          nothing wraps, because the name is whitespace-nowrap and the pill
+          is shrink-0: the 24px logo mark is what gives, 21.5px wide at gap-3
+          with px-2. The pill's own docblock points back here. */}
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-zinc-800 px-4">
         <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
           <IconPayPalEmulatorMark />
