@@ -26,8 +26,8 @@
         },
         {
           "path": "README.md",
-          "line": 302,
-          "end_line": 321,
+          "line": 304,
+          "end_line": 323,
           "label": "Webhook modes"
         }
       ]
@@ -162,8 +162,8 @@
         },
         {
           "path": "README.md",
-          "line": 233,
-          "end_line": 236,
+          "line": 235,
+          "end_line": 238,
           "label": "Handler configuration"
         }
       ]
@@ -226,8 +226,8 @@
         },
         {
           "path": "README.md",
-          "line": 26,
-          "end_line": 43,
+          "line": 28,
+          "end_line": 45,
           "label": "Emulator runtime"
         }
       ]
