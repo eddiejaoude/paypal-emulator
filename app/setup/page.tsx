@@ -10,6 +10,7 @@ import { Step1 } from "@/app/setup/steps/step-1";
 import { Step2 } from "@/app/setup/steps/step-2";
 import { Step3 } from "@/app/setup/steps/step-3";
 import { useHydrated } from "@/lib/use-hydrated";
+import { BETA_NOTICE } from "@/lib/project-status-copy";
 
 const TOTAL_STEPS = 4;
 
@@ -245,13 +246,14 @@ export default function SetupPage() {
           )}
         </div>
         {/* Below the card, so it is on every step without being part of any
-            one of them (#1026). No "open-source" here while #899 decides
-            whether PayPal Emulator may say it. */}
+            one of them (#1026), and so is the beta sentence after it
+            (#1361). No "open-source" here while #899 decides whether PayPal
+            Emulator may say it. */}
         <p className="mt-6 text-center text-[11px] leading-relaxed text-zinc-400">
           Not affiliated with PayPal. PayPal and the PayPal logo are trademarks
           of PayPal, Inc. This is an independent developer tool that integrates
           with PayPal&apos;s public APIs and is not endorsed by, sponsored by,
-          or associated with PayPal, Inc.
+          or associated with PayPal, Inc. {BETA_NOTICE}
         </p>
       </div>
     </main>
