@@ -1,11 +1,21 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * The line every dashboard route ends `<main>` with (#1361). Spelled out
- * here rather than imported from lib/project-status-copy.ts, so a change to
- * the product's copy fails the suite instead of moving the assertion with it.
+ * The two project-status sentences (#1361), spelled out here rather than
+ * imported from lib/project-status-copy.ts, so a change to the product's copy
+ * fails the suite instead of moving the assertion with it. One copy each, so
+ * a deliberate copy change is one test edit.
  */
+
+/** The line every dashboard route ends `<main>` with. */
 export const NOT_A_PAYPAL_PROJECT = "This is not a PayPal project.";
+
+/**
+ * The beta sentence: the landing footer, the paragraph under the setup card,
+ * and the docs index's Beta callout.
+ */
+export const BETA_SENTENCE =
+  "PayPal Emulator is in beta. Features may change between releases.";
 
 /**
  * The line is in `<main>` exactly once, it is `<main>`'s last child (so it

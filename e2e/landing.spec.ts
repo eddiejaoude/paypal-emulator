@@ -2,10 +2,7 @@ import { expect, test } from "./support/coverage-fixture";
 import { FEATURES, LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
 import { waitForSoftNavigation } from "./support/navigation";
-
-/** Spelled out, not imported, so a change to the copy fails here (#1361). */
-const BETA_SENTENCE =
-  "PayPal Emulator is in beta. Features may change between releases.";
+import { BETA_SENTENCE } from "./support/project-status-copy";
 
 /**
  * The public landing page at `/`: hero + CTAs render, the locality claims are

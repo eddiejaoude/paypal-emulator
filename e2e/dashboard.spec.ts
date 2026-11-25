@@ -5,7 +5,7 @@ import { paintedContrast } from "./support/contrast";
 import { unfoldNavGroup } from "./support/nav-groups";
 import { expectNoSeriousA11yViolations } from "./support/axe";
 import { waitForSoftNavigation } from "./support/navigation";
-import { expectNotAPayPalProjectAtEndOfMain } from "./support/not-a-paypal-project";
+import { expectNotAPayPalProjectAtEndOfMain } from "./support/project-status-copy";
 import {
   collapsibleNavGroups,
   NAV_GROUPS_COOKIE,

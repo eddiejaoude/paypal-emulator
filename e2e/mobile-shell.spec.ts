@@ -4,7 +4,7 @@ import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
 import { waitForSoftNavigation } from "./support/navigation";
-import { expectNotAPayPalProjectAtEndOfMain } from "./support/not-a-paypal-project";
+import { expectNotAPayPalProjectAtEndOfMain } from "./support/project-status-copy";
 import type { Locator, Page } from "@playwright/test";
 
 /**
