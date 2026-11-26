@@ -38,13 +38,14 @@ const BASIC = Buffer.from("e2e-proxy-client:e2e-proxy-secret").toString(
   "base64",
 );
 
-/** The colliding-id fixture's payer and reporting date, and the database it
- *  writes to (this project's own throwaway dir, see playwright.config.ts).
- *  Synthetic, and its own so the assertions cannot match a seeded sample
- *  row. */
+/** The colliding-id fixture's payer and reporting date. Synthetic, and its
+ *  own so the assertions cannot match a seeded sample row. */
 const COLLISION_PAYER = "collision.reported@example.com";
 const COLLISION_REPORTED_AT = "2026-09-02T09:00:00.000Z";
-const COLLISION_DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
+/** This project's own throwaway database (see playwright.config.ts): where
+ *  the colliding-id fixture writes, and where every proxied call is
+ *  recorded. */
+const OFFLINE_DB = `file:${E2E_DATA_DIRS.offline}/offline.db`;
 
 test.describe("Recording API proxy", () => {
   test("forwards to the emulator and behaves identically", async ({
@@ -213,18 +214,20 @@ test.describe("Recording API proxy", () => {
   test("records the body the caller decoded, for a gzipped answer and a plain one", async ({
     request,
   }) => {
-    // From 16.4.6, Next.js gzips the proxy's answer for a caller that offers
-    // gzip (vercel/next.js#101280, #1364). The API Requests row has to hold
-    // the answer as the caller decoded it, never the bytes on the wire, so
-    // each row is compared with the text its caller got, and the two reads
-    // of one order with each other.
+    // From 16.4.6, Next.js gzips route handler answers for a client that
+    // offers gzip (vercel/next.js#101280, #1364), and in this offline project
+    // that happens on both legs. The proxy's own fetch to /api/mock offers
+    // `gzip, deflate` and gets gzip back whatever the caller sent, and the
+    // proxy's answer is gzipped again for a caller that offers gzip. The row
+    // is written before that answer leaves, so the caller leg cannot put wire
+    // bytes in it; the upstream leg can, if the proxy ever records an
+    // upstream answer it did not decode. So each row is compared with the
+    // text its caller got, and the two reads of one order with each other.
     const { id } = await createOrder(request, {
       base: PROXY,
       amount: "32.00",
     });
-    const db = createClient({
-      url: `file:${E2E_DATA_DIRS.offline}/offline.db`,
-    });
+    const db = createClient({ url: OFFLINE_DB });
     const texts: string[] = [];
     try {
       for (const [acceptEncoding, encoding] of [
@@ -516,7 +519,7 @@ test.describe("Correlating calls with a resource", () => {
     collisionLogId = null;
     collisionRowKeys = [];
     priorSyncMark = null;
-    const db = createClient({ url: COLLISION_DB });
+    const db = createClient({ url: OFFLINE_DB });
     try {
       await db.batch(
         [
@@ -648,7 +651,7 @@ test.describe("Correlating calls with a resource", () => {
     const reportingRowKey = `${id.toLowerCase()}~T0006~e2ecollision01`;
     const feeRowKey = `${reportingRowKey}-fee`;
     const logId = `REQ-E2E-COLLIDE-${Date.now()}`;
-    const db = createClient({ url: COLLISION_DB });
+    const db = createClient({ url: OFFLINE_DB });
     try {
       // Whatever the transactions mark is now, so afterEach can put it back.
       const marks = await db.execute(
