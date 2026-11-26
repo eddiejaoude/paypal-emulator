@@ -7,6 +7,7 @@ import {
   fitToViewport,
 } from "./support/axe";
 import { SINK_PORT, SINK_URL } from "./support/ports";
+import { openWebhookEvent } from "./support/webhook-drawer";
 import { at } from "@/tests/support/at";
 
 /**
@@ -127,9 +128,7 @@ test.describe("Retry forward", () => {
     // return to idle) is the fake one and can be run below without waiting
     // it out for real (#535).
     await page.clock.install();
-    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
+    const dialog = await openWebhookEvent(page, id);
 
     const retry = dialog.getByRole("button", { name: /Retry forward/ });
     await expect(retry).toBeEnabled();
@@ -262,8 +261,7 @@ test.describe("Retry forward", () => {
       },
     );
 
-    await page.goto(`/dashboard/webhooks?event=${encodeURIComponent(id)}`);
-    const dialog = page.getByRole("dialog");
+    const dialog = await openWebhookEvent(page, id);
     await dialog.getByRole("button", { name: /Retry forward/ }).focus();
     await page.keyboard.press("Enter");
 
@@ -683,7 +681,9 @@ test.describe("/api/health/forward-target", () => {
       expect(
         results.passes
           .flatMap((rule) => rule.nodes)
-          .some((node) => node.html.includes("Webhooks →")),
+          .some((node) =>
+            node.html.startsWith('<span class="text-zinc-400">Webhooks '),
+          ),
       ).toBe(true);
     } finally {
       releaseProbe();

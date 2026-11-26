@@ -4,6 +4,8 @@ A local developer dashboard for your PayPal integration. Run it alongside your a
 
 > **Not affiliated with PayPal.** PayPal and the PayPal logo are trademarks of PayPal, Inc. This is an independent developer tool that integrates with PayPal's public APIs and is not endorsed by, sponsored by, or associated with PayPal, Inc.
 
+> **Beta.** PayPal Emulator is in beta. Features may change between releases.
+
 > **Runs on your machine.** PayPal Emulator's **API target** is either its **local emulator** or **PayPal's sandbox**. On the emulator no normal operation reaches PayPal at all; on the sandbox your API calls go to PayPal's sandbox (simulated money, never real). Two things reach out whichever target is set, and each is something you ask for: saving a sandbox app verifies it with PayPal first, and tunnel mode routes webhook traffic through Cloudflare. Poll mode calls PayPal on an interval and runs only on the sandbox target. There is no live mode: PayPal Emulator never targets production. The database is a local SQLite file in every mode. Per-target detail: [modes](/docs/modes).
 
 ## Zero-setup quick start
@@ -64,15 +66,18 @@ The sample data isn't filler: it demonstrates every feature. The Payments table 
 - [VS Code recipe](/docs/guides/vs-code): start PayPal Emulator and your app from one launch in VS Code, then open the dashboard
 - [Phones, simulators and CI](/docs/mobile): reach PayPal Emulator from the Android emulator, an iOS simulator, a device on your LAN or a GitHub Actions job, and what the `403` a device gets means
 
-Two runnable applications, not snippets. `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through PayPal Emulator's proxy and then verifies the webhook PayPal Emulator forwards back: the whole integration seen from outside PayPal Emulator.
+Runnable applications, not snippets: `examples/nextjs-checkout` is a separate Next.js storefront on port 2998 that creates, approves and captures an order through PayPal Emulator's proxy and then verifies the webhook PayPal Emulator forwards back, and `examples/nextjs-login` is a separate Next.js app on port 2997 that signs its users in with Log in with PayPal through PayPal Emulator's mock provider. Each is the whole integration seen from outside PayPal Emulator.
 
 - [Next.js checkout](/docs/examples/nextjs-checkout): how to run it, what each step calls, and the failure paths it makes easy to rehearse
 - [PayPal's v6 web SDK sample](/docs/examples/paypal-v6-sample): run the server half of PayPal's own sample against the emulator with no edit to its code, and click its PayPal button offline by swapping one script tag for PayPal Emulator's SDK shim
+- [Next.js login](/docs/examples/nextjs-login): Log in with PayPal through Better Auth, offline against the mock provider and on PayPal's Sandbox with one setting changed
+- [Supabase Auth with PayPal Sandbox](/docs/examples/supabase-login): configuring PayPal as a Supabase custom OAuth provider, and why Supabase Auth cannot use the mock provider offline today
 
 ### Reference
 
 - [Configuration](/docs/configuration): every environment variable PayPal Emulator reads, where to set it, and the few a command reads from the shell instead
 - [Orders, payments & API coverage](/docs/emulator): served routes, missing PayPal operations, sandbox-only project features, and fidelity limits
+- [Log in with PayPal](/docs/log-in-with-paypal): the mock sign-in provider, walked through with curl, with its request rules, error reference, limits and the switch to PayPal's Sandbox
 - [Tunnel, forwarding & verification](/docs/webhooks): the webhook pipeline, verification states, redelivery, fixtures and the handler coverage report
 - [Recorded journeys](/docs/journeys): record one checkout through the proxy, then read back what each step proves and what it leaves out
 - [Workflows](/docs/workflows): save a create, approve, capture and refund sequence once, with assertions on every answer, and run it again against either target

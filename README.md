@@ -14,6 +14,8 @@ verifies them on its own copy of that endpoint, and resends them.
 > This project is not endorsed by, sponsored by, or associated with PayPal,
 > Inc.; it merely integrates with PayPal's public APIs.
 
+> **Beta.** PayPal Emulator is in beta. Features may change between releases.
+
 > **Runs on your machine.** PayPal Emulator binds to `127.0.0.1` and has no
 > authentication, so do not expose it to a network. There is no hosted
 > service, no account and no telemetry, and the database is a local SQLite
@@ -111,10 +113,14 @@ has four groups:
   run in CI, a
   [VS Code recipe](http://localhost:2999/docs/guides/vs-code) that starts both
   dev servers, [troubleshooting](http://localhost:2999/docs/guides/troubleshooting),
-  phones and simulators, and two runnable examples: the
+  phones and simulators, and the examples: the
   [Next.js checkout](http://localhost:2999/docs/examples/nextjs-checkout)
-  (`npm run demo` starts it beside PayPal Emulator) and
-  [PayPal's v6 web SDK sample](http://localhost:2999/docs/examples/paypal-v6-sample).
+  (`npm run demo` starts it beside PayPal Emulator),
+  [PayPal's v6 web SDK sample](http://localhost:2999/docs/examples/paypal-v6-sample),
+  a [Next.js login](http://localhost:2999/docs/examples/nextjs-login) app with
+  Better Auth, and
+  [Supabase login](http://localhost:2999/docs/examples/supabase-login) on
+  PayPal's sandbox.
 - **Reference**: [configuration](http://localhost:2999/docs/configuration)
   (every environment variable), the
   [emulator's API coverage](http://localhost:2999/docs/emulator),
@@ -123,8 +129,9 @@ has four groups:
   [workflows](http://localhost:2999/docs/workflows),
   [MCP server](http://localhost:2999/docs/mcp),
   [control API](http://localhost:2999/docs/control-api), and a page for each
-  PayPal API beyond Orders: subscriptions, disputes, invoicing, payouts and
-  the vault.
+  PayPal API beyond Orders: subscriptions, disputes, invoicing, payouts, the
+  mock [Log in with PayPal](http://localhost:2999/docs/log-in-with-paypal)
+  provider and the vault.
 - **Internals**:
   [compatibility evidence](http://localhost:2999/docs/compatibility) and the
   [recording API proxy](http://localhost:2999/docs/api-proxy).

@@ -32,6 +32,8 @@ import { DEV_SERVER_NEXT_STEP } from "@/lib/mode-copy";
 import { EventMeta } from "@/components/dashboard/webhooks/event-meta";
 import { AttemptTimeline } from "@/components/dashboard/webhooks/attempt-timeline";
 import { EventDrawer } from "@/components/dashboard/webhooks/payload-drawer";
+import { renderToString } from "react-dom/server";
+import { hydrateRoot, type Root } from "react-dom/client";
 
 const routing = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -1101,6 +1103,162 @@ describe("the re-verify outcome once PayPal settles the delivery", () => {
       expect(status.textContent).toBe("");
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("opening a deep-linked event (#923)", () => {
+  it("renders the event the server read in its first paint, without fetching", () => {
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    // Synchronous: no await, because there is no round trip to wait for.
+    expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy();
+    expect(screen.queryByText("Loading event…")).toBeNull();
+    expect(actions.detail).not.toHaveBeenCalled();
+  });
+
+  it("says the event could not be loaded when the server found nothing, without fetching", () => {
+    render(
+      <EventDrawer
+        eventId="WH-GONE"
+        initialEvent={null}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    expect(screen.getByText(/This event could not be loaded/)).toBeTruthy();
+    expect(screen.queryByText("Loading event…")).toBeNull();
+    expect(actions.detail).not.toHaveBeenCalled();
+  });
+
+  it("still fetches an event the server did not read, showing the loading state until it lands", async () => {
+    actions.detail.mockResolvedValue(event());
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    expect(screen.getByText("Loading event…")).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByText(/Delivery attempts \(/)).toBeTruthy(),
+    );
+    expect(actions.detail).toHaveBeenCalledTimes(1);
+    expect(actions.detail).toHaveBeenCalledWith("WH-TEST-1");
+  });
+
+  it("re-reads a seeded event after a retry, so the new attempt still shows", async () => {
+    actions.detail.mockResolvedValue(
+      event({ attempts: [attempt(), attempt({ httpStatus: 500 })] }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+    expect(screen.getByText("Delivery attempts (1)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry forward/ }));
+    await waitFor(() =>
+      expect(screen.getByText("Delivery attempts (2)")).toBeTruthy(),
+    );
+    expect(actions.detail).toHaveBeenCalledTimes(1);
+  });
+
+  it("server-renders a seeded event in full, marked not yet hydrated", () => {
+    const html = renderToString(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={() => {}}
+        overrideActive={false}
+      />,
+    );
+
+    // The content is in the HTML the navigation loads, with no loading
+    // state, and the dialog says its handlers are not live yet: the e2e
+    // suite waits for `data-hydrated="true"` before it presses anything.
+    expect(html).toContain("Delivery attempts");
+    expect(html).toContain("Retry forward");
+    expect(html).not.toContain("Loading event…");
+    expect(html).toContain('data-hydrated="false"');
+  });
+
+  it("marks the dialog hydrated once React has taken it over, and then answers Escape", () => {
+    const onClose = vi.fn();
+    render(
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={onClose}
+        overrideActive={false}
+      />,
+    );
+
+    // "true" is a promise that a press now lands: openWebhookEvent
+    // (e2e/support/webhook-drawer.ts) waits for it and then presses Escape,
+    // so the attribute alone proves nothing. The listener has to be live.
+    expect(screen.getByRole("dialog").getAttribute("data-hydrated")).toBe(
+      "true",
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("hydrates the server's markup without a mismatch and answers Escape once it says so", async () => {
+    const onClose = vi.fn();
+    const drawer = (
+      <EventDrawer
+        eventId="WH-TEST-1"
+        initialEvent={event()}
+        onClose={onClose}
+        overrideActive={false}
+      />
+    );
+    // The path a deep link takes: the server's HTML first, then React
+    // taking it over, rather than a client render that was never "false".
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(drawer);
+    document.body.appendChild(container);
+    // Hydration adopts the server's nodes, so this element is the one React
+    // marks hydrated.
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute("data-hydrated")).toBe("false");
+
+    const errors: string[] = [];
+    let root: Root | undefined;
+    await act(async () => {
+      root = hydrateRoot(container, drawer, {
+        onRecoverableError: (error) => errors.push(String(error)),
+      });
+    });
+    try {
+      expect(errors).toEqual([]);
+      expect(dialog?.getAttribute("data-hydrated")).toBe("true");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(onClose).toHaveBeenCalledOnce();
+      // The seed held: hydration did not fall back to a fetch.
+      expect(actions.detail).not.toHaveBeenCalled();
+    } finally {
+      act(() => root?.unmount());
+      container.remove();
     }
   });
 });

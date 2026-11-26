@@ -4,6 +4,8 @@ import pkg from "@/package.json";
 import { FlowDiagram } from "@/components/landing/flow-diagram";
 import { SandboxLimits } from "@/components/landing/sandbox-limits";
 import { IconPayPalEmulatorMark } from "@/components/ui/icons";
+import { BetaPill } from "@/components/ui/beta-pill";
+import { BETA_NOTICE } from "@/lib/project-status-copy";
 import { LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
 
@@ -117,7 +119,13 @@ const RESULTS: Array<{ title: string; desc: string }> = [
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
 
-function Wordmark() {
+/**
+ * `beta` is passed by the header only (#1361). The pill is hidden below `sm`
+ * because it does not shrink, and the nav has no room for it on a phone: at
+ * 390px it made `/` scroll sideways by 5px, at 360px by 35px. The footer's
+ * sentence says beta at every width.
+ */
+function Wordmark({ beta = false }: { beta?: boolean }) {
   return (
     <span className="flex items-center gap-2.5">
       <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-900 text-zinc-300">
@@ -126,6 +134,7 @@ function Wordmark() {
       <span className="text-sm font-semibold text-zinc-100">
         PayPal Emulator
       </span>
+      {beta && <BetaPill className="hidden sm:inline-flex" />}
     </span>
   );
 }
@@ -160,7 +169,7 @@ export default function Home() {
     <div className="min-h-screen bg-zinc-950">
       {/* Nav */}
       <nav className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
-        <Wordmark />
+        <Wordmark beta />
         <div className="flex items-center gap-1">
           <Link
             href="/docs"
@@ -207,7 +216,7 @@ export default function Home() {
               href="/dashboard"
               className="rounded-lg bg-zinc-50 px-4 py-2.5 text-sm font-medium text-zinc-950 transition-colors hover:bg-zinc-200"
             >
-              Open the dashboard →
+              Open the dashboard <span aria-hidden="true">→</span>
             </Link>
             <Link
               href="/docs"
@@ -294,7 +303,7 @@ export default function Home() {
               href="/docs/modes"
               className="text-zinc-300 underline decoration-zinc-700 underline-offset-4 transition-colors hover:text-zinc-100"
             >
-              Modes, in detail →
+              Modes, in detail <span aria-hidden="true">→</span>
             </Link>
           </p>
         </section>
@@ -320,7 +329,7 @@ export default function Home() {
               href="/docs/features"
               className="text-sm font-medium text-zinc-300 transition-colors hover:text-zinc-100"
             >
-              View all features →
+              View all features <span aria-hidden="true">→</span>
             </Link>
           </div>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -335,7 +344,7 @@ export default function Home() {
                   {f.desc}
                 </p>
                 <p className="mt-3 text-xs text-zinc-400 transition-colors group-hover:text-zinc-400">
-                  Docs →
+                  Docs <span aria-hidden="true">→</span>
                 </p>
               </Link>
             ))}
@@ -429,7 +438,7 @@ export default function Home() {
             developer tool that integrates with PayPal&apos;s public APIs and is
             not endorsed by, sponsored by, or associated with PayPal, Inc.
             PayPal Emulator runs on your machine, binds to 127.0.0.1, and should
-            never be exposed to a network.
+            never be exposed to a network. {BETA_NOTICE}
           </p>
         </footer>
       </main>

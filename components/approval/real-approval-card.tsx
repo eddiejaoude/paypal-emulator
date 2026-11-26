@@ -270,8 +270,9 @@ function OrderApproved({ order }: { order: Order }) {
             className="mt-3 block min-h-11 w-full rounded-md bg-blue-600 px-4 py-2.5 text-center text-sm font-semibold text-white transition-colors hover:bg-blue-500"
           >
             {order.intent === "AUTHORIZE"
-              ? "Authorize this order →"
-              : "Capture this order →"}
+              ? "Authorize this order"
+              : "Capture this order"}{" "}
+            <span aria-hidden="true">→</span>
           </Link>
         )}
       </div>

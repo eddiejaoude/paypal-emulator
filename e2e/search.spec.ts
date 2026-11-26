@@ -38,7 +38,6 @@ import { SAMPLE_INVOICES, SAMPLE_ORDERS } from "@/lib/sample-ids";
  * @action startTunnel
  * @action stopTunnel
  * @action sandboxFireMockWebhook
- * @action getWebhookEventDetail
  */
 
 /** Open the palette with ⌘K and wait for its dialog. */
@@ -104,10 +103,11 @@ const ACTION_TIMEOUT_MS = 15_000;
  * the poll verbs are online-only (lib/command-actions.ts), so the chip's
  * interval never arms here. A caller on a server where it can must wait on
  * something narrower than "an action answered". An Enter that opens a record
- * instead of the action breaks it too: the payload drawer loads its event
- * through getWebhookEventDetail, a Server Action on the same path, and the
- * waiter takes that 200 for the action's. runCommand's wait for the intended
- * option is what rules that out.
+ * instead of the action breaks it too: nothing fires the action, so the
+ * waiter reports a POST that never left. (A webhook record's `?event=` link
+ * no longer fires a Server Action of its own for the waiter to mistake for
+ * the action's answer: the page reads that event on the server, #923.)
+ * runCommand's wait for the intended option is what rules that out.
  *
  * 15s, short of the test's 30s budget deliberately: a waiter that dies with
  * the test reports `Test timeout of 30000ms exceeded` and names nothing.

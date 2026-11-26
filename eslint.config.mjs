@@ -92,12 +92,14 @@ const eslintConfig = defineConfig([
               // and the Settings card (#1258); and lib/mock-fire, whose
               // delivery modes and resource kinds fire_mock_webhook
               // advertises and the Test Lab action and lib/webhook-fire read
-              // (#1263).
+              // (#1263). Plus package.json, which is data, whose `version`
+              // the server reports as serverInfo.version so it can't drift
+              // from the release (#1361).
               regex:
-                "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$|data-reset$|mock-fire$))",
+                "^@/(?!lib/(mcp(/|$)|sync-data-types$|money$|data-reset$|mock-fire$)|package\\.json$)",
               allowTypeImports: true,
               message:
-                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types, @/lib/money, @/lib/data-reset and @/lib/mock-fire are allowed). Lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
+                "Static @/ imports are banned in the pure lib/mcp modules (only @/lib/mcp/*, @/lib/sync-data-types, @/lib/money, @/lib/data-reset, @/lib/mock-fire and @/package.json are allowed). Lazy-import via `await import(...)` so the tool registry stays loadable without a database or Next server.",
             },
           ],
         },
@@ -142,8 +144,10 @@ const eslintConfig = defineConfig([
     // Both directories are gitignored, so nothing here is ours to lint.
     "playwright-report/**",
     "test-results/**",
-    // The checkout demo is an independent project with its own lint config.
+    // The two example apps are independent projects with their own lint
+    // configs.
     "examples/nextjs-checkout/**",
+    "examples/nextjs-login/**",
     // PayPal's v6 sample pages, copied verbatim for e2e/sdk-shim.spec.ts
     // (#620): PayPal's code, held to PayPal's own lint, not ours.
     "e2e/fixtures/paypal-v6-sample/**",

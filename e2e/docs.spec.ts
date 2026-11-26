@@ -7,6 +7,7 @@ import {
   expectSameDocumentURL,
   waitForSoftNavigation,
 } from "./support/navigation";
+import { BETA_SENTENCE } from "./support/project-status-copy";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -26,6 +27,7 @@ const PAGES: Array<[string, string]> = [
   ["/docs/configuration", "Configuration"],
   ["/docs/guides/vs-code", "VS Code recipe"],
   ["/docs/emulator", "Emulator API coverage and behavior"],
+  ["/docs/log-in-with-paypal", "Log in with PayPal"],
   ["/docs/compatibility", "Compatibility evidence"],
   ["/docs/failure-simulation", "Failure simulation"],
   ["/docs/subscriptions", "Subscriptions"],
@@ -41,6 +43,8 @@ const PAGES: Array<[string, string]> = [
   ["/docs/control-api", "Control API"],
   ["/docs/examples/nextjs-checkout", "Next.js checkout example"],
   ["/docs/examples/paypal-v6-sample", "PayPal's v6 web SDK sample, offline"],
+  ["/docs/examples/nextjs-login", "Next.js login example"],
+  ["/docs/examples/supabase-login", "Supabase Auth with PayPal Sandbox"],
 ];
 
 /** The nav's groups, in the order a reader meets them (#1259). */
@@ -129,6 +133,26 @@ test.describe("Docs", () => {
 
     await page.goto("/docs/modes");
     await expect(page.getByText("Not affiliated with PayPal.")).toHaveCount(0);
+  });
+
+  // The docs index says beta in its own callout, under the trademark one
+  // (#1361 item 8), and only there: like the trademark line, it is not page
+  // chrome repeated on every docs page.
+  test("the docs index says once, in its own callout, that PayPal Emulator is in beta", async ({
+    page,
+  }) => {
+    await page.goto("/docs");
+    const callouts = page.locator("blockquote", {
+      has: page.getByText("Beta.", { exact: true }),
+    });
+    await expect(callouts).toHaveCount(1);
+    await expect(callouts).toBeVisible();
+    await expect(callouts).toContainText(BETA_SENTENCE);
+    await expect(callouts).not.toContainText("Not affiliated with PayPal.");
+    await expect(page.getByText(BETA_SENTENCE)).toHaveCount(1);
+
+    await page.goto("/docs/modes");
+    await expect(page.getByText(BETA_SENTENCE)).toHaveCount(0);
   });
 
   test("the docs nav navigates and marks the active page", async ({ page }) => {
@@ -428,7 +452,7 @@ test.describe("Docs", () => {
       .click();
     await waitForSoftNavigation(page, /\/docs$/);
 
-    await page.getByRole("link", { name: "← Back to the dashboard" }).click();
+    await page.getByRole("link", { name: "Back to the dashboard" }).click();
     await waitForSoftNavigation(page, /\/dashboard$/);
   });
 
@@ -651,7 +675,7 @@ test.describe("Docs on a phone", () => {
 
   test("the dashboard link survives the collapse", async ({ page }) => {
     await page.goto("/docs");
-    await page.getByRole("link", { name: "← Dashboard" }).click();
+    await page.getByRole("link", { name: "Dashboard", exact: true }).click();
     await waitForSoftNavigation(page, /\/dashboard$/);
   });
 });

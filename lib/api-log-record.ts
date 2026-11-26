@@ -7,7 +7,7 @@ import { eventBus, emitTransfer, REFRESH_UI } from "@/lib/event-bus";
 import { apiHealthSamples } from "@/lib/health-history";
 import { recordHealthSamples } from "@/lib/health-history-store";
 import { nowIso } from "@/lib/now";
-import { bodyDebugId } from "@/lib/paypal-errors";
+import { paypalDebugId } from "@/lib/paypal-errors";
 import type { CredentialKind } from "@/lib/setup-credentials";
 import {
   FORWARD_REQUEST_HEADERS,
@@ -81,25 +81,28 @@ export function bodyForLog(
 }
 
 /**
- * PayPal's debug id: the `paypal-debug-id` header, else the body's
- * `debug_id`. The same rule as `paypalDebugId` in lib/paypal-errors.ts, over
- * the raw text the row stores: the body is parsed only when the header is
- * missing, and the parsed step is `bodyDebugId`, so an empty `debug_id`
- * counts as none here too.
+ * PayPal's debug id for a recorded answer: `paypalDebugId` in
+ * lib/paypal-errors.ts, the one home of the header-then-body rule, over the
+ * raw text the row stores. This adds only the parse, and skips it when the
+ * header is present, since the rule reads the header first.
  */
 export function debugIdFrom(
   header: string | null | undefined,
   responseBody: string,
 ): string | undefined {
-  if (header) return header;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(responseBody);
-  } catch {
-    // Not JSON (empty, HTML, a binary placeholder): no debug id to read.
-    return undefined;
+  let parsed: unknown = null;
+  if (!header) {
+    try {
+      parsed = JSON.parse(responseBody);
+    } catch {
+      // Not JSON (empty, HTML, a binary placeholder): no debug id to read.
+      return undefined;
+    }
   }
-  return bodyDebugId(parsed) ?? undefined;
+  return (
+    paypalDebugId(header ? { "paypal-debug-id": header } : {}, parsed) ??
+    undefined
+  );
 }
 
 /**

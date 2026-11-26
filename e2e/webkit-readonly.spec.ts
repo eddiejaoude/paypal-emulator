@@ -1,6 +1,7 @@
 import { test, expect } from "./support/coverage-fixture";
 import { unfoldNavGroup } from "./support/nav-groups";
 import { waitForSoftNavigation } from "./support/navigation";
+import { openWebhookEvent } from "./support/webhook-drawer";
 import { SAMPLE_EVENTS } from "@/lib/sample-ids";
 
 /**
@@ -141,11 +142,7 @@ test.describe("WebKit", () => {
   });
 
   test("the webhook payload drawer opens and closes", async ({ page }) => {
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
-
-    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+    const drawer = await openWebhookEvent(page, SAMPLE_EVENTS.captureCompleted);
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
 

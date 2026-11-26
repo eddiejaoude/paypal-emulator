@@ -234,6 +234,14 @@ const PATH_ALLOWLIST: Record<string, string> = {
   // outside evidence mode, and the pre-push hook only warns about untracked
   // files (#498).
   "e2e/pr-evidence.spec.ts": "throwaway evidence spec, never committed (#498)",
+  // The files a reader creates in their own Next.js app for the NextAuth.js
+  // v4 and Auth.js v5 snippets in app/docs/log-in-with-paypal/page.mdx
+  // (#1289). They name paths in that app, not in this repository.
+  "lib/auth.ts": "the reader's NextAuth.js v4 config, in their own app (#1289)",
+  "app/api/auth/[...nextauth]/route.ts":
+    "the reader's NextAuth.js and Auth.js route handler, in their own app (#1289)",
+  "types/next-auth.d.ts":
+    "the reader's NextAuth.js v4 type augmentation, in their own app (#1289)",
 };
 
 /** `` `lib/db.ts` `` — inline code spans, which is how docs write a path. */

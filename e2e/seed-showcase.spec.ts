@@ -1,4 +1,5 @@
 import { test, expect } from "./support/coverage-fixture";
+import { gotoDashboard } from "./support/navigation";
 import { MOCK, authed } from "./support/api";
 import {
   SAMPLE_AUTHORIZATIONS,
@@ -22,7 +23,10 @@ import { at } from "@/tests/support/at";
 test.describe("Seeded showcase data", () => {
   test("every interactive order state is one click away", async ({ page }) => {
     // Ready-to-capture order (APPROVED, CAPTURE intent)
-    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.readyToCapture}`);
+    await gotoDashboard(
+      page,
+      `/dashboard/payments?q=${SAMPLE_ORDERS.readyToCapture}`,
+    );
     const capRow = page
       .locator("tbody tr")
       .filter({ hasText: SAMPLE_ORDERS.readyToCapture });
@@ -33,7 +37,10 @@ test.describe("Seeded showcase data", () => {
     await expect(capRow.getByText(SAMPLE_NAMES.wu)).toBeVisible();
 
     // Ready-to-authorize order (APPROVED, AUTHORIZE intent)
-    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.readyToAuthorize}`);
+    await gotoDashboard(
+      page,
+      `/dashboard/payments?q=${SAMPLE_ORDERS.readyToAuthorize}`,
+    );
     const authRow = page
       .locator("tbody tr")
       .filter({ hasText: SAMPLE_ORDERS.readyToAuthorize });
@@ -42,7 +49,10 @@ test.describe("Seeded showcase data", () => {
     ).toBeVisible();
 
     // Reserved funds (AUTHORIZED): capture or void
-    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.authorized}`);
+    await gotoDashboard(
+      page,
+      `/dashboard/payments?q=${SAMPLE_ORDERS.authorized}`,
+    );
     const reservedRow = page
       .locator("tbody tr")
       .filter({ hasText: SAMPLE_ORDERS.authorized });
@@ -57,7 +67,7 @@ test.describe("Seeded showcase data", () => {
     ).toBeVisible();
 
     // Currency + display-name variety
-    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.euro}`);
+    await gotoDashboard(page, `/dashboard/payments?q=${SAMPLE_ORDERS.euro}`);
     const eurRow = page
       .locator("tbody tr")
       .filter({ hasText: SAMPLE_ORDERS.euro });
@@ -70,7 +80,10 @@ test.describe("Seeded showcase data", () => {
     request,
   }) => {
     // The seeded .19 order exists as PENDING with an explanatory name
-    await page.goto(`/dashboard/payments?q=${SAMPLE_ORDERS.magicDecline}`);
+    await gotoDashboard(
+      page,
+      `/dashboard/payments?q=${SAMPLE_ORDERS.magicDecline}`,
+    );
     const row = page
       .locator("tbody tr")
       .filter({ hasText: SAMPLE_ORDERS.magicDecline });
@@ -90,7 +103,7 @@ test.describe("Seeded showcase data", () => {
   });
 
   test("all three dispute outcomes are represented", async ({ page }) => {
-    await page.goto("/dashboard/disputes");
+    await gotoDashboard(page, "/dashboard/disputes");
     await expect(
       page
         .locator(`tr[id="${SAMPLE_DISPUTES.needsResponse}"]`)
@@ -116,23 +129,25 @@ test.describe("Seeded showcase data", () => {
 
   test("the event feed explains the seeded states", async ({ page }) => {
     // Suspension story: payment failed → suspended (marcus)
-    await page.goto(
+    await gotoDashboard(
+      page,
       `/dashboard/webhooks?event=${SAMPLE_EVENTS.subscriptionPaymentFailed}`,
     );
     let dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("BILLING.SUBSCRIPTION.PAYMENT.FAILED");
     await expect(dialog).toContainText(SAMPLE_SUBSCRIBERS.obi);
-    await page.keyboard.press("Escape");
 
     // The authorization behind the AUTHORIZED showcase order
-    await page.goto(
+    await gotoDashboard(
+      page,
       `/dashboard/webhooks?event=${SAMPLE_EVENTS.authorizationCreated}`,
     );
     dialog = page.getByRole("dialog");
     await expect(dialog).toContainText(SAMPLE_AUTHORIZATIONS.authorized);
 
     // The dispute events behind the seeded dispute rows
-    await page.goto(
+    await gotoDashboard(
+      page,
       `/dashboard/webhooks?event=${SAMPLE_EVENTS.disputeCreated}`,
     );
     dialog = page.getByRole("dialog");
@@ -140,7 +155,7 @@ test.describe("Seeded showcase data", () => {
   });
 
   test("plan intervals cover weekly billing", async ({ page }) => {
-    await page.goto("/dashboard/subscriptions");
+    await gotoDashboard(page, "/dashboard/subscriptions");
     await expect(
       page.getByText(SAMPLE_PLAN_NAMES.snackBoxWeekly).first(),
     ).toBeVisible();
@@ -158,7 +173,8 @@ test.describe("Seeded showcase data", () => {
     // instead, which names it whichever page it fell to. The seeded token
     // exchange carries neither a resource nor a PayPal-Request-Id, so no
     // filter names it and this test does not look for it.
-    await page.goto(
+    await gotoDashboard(
+      page,
       `/dashboard/requests?resource=${SAMPLE_ORDERS.chenCaptured}`,
     );
     const row422 = page
@@ -179,7 +195,10 @@ test.describe("Seeded showcase data", () => {
 
     // The seeded retry story: the 429 and the 201 that retried it share one
     // PayPal-Request-Id, and that id names exactly the pair
-    await page.goto(`/dashboard/requests?requestId=${SAMPLE_RETRY_REQUEST_ID}`);
+    await gotoDashboard(
+      page,
+      `/dashboard/requests?requestId=${SAMPLE_RETRY_REQUEST_ID}`,
+    );
     const retryRows = page
       .locator("tbody tr")
       .filter({ hasText: "/v2/checkout/orders" });

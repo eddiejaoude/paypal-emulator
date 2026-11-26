@@ -7,8 +7,8 @@
  * reaching for vanishes mid-Tab. The e2e suite drives it through real
  * actions; these tests pin the host's own rules directly — the two named
  * live regions inside their named landmark, the three-card cap, the
- * self-clearing success window that PAUSES while focus is inside a card,
- * the link and the one-shot follow-up
+ * self-clearing success window that PAUSES while focus is inside a card or
+ * the pointer is over it (#856), the link and the one-shot follow-up
  * (#114), and the composition of the message itself.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -288,6 +288,143 @@ describe("ToastProvider", () => {
     });
     await act(() => vi.advanceTimersByTimeAsync(4_000));
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    vi.useRealTimers();
+  });
+
+  /** The one card in a region, as the pointer reaches it. */
+  const card = (name: string) => {
+    const node = region(name).querySelector(":scope > div");
+    if (!node) throw new Error(`no card in ${name}`);
+    return node;
+  };
+
+  it("holds the window while the pointer is over a success toast, and restarts a full one when it leaves (#856)", async () => {
+    vi.useFakeTimers();
+    render(
+      <ToastProvider>
+        <Pusher tone="success" message="Switched to Sandbox" />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "push success" }));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    fireEvent.pointerEnter(card(SUCCESS_REGION));
+    // Past the original four seconds, and well past it: hover is how a
+    // pointer user extends the time limit (WCAG 2.2.1).
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByText("Switched to Sandbox")).toBeTruthy();
+
+    fireEvent.pointerLeave(card(SUCCESS_REGION));
+    // A FULL window from the leave, not what was left of the first one.
+    await act(() => vi.advanceTimersByTimeAsync(3_999));
+    expect(screen.getByText("Switched to Sandbox")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.queryByText("Switched to Sandbox")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it.each<[string, "pointer" | "focus"]>([
+    ["focus inside, then the pointer leaves first", "pointer"],
+    ["the pointer over it, then focus leaves first", "focus"],
+  ])(
+    "hover and focus together: %s, the window stays held until both have gone",
+    async (_name, leavesFirst) => {
+      vi.useFakeTimers();
+      const run = vi.fn();
+      render(
+        <ToastProvider>
+          <Pusher
+            tone="success"
+            message="Switched to Sandbox"
+            extras={{ action: { label: "Undo", run } }}
+          />
+        </ToastProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "push success" }));
+      const undo = screen.getByRole("button", { name: "Undo" });
+      const leaveFocus = async () => {
+        await act(async () => {
+          undo.blur();
+        });
+      };
+      const leavePointer = () => fireEvent.pointerLeave(card(SUCCESS_REGION));
+
+      await act(async () => {
+        undo.focus();
+      });
+      fireEvent.pointerEnter(card(SUCCESS_REGION));
+
+      if (leavesFirst === "pointer") leavePointer();
+      else await leaveFocus();
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+
+      if (leavesFirst === "pointer") await leaveFocus();
+      else leavePointer();
+      await act(() => vi.advanceTimersByTimeAsync(4_000));
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+      vi.useRealTimers();
+    },
+  );
+
+  it.each([
+    [
+      "the × button",
+      () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Dismiss notification" }),
+        ),
+    ],
+    [
+      "Escape",
+      () =>
+        fireEvent.keyDown(
+          screen.getByRole("button", { name: "Dismiss notification" }),
+          { key: "Escape" },
+        ),
+    ],
+  ])(
+    "dismissed while hovered by %s: a later pointer leave arms nothing for the removed toast",
+    async (_name, dismiss) => {
+      vi.useFakeTimers();
+      render(
+        <ToastProvider>
+          <Pusher tone="success" message="Switched to Sandbox" />
+        </ToastProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "push success" }));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      const hovered = card(SUCCESS_REGION);
+      fireEvent.pointerEnter(hovered);
+
+      dismiss();
+      expect(screen.queryByText("Switched to Sandbox")).toBeNull();
+      fireEvent.pointerLeave(hovered);
+
+      // No dismiss timer, and no entrance frame either: the card is gone.
+      expect(vi.getTimerCount()).toBe(0);
+      vi.useRealTimers();
+    },
+  );
+
+  it("error tone: hovering and leaving an error never starts a window", async () => {
+    vi.useFakeTimers();
+    render(
+      <ToastProvider>
+        <Pusher tone="error" message="Capture refused: ORDER_NOT_APPROVED" />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "push error" }));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    fireEvent.pointerEnter(card(ERROR_REGION));
+    fireEvent.pointerLeave(card(ERROR_REGION));
+
+    expect(vi.getTimerCount()).toBe(0);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(region(ERROR_REGION).textContent).toContain(
+      "Capture refused: ORDER_NOT_APPROVED",
+    );
     vi.useRealTimers();
   });
 

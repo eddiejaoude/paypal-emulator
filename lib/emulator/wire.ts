@@ -744,6 +744,15 @@ export interface CaptureInput {
   captureId: string;
   /** The order this capture belongs to, when it has one. */
   orderId?: string;
+  /**
+   * The authorization this capture settled, for a capture of an AUTHORIZE
+   * order. Sandbox links such a capture `up` to its authorization rather
+   * than its order, on the 201, on `GET /v2/payments/captures/{id}` and on
+   * the capture inside the order's read, and the read names it in
+   * `related_ids` beside the order (measured 2026-10-29, #916). Only read
+   * when the capture names an order too.
+   */
+  authorizationId?: string;
   status: CaptureStatus;
   amount: number;
   currency: string;
@@ -807,6 +816,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   const {
     captureId,
     orderId,
+    authorizationId,
     status,
     amount,
     currency,
@@ -823,6 +833,7 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
   } = input;
   const fee = paypalFee(amount);
   const namesOrder = !!orderId && orderId !== captureId;
+  const authorization = namesOrder ? authorizationId : undefined;
 
   const links: Link[] = [
     selfLink(`${getMockPublicUrl()}/v2/payments/captures/${captureId}`),
@@ -843,7 +854,15 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
       ),
     );
   }
-  if (namesOrder) {
+  if (authorization !== undefined) {
+    links.push(
+      selfLink(
+        `${getMockPublicUrl()}/v2/payments/authorizations/${authorization}`,
+        "up",
+        "GET",
+      ),
+    );
+  } else if (namesOrder) {
     links.push(
       selfLink(
         `${getMockPublicUrl()}/v2/checkout/orders/${orderId}`,
@@ -871,7 +890,16 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
           },
         }),
     ...(namesOrder && view === "payments"
-      ? { supplementary_data: { related_ids: { order_id: orderId } } }
+      ? {
+          supplementary_data: {
+            related_ids: {
+              order_id: orderId,
+              ...(authorization !== undefined
+                ? { authorization_id: authorization }
+                : {}),
+            },
+          },
+        }
       : {}),
     ...(payee && view === "payments" ? { payee } : {}),
     ...(networkTransactionReference
@@ -897,10 +925,20 @@ export function buildCapture(input: CaptureInput): Record<string, unknown> {
 export type AuthorizationStatus =
   "CREATED" | "PARTIALLY_CAPTURED" | "VOIDED" | "CAPTURED" | "DENIED";
 
+/**
+ * Which surface an authorization is shaped for: `"api"` is every answer of
+ * PayPal's REST API (`GET /v2/payments/authorizations/{id}` and the
+ * authorization inside an order's `purchase_units[].payments`), `"event"`
+ * the `resource` of a PAYMENT.AUTHORIZATION.* webhook. They differ in the
+ * links a closed authorization offers (see buildAuthorization).
+ */
+export type AuthorizationView = "api" | "event";
+
 export interface AuthorizationInput {
   authorizationId: string;
   orderId?: string;
   status: AuthorizationStatus;
+  view: AuthorizationView;
   amount: number;
   currency: string;
   /** The card processor's verdict, as on a capture (see CaptureInput). */
@@ -919,9 +957,16 @@ export const AUTHORIZATION_VALID_MS = 29 * 24 * 60 * 60 * 1000;
  * PAYMENT.AUTHORIZATION.* event.
  *
  * Field set: https://developer.paypal.com/docs/api/payments/v2/#authorizations_get
- * (`capture` / `void` links only while the authorization is still open, as in
- * PayPal's PAYMENT.AUTHORIZATION.VOIDED sample, which carries `self` alone; a
- * PARTIALLY_CAPTURED one is open, and sandbox offers both on it, #848).
+ *
+ * The `capture` and `void` links depend on the surface. The API offers both
+ * on a CAPTURED or VOIDED authorization as on an open one: sandbox's read,
+ * and the authorization inside the order's read, carried them after a whole
+ * capture, after a partial capture and a void, and after a void alone
+ * (measured 2026-10-29, #917). The link names the call, not a promise:
+ * following one is refused 422. A DENIED one keeps neither, unmeasured. An
+ * event offers them only while the authorization is open (CREATED, or
+ * PARTIALLY_CAPTURED, #848), as PayPal's PAYMENT.AUTHORIZATION.VOIDED sample
+ * carries `self` alone; no delivery has been measured.
  */
 export function buildAuthorization(
   input: AuthorizationInput,
@@ -930,6 +975,7 @@ export function buildAuthorization(
     authorizationId,
     orderId,
     status,
+    view,
     amount,
     currency,
     processorResponse,
@@ -941,9 +987,10 @@ export function buildAuthorization(
   } = input;
   const namesOrder = !!orderId && orderId !== authorizationId;
   const href = `${getMockPublicUrl()}/v2/payments/authorizations/${authorizationId}`;
+  const open = status === "CREATED" || status === "PARTIALLY_CAPTURED";
 
   const links: Link[] = [selfLink(href)];
-  if (status === "CREATED" || status === "PARTIALLY_CAPTURED") {
+  if (view === "api" ? status !== "DENIED" : open) {
     links.push(selfLink(`${href}/capture`, "capture", "POST"));
     links.push(selfLink(`${href}/void`, "void", "POST"));
   }

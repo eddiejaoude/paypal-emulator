@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { test, expect } from "./support/coverage-fixture";
 import { E2E_DATA_DIRS } from "./support/data-dirs.mjs";
+import { openWebhookEvent } from "./support/webhook-drawer";
 import { SAMPLE_EMAILS, SAMPLE_EVENTS, SAMPLE_ORDERS } from "@/lib/sample-ids";
 import { fmtCurrency } from "@/lib/format";
 import type {
@@ -952,10 +953,9 @@ test.describe("Visual regression", () => {
   });
 
   test("the webhook payload drawer", async ({ page }) => {
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
-    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
+    // Hydrated first, as this shot always was: before the page read the
+    // event on the server (#923), the content only arrived after hydration.
+    const drawer = await openWebhookEvent(page, SAMPLE_EVENTS.captureCompleted);
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
     await settled(page);
@@ -966,19 +966,15 @@ test.describe("Visual regression", () => {
   test("reduced motion keeps drawer and toolbar feedback static", async ({
     page,
   }) => {
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
+    const drawer = await openWebhookEvent(page, SAMPLE_EVENTS.captureCompleted);
     expect(await prefersReducedMotion(page)).toBe(true);
 
-    const drawer = page.getByRole("dialog", { name: /Webhook event/ });
     const toolbarChip = page.locator(".toolbar-chip:visible").first();
     await expect(drawer).toBeVisible();
-    // The drawer is server-rendered visible, but its Escape listener is
-    // attached by a mount effect (payload-drawer.tsx), so a press before
-    // hydration goes nowhere (#1055). The event id only renders once the
-    // sibling fetch effect from that same commit has resolved, so seeing it
-    // proves the listener is live, the same gate the drawer shot above uses.
+    // The drawer is server-rendered with its content (#923), but its Escape
+    // listener is attached by a mount effect (payload-drawer.tsx), so a press
+    // before hydration goes nowhere (#1055). openWebhookEvent waited for the
+    // dialog's `data-hydrated`, which turns true only after that effect ran.
     await expect(drawer).toContainText(SAMPLE_EVENTS.captureCompleted);
     await expect(toolbarChip).toBeVisible();
 

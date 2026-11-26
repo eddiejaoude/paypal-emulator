@@ -12,6 +12,7 @@
 
 import { useEffect, useRef } from "react";
 import { httpStatusClass } from "@/lib/format";
+import { prettyJson } from "@/lib/pretty-json";
 import type { TestLabTarget } from "@/lib/test-lab";
 import { ButtonLink } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -53,12 +54,7 @@ export function ResponsePane({
 
   // Pretty-printed where the answer is JSON, verbatim where it is not: a
   // proxy error page or an empty body is still what the target said.
-  let bodyText = answer?.body ?? "";
-  try {
-    bodyText = JSON.stringify(JSON.parse(bodyText), null, 2);
-  } catch {
-    // Not JSON. Leave it as it arrived.
-  }
+  const bodyText = prettyJson(answer?.body ?? "");
 
   return (
     <section

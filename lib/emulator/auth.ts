@@ -11,24 +11,36 @@
  *
  * So the emulator mints real (offline) tokens and refuses everything else:
  *
- *   • the credentials themselves are not checked — offline there is no
- *     PayPal account, so ANY non-empty client id/secret pair is accepted.
- *     What is checked is that the exchange HAPPENED: the Basic header, the
- *     grant type, and afterwards the bearer token on every other endpoint;
+ *   • for the client-credentials exchange the credentials themselves are not
+ *     checked — offline there is no PayPal account, so ANY non-empty client
+ *     id/secret pair is accepted. What is checked is that the exchange
+ *     HAPPENED: the Basic header, the grant type, and afterwards the bearer
+ *     token on every other endpoint. The authorization-code exchange is the
+ *     exception: it checks the pair against the registered mock login
+ *     clients (lib/emulator/login.ts), because the code is bound to a client;
  *   • tokens are minted here and remembered here, so a made-up bearer value
  *     never passes;
  *   • a minted token stays valid for its whole stated lifetime, as PayPal's
  *     do: a client may cache one for nine hours and keep using it. The store
  *     is still bounded, because a long-running PayPal Emulator that mints a
  *     token per request must not grow without limit, but the bound only
- *     ever costs an expired token in a realistic run (see MAX_TOKENS).
+ *     ever costs an expired token in a realistic run (see MAX_TOKENS);
+ *   • every token has a KIND (#983). A merchant token from the
+ *     client-credentials exchange authorizes the REST API and identifies no
+ *     one; a login token from Log in with PayPal's authorization-code exchange
+ *     identifies one synthetic user and authorizes nothing but user info. The
+ *     router refuses a login token on every payment route, and the user-info
+ *     handler refuses a merchant token, so neither can stand in for the other.
  */
 
+import { randomBytes } from "node:crypto";
 import {
+  debugId,
   informationLink,
   randomId,
   type EmulatorResponse,
 } from "@/lib/emulator/wire";
+import type { LoginGrant } from "@/lib/emulator/login";
 
 /** PayPal's own token lifetime: 9 hours. */
 export const TOKEN_TTL_SECONDS = 32400;
@@ -43,20 +55,45 @@ export const TOKEN_TTL_SECONDS = 32400;
  *
  * At PayPal's nine-hour lifetime, holding this many live tokens means minting
  * more than 1.5 a second for nine hours straight, far past any test suite
- * (the full e2e run mints hundreds). A full store measured about 5 MiB of
- * heap, and a mint at the bound walks it in a few milliseconds. The bound
- * was 500 with oldest-first eviction, which dropped the token the server
- * itself caches for nine hours once a suite minted 500 more (issue #1334).
+ * (the full e2e run mints hundreds). Measured on this store's own shape
+ * (Node 24.20.0, heapUsed after two forced GCs, 50,000 tokens minted through
+ * issueToken or issueLoginTokens): a full store of merchant records holds
+ * about 26 MiB, most of it the token strings `randomId` builds (the same
+ * tokens in a `Map<string, number>` hold about 24 MiB); a full store of login
+ * records, each with its own grant, about 13 MiB. A mint at the bound walks
+ * it in under half a millisecond at the median, under 3 ms at worst. The
+ * bound was 500 with oldest-first eviction, which dropped the token the
+ * server itself caches for nine hours once a suite minted 500 more (issue
+ * #1334).
  */
 export const MAX_TOKENS = 50_000;
 
+/** What the store remembers about a token: its kind, and its expiry. */
+export type TokenRecord =
+  | { readonly kind: "merchant"; readonly expiresAt: number }
+  | {
+      readonly kind: "login";
+      readonly expiresAt: number;
+      readonly grant: LoginGrant;
+    };
+
 const globalForTokens = globalThis as unknown as {
-  __paypalEmulatorEmulatorTokens?: Map<string, number>;
+  __paypalEmulatorEmulatorTokens?: Map<string, TokenRecord>;
 };
 
-/** token → expiry in epoch ms. On globalThis so dev-server HMR keeps it. */
-function tokenStore(): Map<string, number> {
+/** token → its record. On globalThis so dev-server HMR keeps it. */
+function tokenStore(): Map<string, TokenRecord> {
   return (globalForTokens.__paypalEmulatorEmulatorTokens ??= new Map());
+}
+
+/**
+ * Remember `token`, making room first when the store is full. Every kind of
+ * token shares the one bound and the one eviction order (see MAX_TOKENS).
+ */
+function remember(token: string, record: TokenRecord): void {
+  const store = tokenStore();
+  if (store.size >= MAX_TOKENS) evictForRoom(store, Date.now());
+  store.set(token, record);
 }
 
 /**
@@ -72,13 +109,11 @@ export function issueToken(expiresInSeconds: number = TOKEN_TTL_SECONDS): {
   accessToken: string;
   expiresIn: number;
 } {
-  const store = tokenStore();
-  const now = Date.now();
-  if (store.size >= MAX_TOKENS) evictForRoom(store, now);
-
   const accessToken = `A21AA-OFFLINE-${randomId(24)}`;
-  store.set(accessToken, now + expiresInSeconds * 1000);
-
+  remember(accessToken, {
+    kind: "merchant",
+    expiresAt: Date.now() + expiresInSeconds * 1000,
+  });
   return { accessToken, expiresIn: expiresInSeconds };
 }
 
@@ -90,10 +125,10 @@ export function issueToken(expiresInSeconds: number = TOKEN_TTL_SECONDS): {
  * live token closest to expiry is tracked during the expired pass. Deleting
  * the current entry mid-iteration is safe on a Map.
  */
-function evictForRoom(store: Map<string, number>, now: number): void {
+function evictForRoom(store: Map<string, TokenRecord>, now: number): void {
   let soonest: string | null = null;
   let soonestExpiry = Infinity;
-  for (const [token, expiresAt] of store) {
+  for (const [token, { expiresAt }] of store) {
     if (expiresAt <= now) {
       store.delete(token);
     } else if (expiresAt < soonestExpiry) {
@@ -105,16 +140,52 @@ function evictForRoom(store: Map<string, number>, now: number): void {
   if (soonest !== null) store.delete(soonest);
 }
 
-/** True only for a token this emulator minted and that has not expired. */
-export function tokenIsValid(token: string): boolean {
+/**
+ * Mint the token pair an authorization-code exchange answers with. The access
+ * token is a LOGIN token bound to `grant`. The refresh token is returned for
+ * the shape PayPal documents and is not stored: the refresh grant is out of
+ * scope (#983), so there is nothing it could be exchanged for.
+ *
+ * Both come from the CSPRNG rather than `randomId` (Math.random): unlike a
+ * merchant token, which offline guards nothing an attacker would want, a
+ * login token reads a person's profile.
+ */
+export function issueLoginTokens(
+  grant: LoginGrant,
+  expiresInSeconds: number,
+): { accessToken: string; refreshToken: string; expiresIn: number } {
+  const accessToken = `A21AA-LOGIN-OFFLINE-${randomBytes(32).toString("base64url")}`;
+  remember(accessToken, {
+    kind: "login",
+    expiresAt: Date.now() + expiresInSeconds * 1000,
+    grant,
+  });
+  return {
+    accessToken,
+    refreshToken: `R23AA-LOGIN-OFFLINE-${randomBytes(32).toString("base64url")}`,
+    expiresIn: expiresInSeconds,
+  };
+}
+
+/** Forget a token, so it authorizes nothing from now on. */
+export function revokeToken(token: string): void {
+  tokenStore().delete(token);
+}
+
+/**
+ * The record of a token this emulator minted and that has not expired, or
+ * null. Callers decide by `kind`: a valid token of the wrong kind is still
+ * the wrong token.
+ */
+export function tokenRecord(token: string): TokenRecord | null {
   const store = tokenStore();
-  const expiresAt = store.get(token);
-  if (expiresAt === undefined) return false;
-  if (expiresAt <= Date.now()) {
+  const record = store.get(token);
+  if (record === undefined) return null;
+  if (record.expiresAt <= Date.now()) {
     store.delete(token);
-    return false;
+    return null;
   }
-  return true;
+  return record;
 }
 
 /** The value of an `Authorization: Bearer …` header, or null. */
@@ -126,9 +197,13 @@ export function bearerToken(headers: Headers): string | null {
 
 /**
  * The client id and secret from an `Authorization: Basic …` header, or null
- * when the header is absent, malformed, or carries an empty half. The values
- * are never checked against anything — offline there is nothing to check
- * them against — but both must be there, like a real exchange.
+ * when the header is absent, malformed, or carries an empty half. This only
+ * parses; what the pair is checked against depends on the grant
+ * (lib/emulator/handlers/oauth.ts, `handleToken`): `client_credentials`
+ * accepts any non-empty pair, because offline there is nothing to check a
+ * merchant pair against, while `authorization_code` checks it against the
+ * registered mock login clients (`authenticateLoginClient` in
+ * lib/emulator/login.ts), because the code it redeems is bound to one.
  */
 export function basicCredentials(
   headers: Headers,
@@ -210,6 +285,32 @@ export function restAuthFailure(headers: Headers): EmulatorResponse {
     "invalid_token",
     "The token passed in was not found in the system",
   );
+}
+
+/**
+ * The 403 a valid token of the WRONG kind earns on a REST route: a login
+ * token from Log in with PayPal presented to a payment API (#983). It is not
+ * a 401, because the token is real and unexpired; it simply carries none of
+ * the merchant scopes, which is PayPal's documented `NOT_AUTHORIZED`
+ * (https://developer.paypal.com/api/rest/responses/, 403).
+ */
+export function insufficientPermissions(): EmulatorResponse {
+  return {
+    status: 403,
+    body: {
+      name: "NOT_AUTHORIZED",
+      message: "Authorization failed due to insufficient permissions.",
+      debug_id: debugId(),
+      details: [
+        {
+          issue: "PERMISSION_DENIED",
+          description:
+            "This is a Log in with PayPal user token. It reads the signed-in user's profile and authorizes no payment API; mint a merchant token with grant_type=client_credentials.",
+        },
+      ],
+      links: [informationLink("PERMISSION_DENIED")],
+    },
+  };
 }
 
 /**

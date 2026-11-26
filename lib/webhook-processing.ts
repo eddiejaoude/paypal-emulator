@@ -28,8 +28,7 @@ import {
   updateSubscriberFromEvent,
   getSubscriberById,
   getPaymentById,
-  insertPayment,
-  isOrderReported,
+  insertWebhookObservation,
   type SubscriberEventUpdate,
 } from "@/lib/sync-store";
 import { isOrder, PAYMENT_SOURCE_RANK, WEBHOOK_EVENTS } from "@/types";
@@ -110,7 +109,9 @@ async function storedOrder(
  * row naming it with type ODR. That row replaced the observation when a sync
  * brought it in, so a capture event arriving after it (a PayPal redelivery,
  * or the poll relay resuming from a watermark up to 30 days old) would list
- * the payment twice and announce it as new activity.
+ * the payment twice and announce it as new activity. The store decides that
+ * in the write itself (insertWebhookObservation), because a sync can commit
+ * while this is still reading (#1159).
  */
 async function confirmCapture(resource: CaptureWireResource): Promise<void> {
   const named = captureOrderId(resource);
@@ -129,11 +130,9 @@ async function confirmCapture(resource: CaptureWireResource): Promise<void> {
   ) {
     return;
   }
-  if (await isOrderReported(orderId)) return;
-
   const order = orderFromCapture(resource, orderId, stored?.order ?? null);
   if (!order) return;
-  await insertPayment(order, "webhook");
+  if (!(await insertWebhookObservation(order))) return;
   // The delivery's own broadcast went out when it was stored, before this
   // ran (processing is fire-and-forget), so the row needs a nudge of its own
   // or the Payments page would show it only on the next unrelated refresh.

@@ -2,9 +2,13 @@ import { test, expect } from "./support/coverage-fixture";
 import { holdNavigation } from "./support/hold-navigation";
 import { settingsUrl } from "./support/settings";
 import { paintedContrast } from "./support/contrast";
-import { unfoldNavGroup, waitForRailHydrated } from "./support/nav-groups";
+import { unfoldNavGroup } from "./support/nav-groups";
 import { expectNoSeriousA11yViolations } from "./support/axe";
-import { waitForSoftNavigation } from "./support/navigation";
+import {
+  waitForShellHydrated,
+  waitForSoftNavigation,
+} from "./support/navigation";
+import { expectNotAPayPalProjectAtEndOfMain } from "./support/project-status-copy";
 import {
   collapsibleNavGroups,
   NAV_GROUPS_COOKIE,
@@ -56,6 +60,30 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.getByRole("button", { name: /Sample data/ }),
     ).toBeVisible();
+  });
+
+  test("each Overview list's View all link says which list it opens", async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    const main = page.getByRole("main");
+
+    // Three links named "View all →" were three identical entries in a
+    // screen reader's links list, and the arrow was read as "right arrow"
+    // (#866). The names are the visible words, so voice control users can
+    // say what they see, and the arrow is drawn but not read.
+    for (const [name, href] of [
+      ["View all payments", "/dashboard/payments"],
+      ["View all webhook events", "/dashboard/webhooks"],
+      ["View all activity", "/dashboard/activity"],
+    ] as const) {
+      await expect(
+        main.getByRole("link", { name, exact: true }),
+      ).toHaveAttribute("href", href);
+    }
+    await expect(main.getByRole("link", { name: /→|View all$/ })).toHaveCount(
+      0,
+    );
   });
 
   test("the balance card answers from the emulator offline", async ({
@@ -425,13 +453,18 @@ test.describe("Dashboard shell & offline mode", () => {
     ).toEqual([]);
   });
 
-  test("every route titles the tab and renders exactly one h1", async ({
+  test("every route titles the tab, renders exactly one h1, says beta in its description and ends <main> saying it is not a PayPal project", async ({
     page,
   }) => {
     // #7: the header's exact-path title map listed ten of the fourteen
     // dashboard routes and fell back to "Dashboard" for the rest — Connect,
     // Catalog, Accounts and Settings, the first four here. Titles now come
     // from `metadata`, built from the labels in components/layout/nav-items.ts.
+    // #1361: the line at the end of <main> comes from the dashboard layout,
+    // so it reaches every route here, the detail routes the sidebar cannot
+    // link to included; the rail test above proves the rail paid nothing.
+    // The description is the root layout's, which no dashboard page
+    // overrides (the landing page sets its own).
     const routes: Array<[string, string]> = [
       ["/dashboard/connect", "Connect"],
       ["/dashboard/catalog", "Catalog"],
@@ -461,6 +494,11 @@ test.describe("Dashboard shell & offline mode", () => {
       await expect(page).toHaveTitle(`${title} · PayPal Emulator`);
       // Exactly one: the header's copy is gone, so each page ships its own.
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+      await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+        "content",
+        "Local developer dashboard for PayPal integrations, in beta.",
+      );
+      await expectNotAPayPalProjectAtEndOfMain(page, route);
     }
   });
 
@@ -490,7 +528,7 @@ test.describe("Dashboard shell & offline mode", () => {
     await expect(
       page.getByRole("main").getByRole("heading", { name: "Overview" }),
     ).toBeVisible();
-    await waitForRailHydrated(page);
+    await waitForShellHydrated(page);
 
     // Installed before the click, and counting a loader inserted on its
     // own or inside a larger subtree, so a fallback that is committed and

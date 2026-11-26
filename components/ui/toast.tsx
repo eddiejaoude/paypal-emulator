@@ -39,9 +39,9 @@ import { nextBillingTime } from "@/lib/subscription-status";
  *
  * A message may also carry a link to what it just did (the payment row, the
  * event it fired) and a one-shot follow-up such as Undo. Both live inside
- * the announced paragraph, and focus inside a card holds its dismiss
- * window — a control that disappears while it is being reached for is not a
- * control.
+ * the announced paragraph, and focus inside a card or the pointer over it
+ * holds its dismiss window — a control that disappears while it is being
+ * reached for is not a control.
  *
  * The pair sits inside one named landmark, so the stack is reachable by
  * landmark navigation instead of being content adrift at the end of the
@@ -102,6 +102,12 @@ export interface ToastApi {
 
 /** Long enough to read a sentence; short enough not to sit over the table. */
 const SUCCESS_DISMISS_MS = 4_000;
+
+/**
+ * The two things that hold a success toast's window open, tracked apart so
+ * one leaving cannot restart the timer while the other is still there.
+ */
+type DismissHold = "focus" | "pointer";
 
 /**
  * At most three toasts on screen. A fourth pushes the oldest out: an
@@ -204,6 +210,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   // Auto-dismiss handles by toast id. A ref, not state: nothing renders from
   // them, and a timer that survived its toast must still be cancellable.
   const timers = useRef(new Map<number, number>());
+  // What is holding each toast's window open: focus inside the card, the
+  // pointer over it, or both (#856). A ref for the same reason as `timers`.
+  const holds = useRef(new Map<number, Set<DismissHold>>());
   const lastId = useRef(0);
 
   const dismiss = useCallback((id: number) => {
@@ -240,23 +249,37 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, [arm]);
 
   /**
-   * Hold the dismiss window while focus is inside a card. A link or an Undo
-   * button is only reachable if it is still there when the developer's Tab
-   * arrives: four seconds is a reading window, not a deadline for acting on
-   * it. Plain functions, not callbacks — `toasts` is read below, and at most
-   * three cards re-render.
+   * Hold the dismiss window while focus is inside a card or the pointer is
+   * over it. A link or an Undo button is only reachable if it is still there
+   * when the developer's Tab or pointer arrives: four seconds is a reading
+   * window, not a deadline for acting on it, and a pointer user, or one
+   * zoomed in, needs the window extendable too (WCAG 2.2.1, #856). Plain
+   * functions, not callbacks — `toasts` is read below, and at most three
+   * cards re-render.
    */
-  function holdDismiss(id: number) {
+  function holdDismiss(id: number, reason: DismissHold) {
+    const held = holds.current.get(id) ?? new Set<DismissHold>();
+    held.add(reason);
+    holds.current.set(id, held);
     const handle = timers.current.get(id);
     if (handle === undefined) return;
     window.clearTimeout(handle);
     timers.current.delete(id);
   }
 
-  /** Focus left the card: run the window again from the top. */
-  function resumeDismiss(id: number) {
+  /**
+   * Focus or the pointer left the card: once NEITHER holds it, run the
+   * window again from the top. Pointer leaving while focus is still inside
+   * (or a blur while hovered) keeps the hold, so the timer cannot restart
+   * under a reader who is still there.
+   */
+  function resumeDismiss(id: number, reason: DismissHold) {
+    const held = holds.current.get(id);
+    held?.delete(reason);
+    if (held && held.size > 0) return;
+    holds.current.delete(id);
     // Errors have no window at all, and a toast already dismissed while
-    // focused (Escape, ×) must not be re-armed from its own blur.
+    // held (Escape, ×) must not be re-armed from its own blur or leave.
     const item = toasts.find((t) => t.id === id);
     if (item?.tone === "success" && !timers.current.has(id)) arm(id);
   }
@@ -264,6 +287,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   // The single place auto-dismiss timers are cancelled: whatever removed a
   // toast — the × button, Escape, the stack cap — only has to drop it from
   // state, and a timer for a toast that is already gone cannot fire late.
+  // Its holds go with it, so nothing about a removed id outlives it.
   useEffect(() => {
     const live = new Set(toasts.map((t) => t.id));
     for (const [id, handle] of timers.current) {
@@ -271,6 +295,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         window.clearTimeout(handle);
         timers.current.delete(id);
       }
+    }
+    for (const id of holds.current.keys()) {
+      if (!live.has(id)) holds.current.delete(id);
     }
   }, [toasts]);
 
@@ -391,10 +418,10 @@ function ToastCard({
   toast: ToastItem;
   reducedMotion: boolean;
   onDismiss: (id: number) => void;
-  /** Focus entered the card — stop the auto-dismiss window. */
-  onHoldDismiss: (id: number) => void;
-  /** Focus left the card — start the window again. */
-  onResumeDismiss: (id: number) => void;
+  /** Focus entered the card, or the pointer did: stop the window. */
+  onHoldDismiss: (id: number, reason: DismissHold) => void;
+  /** Focus left the card, or the pointer did: start it again once both have. */
+  onResumeDismiss: (id: number, reason: DismissHold) => void;
 }) {
   // Slide in from the right, once, on mount. `entered` only ever drives the
   // animated case: under reduced motion the card is simply there, which also
@@ -432,8 +459,12 @@ function ToastCard({
       }}
       // Capture, not bubble: focus and blur don't bubble in the DOM, and the
       // controls that need the window held are the ones INSIDE the card.
-      onFocusCapture={() => onHoldDismiss(toast.id)}
-      onBlurCapture={() => onResumeDismiss(toast.id)}
+      onFocusCapture={() => onHoldDismiss(toast.id, "focus")}
+      onBlurCapture={() => onResumeDismiss(toast.id, "focus")}
+      // Pointer events rather than mouse events, so a pen or a touch that
+      // rests on the card holds it the same way a mouse does (#856).
+      onPointerEnter={() => onHoldDismiss(toast.id, "pointer")}
+      onPointerLeave={() => onResumeDismiss(toast.id, "pointer")}
       className={`pointer-events-auto flex items-start gap-2 rounded-md border px-3 py-2.5 shadow-lg shadow-black/40 ${TONE[toast.tone]} ${
         reducedMotion ? "" : "transition duration-200 ease-out"
       } ${visible ? "translate-x-0 opacity-100" : "translate-x-3 opacity-0"}`}

@@ -45,9 +45,10 @@ function PagerLink({
 }
 
 /**
- * Table footer with a range summary and Prev/Next links driven by a ?page=
- * query param. Server-rendered links, so it works in server and client
- * components alike.
+ * Table footer with a range summary and Previous/Next links driven by a
+ * ?page= query param. The arrows are drawn, not read: each sits in an
+ * `aria-hidden` span, so the links are named "Previous" and "Next" (#866).
+ * Server-rendered links, so it works in server and client components alike.
  */
 export function Pagination({
   page,
@@ -84,7 +85,7 @@ export function Pagination({
       {/* The count line is the side that gives way when a long hint and the
           controls do not fit one row: the controls never shrink and their
           labels never wrap, so "Page 2 of 2" cannot break into three lines
-          or "Next →" stack its arrow (#627). `min-w-0` and `break-words` let
+          or "Next" stack its arrow (#627). `min-w-0` and `break-words` let
           a token longer than the space left (INVOICING.INVOICE.PAID on a
           phone) break inside the paragraph instead of pushing the controls
           out of the nav. */}
@@ -99,7 +100,7 @@ export function Pagination({
       {totalPages > 1 && (
         <div className="flex shrink-0 items-center gap-2.5">
           <PagerLink disabled={current <= 1} href={href(current - 1)}>
-            ← Prev
+            <span aria-hidden="true">←</span> Previous
           </PagerLink>
           {/* Live, so a screen reader hears where a Prev or Next landed. It
               only works because this node survives a ?page= change and only
@@ -126,7 +127,7 @@ export function Pagination({
             Page {current} of {totalPages}
           </span>
           <PagerLink disabled={current >= totalPages} href={href(current + 1)}>
-            Next →
+            Next <span aria-hidden="true">→</span>
           </PagerLink>
         </div>
       )}

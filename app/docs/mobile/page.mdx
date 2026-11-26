@@ -95,7 +95,7 @@ jobs:
           PAYPAL_EMULATOR_OFFLINE: "1"
         run: |
           npm start > paypal-emulator.log 2>&1 &
-          curl --fail --silent --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:2999/api/paypal-emulator/health
+          curl --fail --silent --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:2999/api/paypal-emulator/ready
 
       - name: Run your tests
         env:

@@ -144,6 +144,44 @@ function linkRels(exchange: ContractExchange): string[] {
   });
 }
 
+/**
+ * Where the body's `up` link points: the parent an integration follows it
+ * to. The base differs between the surfaces by construction (sandbox's host,
+ * the emulator's `/api/mock`), the path after it does not, so a step asserts
+ * the parent by the href's tail.
+ */
+function upHref(exchange: ContractExchange): string {
+  const links = object(exchange).links;
+  const up: unknown = Array.isArray(links)
+    ? links.find(
+        (link: unknown) =>
+          typeof link === "object" &&
+          link !== null &&
+          "rel" in link &&
+          link.rel === "up",
+      )
+    : undefined;
+  const href =
+    typeof up === "object" && up !== null && "href" in up ? up.href : undefined;
+  if (typeof href !== "string") {
+    throw new Error(`Expected an up link, got ${JSON.stringify(links)}`);
+  }
+  return href;
+}
+
+/**
+ * `supplementary_data.related_ids`, through guards: a body that dropped any
+ * level of it reads as `undefined` and fails the assertion that asked for it.
+ */
+function relatedIds(exchange: ContractExchange): unknown {
+  const supplementary: unknown = object(exchange).supplementary_data;
+  return typeof supplementary === "object" &&
+    supplementary !== null &&
+    "related_ids" in supplementary
+    ? supplementary.related_ids
+    : undefined;
+}
+
 /** `details[]` as `{ field, issue }`, or a failure when there are none. */
 function issues(
   exchange: ContractExchange,
@@ -1455,14 +1493,22 @@ const orderSteps: ScenarioStep[] = [
       // links. The two captures in parts below ask for the representation
       // and compare the capture in full.
     }),
-    expect: (exchange) => {
+    expect: (exchange, context) => {
       expect(exchange.status).toBe(201);
       expect(topKeys(exchange)).toEqual(["id", "links", "status"]);
       expect(text(exchange, "status")).toBe("COMPLETED");
       expect(linkRels(exchange)).toContain("refund");
+      // The drift diff reads a link's rel and method, not its href, so the
+      // parent is asserted here: the authorization, not the order (#916).
+      expect(upHref(exchange)).toMatch(
+        new RegExp(
+          `/v2/payments/authorizations/${context.get("cardAuthorizationId")}$`,
+        ),
+      );
     },
     capture: (exchange, context) => {
       const captureId = text(exchange, "id");
+      context.set("cardAuthorizationCaptureId", captureId);
       // The authorization capture moved sandbox money, so the run gives it
       // back on the way out, as it does the card capture above.
       context.cleanup.push({
@@ -1476,6 +1522,47 @@ const orderSteps: ScenarioStep[] = [
         tolerate: [422],
       });
     },
+  },
+  // An authorization's capture read on its own, and the authorization once
+  // that capture closed it (#916, #917). Measured by hand on 2026-10-29
+  // before these steps existed: the capture links `up` to its authorization
+  // and names it in `related_ids` beside the order, and the CAPTURED
+  // authorization still offers `capture` and `void`.
+  {
+    name: "read the authorization's capture",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/captures/${context.get("cardAuthorizationCaptureId")}`,
+    }),
+    expect: (exchange, context) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("COMPLETED");
+      expect(upHref(exchange)).toMatch(
+        new RegExp(
+          `/v2/payments/authorizations/${context.get("cardAuthorizationId")}$`,
+        ),
+      );
+      expect(relatedIds(exchange)).toEqual({
+        order_id: context.get("cardAuthOrderId"),
+        authorization_id: context.get("cardAuthorizationId"),
+      });
+    },
+    knownDrift: knownDriftFor("read the authorization's capture"),
+  },
+  {
+    name: "read a captured authorization",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/authorizations/${context.get("cardAuthorizationId")}`,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("CAPTURED");
+      // Closed, and both calls still offered; following either is refused.
+      expect(linkRels(exchange)).toContain("capture");
+      expect(linkRels(exchange)).toContain("void");
+    },
+    knownDrift: knownDriftFor("read a captured authorization"),
   },
   // ── An authorization captured in parts (#848) ───────────────────────────
   //
@@ -1652,6 +1739,22 @@ const orderSteps: ScenarioStep[] = [
       expect(exchange.status).toBe(204);
       expect(exchange.body).toBeNull();
     },
+  },
+  {
+    // The void's 204 leaves this read (#917): sandbox's VOIDED
+    // authorization keeps `capture` and `void`, as the CAPTURED one does.
+    name: "read a voided authorization",
+    request: (context) => ({
+      method: "GET",
+      path: `/v2/payments/authorizations/${context.get("cardVoidAuthorizationId")}`,
+    }),
+    expect: (exchange) => {
+      expect(exchange.status).toBe(200);
+      expect(text(exchange, "status")).toBe("VOIDED");
+      expect(linkRels(exchange)).toContain("capture");
+      expect(linkRels(exchange)).toContain("void");
+    },
+    knownDrift: knownDriftFor("read a voided authorization"),
   },
   // The void's representation, and a card create's minimal default (#847).
   // The create sends no Prefer, so it answers the order cut to its id,

@@ -34,9 +34,9 @@
  * (`paypalDebugId`, #852): the header first, the error envelope second. The
  * HTTP client's PayPalApiError, the emulator route's header, the contract
  * suite's exchanges and the API Requests row (`debugIdFrom` in
- * lib/api-log-record.ts, which parses the stored raw text only when the
- * header is missing and then asks `bodyDebugId`) all go through it, so none
- * of them disagrees about an empty header or an empty `debug_id`.
+ * lib/api-log-record.ts, which parses the stored raw text when the header is
+ * missing and then asks `paypalDebugId`) all go through it, so none of them
+ * disagrees about an empty header or an empty `debug_id`.
  *
  * Client-safe and dependency-free: the only import is a TYPE, erased at
  * compile time, and this module renders in a client component.

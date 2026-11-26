@@ -88,7 +88,9 @@ test.describe("PayPal API emulator — OAuth", () => {
 
     const wrongGrant = await request.post(`${MOCK}/v1/oauth2/token`, {
       headers: { Authorization: `Basic ${BASIC}` },
-      form: { grant_type: "authorization_code" },
+      // authorization_code is Log in with PayPal's now (#983); the refresh
+      // grant is the one the emulator does not serve.
+      form: { grant_type: "refresh_token" },
     });
     expect(wrongGrant.status()).toBe(400);
     expect((await wrongGrant.json()) as { error: string }).toMatchObject({
@@ -301,6 +303,50 @@ test.describe("PayPal API emulator", () => {
       rel: "information_link",
       method: "GET",
     });
+  });
+
+  test("gzips an answer only for a client that offers gzip, as PayPal's sandbox does", async ({
+    request,
+  }) => {
+    // PayPal's sandbox, measured on 2026-11-26 (#1364): 2xx reads like this
+    // one, the token call and a 396-byte 404 come back with Content-Encoding
+    // gzip when gzip is on offer, plain JSON for `identity` and for a lone
+    // `br`, and Vary: Accept-Encoding on every answer. Next.js compresses
+    // route handler answers itself from 16.4.6 (vercel/next.js#101280), so a
+    // Next.js upgrade or a `compress: false` that moves the emulator away
+    // from PayPal fails here first.
+    //
+    // Two differences are deliberate and not pinned, because an assertion
+    // would fail the day Next.js moves toward PayPal: the emulator gzips its
+    // 401s for a client that offers gzip, where PayPal answers them plain
+    // (77 to 244 bytes, measured the same day), and a client that offers only
+    // deflate gets deflate, where PayPal answers plain. A client that offers
+    // gzip has to accept a plain answer as well, so neither breaks one.
+    const order = await createOrder(request);
+    const bodies: unknown[] = [];
+    for (const [acceptEncoding, encoding] of [
+      // What Node's fetch sends. PayPal's server SDKs offer gzip as well.
+      ["gzip, deflate", "gzip"],
+      ["identity", undefined],
+      // Neither PayPal nor the emulator answers in br.
+      ["br", undefined],
+    ] as const) {
+      const res = await request.get(`${MOCK}/v2/checkout/orders/${order.id}`, {
+        headers: {
+          ...(await authed(request)),
+          "Accept-Encoding": acceptEncoding,
+        },
+      });
+      expect(res.status(), acceptEncoding).toBe(200);
+      expect(res.headers()["content-encoding"], acceptEncoding).toBe(encoding);
+      expect(res.headers()["vary"], acceptEncoding).toContain(
+        "Accept-Encoding",
+      );
+      bodies.push(await res.json());
+    }
+    // The same order, whichever way it traveled.
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(bodies[2]).toEqual(bodies[0]);
   });
 
   test("capture route ignores paths with trailing segments", async ({

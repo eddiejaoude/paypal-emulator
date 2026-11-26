@@ -104,6 +104,13 @@ export const FEATURES: Feature[] = [
     area: "The offline emulator",
   },
   {
+    title: "Log in with PayPal (mock provider)",
+    summary:
+      "A local consent page at /connect, the authorization_code exchange and both Identity v1 user-info paths sign a synthetic identity into your app through any OAuth 2.0 library, offline, with state and PKCE optional per request.",
+    href: "/docs/log-in-with-paypal",
+    area: "The offline emulator",
+  },
+  {
     title: "Idempotent POSTs",
     summary:
       "A repeated POST or PATCH carrying the same PayPal-Request-Id is not run again: the reply is the resource as it stands now rather than a second one, flagged with x-paypal-emulator-idempotent-replay.",
@@ -112,7 +119,7 @@ export const FEATURES: Feature[] = [
     landing: {
       order: 9,
       title: "Idempotency, disputes & more",
-      desc: "PayPal-Request-Id honored like production, authorize → capture → void, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
+      desc: "PayPal-Request-Id honored like production, the authorize, capture and void flow, a disputes surface, and a dashboard over all of it, synced into local SQLite.",
       href: "/docs",
     },
   },

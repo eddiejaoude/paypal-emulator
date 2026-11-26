@@ -11,6 +11,7 @@ import { SAMPLE_EMAILS, SAMPLE_TRANSACTIONS } from "@/lib/sample-ids";
 import { MOCK, PROXY, mintToken } from "./support/api";
 import { settingsUrl } from "./support/settings";
 import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form";
+import { BETA_SENTENCE } from "./support/project-status-copy";
 
 /**
  * Onboarding (#274) — the first-run gate and the four-step wizard behind it.
@@ -29,6 +30,7 @@ import { expectKeyboardRefusalOnShortClientId } from "./support/add-sandbox-form
  *   1. the gate fires
  *   2. every step before the sandbox offers "Start offline instead", and
  *      every step says PayPal Emulator is not affiliated with PayPal (#1026)
+ *      and is in beta (#1361)
  *   3. the gate is dashboard-only: the emulator, the proxy, the webhook
  *      receiver and the MCP endpoint all still answer mid-onboarding
  *   4. a pair PayPal refuses persists NOTHING and the gate still fires
@@ -224,14 +226,16 @@ test.describe("First-run onboarding", () => {
     expect(state().dataSource).toBeNull();
   });
 
-  test("the Welcome step names the simulator's limits, and every step says PayPal Emulator is not affiliated with PayPal", async ({
+  test("the Welcome step names the simulator's limits, and every step says PayPal Emulator is not affiliated with PayPal and is in beta", async ({
     page,
   }) => {
     // #1026: the wizard is the first screen a cloned-and-running developer
     // reads, so it says why PayPal's own sandbox is not enough and carries
-    // the trademark line under the card. The success step is checked where
-    // it is reached, in the accepted-pair case below.
+    // the trademark line under the card. #1361 appends the beta sentence to
+    // that line. The success step is checked where it is reached, in the
+    // accepted-pair case below.
     const disclaimer = page.getByText("Not affiliated with PayPal.");
+    const beta = page.getByText(BETA_SENTENCE);
     const cont = page.getByRole("button", { name: "Continue" });
 
     await page.goto("/setup");
@@ -250,18 +254,22 @@ test.describe("First-run onboarding", () => {
     await expect(disclaimer).toHaveCount(1);
     await expect(disclaimer).toBeVisible();
     await expect(disclaimer).not.toContainText(/open.source/i);
+    await expect(beta).toHaveCount(1);
+    await expect(beta).toBeVisible();
 
     await cont.click();
     await expect(
       page.getByRole("heading", { name: "Create a PayPal app" }),
     ).toBeVisible();
     await expect(disclaimer).toBeVisible();
+    await expect(beta).toBeVisible();
 
     await cont.click();
     await expect(
       page.getByRole("heading", { name: "Add your sandbox" }),
     ).toBeVisible();
     await expect(disclaimer).toBeVisible();
+    await expect(beta).toBeVisible();
   });
 
   test("a deep dashboard link is gated too, not just the overview", async ({
@@ -523,6 +531,7 @@ test.describe("First-run onboarding", () => {
       page.getByRole("button", { name: "Start offline instead" }),
     ).toHaveCount(0);
     await expect(page.getByText("Not affiliated with PayPal.")).toBeVisible();
+    await expect(page.getByText(BETA_SENTENCE)).toBeVisible();
     await expectNoSeriousA11yViolations(page, "/setup success step");
 
     // Keyboard only: "Go to dashboard" is reachable, and it is the last stop

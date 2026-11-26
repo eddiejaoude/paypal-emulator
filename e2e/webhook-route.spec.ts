@@ -161,7 +161,6 @@ test.describe("Webhook receive route", () => {
       `/dashboard/webhooks?event=${encodeURIComponent(`tx-1-${eventId}`)}`,
     );
     await expect(page.getByRole("dialog")).toContainText(`CAP-E2E-${eventId}`);
-    await page.keyboard.press("Escape");
 
     await page.goto(
       `/dashboard/webhooks?event=${encodeURIComponent(`tx-2-${eventId}`)}`,

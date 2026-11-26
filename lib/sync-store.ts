@@ -327,7 +327,8 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
 ).join("\n             OR ");
 
 /**
- * The column list + values for one payment row, shared by both writers.
+ * The column list + values for one payment row, shared by all three writers:
+ * insertPayment, replacePayments and insertWebhookObservation.
  *
  * Rows are keyed by `row_key` — PayPal Emulator's key, never PayPal's transaction_id.
  * A reporting row's key is the one lib/payment-key.ts derives, so two rows
@@ -336,12 +337,13 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
  * what lets a row's status advance without moving it: a re-sync rewrites the
  * same row_key and updates the row in place.
  *
- * Upserting is deliberate for both writers: insertPayment upserts by design,
- * and inside replacePayments a repeated row_key keeps the last copy instead
- * of aborting the whole sync on the UNIQUE constraint. withRowKeys() has
- * already reconciled a response before it gets here — exact repeats dropped,
- * rows that still share an identity numbered apart — so a repeat at this
- * level means the caller handed us the same row twice.
+ * Upserting is deliberate for every writer: insertPayment and
+ * insertWebhookObservation upsert by design, and inside replacePayments a
+ * repeated row_key keeps the last copy instead of aborting the whole sync on
+ * the UNIQUE constraint. withRowKeys() has already reconciled a response
+ * before it gets here — exact repeats dropped, rows that still share an
+ * identity numbered apart — so a repeat at this level means the caller
+ * handed us the same row twice.
  *
  * `first_seen_at` is the row's INGEST time and is written once: the conflict
  * clause leaves it alone, so a re-sync that advances a payment's status does
@@ -370,6 +372,15 @@ const PAYMENT_REFRESH_DIFFERS_SQL = PAYMENT_REFRESHED_COLUMNS.map(
  * stored column is compared, not just `raw`, because the in-place setters
  * below (setPaymentStatus and friends) move a column without touching `raw`,
  * and a reseed has to put those back.
+ *
+ * `unlessOrderReported` (insertWebhookObservation's only option) makes the
+ * write conditional on the ledger not already reporting that order: no
+ * `reporting` row names it through `paypal_reference_id` with type `ODR`.
+ * The test is a NOT EXISTS in the statement (one idx_st_reference lookup),
+ * not a read before it, so a sync that commits between the caller's reads
+ * and this write is still seen (#1159). When it holds, the row is neither
+ * inserted nor updated, so `rowsAffected` is 0 whatever the stored row
+ * holds; insertWebhookObservation's caller acts on that count alone.
  */
 function paymentInsert(
   payment: PaymentRecord,
@@ -378,10 +389,12 @@ function paymentInsert(
     firstSeenAt = nowIso(),
     inheritFirstSeenFrom = null,
     owned = [],
+    unlessOrderReported = null,
   }: {
     firstSeenAt?: string;
     inheritFirstSeenFrom?: string | null;
     owned?: readonly PaymentSource[];
+    unlessOrderReported?: string | null;
   } = {},
 ): {
   sql: string;
@@ -397,9 +410,24 @@ function paymentInsert(
                            WHERE row_key = ?), ?)`,
           args: [inheritFirstSeenFrom, firstSeenAt],
         };
+  const values = `?, ${PAYMENT_REFRESHED_PLACEHOLDERS}, ?, ${firstSeen.sql}`;
+  // INSERT ... SELECT rather than VALUES when guarded, so the row exists
+  // only if the WHERE holds. The WHERE also settles SQLite's parsing
+  // ambiguity between a SELECT's join and an upsert's ON CONFLICT.
+  const rowSource =
+    unlessOrderReported === null
+      ? { sql: `VALUES (${values})`, args: [] }
+      : {
+          sql: `SELECT ${values}
+          WHERE NOT EXISTS (SELECT 1 FROM synced_transactions
+                             WHERE paypal_reference_id = ?
+                               AND paypal_reference_id_type = 'ODR'
+                               AND source = 'reporting')`,
+          args: [unlessOrderReported],
+        };
   return {
     sql: `${PAYMENT_INSERT_SQL}
-          VALUES (?, ${PAYMENT_REFRESHED_PLACEHOLDERS}, ?, ${firstSeen.sql})
+          ${rowSource.sql}
           ON CONFLICT(row_key) DO UPDATE SET
             ${PAYMENT_REFRESH_SET_SQL},
             source = ${nextSource}
@@ -436,6 +464,7 @@ function paymentInsert(
       JSON.stringify(payment),
       source,
       ...firstSeen.args,
+      ...rowSource.args,
     ],
   };
 }
@@ -1101,6 +1130,28 @@ export async function insertPayment(
 }
 
 /**
+ * Store a capture webhook's observation of `order` as a `webhook` row,
+ * unless the ledger already holds the order's payment: a `reporting` row
+ * names it through `paypal_reference_id` with type `ODR`. Resolves true
+ * when a row was written or changed, false when nothing moved.
+ *
+ * The same rule replacePayments uses to decide which observation a
+ * reporting row replaces, asked from the other side: an observation of an
+ * order the ledger reports is one the sync has already replaced, so writing
+ * it again lists the payment twice (#334). The check and the write are one
+ * statement (paymentInsert's `unlessOrderReported`), so a sync that commits
+ * while the caller is still reading cannot slip a reporting row in between
+ * (#1159).
+ */
+export async function insertWebhookObservation(order: Order): Promise<boolean> {
+  const db = await getDb();
+  const result = await db.execute(
+    paymentInsert(order, "webhook", { unlessOrderReported: order.id }),
+  );
+  return result.rowsAffected > 0;
+}
+
+/**
  * Forget one observation: a payment PayPal Emulator recorded ahead of PayPal, which
  * PayPal is never going to report.
  *
@@ -1273,28 +1324,6 @@ export async function resolvePaymentRowKeys(
 export async function getOrderById(id: string): Promise<Order | null> {
   const payment = await getPaymentById(id);
   return payment && isOrder(payment) ? payment : null;
-}
-
-/**
- * Whether the ledger already holds `orderId`'s payment: a `reporting` row
- * names it through `paypal_reference_id` with type `ODR`.
- *
- * The same rule replacePayments uses to decide which observation a reporting
- * row replaces, asked from the other side: an observation of an order this
- * is true for is one the sync has already replaced, so writing it again
- * lists the payment twice (#334). One idx_st_reference lookup.
- */
-export async function isOrderReported(orderId: string): Promise<boolean> {
-  const db = await getDb();
-  const result = await db.execute({
-    sql: `SELECT 1 FROM synced_transactions
-           WHERE paypal_reference_id = ?
-             AND paypal_reference_id_type = 'ODR'
-             AND source = 'reporting'
-           LIMIT 1`,
-    args: [orderId],
-  });
-  return result.rows.length > 0;
 }
 
 /**
@@ -1704,7 +1733,9 @@ export async function insertProduct(product: Product): Promise<void> {
       product.description,
       product.type,
       product.category,
-      product.createdAt,
+      // Normalised as planInsert's is: getSyncedProducts orders this column
+      // as TEXT, and `raw` keeps the value as it arrived (#911).
+      toUtcIso(product.createdAt),
       JSON.stringify(product),
     ],
   });
@@ -1732,7 +1763,7 @@ export async function replaceProducts(products: Product[]): Promise<void> {
           product.description,
           product.type,
           product.category,
-          product.createdAt,
+          toUtcIso(product.createdAt),
           JSON.stringify(product),
         ],
       })),
@@ -1775,7 +1806,9 @@ export async function replaceWebhookEndpoints(
           e.id,
           e.url,
           JSON.stringify(e.events),
-          e.createdAt,
+          // Normalised as planInsert's is: getSyncedWebhookEndpoints orders
+          // this column as TEXT, and `raw` keeps the value as it arrived (#911).
+          toUtcIso(e.createdAt),
           JSON.stringify(e),
         ],
       })),
@@ -1811,7 +1844,7 @@ export async function insertWebhookEndpoint(
       endpoint.id,
       endpoint.url,
       JSON.stringify(endpoint.events),
-      endpoint.createdAt,
+      toUtcIso(endpoint.createdAt),
       JSON.stringify(endpoint),
     ],
   });

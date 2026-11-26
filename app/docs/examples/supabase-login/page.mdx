@@ -1,0 +1,79 @@
+export const metadata = {
+  title: "Supabase Auth with PayPal Sandbox",
+  description:
+    "Configuring PayPal Sandbox as a Supabase Auth custom OAuth provider, and why Supabase Auth cannot use PayPal Emulator's mock provider offline.",
+};
+
+# Supabase Auth with PayPal Sandbox
+
+Supabase Auth can offer Log in with PayPal as a [custom OAuth provider](https://supabase.com/docs/guides/auth/custom-oauth-providers), configured through its supported admin API. Today that works only against **PayPal's Sandbox**. There is no offline Supabase path: Supabase Auth refuses PayPal Emulator's provider URLs, so the [mock Log in with PayPal provider](/docs/log-in-with-paypal) cannot stand in for PayPal behind Supabase Auth, on a local stack or a hosted one.
+
+If you need offline sign-in now, use an auth library in your app instead, as the [Next.js login example](/docs/examples/nextjs-login) does. Supabase can still be your database; it just does not own the PayPal sign-in.
+
+## Why Supabase Auth refuses the emulator
+
+Supabase Auth checks every custom provider URL when a provider is created or updated through the admin API ([`internal/api/custom_oauth_admin.go` line 482](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/custom_oauth_admin.go#L482) and [lines 612 to 630](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/custom_oauth_admin.go#L612-L630)), with `ValidateOAuthURL` in [`internal/utilities/url_validator.go`](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/utilities/url_validator.go). That function:
+
+- requires `https`;
+- rejects `localhost`, `127.0.0.1`, `::1`, `0.0.0.0` and any `*.localhost` host;
+- resolves the host and rejects loopback, RFC 1918 private, link-local, multicast and unspecified addresses.
+
+PayPal Emulator answers only on a loopback address over `http`, so every URL it could offer fails at least two of those rules. No address a local Supabase container can reach it on passes them, `host.docker.internal` included. The server configuration has no switch to relax the check: the custom OAuth settings in [`internal/conf/configuration.go` lines 94 to 98](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/conf/configuration.go#L94-L98) are only `Enabled`, `MaxProviders` and `ExternalURL`.
+
+The check runs only at configuration time. At sign-in, Supabase Auth calls the token and user-info URLs with a plain HTTP client and no URL check ([`internal/api/provider/custom_oauth.go` line 69](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/provider/custom_oauth.go#L69), and [`internal/api/provider/provider.go` line 164](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/provider/provider.go#L164)). That is why a local-development switch upstream would be enough; see [the upstream request](#the-upstream-request).
+
+All of the Supabase Auth source above was read on 2026-10-29 at `supabase/auth` commit [`fcc491d6`](https://github.com/supabase/auth/commit/fcc491d6d7665718b62f50598d723fde1e9b6c4a), the tip of `master` that day, and every link on this page points at that commit, so the line numbers stay true when the files move on. The findings are recorded on [#983](https://github.com/eddiejaoude/paypal-emulator/issues/983#issuecomment-6486454164).
+
+## Which PayPal field Supabase uses
+
+Supabase Auth keys a user's identity on the `sub` claim from user info, and nothing else ([`internal/api/external.go` line 314](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/external.go#L314)). A raw `user_id` is dropped before `attribute_mapping` runs ([`internal/api/provider/custom_oauth.go` lines 333 to 365](https://github.com/supabase/auth/blob/fcc491d6d7665718b62f50598d723fde1e9b6c4a/internal/api/provider/custom_oauth.go#L333-L365)), so a mapping cannot promote it.
+
+PayPal's [Identity v1 schema](https://developer.paypal.com/api/identity/v1/schema.json) lists both `user_id` and `sub`, and marks neither required. Which of them PayPal's Sandbox returns is not verified yet ([#1172](https://github.com/eddiejaoude/paypal-emulator/issues/1172)). If it returns `user_id` without `sub`, Supabase Auth cannot tell who signed in, and this recipe cannot work until Supabase or PayPal changes. Run one Sandbox sign-in and check user info before you build on it.
+
+PayPal Emulator returns both fields with the same value, which is why the Better Auth example can key on either. That does not help Supabase Auth, which cannot reach the emulator at all.
+
+## Configure PayPal Sandbox as a provider
+
+1. In the [PayPal developer dashboard](https://developer.paypal.com/dashboard/applications/sandbox), open your sandbox app and enable Log in with PayPal with the `openid`, `profile` and `email` scopes. PayPal's [integration guide](https://developer.paypal.com/log-in/build/) covers the dashboard steps.
+2. In Supabase, start creating the provider and copy the Callback URL it shows, as Supabase's guide says. Register that URL as the sandbox app's return URL, exactly.
+3. Create the provider through the admin API, from a server or a script, with your secret key. Never ship that key to a browser. The URLs are the ones PayPal documents, and the same ones the Next.js login example uses for its Sandbox target:
+
+```js
+const admin = supabase.auth.admin.customProviders;
+const { error } = await admin.createProvider({
+  provider_type: "oauth2",
+  identifier: "custom:paypal",
+  name: "PayPal",
+  client_id: paypalSandboxClientId,
+  client_secret: paypalSandboxClientSecret,
+  authorization_url: "https://www.sandbox.paypal.com/connect",
+  token_url: "https://api-m.sandbox.paypal.com/v1/oauth2/token",
+  userinfo_url:
+    "https://api-m.sandbox.paypal.com/v1/identity/openidconnect/userinfo",
+  scopes: ["openid", "profile", "email"],
+});
+if (error) throw error;
+```
+
+4. Sign users in with the provider's identifier:
+
+```js
+await supabase.auth.signInWithOAuth({ provider: "custom:paypal" });
+```
+
+Supabase Auth sends a PKCE challenge by default (`pkce_enabled: true`). Whether PayPal's Sandbox accepts it is not verified; if Sandbox refuses the PKCE parameters, update the provider with `pkce_enabled: false`. Use a Sandbox personal account to sign in, and run the same sign-in twice to confirm Supabase reuses the user rather than creating a second one.
+
+## Routes that are not supported
+
+Two ways around the URL check exist. Neither is a supported route, and this project does not document either as one.
+
+| Route                                                                                                            | Why it is not supported                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A public HTTPS tunnel to PayPal Emulator                                                                         | It passes the check, but it is not offline. PayPal Emulator's host gate (`proxy.ts`) lets exactly one request through the tunnel, `POST /api/webhooks/paypal`, and answers `404` to everything else, `/connect`, the token endpoint and user info included. Opening them would publish a provider that signs anyone in, with no password, to the internet for as long as the tunnel is up. |
+| Writing the provider row straight into the `auth.custom_oauth_providers` table, with `host.docker.internal` URLs | It skips the admin API and the validation it exists to run. The table is Supabase Auth's internal schema, so an upgrade can change it without notice, and the failure shows up as a broken sign-in with no clear error. PayPal Emulator would refuse those requests anyway: it answers only a loopback `Host` (`lib/request-origin.ts`).                                                   |
+
+Using Supabase only as a database, with a different auth library handling PayPal sign-in, works offline today. It is not Supabase Auth, though: there is no Supabase session, and `auth.uid()` in your RLS policies does not see those users.
+
+## The upstream request
+
+The proper fix belongs in Supabase Auth: an opt-in server setting, off by default and meant for local development only, that lets `ValidateOAuthURL` accept `http` and loopback or private provider URLs, so a stack started with `supabase start` can point at a local mock provider. A request for it is drafted on [#983](https://github.com/eddiejaoude/paypal-emulator/issues/983#issuecomment-6486598665), and has not been filed with Supabase yet. Until something like it ships, there is no offline Supabase Auth path, and this page will say so.

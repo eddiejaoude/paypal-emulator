@@ -103,14 +103,17 @@ npx playwright test --forbid-only --list      # refuses a focused e2e test; load
 npm run test:unit -- --allowOnly=false        # Vitest, refusing a focused unit test; V8 coverage → coverage/unit
 npm run test:unit:populated                   # the same suite in a throwaway worktree whose .paypal-emulator/ has data in it
 npm run build             # next build
-npm run audit:prod        # advisories in PayPal Emulator's and examples/nextjs-checkout's production dependencies (scripts/audit-gate.mjs)
+npm run audit:prod        # advisories in the production dependencies of PayPal Emulator and every example app (scripts/audit-gate.mjs)
+npm run examples:check    # every example app: npm ci if needed, then format:check, lint, typecheck, test:unit (scripts/example-gate.mjs)
 npm run test:e2e:coverage # COVERAGE=1 build, the Playwright suite, then coverage/e2e
 git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
 npm run coverage:merge                        # both raw dumps → coverage/merged
 npm run coverage:gate -- origin/main          # the floors and the 80% patch gate
+npm run examples:e2e -- origin/main           # each example app's Playwright suite, when origin/main...HEAD changes one of its triggers
 ```
 
-Those are the gates `.github/workflows/ci.yml` runs, in its order, and one
+Those are the gates `.github/workflows/ci.yml` runs, in its order, the example
+apps' checks (below), and one
 pair CI has no need of: neither runner refuses a focused test locally
 (Playwright's `forbidOnly` and Vitest's `allowOnly` are both keyed on `$CI`),
 so a stray `test.only` would let the e2e step pass on a handful of tests and
@@ -125,11 +128,51 @@ standing example under
 `retries: 0` off CI a flake fails the push outright, and there is no fresh
 `playwright-report/results.json` for the report to read.
 
-A full run is about five minutes on an M4 Pro, four of them Playwright. The
-hook prints `[pre-push N/11]` before each step and aborts the push on the
-first failure, so the thing that broke is the last line on your terminal
-rather than something to scroll back for. It also refuses rather than
-pretends: the gates measure the working tree, so a dirty tracked tree or a
+**The example apps.** Each package under `examples/` is its own npm project,
+and its workflow (`nextjs-checkout.yml`, `nextjs-login.yml`) is off with the
+rest of Actions, so the gate runs what those workflows would, through
+`scripts/example-gate.mjs`. Step 10 runs `format:check`, `lint`, `typecheck`
+and `test:unit -- --allowOnly=false` in every example on every push: about ten
+seconds for both, plus one `npm ci` in an example the first time, or when its
+`package.json` or `package-lock.json` changes. Every check of every example
+runs even after one fails, so the step lists everything there is to fix.
+Step 13 runs an example's Playwright suite (`test:e2e -- --forbid-only`) only
+when `origin/main...HEAD`, everything your branch changes since it left `main`,
+touches one of that example's triggers, because the suites build and start
+real servers and take minutes:
+
+| Example                    | Its e2e suite runs when the branch changes                                                                                                                                                                                                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `examples/nextjs-checkout` | `examples/nextjs-checkout/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                     |
+| `examples/nextjs-login`    | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts`, and the checks those call to turn a sign-in away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite signs in against the emulator built from your checkout) |
+| every example              | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                                                                                                                                           |
+
+The list is the files whose job is the flow and the checks they call to
+refuse it, not everything they import. A change further down the import
+graph relies on the root unit and e2e suites, which run on every push.
+
+A skipped suite is named in the output with the triggers nothing matched
+(`examples/nextjs-checkout: e2e SKIPPED: none of the 3 files origin/main...HEAD
+changes is under its triggers (…)`). A base that cannot be read runs every
+suite, saying why. Before a suite runs, the step takes the machine-wide lock
+`/tmp/playwright-e2e.lock`, the one the maintainers' guarded Playwright runner
+(`safe-e2e.sh`) takes, so a gate run waits for another guarded Playwright run
+on the machine rather than starting servers beside it (a wrapper that took
+the lock and then ran `git push` counts as the holder), and it deletes the
+example's `.next` and `.next-test` so the suite builds fresh. Ctrl+C stops
+the suite and every server it started before the lock is released. A new
+example joins both steps and `audit:prod` by being added to `EXAMPLES` in
+`scripts/example-gate.mjs` with its triggers; both steps refuse while a
+directory under `examples/` with a `package.json` is missing from that list.
+`tests/unit/pre-push-hook.test.ts` holds each example's workflow to the same
+commands, so turning the workflows back on changes nothing about what runs.
+
+A full run is about five minutes on an M4 Pro, four of them Playwright, and a
+few more when a branch runs an example's e2e suite. The hook prints
+`[pre-push N/13]` before each step and aborts the push on the first failure,
+so the thing that broke is the last line on your terminal rather than
+something to scroll back for. It also refuses rather than pretends: the gates
+measure the working tree, so a dirty tracked tree or a
 push of anything but HEAD is turned away with the reason, while a deletion, a
 tag and an already-up-to-date ref are waved through because there is nothing
 for the gates to speak for. The hook adds no bypass of its own: no `SKIP=`,
@@ -143,7 +186,7 @@ patch or minor passes, and a missing, empty or non-numeric `.nvmrc` is refused
 rather than skipped (`scripts/check-node-version.mjs`). The fix it prints is
 `nvm use`.
 
-Before the eleven gates, the hook runs one online check that is a note rather
+Before the thirteen gates, the hook runs one online check that is a note rather
 than a gate: whether PayPal has changed any of the OpenAPI documents the
 emulator is pinned to. It cannot abort a push, and it cannot report an
 unreachable upstream as current. See
@@ -454,7 +497,7 @@ paypal-emulator/
 │   ├── page.tsx                 # Landing page
 │   ├── error.tsx                # Route error boundary
 │   ├── global-error.tsx         # The root boundary — a crash in the layout itself
-│   ├── actions/                 # 29 Server Action modules + the shared result helper
+│   ├── actions/                 # 30 Server Action modules + the shared result helper
 │   ├── api/
 │   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
 │   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)
@@ -464,8 +507,9 @@ paypal-emulator/
 │   │   ├── paypal-emulator/              # sync-status, search, activity (+ seen), health, workflows (+ run), csp-report, and the SSE stream
 │   │   └── health/              # forward-target and example-store: is your app, or the bundled store, up?
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
+│   ├── connect/                 # Log in with PayPal consent page: offline's stand-in for paypal.com/connect
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 31 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 34 pages
 │   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
 │   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
 │   └── dashboard/
@@ -506,6 +550,7 @@ paypal-emulator/
 │   │   ├── webhooks/            # Event feed, payload drawer, endpoints, coverage strip
 │   │   └── catalog/             # Catalog editor state, validation and generated code
 │   ├── approval/                # The approval card and its Approve / Cancel buttons
+│   ├── login/                   # The Log in with PayPal consent form and its two choices
 │   ├── docs/                    # The docs nav + the matrix /docs/features renders
 │   ├── dev/                     # throw-on-render, what the two throw routes render
 │   └── ui/                      # Badge, StatCard, empty states, shared primitives
@@ -538,7 +583,8 @@ paypal-emulator/
 ├── scripts/
 │   ├── check-docs.mjs           # npm run check:docs — the documentation drift gate
 │   ├── populated-data-dir-gate.mjs  # npm run test:unit:populated: the unit suite against a data dir with data in it
-│   ├── audit-gate.mjs           # npm run audit:prod: production dependency advisories, PayPal Emulator and the checkout demo
+│   ├── audit-gate.mjs           # npm run audit:prod: production dependency advisories, PayPal Emulator and every example app
+│   ├── example-gate.mjs         # npm run examples:check | examples:e2e: the example apps' checks, and the one list of examples
 │   ├── coverage-merge.mjs       # npm run coverage:merge — unit + e2e into one report
 │   ├── coverage-gate.mjs        # npm run coverage:gate — the floors and the patch gate
 │   ├── git-env.mjs              # Child environment without inherited GIT_* variables
@@ -559,6 +605,9 @@ paypal-emulator/
 │   ├── component/               # Vitest project `component` — one component or hook
 │   ├── contract/                # Opt-in contracts against PayPal's sandbox (credentials)
 │   └── support/                 # Shared helpers: temp data dirs, indexed reads
+├── examples/
+│   ├── nextjs-checkout/         # Independent storefront demo (npm run demo)
+│   └── nextjs-login/            # Independent Log in with PayPal demo, with Better Auth
 ├── e2e/
 │   ├── support/                 # The port map, the coverage fixture, the loopback fakes
 │   └── visual.spec.ts-snapshots/ # The committed macOS and Linux baselines
@@ -597,7 +646,7 @@ how many changed and how many are gone. A run that checked all ten is not
 indistinguishable from one that skipped some. It cannot
 refuse the push, because upstream drift is not a property of the commit you are
 pushing and the remedy is a reviewed refresh, not a fix in your branch. A gate
-whose only escape is `--no-verify` would take the eleven real gates down with
+whose only escape is `--no-verify` would take the thirteen real gates down with
 it. The last successful answer is cached in `.cache/openapi-drift.json`
 (untracked), so an offline push reports how old that answer is instead of going
 quiet.
@@ -990,6 +1039,8 @@ npm run test:unit         # vitest unit + component projects (status mappings, c
 npm run test:unit:populated # the unit suite in a throwaway worktree whose .paypal-emulator/ has data: the case #285 broke
 npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
 npm run check:docs        # documentation drift: the Configuration page + .env.example, the known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations, contents lists, line length
+npm run examples:check    # every example app under examples/: format:check, lint, typecheck, test:unit (npm ci first when needed)
+npm run examples:e2e -- origin/main # each example app's Playwright suite, when origin/main...HEAD changes one of its triggers; no base runs all
 npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
 npm run clean             # removes .next, coverage, .coverage, playwright-report, test-results, .tmp-*; never .paypal-emulator
 npm run bundle:routes     # First Load JS per route from the build manifests (raw, gzip, page only); defaults to the two journeys routes
@@ -1152,12 +1203,27 @@ so on macOS `TZ=UTC`, `TZ=Australia/Sydney` and an unset `TZ` all pass, every
 test in the project each time. The count is deliberately not written here: it
 has been wrong twice, once per shot added since.
 
-Be exact about what the Linux set is. It is bytes that reproduce in
-`mcr.microsoft.com/playwright`. For `landing-visual-linux.png`, five fresh
-containers from the recipe below wrote or matched it, one of those with no
-`--update-snapshots` at all and the last two under the #379 timezone pins, one
-of which had the container clock on `Asia/Tokyo`. That is why the Linux set
-needed no regeneration when the macOS one did. It stopped being true for
+Be exact about what the Linux set is. Each file is a render in
+`mcr.microsoft.com/playwright`, and how far each one has been reproduced
+differs, so it is stated per file.
+`landing-visual-linux.png` is one render, not a reproduction: #1361 added the
+Beta pill to the landing header and rewrote it once, with Chromium in the
+`v1.64.1` image under `linux/amd64` serving a `.next` built on the macOS host
+from the same tree. The recipe below builds `.next` inside the container, and
+that `next build` was OOM-killed (exit 137) on all three attempts, on a Docker
+VM shared with other projects' running containers. Two things vouch for the
+file without that run. `payments-table-visual-linux.png` came back byte for
+byte in the same render, as the control. And against the file it replaced,
+the 852 pixels that changed all sit in one 43x22 box at (302,18), which is the
+pill: nothing else on the page moved, where a host build that rendered
+differently from a container build would have shown outside that box. The
+first recipe run with the memory for `next build` should use
+`--update-snapshots=all` and `cmp` its output against the committed file.
+Before #1361, five fresh containers from the recipe wrote or matched the
+landing file, one of those with no `--update-snapshots` at all and the last
+two under the #379 timezone pins, one of which had the container clock on
+`Asia/Tokyo`. That is why the Linux set needed no regeneration when the macOS
+one did. It stopped being true for
 `payments-table-visual-linux.png` at #493, which gave the empty Actions cell
 the words `no actions` in place of a dash and regenerated only the darwin
 file, so the recipe below rewrote the Linux one on every run until #1065
@@ -1821,7 +1887,7 @@ No external database. No auth service. No hosted service behind PayPal Emulator.
 PayPal Emulator is released from the default branch; there are no LTS branches, and
 only the latest release receives fixes (see
 [SECURITY.md](./SECURITY.md#supported-versions)). Maintainers cut releases by
-tagging `main` once the whole pre-push gate (the eleven steps under
+tagging `main` once the whole pre-push gate (the thirteen steps under
 [Before you open a PR](#before-you-open-a-pr)) is green on the commit being
 tagged.
 
