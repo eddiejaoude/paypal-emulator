@@ -10,6 +10,8 @@ export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,
   workers: 1,
+  // The HTML report is what CI uploads (.github/workflows/nextjs-subscriptions.yml).
+  reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: `http://127.0.0.1:${DEMO_PORT}`,
     trace: "retain-on-failure",
