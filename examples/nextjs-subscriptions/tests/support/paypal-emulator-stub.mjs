@@ -1,8 +1,10 @@
 // A stand-in for PayPal Emulator's recording proxy, just large enough for the
-// end-to-end specs: the plan read, create, read, cancel and capture of a
-// subscription, a buyer approval page, signature verification, and signed
+// end-to-end specs: the plan read, create, read, cancel, activate and capture
+// of a subscription, a buyer approval page, signature verification, and signed
 // webhook deliveries to the app. The `/__test/*` routes stand in for the
-// emulator's Simulate menu, which a real developer drives from the dashboard.
+// emulator's Simulate menu, which a real developer drives from the dashboard,
+// plus one fault the menu cannot produce: `fail-next-activate` makes the next
+// activate answer 500, and no menu item does that.
 import { createServer } from "node:http";
 
 const port = Number(process.argv[2]);
@@ -286,7 +288,8 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  // The emulator's Simulate menu, for the specs.
+  // The emulator's Simulate menu, for the specs, plus the one fault it has no
+  // item for (fail-next-activate).
   if (request.method === "POST" && pathname === "/__test/plan") {
     planAvailable = url.searchParams.get("available") === "1";
     response.writeHead(204).end();
