@@ -252,6 +252,7 @@ test.describe("/api/paypal-emulator/stream", () => {
           type: res.headers.get("content-type"),
           cache: res.headers.get("cache-control"),
           buffering: res.headers.get("x-accel-buffering"),
+          encoding: res.headers.get("content-encoding"),
         },
         chunk: new TextDecoder().decode(value),
       };
@@ -263,6 +264,10 @@ test.describe("/api/paypal-emulator/stream", () => {
     // frames until the (never-ending) response completes.
     expect(opened.headers.cache).toContain("no-transform");
     expect(opened.headers.buffering).toBe("no");
+    // Never compressed, though Chromium offers gzip and Next.js gzips route
+    // handler answers from 16.4.6 (#1364): the compression middleware skips
+    // a no-transform answer, so each frame leaves as it is written.
+    expect(opened.headers.encoding).toBeNull();
     expect(opened.chunk).toContain(": connected");
   });
 });
