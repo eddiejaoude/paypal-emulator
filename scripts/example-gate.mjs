@@ -69,7 +69,7 @@
  *
  * Not reproduced: the guarded runner's watchdog (process count, free memory,
  * twenty minutes). It exists for `next dev`'s build worker restarting itself
- * thousands of times over a stale cache, and both suites here start
+ * thousands of times over a stale cache, and every suite here starts
  * production servers with `next start`, never `next dev`.
  *
  * Dependencies. An example's checks need its node_modules, and the gate
