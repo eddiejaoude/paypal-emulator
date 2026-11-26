@@ -10,9 +10,9 @@
   },
   "packageManager": "npm@11.19.0",
   "scripts": {
-    "dev": "next dev -p 2997 -H 127.0.0.1",
+    "dev": "next dev -p 2996 -H 127.0.0.1",
     "build": "next build",
-    "start": "next start -p 2997 -H 127.0.0.1",
+    "start": "next start -p 2996 -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "npm run test:unit && npm run test:e2e",

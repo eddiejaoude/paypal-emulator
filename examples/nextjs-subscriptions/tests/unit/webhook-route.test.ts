@@ -54,7 +54,7 @@ function refundEvent(eventType: string, saleId: string) {
 }
 
 function delivery(body: unknown, headers: Record<string, string> = {}) {
-  return new Request("http://127.0.0.1:2997/api/webhooks/paypal", {
+  return new Request("http://127.0.0.1:2996/api/webhooks/paypal", {
     method: "POST",
     headers: {
       "content-type": "application/json",

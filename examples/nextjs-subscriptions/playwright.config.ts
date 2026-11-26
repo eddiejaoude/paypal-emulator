@@ -1,7 +1,10 @@
 import { defineConfig } from "@playwright/test";
 
-const DEMO_PORT = 4_996;
-const PAYPAL_EMULATOR_STUB_PORT = 4_997;
+// Neither port is a development default (this app's 2996, PayPal Emulator's
+// 2999) or another example's suite (the checkout's 4998 and 4999, the login
+// example's 4996 and 4997), so a run never meets a dev server or a sibling.
+const DEMO_PORT = 4_994;
+const PAYPAL_EMULATOR_STUB_PORT = 4_995;
 
 export default defineConfig({
   testDir: "./tests/e2e",

@@ -1,6 +1,6 @@
 # Next.js subscriptions example
 
-`examples/nextjs-subscriptions` is a small SaaS app that sells one plan through PayPal Emulator. It creates a Subscriptions v1 subscription, sends the buyer to PayPal Emulator's approval page, reads `subscription_id` on the way back, and runs the whole billing life of the subscription from verified webhooks: activation, renewals, a failed payment, the outstanding balance, and cancellation. It is a separate Next.js application on port 2997, with its own `package.json`, lockfile, ESLint and TypeScript configuration, and it imports nothing from PayPal Emulator.
+`examples/nextjs-subscriptions` is a small SaaS app that sells one plan through PayPal Emulator. It creates a Subscriptions v1 subscription, sends the buyer to PayPal Emulator's approval page, reads `subscription_id` on the way back, and runs the whole billing life of the subscription from verified webhooks: activation, renewals, a failed payment, the outstanding balance, and cancellation. It is a separate Next.js application on port 2996, with its own `package.json`, lockfile, ESLint and TypeScript configuration, and it imports nothing from PayPal Emulator.
 
 Every call is `fetch` against PayPal Emulator's [recording proxy](/docs/api-proxy). There is no PayPal SDK and no helper library, so each request in `examples/nextjs-subscriptions/src/lib/paypal.ts` is one you can read against PayPal's reference.
 
@@ -9,7 +9,7 @@ Every call is `fetch` against PayPal Emulator's [recording proxy](/docs/api-prox
 PayPal Emulator first, from the repository root, offline and forwarding webhooks to the app's handler:
 
 ```bash
-PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2997/api/webhooks/paypal npm run dev
+PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2996/api/webhooks/paypal npm run dev
 ```
 
 Then create the plan the app sells. Open the [Catalog](http://localhost:2999/dashboard/catalog) page and select **Apply to offline emulator**. That applies `paypal.catalog.ts`, whose `pro-monthly` plan (USD 20 a month, 14-day free trial) gets the id `P-OFFLINE-PRO_MONTHLY-USD` offline, on every machine. The app's pricing page reads that plan with `GET /v1/billing/plans/{id}`, and until it exists the page says so and links to the Catalog page instead of offering a button.
@@ -22,7 +22,7 @@ npm ci
 npm run dev
 ```
 
-It serves [127.0.0.1:2997](http://127.0.0.1:2997). Offline needs no environment file.
+It serves [127.0.0.1:2996](http://127.0.0.1:2996). Offline needs no environment file.
 
 ## What the flow exercises
 
@@ -72,7 +72,7 @@ Real PayPal bills on the calendar. Offline, the subscriber's row on PayPal Emula
 - Start the app before applying the catalog. The pricing page names the missing plan and links to the Catalog page.
 - Set `PAYPAL_PLAN_ID` to a plan PayPal Emulator does not hold. The page says to fix the variable instead.
 - Open the account page in two tabs, pay the balance in one, then press Pay outstanding balance in the other. The app reads PayPal's balance first and says nothing is owed; if the balance is paid between that read and the capture, PayPal answers `422 ZERO_OUTSTANDING_BALANCE` and the page says the same thing. The same two tabs and Cancel subscription show PayPal's refusal to cancel a subscription that has already ended.
-- Post to the handler yourself with `curl -X POST http://127.0.0.1:2997/api/webhooks/paypal -d '{}'`. It answers `401`, because an event with no signature is never treated as PayPal's.
+- Post to the handler yourself with `curl -X POST http://127.0.0.1:2996/api/webhooks/paypal -d '{}'`. It answers `401`, because an event with no signature is never treated as PayPal's.
 
 ## Configuration
 
@@ -83,7 +83,7 @@ Copy `examples/nextjs-subscriptions/.env.example` to `.env.local` only to overri
 | `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`              | PayPal Emulator on another port. It must stay loopback HTTP                                                                           |
 | `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `paypal-emulator-mock` / `paypal-emulator-mock` | Credentials of your own                                                                                                               |
 | `PAYPAL_PLAN_ID`                            | `P-OFFLINE-PRO_MONTHLY-USD`                     | Sell a different plan                                                                                                                 |
-| `DEMO_APP_URL`                              | `http://127.0.0.1:2997`                         | The origin PayPal Emulator returns the buyer to                                                                                       |
+| `DEMO_APP_URL`                              | `http://127.0.0.1:2996`                         | The origin PayPal Emulator returns the buyer to                                                                                       |
 | `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-paypal-emulator-webhook-id`    | Required for deliveries PayPal makes directly, which carry no PayPal Emulator header; otherwise the delivery names its own webhook id |
 | `DEMO_DATA_DIR`                             | `data`                                          | Keep the subscription store somewhere else                                                                                            |
 

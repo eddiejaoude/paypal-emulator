@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 /** The stub playwright.config.ts starts in PayPal Emulator's place. */
-const STUB = process.env.PAYPAL_EMULATOR_STUB_URL ?? "http://127.0.0.1:4997";
+const STUB = process.env.PAYPAL_EMULATOR_STUB_URL ?? "http://127.0.0.1:4995";
 
 /** Subscribe and approve, then return the new subscription's id. */
 async function subscribe(page: Page): Promise<string> {

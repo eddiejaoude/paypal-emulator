@@ -2,7 +2,7 @@
 
 How to demonstrate PayPal Emulator and the `examples/nextjs-checkout` storefront in about fifteen minutes: once against the built-in emulator with no PayPal account, then against PayPal's real sandbox. The second half reuses the first half's code unchanged, which is the point worth landing. Part E then runs a subscription through its whole billing life with the `examples/nextjs-subscriptions` app, offline.
 
-Two processes throughout. PayPal Emulator on `127.0.0.1:2999`, the storefront on `127.0.0.1:2998`, or the subscriptions app on `127.0.0.1:2997` in Part E.
+Two processes throughout. PayPal Emulator on `127.0.0.1:2999`, the storefront on `127.0.0.1:2998`, or the subscriptions app on `127.0.0.1:2996` in Part E.
 
 ## Before you present
 
@@ -111,7 +111,7 @@ The subscription a SaaS sells, end to end, from a separate app that talks to Pay
 1. **Restart PayPal Emulator for this app.** Forwarding names one handler at a time, so stop the Part B server and start it again with the subscriptions app's handler. A variable on the command line wins over the `PAYPAL_EMULATOR_FORWARD_URL` that Part A wrote to `.env.local`.
 
    ```bash
-   PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2997/api/webhooks/paypal npm run dev
+   PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2996/api/webhooks/paypal npm run dev
    ```
 
 2. **Start the app.** Second terminal:
@@ -122,7 +122,7 @@ The subscription a SaaS sells, end to end, from a separate app that talks to Pay
    npm run dev
    ```
 
-   Open [127.0.0.1:2997](http://127.0.0.1:2997). On a fresh PayPal Emulator the pricing page reads **No plan can be offered right now** and names the missing plan, `P-OFFLINE-PRO_MONTHLY-USD`, with a link to the Catalog page. That is the directed message a developer gets before the catalog exists, so show it.
+   Open [127.0.0.1:2996](http://127.0.0.1:2996). On a fresh PayPal Emulator the pricing page reads **No plan can be offered right now** and names the missing plan, `P-OFFLINE-PRO_MONTHLY-USD`, with a link to the Catalog page. That is the directed message a developer gets before the catalog exists, so show it.
 
 3. **Apply the catalog.** On [Catalog](http://localhost:2999/dashboard/catalog), press **Apply to offline emulator**. The banner settles on "In sync with the offline emulator." The `pro-monthly` plan in `paypal.catalog.ts` now exists offline under that same id on every machine. Reload the app: **Pro monthly**, $20.00 every month, free for the first 14 days.
 

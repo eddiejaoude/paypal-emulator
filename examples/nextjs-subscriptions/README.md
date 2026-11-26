@@ -14,7 +14,7 @@ From the repository root, offline, with webhooks forwarded to this app's handler
 
 ```bash
 npm ci
-PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2997/api/webhooks/paypal npm run dev
+PAYPAL_EMULATOR_OFFLINE=1 PAYPAL_EMULATOR_FORWARD_URL=http://127.0.0.1:2996/api/webhooks/paypal npm run dev
 ```
 
 PayPal Emulator opens at [http://localhost:2999](http://localhost:2999).
@@ -34,7 +34,7 @@ npm ci
 npm run dev
 ```
 
-The app opens at [http://127.0.0.1:2997](http://127.0.0.1:2997). The offline defaults need no environment file. Copy `.env.example` to `.env.local` only to override one, and never commit `.env.local`.
+The app opens at [http://127.0.0.1:2996](http://127.0.0.1:2996). The offline defaults need no environment file. Copy `.env.example` to `.env.local` only to override one, and never commit `.env.local`.
 
 ## Try the flow
 
@@ -76,7 +76,7 @@ Every call to PayPal Emulator carries `x-paypal-emulator-origin: example-store`,
 | `PAYPAL_API_BASE`                           | `http://127.0.0.1:2999/api/paypal`              | PayPal Emulator on another port. It must stay loopback HTTP                                                                           |
 | `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` | `paypal-emulator-mock` / `paypal-emulator-mock` | Credentials of your own                                                                                                               |
 | `PAYPAL_PLAN_ID`                            | `P-OFFLINE-PRO_MONTHLY-USD`                     | Sell a different plan                                                                                                                 |
-| `DEMO_APP_URL`                              | `http://127.0.0.1:2997`                         | The origin PayPal Emulator returns the buyer to                                                                                       |
+| `DEMO_APP_URL`                              | `http://127.0.0.1:2996`                         | The origin PayPal Emulator returns the buyer to                                                                                       |
 | `PAYPAL_WEBHOOK_ID`                         | the forwarded `x-paypal-emulator-webhook-id`    | Required for deliveries PayPal makes directly, which carry no PayPal Emulator header; otherwise the delivery names its own webhook id |
 | `DEMO_DATA_DIR`                             | `data`                                          | Keep the subscription store somewhere else                                                                                            |
 
@@ -92,4 +92,4 @@ npm run test
 
 `npm run test` runs the unit tests, one per webhook branch plus failed verification, a body that is not JSON and a replayed sale, then Playwright against `tests/support/paypal-emulator-stub.mjs`, a stand-in for PayPal Emulator that also plays the Simulate menu. Run `npx playwright install chromium` once before the first Playwright run.
 
-`npm run dev` and `npm run start` both bind to `127.0.0.1:2997`.
+`npm run dev` and `npm run start` both bind to `127.0.0.1:2996`.

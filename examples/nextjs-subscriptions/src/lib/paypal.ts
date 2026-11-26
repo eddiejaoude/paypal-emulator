@@ -6,7 +6,7 @@ import { isIP } from "node:net";
 import { isRecord } from "@/lib/type-guards";
 
 const DEFAULT_PAYPAL_API_BASE = "http://127.0.0.1:2999/api/paypal";
-const DEFAULT_DEMO_APP_URL = "http://127.0.0.1:2997";
+const DEFAULT_DEMO_APP_URL = "http://127.0.0.1:2996";
 const DEFAULT_CREDENTIAL = "paypal-emulator-mock";
 const SANDBOX_APPROVAL_HOSTNAME = "www.sandbox.paypal.com";
 const REQUEST_TIMEOUT_MS = 10_000;
