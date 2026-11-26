@@ -305,6 +305,42 @@ test.describe("PayPal API emulator", () => {
     });
   });
 
+  test("gzips an answer only for a client that offers gzip, as PayPal's sandbox does", async ({
+    request,
+  }) => {
+    // PayPal's sandbox, measured on 2026-11-26 with reads like this one
+    // (#1364): Content-Encoding gzip whenever gzip is on offer, plain JSON
+    // for `identity` and for a lone `br`, and Vary: Accept-Encoding on every
+    // answer. Next.js compresses route handler answers itself from 16.4.6
+    // (vercel/next.js#101280), so a Next.js upgrade or a `compress: false`
+    // that moves the emulator away from PayPal fails here first.
+    const order = await createOrder(request);
+    const bodies: unknown[] = [];
+    for (const [acceptEncoding, encoding] of [
+      // What Node's fetch sends. PayPal's server SDKs offer gzip as well.
+      ["gzip, deflate", "gzip"],
+      ["identity", undefined],
+      // Neither PayPal nor the emulator answers in br.
+      ["br", undefined],
+    ] as const) {
+      const res = await request.get(`${MOCK}/v2/checkout/orders/${order.id}`, {
+        headers: {
+          ...(await authed(request)),
+          "Accept-Encoding": acceptEncoding,
+        },
+      });
+      expect(res.status(), acceptEncoding).toBe(200);
+      expect(res.headers()["content-encoding"], acceptEncoding).toBe(encoding);
+      expect(res.headers()["vary"], acceptEncoding).toContain(
+        "Accept-Encoding",
+      );
+      bodies.push(await res.json());
+    }
+    // The same order, whichever way it traveled.
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(bodies[2]).toEqual(bodies[0]);
+  });
+
   test("capture route ignores paths with trailing segments", async ({
     request,
   }) => {

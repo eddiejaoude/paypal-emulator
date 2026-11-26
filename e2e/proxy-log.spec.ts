@@ -15,6 +15,7 @@ import {
 } from "@/lib/request-correlation";
 import { SAMPLE_ORDERS, SAMPLE_RETRY_REQUEST_ID } from "@/lib/sample-ids";
 import { PAYMENTS_V1_UPGRADE_GUIDE } from "@/lib/paypal-errors";
+import { LOG_ID_HEADER } from "@/lib/proxy-headers";
 
 /**
  * The recording API proxy: /api/paypal forwards to the current target and
@@ -207,6 +208,53 @@ test.describe("Recording API proxy", () => {
     await expect(
       page.getByText("grant_type=client_credentials&client_secret=••••••••"),
     ).toBeVisible();
+  });
+
+  test("records the body the caller decoded, for a gzipped answer and a plain one", async ({
+    request,
+  }) => {
+    // From 16.4.6, Next.js gzips the proxy's answer for a caller that offers
+    // gzip (vercel/next.js#101280, #1364). The API Requests row has to hold
+    // the answer as the caller decoded it, never the bytes on the wire, so
+    // each row is compared with the text its caller got, and the two reads
+    // of one order with each other.
+    const { id } = await createOrder(request, {
+      base: PROXY,
+      amount: "32.00",
+    });
+    const db = createClient({
+      url: `file:${E2E_DATA_DIRS.offline}/offline.db`,
+    });
+    const texts: string[] = [];
+    try {
+      for (const [acceptEncoding, encoding] of [
+        ["gzip, deflate", "gzip"],
+        ["identity", undefined],
+      ] as const) {
+        const res = await request.get(`${PROXY}/v2/checkout/orders/${id}`, {
+          headers: {
+            ...(await authed(request)),
+            "Accept-Encoding": acceptEncoding,
+          },
+        });
+        expect(res.status(), acceptEncoding).toBe(200);
+        expect(res.headers()["content-encoding"], acceptEncoding).toBe(
+          encoding,
+        );
+        const logId = res.headers()[LOG_ID_HEADER];
+        expect(logId, acceptEncoding).toBeTruthy();
+        const row = await db.execute({
+          sql: `SELECT response_body FROM api_logs WHERE id = ?`,
+          args: [logId ?? ""],
+        });
+        const text = await res.text();
+        expect(row.rows[0]?.response_body, acceptEncoding).toBe(text);
+        texts.push(text);
+      }
+    } finally {
+      db.close();
+    }
+    expect(texts[1]).toBe(texts[0]);
   });
 
   test("a request body over the proxy's limit is refused with 413", async ({
