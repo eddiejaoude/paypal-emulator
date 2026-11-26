@@ -6,6 +6,7 @@ import {
   expectSameDocumentURL,
   waitForSoftNavigation,
 } from "./support/navigation";
+import { BETA_SENTENCE } from "./support/project-status-copy";
 
 /**
  * The built-in MDX docs: every page renders with its own chrome, the nav
@@ -85,6 +86,26 @@ test.describe("Docs", () => {
 
     await page.goto("/docs/modes");
     await expect(page.getByText("Not affiliated with PayPal.")).toHaveCount(0);
+  });
+
+  // The docs index says beta in its own callout, under the trademark one
+  // (#1361 item 8), and only there: like the trademark line, it is not page
+  // chrome repeated on every docs page.
+  test("the docs index says once, in its own callout, that PayPal Emulator is in beta", async ({
+    page,
+  }) => {
+    await page.goto("/docs");
+    const callouts = page.locator("blockquote", {
+      has: page.getByText("Beta.", { exact: true }),
+    });
+    await expect(callouts).toHaveCount(1);
+    await expect(callouts).toBeVisible();
+    await expect(callouts).toContainText(BETA_SENTENCE);
+    await expect(callouts).not.toContainText("Not affiliated with PayPal.");
+    await expect(page.getByText(BETA_SENTENCE)).toHaveCount(1);
+
+    await page.goto("/docs/modes");
+    await expect(page.getByText(BETA_SENTENCE)).toHaveCount(0);
   });
 
   test("the docs nav navigates and marks the active page", async ({ page }) => {

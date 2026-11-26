@@ -1207,12 +1207,27 @@ so on macOS `TZ=UTC`, `TZ=Australia/Sydney` and an unset `TZ` all pass, every
 test in the project each time. The count is deliberately not written here: it
 has been wrong twice, once per shot added since.
 
-Be exact about what the Linux set is. It is bytes that reproduce in
-`mcr.microsoft.com/playwright`. For `landing-visual-linux.png`, five fresh
-containers from the recipe below wrote or matched it, one of those with no
-`--update-snapshots` at all and the last two under the #379 timezone pins, one
-of which had the container clock on `Asia/Tokyo`. That is why the Linux set
-needed no regeneration when the macOS one did. It stopped being true for
+Be exact about what the Linux set is. Each file is a render in
+`mcr.microsoft.com/playwright`, and how far each one has been reproduced
+differs, so it is stated per file.
+`landing-visual-linux.png` is one render, not a reproduction: #1361 added the
+Beta pill to the landing header and rewrote it once, with Chromium in the
+`v1.64.1` image under `linux/amd64` serving a `.next` built on the macOS host
+from the same tree. The recipe below builds `.next` inside the container, and
+that `next build` was OOM-killed (exit 137) on all three attempts, on a Docker
+VM shared with other projects' running containers. Two things vouch for the
+file without that run. `payments-table-visual-linux.png` came back byte for
+byte in the same render, as the control. And against the file it replaced,
+the 852 pixels that changed all sit in one 43x22 box at (302,18), which is the
+pill: nothing else on the page moved, where a host build that rendered
+differently from a container build would have shown outside that box. The
+first recipe run with the memory for `next build` should use
+`--update-snapshots=all` and `cmp` its output against the committed file.
+Before #1361, five fresh containers from the recipe wrote or matched the
+landing file, one of those with no `--update-snapshots` at all and the last
+two under the #379 timezone pins, one of which had the container clock on
+`Asia/Tokyo`. That is why the Linux set needed no regeneration when the macOS
+one did. It stopped being true for
 `payments-table-visual-linux.png` at #493, which gave the empty Actions cell
 the words `no actions` in place of a dash and regenerated only the darwin
 file, so the recipe below rewrote the Linux one on every run until #1065

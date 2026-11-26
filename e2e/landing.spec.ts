@@ -2,6 +2,7 @@ import { expect, test } from "./support/coverage-fixture";
 import { FEATURES, LANDING_CARDS } from "@/lib/features";
 import { FAILURE_SCENARIO_COUNT } from "@/lib/emulator/scenario-cents";
 import { waitForSoftNavigation } from "./support/navigation";
+import { BETA_SENTENCE } from "./support/project-status-copy";
 
 /**
  * The public landing page at `/`: hero + CTAs render, the locality claims are
@@ -251,6 +252,47 @@ test.describe("Landing page", () => {
       page.getByText("Not affiliated with PayPal.", { exact: false }),
     ).toBeVisible();
   });
+
+  // #1361: the header says beta with the shared pill, the footer with the
+  // sentence. (The landing page sets its own description; the root one is
+  // asserted on the dashboard routes, which inherit it.)
+  test("the header carries the Beta pill, and the footer says beta", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expect(page.getByText("Beta", { exact: true })).toHaveCount(1);
+    await expect(
+      page.getByRole("navigation").getByText("Beta", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(BETA_SENTENCE)).toBeVisible();
+  });
+
+  // The pill does not shrink, and the header has no room for it on a phone:
+  // shown there, it made `/` 5px wider than a 390px viewport and 35px wider
+  // than a 360px one. The mobile project's Pixel 7 is 412px, so neither width
+  // is covered anywhere else.
+  for (const width of [360, 390]) {
+    test(`does not scroll sideways at ${width}px, and says beta in the footer instead of the header`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      // The diagram is client-only: wait for it, so its width is counted.
+      await expect(page.locator(".react-flow")).toBeVisible();
+      const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(
+        scrollWidth,
+        `/ scrolls sideways at ${width}px`,
+      ).toBeLessThanOrEqual(clientWidth);
+      await expect(
+        page.getByRole("navigation").getByText("Beta", { exact: true }),
+      ).toBeHidden();
+      await expect(page.getByText(BETA_SENTENCE)).toBeVisible();
+    });
+  }
 
   // #1026: the hero says why PayPal's sandbox alone falls short, in PayPal's
   // own two documented simulator limits, and links the page that says so.

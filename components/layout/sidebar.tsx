@@ -76,6 +76,7 @@ import type { ActivityItem } from "@/types";
 import { SECTION_LABEL, SectionLabel } from "@/components/ui/section-label";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { BetaPill } from "@/components/ui/beta-pill";
 
 // ─── Nav config ──────────────────────────────────────────────────────────────
 
@@ -522,9 +523,13 @@ function SidebarPanel({
   return (
     <>
       {/* Logo */}
-      {/* gap-2 and the pill's px-1.5 are what fit "PayPal Emulator" on one
-          line in the 224px rail (measured: 5px to spare); at gap-2.5 and
-          px-2 the name wrapped to two lines. */}
+      {/* The brand row's width budget, measured at 1280x720 in the 224px
+          rail: gap-2 with the BetaPill's px-1.5 leaves 9.5px to spare (the
+          upper-case pill with wide tracking left 5px). gap-2.5 with px-2
+          costs 8px and still fits, with 1.5px to spare. Past the budget
+          nothing wraps, because the name is whitespace-nowrap and the pill
+          is shrink-0: the 24px logo mark is what gives, 21.5px wide at gap-3
+          with px-2. The pill's own docblock points back here. */}
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-zinc-800 px-4">
         <div className="flex h-6 w-6 items-center justify-center rounded border border-zinc-700 bg-zinc-800 text-zinc-200">
           <IconPayPalEmulatorMark />
@@ -532,15 +537,7 @@ function SidebarPanel({
         <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-zinc-50">
           PayPal Emulator
         </span>
-        {/* blue-700, not blue-500: white on blue-500 measures 3.76:1, and at
-            10px bold this pill is SMALL text, which WCAG AA holds to 4.5:1 —
-            axe reports it as a serious color-contrast violation on every
-            dashboard route, and e2e/a11y.spec.ts fails the whole suite on
-            serious findings. blue-700 is 6.83:1, so the pill keeps its bright
-            treatment with headroom rather than sitting on the threshold. */}
-        <span className="shrink-0 rounded-full border border-blue-400 bg-blue-700 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none tracking-wider text-white shadow-sm shadow-blue-700/30">
-          Beta
-        </span>
+        <BetaPill />
       </div>
 
       {/* Navigation: one <nav>, four lists for the always-shown Overview,

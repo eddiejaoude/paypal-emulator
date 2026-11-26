@@ -9,13 +9,15 @@
  *
  * This module is intentionally pure and transport-agnostic: it takes one parsed
  * JSON-RPC message plus the tool list and returns the reply (or null for a
- * notification). Its one import is lib/mcp/validate, which is pure too. All
- * the Next.js/HTTP wiring lives in app/api/mcp/route.ts, and all the PayPal
- * wiring lives in lib/mcp/tools.ts — so the protocol logic can be unit-tested
- * against a fake registry with no server and no database.
+ * notification). Its imports are lib/mcp/validate, which is pure too, and
+ * package.json, which is data. All the Next.js/HTTP wiring lives in
+ * app/api/mcp/route.ts, and all the PayPal wiring lives in lib/mcp/tools.ts —
+ * so the protocol logic can be unit-tested against a fake registry with no
+ * server and no database.
  */
 
 import { rejectUnknownArgs } from "@/lib/mcp/validate";
+import pkg from "@/package.json";
 
 /**
  * The MCP protocol revision PayPal Emulator implements. 2025-06-18 matches the behavior
@@ -44,9 +46,14 @@ export const SUPPORTED_VERSIONS: readonly string[] = [PROTOCOL_VERSION];
  */
 export const ASSUMED_PROTOCOL_VERSION = "2025-03-26";
 
+/**
+ * The version is package.json's, read the way lib/diagnostics.ts and
+ * app/actions/debug-session.ts read it, so `serverInfo.version` cannot drift
+ * from the release a client is talking to (#1361).
+ */
 export const SERVER_INFO = {
   name: "paypal-emulator",
-  version: "0.1.0",
+  version: pkg.version,
 } as const;
 
 // ─── JSON-RPC shapes ──────────────────────────────────────────────────────────
