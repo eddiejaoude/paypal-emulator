@@ -173,6 +173,7 @@ const server = createServer(async (request, response) => {
       outstanding: 0,
       sales: 0,
       lastEvent: null,
+      failNextActivate: false,
       returnUrl: body.application_context.return_url,
       cancelUrl: body.application_context.cancel_url,
     };
@@ -207,6 +208,14 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (request.method === "POST" && match[2] === "/activate") {
+      if (subscription.failNextActivate) {
+        subscription.failNextActivate = false;
+        json(response, 500, {
+          name: "INTERNAL_SERVER_ERROR",
+          debug_id: "stub-debug-id",
+        });
+        return;
+      }
       if (subscription.status !== "SUSPENDED") {
         unprocessable(response, "SUBSCRIPTION_STATUS_INVALID");
         return;
@@ -284,7 +293,9 @@ const server = createServer(async (request, response) => {
     return;
   }
 
-  const control = pathname.match(/^\/__test\/(renew|fail|suspend|redeliver)$/);
+  const control = pathname.match(
+    /^\/__test\/(renew|fail|suspend|redeliver|fail-next-activate)$/,
+  );
   if (request.method === "POST" && control) {
     const subscription = subscriptions.get(url.searchParams.get("id"));
     if (!subscription) {
@@ -305,6 +316,9 @@ const server = createServer(async (request, response) => {
       await deliverAndRemember(subscription, [
         subscriptionEvent("BILLING.SUBSCRIPTION.SUSPENDED", subscription),
       ]);
+    } else if (control[1] === "fail-next-activate") {
+      // PayPal answering 500 to the activate after a capture it accepted.
+      subscription.failNextActivate = true;
     } else if (subscription.lastEvent) {
       await deliver(subscription.lastEvent);
     }

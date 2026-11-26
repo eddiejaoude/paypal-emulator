@@ -191,6 +191,43 @@ test("resumes billing on a subscription suspended with nothing owed", async ({
   ).toHaveCount(0);
 });
 
+test("sends a customer whose billing did not resume to Check for updates, then Resume billing", async ({
+  page,
+}) => {
+  const id = await subscribe(page);
+  await simulate(page, "fail", id);
+  await page.goto("/account");
+  await expect(summary(page, "Outstanding balance")).toHaveText("$20.00");
+
+  // PayPal accepts the capture, then answers 500 to the activate.
+  await simulate(page, "fail-next-activate", id);
+  await page.getByRole("button", { name: "Pay outstanding balance" }).click();
+  const refusal = page
+    .getByRole("alert")
+    .filter({ hasText: "did not resume billing" });
+  await expect(refusal).toBeFocused();
+  await expect(refusal).toContainText(
+    "PayPal collected the balance but did not resume billing:",
+  );
+  await expect(refusal).toContainText(
+    "Check for updates, then select Resume billing to try again.",
+  );
+  // The message names a button this page cannot show yet: a returned state
+  // does not render the page again, so it still offers the payment.
+  await expect(
+    page.getByRole("button", { name: "Resume billing" }),
+  ).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Check for updates" }).click();
+  await expect(summary(page, "Outstanding balance")).toHaveText("$0.00");
+  await expect(summary(page, "PayPal status")).toHaveText("SUSPENDED");
+  await page.getByRole("button", { name: "Resume billing" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "PayPal resumed billing.",
+  );
+  await expect(summary(page, "PayPal status")).toHaveText("ACTIVE");
+});
+
 test("returns a buyer who does not approve to the cancel page", async ({
   page,
 }) => {

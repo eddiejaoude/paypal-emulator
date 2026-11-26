@@ -151,7 +151,7 @@ export async function payOutstandingBalance(
     );
     if (!activated.ok) {
       return {
-        error: `PayPal collected the balance but did not resume billing: ${activated.message} Select Resume billing on this page to try again.`,
+        error: `PayPal collected the balance but did not resume billing: ${activated.message} Check for updates, then select Resume billing to try again.`,
         requestId: crypto.randomUUID(),
       };
     }

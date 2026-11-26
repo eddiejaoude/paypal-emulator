@@ -328,7 +328,7 @@ describe("account actions", () => {
     );
   });
 
-  it("points a failed activate after a capture at Resume billing", async () => {
+  it("sends a failed activate after a capture to Check for updates, then Resume billing", async () => {
     emulatorRoutes({
       "/I-TESTSUB0001": subscription("SUSPENDED", "20.00"),
       "/capture": () => new Response(null, { status: 202 }),
@@ -338,8 +338,10 @@ describe("account actions", () => {
 
     const result = await payOutstandingBalance(state, form("I-TESTSUB0001"));
 
-    expect(result.error).toMatch(
-      /^PayPal collected the balance but did not resume billing: .* Select Resume billing on this page to try again\.$/,
+    // The page that shows this was rendered with the balance still owed, so
+    // Resume billing is not on it until the customer checks for updates.
+    expect(result.error).toBe(
+      "PayPal collected the balance but did not resume billing: PayPal Emulator could not complete the request. Try again, and open API Requests in PayPal Emulator if it keeps failing. Check for updates, then select Resume billing to try again.",
     );
   });
 
