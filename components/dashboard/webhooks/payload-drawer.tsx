@@ -38,6 +38,22 @@ export type ResendState = "idle" | "pending" | "success" | "error";
 const SENT_FAULT_REFUSAL =
   "Retry is disabled: this test was sent once, and PayPal Emulator does not resend a delivery whose signature failed.";
 
+/**
+ * The origin "Copy link" puts in front of the delivery's path. A `?event=`
+ * deep link renders this drawer on the server with its event (the page reads
+ * it there, #923), and `window` does not exist in that pass: reading it
+ * during render threw, and the deep link answered 500 (#1366). The server
+ * pass gets the npm scripts' origin instead, as `proxyOrigin` in
+ * components/dashboard/requests-client.tsx does, and that value never
+ * reaches the user: CopyButton puts `text` in no markup and reads it only
+ * when clicked, after hydration, when this answers with the real origin.
+ */
+function pageOrigin(): string {
+  return typeof window !== "undefined"
+    ? window.location.origin
+    : "http://localhost:2999";
+}
+
 export function EventDrawer({
   eventId,
   initialEvent,
@@ -416,10 +432,11 @@ export function EventDrawer({
                 {event.id}
               </p>
               <CopyButton text={event.id} label="Copy event ID" />
-              {/* `event` is fetched on the client after mount, so this
-                  header never renders on the server and `window` is there. */}
+              {/* The full URL, for pasting into another tab, a chat or an
+                  issue. This header renders on the server for a deep link,
+                  so the origin comes from pageOrigin(), never `window`. */}
               <CopyButton
-                text={`${window.location.origin}${webhookEventHref(event.id)}`}
+                text={`${pageOrigin()}${webhookEventHref(event.id)}`}
                 label="Copy link"
                 ariaLabel="Copy link to this event"
               />

@@ -7,6 +7,7 @@ import {
   expectSameDocumentURL,
   waitForSoftNavigation,
 } from "./support/navigation";
+import { openWebhookEvent } from "./support/webhook-drawer";
 import { readFileSync } from "node:fs";
 import {
   MOCK_EVENT_ID_PREFIX,
@@ -345,6 +346,31 @@ test.describe("Webhooks page", () => {
     await expect(dialog).toContainText(SAMPLE_CAPTURES.chenCaptured);
   });
 
+  test("the server answers an ?event= deep link with 200 and the open drawer in its HTML (#1366)", async ({
+    request,
+  }) => {
+    // The response itself, because a browser hides a failed server render:
+    // page.goto resolves on a 500, and the client then paints the whole page
+    // on its own, drawer included, so every assertion made in the page holds.
+    const response = await request.get(
+      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
+    );
+    expect(response.status()).toBe(200);
+    const html = await response.text();
+    // The drawer as the server rendered it: open on the event and not yet
+    // hydrated, with the Copy link control whose origin that pass cannot
+    // read from `window`.
+    const drawer = html.match(
+      /<aside\b[^>]*\baria-label="Webhook event [^"]*"[^>]*>/,
+    )?.[0];
+    expect(drawer).toContain('role="dialog"');
+    expect(drawer).toContain(
+      'aria-label="Webhook event PAYMENT.CAPTURE.COMPLETED"',
+    );
+    expect(drawer).toContain('data-hydrated="false"');
+    expect(html).toContain('aria-label="Copy link to this event"');
+  });
+
   test("opening a row puts ?event= in the URL; Escape, Close and the backdrop take it out (#1261)", async ({
     page,
   }) => {
@@ -452,10 +478,9 @@ test.describe("Webhooks page", () => {
     page,
   }) => {
     await page.goto("/dashboard/customers");
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
-    const dialog = page.getByRole("dialog");
+    // The drawer arrives in the server HTML, and an Escape pressed before
+    // its listener exists is swallowed, so this waits for hydration.
+    const dialog = await openWebhookEvent(page, SAMPLE_EVENTS.captureCompleted);
     await expect(dialog).toContainText(SAMPLE_EVENTS.captureCompleted);
 
     await page.keyboard.press("Escape");
@@ -536,10 +561,9 @@ test.describe("Webhooks page", () => {
     context,
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.goto(
-      `/dashboard/webhooks?event=${SAMPLE_EVENTS.captureCompleted}`,
-    );
-    const dialog = page.getByRole("dialog");
+    // Hydrated first: the button is in the server HTML, and a press only
+    // copies once React has attached its handler.
+    const dialog = await openWebhookEvent(page, SAMPLE_EVENTS.captureCompleted);
     const copy = dialog.getByRole("button", {
       name: "Copy link to this event",
     });
@@ -568,8 +592,7 @@ test.describe("Webhooks page", () => {
   test("the seeded failing delivery shows the handler's answer, not an error line (#1220)", async ({
     page,
   }) => {
-    await page.goto(`/dashboard/webhooks?event=${SAMPLE_EVENTS.captureDenied}`);
-    const dialog = page.getByRole("dialog");
+    const dialog = await openWebhookEvent(page, SAMPLE_EVENTS.captureDenied);
     await expect(dialog.getByText("HTTP 500")).toBeVisible();
 
     const toggle = dialog.getByRole("button", {
