@@ -1,7 +1,7 @@
 /**
  * The one description of the reset every surface reads (lib/data-reset.ts,
  * #1258 and #924): the seed parser the route, the action and the MCP tool
- * share, and the README section that has to say what the Settings card says.
+ * share, and the docs section that has to say what the Settings card says.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -42,12 +42,15 @@ describe("what the reset deletes", () => {
     ).toEqual([]);
   });
 
-  it("is named, category by category, in README's Syncing your data", () => {
-    const readme = readFileSync(join(process.cwd(), "README.md"), "utf8");
-    const section = readme.slice(
-      readme.indexOf("### Syncing your data"),
-      readme.indexOf("### Credentials"),
+  it("is named, category by category, in the Modes docs' Reset all data", () => {
+    const modes = readFileSync(
+      join(process.cwd(), "app", "docs", "modes", "page.mdx"),
+      "utf8",
     );
+    const start = modes.indexOf("\n## Reset all data\n");
+    expect(start).toBeGreaterThan(-1);
+    const end = modes.indexOf("\n## ", start + 1);
+    const section = modes.slice(start, end === -1 ? undefined : end);
     expect(section.length).toBeGreaterThan(0);
     for (const words of Object.values(RESET_CATEGORIES)) {
       expect(section, words).toContain(words);

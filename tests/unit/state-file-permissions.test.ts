@@ -23,7 +23,7 @@
  * millisecond ago" is not.
  *
  * POSIX modes only — skipped on Windows, where `mode` is not honoured and
- * neither it nor `chmod` sets an ACL. SECURITY.md and the README say so.
+ * neither it nor `chmod` sets an ACL. SECURITY.md says so.
  */
 import {
   chmodSync,

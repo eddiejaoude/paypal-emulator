@@ -39,6 +39,7 @@ const SECTIONS: Array<{ title: string; items: Array<[string, string]> }> = [
   {
     title: "Reference",
     items: [
+      ["/docs/configuration", "Configuration"],
       ["/docs/emulator", "Emulator API coverage"],
       ["/docs/failure-simulation", "Failure simulation"],
       ["/docs/subscriptions", "Subscriptions"],

@@ -65,8 +65,8 @@ describe("e2e PayPal Emulator servers", () => {
     return call?.trim().split(/\s+/);
   }
 
-  it("are the 12 the config and README describe", () => {
-    // A 13th is fine — but playwright.config.ts's header, README's e2e
+  it("are the 12 the config and CONTRIBUTING describe", () => {
+    // A 13th is fine — but playwright.config.ts's header, CONTRIBUTING's e2e
     // paragraph, e2e/support/ports.ts's map and e2e/support/data-dirs.mjs
     // all count them, so adding one is a documentation change too.
     expect(paypalEmulatorServers).toHaveLength(12);

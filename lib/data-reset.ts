@@ -3,7 +3,7 @@
  *
  * Four surfaces reset an environment: the Settings card, the
  * `POST /api/paypal-emulator/reset` control route, the MCP `reset_data` tool,
- * and the README that describes them. They used to describe the reset
+ * and the Modes docs page that describes them. They used to describe the reset
  * separately, and the card under-listed it: four categories named, eleven
  * deleted (#924). So the tables the reset empties, the words a developer
  * reads for each, what it keeps, and the seed choice all live here, and every

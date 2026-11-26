@@ -96,6 +96,9 @@ test.describe("Accessibility", () => {
     expect(PAGE_ROUTES).toContain("/");
     expect(PAGE_ROUTES).toContain("/setup");
     expect(PAGE_ROUTES).toContain("/dashboard/settings");
+    // The env reference moved out of README.md into a page (#1275), so it
+    // is audited like every other screen a reader opens.
+    expect(PAGE_ROUTES).toContain("/docs/configuration");
     // The app has more pages than any one menu lists.
     expect(PAGE_ROUTES.length).toBeGreaterThan(30);
     // An exemption for a page that no longer exists is a route quietly

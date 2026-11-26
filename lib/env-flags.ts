@@ -33,7 +33,7 @@
  * imported). Direct reads also live in lib/env.ts, poller.ts, tunnel.ts,
  * catalog/lockfile.ts, catalog/save.ts, e2e-only.ts, startup-wiring.ts and
  * db.ts, each next to the one module that cares. Nothing is lost by that:
- * check:docs audits the README Configuration table against every
+ * check:docs audits the Configuration table (/docs/configuration) against every
  * `process.env.<NAME>` under lib/, app/, scripts/ and proxy.ts
  * (scripts/check-docs.mjs), so a variable read anywhere in the app is still
  * audited.
@@ -108,7 +108,7 @@ export function dataDir(): string {
  *     things a developer types rather than hypotheticals.
  *
  * The variable is read by its caller, not here: `check:docs` audits the
- * README Configuration table against literal `process.env.<NAME>` reads
+ * Configuration table (/docs/configuration) against literal `process.env.<NAME>` reads
  * (scripts/check-docs.mjs), and a dynamic `process.env[variable]` lookup
  * would take both catalog variables out of that audit.
  *

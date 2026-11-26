@@ -617,6 +617,13 @@ export const FEATURES: Feature[] = [
     area: "Environments & operations",
   },
   {
+    title: "Configuration reference",
+    summary:
+      "Every environment variable PayPal Emulator reads is a row on one page: what it does, its default, and whether it belongs in .env.local or the shell of the command that reads it. Startup names any PAYPAL_EMULATOR_* variable it does not read, so a misspelled one does not go unnoticed.",
+    href: "/docs/configuration",
+    area: "Environments & operations",
+  },
+  {
     title: "Sync history",
     summary:
       "Every sync run recorded with what it fetched and the error text if it failed.",

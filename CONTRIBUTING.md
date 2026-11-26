@@ -1,8 +1,28 @@
 # Contributing to PayPal Emulator
 
-Thanks for wanting to help! PayPal Emulator is a local developer dashboard + PayPal
+Thanks for helping. PayPal Emulator is a local developer dashboard + PayPal
 API emulator; the bar for changes is that they keep the zero-setup offline
 promise intact and never make the emulator lie about how real PayPal behaves.
+
+## Contents
+
+- [Getting started](#getting-started)
+- [Before you open a PR](#before-you-open-a-pr)
+- [Project structure](#project-structure)
+- [Refreshing the pinned PayPal documents](#refreshing-the-pinned-paypal-documents)
+- [Indexed reads (`noUncheckedIndexedAccess`)](#indexed-reads-nouncheckedindexedaccess)
+- [Tests](#tests)
+- [Accessibility](#accessibility)
+- [Visual baselines](#visual-baselines)
+- [Devices and engines](#devices-and-engines)
+- [PayPal sandbox contract suite](#paypal-sandbox-contract-suite)
+- [Coverage](#coverage)
+- [Documentation checks](#documentation-checks)
+- [Guidelines](#guidelines)
+- [Tech stack](#tech-stack)
+- [Releases](#releases)
+- [Code of Conduct](#code-of-conduct)
+- [Reporting bugs and requesting features](#reporting-bugs-and-requesting-features)
 
 ## Getting started
 
@@ -50,17 +70,33 @@ Click **Start offline instead** to get the sample dataset, or export
 `PAYPAL_EMULATOR_OFFLINE=1` to pin offline and skip the wizard for good. That is also
 what the test servers and CI do.
 
+Publishing or forking this template? Stamp your repository URL into the
+README's clone line, `package.json` and the issue templates in one go:
+
+```bash
+npm run set-repo-url -- https://github.com/you/your-repo
+```
+
+The `cloudflared` binary is **not** downloaded automatically. The upstream
+package fetches whatever release is newest and verifies nothing, so PayPal
+Emulator does the download itself against a per-platform SHA-256 pin and
+deletes any binary the dependency planted without that provenance.
+`npm run tunnel:install` fetches the pinned release from Cloudflare's GitHub
+releases once (or set `CLOUDFLARED_AUTO_INSTALL=1` during `npm install`, for
+example on a CI runner). Everything except the tunnel works without it.
+
 ## Before you open a PR
 
-GitHub Actions is **off for this repository** (the monthly allowance is spent),
-so nothing runs on your pull request and no green check guards `main`. The
+GitHub Actions is **off for this repository** (the monthly allowance is spent,
+which is a decision rather than an outage), so nothing runs on your pull
+request and no green check guards `main`. The
 workflows under `.github/workflows/` are kept for the month the allowance
 comes back; until then this list is the gate, it runs on your machine, and
 `.husky/pre-push` runs it for you:
 
 ```bash
 npm run format:check      # prettier
-npm run check:docs        # documentation drift (env table, .env.example, known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, anchors, architecture citations)
+npm run check:docs        # documentation drift (the Configuration page, .env.example, known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, anchors, architecture citations, contents lists, line length)
 npm run lint              # eslint
 npm run typecheck         # tsc --noEmit
 npx playwright test --forbid-only --list      # refuses a focused e2e test; loads every spec, runs none
@@ -445,6 +481,139 @@ not `git branch --merged`: a pull request squash merged straight to `main`
 never shows as merged to git, and one that went through an integration
 branch shows only when that integration branch reached `main` with a merge
 commit.
+
+## Project structure
+
+The tree below is checked: `npm run check:docs` fails on a path it draws that
+the repository does not have, and on a count it states that the tree does not
+hold (see [Documentation checks](#documentation-checks)).
+
+```
+paypal-emulator/
+├── proxy.ts                     # Host gate: tunnel traffic may only POST the webhook route
+├── paypal.catalog.ts            # Catalog-as-code source (override with PAYPAL_EMULATOR_CATALOG_FILE)
+├── playwright.config.ts         # One e2e PayPal Emulator server per environment a spec needs, and the projects
+├── app/
+│   ├── page.tsx                 # Landing page
+│   ├── error.tsx                # Route error boundary
+│   ├── global-error.tsx         # The root boundary — a crash in the layout itself
+│   ├── actions/                 # 30 Server Action modules + the shared result helper
+│   ├── api/
+│   │   ├── paypal/[...path]/    # Recording proxy — the one base URL your app points at
+│   │   ├── mock/[...path]/      # PayPal API emulator (what the proxy forwards to offline)
+│   │   ├── mcp/                 # MCP server over Streamable HTTP, off by default
+│   │   ├── catalog/[action]/    # What the `npm run catalog:*` CLI talks to (PAYPAL_EMULATOR_URL)
+│   │   ├── webhooks/paypal/     # Receives tunnel events, verifies, forwards to your app
+│   │   ├── paypal-emulator/              # sync-status, search, activity (+ seen), health, workflows (+ run), csp-report, and the SSE stream
+│   │   └── health/              # forward-target and example-store: is your app, or the bundled store, up?
+│   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
+│   ├── connect/                 # Log in with PayPal consent page: offline's stand-in for paypal.com/connect
+│   ├── setup/                   # Optional credential wizard (offline needs none)
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 34 pages
+│   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
+│   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
+│   └── dashboard/
+│       ├── page.tsx             # Overview stats
+│       ├── @modal/              # Parallel slot: /approve intercepted as a dialog
+│       ├── activity/            # Full activity feed, grouped by payment or subscription, paginated
+│       ├── connect/             # Point your app at PayPal Emulator; offline → sandbox
+│       ├── payments/            # Payments list + timeline (+ detail pages)
+│       ├── subscriptions/       # Billing plans + subscribers (+ per-subscription pages)
+│       ├── customers/           # Customer profiles (payments + subs joined on email), with their vault
+│       ├── disputes/            # Disputes list + the responses each one accepts
+│       ├── invoices/            # Invoicing v2 list (+ per-invoice pages)
+│       ├── payouts/             # Payout batches and their items (+ per-batch pages)
+│       ├── webhooks/            # Event feed, payload inspector, endpoint manager
+│       ├── requests/            # Recording proxy log + error explainer
+│       ├── journeys/            # Recorded journeys: the list, the guided recording, one saved journey
+│       ├── sandbox/             # Test Lab: API tester + webhook simulator
+│       ├── explorer/            # API Explorer: any published PayPal operation, as a form
+│       ├── workflows/           # Saved API workflows: the list, one workflow's runs and definition
+│       ├── catalog/             # Catalog-as-code browser, editor and apply
+│       ├── accounts/            # Sandbox buyer/seller accounts, test cards
+│       ├── health/              # Readiness checks (mode-aware) and behavior history
+│       ├── logs/                # Sync run history
+│       ├── paypal-emulator-throw/        # The same throw, inside the dashboard layout
+│       └── settings/            # Credentials, sync controls, chaos, cassettes, data management
+├── components/
+│   ├── landing/                 # The landing page's flow diagram (@xyflow/react)
+│   ├── layout/
+│   │   ├── sidebar.tsx          # Grouped nav with foldable sections + activity feed + unseen badges
+│   │   ├── activity-icon.tsx    # One icon + color map per feed item type
+│   │   ├── nav-items.ts         # The nav pages, labels and groups — one definition
+│   │   ├── header/              # The top bar: search, sync chip, relay + MCP toggles
+│   │   └── command-palette.tsx  # Cmd+K search over pages, actions and records
+│   ├── dashboard/               # Page-specific client components
+│   │   ├── test-lab/            # Test Lab: one module per panel + the shared console
+│   │   ├── explorer/            # API Explorer: operation picker, schema form, response
+│   │   ├── workflows/           # Workflows: create, run controls, run view, definition editor
+│   │   ├── webhooks/            # Event feed, payload drawer, endpoints, coverage strip
+│   │   └── catalog/             # Catalog editor state, validation and generated code
+│   ├── approval/                # The approval card and its Approve / Cancel buttons
+│   ├── login/                   # The Log in with PayPal consent form and its two choices
+│   ├── docs/                    # The docs nav + the matrix /docs/features renders
+│   ├── dev/                     # throw-on-render, what the two throw routes render
+│   └── ui/                      # Badge, StatCard, empty states, shared primitives
+├── lib/
+│   ├── emulator/
+│   │   ├── handlers.ts          # Public entry — re-exports the router
+│   │   ├── handlers/            # One module per PayPal API (orders, payments, …) + router.ts
+│   │   ├── events.ts            # Webhook envelopes, delivery, lifecycle transitions
+│   │   ├── openapi/             # PayPal's published request contracts (pinned) + the validator
+│   │   └── seed.ts              # Sample dataset seeding for offline mode
+│   ├── catalog/                 # Catalog-as-code: load, diff, apply, codegen, lockfile
+│   ├── explorer/                # The generated operation catalog + request building
+│   ├── workflow.ts              # Saved workflows: the declarative format, templates, assertions
+│   ├── workflow-runner.ts       # Runs a workflow: pauses, resumes, retries with the same request ids
+│   ├── workflow-store.ts        # Workflow definitions as files, runs per environment
+│   ├── mcp/                     # The MCP server, its tools and their validation
+│   ├── db.ts                    # LibSQL (SQLite) singleton + schema
+│   ├── env.ts                   # Mode resolution (offline/sandbox) + config helpers
+│   ├── paypal.ts                # Data layer — reads SQLite after sync, falls back to mock
+│   ├── paypal-api.ts            # PayPal REST API client (real HTTP, used by sync + sandbox)
+│   ├── sync-store.ts            # SQLite read/write + sync_meta tracking
+│   ├── webhook-store.ts         # Received-event persistence + forward attempts
+│   ├── tunnel.ts                # cloudflared process manager
+│   ├── activity.ts              # Activity feed builder — sidebar panel and page
+│   ├── activity-groups.ts       # Correlates the feed into the Activity page's expandable groups
+│   ├── activity-store.ts        # Ingest-time unseen count + the seen watermark
+│   ├── event-bus.ts             # In-process events → SSE stream
+│   ├── format.ts                # Date, currency, duration formatters
+│   └── mock.ts                  # Static fallback sample data (pre-sync only)
+├── scripts/
+│   ├── check-docs.mjs           # npm run check:docs — the documentation drift gate
+│   ├── populated-data-dir-gate.mjs  # npm run test:unit:populated: the unit suite against a data dir with data in it
+│   ├── audit-gate.mjs           # npm run audit:prod: production dependency advisories, PayPal Emulator and every example app
+│   ├── example-gate.mjs         # npm run examples:check | examples:e2e: the example apps' checks, and the one list of examples
+│   ├── coverage-merge.mjs       # npm run coverage:merge — unit + e2e into one report
+│   ├── coverage-gate.mjs        # npm run coverage:gate — the floors and the patch gate
+│   ├── git-env.mjs              # Child environment without inherited GIT_* variables
+│   ├── coverage-e2e.mjs         # Builds coverage/e2e once the servers have flushed, then checks e2e.lines
+│   ├── coverage-common.mjs      # Shared configuration for the three coverage scripts
+│   ├── flaky-report.mjs         # Names the specs that failed and then passed on retry
+│   ├── catalog.mjs              # npm run catalog:status | plan | apply
+│   ├── vendor-openapi.mjs       # npm run paypal:vendor | paypal:check, the pinned PayPal documents
+│   ├── openapi-drift.mjs        # npm run paypal:drift, is the pin still what upstream main serves?
+│   ├── set-repo-url.mjs         # npm run set-repo-url — stamps a fork's own URL
+│   ├── clean.mjs                # npm run clean: removes build, test and coverage output, never .paypal-emulator
+│   ├── demo.mjs                 # npm run demo: PayPal Emulator and the checkout demo together, offline
+│   ├── route-bundle.mjs         # npm run bundle:routes: First Load JS per route, read from an existing .next/
+│   ├── postinstall.cjs          # Opt-in cloudflared download (npm run tunnel:install)
+│   └── workflows-run.mjs        # npm run workflows:run: saved workflows, headless, for local CI
+├── tests/
+│   ├── unit/                    # Vitest project `unit` — logic, stores, policies, scripts
+│   ├── component/               # Vitest project `component` — one component or hook
+│   ├── contract/                # Opt-in contracts against PayPal's sandbox (credentials)
+│   └── support/                 # Shared helpers: temp data dirs, indexed reads
+├── examples/
+│   ├── nextjs-checkout/         # Independent storefront demo (npm run demo)
+│   └── nextjs-login/            # Independent Log in with PayPal demo, with Better Auth
+├── e2e/
+│   ├── support/                 # The port map, the coverage fixture, the loopback fakes
+│   └── visual.spec.ts-snapshots/ # The committed macOS and Linux baselines
+└── types/
+    └── index.ts                 # Shared types — incl. the Order / PaymentTransaction split
+```
 
 ## Refreshing the pinned PayPal documents
 
@@ -859,270 +1028,91 @@ because a red test feels like proof.
   it. Where the code under test takes a path override, seed a copy under
   `/tmp` and leave the tree alone.
 
-## PayPal sandbox contract suite
+### The npm scripts
 
-`npm run test:contract` is a fourth, **opt-in** layer: it runs the same
-contracts against **PayPal's sandbox** and against the local emulator and
-diffs the two answers, so the emulator's fidelity is measured against the real
-API instead of against our reading of the docs.
+Every script the suites and the gate use, in one place:
 
-|          |                                                                                                                                                 |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lives in | `tests/contract/**/*.contract.ts`                                                                                                               |
-| Runner   | Vitest, its own config (`vitest.contract.config.ts`)                                                                                            |
-| Runs     | on demand locally, and (once GitHub Actions is enabled for this repository) the manual **PayPal sandbox contract** Action (`workflow_dispatch`) |
-| Needs    | a throwaway sandbox app (skips safely without one)                                                                                              |
-
-It is **not** part of `npm test`, `npm run test:unit`, the pre-commit hook or
-PR CI, and it never will be: it needs credentials and the network.
-`tests/unit/contract-suite-isolation.test.ts` asserts that separation against
-the real config files, in both directions.
-
-### The emulator half runs on every PR
-
-The scenarios in `tests/contract/support/scenarios.ts` are plain data, and
-`tests/unit/contract-emulator.test.ts` executes every one of them against the
-emulator in the ordinary offline unit suite. So the emulator's side of each
-contract is a gate on every pull request; the credentialed run adds PayPal's
-side and the diff.
-
-### Setup
-
-1. Sign in at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard)
-   and switch to **Sandbox**.
-2. Create a **new sandbox business account** and a **new REST app** on it,
-   used for nothing else. The suite creates resources; a throwaway app keeps
-   that residue away from the account you demo PayPal Emulator with. The app must
-   accept a card `payment_source`: the Orders v2 scenario captures and refunds
-   an order paid with a card (see "The money path" below), and an app that
-   refuses the card stops that scenario at its card step. **Invoicing** is
-   needed too: the app's token must carry the
-   `https://uri.paypal.com/services/invoicing` scope, or the first step of the
-   Invoicing v2 scenario answers `403 NOT_AUTHORIZED` and the run stops there.
-3. Put the app's credentials in `.env.contract.local` in the repo root
-   (gitignored):
-
-   ```dotenv
-   PAYPAL_CONTRACT_CLIENT_ID=<the sandbox app's client id>
-   PAYPAL_CONTRACT_CLIENT_SECRET=<the sandbox app's secret>
-   ```
-
-4. `npm run test:contract`
-
-Variables already in the environment win over the file, which is how the
-GitHub Action runs from `secrets.PAYPAL_CONTRACT_CLIENT_ID` /
-`secrets.PAYPAL_CONTRACT_CLIENT_SECRET` with no file at all.
-
-With no credentials, which is the default on a contributor's machine, every
-test is reported **skipped**, the run exits **0**, and the setup instructions
-above are printed by `tests/contract/global-setup.ts`. The manual Action is
-the one place that does not get that grace: see below.
-
-### When a skip must be a failure
-
-A skipped run and a passing one are the same green tick, which is right for a
-contributor's machine and wrong for anyone who asked for the sandbox to be
-exercised. Set `PAYPAL_CONTRACT_REQUIRED=1` and the run **fails** instead:
-
-- no credentials fails in configuration resolution, naming the variable that
-  is missing (`PAYPAL_CONTRACT_CLIENT_ID`, `PAYPAL_CONTRACT_CLIENT_SECRET`, or
-  both) and where to put it;
-- credentials that PayPal's sandbox will not accept, or a sandbox this machine
-  cannot reach, fail in `tests/contract/global-setup.ts`: one token exchange
-  runs before any scenario, so the prerequisite is named once instead of
-  arriving as twenty step failures.
-
-Only `1` (must run) and `0` (may skip) are accepted; unset means `0`. Any
-other value is refused rather than ignored, so a workflow that templates in
-`true` cannot arm nothing and look armed. Both sides of the flag are covered
-by `tests/unit/contract-config.test.ts`.
-
-`.github/workflows/contract.yml` sets `PAYPAL_CONTRACT_REQUIRED: "1"` on its
-run step, because dispatching that workflow by hand is someone asking for the
-sandbox to be exercised. A dispatch whose repository secrets are missing or
-rotated fails there, naming the variable, rather than skipping every scenario
-and reporting green.
-
-### Every run leaves a report
-
-`contract-report.txt` is written in the repo root by every run, green or red
-(`tests/contract/support/report.ts`, registered as a reporter in
-`vitest.contract.config.ts`). It holds the date, the commit, the executed and
-skipped scenario counts per file, the drift results, and the failures. It is
-gitignored, and the manual Action uploads it with `if: always()`, because the
-evidence that a comparison **passed** is the thing a release wants and the one
-thing a failure-only upload never kept.
-
-It is safe to attach to an issue: every line the run contributes has already
-been through `tests/contract/support/redact.ts`, and the report scrubs it in
-full again on the way to disk, before it is truncated rather than after, so a
-secret straddling the 8,000 character cut cannot survive as a fragment. No
-credential, no payer email, no payer name, no card number. Sandbox account
-identifiers are a different matter: neither gate masks `merchant_id` or
-`payer_id`, so a printed body may name the account the run used.
-
-### Cost and safety
-
-- **Sandbox only.** The API base is hard-coded to
-  `https://api-m.sandbox.paypal.com`. `PAYPAL_CONTRACT_API_BASE` exists for a
-  local proxy and accepts nothing but a sandbox host: anything else throws in
-  configuration resolution, **before any request is made**
-  (`tests/unit/contract-config.test.ts` proves it with `fetch` stubbed to
-  fail). Nothing about that is special to the suite: PayPal Emulator itself refuses to
-  boot when live intent is declared (`PAYPAL_ENVIRONMENT=live`, or
-  `PAYPAL_EMULATOR_ALLOW_LIVE` set to anything at all), so a shell that could aim the
-  suite at live could not have started PayPal Emulator either.
-- A sandbox client id and a live one are indistinguishable by inspection:
-  both are opaque 80-character strings, so the **host** is the guard.
-  Credentials from the live tab of the developer dashboard, sent to the
-  sandbox host, earn a 401 and move nothing.
-- **Credentials are never printed.** Everything the suite prints goes through
-  `tests/contract/support/redact.ts`, which composes PayPal Emulator's two existing
-  gates: `lib/redact.ts` (credentials, by key) and `lib/scrub.ts` (secrets and
-  payer identity, by shape). `tests/unit/contract-redaction.test.ts` plants
-  real-shaped tokens, card numbers, emails and addresses and asserts none of
-  them reach the output.
-- **Sandbox money only.** Every capture a run makes is paid with a sandbox
-  test card and refunded in full in the same run: the card create's capture
-  by two steps, a part and then the rest (and again in cleanup if the run
-  stopped first), and the captures of two card authorizations, one whole and
-  one in two parts, in cleanup. Two more card authorizations are voided.
-  Nothing is paid out, and no sandbox call moves real money.
-- **Local state is guarded, not trusted.** The runner loads the same policy
-  the offline suites do: `tests/setup.ts` plus the anchored guard aliases in
-  `vitest.contract.config.ts`. A contract file that reaches the developer's
-  real `.paypal-emulator` is refused by name, rather than reading the credential
-  profiles `state.json` holds in plaintext (#304). The suite's own
-  `tempDataDir("contract", …)` used to be the only thing keeping it away, and
-  a convention is not a guard.
-  `tests/contract/data-dir-guards.contract.ts` provokes all three guards,
-  needs no credentials, and fails when one is present but inert;
-  `tests/unit/contract-suite-isolation.test.ts` fails when this runner's
-  guard list drifts from `vitest.config.ts`.
-- **No schedule.** Manual dispatch only, one run at a time.
-
-### What a run leaves in the sandbox account
-
-Every resource is named `emulator-contract-<runid>-…` and every
-`PayPal-Request-Id` carries the same run id.
-
-| Resource          | Cleanup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook endpoint  | **Deleted** (`DELETE /v1/notifications/webhooks/{id}`). PayPal caps an app at ten, so this one matters.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Billing plan      | **Deactivated**, because PayPal has no plan delete.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Subscription      | Cancelled if it ever became ACTIVE; PayPal refuses to cancel an `APPROVAL_PENDING` one, so it stays until PayPal expires it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Catalog product   | **Cannot be removed.** Catalog Products v1 publishes no `DELETE`, so products accumulate (one per run, recognizable by the name prefix). This is the reason for a throwaway account.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Orders (10)       | **No cleanup API.** Each run leaves five orders the buyer never approved: four in `CREATED` (one CAPTURE, one AUTHORIZE, one CAPTURE created with a lower-case currency code, and one CAPTURE created with no `Prefer` header) and one CAPTURE naming `payment_source.paypal`, in `PAYER_ACTION_REQUIRED`; Orders v2 publishes no delete, and an unapproved order simply expires on its own. The sixth is the card order: captured, given one tracker that the run cancels, and refunded in full. The last four are card AUTHORIZE orders: two authorizations are captured, one whole and one in two parts, and those captures refunded in cleanup, and the other two are voided. |
-| Draft invoice (4) | **Deleted** (`DELETE /v2/invoicing/invoices/{id}`). Each carries the run's name in `detail.note`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-
-Cleanup runs in `afterAll`, newest first, and never throws: anything it could
-not undo is printed as a warning instead of masking the failure you are
-reading.
-
-### What it deliberately does NOT cover
-
-- **A capture or an authorize after buyer approval.** Sandbox has no headless
-  way to approve an order: the approval leg is a browser flow on paypal.com.
-  So a successful `POST /v2/checkout/orders/{id}/capture` or `/authorize` is
-  out of reach, and the calls to those routes here are **refusals**:
-  capturing the unapproved wallet order must answer `422 ORDER_NOT_APPROVED`,
-  capturing the card order, which already captured in its create call, must
-  answer `422 ORDER_ALREADY_CAPTURED`, and authorizing a card AUTHORIZE order,
-  which already authorized in its create call, must answer
-  `422 ORDER_ALREADY_AUTHORIZED`. Their success after approval is covered by
-  `tests/unit/emulator-money-path.test.ts` and the Playwright suite.
-- **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
-  the suite contracts endpoint CRUD, the event-type catalog,
-  `simulate-event` and `verify-webhook-signature` (a fabricated signature must
-  answer `FAILURE`), and registers a deliberately unreachable
-  `https://example.com/emulator-contract/<runid>`.
-
-### The money path
-
-Sandbox has no headless buyer approval, but a CAPTURE order that names a card
-`payment_source` captures in its create call and answers `201 COMPLETED` with
-the capture inside. The Orders v2 scenario follows that capture: it reads the
-order and the capture back, refuses a second capture
-(`422 ORDER_ALREADY_CAPTURED`), adds a tracker, patches and cancels it,
-refuses two refunds on their decimals (JPY `"10.5"` is
-`422 DECIMALS_NOT_SUPPORTED`, USD `"10.000"` is `422 DECIMAL_PRECISION`),
-refunds a part of the capture and then the rest, reads the refund, and
-refuses a second refund (`422 CAPTURE_FULLY_REFUNDED`).
-
-An AUTHORIZE order that names a card authorizes in its create call the same
-way, answering `201 COMPLETED` with a `CREATED` authorization inside. The
-scenario refuses the `/authorize` PayPal's
-[card testing page](https://developer.paypal.com/tools/sandbox/card-testing/#authorize-payment)
-tells an integration to send next (`422 ORDER_ALREADY_AUTHORIZED`), reads the
-authorization and captures it, then authorizes a second order and voids that
-authorization, because a captured one cannot be voided.
-
-The card is `4012888888881881`, a Visa from PayPal's
-[sandbox test card list](https://developer.paypal.com/tools/sandbox/card-testing/#test-card-numbers),
-expiry `2030-12`, with a US billing address (`CONTRACT_CARD` in
-`tests/contract/support/scenarios.ts`). It is the first approved card in
-`lib/test-cards.ts`, so the emulator treats it as a plain card: no 3D Secure
-case and no rejection trigger.
-
-Checked on **2026-10-01** against the contract app. Three card creates for
-#433 and the requests sent by hand for #624 (a capture, a refund, a card
-authorize, an authorization capture and a void) used `4111111111111111`, which
-PayPal does not list; six runs of the scenario followed, the last four with the
-card above. Sandbox captured, refunded, authorized and voided as asked every
-time. Checked again on **2026-10-02** for #691 with the card above: the
-authorization steps, and by hand a card carrying the `CCREJECT-REFUSED`
-trigger, whose authorization sandbox answers `DENIED`.
-
-What that does not settle is why. The API answers the same whether Advanced
-Credit and Debit Card is enabled on the app or sandbox accepts a card without
-it, and the app's dashboard settings were not read when it was checked. A
-contributor's own throwaway app that refuses the card stops the scenario at
-"create a CAPTURE order paid with a card"; enabling Advanced Credit and Debit
-Card on the app in the developer dashboard is the first thing to try.
-
-### Reading a drift failure
-
-A failure names the surface, the field and both values, and prints both bodies
-with ids, timestamps and hrefs normalized:
-
-```text
-Emulator drift — Orders v2 → create a CAPTURE order
-  status
-    sandbox : 201
-    emulator: 200
+```bash
+npm test                  # full Playwright e2e suite
+npm run test:ui           # interactive Playwright UI mode
+npm run test:unit         # vitest unit + component projects (status mappings, currency-safe aggregates)
+npm run test:unit:populated # the unit suite in a throwaway worktree whose .paypal-emulator/ has data: the case #285 broke
+npm run test:e2e:coverage # the e2e suite under coverage — what the coverage gate merges
+npm run check:docs        # documentation drift: the Configuration page + .env.example, the known PAYPAL_EMULATOR_* names, module-load env reads, the project tree, links, routes, anchors, placeholders, architecture citations, contents lists, line length
+npm run examples:check    # every example app under examples/: format:check, lint, typecheck, test:unit (npm ci first when needed)
+npm run examples:e2e -- origin/main # each example app's Playwright suite, when origin/main...HEAD changes one of its triggers; no base runs all
+npm run test:contract     # opt-in: contracts against PayPal's sandbox + emulator drift (needs credentials)
+npm run clean             # removes .next, coverage, .coverage, playwright-report, test-results, .tmp-*; never .paypal-emulator
+npm run bundle:routes     # First Load JS per route from the build manifests (raw, gzip, page only); defaults to the two journeys routes
 ```
 
-Only five projected fields are compared: status, the response's key PATHS
-(recursive: `purchase_units[].amount.currency_code`, arrays collapsed to `[]`
-and their elements unioned), `error.name`,
-the `details[].field`/`issue` set and the `links[].rel`/`method` set, because
-those are what an integration branches on. Ids, timestamps, amounts and hrefs
-differ by construction and are normalized, not compared.
+`npm run bundle:routes` measures whatever `.next/` holds and never builds, so
+run `npm run build` first; a stale build gives stale numbers, and a missing
+build or route exits non-zero naming the missing file. Pass routes as their
+`app/` page paths to measure others, quoting any with brackets so the shell
+leaves them alone:
+`npm run bundle:routes -- /dashboard/webhooks '/dashboard/payments/[id]'`.
+Sizes are in kB of 1024 bytes. Next.js 16 no longer prints First Load JS in
+`next build` output, so this is the number to quote before and after a bundle
+change.
 
-The two list steps are the exception: sandbox returns every plan and endpoint
-the account holds, so those steps narrow the comparison (`compareSubject`) to
-the resource the run itself created and compare that at full depth. The
-envelope (`plans[]`, `webhooks[]`) is asserted by the step on both surfaces.
+### Test servers and their data
 
-Two ways to answer one:
+The e2e suite runs one PayPal Emulator server per environment a spec needs,
+each on its own port. Two data directories sit side by side at the repository
+root and have different owners: `.paypal-emulator/` is your developer data
+(databases, webhook history, cassettes, the offline signing key and your
+sandbox credentials), and `.paypal-emulator-e2e/` is disposable test data.
+Each of the 12 servers owns one child of `.paypal-emulator-e2e/`
+(`.paypal-emulator-e2e/offline/`, `.paypal-emulator-e2e/switch/`,
+`.paypal-emulator-e2e/visual/`, …, named in `e2e/support/data-dirs.mjs`) and
+wipes it when it boots. The wipe refuses, before deleting anything, every path
+that is not one of those children: `.paypal-emulator/` and anything in it, the
+repository root, `.paypal-emulator-e2e/` itself, its siblings, a `..` path,
+and a symbolic link. So nothing the suite does touches your real
+`.paypal-emulator/` data, nor your working tree: each server's catalog file
+and catalog lockfile are pointed inside that same throwaway directory, and a
+reporter compares `git status --porcelain` from before the run to after and
+fails the run if anything moved. `.paypal-emulator-e2e/` can be deleted
+whenever no e2e run is going. A machine that ran the suite before #830 also
+carries stale test data that no reset touches now, because the wipe refuses
+`.paypal-emulator-e2e/` itself: the flat `.paypal-emulator-*` directories at
+the root (`.paypal-emulator-switch/`, `.paypal-emulator-visual/`, …), and the
+old offline server's data directly in `.paypal-emulator-e2e/`, which is every
+entry there that is not one of the 12 children (`offline.db` and its
+`-wal`/`-shm` files, `state.json`, `paypal.catalog.generated.ts`,
+`paypal.catalog.lock.json`, `cassettes/`). All of it is disposable and stays
+gitignored; delete it once no test server is running. Nothing migrates those
+databases.
 
-1. **Fix the emulator** so it answers what PayPal answers. That is the point
-   of the suite, and "Emulator fidelity is the product" below.
-2. **Record it**, when the difference is deliberate: add a `knownDrift` entry
-   for the step in `lib/emulator/known-drift.ts` (the step reads it back with
-   `knownDriftFor`), or `sandboxOnly` on the step when the emulator serves no
-   such call at all. An entry carries the field, its `sandbox` and `emulator`
-   lines copied verbatim from the run's output, and the reason. It matches
-   only that difference: if either surface's answer on that field changes,
-   the run fails and prints the recorded lines beside the new ones, so an
-   entry never absorbs a difference nobody has looked at. A `knownDrift` entry
-   and a `sandboxOnly` skip are both printed on every run, so a recorded
-   difference stays visible instead of disappearing. The entries live under
-   `lib/` because the dashboard's sandbox comparison (API Requests, Compare
-   with the emulator) classifies a developer's own recordings with them, and
-   a second copy would disagree with the suite.
+Most specs run against the offline server on port 3999. Four more carry dummy
+credentials with every PayPal call routed to a loopback fake
+(`e2e/support/fake-paypal.mjs`), the only way a successful sync, a registered
+tunnel webhook, cassette recording and a _failed_ first sync can each be
+proven. So the suite never reads your credentials and never leaves the
+machine. The environment-switch server used to be the exception, and it made
+more calls than anyone had counted: two token exchanges per forward switch
+(the first-sync attempt, plus the Overview's balance card, whose one-entry
+60-second cache the mode flip invalidates) and one more per uncached
+`/dashboard` render. It now gets those same 401s from a fake of its own
+(#229). `playwright.config.ts` explains each server, and `E2E_PORT` shifts the
+whole port window when 3999 is busy.
 
-### Accessibility
+### What the suites cover
+
+The e2e suite covers the dashboard pages, the stateful emulator lifecycle (create →
+approve → capture → refund, including the real 422 error shapes and the
+subscription APPROVAL_PENDING → approve → ACTIVE flow), the webhook
+receive/replay/retry route, the tunnel host gate, the MCP endpoint (enable
+from the toolbar → initialize → tools/list → tools/call), and the surface
+audits: axe over every route the app ships, a Pixel 7 project, a WebKit
+project, and the frozen-clock visual baselines. Unit tests cover the PayPal
+Transaction Search status mapping, the per-currency revenue/refund/fee
+aggregates against a real temporary SQLite database, the order/transaction
+split (reporting rows carry no intent, reference id + type survive a round
+trip), and the MCP JSON-RPC protocol layer and tool-registry contract.
+
+## Accessibility
 
 `e2e/a11y.spec.ts` runs [`@axe-core/playwright`](https://github.com/dequelabs/axe-core-npm)
 over every route the app ships. The route list comes from the filesystem, not
@@ -1155,7 +1145,7 @@ page metadata, so a page can be untitled for a moment after it renders, and
 axe samples the title once. The audit helper asserts the same property with
 Playwright's auto-waiting `toHaveTitle` instead (#508).
 
-### Visual baselines
+## Visual baselines
 
 `e2e/visual.spec.ts` (project `visual`) screenshots the surfaces that are
 supposed to hold still: the landing page, the dashboard overview, the payments
@@ -1421,7 +1411,7 @@ Then review every changed PNG in the diff and say in the PR **why** it
 changed. A baseline updated without an explanation is a regression with a
 signature on it.
 
-### Devices and engines
+## Devices and engines
 
 `mobile` (Pixel 7: touch input, a 2.625 device pixel ratio, mobile viewport
 emulation) and `webkit` (Desktop Safari) run over the read-only surfaces. They
@@ -1429,6 +1419,139 @@ are not a substitute for `e2e/responsive.spec.ts`, which covers narrow widths
 in Chromium: the device project exists for what a resized window cannot show,
 such as a control that answers a mouse but not a tap, or a client component
 that only throws in Safari.
+
+## PayPal sandbox contract suite
+
+`npm run test:contract` is a fourth, **opt-in** layer: it runs the same
+contracts against **PayPal's sandbox** and against the local emulator and
+diffs the two answers, so the emulator's fidelity is measured against the real
+API instead of against our reading of the docs.
+
+|          |                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lives in | `tests/contract/**/*.contract.ts`                                                                                                               |
+| Runner   | Vitest, its own config (`vitest.contract.config.ts`)                                                                                            |
+| Runs     | on demand locally, and (once GitHub Actions is enabled for this repository) the manual **PayPal sandbox contract** Action (`workflow_dispatch`) |
+| Needs    | a throwaway sandbox app (skips safely without one)                                                                                              |
+
+It is **not** part of `npm test`, `npm run test:unit`, the pre-commit hook or
+PR CI, and it never will be: it needs credentials and the network.
+`tests/unit/contract-suite-isolation.test.ts` asserts that separation against
+the real config files, in both directions.
+
+### The emulator half runs on every PR
+
+The scenarios in `tests/contract/support/scenarios.ts` are plain data, and
+`tests/unit/contract-emulator.test.ts` executes every one of them against the
+emulator in the ordinary offline unit suite. So the emulator's side of each
+contract is a gate on every pull request; the credentialed run adds PayPal's
+side and the diff.
+
+### Setup
+
+1. Sign in at [developer.paypal.com/dashboard](https://developer.paypal.com/dashboard)
+   and switch to **Sandbox**.
+2. Create a **new sandbox business account** and a **new REST app** on it,
+   used for nothing else. The suite creates resources; a throwaway app keeps
+   that residue away from the account you demo PayPal Emulator with. The app must
+   accept a card `payment_source`: the Orders v2 scenario captures and refunds
+   an order paid with a card (see [the money path](./docs/contributing/contract-suite.md#the-money-path)), and an app that
+   refuses the card stops that scenario at its card step. **Invoicing** is
+   needed too: the app's token must carry the
+   `https://uri.paypal.com/services/invoicing` scope, or the first step of the
+   Invoicing v2 scenario answers `403 NOT_AUTHORIZED` and the run stops there.
+3. Put the app's credentials in `.env.contract.local` in the repo root
+   (gitignored):
+
+   ```dotenv
+   PAYPAL_CONTRACT_CLIENT_ID=<the sandbox app's client id>
+   PAYPAL_CONTRACT_CLIENT_SECRET=<the sandbox app's secret>
+   ```
+
+4. `npm run test:contract`
+
+Variables already in the environment win over the file, which is how the
+GitHub Action runs from `secrets.PAYPAL_CONTRACT_CLIENT_ID` /
+`secrets.PAYPAL_CONTRACT_CLIENT_SECRET` with no file at all.
+
+With no credentials, which is the default on a contributor's machine, every
+test is reported **skipped**, the run exits **0**, and the setup instructions
+above are printed by `tests/contract/global-setup.ts`. The manual Action is
+the one place that does not get that grace: see below.
+
+### When a skip must be a failure
+
+A skipped run and a passing one are the same green tick, which is right for a
+contributor's machine and wrong for anyone who asked for the sandbox to be
+exercised. Set `PAYPAL_CONTRACT_REQUIRED=1` and the run **fails** instead:
+
+- no credentials fails in configuration resolution, naming the variable that
+  is missing (`PAYPAL_CONTRACT_CLIENT_ID`, `PAYPAL_CONTRACT_CLIENT_SECRET`, or
+  both) and where to put it;
+- credentials that PayPal's sandbox will not accept, or a sandbox this machine
+  cannot reach, fail in `tests/contract/global-setup.ts`: one token exchange
+  runs before any scenario, so the prerequisite is named once instead of
+  arriving as twenty step failures.
+
+Only `1` (must run) and `0` (may skip) are accepted; unset means `0`. Any
+other value is refused rather than ignored, so a workflow that templates in
+`true` cannot arm nothing and look armed. Both sides of the flag are covered
+by `tests/unit/contract-config.test.ts`.
+
+`.github/workflows/contract.yml` sets `PAYPAL_CONTRACT_REQUIRED: "1"` on its
+run step, because dispatching that workflow by hand is someone asking for the
+sandbox to be exercised. A dispatch whose repository secrets are missing or
+rotated fails there, naming the variable, rather than skipping every scenario
+and reporting green.
+
+### Every run leaves a report
+
+`contract-report.txt` is written in the repo root by every run, green or red
+(`tests/contract/support/report.ts`, registered as a reporter in
+`vitest.contract.config.ts`). It holds the date, the commit, the executed and
+skipped scenario counts per file, the drift results, and the failures. It is
+gitignored, and the manual Action uploads it with `if: always()`, because the
+evidence that a comparison **passed** is the thing a release wants and the one
+thing a failure-only upload never kept.
+
+It is safe to attach to an issue: every line the run contributes has already
+been through `tests/contract/support/redact.ts`, and the report scrubs it in
+full again on the way to disk, before it is truncated rather than after, so a
+secret straddling the 8,000 character cut cannot survive as a fragment. No
+credential, no payer email, no payer name, no card number. Sandbox account
+identifiers are a different matter: neither gate masks `merchant_id` or
+`payer_id`, so a printed body may name the account the run used.
+
+### Cost, residue, the money path and drift failures
+
+The suite runs against PayPal's sandbox host only, never prints a credential,
+moves sandbox money only and refunds or voids what it captures, and refuses
+the developer's real `.paypal-emulator` data. Every resource it creates is
+named for its run, and what cleanup cannot remove (catalog products,
+unapproved orders) stays in the throwaway account. Because sandbox has no
+headless buyer approval, the Orders v2 scenario follows a card capture through
+a tracker, a partial refund and the rest. A drift failure names the surface,
+the field and both values. The detail of each, kept apart so this file
+stays a guide:
+[docs/contributing/contract-suite.md](./docs/contributing/contract-suite.md).
+
+### What it deliberately does NOT cover
+
+- **A capture or an authorize after buyer approval.** Sandbox has no headless
+  way to approve an order: the approval leg is a browser flow on paypal.com.
+  So a successful `POST /v2/checkout/orders/{id}/capture` or `/authorize` is
+  out of reach, and the calls to those routes here are **refusals**:
+  capturing the unapproved wallet order must answer `422 ORDER_NOT_APPROVED`,
+  capturing the card order, which already captured in its create call, must
+  answer `422 ORDER_ALREADY_CAPTURED`, and authorizing a card AUTHORIZE order,
+  which already authorized in its create call, must answer
+  `422 ORDER_ALREADY_AUTHORIZED`. Their success after approval is covered by
+  `tests/unit/emulator-money-path.test.ts` and the Playwright suite.
+- **Real webhook delivery.** Proving a delivery arrives needs a public URL, so
+  the suite contracts endpoint CRUD, the event-type catalog,
+  `simulate-event` and `verify-webhook-signature` (a fabricated signature must
+  answer `FAILURE`), and registers a deliberately unreachable
+  `https://example.com/emulator-contract/<runid>`.
 
 ## Coverage
 
@@ -1503,148 +1626,15 @@ uncovered, so the patch gate fails the author of the component instead.
 
 ### Floors and the ratchet rule
 
-`coverage-floors.json` holds the minimum percentages:
-
-- `unit.lines`: the unit suite alone, enforced in `vitest.config.ts`'s `onEnd`
-  and therefore by any run with coverage on, which means `npm run test:unit`.
-  Lines only, deliberately: this is the pre-commit inner loop, and the merged
-  gate below already holds branches over the same code.
-- `e2e.lines`: the e2e half alone, before the merge, enforced by
-  `scripts/coverage-e2e.mjs` against `coverage/e2e/lcov.info` as the last step
-  of `npm run test:e2e:coverage`. Lines only, like `unit.lines`. It exists so
-  a drop in what the e2e suite reaches fails under its own name, rather than
-  surfacing as a merged scope under its floor with nothing pointing at the
-  e2e half (#976, #1007).
-- `total`, and one entry per scope (`lib/**`, `app/**`, `components/**`) on
-  the merged report, each gating **`lines` and `branches`** (enforced by the
-  gate). The three scopes exist because a single average hides a whole layer:
-  the client state machines under `components/**` can rot for a while without
-  moving `total` by a point.
-
-**Why branches are gated as well** (#309): line coverage reached 93% while
-branch coverage sat at 74%, and a line floor cannot tell the difference. The
-clearest case in the tree at the time was `lib/tunnel-webhook.ts`, taken from
-18.9% to 100% lines by tests that left it at 44.7% branches: they covered every
-path and fewer than half the decisions. Branch floors are set by the same
-ratchet rule as line floors (below), and are compared against
-`branchesPct` in `scripts/coverage-common.mjs`, which counts one outcome per
-`BRDA:` record and treats an outcome the run never reached as missed.
-
-**How the two halves' branches are merged** (#976): by source construct, not
-by monocart. monocart keeps both halves' copy of a branch unless the offsets
-each half mapped back to the source match exactly, and the unit half (Vitest's
-transform) and the e2e half (a minified Turbopack build) rarely agree, so the
-merged report counted about unit plus e2e branches: 21742 against 12477 and
-13391 on one real run, and a branch floor that moved with what the e2e half
-happened to hit. `coverage:merge` therefore rebuilds the `BRDA:` records of
-`coverage/merged/lcov.info` with `unionBranches` in
-`scripts/coverage-common.mjs`. The population comes from each file's own
-syntax tree (if/else, ternaries, logical operands, switch cases, default
-values), so one tree always has the same count. It is close to monocart's
-count but not identical: `branchConstructs` names the two shapes where they
-differ. An outcome is taken when either half reported a taken branch inside
-it. The skipped body of an `if` is also taken when a taken branch lies inside
-the statement after it, if the `if` sits in a statement list and its body
-always leaves. Reported locations that fit no outcome are dropped, and the
-merge step prints how many of those had a positive count. On that run's data
-the union is 14177 outcomes and every scope's branch figure rose (`total`
-77.50 to 86.01); `DA:` records are untouched. monocart's own HTML report still
-shows its double count.
-
-The branch floors in `coverage-floors.json` were set against monocart's
-double-counted population, so the union left them well below what it
-measures. They were re-based to the union population in #1011, as decided on
-#976, by the ratchet rule below, from the gate run on `a5d20b76`: `total`
-87.59% to a floor of 87 (was 75), `lib/**` 89.99% to 89 (was 77), `app/**`
-81.30% to 81 (was 69) and `components/**` 85.04% to 84 (was 75). The line
-floors were not part of that decision and were left as they were; raising
-`app/**` and `components/**` lines by the same rule is #1145.
-
-Functions are **not** gated. They were 89% when #309 measured them, and a third
-metric per scope is three more numbers to maintain without a failure named that
-it would have caught; branches are where the untested decisions were. Revisit
-with a case, not with a preference.
-
-**Floors only ever ratchet up, and only as far as still leaves headroom.** When
-a measured figure can support an integer floor above the current one while
-leaving at least 0.25 points clear, the PR prints "bump the floor". Raise the
-floor to the greatest such integer: the measured figure's integer part when its
-fractional part is at least 0.25, and one less otherwise. Never to the figure it
-just measured, and a PR may never lower a floor, except `e2e.lines` under its
-own rule below.
-
-The rule is the same for `unit.lines`, on the line `npm run test:unit` prints
-after its coverage summary: "bump the floor to 95 in coverage-floors.json
-(unit.lines)" names the integer to take, worked out the same way. Both
-surfaces read their states and their wording from
-`scripts/coverage-common.mjs` (`floorState`, `FLOOR_NOTES`), so the table and
-the unit line cannot drift into two sentences for one state (#442).
-
-The 0.25 qualification is the gate's own headroom band (see the paragraph
-below), and it is there because an integer floor leaves exactly the fractional
-part of the measured figure as headroom. Without it the rule tells a developer
-to set a floor the very next run names as a defect: on the merged report this
-paragraph was written against, all three rows the gate invited a bump on would
-have landed inside the band, `app/**` lines 92.05 leaving 0.05, `total`
-branches 76.21 leaving 0.21 and `components/**` branches 76.23 leaving 0.23.
-A ratchet that the next push is refused for is #427 one step earlier.
-
-The hint stays advisory rather than becoming a failure, decided in #309: every
-line margin in this repository is under one point (`app/**` had 0.40), so a
-gate that failed on a floor left below measured would charge the next unrelated
-PR for headroom it did not create. Every `coverage.exclude`/source-filter
-exemption carries a one-line justification (see `scripts/coverage-common.mjs`).
-
-**The e2e floor keeps a 5 point margin instead** (#1007). The 0.25 point
-band does not apply to `e2e.lines`, and the merged gate never reads it. The
-e2e figure moves for honest reasons: a pull request whose new code only unit
-tests reach lowers it with nothing wrong. So the floor sits 5 points under
-the measured e2e figure, rounded down to a whole number
-(`E2E_MARGIN_POINTS` in `scripts/coverage-e2e.mjs`). Two healthy runs
-differed by 0.37 points, and the run that lost an input sat 22.76 points
-under them, so 5 points catches that loss and leaves room for ordinary
-movement. The floor may be raised when the figure sits more than 5 points
-above it, to the greatest integer that still leaves 5 points clear; the e2e
-step prints "the floor may be raised to 81" (or whichever integer) when one
-exists. It is never lowered without a recorded reason: a pull request that
-lowers it states the measured figure and why in its body.
-
-**A floor with no headroom is named, not refused** (#428). A row within 0.25
-points of its floor prints "no headroom for the next merge, add tests" rather
-than "ok", because a floor equal to the figure that set it does not gate the
-branch that raised it: merging adds that branch's own lines to the population,
-so the deficit lands on whoever pushes next. That is #427, where `lib/**`
-branches passed at 77.00 against a floor of 77 and the same code measured
-76.98 once merged, with `.husky/pre-push` then refusing everybody. The note
-names the action that is available whoever reads it: adding tests is, and
-lowering the floor never is. It is advisory like "bump the floor", so it
-cannot change an exit code and can never refuse a floor somebody raised
-correctly.
-
-The unit floor names the same state on every run with coverage on, as a line
-reading "Unit line coverage 94.10% is 0.10 points above the floor 94%: no
-headroom for the next merge, add tests" (#442). It matters more there, not
-less: `.husky/pre-commit` runs `npm run test:unit`, so a `unit.lines` floor
-with no headroom refuses the next developer's commit, not their push. The line
-is advisory too: the refusal below the floor is still the only path that sets
-an exit code, and `tests/unit/coverage-floors.test.ts` holds that for every
-state. A figure clear of the band prints nothing, so the inner loop stays
-quiet until there is something to do.
-
-The unit band is 0.25 points by measurement, not by copying the merged one:
-across the 20 merges to `main` before #442 that touched `lib/`, `app/` or
-`components/`, `unit.lines` moved by 0.00 at 13 of them, its largest single
-move was a 0.15 drop and its deepest run of drops was 0.17, so 0.25 is the
-smallest quarter point that outlasts the worst drawdown seen. The two bands are
-separate constants (`UNIT_HEADROOM_POINTS` and `MERGED_HEADROOM_POINTS`) so a
-later measurement can move one without the other.
-
-The gate's table names the metric per row and says which file it read, because
-`coverage:merge` prints monocart's own line percentage in the same step and the
-two differ by over a point: monocart counts the lines its v8-to-source mapping
-produced, the gate counts `DA:` records from `coverage/merged/lcov.info`. The
-gate's numbers are the authoritative ones. monocart's branch percentage is not
-printed at all, because the lcov's branches are the union above, not monocart's.
+`coverage-floors.json` holds the minimum percentages: `unit.lines` for the
+unit suite alone, `e2e.lines` for the e2e half alone, and `total` plus one
+entry per scope (`lib/**`, `app/**`, `components/**`) on the merged report,
+each gating lines and branches. Floors only ever ratchet up, and only as far
+as still leaves 0.25 points of headroom; the e2e floor keeps a 5 point margin
+instead. A row with no headroom is named rather than refused. Why branches are
+gated, how the two halves' branches are merged, the exact ratchet arithmetic
+and the measurements behind each band:
+[docs/contributing/coverage.md](./docs/contributing/coverage.md).
 
 ### Patch gate
 
@@ -1666,17 +1656,19 @@ problem as `file:line: message`:
 
 | Check          | What it enforces                                                                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the README Configuration table, and every row is still read. A variable named in a comment is prose about it, not a read                                                                                                 |
+| `env`          | Every `process.env.<NAME>` read under `lib/`, `app/`, `scripts/`, `e2e/` or a root config has a row in the Configuration table of `app/docs/configuration/page.mdx` (served at `/docs/configuration`), and every row is still read. A variable named in a comment is prose about it, not a read                                 |
 | `env-known`    | Every `PAYPAL_EMULATOR_*` name read on that same surface is listed in `lib/env-names.mjs`, the list the boot checks the environment against to warn about an unknown variable, and every name listed there is still read                                                                                                        |
 | `env-lazy`     | No module under `lib/`, `app/` or `components/` captures an environment answer as it loads: neither a module-scope `process.env` read nor a module-scope call to a module that answers from one. `ALLOWLIST.envAtLoad` holds the exceptions with the reason each value cannot change within the process                         |
 | `env-example`  | Every row in that table is offered in `.env.example` (commented out counts), and every variable `.env.example` offers has a row                                                                                                                                                                                                 |
 | `tree`         | Every path a fenced project tree draws exists, and is a file or a directory as drawn                                                                                                                                                                                                                                            |
-| `counts`       | Every number a doc states about the tree (the README's "N Server Action modules") is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                                            |
+| `counts`       | Every number a doc states about the tree (the project tree's "N Server Action modules", above) is the number the tree holds; the entries live in `COUNTED_CLAIMS`                                                                                                                                                               |
 | `links`        | Relative Markdown/MDX links point at files that exist                                                                                                                                                                                                                                                                           |
 | `routes`       | Absolute `/…` links in docs, page routes merely named in prose (`/docs…`, `/dashboard…`, `/setup`), and literal `href` values in `app/`, `components/` and `lib/` all resolve to a real App Router page, route handler or metadata route (this is what covers the landing page's feature cards, wherever their inventory lives) |
 | `placeholders` | `OWNER/REPO`, `<your-repo-url>` and `<repo-url>` are gone from the publishing surface                                                                                                                                                                                                                                           |
 | `anchors`      | Every `#heading-anchor` referenced in the repo exists in the file (or MDX page) it points at                                                                                                                                                                                                                                    |
 | `architecture` | Every source range an architecture diagram cites (any `**/*.architecture.json` in the repository) is inside a file that exists, and still contains the match string its sibling `*.citations.json` names for it. See [Architecture diagram citations](#architecture-diagram-citations)                                          |
+| `toc`          | `README.md` and `CONTRIBUTING.md` each open with a `## Contents` list that links every `##` section after it, in order, and nothing else                                                                                                                                                                                        |
+| `line-length`  | No line of `README.md` or `CONTRIBUTING.md` is longer than 1000 characters                                                                                                                                                                                                                                                      |
 
 So: add an environment variable, document it in the same PR. Rename a
 heading, and every link to it is found for you. `http://localhost:2999/…`
@@ -1876,6 +1868,20 @@ on purpose: the point is to catch the copy, not the code.
 - Match the existing code style; the linter and prettier settle formatting
   arguments.
 
+## Tech stack
+
+- [Next.js](https://nextjs.org): App Router, Server Components, Server Actions
+- [React 19](https://react.dev)
+- [TypeScript 5](https://typescriptlang.org): strict mode
+- [Tailwind CSS v4](https://tailwindcss.com)
+- [@libsql/client](https://github.com/tursodatabase/libsql-client-ts): local SQLite via LibSQL
+- [@next/mdx](https://github.com/vercel/next.js/tree/canary/packages/next-mdx) + [remark-gfm](https://github.com/remarkjs/remark-gfm): every page under `/docs` is MDX, tables and all
+- [@xyflow/react](https://reactflow.dev): the landing page's flow diagram
+- [Geist](https://vercel.com/font): the typeface, self-hosted from the `geist` package rather than fetched at runtime
+- [cloudflared](https://github.com/JacobLinCool/node-cloudflared): tunnel binary, opt-in download via `npm run tunnel:install`
+
+No external database. No auth service. No hosted service behind PayPal Emulator. Credentials live in PayPal Emulator's own data directory, are read server-side only, and are sent nowhere except PayPal's own API.
+
 ## Releases
 
 PayPal Emulator is released from the default branch; there are no LTS branches, and
@@ -1890,7 +1896,7 @@ tagged.
 Participation in this project is covered by the
 [Code of Conduct](./CODE_OF_CONDUCT.md).
 
-## Reporting bugs / requesting features
+## Reporting bugs and requesting features
 
 Use the issue templates. For anything security-sensitive, see
 [SECURITY.md](./SECURITY.md) instead of opening a public issue.

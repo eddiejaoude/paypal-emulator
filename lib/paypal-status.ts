@@ -7,7 +7,7 @@ import { PAYPAL_STATUS_FEED_URL } from "@/lib/paypal-errors";
  * "Check PayPal status" (#1192): one read of PayPal's public status feed,
  * made ONLY when the developer presses the button
  * (app/actions/paypal-status.ts). Nothing here runs at import, on render or
- * from a timer, so PayPal Emulator keeps the README's promise that nothing
+ * from a timer, so PayPal Emulator keeps the promise /docs/modes makes that nothing
  * leaves the machine unless the developer asks for it (SECURITY.md, "What
  * leaves your machine, by mode").
  *

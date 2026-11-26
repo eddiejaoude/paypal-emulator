@@ -189,6 +189,10 @@ const DOC_FILES = [
       f.startsWith(".github/ISSUE_TEMPLATE/") &&
       (f.endsWith(".md") || f.endsWith(".yml")),
   ),
+  // The contributor reference CONTRIBUTING.md hands its long sections to (#871).
+  ...[...TRACKED_FILES].filter(
+    (f) => f.startsWith("docs/") && f.endsWith(".md"),
+  ),
   ...[...TRACKED_FILES].filter(
     (f) => f.startsWith("app/docs/") && f.endsWith(".mdx"),
   ),
@@ -1061,7 +1065,7 @@ describe("commands that delete the whole data directory", () => {
       hits,
       "that directory holds state.json, the stored sandbox credentials: " +
         "name Reset all data in Settings, or one environment's database " +
-        "files (README.md, Syncing your data):\n" +
+        "files (/docs/modes, Reset all data):\n" +
         hits.join("\n"),
     ).toEqual([]);
   });

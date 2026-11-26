@@ -25,6 +25,8 @@ Set three values in your app's environment:
 
 `http://localhost:2999/api/mock` reaches the emulator too, but nothing is recorded, and it answers only while the emulator is the API target.
 
+`npm run dev` prints these values once as PayPal Emulator starts, under `[paypal-emulator] Wire your app to PayPal Emulator:`, with the API target, the webhook forward target, the webhook id and certificate URL a handler verifies emulator deliveries with (`PAYPAL_WEBHOOK_ID=WH-MOCK-EP-EMULATOR` and the `PAYPAL-CERT-URL` they carry) and the MCP endpoint. On the sandbox target the credentials line says where to get your sandbox pair instead of printing one, and the webhook id line names the endpoint PayPal delivers to. `GET /api/paypal-emulator/wiring` answers the same values as JSON.
+
 **How to check it worked**, for every section below: open [API Requests](/dashboard/requests). Each call your app made is a row, tagged `emulator`, with its request and answer. If your call is not there, see [my app's calls do not appear on API Requests](/docs/guides/troubleshooting#my-apps-calls-do-not-appear-on-api-requests).
 
 ## Node with PayPal's server SDK

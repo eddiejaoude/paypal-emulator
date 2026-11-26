@@ -44,7 +44,7 @@ curl -X POST http://127.0.0.1:2999/api/paypal-emulator/reset
 ```
 
 - `seed`, in the query string, says what an offline store holds afterwards. Absent or `samples` reloads the sample dataset. `none` leaves it empty, and it stays empty across emulator requests, dashboard renders and restarts until the next plain reset or **Reload samples**. A sandbox reset never seeds, so it answers `"seeded": false` whatever `seed` says, plus the `profileId` it emptied.
-- `backup` is the copy of the database the reset saved in the data directory before deleting anything, or `null` when the store held no rows to copy. The two newest copies of each database file are kept. README "Syncing your data" says how to restore one.
+- `backup` is the copy of the database the reset saved in the data directory before deleting anything, or `null` when the store held no rows to copy. The two newest copies of each database file are kept. [Restore a reset from its backup](/docs/modes#restore-a-reset-from-its-backup) says how to restore one.
 - `removedFiles` names database files nothing can open any more (the file of a deleted sandbox profile, a `live.db` from an older release) that the reset deleted from the data directory.
 
 | Answer                              | When                                                                             |
