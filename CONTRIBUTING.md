@@ -129,23 +129,25 @@ standing example under
 `playwright-report/results.json` for the report to read.
 
 **The example apps.** Each package under `examples/` is its own npm project,
-and its workflow (`nextjs-checkout.yml`, `nextjs-login.yml`) is off with the
-rest of Actions, so the gate runs what those workflows would, through
-`scripts/example-gate.mjs`. Step 10 runs `format:check`, `lint`, `typecheck`
-and `test:unit -- --allowOnly=false` in every example on every push: about ten
-seconds for both, plus one `npm ci` in an example the first time, or when its
-`package.json` or `package-lock.json` changes. Every check of every example
-runs even after one fails, so the step lists everything there is to fix.
+and its workflow (`nextjs-checkout.yml`, `nextjs-login.yml`,
+`nextjs-subscriptions.yml`) is off with the rest of Actions, so the gate runs
+what those workflows would, through `scripts/example-gate.mjs`. Step 10 runs
+`format:check`, `lint`, `typecheck` and `test:unit -- --allowOnly=false` in
+every example on every push: about ten seconds for all three, plus one
+`npm ci` in an example the first time, or when its `package.json` or
+`package-lock.json` changes. Every check of every example runs even after
+one fails, so the step lists everything there is to fix.
 Step 13 runs an example's Playwright suite (`test:e2e -- --forbid-only`) only
 when `origin/main...HEAD`, everything your branch changes since it left `main`,
 touches one of that example's triggers, because the suites build and start
 real servers and take minutes:
 
-| Example                    | Its e2e suite runs when the branch changes                                                                                                                                                                                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `examples/nextjs-checkout` | `examples/nextjs-checkout/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                     |
-| `examples/nextjs-login`    | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts`, and the checks those call to turn a sign-in away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite signs in against the emulator built from your checkout) |
-| every example              | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                                                                                                                                           |
+| Example                         | Its e2e suite runs when the branch changes                                                                                                                                                                                                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `examples/nextjs-checkout`      | `examples/nextjs-checkout/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                     |
+| `examples/nextjs-login`         | `examples/nextjs-login/`, `lib/emulator/`, `app/connect/`, `app/actions/login.ts`, `components/login/`, `lib/redact.ts`, `app/api/paypal/`, `proxy.ts`, and the checks those call to turn a sign-in away: `app/actions/result.ts`, `lib/request-origin.ts`, `lib/env.ts` (its suite signs in against the emulator built from your checkout) |
+| `examples/nextjs-subscriptions` | `examples/nextjs-subscriptions/` (its suite drives a stub, not the emulator)                                                                                                                                                                                                                                                                |
+| every example                   | `scripts/example-gate.mjs`, the file that decides                                                                                                                                                                                                                                                                                           |
 
 The list is the files whose job is the flow and the checks they call to
 refuse it, not everything they import. A change further down the import
@@ -509,7 +511,7 @@ paypal-emulator/
 │   ├── approve/                 # Buyer approval page — offline's stand-in for paypal.com
 │   ├── connect/                 # Log in with PayPal consent page: offline's stand-in for paypal.com/connect
 │   ├── setup/                   # Optional credential wizard (offline needs none)
-│   ├── docs/                    # The MDX docs served at /docs — an index plus 34 pages
+│   ├── docs/                    # The MDX docs served at /docs — an index plus 35 pages
 │   ├── paypal-emulator-throw/            # Throws on render, to prove the boundary; see PAYPAL_EMULATOR_E2E
 │   ├── paypal-emulator-csp-probe/        # Renders a stored payload unescaped, to prove the CSP refuses it; see PAYPAL_EMULATOR_E2E
 │   └── dashboard/
@@ -607,7 +609,8 @@ paypal-emulator/
 │   └── support/                 # Shared helpers: temp data dirs, indexed reads
 ├── examples/
 │   ├── nextjs-checkout/         # Independent storefront demo (npm run demo)
-│   └── nextjs-login/            # Independent Log in with PayPal demo, with Better Auth
+│   ├── nextjs-login/            # Independent Log in with PayPal demo, with Better Auth
+│   └── nextjs-subscriptions/    # Independent subscriptions demo: renewals, a failed payment and cancellation from webhooks
 ├── e2e/
 │   ├── support/                 # The port map, the coverage fixture, the loopback fakes
 │   └── visual.spec.ts-snapshots/ # The committed macOS and Linux baselines

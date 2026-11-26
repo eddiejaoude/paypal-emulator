@@ -26,7 +26,7 @@
  * is the gap this file closes.
  *
  * `check` runs format:check, lint, typecheck and test:unit for every
- * example, on every push: about ten seconds for the two of them. test:unit
+ * example, on every push: about ten seconds for the three of them. test:unit
  * gets `--allowOnly=false` for the reason the root suite does (gate step 6):
  * Vitest allows `it.only` whenever $CI is unset. Every check of every example
  * runs even after one fails, so one run lists everything there is to fix,
